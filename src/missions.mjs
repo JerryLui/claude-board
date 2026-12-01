@@ -31,8 +31,9 @@ import { processStartUtc } from './proc-start.mjs';
 export { SAFE_MISSION_KEY, assertMissionKey, MISSION_RETENTION_MS };
 
 export const PHASES = ['grill', 'direct', 'landing'];
-/** `parked` is a mission that stopped at a spin-down (src/spin-down.mjs), written as its
- * session's last act: it reads parked, or needs-you while a round waits on the PM. */
+/** `parked` is a mission whose session ended on purpose while its work waits (a spin-down,
+ * src/spin-down.mjs, the PM's hold, a date, another PR), written as its session's last act:
+ * it reads parked, or needs-you while a round waits on the PM. */
 export const STORED_STATES = ['needs-you', 'working', 'waiting', 'queued', 'released', 'parked'];
 /** A PR's state as the session watcher reads it from GitHub at the PR's head commit,
  * `closed` being one closed without merging. */

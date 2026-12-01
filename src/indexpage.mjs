@@ -1968,9 +1968,9 @@ export function filterThreads(threads, query) {
  * server renders the first paint with it and indexScript carries its source to repaint
  * from every later fetch, so the two can never draw a card differently.
  *
- * Five columns by derived state (`view`), queued and parked shown under waiting with their
- * tags, a parked card's `next` read as the line that resumes it, and a parked mission whose
- * round waits on the PM tagged Parked under needs you; a
+ * Six columns by derived state (`view`), queued shown under waiting with its tag, a parked
+ * mission in its own column with what it waits for and its `next` read as the line that
+ * resumes it, and a parked mission whose round waits on the PM tagged Parked under needs you; a
  * retired mission's card is tagged Retired, under waiting unless released (ADR 147). A card's Fire or
  * Merge button exists only while `actions` holds that kind, which the daemon fills only
  * from a round still waiting on the PM. Fire carries what a click submits; Merge is a
@@ -1998,7 +1998,7 @@ function missionsParts(overview, ui) {
   var esc = function (s) {
     return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   };
-  var COLUMNS = [['needs-you', 'Needs you'], ['working', 'Working'], ['waiting', 'Waiting'], ['stalled', 'Stalled'], ['released', 'Released']];
+  var COLUMNS = [['needs-you', 'Needs you'], ['working', 'Working'], ['waiting', 'Waiting'], ['parked', 'Parked'], ['stalled', 'Stalled'], ['released', 'Released']];
   var ACTION_LABELS = { fire: 'Fire', merge: 'Merge' };
   // A card's title past this many characters may be cut at its clamp, so the card
   // carries the fold that shows it whole.
@@ -2031,9 +2031,8 @@ function missionsParts(overview, ui) {
     return 'Hung: ' + hang.agent + ', ' + (ago === 'now' ? 'just now' : ago + ' ago') + ', ' + HANG_OUTCOMES[hang.outcome];
   }
 
-  // A queued mission and a parked one wait, each tagged as such on its card.
   function columnOf(m) {
-    return m.view === 'queued' || m.view === 'parked' ? 'waiting' : m.view;
+    return m.view === 'queued' ? 'waiting' : m.view;
   }
 
   function orderLines(list, live, sent) {
@@ -2171,8 +2170,7 @@ function missionsParts(overview, ui) {
     // A retired mission is listed only while it has open work (ADR 147).
     var foot = m.retired ? '<span class="mission-tag mission-retired" title="' + esc('Retired ' + m.retiredAt) + '">Retired</span>'
       : m.view === 'queued' ? '<span class="mission-tag">Queued</span>' : '';
-    // Parked at a spin-down: on its own, or beside the round it left for the PM.
-    if (parked) foot += '<span class="mission-tag mission-parked">Parked</span>';
+    if (parked && m.view !== 'parked') foot += '<span class="mission-tag mission-parked">Parked</span>';
     var prs = Array.isArray(m.prs) ? m.prs : [];
     for (var p = 0; p < prs.length; p++) {
       var pr = prs[p];
