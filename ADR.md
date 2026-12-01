@@ -110,14 +110,14 @@ link where it is worth reading.
 | 121 | [An html stage may carry the post limit](.agents/adr/0121-an-html-stage-may-carry-the-post-limit.md) | 2026-10-19 | amends 7; relates to 112, 117; amended by 122; narrowed by 138 |
 | 122 | [A page carries each stage once](.agents/adr/0122-a-page-carries-each-stage-once.md) | 2026-10-19 | amends 121; relates to 32, 42; narrowed by 138 |
 | 123 | [The board keeps missions beside its rounds](.agents/adr/0123-the-board-keeps-missions-beside-its-rounds.md) | 2026-10-28 | relates to 5, 71, 115; amended by 130, 140, 141; narrowed by 134 |
-| 124 | [The home page is Missions, in columns by state, under one top bar](.agents/adr/0124-the-home-page-is-missions-under-one-top-bar.md) | 2026-10-28 | relates to 30, 46, 87, 98, 123; amended by 137; amended 2026-11-25 for phones |
-| 125 | [A card's Fire and Merge answer a live round; Stop is an order](.agents/adr/0125-a-cards-fire-and-merge-answer-a-live-round.md) | 2026-10-28 | relates to 46, 114, 123, 126; narrowed by 134, 142 |
+| 124 | [The home page is Missions, in columns by state, under one top bar](.agents/adr/0124-the-home-page-is-missions-under-one-top-bar.md) | 2026-10-28 | relates to 30, 46, 87, 98, 123; amended by 137, 161; amended 2026-11-25 for phones |
+| 125 | [A card's Fire and Merge answer a live round; Stop is an order](.agents/adr/0125-a-cards-fire-and-merge-answer-a-live-round.md) | 2026-10-28 | relates to 46, 114, 123, 126; narrowed by 134, 142; amended by 161 |
 | 126 | [A relay answers a round on the person's words, marked relayed](.agents/adr/0126-a-relay-answers-a-round-on-the-persons-words.md) | 2026-10-28 | relates to 114, 115, 125 |
 | 127 | [A background session passes the guard and opens no tab](.agents/adr/0127-a-background-session-passes-the-guard-and-opens-no-tab.md) | 2026-10-28 | widens 116 |
 | 128 | [Mission changes speak once a minute, from a read-only watch](.agents/adr/0128-mission-changes-speak-once-a-minute-from-a-read-only-watch.md) | 2026-10-28 | widens 56; relates to 71, 72, 94, 106; amended by 130 |
 | 129 | [A mission's session is live while bound and not gone](.agents/adr/0129-a-missions-session-is-live-while-bound-and-not-gone.md) | 2026-10-28 | relates to 123, 125; amended by 140, 141, 148, 149 |
 | 130 | [A mission's last state is released, and landed records migrate](.agents/adr/0130-a-missions-last-state-is-released.md) | 2026-10-28 | amends 123, 128; relates to 124, 129 |
-| 131 | [Sessions reach the board over a route, held in memory](.agents/adr/0131-sessions-reach-the-board-over-a-route-held-in-memory.md) | 2026-10-29 | relates to 5, 123, 125, 128, 129; amended by 141, 147, 150 |
+| 131 | [Sessions reach the board over a route, held in memory](.agents/adr/0131-sessions-reach-the-board-over-a-route-held-in-memory.md) | 2026-10-29 | relates to 5, 123, 125, 128, 129; amended by 141, 147, 150, 161 |
 | 132 | [Any block may carry card fields](.agents/adr/0132-any-block-may-carry-card-fields.md) | 2026-10-29 | relates to 133 |
 | 133 | [Every block is a titled card, with no type caption](.agents/adr/0133-every-block-is-a-titled-card-with-no-type-caption.md) | 2026-10-29 | amends 110; relates to 28, 132 |
 | 134 | [Send covers the page on screen, and needs you reads a board's newest asking round](.agents/adr/0134-send-covers-the-page-on-screen.md) | 2026-10-29 | narrows 123, 125; relates to 42, 114; amended by 150, 155, 160 |
@@ -131,7 +131,7 @@ link where it is worth reading.
 | 144 | [A browser shares one stream, and its tabs are Watchers by beats](.agents/adr/0144-a-browser-shares-one-stream-and-beats-for-its-tabs.md) | 2026-11-02 | relates to 55, 58, 73, 87 |
 | 145 | [The reviewer's activity restarts the wait, for a shim that follows the stored deadline](.agents/adr/0145-the-reviewers-activity-restarts-the-wait.md) | 2026-11-04 | narrows 47; relates to 50, 57, 74, 144 |
 | 146 | [A Claude Code session whose wait ended keeps an answer watch on the round, and the watch spends it](.agents/adr/0146-a-timed-out-round-keeps-an-answer-watch-that-spends-it.md) | 2026-11-04 | narrows 47; widens 107; relates to 115, 145 |
-| 147 | [A retired mission asks nothing and leaves the lists once its work is done; a blocked job its mission moved on from is no card](.agents/adr/0147-a-retired-mission-asks-nothing-and-a-left-behind-job-is-no-card.md) | 2026-11-04 | amends 131, 140; relates to 123, 128, 141 |
+| 147 | [A retired mission asks nothing and leaves the lists once its work is done; a blocked job its mission moved on from is no card](.agents/adr/0147-a-retired-mission-asks-nothing-and-a-left-behind-job-is-no-card.md) | 2026-11-04 | amends 131, 140; relates to 123, 128, 141; amended by 161 |
 | 148 | [At most eight sessions work at once, twelve alive](.agents/adr/0148-at-most-eight-sessions-work-at-once.md) | 2026-11-06 | amends 129; amended by 149 |
 | 149 | [Ten background sessions work at once, fourteen alive; the PM's tab holds no slot](.agents/adr/0149-ten-background-sessions-work-the-pms-tab-holds-no-slot.md) | 2026-11-09 | amends 129, 148 |
 | 150 | [One board per mission, each round its session's](.agents/adr/0150-one-board-per-mission-each-round-its-sessions.md) | 2026-11-11 | amends 69, 131, 134, 141; amended by 151 |
@@ -145,3 +145,4 @@ link where it is worth reading.
 | 158 | [Away: the owner's devices reach the board through Tailscale's forwarder, each browser signed in by a link](.agents/adr/0158-away-the-owners-devices-reach-the-board-through-tailscales-forwarder.md) | 2026-11-24 | narrows 118; relates to 55, 125, 142, 159 |
 | 159 | [A sign-in lasts while it is used: 400 days, renewed, and a tapped link opens a board on a cookie of its own](.agents/adr/0159-a-sign-in-lasts-while-it-is-used.md) | 2026-11-24 | narrows 118; replaces the 2026-07-31 cut to 30 days (no entry); relates to 158 |
 | 160 | [Send and Discuss move on: to the board's next waiting round, else home](.agents/adr/0160-send-and-discuss-move-on.md) | 2026-11-25 | amends 134; relates to 42, 55, 91, 93, 114 |
+| 161 | [Parked has its own column, an ended tab reads ended and leaves after 24 hours, and a Fire with a note waits for its session](.agents/adr/0161-parked-has-its-own-column-an-ended-tab-leaves-and-a-fire-with-a-note-waits.md) | 2026-12-01 | amends 124, 125, 131, 147; relates to 128, 129, 140 |
