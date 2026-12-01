@@ -86,29 +86,58 @@ async function main() {
     assert.equal(text(notes[0].querySelector('.md-content')), 'The save button moved.');
   });
 
-  await check('a comment anchored to one shot\'s before stage is stored, drawn on that shot and returned by read naming the shot', async () => {
+  await check('a comment anchored to a shot\'s before or after stage is stored, drawn on that shot and returned by read naming the shot and side', async () => {
     const beforeId = strip.shots[1].before.id;
+    const afterId = strip.shots[0].after.id;
     const r = await fetch(`${base}/api/board/${boardId}/submit`, {
       method: 'POST',
       headers: writeHeaders(SECRET),
-      body: JSON.stringify({ action: 'send', round: 1, answers: [{ id: 'q1', status: 'answered', choice: 'Hold', note: '' }], comments: [{ blockId: beforeId, anchor: { kind: 'dom', ref: '1', hint: 'Old settings' }, text: 'keep this label' }] }),
+      body: JSON.stringify({ action: 'send', round: 1, answers: [{ id: 'q1', status: 'answered', choice: 'Hold', note: '' }], comments: [{ blockId: beforeId, anchor: { kind: 'dom', ref: '1', hint: 'Old settings' }, text: 'keep this label' }, { blockId: afterId, anchor: { kind: 'dom', ref: '1', hint: 'New case list' }, text: 'bigger button' }] }),
     });
     assert.equal(r.status, 200, await r.text());
 
     const stored = readBoard(boardId, home).comments;
-    assert.deepEqual(stored.map(c => [c.blockId, c.anchor, c.text]), [[beforeId, { kind: 'dom', ref: '1', hint: 'Old settings' }, 'keep this label']]);
+    assert.deepEqual(stored.map(c => [c.blockId, c.anchor, c.text]), [[beforeId, { kind: 'dom', ref: '1', hint: 'Old settings' }, 'keep this label'], [afterId, { kind: 'dom', ref: '1', hint: 'New case list' }, 'bigger button']]);
 
     const page = parseHTML(await (await fetch(`${base}/b/${boardId}`)).text());
     const shots = page.querySelector('.strip-row').children;
     const drawn = shots.map(shot => shot.querySelectorAll('.comment-item').map(item => [item.closest('section').getAttribute('data-block-id'), text(item.querySelector('.comment-anchor')), text(item).slice(text(item.querySelector('.comment-anchor')).length)]));
-    assert.deepEqual(drawn, [[], [[beforeId, '#1 · Old settings', 'keep this label']], []]);
+    assert.deepEqual(drawn, [[[afterId, '#2 · New case list', 'bigger button']], [[beforeId, '#1 · Old settings', 'keep this label']], []]);
 
     const result = (await withTimeout(shim.request('tools/call', { name: 'read', arguments: { board: boardId } }), 8000, 'read did not answer')).result;
     assert.equal(result.isError, false, result.content[0].text);
-    assert.equal(result.comments.length, 1);
-    assert.deepEqual(result.comments[0].shot, { strip: 's1', n: 2, title: 'Settings', side: 'before' });
-    assert.equal(result.comments[0].lost, undefined, 'the anchor still resolves on the shot\'s stage');
+    const byBlock = Object.fromEntries(result.comments.map(c => [c.blockId, c]));
+    assert.deepEqual(Object.keys(byBlock).sort(), [afterId, beforeId].sort());
+    assert.deepEqual(byBlock[beforeId].shot, { strip: 's1', n: 2, title: 'Settings', side: 'before' });
+    assert.deepEqual(byBlock[afterId].shot, { strip: 's1', n: 1, title: 'Case list', side: 'after' });
+    assert.equal(byBlock[beforeId].lost, undefined, 'the anchor still resolves on the shot\'s stage');
+    assert.equal(byBlock[afterId].lost, undefined);
     assert.ok(result.content[0].text.includes(`${beforeId} (html) on shot 2 "Settings" (before) of strip s1 @`), result.content[0].text);
+    assert.ok(result.content[0].text.includes(`${afterId} (html) on shot 1 "Case list" (after) of strip s1 @`), result.content[0].text);
+  });
+
+  await check('a round posted after a strip round mints block ids no shot already holds', async () => {
+    await postBoard(port, SECRET, { boardId, cwd: project, blocks: [{ kind: 'html', html: '<p>next</p>' }, { ...QUESTION, prompt: 'Again?' }] });
+    const stored = readBoard(boardId, home);
+    const ids = stored.blocks.flatMap(b => [b.id, ...(b.shots || []).flatMap(s => [s.after.id, s.before?.id]).filter(Boolean)]);
+    assert.deepEqual(ids.filter((id, i) => ids.indexOf(id) !== i), [], ids.join(' '));
+  });
+
+  await check('re-asking a strip with the same requestId after its screen file was regenerated shows the new screen, one screen counted', async () => {
+    writeFileSync(path.join(project, 'regen.html'), '<button>Screen v1</button>');
+    const ask = { title: 'Regenerated', cwd: project, requestId: 'strip-regen-1', blocks: [{ kind: 'strip', title: 'Pictures', shots: [{ title: 'Case list', after: { kind: 'html', source: { path: 'regen.html' } } }] }] };
+    const first = await postBoard(port, SECRET, ask);
+    const page = parseHTML(await (await fetch(`${base}/b/${first.boardId}`)).text());
+    assert.equal(text(page.querySelector('.strip-count')), '1 screen');
+    const retry = await postBoard(port, SECRET, { ...ask, boardId: first.boardId });
+    assert.equal(retry.deduped, true, 'setup: an unchanged re-ask is a retry');
+
+    writeFileSync(path.join(project, 'regen.html'), '<button>Screen v2</button>');
+    const regenerated = await postBoard(port, SECRET, { ...ask, boardId: first.boardId });
+    assert.ok(!regenerated.deduped, 'a re-ask whose screen file changed is not the request already applied');
+    assert.equal(regenerated.round, 2);
+    const shots = readBoard(first.boardId, home).blocks.filter(b => b.kind === 'strip').map(b => [b.round, b.shots[0].after.html]);
+    assert.deepEqual(shots, [[1, '<button>Screen v1</button>'], [2, '<button>Screen v2</button>']]);
   });
 
   const after = { kind: 'html', html: '<p>after</p>' };
@@ -121,6 +150,7 @@ async function main() {
     ['a markdown after', { kind: 'strip', title: 'P', shots: [{ title: 'A', after: { kind: 'markdown', text: 'x' } }] }, 'shot 1 of strip block s2: `after` must be an html block'],
     ['a string before', { kind: 'strip', title: 'P', shots: [{ title: 'A', after, before: 'old.png' }] }, 'shot 1 of strip block s2: `before` must be an html block'],
     ['a strip in a question\'s context', { ...QUESTION, context: [{ kind: 'strip', title: 'P', shots: [{ title: 'A', after }] }] }, 'a strip block goes at the top level of a round'],
+    ['61 shots', { kind: 'strip', title: 'P', shots: Array.from({ length: 61 }, (_, i) => ({ title: `S${i + 1}`, after })) }, 'strip block s2: 61 shots, over the 60-shot cap'],
     ['a before that does not resolve', { kind: 'strip', title: 'P', shots: [{ title: 'A', after, before: { kind: 'html', source: { path: 'missing.html' } } }] }, 'missing.html'],
   ];
   await check('a malformed strip is refused whole with an error naming the fault, and nothing is stored', async () => {
