@@ -12,7 +12,7 @@ import { startServer } from '../src/server.mjs';
 import { SECRET_HEADER } from '../src/secret.mjs';
 import { readBoard, readMission, writeBoard, writeMission, pruneStore, MISSION_RETENTION_MS } from '../src/store.mjs';
 import { createBoard } from '../src/board.mjs';
-import { createSessionList } from '../src/sessions.mjs';
+import { createSessionList, ENDED_TAB_MS } from '../src/sessions.mjs';
 import {
   missionsOverview, missionView, getMissionView, launchMission, bindSession, joinMission, leaveMission, leaverHandedOver, upsertMission, bindingFor, deriveState, pidAlive, MAX_WORKING, MAX_ALIVE, STALL_SILENCE_MS, UNBOUND_GRACE_MS, RELEASED_VISIBLE_MS,
 } from '../src/missions.mjs';
@@ -1060,6 +1060,22 @@ async function main() {
       assert.equal(warnings.filter(w => w.includes('broken.json')).length, 1, `warned once: ${JSON.stringify(warnings)}`);
     } finally {
       console.warn = warn;
+      sessions.close();
+    }
+  });
+
+  await check('the overview reads an ended tab on its own clock: ended while its last activity is under 24 hours old, gone once the clock passes it', () => {
+    const dir = scratchHome('cache-ended');
+    const clock = { t: Date.parse('2026-10-29T12:00:00Z') };
+    const sessions = createSessionList();
+    try {
+      sessions.replace({ intervalMs: 60_000, sessions: [{ id: 'f0000001-ended', pid: null, procStart: null, kind: 'bg', jobId: 'f0000001', cwd: '/Users/pm/work/repo',
+        login: null, name: null, status: 'blocked', reason: 'done', lastActiveAt: new Date(clock.t - 3600_000).toISOString() }] });
+      const cache = createMissionsCache({ home: dir, now: () => clock.t, sessions });
+      assert.deepEqual(cache.overview().tabs.map(t => [t.id, t.state]), [['f0000001-ended', 'ended']]);
+      clock.t += ENDED_TAB_MS;
+      assert.deepEqual(cache.overview().tabs, []);
+    } finally {
       sessions.close();
     }
   });
