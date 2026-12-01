@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **A strip block for screenshots**: `{ kind: 'strip', title, shots: [{ title, summary?, after, before? }] }`,
+  each side an `html` block as a compare side carries one. The after shots sit in one row, each
+  before opens on a click under its after, and a shot's summary is folded under Note; on a phone
+  the shots stack. A comment on a shot's stage comes back in the packet and in `read` with
+  `shot: { strip, n, title, side }`. A malformed strip is refused whole, naming the fault. Restart
+  the daemon to take it.
 - **A mission's card shows each hung call its session recovered**: a mission takes a `hangs` list,
   each `{ agent, at, outcome }`, at most 20, written whole like `prs`. The card reads one line for each
   of its newest three, `Hung: <agent>, 5 min ago, resumed` (or `replaced by a fresh agent`, `left for

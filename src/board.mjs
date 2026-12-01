@@ -40,6 +40,7 @@ export const KIND_LETTER = {
   code: 'c',
   html: 'h',
   compare: 'x',
+  strip: 's',
 };
 
 export const WIDGETS = ['single', 'multi', 'text', 'rank', 'choose-between-rendered-variants'];
@@ -228,6 +229,9 @@ function diagramPositionSuffix(position) {
   }
   if (position.kind === 'compare') {
     return ` on ${position.side} side of compare block ${position.compareId}`;
+  }
+  if (position.kind === 'strip') {
+    return ` as the ${position.side} of shot ${position.shot} of strip block ${position.stripId}`;
   }
   return '';
 }
@@ -573,6 +577,24 @@ function normalizeBlockContent(raw, round, counters, cwd, ids, { topLevel = true
         right: normalizeCompareSide(raw.right, round, counters, cwd, ids, { kind: 'compare', compareId: id, side: 'right' }),
       };
     }
+    case 'strip': {
+      if (!topLevel) throw new Error('a strip block goes at the top level of a round, not inside another block');
+      const id = resolveBlockId(raw, 'strip', counters, ids, topLevel);
+      const where = `strip block ${id}`;
+      if (raw.title === undefined || raw.title === null) throw new Error(`${where}: needs a \`title\``);
+      if (!Array.isArray(raw.shots) || raw.shots.length === 0) {
+        throw new Error(`${where}: \`shots\` must be a non-empty array of { title, summary?, after, before? }, not ${typeName(raw.shots)}`);
+      }
+      if (raw.shots.length > MAX_STRIP_SHOTS) {
+        throw new Error(`${where}: ${raw.shots.length} shots, over the ${MAX_STRIP_SHOTS}-shot cap`);
+      }
+      return {
+        ...base,
+        id,
+        kind: 'strip',
+        shots: raw.shots.map((shot, index) => normalizeStripShot(shot, index + 1, id, round, counters, cwd, ids)),
+      };
+    }
     case 'question': {
       const id = resolveBlockId(raw, 'question', counters, ids, topLevel);
       const questionPlace = ids.questions += 1;
@@ -756,6 +778,37 @@ function refuseBlankOptionLabel(options, questionPlace) {
   throw new Error(`option ${blankIndex + 1} of question ${questionPlace} has no label; every option is an object whose \`label\` is text that is not blank`);
 }
 
+const MAX_STRIP_SHOTS = 60;
+
+function normalizeStripShot(shot, n, stripId, round, counters, cwd, ids) {
+  const where = `shot ${n} of strip block ${stripId}`;
+  if (!shot || typeof shot !== 'object' || Array.isArray(shot)) {
+    throw new Error(`${where}: must be an object { title, summary?, after, before? }, not ${typeName(shot)}`);
+  }
+  const out = { title: cardPlainText(shot.title, 'title', MAX_CARD_TITLE_CHARS, where) };
+  if (shot.summary !== undefined && shot.summary !== null) {
+    out.summary = cardPlainText(shot.summary, 'summary', MAX_CARD_SUMMARY_CHARS, where);
+    out.summaryHtml = cardMarkdownHtml(out.summary, 'summary', where, ids);
+  }
+  if (shot.after === undefined || shot.after === null) throw new Error(`${where}: needs \`after\`, an html block`);
+  const side = (raw, name) => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw) || (raw.kind !== undefined && raw.kind !== 'html')) {
+      throw new Error(`${where}: \`${name}\` must be an html block { kind: 'html', source | html }, not ${raw && typeof raw === 'object' && !Array.isArray(raw) ? `a ${JSON.stringify(raw.kind)} block` : typeName(raw)}`);
+    }
+    return normalizeBlock({ ...raw, kind: 'html' }, round, counters, cwd, ids, {
+      topLevel: false,
+      position: { kind: 'strip', stripId, shot: n, side: name },
+    });
+  };
+  out.after = side(shot.after, 'after');
+  out.before = shot.before === undefined || shot.before === null ? null : side(shot.before, 'before');
+  return out;
+}
+
+function stripShotBlocks(strip) {
+  return (strip.shots || []).flatMap(s => [s.after, s.before]).filter(Boolean);
+}
+
 function normalizeCompareSide(side, round, counters, cwd, ids, position) {
   if (!side) return { label: '', block: null };
   return {
@@ -792,6 +845,7 @@ function countersFromBoard(board) {
       if (blk.left?.block) visit(blk.left.block);
       if (blk.right?.block) visit(blk.right.block);
     }
+    if (blk.kind === 'strip') stripShotBlocks(blk).forEach(visit);
   };
   for (const b of board.blocks) visit(b);
   return counters;
@@ -824,6 +878,7 @@ function idLedgerFromBoard(board, replaceRound = null) {
       visit(blk.left?.block);
       visit(blk.right?.block);
     }
+    if (blk.kind === 'strip') stripShotBlocks(blk).forEach(visit);
   };
   for (const b of board.blocks) {
     visit(b);
@@ -1213,6 +1268,7 @@ function roundBlocks(board, n) {
       visit(b.left?.block);
       visit(b.right?.block);
     }
+    if (b.kind === 'strip') stripShotBlocks(b).forEach(visit);
   };
   for (const b of board.blocks) if (b.round === n) visit(b);
   return out;
@@ -1284,6 +1340,12 @@ export function findBlock(board, blockId) {
     if (b.kind === 'compare') {
       const hit = search(b.left?.block) || search(b.right?.block);
       if (hit) return hit;
+    }
+    if (b.kind === 'strip') {
+      for (const side of stripShotBlocks(b)) {
+        const hit = search(side);
+        if (hit) return hit;
+      }
     }
     return null;
   };
@@ -1576,6 +1638,17 @@ function stageRootForBlock(blockCache, block) {
   return entry.stageRoot;
 }
 
+function stripShotOf(board, blockId) {
+  for (const b of board.blocks) {
+    if (b.kind !== 'strip') continue;
+    const index = (b.shots || []).findIndex(s => s.after?.id === blockId || s.before?.id === blockId);
+    if (index === -1) continue;
+    const shot = b.shots[index];
+    return { shot: { strip: b.id, n: index + 1, title: shot.title, side: shot.after?.id === blockId ? 'after' : 'before' } };
+  }
+  return {};
+}
+
 /** Resolve one stored comment against the board's current blocks. One rule per anchor
  * kind, each reducing to src/anchor.mjs:
  *
@@ -1620,6 +1693,7 @@ export function resolveComment(board, comment, blockCache = new Map()) {
     // 1-5 as if they were fresh signal.
     round: comment.round ?? null,
     createdAt: comment.createdAt ?? null,
+    ...stripShotOf(board, comment.blockId),
     resolved: true,
   };
   if (!block) {
