@@ -1,7 +1,7 @@
 // The spin-down state: the one flag the Master Chief's /spin-down sets (`POST /api/spin-down`),
 // read back on its own route, on every binding a session's hook reads and on the Missions
-// overview; and a mission's `parked` state, its card reading Parked with the line that
-// resumes it, or Needs you with a Parked tag while a round it left waits on the PM.
+// overview; and a mission parked while a round it left waits on the PM, under Needs you
+// with a Parked tag (test/check-missions-view.mjs keeps the Parked column).
 //
 // One layer: a real daemon on a temporary store and ephemeral port, the Missions page it
 // serves parsed by test/dom-stand-in.mjs. The page's live repaint draws with the same
@@ -13,7 +13,7 @@ import path from 'node:path';
 import { SECRET_HEADER } from '../src/secret.mjs';
 import { startServer } from '../src/server.mjs';
 import { parseHTML } from './dom-stand-in.mjs';
-import { check, deadPid, runMain, secretHome, writeStub, rawRequest, writeHeaders, postBoard } from './support.mjs';
+import { check, runMain, secretHome, writeStub, rawRequest, writeHeaders, postBoard } from './support.mjs';
 
 const { home: workDir, secret: SECRET } = secretHome('claude-board-spin-down-', { secret: 'c'.repeat(64), setHome: false });
 const home = path.join(workDir, 'store');
@@ -108,24 +108,6 @@ async function main() {
       assert.deepEqual((await get('/api/missions')).spinDown, { on: true });
       assert.deepEqual((await post('/api/spin-down', { on: false })).body, { on: false }, 'off clears it');
       assert.deepEqual(await get('/api/spin-down'), { on: false });
-    });
-
-    await check('a parked mission reads parked, under waiting, its card tagged Parked with the line that resumes it and its board', async () => {
-      const posted = await postBoard(port, SECRET, { title: 'Parked board', mission: 'PARKED_ONE', blocks: [{ kind: 'markdown', text: 'Shown.' }] });
-      // Parked as the session's last act, its process since ended: never stalled or gone.
-      assert.equal((await post('/api/mission/PARKED_ONE', { title: 'Parked one', phase: 'direct', state: 'working' })).status, 200);
-      assert.equal((await post('/api/mission/PARKED_ONE/session', { pid: await deadPid() })).status, 200);
-      const written = await post('/api/mission/PARKED_ONE', { state: 'parked', next: 'relaunch PARKED_ONE from its spec' });
-      assert.equal(written.status, 200);
-      assert.deepEqual([written.body.state, written.body.view, written.body.gone], ['parked', 'parked', null]);
-      assert.equal((await get('/api/missions')).counts.parked, 1);
-
-      const doc = await missionsPage();
-      const card = cardFor(doc, 'PARKED_ONE');
-      assert.equal(columnOf(doc, 'PARKED_ONE'), 'waiting');
-      assert.deepEqual(tags(card), ['Parked']);
-      assert.deepEqual(card.querySelectorAll('p.mission-fact').map(n => n.textContent), ['Resumerelaunch PARKED_ONE from its spec']);
-      assert.equal(card.querySelector('a.mission-link').getAttribute('href'), `/b/${posted.boardId}`);
     });
 
     await check('a mission parked on a question reads needs-you, its card tagged Parked beside the round it left', async () => {

@@ -1,5 +1,5 @@
 // The Missions view, the board's home page (`GET /`): a column per derived state with the
-// queued shown under waiting, a card's Fire and Merge buttons only while a round on the
+// queued shown under waiting and a parked mission in its own column, a card's Fire and Merge buttons only while a round on the
 // mission's own board still asks for that answer, a click on Fire answering that round
 // with option 0 and Merge a link to the round's merge question that answers nothing, Stop asked once and then posted as an order (a Cmd-click posts it at
 // once), a note on a card posted as a comment order, and the columns re-read when the
@@ -207,6 +207,9 @@ async function main() {
     assert.equal((await post('/api/mission/RELEASED_ONE', { title: 'Released one', state: 'released', phase: 'landing' })).status, 200);
     assert.equal((await post('/api/mission/STALLED_ONE', { title: 'Stalled one', state: 'working', phase: 'direct' })).status, 200);
     assert.equal((await post('/api/mission/STALLED_ONE/session', { pid: await deadPid() })).status, 200);
+    assert.equal((await post('/api/mission/PARKED_ONE', { title: 'Parked one', state: 'working', phase: 'direct' })).status, 200);
+    assert.equal((await post('/api/mission/PARKED_ONE/session', { pid: await deadPid() })).status, 200);
+    assert.equal((await post('/api/mission/PARKED_ONE', { state: 'parked', waitingOn: 'PostgreSQL lands', next: 'start PARKED_ONE' })).status, 200);
     const needsBoard = await postBoard(port, SECRET, { title: 'Needs board', mission: 'NEEDS_ONE',
       blocks: [{ kind: 'question', prompt: 'Which?', widget: 'single', options: [{ label: 'A' }, { label: 'B' }] }] });
     // Retired (ADR 147), each with a round still asking and its session gone: one with a PR
@@ -225,16 +228,21 @@ async function main() {
       'needs-you': ['NEEDS_ONE'],
       working: ['WORKING_ONE', 'WORKING_TWO'],
       waiting: ['QUEUED_ONE', 'RETIRED_OPEN', 'WAITING_ONE'],
+      parked: ['PARKED_ONE'],
       stalled: ['STALLED_ONE'],
       released: ['RELEASED_ONE'],
     };
 
-    await check('each mission shows in its derived state\'s column, queued and retired with open work under waiting, retired with none nowhere, on first paint and once live', async () => {
+    await check('each mission shows in its derived state\'s column, queued and retired with open work under waiting, parked in its own column with what it waits for and its resume line, retired with none nowhere, on first paint and once live', async () => {
       const page = await rawRequest(port, 'GET', '/', { headers: { [SECRET_HEADER]: SECRET } });
       const served = parseHTML(page.body);
       assert.deepEqual(columns(served), expected);
       assert.deepEqual(served.querySelectorAll('h2.mission-col-head span.mission-badge').map(n => n.textContent),
-        ['Needs you', 'Working', 'Waiting', 'Stalled', 'Released'], 'the last column reads Released (ADR 130)');
+        ['Needs you', 'Working', 'Waiting', 'Parked', 'Stalled', 'Released'], 'the last column reads Released (ADR 130)');
+      const parked = cardFor(served, 'PARKED_ONE');
+      assert.deepEqual(parked.querySelectorAll('p.mission-fact').map(n => [n.querySelector('span.mission-label').textContent, n.textContent]),
+        [['Waiting on', 'Waiting onPostgreSQL lands'], ['Resume', 'Resumestart PARKED_ONE']], 'its session gone on purpose, never said to have gone');
+      assert.equal(parked.querySelector('span.mission-tag'), null, 'its column says Parked, so no tag repeats it');
       assert.equal(cardFor(served, 'QUEUED_ONE').querySelector('span.mission-tag').textContent, 'Queued');
       const retired = cardFor(served, 'RETIRED_OPEN');
       assert.deepEqual([retired.querySelector('span.mission-tag').textContent, retired.querySelector('span.mission-tag').getAttribute('title')],

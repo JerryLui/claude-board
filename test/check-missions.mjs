@@ -1093,6 +1093,22 @@ async function main() {
     assert.equal(deriveState({ ...at(minutes(600)), state: 'released' }, { home, now, isAlive: () => false }), 'released', 'a released mission stays released after its session ends');
   });
 
+  await check('a parked mission reads parked, never stalled or gone, whether its process is gone, it went silent or no process bound its launch, and counts under parked', () => {
+    const now = Date.parse('2026-10-28T12:00:00Z');
+    const quiet = iso(now - STALL_SILENCE_MS - minutes(1));
+    for (const [what, session, isAlive] of [
+      ['its process gone', { pid: 4545, startedAt: iso(now - minutes(60)), seenAt: iso(now - minutes(1)) }, () => false],
+      ['silent past the stall', { pid: 4545, startedAt: iso(now - minutes(60)), seenAt: quiet }, () => true],
+      ['no process bound its launch', { startedAt: quiet, seenAt: quiet }, () => true],
+    ]) {
+      const m = { key: 'K', state: 'parked', phase: 'direct', boards: [], waitingOn: 'PostgreSQL lands', next: 'start K', session };
+      const view = missionView(m, { home, now, isAlive });
+      assert.deepEqual([view.view, view.gone], ['parked', null], what);
+      assert.equal(missionView({ ...m, state: 'working' }, { home, now, isAlive }).view, 'stalled', `${what}, while working`);
+      assert.equal(missionsOverview({ home, now, isAlive, records: [m] }).counts.parked, 1, what);
+    }
+  });
+
   await check('a round asking for the PM reads needs-you ahead of stalled, whether the session is gone, silent or still there', () => {
     const dir = scratchHome('ahead-of-stalled');
     const now = Date.parse('2026-10-28T12:00:00Z');

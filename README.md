@@ -11,9 +11,10 @@ structured data.
 
 Beside the decisions, the board keeps the status of the work around them. Each piece of
 work is a **mission**, written by whichever agent works on it, and the board's home page
-shows every mission in a column by state: needs you, working, waiting, stalled, released.
-A mission parked at a spin-down shows under waiting, or under needs you while its question
-waits, tagged Parked.
+shows every mission in a column by state: needs you, working, waiting, parked, stalled,
+released. A mission whose session ended on purpose while its work waits shows under parked
+with what it waits for and how it resumes, or under needs you, tagged Parked, while its
+question waits. Stalled means its session died or went silent.
 
 **macOS only, by construction**: launchd supervision, `plutil` linting, `open` for the
 tab. No Linux or Windows path exists or is planned.

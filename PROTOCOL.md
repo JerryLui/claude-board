@@ -2100,9 +2100,10 @@ The flag reaches every session without a message of its own: `GET /api/binding` 
 during the spin-down reads it on its first binding read, and `GET /api/missions` carries the
 same `spinDown`, which the Missions view shows as a Spin-down chip at the end of its counts row.
 
-A mission stops at a spin-down by writing `state: 'parked'` as its last act, with `next` the
-line that resumes it (the card shows it as Resume). It reads `parked`, its card under Waiting
-tagged Parked; while a round on its boards still waits on the PM it reads `needs-you`, its card
+A mission whose session ends on purpose while its work waits (a spin-down, the PM's hold, a
+date, another PR, data still to come) writes `state: 'parked'` as its last act, with
+`waitingOn` what it waits for and `next` the line that resumes it (the card shows it as
+Resume). It reads `parked`, its card in the Parked column; while a round on its boards still waits on the PM it reads `needs-you`, its card
 under Needs you tagged Parked. A parked mission never reads `stalled` or `gone`. A launch or a
 join moves it on as from any other state.
 
