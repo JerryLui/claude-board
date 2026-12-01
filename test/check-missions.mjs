@@ -1695,27 +1695,38 @@ async function main() {
     return { boardId: posted.body.boardId, qid: readBoard(posted.body.boardId, home).blocks[0].id };
   }
 
-  for (const [key, action, pick, route, fired] of [
-    ['FIRE_SENT', 'fire', 0, 'submit', true],
-    ['FIRE_RELAYED', 'fire', 0, 'relay', true],
-    ['FIRE_NOT_YET', 'fire', 1, 'submit', false],
-    ['MERGE_SENT', 'merge', 0, 'submit', false],
+  for (const [key, action, pick, route, fired, held] of [
+    ['FIRE_SENT', 'fire', 0, 'submit', 'round'],
+    ['FIRE_RELAYED', 'fire', 0, 'relay', 'round'],
+    ['FIRE_CARD', 'fire', 0, 'card', 'card'],
+    ['FIRE_NOT_YET', 'fire', 1, 'submit', null],
+    ['MERGE_SENT', 'merge', 0, 'submit', null],
+    ['FIRE_NOTED', 'fire', 0, 'submit', null, { note: 'only after the freeze lifts' }],
+    ['FIRE_CARD_NOTED', 'fire', 0, 'card', null, { note: 'does this touch billing?' }],
+    ['FIRE_RELAYED_NOTED', 'fire', 0, 'relay', null, { note: 'keep it behind the flag' }],
+    ['FIRE_COMMENTED', 'fire', 0, 'submit', null, { comment: 'what about the old rows?' }],
+    ['FIRE_CARD_COMMENTED', 'fire', 0, 'card', null, { comment: 'what about the old rows?' }],
+    ['FIRE_BLANK_NOTE', 'fire', 0, 'submit', 'round', { note: '  ' }],
   ]) {
-    const label = fired ? `records fire by 'round' on its mission` : 'records no fire';
-    await check(`a ${action} round answered with option ${pick} through ${route}, its grill session gone, ${label} and publishes missions`, async () => {
+    const how = held ? ` with ${held.note !== undefined ? `the note ${JSON.stringify(held.note)}` : 'a comment in its round'}` : '';
+    const label = fired ? `records fire by '${fired}' on its mission` : 'records no fire';
+    await check(`a ${action} round answered with option ${pick} through ${route}${how}, its grill session gone, ${label} and publishes missions`, async () => {
       const labels = action === 'fire' ? ['Fire /direct', 'Not yet'] : ['Merge', 'Hold'];
       const { boardId, qid } = await grillRound(key, action, labels);
       const stream = await missionsStream();
       try {
         const before = Date.now();
-        const answers = [{ id: qid, status: 'answered', choice: labels[pick], note: '' }];
-        const body = route === 'relay' ? { round: 1, answers, words: 'fire it' } : { round: 1, action: 'send', answers, comments: [] };
-        const sent = await post(`/api/board/${boardId}/${route}`, body);
+        const answers = [{ id: qid, status: 'answered', choice: labels[pick], note: held?.note ?? '' }];
+        const comments = held?.comment ? [{ blockId: qid, text: held.comment }] : [];
+        const body = route === 'relay'
+          ? { round: 1, answers, words: 'fire it' }
+          : { round: 1, action: 'send', answers, comments, ...(route === 'card' ? { via: 'card' } : {}) };
+        const sent = await post(`/api/board/${boardId}/${route === 'relay' ? 'relay' : 'submit'}`, body);
         assert.equal(sent.status, 200, JSON.stringify(sent.body));
         await waitFor(() => stream.saw(key), { what: `a missions event for ${key}` });
         const { fire } = readMission(key, home);
         if (!fired) return assert.equal(fire, undefined);
-        assert.equal(fire.by, 'round');
+        assert.equal(fire.by, fired);
         assert.ok(Date.parse(fire.at) >= before - 1000, `fire.at is the submit's moment: ${fire.at}`);
         const view = (await getJson(`/api/mission/${key}`)).body;
         assert.deepEqual([view.live, view.view, view.actions], [false, 'waiting', []], 'the fired grill holds the mission no more and offers no Fire');

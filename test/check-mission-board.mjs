@@ -1229,6 +1229,33 @@ async function main() {
     }
   });
 
+  await check('a grill session whose go page the PM answers Fire with a note holds its mission, reads the note through read with no fire recorded, and records the Fire with its own mission write', async () => {
+    const folder = folderWith('held-fire', 'x\n');
+    const { shim, call } = await sessionShim(folder);
+    try {
+      assert.equal((await post('/api/mission/HELD_FIRE', { title: 'HELD_FIRE', phase: 'grill', state: 'working' })).status, 200);
+      await call('mission', { action: 'join', key: 'HELD_FIRE', session: 'held-fire' });
+      const asking = call('ask', { title: 'Go page', blocks: [{ kind: 'question', prompt: 'Fire /direct?', widget: 'single', action: 'fire', options: [{ label: 'Fire /direct' }, { label: 'Not yet' }] }] });
+      const boardId = await waitFor(() => readMission('HELD_FIRE', home)?.boards?.[0]?.id, { what: 'the go page linked to its mission' });
+      const qid = questionId(boardId, 1);
+      const sent = await post(`/api/board/${boardId}/submit`, { round: 1, action: 'send', answers: [{ id: qid, status: 'answered', choice: 'Fire /direct', note: 'does this touch billing?' }], comments: [] });
+      assert.equal(sent.status, 200, JSON.stringify(sent.body));
+
+      const packet = (await asking).structuredContent;
+      assert.deepEqual(packet.answers.map(a => [a.id, a.choice, a.note]), [[qid, 'Fire /direct', 'does this touch billing?']]);
+      const read = (await call('read', { board: boardId })).structuredContent;
+      assert.deepEqual(read.answers.map(a => [a.id, a.round, a.choice, a.note]), [[qid, 1, 'Fire /direct', 'does this touch billing?']]);
+      const held = (await call('mission', { action: 'read', key: 'HELD_FIRE' })).structuredContent;
+      assert.deepEqual([held.fire, held.live], [undefined, true], 'no Fire recorded, and the grill session still holds its mission');
+
+      await call('mission', { action: 'write', key: 'HELD_FIRE', fields: { fire: { by: 'round' } } });
+      const fired = (await call('mission', { action: 'read', key: 'HELD_FIRE' })).structuredContent;
+      assert.deepEqual([fired.fire.by, fired.live], ['round', false], 'the session\'s own Fire ends its hold');
+    } finally {
+      shim.close();
+    }
+  });
+
   await check('a shim that took its mission\'s board\'s thread, once that board is pruned and the mission released, makes a board of its own rather than one in that thread, which reads from another session\'s folder', async () => {
     const first = sessionProcess();
     const firstFolder = folderWith('pruned-first', 'x\n');
