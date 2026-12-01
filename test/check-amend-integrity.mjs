@@ -36,6 +36,7 @@ import { renderBoardPage, renderRoundSection, renderBlock, groupCommentsByBlock 
 // stay green through any change to the real one (which is how the amend path's
 // missing `fullpage` survived two other push checks).
 import { buildRoundPushPayload } from '../src/server.mjs';
+import { computeBoardPatch } from '../src/patch.mjs';
 import { ui } from '../src/ui.mjs';
 import { ROUND_OPEN_UNAWAITED_TITLE } from '../src/badge.mjs';
 import { parseHTML, StandInEvent } from './dom-stand-in.mjs';
@@ -105,6 +106,28 @@ await checkAsync('a resync catching up on an amended compare side re-renders the
     assert.ok(el, `the re-minted side ${id} must be on the page`);
     assert.ok(el.closest('.compare-block'), `side ${id} must render INSIDE the comparison, never as a round-level orphan`);
   });
+});
+
+const stripSpec = (listAfter, settingsBefore) => ({
+  kind: 'strip',
+  title: 'Pictures',
+  shots: [
+    { title: 'Case list', after: { kind: 'html', html: listAfter }, before: { kind: 'html', html: '<button>Old case list</button>' } },
+    { title: 'Settings', after: { kind: 'html', html: '<button>New settings</button>' }, ...(settingsBefore ? { before: { kind: 'html', html: settingsBefore } } : {}) },
+  ],
+});
+
+check('an amend that changes one shot\'s after and drops another\'s before reports the strip changed and every re-minted shot side added, the dropped before in neither list', () => {
+  const board = createBoard({ title: 'Amend integrity', blocks: [stripSpec('<button>Case list v1</button>', '<button>Old settings</button>')] });
+  const stripId = board.blocks[0].id;
+  const prev = structuredClone(board);
+
+  amendRound(board, { blocks: [{ id: stripId, ...stripSpec('<button>Case list v2</button>', null) }] });
+  const [list, settings] = board.blocks[0].shots;
+  assert.equal(settings.before, null, 'setup failure: the amend kept the settings shot\'s before');
+  const patch = computeBoardPatch(prev, board);
+  assert.deepEqual(patch.addedBlockIds, [list.after.id, list.before.id, settings.after.id]);
+  assert.deepEqual(patch.changedBlockIds, [stripId]);
 });
 
 // --- D26, second half: the amend branch's append path ------------------------
