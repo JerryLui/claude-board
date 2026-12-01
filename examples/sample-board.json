@@ -122,6 +122,47 @@
     },
     {
       "round": 2,
+      "id": "s1",
+      "kind": "strip",
+      "shots": [
+        {
+          "title": "Ticket card",
+          "summary": "The recall bonus moves recalled tickets up the line.",
+          "summaryHtml": "<p>The recall bonus moves recalled tickets up the line.</p>",
+          "after": {
+            "round": 2,
+            "id": "h4",
+            "kind": "html",
+            "source": null,
+            "html": "<style>\n  body { margin: 0; padding: 16px 0; font-family: system-ui, sans-serif; }\n  .ticket { max-width: 260px; margin: 0 auto; background: #fff; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.15); overflow: hidden; border: 1px solid #e2e2e2; }\n  .head { background: #1f2937; color: #fff; padding: 10px 14px; display: flex; justify-content: space-between; font-size: 13px; font-weight: 700; }\n  .body { padding: 10px 14px; font-size: 13px; color: #111; }\n  .item { display: flex; justify-content: space-between; padding: 4px 0; }\n  button { width: 100%; padding: 9px 0; border: none; background: #2563eb; color: #fff; font-size: 14px; font-weight: 600; cursor: pointer; }\n</style>\n<div class=\"ticket\">\n  <div class=\"head\"><span>#482</span><span>Table 6</span></div>\n  <div class=\"body\">\n    <div class=\"item\"><span>Grilled salmon</span><span>x1</span></div>\n    <div class=\"item\"><span>Caesar salad</span><span>x1</span></div>\n    <div class=\"item\"><span>Sparkling water</span><span>x2</span></div>\n  </div>\n  <button>Confirm</button>\n</div>",
+            "sha": "22d5a3e98bc92a5b3b0c9b31e3d273cdc5e44418a219e1c6e2c2e3c1d67d359c"
+          },
+          "before": {
+            "round": 2,
+            "id": "h5",
+            "kind": "html",
+            "source": null,
+            "html": "<style>\n  body { margin: 0; padding: 16px 0; font-family: system-ui, sans-serif; background: #f3f4f6; }\n  .ticket { max-width: 300px; margin: 0 auto; background: #fff; border: 1px solid #d1d5db; padding: 10px 12px; font-size: 12px; line-height: 1.5; color: #374151; }\n  .ticket p { margin: 2px 0; }\n  .head { font-size: 12px; font-weight: 600; margin-bottom: 6px; color: #111; }\n  button { margin-top: 8px; padding: 6px 10px; font-size: 12px; background: #e5e7eb; border: 1px solid #9ca3af; border-radius: 4px; color: #111; cursor: pointer; }\n</style>\n<div class=\"ticket\">\n  <div class=\"head\">Order #482 — Table 6 — Placed 6:42 PM — Status: Awaiting confirmation</div>\n  <p>1x Grilled salmon</p>\n  <p>1x Caesar salad</p>\n  <p>2x Sparkling water</p>\n  <p>Estimated prep time: 12 minutes</p>\n  <button>Confirm order now, please</button>\n</div>",
+            "sha": "d2f4bf94fc4f9fb3efc463751e1b1558f6c726ee18d6c6cb32ce16e89d5afe7e"
+          }
+        },
+        {
+          "title": "Station layout",
+          "after": {
+            "round": 2,
+            "id": "h6",
+            "kind": "html",
+            "source": null,
+            "html": "<style>\n  body { margin: 0; padding: 16px 0; font-family: system-ui, sans-serif; }\n  .row { display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: #fff; border: 1px solid #e2e2e2; border-radius: 8px; max-width: 340px; margin: 0 auto; font-size: 14px; color: #111; }\n  .row b { font-weight: 700; }\n  .dot { width: 6px; height: 6px; border-radius: 50%; background: #9ca3af; }\n</style>\n<div class=\"row\"><b>#482</b><span class=\"dot\"></span><span>Table 6</span><span class=\"dot\"></span><span>3 items</span></div>",
+            "sha": "f9a5a0eae4bfb8e37f564df601089bf20340fd0664dc81f55ce23de254ede822"
+          },
+          "before": null
+        }
+      ],
+      "title": "Screens this change touches"
+    },
+    {
+      "round": 2,
       "id": "q1",
       "kind": "question",
       "prompt": "Does the redesigned ticket match the routing flow (Placed -> In prep -> Ready -> Served) we discussed?",
@@ -130,7 +171,7 @@
       "context": [
         {
           "round": 2,
-          "id": "h4",
+          "id": "h7",
           "kind": "html",
           "source": null,
           "html": "<style>\n  body { margin: 0; padding: 16px 56px 16px 16px; font-family: system-ui, sans-serif; background: #f3f4f6; }\n  .flow { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }\n  .ticket { background: #fff; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.15); overflow: hidden; border: 1px solid #e2e2e2; }\n  .head { background: #1f2937; color: #fff; padding: 10px 14px; display: flex; justify-content: space-between; font-size: 13px; font-weight: 700; }\n  .body { padding: 10px 14px 12px; font-size: 13px; color: #111; }\n  .chip { display: inline-block; margin-top: 8px; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; }\n  .chip.placed { background: #dbeafe; color: #1e40af; }\n  .chip.prep { background: #fef3c7; color: #92400e; }\n  .chip.ready { background: #dcfce7; color: #166534; }\n  .chip.served { background: #e5e7eb; color: #374151; }\n  button { width: 100%; padding: 9px 0; border: none; background: #2563eb; color: #fff; font-size: 14px; font-weight: 600; cursor: pointer; }\n  button:disabled { background: #9ca3af; cursor: default; }\n</style>\n<div class=\"flow\">\n  <div class=\"ticket\">\n    <div class=\"head\"><span>#482</span><span>Table 6</span></div>\n    <div class=\"body\"><div>Grilled salmon x1</div><span class=\"chip placed\">Placed</span></div>\n    <button>Confirm</button>\n  </div>\n  <div class=\"ticket\">\n    <div class=\"head\"><span>#482</span><span>Table 6</span></div>\n    <div class=\"body\"><div>Grilled salmon x1</div><span class=\"chip prep\">In prep</span></div>\n    <button>Mark ready</button>\n  </div>\n  <div class=\"ticket\">\n    <div class=\"head\"><span>#482</span><span>Table 6</span></div>\n    <div class=\"body\"><div>Grilled salmon x1</div><span class=\"chip ready\">Ready for pickup</span></div>\n    <button>Mark served</button>\n  </div>\n  <div class=\"ticket\">\n    <div class=\"head\"><span>#482</span><span>Table 6</span></div>\n    <div class=\"body\"><div>Grilled salmon x1</div><span class=\"chip served\">Served</span></div>\n    <button disabled>Served</button>\n  </div>\n</div>",
@@ -219,7 +260,7 @@
       "context": [
         {
           "round": 2,
-          "id": "h5",
+          "id": "h8",
           "kind": "html",
           "source": null,
           "html": "<style>\n  body { margin: 0; padding: 16px 56px 16px 16px; font-family: system-ui, sans-serif; background: #f3f4f6; }\n  .palettes { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }\n  .palette { background: #fff; border: 1px solid #e2e2e2; border-radius: 10px; padding: 12px 14px 8px; }\n  .name { font-size: 12px; font-weight: 700; color: #374151; padding-bottom: 8px; }\n  .chip { display: inline-block; margin: 0 6px 6px 0; padding: 4px 10px; border-radius: 999px; border: 1px solid transparent; font-size: 12px; font-weight: 600; }\n  .contrast .prep { background: #92400e; color: #fff; }\n  .contrast .rush { background: #991b1b; color: #fff; }\n  .contrast .ready { background: #166534; color: #fff; }\n  .pastel .prep { background: #fef3c7; color: #92400e; }\n  .pastel .rush { background: #fee2e2; color: #991b1b; }\n  .pastel .ready { background: #dcfce7; color: #166534; }\n  .mono .prep { background: #e5e7eb; color: #111827; }\n  .mono .rush { background: #111827; color: #fff; }\n  .mono .ready { background: #fff; color: #111827; border-color: #111827; }\n</style>\n<div class=\"palettes\">\n  <div class=\"palette contrast\">\n    <div class=\"name\">High-contrast</div>\n    <span class=\"chip prep\">In prep</span><span class=\"chip rush\">Rush</span><span class=\"chip ready\">Ready for pickup</span>\n  </div>\n  <div class=\"palette pastel\">\n    <div class=\"name\">Pastel</div>\n    <span class=\"chip prep\">In prep</span><span class=\"chip rush\">Rush</span><span class=\"chip ready\">Ready for pickup</span>\n  </div>\n  <div class=\"palette mono\">\n    <div class=\"name\">Monochrome</div>\n    <span class=\"chip prep\">In prep</span><span class=\"chip rush\">Rush</span><span class=\"chip ready\">Ready for pickup</span>\n  </div>\n</div>",
@@ -258,7 +299,7 @@
           "description": "Compact, single line",
           "block": {
             "round": 2,
-            "id": "h6",
+            "id": "h9",
             "kind": "html",
             "source": null,
             "html": "<style>\n  body { margin: 0; padding: 16px 0; font-family: system-ui, sans-serif; }\n  .row { display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: #fff; border: 1px solid #e2e2e2; border-radius: 8px; max-width: 340px; margin: 0 auto; font-size: 14px; color: #111; }\n  .row b { font-weight: 700; }\n  .dot { width: 6px; height: 6px; border-radius: 50%; background: #9ca3af; }\n</style>\n<div class=\"row\"><b>#482</b><span class=\"dot\"></span><span>Table 6</span><span class=\"dot\"></span><span>3 items</span></div>",
@@ -270,7 +311,7 @@
           "description": "Spacious, three lines",
           "block": {
             "round": 2,
-            "id": "h7",
+            "id": "h10",
             "kind": "html",
             "source": null,
             "html": "<style>\n  body { margin: 0; padding: 16px 0; font-family: system-ui, sans-serif; }\n  .card { max-width: 340px; margin: 0 auto; padding: 18px; background: #fff; border: 1px solid #e2e2e2; border-radius: 10px; }\n  .line { padding: 6px 0; font-size: 15px; color: #111; border-bottom: 1px solid #f0f0f0; }\n  .line:last-child { border-bottom: none; }\n  .line.title { font-size: 18px; font-weight: 700; }\n</style>\n<div class=\"card\">\n  <div class=\"line title\">Order #482</div>\n  <div class=\"line\">Table 6</div>\n  <div class=\"line\">3 items</div>\n</div>",
