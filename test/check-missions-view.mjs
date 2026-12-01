@@ -207,6 +207,10 @@ async function main() {
     assert.equal((await post('/api/mission/RELEASED_ONE', { title: 'Released one', state: 'released', phase: 'landing' })).status, 200);
     assert.equal((await post('/api/mission/STALLED_ONE', { title: 'Stalled one', state: 'working', phase: 'direct' })).status, 200);
     assert.equal((await post('/api/mission/STALLED_ONE/session', { pid: await deadPid() })).status, 200);
+    const parkedBoard = await postBoard(port, SECRET, { title: 'Parked board', mission: 'PARKED_ONE', blocks: [{ kind: 'markdown', text: 'Shown.' }] });
+    assert.equal((await post('/api/mission/PARKED_ONE', { title: 'Parked one', state: 'working', phase: 'direct' })).status, 200);
+    assert.equal((await post('/api/mission/PARKED_ONE/session', { pid: await deadPid() })).status, 200);
+    assert.equal((await post('/api/mission/PARKED_ONE', { state: 'parked', waitingOn: 'PostgreSQL lands', next: 'start PARKED_ONE' })).status, 200);
     const needsBoard = await postBoard(port, SECRET, { title: 'Needs board', mission: 'NEEDS_ONE',
       blocks: [{ kind: 'question', prompt: 'Which?', widget: 'single', options: [{ label: 'A' }, { label: 'B' }] }] });
     // Retired (ADR 147), each with a round still asking and its session gone: one with a PR
@@ -225,16 +229,22 @@ async function main() {
       'needs-you': ['NEEDS_ONE'],
       working: ['WORKING_ONE', 'WORKING_TWO'],
       waiting: ['QUEUED_ONE', 'RETIRED_OPEN', 'WAITING_ONE'],
+      parked: ['PARKED_ONE'],
       stalled: ['STALLED_ONE'],
       released: ['RELEASED_ONE'],
     };
 
-    await check('each mission shows in its derived state\'s column, queued and retired with open work under waiting, retired with none nowhere, on first paint and once live', async () => {
+    await check('each mission shows in its derived state\'s column, queued and retired with open work under waiting, parked in its own column with what it waits for and its resume line, retired with none nowhere, on first paint and once live', async () => {
       const page = await rawRequest(port, 'GET', '/', { headers: { [SECRET_HEADER]: SECRET } });
       const served = parseHTML(page.body);
       assert.deepEqual(columns(served), expected);
       assert.deepEqual(served.querySelectorAll('h2.mission-col-head span.mission-badge').map(n => n.textContent),
-        ['Needs you', 'Working', 'Waiting', 'Stalled', 'Released'], 'the last column reads Released (ADR 130)');
+        ['Needs you', 'Working', 'Waiting', 'Parked', 'Stalled', 'Released'], 'the last column reads Released (ADR 130)');
+      const parked = cardFor(served, 'PARKED_ONE');
+      assert.deepEqual(parked.querySelectorAll('p.mission-fact').map(n => [n.querySelector('span.mission-label').textContent, n.textContent]),
+        [['Waiting on', 'Waiting onPostgreSQL lands'], ['Resume', 'Resumestart PARKED_ONE']], 'its session gone on purpose, never said to have gone');
+      assert.equal(parked.querySelector('span.mission-tag'), null, 'its column says Parked, so no tag repeats it');
+      assert.equal(parked.querySelector('a.mission-link').getAttribute('href'), `/b/${parkedBoard.boardId}`);
       assert.equal(cardFor(served, 'QUEUED_ONE').querySelector('span.mission-tag').textContent, 'Queued');
       const retired = cardFor(served, 'RETIRED_OPEN');
       assert.deepEqual([retired.querySelector('span.mission-tag').textContent, retired.querySelector('span.mission-tag').getAttribute('title')],
@@ -713,6 +723,42 @@ async function main() {
       assert.deepEqual(cardFor(doc, 'HUNG_BAD').querySelectorAll('p[data-hang]').map(l => l.textContent), ['Hung: Build the card, 5 min ago, resumed']);
       assert.equal(cardFor(doc, 'HUNG_BAD').querySelector('p[data-hang-older]'), null, 'the malformed entries are not counted either');
       assert.ok(cardFor(doc, 'HUNG_BESIDE'), 'the card beside it renders');
+    });
+
+    await check('a tab whose blocked job ended reads ended under Released with when it leaves and no Stop, never needs you; one quiet 24 hours is gone; one blocked on a usage limit, a browser sign-in or a question needs you; the counts follow the columns', async () => {
+      const missionCounts = async () => JSON.parse((await rawRequest(port, 'GET', '/api/missions', { headers: { [SECRET_HEADER]: SECRET } })).body).counts;
+      const before = await missionCounts();
+      const ago = ms => new Date(Date.now() - ms).toISOString();
+      const job = (id, fields) => ({ id, pid: null, procStart: null, kind: 'bg', jobId: id.slice(0, 8), cwd: '/Users/pm/work/repo-a', login: null,
+        name: id, status: 'blocked', reason: 'awaiting your yes', lastActiveAt: ago(3 * 3600_000 + 30_000), ...fields });
+      assert.equal((await post('/api/sessions', { intervalMs: 600_000, sessions: [
+        job('e0000001-ended', {}),
+        job('e0000002-a-day-quiet', { lastActiveAt: ago(24 * 3600_000 + 1000) }),
+        job('e0000003-usage-limit', { blockedOn: 'usage-limit', reason: 'weekly limit' }),
+        job('e0000004-sign-in', { blockedOn: 'browser-sign-in', reason: 'sign in in Chrome' }),
+        job('e0000005-question', { blockedOn: 'question', lastActiveAt: ago(25 * 3600_000), reason: 'reply yes to merge' }),
+      ] })).status, 200);
+      const after = await missionCounts();
+      assert.deepEqual(Object.fromEntries(Object.keys(after).filter(k => after[k] !== (before[k] || 0)).map(k => [k, after[k] - (before[k] || 0)])),
+        { released: 1, needsYou: 3 });
+      const page = await rawRequest(port, 'GET', '/', { headers: { [SECRET_HEADER]: SECRET } });
+      const tab = await openMissionsTab();
+      try {
+        for (const doc of [parseHTML(page.body), tab.document]) {
+          const cols = columns(doc);
+          const where = key => Object.keys(cols).filter(c => cols[c].includes(key));
+          assert.deepEqual(['e0000001-ended', 'e0000002-a-day-quiet', 'e0000003-usage-limit', 'e0000004-sign-in', 'e0000005-question'].map(id => where(`tab:${id}`)),
+            [['released'], [], ['needs-you'], ['needs-you'], ['needs-you']]);
+          const ended = cardFor(doc, 'tab:e0000001-ended');
+          assert.deepEqual([ended.querySelector('p[data-ended]').textContent, ended.querySelector('p.tab-reason').textContent],
+            ['Ended 3 h ago · leaves in 21 h', 'Last blocked: awaiting your yes']);
+          assert.equal(ended.querySelector('button.mission-stop'), null, 'an ended job has no session to stop');
+          assert.equal(cardFor(doc, 'tab:e0000003-usage-limit').querySelector('p[data-ended]'), null);
+        }
+      } finally {
+        tab.restoreFetch();
+        await post('/api/sessions', { intervalMs: 600_000, sessions: [] });
+      }
     });
   } finally {
     server.close();

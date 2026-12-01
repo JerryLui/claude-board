@@ -122,7 +122,7 @@ never standing, and never more than one at a time. _Avoid_: toast, banner (the m
 hint (names the per-option text this product deleted), cue (ADR 20 spends it on the Banner's
 naming).
 
-**Block**: the atomic piece of a board — markdown, code, mermaid, html, compare, or question.
+**Block**: the atomic piece of a board — markdown, code, mermaid, html, compare, strip, or question.
 Everything a board shows is one, drawn as a titled card. _Avoid_: section, element, card (the
 look, not the thing).
 
@@ -139,8 +139,15 @@ Chrome, never a comment target, and never a type caption. _Avoid_: caption, kick
 (`context` is a field on a question, not a kind).
 
 **Wrapper block**: a block that renders no content of its own, only structure around blocks
-that do — `question` and `compare`. Chrome as far as commenting goes: never Commentable itself,
+that do — `question`, `compare` and `strip`. Chrome as far as commenting goes: never Commentable itself,
 though a rendered block nested inside it still is. _Avoid_: container, layout block.
+
+**Strip**: a top-level block of screenshots, each Shot's after Stage in one row, its before Stage
+one click away and its note folded. _Avoid_: gallery, evidence page.
+
+**Shot**: one screen in a Strip — a title, an optional note, an after Stage and, on a changed
+screen, a before Stage. A comment on either Stage names its Shot. _Avoid_: screenshot (the image
+inside), frame.
 
 **Explainer**: the one to three sentences a question carries under its prompt, on the card's full
 row above the options and the context, saying what is being decided and what it changes — markdown by value in the question's
@@ -338,12 +345,13 @@ hover, keyboard focus or while its question is open, and always on a screen with
 a Fire or Merge it offers stays shown. _Avoid_: tile, row.
 
 **Mission state**: the column a Mission shows in, derived on every read: needs you, working,
-waiting, stalled or released. Between merge and Released a Mission is working, or needs you
+waiting, parked, stalled or released. Between merge and Released a Mission is working, or needs you
 while a release step waits on the person. Needs you is any linked board whose newest round is
 still open and asks the person a question or was posted Awaited, a Lapsed one included, or holding such a round a hand-over reopened, behind a later round or not; waiting is the Mission waiting on
-something else (a check, another PR, a Queued launch). A parked Mission, stopped at a spin-down
-as its session's last act, shows under waiting tagged Parked with the line that resumes it, or
-under needs you tagged Parked while a round it left waits on the person; it never reads stalled.
+something else (a check, another PR, a Queued launch). A parked Mission, its session ended on purpose
+while its work waits (a spin-down, the person's hold, a date, another PR), parked as that
+session's last act, shows in its own column with what it waits for and the line that resumes
+it, or under needs you tagged Parked while a round it left waits on the person; it never reads stalled.
 _Avoid_: status (collides with the Packet's), phase (grill, direct or landing), column, landed
 (the name before Released).
 
@@ -376,7 +384,9 @@ pending, backlog, deferred.
 **Action**: the answer a `single` question names in its `action` field, `fire` or `merge`, its
 yes being option 0. While its round is its board's newest and waits on an answer, the Mission's
 card offers it: Fire as a button whose click is that round's Send, Merge as a link to the brief
-at its merge question, which answers nothing. _Avoid_: shortcut, quick answer, command.
+at its merge question, which answers nothing. A Fire's yes records the Fire on the Mission, save
+in a round whose answers carry a note or which holds a comment: its session answers those first
+and records the Fire itself. _Avoid_: shortcut, quick answer, command.
 
 **Order**: a Stop or a comment sent from a Mission's card, for the Master Chief to carry to the
 Live session and mark relayed. A request, never a signal: the board ends no process. _Avoid_:
@@ -387,9 +397,11 @@ with the answer, rather than by a Send on the page. _Avoid_: forwarded, proxied,
 
 **Tab card**: a card on the Missions view for an agent session no Mission launched, a tab the
 person started by hand or a background job, reported by the Session watcher and held only in the
-daemon's memory: its name shows while it runs and is never stored. In Needs you while a round it
-posted waits on the person or it is blocked, else Working while busy, else Waiting with "your
-turn". It is a Mission card in shape, as tall as its text and its long fields cut short
+daemon's memory: its name shows while it runs and is never stored. Ended, under Released with no
+Stop, when it is a background job with no process, tied to no Mission and blocked on nothing the
+person clears (a usage limit, a browser sign-in or a question it still holds for the person), leaving 24 hours after its last activity;
+else in Needs you while a round it posted waits on the person or it is blocked, else Working
+while busy, else Waiting with "your turn". It is a Mission card in shape, as tall as its text and its long fields cut short
 under the same fold; while rounds it posted wait on the person, the whole card opens the first. It takes Orders like a Mission's card and counts toward no launch cap. A session a Mission
 holds is that Mission's card, never a Tab card, and a blocked background job left by a session
 whose every Mission is Released or held by another session is no card. _Avoid_: session card, tab

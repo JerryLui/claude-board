@@ -3002,6 +3002,7 @@ function mapStages(blocks, fn) {
     if (b.left && b.left.block) out.left = { ...b.left, block: visit(b.left.block) };
     if (b.right && b.right.block) out.right = { ...b.right, block: visit(b.right.block) };
     if (Array.isArray(b.options)) out.options = b.options.map(o => (o && o.block ? { ...o, block: visit(o.block) } : o));
+    if (Array.isArray(b.shots)) out.shots = b.shots.map(s => (s ? { ...s, after: visit(s.after), before: visit(s.before) } : s));
     return out;
   };
   return (blocks || []).map(visit);
@@ -3318,6 +3319,29 @@ function renderCompareBlock(block, board, commentsByBlock, historical, folds = t
 </section>`;
 }
 
+function renderStripShot(shot, n, board, commentsByBlock, historical) {
+  const title = `<span class="strip-shot-title">${escHtml(shot.title)}</span>`;
+  const after = shot.after ? renderHtmlBlock(shot.after, board, commentsByBlock, historical, false, true, title) : '';
+  const note = shot.summaryHtml
+    ? `<details class="card-details strip-note"><summary>Note</summary><div class="md-content">${shot.summaryHtml}</div></details>`
+    : '';
+  const before = shot.before
+    ? `<details class="strip-before"><summary>Before</summary>${renderHtmlBlock(shot.before, board, commentsByBlock, historical, false, true, '')}</details>`
+    : '';
+  return `<div class="strip-shot" role="listitem" data-shot="${n}">${after}${note}${before}</div>`;
+}
+
+function renderStripBlock(block, board, commentsByBlock, historical) {
+  const shots = block.shots || [];
+  const count = `<span class="strip-count">${shots.length} ${shots.length === 1 ? 'screen' : 'screens'}</span>`;
+  return `
+<section class="block strip-block" data-block-id="${escAttr(block.id)}" data-block-kind="strip">
+  ${cardHead(cardTitle(block.title), count, statusChip(block.status))}${cardSummary(block)}
+  <div class="strip-row" role="list">${shots.map((shot, i) => renderStripShot(shot, i + 1, board, commentsByBlock, historical)).join('')}</div>
+  ${cardDetails(block)}
+</section>`;
+}
+
 /** Dispatch by block kind. `historical` (default false) is true once the block's
  * round has been sent — see renderQuestionBlock for the answer widgets; every
  * other kind threads it into its own commentArea() too, so a sent round's comment
@@ -3343,6 +3367,7 @@ export function renderBlock(block, board, commentsByBlock, historical = false, f
     case 'code': return renderCodeBlock(block);
     case 'html': return renderHtmlBlock(block, board, commentsByBlock, historical, fullpage, folds);
     case 'compare': return renderCompareBlock(block, board, commentsByBlock, historical, folds);
+    case 'strip': return renderStripBlock(block, board, commentsByBlock, historical);
     default: return '';
   }
 }

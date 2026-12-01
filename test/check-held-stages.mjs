@@ -370,6 +370,31 @@ async function main() {
     assert.match(frame(added.id).getAttribute('srcdoc'), /SHOWN-EARLIER/, 'it goes out whole');
   });
 
+  await check('a Send push holds every strip shot stage, after and before alike, and its board carries each shot side without its html', async () => {
+    const strip = {
+      kind: 'strip',
+      title: 'Pictures',
+      shots: [
+        { title: 'Case list', after: stage('<p>LIST-AFTER</p>'), before: stage('<p>LIST-BEFORE</p>') },
+        { title: 'Settings', after: stage('<p>SETTINGS-AFTER</p>') },
+      ],
+    };
+    const { boardId } = await post({ title: 'Strip held', blocks: [strip, yesNo('Ship it?')] });
+    const [storedStrip, question] = stored(boardId).blocks;
+    const sides = storedStrip.shots.flatMap(s => [s.after, s.before]).filter(Boolean);
+    const sse = await openStream(boardId, '?stages=held');
+    const sent = nextEvent(sse, 'submitted');
+    await submit(boardId, 1, [{ id: question.id, choice: 'yes' }]);
+    const { data } = await sent;
+    const frag = parseHTML(`<div>${data.html}</div>`);
+    assert.deepEqual(sides.map(b => {
+      const frame = frameOf(frag, b.id);
+      return [b.id, frame.getAttribute('data-sha'), frame.hasAttribute('data-held'), frame.getAttribute('srcdoc')];
+    }), sides.map(b => [b.id, b.sha, true, null]));
+    const without = side => { const { html: _html, ...rest } = side; return rest; };
+    assert.deepEqual(data.board.blocks.find(b => b.id === storedStrip.id).shots, storedStrip.shots.map(s => ({ ...s, after: without(s.after), before: s.before && without(s.before) })));
+  });
+
   await check('a tab running the page script from before held frames, whose stream declares nothing, never receives a held stage: its amend and Send pushes carry every stage whole, with the html on its board', async () => {
     const { boardId } = await post({ title: 'Old script', blocks: [yesNo('Right?'), stage('<p>OLD-SCRIPT-STAGE</p>')] });
     const { es } = await openTab(boardId);

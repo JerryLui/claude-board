@@ -1968,10 +1968,7 @@ export function filterThreads(threads, query) {
  * server renders the first paint with it and indexScript carries its source to repaint
  * from every later fetch, so the two can never draw a card differently.
  *
- * Five columns by derived state (`view`), queued and parked shown under waiting with their
- * tags, a parked card's `next` read as the line that resumes it, and a parked mission whose
- * round waits on the PM tagged Parked under needs you; a
- * retired mission's card is tagged Retired, under waiting unless released (ADR 147). A card's Fire or
+ * Columns by derived state (`view`); a retired mission's card is tagged Retired, under waiting unless released (ADR 147). A card's Fire or
  * Merge button exists only while `actions` holds that kind, which the daemon fills only
  * from a round still waiting on the PM. Fire carries what a click submits; Merge is a
  * link to the brief at its merge question, and the summary shows whole beside it. Stop
@@ -1998,7 +1995,7 @@ function missionsParts(overview, ui) {
   var esc = function (s) {
     return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   };
-  var COLUMNS = [['needs-you', 'Needs you'], ['working', 'Working'], ['waiting', 'Waiting'], ['stalled', 'Stalled'], ['released', 'Released']];
+  var COLUMNS = [['needs-you', 'Needs you'], ['working', 'Working'], ['waiting', 'Waiting'], ['parked', 'Parked'], ['stalled', 'Stalled'], ['released', 'Released']];
   var ACTION_LABELS = { fire: 'Fire', merge: 'Merge' };
   // A card's title past this many characters may be cut at its clamp, so the card
   // carries the fold that shows it whole.
@@ -2031,9 +2028,8 @@ function missionsParts(overview, ui) {
     return 'Hung: ' + hang.agent + ', ' + (ago === 'now' ? 'just now' : ago + ' ago') + ', ' + HANG_OUTCOMES[hang.outcome];
   }
 
-  // A queued mission and a parked one wait, each tagged as such on its card.
   function columnOf(m) {
-    return m.view === 'queued' || m.view === 'parked' ? 'waiting' : m.view;
+    return m.view === 'queued' ? 'waiting' : m.view;
   }
 
   function orderLines(list, live, sent) {
@@ -2171,8 +2167,7 @@ function missionsParts(overview, ui) {
     // A retired mission is listed only while it has open work (ADR 147).
     var foot = m.retired ? '<span class="mission-tag mission-retired" title="' + esc('Retired ' + m.retiredAt) + '">Retired</span>'
       : m.view === 'queued' ? '<span class="mission-tag">Queued</span>' : '';
-    // Parked at a spin-down: on its own, or beside the round it left for the PM.
-    if (parked) foot += '<span class="mission-tag mission-parked">Parked</span>';
+    if (parked && m.view !== 'parked') foot += '<span class="mission-tag mission-parked">Parked</span>';
     var prs = Array.isArray(m.prs) ? m.prs : [];
     for (var p = 0; p < prs.length; p++) {
       var pr = prs[p];
@@ -2231,12 +2226,19 @@ function missionsParts(overview, ui) {
     var out = '<div class="mission-text">';
     if (where.length) out += '<div class="mission-ident"><span class="mission-key">' + where.join(', ') + '</span></div>';
     out += cardTitle(title, href, tip);
-    if (t.reason) out += '<p class="mission-summary tab-reason">' + esc('Blocked: ' + t.reason) + '</p>';
+    var ended = t.state === 'ended';
+    if (t.reason) out += '<p class="mission-summary tab-reason">' + esc((ended ? 'Last blocked: ' : 'Blocked: ') + t.reason) + '</p>';
+    if (ended) {
+      var quiet = age(t.lastActiveAt);
+      var leaves = Math.max(1, Math.ceil((Date.parse(t.leavesAt) - nowMs) / 3600000));
+      out += '<p class="mission-fact" data-ended title="' + esc('Last active ' + t.lastActiveAt + '\nLeaves ' + t.leavesAt) + '">'
+        + esc('Ended ' + (quiet === 'now' ? 'just now' : quiet + ' ago') + ' · leaves in ' + leaves + ' h') + '</p>';
+    }
     out += moreFold(key, t.reason || title.length > FOLD_TITLE_CHARS);
     out += '</div>';
     var foot = '<span class="mission-tag tab-tag">tab</span>' + (t.yourTurn ? '<span class="mission-tag tab-turn">your turn</span>' : '');
     return cardShell({
-      key: key, view: t.state, className: 'mission-card tab-card', inner: out, orders: t.orders, live: true, foot: foot, href: href,
+      key: key, view: t.state, className: 'mission-card tab-card', inner: out, orders: t.orders, live: !ended, foot: foot, href: href,
       label: title, tip: tip, placeholder: 'A note for this tab’s session',
     });
   }
@@ -2262,7 +2264,7 @@ function missionsParts(overview, ui) {
     c.cards.push({ key: m.key, html: card(m) });
   });
   tabs.forEach(function (t) {
-    var c = byCol[t.state];
+    var c = byCol[t.state === 'ended' ? 'released' : t.state];
     if (!c) return;
     c.count += 1;
     c.cards.push({ key: TAB_KEY_PREFIX + t.id, html: tabCard(t) });

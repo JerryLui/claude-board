@@ -2732,8 +2732,7 @@ async function handleSubmit(req, res, id, home, sse, stranded, stream, waiting, 
   writeBoardImages(board.id, [...files].filter(([name]) => kept.has(name)), home);
   writeBoard(board, home);
   writePage(board.id, pageHtml, home);
-  // A round answered Fire records it on the board's mission here, so the Fire reaches the
-  // mission however the grill session that asked has fared (ADR 125). `via: 'card'` is the
+  // A round answered Fire records it on the board's mission here (ADR 125). `via: 'card'` is the
   // mission card's own submit; a Send or a relay is the round's. Guarded like the post's
   // `linkBoard`: the round is already sent and written, so a failed mission write is
   // warned and the submit goes on. `broadcastWaiting` below publishes `missions` for it.

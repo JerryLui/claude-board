@@ -31,8 +31,8 @@ import { processStartUtc } from './proc-start.mjs';
 export { SAFE_MISSION_KEY, assertMissionKey, MISSION_RETENTION_MS };
 
 export const PHASES = ['grill', 'direct', 'landing'];
-/** `parked` is a mission that stopped at a spin-down (src/spin-down.mjs), written as its
- * session's last act: it reads parked, or needs-you while a round waits on the PM. */
+/** `parked` is written as a mission's session's last act: it reads parked, or needs-you
+ * while a round waits on the PM. */
 export const STORED_STATES = ['needs-you', 'working', 'waiting', 'queued', 'released', 'parked'];
 /** A PR's state as the session watcher reads it from GitHub at the PR's head commit,
  * `closed` being one closed without merging. */
@@ -1209,8 +1209,11 @@ export function resentOrder(key, id, { home = boardHome(), now = Date.now() } = 
  * `action: 'fire'` with option 0. Any other pick, or a round with no such question, fires
  * nothing. */
 export function roundFired(board, round) {
-  return questionBlocks(board).some(q => {
-    if (q.round !== round || q.action !== 'fire' || q.widget !== 'single' || !q.options?.length) return false;
+  const questions = questionBlocks(board).filter(q => q.round === round);
+  if (questions.some(q => board.answers?.[q.id]?.note?.trim())) return false;
+  if ((board.comments || []).some(c => c.round === round)) return false;
+  return questions.some(q => {
+    if (q.action !== 'fire' || q.widget !== 'single' || !q.options?.length) return false;
     const answer = board.answers?.[q.id];
     return !!answer && answer.status === 'answered' && answer.choice === q.options[0].label;
   });
@@ -1218,8 +1221,7 @@ export function roundFired(board, round) {
 
 /** A submit that fired its round (`roundFired`): records `fire: { at, by }` on the board's
  * mission, `by` being `'card'` for a click on the mission's card and `'round'` for a Send or
- * a relay. The board writes it itself, so a Fire lands on the mission whether or not the
- * grill session that asked is still there to copy it. Answers the stored record, or null
+ * a relay. Answers the stored record, or null
  * when the round fired nothing or the board has no mission. */
 export function recordFire(board, round, by, { home = boardHome(), now = Date.now() } = {}) {
   if (!board.mission || !roundFired(board, round)) return null;

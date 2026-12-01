@@ -50,6 +50,9 @@ function toPostableBlock(block) {
   if (Array.isArray(rest.context)) rest.context = rest.context.map(toPostableBlock);
   if (rest.left) rest.left = { ...rest.left, block: toPostableBlock(rest.left.block) };
   if (rest.right) rest.right = { ...rest.right, block: toPostableBlock(rest.right.block) };
+  if (Array.isArray(rest.shots)) {
+    rest.shots = rest.shots.map(({ summaryHtml, ...shot }) => ({ ...shot, after: toPostableBlock(shot.after), before: toPostableBlock(shot.before) }));
+  }
   if (Array.isArray(rest.options)) {
     rest.options = rest.options.map(o => ('block' in o) ? { ...o, block: toPostableBlock(o.block) } : o);
   }

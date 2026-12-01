@@ -12,7 +12,7 @@ import { startServer } from '../src/server.mjs';
 import { SECRET_HEADER } from '../src/secret.mjs';
 import { readBoard, readMission, writeBoard, writeMission, pruneStore, MISSION_RETENTION_MS } from '../src/store.mjs';
 import { createBoard } from '../src/board.mjs';
-import { createSessionList } from '../src/sessions.mjs';
+import { createSessionList, ENDED_TAB_MS } from '../src/sessions.mjs';
 import {
   missionsOverview, missionView, getMissionView, launchMission, bindSession, joinMission, leaveMission, leaverHandedOver, upsertMission, bindingFor, deriveState, pidAlive, MAX_WORKING, MAX_ALIVE, STALL_SILENCE_MS, UNBOUND_GRACE_MS, RELEASED_VISIBLE_MS,
 } from '../src/missions.mjs';
@@ -1064,6 +1064,22 @@ async function main() {
     }
   });
 
+  await check('the overview reads an ended tab on its own clock: ended while its last activity is under 24 hours old, gone once the clock passes it', () => {
+    const dir = scratchHome('cache-ended');
+    const clock = { t: Date.parse('2026-10-29T12:00:00Z') };
+    const sessions = createSessionList();
+    try {
+      sessions.replace({ intervalMs: 60_000, sessions: [{ id: 'f0000001-ended', pid: null, procStart: null, kind: 'bg', jobId: 'f0000001', cwd: '/Users/pm/work/repo',
+        login: null, name: null, status: 'blocked', reason: 'done', lastActiveAt: new Date(clock.t - 3600_000).toISOString() }] });
+      const cache = createMissionsCache({ home: dir, now: () => clock.t, sessions });
+      assert.deepEqual(cache.overview().tabs.map(t => [t.id, t.state]), [['f0000001-ended', 'ended']]);
+      clock.t += ENDED_TAB_MS;
+      assert.deepEqual(cache.overview().tabs, []);
+    } finally {
+      sessions.close();
+    }
+  });
+
   await check('a mission shows stalled when its session\'s process is gone', async () => {
     const gonePid = await deadPid();
     await post('/api/mission/DEAD_PID/launch', { phase: 'direct' });
@@ -1091,6 +1107,22 @@ async function main() {
     assert.equal(deriveState(at(STALL_SILENCE_MS - 1000), { home, now, isAlive: alive }), 'working');
     assert.equal(deriveState({ ...at(minutes(600)), state: 'waiting' }, { home, now, isAlive: alive }), 'waiting');
     assert.equal(deriveState({ ...at(minutes(600)), state: 'released' }, { home, now, isAlive: () => false }), 'released', 'a released mission stays released after its session ends');
+  });
+
+  await check('a parked mission reads parked, never stalled or gone, whether its process is gone, it went silent or no process bound its launch, and counts under parked', () => {
+    const now = Date.parse('2026-10-28T12:00:00Z');
+    const quiet = iso(now - STALL_SILENCE_MS - minutes(1));
+    for (const [what, session, isAlive] of [
+      ['its process gone', { pid: 4545, startedAt: iso(now - minutes(60)), seenAt: iso(now - minutes(1)) }, () => false],
+      ['silent past the stall', { pid: 4545, startedAt: iso(now - minutes(60)), seenAt: quiet }, () => true],
+      ['no process bound its launch', { startedAt: quiet, seenAt: quiet }, () => true],
+    ]) {
+      const m = { key: 'K', state: 'parked', phase: 'direct', boards: [], waitingOn: 'PostgreSQL lands', next: 'start K', session };
+      const view = missionView(m, { home, now, isAlive });
+      assert.deepEqual([view.view, view.gone], ['parked', null], what);
+      assert.equal(missionView({ ...m, state: 'working' }, { home, now, isAlive }).view, 'stalled', `${what}, while working`);
+      assert.equal(missionsOverview({ home, now, isAlive, records: [m] }).counts.parked, 1, what);
+    }
   });
 
   await check('a round asking for the PM reads needs-you ahead of stalled, whether the session is gone, silent or still there', () => {
@@ -1679,27 +1711,38 @@ async function main() {
     return { boardId: posted.body.boardId, qid: readBoard(posted.body.boardId, home).blocks[0].id };
   }
 
-  for (const [key, action, pick, route, fired] of [
-    ['FIRE_SENT', 'fire', 0, 'submit', true],
-    ['FIRE_RELAYED', 'fire', 0, 'relay', true],
-    ['FIRE_NOT_YET', 'fire', 1, 'submit', false],
-    ['MERGE_SENT', 'merge', 0, 'submit', false],
+  for (const [key, action, pick, route, fired, held] of [
+    ['FIRE_SENT', 'fire', 0, 'submit', 'round'],
+    ['FIRE_RELAYED', 'fire', 0, 'relay', 'round'],
+    ['FIRE_CARD', 'fire', 0, 'card', 'card'],
+    ['FIRE_NOT_YET', 'fire', 1, 'submit', null],
+    ['MERGE_SENT', 'merge', 0, 'submit', null],
+    ['FIRE_NOTED', 'fire', 0, 'submit', null, { note: 'only after the freeze lifts' }],
+    ['FIRE_CARD_NOTED', 'fire', 0, 'card', null, { note: 'does this touch billing?' }],
+    ['FIRE_RELAYED_NOTED', 'fire', 0, 'relay', null, { note: 'keep it behind the flag' }],
+    ['FIRE_COMMENTED', 'fire', 0, 'submit', null, { comment: 'what about the old rows?' }],
+    ['FIRE_CARD_COMMENTED', 'fire', 0, 'card', null, { comment: 'what about the old rows?' }],
+    ['FIRE_BLANK_NOTE', 'fire', 0, 'submit', 'round', { note: '  ' }],
   ]) {
-    const label = fired ? `records fire by 'round' on its mission` : 'records no fire';
-    await check(`a ${action} round answered with option ${pick} through ${route}, its grill session gone, ${label} and publishes missions`, async () => {
+    const how = held ? ` with ${held.note !== undefined ? `the note ${JSON.stringify(held.note)}` : 'a comment in its round'}` : '';
+    const label = fired ? `records fire by '${fired}' on its mission` : 'records no fire';
+    await check(`a ${action} round answered with option ${pick} through ${route}${how}, its grill session gone, ${label} and publishes missions`, async () => {
       const labels = action === 'fire' ? ['Fire /direct', 'Not yet'] : ['Merge', 'Hold'];
       const { boardId, qid } = await grillRound(key, action, labels);
       const stream = await missionsStream();
       try {
         const before = Date.now();
-        const answers = [{ id: qid, status: 'answered', choice: labels[pick], note: '' }];
-        const body = route === 'relay' ? { round: 1, answers, words: 'fire it' } : { round: 1, action: 'send', answers, comments: [] };
-        const sent = await post(`/api/board/${boardId}/${route}`, body);
+        const answers = [{ id: qid, status: 'answered', choice: labels[pick], note: held?.note ?? '' }];
+        const comments = held?.comment ? [{ blockId: qid, text: held.comment }] : [];
+        const body = route === 'relay'
+          ? { round: 1, answers, words: 'fire it' }
+          : { round: 1, action: 'send', answers, comments, ...(route === 'card' ? { via: 'card' } : {}) };
+        const sent = await post(`/api/board/${boardId}/${route === 'relay' ? 'relay' : 'submit'}`, body);
         assert.equal(sent.status, 200, JSON.stringify(sent.body));
         await waitFor(() => stream.saw(key), { what: `a missions event for ${key}` });
         const { fire } = readMission(key, home);
         if (!fired) return assert.equal(fire, undefined);
-        assert.equal(fire.by, 'round');
+        assert.equal(fire.by, fired);
         assert.ok(Date.parse(fire.at) >= before - 1000, `fire.at is the submit's moment: ${fire.at}`);
         const view = (await getJson(`/api/mission/${key}`)).body;
         assert.deepEqual([view.live, view.view, view.actions], [false, 'waiting', []], 'the fired grill holds the mission no more and offers no Fire');

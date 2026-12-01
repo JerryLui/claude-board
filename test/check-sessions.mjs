@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { createBoard } from '../src/board.mjs';
 import { sessionsMovedOn } from '../src/missions.mjs';
-import { boardLink, createSessionList, deriveTabs, DEFAULT_INTERVAL_MS, MAX_SESSIONS, MAX_NAME_CHARS } from '../src/sessions.mjs';
+import { boardLink, createSessionList, deriveTabs, DEFAULT_INTERVAL_MS, ENDED_TAB_MS, MAX_SESSIONS, MAX_NAME_CHARS } from '../src/sessions.mjs';
 import { check, runMain } from './support.mjs';
 
 const T0 = Date.parse('2026-10-29T12:00:00.000Z');
@@ -116,6 +116,9 @@ async function main() {
         ['a relative cwd', { intervalMs: 30_000, sessions: [session({ cwd: CANARY })] }],
         ['an unknown status', { intervalMs: 30_000, sessions: [session({ status: CANARY })] }],
         ['a name that is not a string', { intervalMs: 30_000, sessions: [session({ name: { CANARY } })] }],
+        ['an unknown blockedOn', { intervalMs: 30_000, sessions: [session({ status: 'blocked', blockedOn: CANARY })] }],
+        ['a blockedOn on a session that is not blocked', { intervalMs: 30_000, sessions: [session({ blockedOn: 'usage-limit', name: CANARY })] }],
+        ['a lastActiveAt with an offset, not UTC', { intervalMs: 30_000, sessions: [session({ lastActiveAt: '2026-10-29T13:10:15+02:00', name: CANARY })] }],
         ['a repeated id', { intervalMs: 30_000, sessions: [session({ name: CANARY }), session({ pid: 4343 })] }],
         ['an interval under a second', { intervalMs: 999, sessions: [] }],
         ['too many sessions', { intervalMs: 30_000, sessions: Array.from({ length: MAX_SESSIONS + 1 }, (_, i) => session({ id: `s${i}`, name: CANARY })) }],
@@ -300,6 +303,49 @@ async function main() {
       ['b0000005-two-ties', 'needs-you'],
       ['b0000004-tab-left', 'waiting'],
     ]);
+  });
+
+  await check('a blocked job with no process tied to no mission reads ended, never needs you, and leaves 24 hours after its last activity; blocked on a usage limit, a browser sign-in or a question it holds for the PM, tied to an open mission, with its process alive, or listed with no last-activity time it reads needs you', () => {
+    const at = ms => new Date(ms).toISOString();
+    const recent = at(T0 - ENDED_TAB_MS + 60_000);
+    const job = (id, fields = {}) => session({ id, pid: null, procStart: null, kind: 'bg', jobId: id.slice(0, 8), status: 'blocked', reason: 'awaiting your yes', lastActiveAt: recent, ...fields });
+    const asking = questionBoard({ pid: null, procStart: null, id: 'd0000001-ended' });
+    const { list } = rig();
+    list.replace({
+      intervalMs: 30_000,
+      sessions: [
+        job('d0000001-ended'),
+        job('d0000002-a-day-quiet', { lastActiveAt: at(T0 - ENDED_TAB_MS) }),
+        job('d0000003-usage-limit', { blockedOn: 'usage-limit', lastActiveAt: at(T0 - 2 * ENDED_TAB_MS) }),
+        job('d0000004-sign-in', { blockedOn: 'browser-sign-in' }),
+        job('d0000005-tied-open'),
+        job('d0000006-live', { pid: 5800, procStart: '2026-10-29T10:00:00Z' }),
+        job('d0000007-older-watcher', { lastActiveAt: undefined }),
+        job('d0000008-question', { blockedOn: 'question', lastActiveAt: at(T0 - 2 * ENDED_TAB_MS) }),
+      ],
+    });
+    const tabs = deriveTabs({
+      now: T0,
+      sessions: list.entries(),
+      missions: [{ key: 'OPEN', state: 'waiting', session: { ended: { id: 'd0000005-tied-open' }, leftAt: recent } }],
+      boards: [boardLink(asking)],
+    });
+    assert.deepEqual(tabs.map(t => [t.id, t.state, t.leavesAt]), [
+      ['d0000001-ended', 'ended', at(T0 + 60_000)],
+      ['d0000003-usage-limit', 'needs-you', null],
+      ['d0000004-sign-in', 'needs-you', null],
+      ['d0000005-tied-open', 'needs-you', null],
+      ['d0000006-live', 'needs-you', null],
+      ['d0000007-older-watcher', 'needs-you', null],
+      ['d0000008-question', 'needs-you', null],
+    ]);
+    assert.deepEqual(tabs.map(t => [t.id, t.blockedOn, t.lastActiveAt]).filter(([, on]) => on), [
+      ['d0000003-usage-limit', 'usage-limit', at(T0 - 2 * ENDED_TAB_MS)],
+      ['d0000004-sign-in', 'browser-sign-in', recent],
+      ['d0000008-question', 'question', at(T0 - 2 * ENDED_TAB_MS)],
+    ]);
+    list.close();
+    assert.deepEqual(tabs[0].rounds, [{ board: asking.id, round: 1 }], 'an ended job keeps its round\'s link, and still never needs you');
   });
 
   await check('a launch\'s bare reservation is no other session: a mission holding only one has moved on from no one, the job it resumes moved on from once another id binds or the mission is released (ADR 147)', () => {

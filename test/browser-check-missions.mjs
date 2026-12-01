@@ -1,5 +1,5 @@
 // Real-browser check for the Missions view with cards on it: the top bar lands on the same
-// pixels on `/` (cards in every column, Comment on offer) as on `/boards`; the five columns
+// pixels on `/` (cards in every column, Comment on offer) as on `/boards`; the columns
 // lay out in one row across the bar's whole content width, at 1440 and 2560 wide, light
 // and dark, with nothing scrolling sideways; every mission card at rest, a tab card's too,
 // is as tall as its own text, in a list's density, its long fields cut short with an
@@ -49,7 +49,7 @@ const WIDTHS = [1440, 2560];
 const HEIGHT = 900;
 const THEMES = ['light', 'dark'];
 const BOARDS = 14; // enough rows that the boards list scrolls at HEIGHT
-const COLUMNS = ['needs-you', 'working', 'waiting', 'stalled', 'released'];
+const COLUMNS = ['needs-you', 'working', 'waiting', 'parked', 'stalled', 'released'];
 const NARROW = 1280; // the Boards view is measured here too, so it is checked at every width
 const LINE = 38; // a board's line on the Boards view
 const LONG = 'LONG_CARD'; // every field at the store's longest
@@ -347,6 +347,9 @@ async function main() {
     await post('/api/mission/PAGE_READ_ROLLOUT', { title: 'Page reading rollout', phase: 'direct', state: 'queued', next: 'starts when a slot frees' });
     await post('/api/mission/SMALL_FIXES', { title: 'Security small fixes', phase: 'direct', state: 'working', summary: 'Silent since its last step' });
     await post('/api/mission/SMALL_FIXES/session', { pid: await deadPid() });
+    await post('/api/mission/ROLES_PERMISSIONS', { title: 'Roles and permissions', phase: 'direct', state: 'working' });
+    await post('/api/mission/ROLES_PERMISSIONS/session', { pid: await deadPid() });
+    await post('/api/mission/ROLES_PERMISSIONS', { state: 'parked', waitingOn: 'PostgreSQL lands', next: 'start ROLES_PERMISSIONS' });
     await post(`/api/mission/${LONG}`, { title: longText(200, 'title'), phase: 'direct', state: 'waiting',
       summary: longText(280, 'summary'), waitingOn: longText(280, 'waiting'), next: longText(280, 'next') });
     await post('/api/mission/ESTATE_GOLDENS', { title: 'Estate case goldens', phase: 'landing', state: 'released', summary: 'Released, nothing left',
@@ -417,7 +420,7 @@ async function main() {
             note(`background light ${light.missions.background}, dark ${dark.missions.background}`);
             assert.notEqual(light.missions.background, dark.missions.background);
             for (const m of [light, dark]) {
-              assert.deepEqual(Object.keys(m.missions.cols), COLUMNS, 'the five columns, in state order, and no other');
+              assert.deepEqual(Object.keys(m.missions.cols), COLUMNS, 'the six columns, in state order, and no other');
               assert.deepEqual(Object.fromEntries(COLUMNS.map(c => [c, m.missions.cols[c]?.cards])), counts);
               assert.equal(m.missions.commentOn, true);
             }
@@ -440,14 +443,14 @@ async function main() {
             assert.deepEqual(wrong, []);
           });
 
-          await row(`${mode}, at ${key}: the five columns sit in one row across the bar's content width`, note => {
+          await row(`${mode}, at ${key}: the six columns sit in one row across the bar's content width`, note => {
             const { content, cols } = m.missions;
             const boxes = COLUMNS.map(c => cols[c]);
             note(`bar content ${px(content.left)} + ${px(content.width)}; columns ${boxes.map(b => `${px(b.left)}+${px(b.width)}`).join(', ')}`);
             for (const b of boxes) {
               assert.ok(Math.abs(b.top - boxes[0].top) <= 0.5, 'one row');
               assert.ok(Math.abs(b.width - boxes[0].width) <= 0.5, 'equal widths');
-              assert.ok(b.width >= 250, 'at least 250px each');
+              assert.ok(b.width >= 200, 'at least 200px each');
             }
             for (let i = 1; i < boxes.length; i++) assert.ok(boxes[i].left > boxes[i - 1].left + boxes[i - 1].width, 'in state order, apart');
             assert.ok(Math.abs(boxes[0].left - content.left) <= 0.5, 'the first starts where the bar\'s content does');

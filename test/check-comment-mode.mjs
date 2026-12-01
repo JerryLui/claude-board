@@ -1415,6 +1415,21 @@ check('an errored html block still counts as Commentable (ADR 98): a round holdi
     'the toggle must still render for a round whose only block is an html reference that failed to resolve');
 });
 
+check('a round holding only a strip is Commentable (ADR 98): its shot stages show the toggle', () => {
+  const stripBoard = createBoard({
+    title: 'Ticket -- a strip round is Commentable',
+    blocks: [{ kind: 'strip', title: 'Pictures', shots: [{ title: 'Case list', after: { kind: 'html', html: '<button>New case list</button>' } }] }],
+  });
+  const document = loadBoard(renderBoardPage(stripBoard));
+
+  assert.equal(document.body.classList.contains('round-uncommentable'), false,
+    'a round whose only block is a strip carries html stages, so it must not be marked round-uncommentable');
+  const toggle = document.getElementById('comment-mode-toggle');
+  assert.ok(toggle, 'setup failure: no #comment-mode-toggle rendered');
+  assert.equal(resolveComputedProperty(styles, toggle, false, 'display'), 'inline-flex',
+    'the toggle must render for a round whose only block is a strip');
+});
+
 // --- comment mode has to survive a round FLIP, not just a first paint ---------
 
 check('ADR 98\'s own scenario: comment mode turns off, not merely invisible, when a flip lands on an uncommentable round', () => {

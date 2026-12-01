@@ -840,6 +840,7 @@ next page. Set `enabled` over `POST /api/pomodoro/settings` and open a new tab.
 - [A fixed flush sleep is a bet on node's loopback latency, and node 26 lost it](#a-fixed-flush-sleep-is-a-bet-on-nodes-loopback-latency-and-node-26-lost-it)
 - [A copied homebrew node binary dies before main](#a-copied-homebrew-node-binary-dies-before-main)
 - [The header checks read stylesheet text, so phone rules and safe-area insets have one shape](#the-header-checks-read-stylesheet-text-so-phone-rules-and-safe-area-insets-have-one-shape)
+- [`check-install.mjs` can time out under the full suite on a loaded Mac](#check-installmjs-can-time-out-under-the-full-suite-on-a-loaded-mac)
 
 ### The header checks read stylesheet text, so phone rules and safe-area insets have one shape
 
@@ -1267,6 +1268,13 @@ homebrew it cannot. The fixture is now an exec wrapper (`#!/bin/sh` + `exec "$re
 which is all the test ever needed: a real node ANSWERING at a different path, so the
 path bakes into the launcher and forces the rebuild. The same trap awaits anything else
 that relocates a node binary instead of pointing at it.
+
+### `check-install.mjs` can time out under the full suite on a loaded Mac
+
+It builds and signs the launcher bundle. Four at a time beside other
+heavy runs on the same Mac, it can pass the 180 s deadline and read `FAIL ... timed out` with every
+assertion printed ok. Run it alone before calling it red; `CLAUDE_BOARD_CHECK_TIMEOUT_MS` raises the
+deadline for a whole `node test/run.mjs`.
 
 ---
 

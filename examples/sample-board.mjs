@@ -418,6 +418,18 @@ export function buildSampleBoard() {
         },
       },
       {
+        kind: 'strip',
+        title: 'Screens this change touches',
+        shots: [
+          {
+            title: 'Ticket card',
+            summary: 'The recall bonus moves recalled tickets up the line.',
+            after: { kind: 'html', html: TICKET_AFTER_HTML },
+            before: { kind: 'html', html: TICKET_BEFORE_HTML },
+          },
+        ],
+      },
+      {
         kind: 'question',
         prompt: 'Does the redesigned ticket match the routing flow (Placed -> In prep -> Ready -> Served) we discussed?',
         // The explainer (ADR.md entry 111) is the sentence ahead of the options:
