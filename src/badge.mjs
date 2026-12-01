@@ -113,6 +113,9 @@ export function roundHasCommentable(blocks) {
     if (b.kind === 'compare') {
       return visit(b.left && b.left.block) || visit(b.right && b.right.block);
     }
+    if (b.kind === 'strip') {
+      return (b.shots || []).some(s => s && (visit(s.after) || visit(s.before)));
+    }
     return false;
   }
   return blocks.some(visit);

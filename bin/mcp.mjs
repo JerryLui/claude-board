@@ -711,6 +711,22 @@ const ASK_TOOL = {
             summary: { type: 'string', description: 'A short summary under the title, markdown, 1 to 600 characters.' },
             details: { type: 'string', description: 'Markdown folded closed under the card, opened on a click.' },
             detailsLabel: { type: 'string', description: 'The details fold\'s label, 1 to 60 characters, only with details; default "Details".' },
+            shots: {
+              type: 'array',
+              description:
+                'A strip block\'s screens (kind "strip", top level only, title required): after shots in one row, ' +
+                'each before one click away and its summary folded. A comment on a shot comes back naming it as `shot`.',
+              items: {
+                type: 'object',
+                properties: {
+                  title: { type: 'string', description: 'The screen\'s name, 1 to 200 characters.' },
+                  summary: { type: 'string', description: 'A note on the screen, markdown, 1 to 600 characters, folded.' },
+                  after: { type: 'object', description: 'An html block, { kind: "html", source: { path } } or { kind: "html", html }.' },
+                  before: { type: 'object', description: 'An html block, as after; left out on a new screen.' },
+                },
+                required: ['title', 'after'],
+              },
+            },
           },
         },
       },
@@ -923,7 +939,8 @@ function imagesText(entry) {
 
 /** One comment entry as a line of text; see `answerLine` for why it is its own function. */
 function commentLine(c) {
-  const where = `${c.blockId}${c.blockKind ? ` (${c.blockKind})` : ''} @ ${formatAnchor(c.anchor)}`;
+  const shot = c.shot ? ` on shot ${c.shot.n} "${c.shot.title}" (${c.shot.side}) of strip ${c.shot.strip}` : '';
+  const where = `${c.blockId}${c.blockKind ? ` (${c.blockKind})` : ''}${shot} @ ${formatAnchor(c.anchor)}`;
   // ADR 99: the packet drops `resolved` and keeps `lost` alone, so a
   // consumer that used to branch on `resolved === false` branches on
   // `lost`'s presence instead -- the two were never anything but the

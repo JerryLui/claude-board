@@ -131,6 +131,7 @@ Kind letter, one per block kind (`m` is taken by mermaid, so markdown uses `d` f
 ```
 question -> q     markdown -> d     mermaid -> m
 code     -> c     html     -> h     compare  -> x
+strip    -> s
 ```
 
 ## Board document
@@ -263,12 +264,14 @@ written once at post time and never re-read.
 { kind: 'code',     source: Ref,      text, sha, lang, error? }
 { kind: 'html',     source: Ref|null, html, sha, error? } // path-only source: `lines`/`section` refused
 { kind: 'compare',  left: { label, block }, right: { label, block } }
+{ kind: 'strip',    title, shots: [Shot] }   // top level only; 1 to 60 shots
 { kind: 'question', prompt, explainer?, explainerHtml?, context: [ContentBlock], widget, options: [Option], action? }
 
 Ref    = { path, section?, lines? }               // lines is [from, to], 1-based inclusive
 Option = { label, description?, preview? }                  // every widget except the one below
        | { label, description?, block: ContentBlock|null }  // widget 'choose-between-rendered-variants' only
 widget = 'single' | 'multi' | 'text' | 'rank' | 'choose-between-rendered-variants'
+Shot   = { title, summary?, summaryHtml?, after: HtmlBlock, before: HtmlBlock|null }
 Card   = { title?, status?: { label, tone }, summary?, summaryHtml?, details?, detailsHtml?, detailsLabel? }
 tone   = 'good' | 'warn' | 'bad' | 'neutral'   // Card on any block, anywhere; a question refuses title, status and summary
 ```
@@ -654,12 +657,17 @@ except for `cwd`.
   board, thread, title, round,
   status,                           // 'posted' | 'submitted' | 'discuss' | 'timeout' | 'abandoned' | 'error'
   answers:  [ { id, round, prompt, widget, status, choice, note, images? } ],
-  comments: [ { n, blockId, blockKind, anchor, text, images?, round, createdAt, lost? } ],
+  comments: [ { n, blockId, blockKind, anchor, text, images?, shot?, round, createdAt, lost? } ],
   url,
   relayed?,                         // { words, at }: answered by a relay, not a Send
   watch?,                           // a `timeout` from a Claude Code shim: the answer watch
 }
 ```
+
+`shot` is present only on a comment on a `strip` block's shot: `{ strip, n, title, side }`, the
+strip's id, the shot's 1-based place, its title and `'after'` or `'before'`, the side the
+comment's html block shows. The text channel names it as `on shot <n> "<title>" (<side>) of strip
+<id>` after the block. `read` carries it the same way.
 
 `images` is present only on an answer or comment the reviewer pasted images into: the absolute
 path of each file, which the agent opens to see it. The text channel names them too, as
@@ -2930,7 +2938,7 @@ hands the document back on the same three channels a packet rides:
 { board, thread, title, url,
   rounds:   [ { n, title, status, awaited, deadline } ],
   answers:  [ { id, round, prompt, widget, status, choice, note } ],
-  comments: [ { n, blockId, blockKind, anchor, text, round, createdAt, lost? } ] }
+  comments: [ { n, blockId, blockKind, anchor, text, shot?, round, createdAt, lost? } ] }
 ```
 
 The text channel carries a line per round and a line per stored entry, each naming the round it

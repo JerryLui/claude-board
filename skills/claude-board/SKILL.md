@@ -34,6 +34,7 @@ ask({ title, blocks, wait, fresh })
 { kind: 'mermaid',  source: { path: 'docs/flow.mmd' } }
 { kind: 'html',     source: { path: 'render.html' } }   // whole file only: lines/section are refused
 { kind: 'compare',  left: { label, block }, right: { label, block } }   // two content blocks, side by side
+{ kind: 'strip', title, shots: [{ title, summary?, after: { kind: 'html', source }, before? }] }   // screens in a row, top level only
 ```
 
 - The reference lives under `source` (a top-level path resolves to nothing) and is snapshotted at post time.

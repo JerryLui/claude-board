@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **A strip block for screenshots**: `{ kind: 'strip', title, shots: [{ title, summary?, after, before? }] }`,
+  each side an `html` block as a compare side carries one. The after shots sit in one row, each
+  before opens on a click under its after, and a shot's summary is folded under Note; on a phone
+  the shots stack. A comment on a shot's stage comes back in the packet and in `read` with
+  `shot: { strip, n, title, side }`. A malformed strip is refused whole, naming the fault. Restart
+  the daemon to take it.
 - **Parked has its own column on the Missions view**, between Waiting and Stalled: a mission whose
   session ended on purpose while its work waits shows there with what it waits for and its Resume
   line. Stalled still means its session died or went silent. Columns now share the width at 200px

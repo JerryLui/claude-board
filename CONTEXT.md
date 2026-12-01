@@ -122,7 +122,7 @@ never standing, and never more than one at a time. _Avoid_: toast, banner (the m
 hint (names the per-option text this product deleted), cue (ADR 20 spends it on the Banner's
 naming).
 
-**Block**: the atomic piece of a board — markdown, code, mermaid, html, compare, or question.
+**Block**: the atomic piece of a board — markdown, code, mermaid, html, compare, strip, or question.
 Everything a board shows is one, drawn as a titled card. _Avoid_: section, element, card (the
 look, not the thing).
 
@@ -139,8 +139,15 @@ Chrome, never a comment target, and never a type caption. _Avoid_: caption, kick
 (`context` is a field on a question, not a kind).
 
 **Wrapper block**: a block that renders no content of its own, only structure around blocks
-that do — `question` and `compare`. Chrome as far as commenting goes: never Commentable itself,
+that do — `question`, `compare` and `strip`. Chrome as far as commenting goes: never Commentable itself,
 though a rendered block nested inside it still is. _Avoid_: container, layout block.
+
+**Strip**: a top-level block of screenshots, each Shot's after Stage in one row, its before Stage
+one click away and its note folded. _Avoid_: gallery, evidence page.
+
+**Shot**: one screen in a Strip — a title, an optional note, an after Stage and, on a changed
+screen, a before Stage. A comment on either Stage names its Shot. _Avoid_: screenshot (the image
+inside), frame.
 
 **Explainer**: the one to three sentences a question carries under its prompt, on the card's full
 row above the options and the context, saying what is being decided and what it changes — markdown by value in the question's
