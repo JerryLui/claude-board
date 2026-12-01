@@ -1,5 +1,5 @@
 // Real-browser check for the Missions view with cards on it: the top bar lands on the same
-// pixels on `/` (cards in every column, Comment on offer) as on `/boards`; the six columns
+// pixels on `/` (cards in every column, Comment on offer) as on `/boards`; the columns
 // lay out in one row across the bar's whole content width, at 1440 and 2560 wide, light
 // and dark, with nothing scrolling sideways; every mission card at rest, a tab card's too,
 // is as tall as its own text, in a list's density, its long fields cut short with an

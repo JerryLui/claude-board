@@ -1,5 +1,5 @@
 // The Missions view, the board's home page (`GET /`): a column per derived state with the
-// queued shown under waiting and a parked mission in its own column, a card's Fire and Merge buttons only while a round on the
+// queued shown under waiting, a card's Fire and Merge buttons only while a round on the
 // mission's own board still asks for that answer, a click on Fire answering that round
 // with option 0 and Merge a link to the round's merge question that answers nothing, Stop asked once and then posted as an order (a Cmd-click posts it at
 // once), a note on a card posted as a comment order, and the columns re-read when the

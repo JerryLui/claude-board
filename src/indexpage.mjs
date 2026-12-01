@@ -1968,10 +1968,7 @@ export function filterThreads(threads, query) {
  * server renders the first paint with it and indexScript carries its source to repaint
  * from every later fetch, so the two can never draw a card differently.
  *
- * Six columns by derived state (`view`), queued shown under waiting with its tag, a parked
- * mission in its own column with what it waits for and its `next` read as the line that
- * resumes it, and a parked mission whose round waits on the PM tagged Parked under needs you; a
- * retired mission's card is tagged Retired, under waiting unless released (ADR 147). A card's Fire or
+ * Columns by derived state (`view`); a retired mission's card is tagged Retired, under waiting unless released (ADR 147). A card's Fire or
  * Merge button exists only while `actions` holds that kind, which the daemon fills only
  * from a round still waiting on the PM. Fire carries what a click submits; Merge is a
  * link to the brief at its merge question, and the summary shows whole beside it. Stop
@@ -1983,8 +1980,7 @@ export function filterThreads(threads, query) {
  * A tab (`tabs`, a session the watcher reports that no mission launched; ADR 131) is a
  * card of its own in its state's column, after the missions: tagged "tab", its login and
  * folder, "your turn" while it waits, a click opening the first round it has waiting, a
- * blocked job's reason, and the mission card's Stop and comment; an ended one sits under
- * Released, saying when it ended and when it leaves, with no Stop. Its key is TAB_KEY_PREFIX
+ * blocked job's reason, and the mission card's Stop and comment. Its key is TAB_KEY_PREFIX
  * and its session id, which no mission key can be. A watcher that posted in this daemon's life
  * and then went quiet (`watcher.up` false, `lastAt` set) puts a notice over the columns;
  * a board that never had a watcher shows none. Columns count their cards, so a needs-you tab counts once there.

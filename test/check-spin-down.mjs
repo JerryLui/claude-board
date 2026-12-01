@@ -1,7 +1,7 @@
 // The spin-down state: the one flag the Master Chief's /spin-down sets (`POST /api/spin-down`),
 // read back on its own route, on every binding a session's hook reads and on the Missions
-// overview; and a mission parked while a round it left waits on the PM, under Needs you
-// with a Parked tag (test/check-missions-view.mjs keeps the Parked column).
+// overview; and a mission's `parked` state, Needs you with a Parked tag while a round it
+// left waits on the PM.
 //
 // One layer: a real daemon on a temporary store and ephemeral port, the Missions page it
 // serves parsed by test/dom-stand-in.mjs. The page's live repaint draws with the same
