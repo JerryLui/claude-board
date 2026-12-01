@@ -285,8 +285,8 @@ login and folder, in Needs you while a round it posted waits on you (an **Open r
 link each) or its job is blocked (with the reason), in Working while it is busy, and in
 Waiting, tagged "your turn", when its turn has ended. A background job blocked with no
 process and tied to no mission has ended: its card sits in Released saying so, never in
-Needs you, and leaves 24 hours after its last activity; one waiting on a usage limit or a
-browser sign-in still needs you. Stop and a comment on a tab card
+Needs you, and leaves 24 hours after its last activity; one waiting on a usage limit, a
+browser sign-in or a question it still holds for you still needs you. Stop and a comment on a tab card
 are orders like a mission's, carried by the same fronting agent. The watcher is not part
 of the board: it lives in your own agent config and posts a full list of its sessions to
 `POST /api/sessions` every interval ([PROTOCOL.md](PROTOCOL.md), "The session routes"),

@@ -53,7 +53,7 @@ const MAX_ORDERS = 50;
 
 export const SESSION_KINDS = ['interactive', 'bg'];
 export const SESSION_STATUSES = ['busy', 'idle', 'blocked'];
-export const BLOCKED_ON = ['usage-limit', 'browser-sign-in'];
+export const BLOCKED_ON = ['usage-limit', 'browser-sign-in', 'question'];
 export const ENDED_TAB_MS = 24 * 60 * 60 * 1000;
 const SESSION_FIELDS = ['id', 'pid', 'procStart', 'kind', 'jobId', 'cwd', 'login', 'name', 'status', 'reason', 'blockedOn', 'lastActiveAt'];
 
@@ -432,12 +432,8 @@ export function commandOf(name) {
  * released, or another session holds it), tied by its id or its job id as above, its
  * session having left that mission or not: a job left behind asks for nothing (ADR 147). `missions` are the stored
  * records, every one, retired or not; `boards` are `boardLink`s of every board in the
- * store; `now` is the clock, in ms. A card reads:
+ * store. A card reads:
  *
- *  - ended: a blocked background job with no process, tied to no mission, blocked on
- *    nothing the PM clears (`blockedOn` null) and with a `lastActiveAt`; it leaves the
- *    list `ENDED_TAB_MS` after that time, at `leavesAt`. An entry with no `lastActiveAt`
- *    comes from a watcher older than the field and reads as the rules below;
  *  - needs-you: a round still waiting on the PM sits on a board this session posted that
  *    belongs to no mission (a mission's round is its own card's), or the session is a
  *    blocked job;
@@ -463,14 +459,11 @@ export function deriveTabs({ sessions, missions = [], boards = [], now = Date.no
   const heldJobs = new Set([...held.ids].map(id => id.slice(0, 8)));
   const isMissions = s => held.ids.has(s.id) || (s.pid != null && held.pids.has(s.pid)) || (s.jobId && heldJobs.has(s.jobId));
   const movedOn = new Map(missions.filter(Boolean).map(m => [m, sessionsMovedOn(m)]));
-  const orphan = s => s.kind === 'bg' && s.status === 'blocked' && s.pid == null;
-  const tiesTo = s => [...movedOn.keys()].map(m => [m, tiesOf(s, m)]).filter(([, ids]) => ids.length > 0);
-  const leftBehind = s => {
-    if (!orphan(s)) return false;
-    const ties = tiesTo(s);
-    return ties.length > 0 && ties.every(([m, ids]) => ids.every(id => movedOn.get(m).includes(id)));
-  };
-  const endedAt = s => (orphan(s) && s.blockedOn == null && s.lastActiveAt != null && tiesTo(s).length === 0 ? Date.parse(s.lastActiveAt) : null);
+  const ties = new Map(sessions
+    .filter(s => s.kind === 'bg' && s.status === 'blocked' && s.pid == null)
+    .map(s => [s, [...movedOn.keys()].map(m => [m, tiesOf(s, m)]).filter(([, ids]) => ids.length > 0)]));
+  const leftBehind = s => ties.get(s)?.length > 0 && ties.get(s).every(([m, ids]) => ids.every(id => movedOn.get(m).includes(id)));
+  const endedAt = s => (ties.get(s)?.length === 0 && s.blockedOn == null && s.lastActiveAt != null ? Date.parse(s.lastActiveAt) : null);
   const gone = s => {
     const at = endedAt(s);
     return at !== null && now >= at + ENDED_TAB_MS;

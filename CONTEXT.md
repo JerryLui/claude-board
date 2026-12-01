@@ -399,7 +399,7 @@ with the answer, rather than by a Send on the page. _Avoid_: forwarded, proxied,
 person started by hand or a background job, reported by the Session watcher and held only in the
 daemon's memory: its name shows while it runs and is never stored. Ended, under Released with no
 Stop, when it is a background job with no process, tied to no Mission and blocked on nothing the
-person clears (a usage limit or a browser sign-in), leaving 24 hours after its last activity;
+person clears (a usage limit, a browser sign-in or a question it still holds for the person), leaving 24 hours after its last activity;
 else in Needs you while a round it posted waits on the person or it is blocked, else Working
 while busy, else Waiting with "your turn". It is a Mission card in shape, as tall as its text and its long fields cut short
 under the same fold; while rounds it posted wait on the person, the whole card opens the first. It takes Orders like a Mission's card and counts toward no launch cap. A session a Mission

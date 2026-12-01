@@ -2142,7 +2142,8 @@ Session = {
   status,             // 'busy' | 'idle' | 'blocked'
   reason,             // a blocked job's reason, or null; cut to 300 characters
   blockedOn?,         // a blocked session's wait the person clears: 'usage-limit' |
-                      // 'browser-sign-in', else null or absent; only on status 'blocked'
+                      // 'browser-sign-in' | 'question' (an ask it still holds for the
+                      // person), else null or absent; only on status 'blocked'
   lastActiveAt?,      // when the session last did anything (UTC ISO-8601), or null or absent
 }
 ```
