@@ -2128,6 +2128,9 @@ Session = {
   name,               // its live name, or null; cut to 200 characters
   status,             // 'busy' | 'idle' | 'blocked'
   reason,             // a blocked job's reason, or null; cut to 300 characters
+  blockedOn?,         // a blocked session's wait the person clears: 'usage-limit' |
+                      // 'browser-sign-in', else null or absent; only on status 'blocked'
+  lastActiveAt?,      // when the session last did anything (UTC ISO-8601), or null or absent
 }
 ```
 
@@ -2145,9 +2148,11 @@ process was first listed, counted from the daemon's start.
 
 ```js
 tabs: [ { id, kind, jobId, cwd, folder, login, name, command,
-          state,       // 'needs-you' | 'working' | 'waiting'
+          state,       // 'needs-you' | 'working' | 'waiting' | 'ended'
           yourTurn,    // true while waiting
           reason,      // a blocked job's, else null
+          blockedOn, lastActiveAt,  // the snapshot's, else null
+          leavesAt,    // an ended tab's: lastActiveAt plus 24 hours; else null
           rounds: [ { board, round, url } ],
           orders: [ { id, kind, text?, at, relayedAt? } ] } ]
 watcher: { up, lastAt }  // lastAt: the last snapshot's time, or null since the daemon started
@@ -2160,14 +2165,18 @@ knows its pid or id). A session that left its mission (`session: { ended, leftAt
 again, a board it posted while bound staying the mission's (ADR 141). A blocked `bg` session with
 no `pid` is no tab either when its `id`, or the id its `jobId` is the first 8 characters of, is a
 mission's `session.id` or `session.ended.id`, left or not, and every mission naming it so is
-`released` or held by another `id`; a launch's bare reservation is no other `id` yet (ADR 147). `folder` is the cwd's last segment; `command` the name's leading `/word`, else null. `state` is `needs-you` while a
+`released` or held by another `id`; a launch's bare reservation is no other `id` yet (ADR 147). `folder` is the cwd's last segment; `command` the name's leading `/word`, else null. `state` is
+`ended` for a blocked `bg` session with no `pid`, tied to no mission's `session.id` or
+`session.ended.id` as above, with no `blockedOn` and a `lastActiveAt`; it leaves `tabs` 24 hours
+after that time, read off the daemon's clock. A session listed with no `lastActiveAt` (a watcher
+older than the field) never reads ended. Else `state` is `needs-you` while a
 round that wants its answer (open and asking, as a mission's needs-you reads a round, but any
 round of the board, not only its newest) sits on a board of no mission whose
 `session.id` is the tab's, or whose `session.id` is null or names no listed session, with the tab's
 pid and process start (a session resumed in its own process lists under a new id), or while the
 session is `blocked`; else `working` while busy, else `waiting`. A process start matches to the
 second. `rounds` are those rounds, `url` on the origin the request came in on. Each tab adds one to its
-`state`'s entry in `counts` (`needsYou`, `working`, `waiting`), so `/api/waiting`'s `missions`
+`state`'s entry in `counts` (`needsYou`, `working`, `waiting`, an ended one `released`), so `/api/waiting`'s `missions`
 counts match the Missions view; the launch caps' `live` counts no tab.
 
 ```
