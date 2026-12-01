@@ -345,12 +345,13 @@ hover, keyboard focus or while its question is open, and always on a screen with
 a Fire or Merge it offers stays shown. _Avoid_: tile, row.
 
 **Mission state**: the column a Mission shows in, derived on every read: needs you, working,
-waiting, stalled or released. Between merge and Released a Mission is working, or needs you
+waiting, parked, stalled or released. Between merge and Released a Mission is working, or needs you
 while a release step waits on the person. Needs you is any linked board whose newest round is
 still open and asks the person a question or was posted Awaited, a Lapsed one included, or holding such a round a hand-over reopened, behind a later round or not; waiting is the Mission waiting on
-something else (a check, another PR, a Queued launch). A parked Mission, stopped at a spin-down
-as its session's last act, shows under waiting tagged Parked with the line that resumes it, or
-under needs you tagged Parked while a round it left waits on the person; it never reads stalled.
+something else (a check, another PR, a Queued launch). A parked Mission, its session ended on purpose
+while its work waits (a spin-down, the person's hold, a date, another PR), parked as that
+session's last act, shows in its own column with what it waits for and the line that resumes
+it, or under needs you tagged Parked while a round it left waits on the person; it never reads stalled.
 _Avoid_: status (collides with the Packet's), phase (grill, direct or landing), column, landed
 (the name before Released).
 

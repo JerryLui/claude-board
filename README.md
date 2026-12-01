@@ -11,9 +11,10 @@ structured data.
 
 Beside the decisions, the board keeps the status of the work around them. Each piece of
 work is a **mission**, written by whichever agent works on it, and the board's home page
-shows every mission in a column by state: needs you, working, waiting, stalled, released.
-A mission parked at a spin-down shows under waiting, or under needs you while its question
-waits, tagged Parked.
+shows every mission in a column by state: needs you, working, waiting, parked, stalled,
+released. A mission whose session ended on purpose while its work waits shows under parked
+with what it waits for and how it resumes, or under needs you, tagged Parked, while its
+question waits. Stalled means its session died or went silent.
 
 **macOS only, by construction**: launchd supervision, `plutil` linting, `open` for the
 tab. No Linux or Windows path exists or is planned.
@@ -282,7 +283,10 @@ A session no mission launched, a tab you started by hand or a background job, sh
 **tab card** in the same columns once a session watcher reports it: tagged "tab", with its
 login and folder, in Needs you while a round it posted waits on you (an **Open round**
 link each) or its job is blocked (with the reason), in Working while it is busy, and in
-Waiting, tagged "your turn", when its turn has ended. Stop and a comment on a tab card
+Waiting, tagged "your turn", when its turn has ended. A background job blocked with no
+process and tied to no mission has ended: its card sits in Released saying so, never in
+Needs you, and leaves 24 hours after its last activity; one waiting on a usage limit or a
+browser sign-in still needs you. Stop and a comment on a tab card
 are orders like a mission's, carried by the same fronting agent. The watcher is not part
 of the board: it lives in your own agent config and posts a full list of its sessions to
 `POST /api/sessions` every interval ([PROTOCOL.md](PROTOCOL.md), "The session routes"),

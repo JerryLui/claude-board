@@ -8,6 +8,10 @@
   the shots stack. A comment on a shot's stage comes back in the packet and in `read` with
   `shot: { strip, n, title, side }`. A malformed strip is refused whole, naming the fault. Restart
   the daemon to take it.
+- **Parked has its own column on the Missions view**, between Waiting and Stalled: a mission whose
+  session ended on purpose while its work waits shows there with what it waits for and its Resume
+  line. Stalled still means its session died or went silent. Columns now share the width at 200px
+  or wider each, so all six sit in one row from 1440px. Restart the daemon to take it.
 - **A mission's card shows each hung call its session recovered**: a mission takes a `hangs` list,
   each `{ agent, at, outcome }`, at most 20, written whole like `prs`. The card reads one line for each
   of its newest three, `Hung: <agent>, 5 min ago, resumed` (or `replaced by a fresh agent`, `left for

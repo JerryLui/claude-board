@@ -2091,14 +2091,14 @@ body.home-page .mode-toggle:disabled { opacity: 0.5; cursor: default; }
   .thread-path, .thread-id { display: none; }
 }
 
-/* the Missions view (src/indexpage.mjs missionsParts): five columns by derived state,
-   a card per mission. Columns share the width the bar's content has, at least 250px
-   each, so they wrap only on a narrow window. */
+/* the Missions view (src/indexpage.mjs missionsParts): six columns by derived state,
+   a card per mission. Columns share the width the bar's content has, at least 200px
+   each, so they sit in one row from 1440px and wrap only on a narrower window. */
 .mission-counts { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: var(--space-4); }
 .mission-count { font-size: 12.5px; padding: 2px 10px; border-radius: var(--r-pill); border: 1px solid var(--hairline-2);
   color: var(--ink-2); background: var(--panel); }
 .mission-count b { color: var(--ink); }
-.mission-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 14px; align-items: start; }
+.mission-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; align-items: start; }
 .mission-col { background: var(--panel-2); border: 1px solid var(--hairline); border-radius: var(--r-md); padding: 10px; min-width: 0; }
 .mission-col[data-col="needs-you"] { border-color: var(--warning-border); }
 .mission-col-head { display: flex; align-items: center; justify-content: space-between; font-size: 13px; margin: 2px 4px 10px; font-weight: 600; }
@@ -2110,6 +2110,7 @@ body.home-page .mode-toggle:disabled { opacity: 0.5; cursor: default; }
 .mission-badge::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .mission-badge[data-col="needs-you"] { color: var(--warning); background: var(--warning-soft); border-color: var(--warning-border); }
 .mission-badge[data-col="working"] { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
+.mission-badge[data-col="parked"] { color: var(--ink-2); background: var(--panel-3); }
 .mission-badge[data-col="stalled"] { color: var(--critical); background: var(--critical-soft); border-color: var(--critical-border); }
 .mission-badge[data-col="released"] { color: var(--good); background: var(--panel); }
 /* A mission card is as tall as its text, in a list's density: a grey line with its key
@@ -2216,8 +2217,7 @@ body.home-page .mode-toggle:disabled { opacity: 0.5; cursor: default; }
 .tab-turn { color: var(--warning); background: var(--warning-soft); border-color: var(--warning-border); }
 /* a retired mission still listed, waiting on its open work (ADR 147) */
 .mission-retired { color: var(--retired); border-color: var(--retired-border); }
-/* a mission parked at a spin-down: a neutral grey tag, beside needs you's tone when a
-   round waits on the PM */
+/* a parked mission under needs you while a round waits on the PM: the Parked column's grey */
 .mission-parked { color: var(--ink-2); background: var(--panel-3); }
 /* the spin-down flag on: the counts row's last chip */
 .mission-spin-down { color: var(--ink); background: var(--panel-3); font-weight: 600; }

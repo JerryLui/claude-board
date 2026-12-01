@@ -355,7 +355,8 @@ through `POST /api/board/:id/submit`, that question set to option 0's label and 
 `via: 'card'`, exactly as a Send with that pick would. Merge answers nothing: it is a link to
 `/b/<id>#question:<round>:<question id>`, which the round page resolves by flipping to that
 round and putting that question on screen with the focus, so the merge is answered on the brief. A `fire` question answered yes, from the
-card, the page or a relay, records `fire` on the mission (the submit route below). Any other
+card, the page or a relay, records `fire` on the mission (the submit route below), unless its
+round carries a note or a comment. Any other
 value, or an `action` on another widget, is a 400.
 
 **A widget outside the union is a 400**, not a silent fallback to `single`: an unrenderable
@@ -1421,7 +1422,10 @@ carrying `action: 'fire'` answered with option 0's label, and its board is linke
 and `by` `'card'` for a body carrying `via: 'card'` (the mission card's click), else `'round'`. It
 is the board's own write, so a Fire reaches the mission whether or not the grill session that
 asked is still alive to copy it, and `missions` goes out on the daemon-wide stream. Any other pick,
-or a `merge` question, writes nothing. A mission record that cannot be read or written is warned
+or a `merge` question, writes nothing, and so does a Fire whose round holds an answer with a
+note or a comment, from the card, the page or a relay alike: the grill session reads the note
+(`read`, or its packet), the mission's `fire` still unset and the session still holding it, and
+answers it on the board, or writes `fire` itself through the mission write. A mission record that cannot be read or written is warned
 and the submit still answers 200, the round sent. A repeat on the sent round is the 409 above, so
 one round writes `fire` once.
 
@@ -1845,7 +1849,7 @@ Mission = {
          | null,
   takeover?: { by, pid?, procStart?, at },         // a join asking for the mission (`join`)
   handoff?,                  // a Handoff block, at most 4 KB
-  fire?: { at, by },         // by: 'round' | 'card'; written by a Fire round's submit too
+  fire?: { at, by },         // by: 'round' | 'card'; written by a Fire round's submit too, save one with a note or comment
   orders: [ { id, kind, text?, at, by, relayedAt?, ackedAt?, resentAt? } ],
                              // kind: 'stop' | 'comment' (by: 'card') | 'pm' (by: 'master-chief')
   queue?: { phase, prompt, login?, at },
@@ -2108,9 +2112,10 @@ The flag reaches every session without a message of its own: `GET /api/binding` 
 during the spin-down reads it on its first binding read, and `GET /api/missions` carries the
 same `spinDown`, which the Missions view shows as a Spin-down chip at the end of its counts row.
 
-A mission stops at a spin-down by writing `state: 'parked'` as its last act, with `next` the
-line that resumes it (the card shows it as Resume). It reads `parked`, its card under Waiting
-tagged Parked; while a round on its boards still waits on the PM it reads `needs-you`, its card
+A mission whose session ends on purpose while its work waits (a spin-down, the PM's hold, a
+date, another PR, data still to come) writes `state: 'parked'` as its last act, with
+`waitingOn` what it waits for and `next` the line that resumes it (the card shows it as
+Resume). It reads `parked`, its card in the Parked column; while a round on its boards still waits on the PM it reads `needs-you`, its card
 under Needs you tagged Parked. A parked mission never reads `stalled` or `gone`. A launch or a
 join moves it on as from any other state.
 
@@ -2136,6 +2141,9 @@ Session = {
   name,               // its live name, or null; cut to 200 characters
   status,             // 'busy' | 'idle' | 'blocked'
   reason,             // a blocked job's reason, or null; cut to 300 characters
+  blockedOn?,         // a blocked session's wait the person clears: 'usage-limit' |
+                      // 'browser-sign-in', else null or absent; only on status 'blocked'
+  lastActiveAt?,      // when the session last did anything (UTC ISO-8601), or null or absent
 }
 ```
 
@@ -2153,9 +2161,11 @@ process was first listed, counted from the daemon's start.
 
 ```js
 tabs: [ { id, kind, jobId, cwd, folder, login, name, command,
-          state,       // 'needs-you' | 'working' | 'waiting'
+          state,       // 'needs-you' | 'working' | 'waiting' | 'ended'
           yourTurn,    // true while waiting
           reason,      // a blocked job's, else null
+          blockedOn, lastActiveAt,  // the snapshot's, else null
+          leavesAt,    // an ended tab's: lastActiveAt plus 24 hours; else null
           rounds: [ { board, round, url } ],
           orders: [ { id, kind, text?, at, relayedAt? } ] } ]
 watcher: { up, lastAt }  // lastAt: the last snapshot's time, or null since the daemon started
@@ -2168,14 +2178,18 @@ knows its pid or id). A session that left its mission (`session: { ended, leftAt
 again, a board it posted while bound staying the mission's (ADR 141). A blocked `bg` session with
 no `pid` is no tab either when its `id`, or the id its `jobId` is the first 8 characters of, is a
 mission's `session.id` or `session.ended.id`, left or not, and every mission naming it so is
-`released` or held by another `id`; a launch's bare reservation is no other `id` yet (ADR 147). `folder` is the cwd's last segment; `command` the name's leading `/word`, else null. `state` is `needs-you` while a
+`released` or held by another `id`; a launch's bare reservation is no other `id` yet (ADR 147). `folder` is the cwd's last segment; `command` the name's leading `/word`, else null. `state` is
+`ended` for a blocked `bg` session with no `pid`, tied to no mission's `session.id` or
+`session.ended.id` as above, with no `blockedOn` and a `lastActiveAt`; it leaves `tabs` 24 hours
+after that time, read off the daemon's clock. A session listed with no `lastActiveAt` (a watcher
+older than the field) never reads ended. Else `state` is `needs-you` while a
 round that wants its answer (open and asking, as a mission's needs-you reads a round, but any
 round of the board, not only its newest) sits on a board of no mission whose
 `session.id` is the tab's, or whose `session.id` is null or names no listed session, with the tab's
 pid and process start (a session resumed in its own process lists under a new id), or while the
 session is `blocked`; else `working` while busy, else `waiting`. A process start matches to the
 second. `rounds` are those rounds, `url` on the origin the request came in on. Each tab adds one to its
-`state`'s entry in `counts` (`needsYou`, `working`, `waiting`), so `/api/waiting`'s `missions`
+`state`'s entry in `counts` (`needsYou`, `working`, `waiting`, an ended one `released`), so `/api/waiting`'s `missions`
 counts match the Missions view; the launch caps' `live` counts no tab.
 
 ```

@@ -114,7 +114,7 @@ function createBoardLinks(home) {
 function withTabs(overview, tabs) {
   const counts = { ...overview.counts };
   for (const t of tabs) {
-    const col = t.state === 'needs-you' ? 'needsYou' : t.state;
+    const col = t.state === 'needs-you' ? 'needsYou' : t.state === 'ended' ? 'released' : t.state;
     counts[col] = (counts[col] || 0) + 1;
   }
   return { ...overview, tabs, counts };
@@ -135,7 +135,7 @@ export function createMissionsCache({ home = boardHome(), now = Date.now, sessio
       if (!read || read.print !== print || t - read.at >= boundMs) {
         const records = listMissions(home);
         const entries = sessions ? sessions.entries() : [];
-        const tabs = entries.length === 0 ? [] : deriveTabs({ sessions: entries, missions: records, boards: boardLinks.links(boardsPrint) });
+        const tabs = entries.length === 0 ? [] : deriveTabs({ sessions: entries, missions: records, boards: boardLinks.links(boardsPrint), now: t });
         read = { print, at: t, records, tabs, answers: new Map() };
       }
       if (read.answers.has(all)) return read.answers.get(all);
