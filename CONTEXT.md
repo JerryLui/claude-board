@@ -384,7 +384,9 @@ pending, backlog, deferred.
 **Action**: the answer a `single` question names in its `action` field, `fire` or `merge`, its
 yes being option 0. While its round is its board's newest and waits on an answer, the Mission's
 card offers it: Fire as a button whose click is that round's Send, Merge as a link to the brief
-at its merge question, which answers nothing. _Avoid_: shortcut, quick answer, command.
+at its merge question, which answers nothing. A Fire's yes records the Fire on the Mission, save
+in a round whose answers carry a note or which holds a comment: its session answers those first
+and records the Fire itself. _Avoid_: shortcut, quick answer, command.
 
 **Order**: a Stop or a comment sent from a Mission's card, for the Master Chief to carry to the
 Live session and mark relayed. A request, never a signal: the board ends no process. _Avoid_:
@@ -395,9 +397,11 @@ with the answer, rather than by a Send on the page. _Avoid_: forwarded, proxied,
 
 **Tab card**: a card on the Missions view for an agent session no Mission launched, a tab the
 person started by hand or a background job, reported by the Session watcher and held only in the
-daemon's memory: its name shows while it runs and is never stored. In Needs you while a round it
-posted waits on the person or it is blocked, else Working while busy, else Waiting with "your
-turn". It is a Mission card in shape, as tall as its text and its long fields cut short
+daemon's memory: its name shows while it runs and is never stored. Ended, under Released with no
+Stop, when it is a background job with no process, tied to no Mission and blocked on nothing the
+person clears (a usage limit or a browser sign-in), leaving 24 hours after its last activity;
+else in Needs you while a round it posted waits on the person or it is blocked, else Working
+while busy, else Waiting with "your turn". It is a Mission card in shape, as tall as its text and its long fields cut short
 under the same fold; while rounds it posted wait on the person, the whole card opens the first. It takes Orders like a Mission's card and counts toward no launch cap. A session a Mission
 holds is that Mission's card, never a Tab card, and a blocked background job left by a session
 whose every Mission is Released or held by another session is no card. _Avoid_: session card, tab
