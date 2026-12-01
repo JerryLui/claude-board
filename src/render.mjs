@@ -3326,7 +3326,7 @@ function renderStripShot(shot, n, board, commentsByBlock, historical) {
     ? `<details class="card-details strip-note"><summary>Note</summary><div class="md-content">${shot.summaryHtml}</div></details>`
     : '';
   const before = shot.before
-    ? `<details class="strip-before"><summary>Before</summary>${renderHtmlBlock(shot.before, board, commentsByBlock, historical, false, true, '<span class="strip-shot-title"></span>')}</details>`
+    ? `<details class="strip-before"><summary>Before</summary>${renderHtmlBlock(shot.before, board, commentsByBlock, historical, false, true, '')}</details>`
     : '';
   return `<div class="strip-shot" role="listitem" data-shot="${n}">${after}${note}${before}</div>`;
 }

@@ -1399,15 +1399,13 @@ body.comment-mode .blocks { cursor: crosshair; }
 /* A stage's or a diagram's side opens its own head row with the label, its
    title, Comment button and chip after it, so its picture starts one row down. */
 .card-head > .compare-label:first-child { flex: none; margin: 0 auto 0 0; }
-.compare-side .block { border: none; background: none; padding: 0; box-shadow: none; }
-.compare-side .block:hover { box-shadow: none; }
+.compare-side .block, .strip-shot .block { border: none; background: none; padding: 0; box-shadow: none; }
+.compare-side .block:hover, .strip-shot .block:hover { box-shadow: none; }
 .strip-count { flex: none; margin-left: auto; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .strip-row { display: flex; align-items: flex-start; gap: var(--space-3); overflow-x: auto; overscroll-behavior-x: contain;
   scroll-snap-type: x proximity; padding-bottom: var(--space-2); }
 .strip-shot { flex: 0 0 min(360px, 85%); min-width: 0; scroll-snap-align: start; background: var(--panel-2);
   border: 1px solid var(--hairline); border-radius: var(--r-md); padding: var(--space-3); }
-.strip-shot .block { border: none; background: none; padding: 0; margin: 0; box-shadow: none; }
-.strip-shot .block:hover { box-shadow: none; }
 .strip-shot-title { flex: 1 1 auto; min-width: 0; margin-right: auto; font-size: 12.5px; font-weight: 600; color: var(--ink);
   overflow-wrap: anywhere; }
 .strip-note { margin-top: var(--space-2); }
@@ -1931,9 +1929,9 @@ body.home-page .mode-toggle:disabled { opacity: 0.5; cursor: default; }
   .thread-path, .thread-id { display: none; }
 }
 
-/* the Missions view (src/indexpage.mjs missionsParts): six columns by derived state,
+/* the Missions view (src/indexpage.mjs missionsParts): columns by derived state,
    a card per mission. Columns share the width the bar's content has, at least 200px
-   each, so they sit in one row from 1440px and wrap only on a narrower window. */
+   each, so they wrap only on a narrow window. */
 .mission-counts { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: var(--space-4); }
 .mission-count { font-size: 12.5px; padding: 2px 10px; border-radius: var(--r-pill); border: 1px solid var(--hairline-2);
   color: var(--ink-2); background: var(--panel); }
@@ -1950,7 +1948,6 @@ body.home-page .mode-toggle:disabled { opacity: 0.5; cursor: default; }
 .mission-badge::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .mission-badge[data-col="needs-you"] { color: var(--warning); background: var(--warning-soft); border-color: var(--warning-border); }
 .mission-badge[data-col="working"] { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
-.mission-badge[data-col="parked"] { color: var(--ink-2); background: var(--panel-3); }
 .mission-badge[data-col="stalled"] { color: var(--critical); background: var(--critical-soft); border-color: var(--critical-border); }
 .mission-badge[data-col="released"] { color: var(--good); background: var(--panel); }
 /* A mission card is as tall as its text, in a list's density: a grey line with its key
@@ -2057,8 +2054,7 @@ body.home-page .mode-toggle:disabled { opacity: 0.5; cursor: default; }
 .tab-turn { color: var(--warning); background: var(--warning-soft); border-color: var(--warning-border); }
 /* a retired mission still listed, waiting on its open work (ADR 147) */
 .mission-retired { color: var(--retired); border-color: var(--retired-border); }
-/* a parked mission under needs you while a round waits on the PM: the Parked column's grey */
-.mission-parked { color: var(--ink-2); background: var(--panel-3); }
+.mission-badge[data-col="parked"], .mission-parked { color: var(--ink-2); background: var(--panel-3); }
 /* the spin-down flag on: the counts row's last chip */
 .mission-spin-down { color: var(--ink); background: var(--panel-3); font-weight: 600; }
 .missions-notice { margin: 0 0 var(--space-4); padding: 8px 12px; font-size: 13px; color: var(--ink-2);
