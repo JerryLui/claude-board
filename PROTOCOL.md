@@ -352,7 +352,8 @@ through `POST /api/board/:id/submit`, that question set to option 0's label and 
 `via: 'card'`, exactly as a Send with that pick would. Merge answers nothing: it is a link to
 `/b/<id>#question:<round>:<question id>`, which the round page resolves by flipping to that
 round and putting that question on screen with the focus, so the merge is answered on the brief. A `fire` question answered yes, from the
-card, the page or a relay, records `fire` on the mission (the submit route below). Any other
+card, the page or a relay, records `fire` on the mission (the submit route below), unless its
+round carries a note or a comment. Any other
 value, or an `action` on another widget, is a 400.
 
 **A widget outside the union is a 400**, not a silent fallback to `single`: an unrenderable
@@ -1413,7 +1414,10 @@ carrying `action: 'fire'` answered with option 0's label, and its board is linke
 and `by` `'card'` for a body carrying `via: 'card'` (the mission card's click), else `'round'`. It
 is the board's own write, so a Fire reaches the mission whether or not the grill session that
 asked is still alive to copy it, and `missions` goes out on the daemon-wide stream. Any other pick,
-or a `merge` question, writes nothing. A mission record that cannot be read or written is warned
+or a `merge` question, writes nothing, and so does a Fire whose round holds an answer with a
+note or a comment, from the card, the page or a relay alike: the grill session reads the note
+(`read`, or its packet), the mission's `fire` still unset and the session still holding it, and
+answers it on the board, or writes `fire` itself through the mission write. A mission record that cannot be read or written is warned
 and the submit still answers 200, the round sent. A repeat on the sent round is the 409 above, so
 one round writes `fire` once.
 
@@ -1837,7 +1841,7 @@ Mission = {
          | null,
   takeover?: { by, pid?, procStart?, at },         // a join asking for the mission (`join`)
   handoff?,                  // a Handoff block, at most 4 KB
-  fire?: { at, by },         // by: 'round' | 'card'; written by a Fire round's submit too
+  fire?: { at, by },         // by: 'round' | 'card'; written by a Fire round's submit too, save one with a note or comment
   orders: [ { id, kind, text?, at, by, relayedAt?, ackedAt?, resentAt? } ],
                              // kind: 'stop' | 'comment' (by: 'card') | 'pm' (by: 'master-chief')
   queue?: { phase, prompt, login?, at },

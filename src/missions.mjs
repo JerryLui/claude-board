@@ -1207,10 +1207,14 @@ export function resentOrder(key, id, { home = boardHome(), now = Date.now() } = 
 
 /** True when `round` of `board`, as just submitted, answered a `single` question carrying
  * `action: 'fire'` with option 0. Any other pick, or a round with no such question, fires
- * nothing. */
+ * nothing, and neither does a round whose answers carry a note or that holds a comment:
+ * its session answers those on the board before it writes the Fire itself. */
 export function roundFired(board, round) {
-  return questionBlocks(board).some(q => {
-    if (q.round !== round || q.action !== 'fire' || q.widget !== 'single' || !q.options?.length) return false;
+  const questions = questionBlocks(board).filter(q => q.round === round);
+  if (questions.some(q => board.answers?.[q.id]?.note?.trim())) return false;
+  if ((board.comments || []).some(c => c.round === round)) return false;
+  return questions.some(q => {
+    if (q.action !== 'fire' || q.widget !== 'single' || !q.options?.length) return false;
     const answer = board.answers?.[q.id];
     return !!answer && answer.status === 'answered' && answer.choice === q.options[0].label;
   });
