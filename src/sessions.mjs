@@ -53,7 +53,9 @@ const MAX_ORDERS = 50;
 
 export const SESSION_KINDS = ['interactive', 'bg'];
 export const SESSION_STATUSES = ['busy', 'idle', 'blocked'];
-const SESSION_FIELDS = ['id', 'pid', 'procStart', 'kind', 'jobId', 'cwd', 'login', 'name', 'status', 'reason'];
+export const BLOCKED_ON = ['usage-limit', 'browser-sign-in'];
+export const ENDED_TAB_MS = 24 * 60 * 60 * 1000;
+const SESSION_FIELDS = ['id', 'pid', 'procStart', 'kind', 'jobId', 'cwd', 'login', 'name', 'status', 'reason', 'blockedOn', 'lastActiveAt'];
 
 /** A session id rides in `/api/session/:id/...`, so it is held to a path-safe pattern, as a
  * board id and a mission key are. Claude's are UUIDs. */
@@ -110,6 +112,11 @@ function validateEntry(entry, i) {
   if (typeof entry.cwd !== 'string' || !entry.cwd.startsWith('/') || entry.cwd.length > MAX_PATH_CHARS) {
     throw refuse(`${what}.cwd must be an absolute path of at most ${MAX_PATH_CHARS} characters`);
   }
+  const blockedOn = entry.blockedOn ?? null;
+  if (blockedOn !== null && !BLOCKED_ON.includes(blockedOn)) throw refuse(`${what}.blockedOn must be one of ${BLOCKED_ON.join(', ')} or null`);
+  if (blockedOn !== null && entry.status !== 'blocked') throw refuse(`${what}.blockedOn may be set only on a blocked session`);
+  const lastActiveAt = entry.lastActiveAt ?? null;
+  if (lastActiveAt !== null && !isUtcIso(lastActiveAt)) throw refuse(`${what}.lastActiveAt must be a UTC ISO-8601 timestamp or null`);
   return {
     id: entry.id,
     pid: processId,
@@ -121,6 +128,8 @@ function validateEntry(entry, i) {
     name: optionalString(entry.name, `${what}.name`, MAX_NAME_CHARS, { cut: true }),
     status: entry.status,
     reason: optionalString(entry.reason, `${what}.reason`, MAX_REASON_CHARS, { cut: true }),
+    blockedOn,
+    lastActiveAt,
   };
 }
 
@@ -423,8 +432,12 @@ export function commandOf(name) {
  * released, or another session holds it), tied by its id or its job id as above, its
  * session having left that mission or not: a job left behind asks for nothing (ADR 147). `missions` are the stored
  * records, every one, retired or not; `boards` are `boardLink`s of every board in the
- * store. A card reads:
+ * store; `now` is the clock, in ms. A card reads:
  *
+ *  - ended: a blocked background job with no process, tied to no mission, blocked on
+ *    nothing the PM clears (`blockedOn` null) and with a `lastActiveAt`; it leaves the
+ *    list `ENDED_TAB_MS` after that time, at `leavesAt`. An entry with no `lastActiveAt`
+ *    comes from a watcher older than the field and reads as the rules below;
  *  - needs-you: a round still waiting on the PM sits on a board this session posted that
  *    belongs to no mission (a mission's round is its own card's), or the session is a
  *    blocked job;
@@ -435,7 +448,7 @@ export function commandOf(name) {
  * id no listed session has (resumed in place under a new one), to the one with its pid and
  * process start together. `rounds` are `{ board, round }`; the caller adds each one's
  * `url`, which takes the request's host. */
-export function deriveTabs({ sessions, missions = [], boards = [] }) {
+export function deriveTabs({ sessions, missions = [], boards = [], now = Date.now() }) {
   const links = boards.filter(Boolean);
   const ownerOf = bs => (bs.id != null && sessions.find(s => s.id === bs.id)) || sessions.find(s => sameProcess(s, bs)) || null;
   const held = missionSessions(missions);
@@ -450,12 +463,19 @@ export function deriveTabs({ sessions, missions = [], boards = [] }) {
   const heldJobs = new Set([...held.ids].map(id => id.slice(0, 8)));
   const isMissions = s => held.ids.has(s.id) || (s.pid != null && held.pids.has(s.pid)) || (s.jobId && heldJobs.has(s.jobId));
   const movedOn = new Map(missions.filter(Boolean).map(m => [m, sessionsMovedOn(m)]));
+  const orphan = s => s.kind === 'bg' && s.status === 'blocked' && s.pid == null;
+  const tiesTo = s => [...movedOn.keys()].map(m => [m, tiesOf(s, m)]).filter(([, ids]) => ids.length > 0);
   const leftBehind = s => {
-    if (s.kind !== 'bg' || s.status !== 'blocked' || s.pid != null) return false;
-    const ties = [...movedOn.keys()].map(m => [m, tiesOf(s, m)]).filter(([, ids]) => ids.length > 0);
+    if (!orphan(s)) return false;
+    const ties = tiesTo(s);
     return ties.length > 0 && ties.every(([m, ids]) => ids.every(id => movedOn.get(m).includes(id)));
   };
-  const tabs = sessions.filter(s => !isMissions(s) && !leftBehind(s));
+  const endedAt = s => (orphan(s) && s.blockedOn == null && s.lastActiveAt != null && tiesTo(s).length === 0 ? Date.parse(s.lastActiveAt) : null);
+  const gone = s => {
+    const at = endedAt(s);
+    return at !== null && now >= at + ENDED_TAB_MS;
+  };
+  const tabs = sessions.filter(s => !isMissions(s) && !leftBehind(s) && !gone(s));
   const rounds = new Map(tabs.map(t => [t.id, []]));
   for (const link of links) {
     if (link.mission != null) continue;
@@ -465,7 +485,8 @@ export function deriveTabs({ sessions, missions = [], boards = [] }) {
   }
   return tabs.map(t => {
     const linked = rounds.get(t.id);
-    const state = linked.length > 0 || t.status === 'blocked' ? 'needs-you' : t.status === 'busy' ? 'working' : 'waiting';
+    const ended = endedAt(t);
+    const state = ended !== null ? 'ended' : linked.length > 0 || t.status === 'blocked' ? 'needs-you' : t.status === 'busy' ? 'working' : 'waiting';
     return {
       id: t.id,
       kind: t.kind,
@@ -478,6 +499,9 @@ export function deriveTabs({ sessions, missions = [], boards = [] }) {
       state,
       yourTurn: state === 'waiting',
       reason: t.status === 'blocked' ? t.reason : null,
+      blockedOn: t.blockedOn,
+      lastActiveAt: t.lastActiveAt,
+      leavesAt: ended !== null ? iso(ended + ENDED_TAB_MS) : null,
       rounds: linked,
       orders: t.orders || [],
     };

@@ -1983,7 +1983,8 @@ export function filterThreads(threads, query) {
  * A tab (`tabs`, a session the watcher reports that no mission launched; ADR 131) is a
  * card of its own in its state's column, after the missions: tagged "tab", its login and
  * folder, "your turn" while it waits, a click opening the first round it has waiting, a
- * blocked job's reason, and the mission card's Stop and comment. Its key is TAB_KEY_PREFIX
+ * blocked job's reason, and the mission card's Stop and comment; an ended one sits under
+ * Released, saying when it ended and when it leaves, with no Stop. Its key is TAB_KEY_PREFIX
  * and its session id, which no mission key can be. A watcher that posted in this daemon's life
  * and then went quiet (`watcher.up` false, `lastAt` set) puts a notice over the columns;
  * a board that never had a watcher shows none. Columns count their cards, so a needs-you tab counts once there.
@@ -2229,12 +2230,19 @@ function missionsParts(overview, ui) {
     var out = '<div class="mission-text">';
     if (where.length) out += '<div class="mission-ident"><span class="mission-key">' + where.join(', ') + '</span></div>';
     out += cardTitle(title, href, tip);
-    if (t.reason) out += '<p class="mission-summary tab-reason">' + esc('Blocked: ' + t.reason) + '</p>';
+    var ended = t.state === 'ended';
+    if (t.reason) out += '<p class="mission-summary tab-reason">' + esc((ended ? 'Last blocked: ' : 'Blocked: ') + t.reason) + '</p>';
+    if (ended) {
+      var quiet = age(t.lastActiveAt);
+      var leaves = Math.max(1, Math.ceil((Date.parse(t.leavesAt) - nowMs) / 3600000));
+      out += '<p class="mission-fact" data-ended title="' + esc('Last active ' + t.lastActiveAt + '\nLeaves ' + t.leavesAt) + '">'
+        + esc('Ended ' + (quiet === 'now' ? 'just now' : quiet + ' ago') + ' · leaves in ' + leaves + ' h') + '</p>';
+    }
     out += moreFold(key, t.reason || title.length > FOLD_TITLE_CHARS);
     out += '</div>';
     var foot = '<span class="mission-tag tab-tag">tab</span>' + (t.yourTurn ? '<span class="mission-tag tab-turn">your turn</span>' : '');
     return cardShell({
-      key: key, view: t.state, className: 'mission-card tab-card', inner: out, orders: t.orders, live: true, foot: foot, href: href,
+      key: key, view: t.state, className: 'mission-card tab-card', inner: out, orders: t.orders, live: !ended, foot: foot, href: href,
       label: title, tip: tip, placeholder: 'A note for this tab’s session',
     });
   }
@@ -2260,7 +2268,7 @@ function missionsParts(overview, ui) {
     c.cards.push({ key: m.key, html: card(m) });
   });
   tabs.forEach(function (t) {
-    var c = byCol[t.state];
+    var c = byCol[t.state === 'ended' ? 'released' : t.state];
     if (!c) return;
     c.count += 1;
     c.cards.push({ key: TAB_KEY_PREFIX + t.id, html: tabCard(t) });

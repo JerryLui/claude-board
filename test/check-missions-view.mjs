@@ -722,6 +722,36 @@ async function main() {
       assert.equal(cardFor(doc, 'HUNG_BAD').querySelector('p[data-hang-older]'), null, 'the malformed entries are not counted either');
       assert.ok(cardFor(doc, 'HUNG_BESIDE'), 'the card beside it renders');
     });
+
+    await check('a tab whose blocked job ended reads ended under Released with when it leaves and no Stop, never needs you; one quiet 24 hours is gone; one blocked on a usage limit or a browser sign-in needs you', async () => {
+      const ago = ms => new Date(Date.now() - ms).toISOString();
+      const job = (id, fields) => ({ id, pid: null, procStart: null, kind: 'bg', jobId: id.slice(0, 8), cwd: '/Users/pm/work/repo-a', login: null,
+        name: id, status: 'blocked', reason: 'awaiting your yes', lastActiveAt: ago(3 * 3600_000 + 30_000), ...fields });
+      assert.equal((await post('/api/sessions', { intervalMs: 600_000, sessions: [
+        job('e0000001-ended', {}),
+        job('e0000002-a-day-quiet', { lastActiveAt: ago(24 * 3600_000 + 1000) }),
+        job('e0000003-usage-limit', { blockedOn: 'usage-limit', reason: 'weekly limit' }),
+        job('e0000004-sign-in', { blockedOn: 'browser-sign-in', reason: 'sign in in Chrome' }),
+      ] })).status, 200);
+      const page = await rawRequest(port, 'GET', '/', { headers: { [SECRET_HEADER]: SECRET } });
+      const tab = await openMissionsTab();
+      try {
+        for (const doc of [parseHTML(page.body), tab.document]) {
+          const cols = columns(doc);
+          const where = key => Object.keys(cols).filter(c => cols[c].includes(key));
+          assert.deepEqual(['e0000001-ended', 'e0000002-a-day-quiet', 'e0000003-usage-limit', 'e0000004-sign-in'].map(id => where(`tab:${id}`)),
+            [['released'], [], ['needs-you'], ['needs-you']]);
+          const ended = cardFor(doc, 'tab:e0000001-ended');
+          assert.deepEqual([ended.querySelector('p[data-ended]').textContent, ended.querySelector('p.tab-reason').textContent],
+            ['Ended 3 h ago · leaves in 21 h', 'Last blocked: awaiting your yes']);
+          assert.equal(ended.querySelector('button.mission-stop'), null, 'an ended job has no session to stop');
+          assert.equal(cardFor(doc, 'tab:e0000003-usage-limit').querySelector('p[data-ended]'), null);
+        }
+      } finally {
+        tab.restoreFetch();
+        await post('/api/sessions', { intervalMs: 600_000, sessions: [] });
+      }
+    });
   } finally {
     server.close();
     server.closeIdleConnections?.();
