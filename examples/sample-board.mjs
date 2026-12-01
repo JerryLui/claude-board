@@ -9,8 +9,8 @@
 // Round 1 is a PAGE BOARD: one `html` block and nothing else, the kitchen
 // display handed over to look at, with nothing asked about it. Round 2 is the
 // block gallery -- markdown, mermaid, two code blocks (a highlighted
-// `javascript` one and a `diff` one, ticket 05/ADR.md entry 64), compare and
-// every question widget, each answered. A question about a screen carries its
+// `javascript` one and a `diff` one, ticket 05/ADR.md entry 64), compare, a
+// strip and every question widget, each answered. A question about a screen carries its
 // mock in its own `context` or as its rendered options, in round 2 itself
 // (skills/claude-board/SKILL.md): no prompt points the reader back at round 1.
 // The round 2 markdown block also carries a fenced
@@ -416,6 +416,22 @@ export function buildSampleBoard() {
           label: 'After',
           block: { kind: 'html', html: TICKET_AFTER_HTML },
         },
+      },
+      {
+        kind: 'strip',
+        title: 'Screens this change touches',
+        shots: [
+          {
+            title: 'Ticket card',
+            summary: 'The recall bonus moves recalled tickets up the line.',
+            after: { kind: 'html', html: TICKET_AFTER_HTML },
+            before: { kind: 'html', html: TICKET_BEFORE_HTML },
+          },
+          {
+            title: 'Station layout',
+            after: { kind: 'html', html: LAYOUT_COMPACT_HTML },
+          },
+        ],
       },
       {
         kind: 'question',

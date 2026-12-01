@@ -140,6 +140,7 @@
       // option's block would report nothing changed and the reviewer's stale
       // field state against the OLD option content would ride along.
       if (b.options) flattenBlocks(b.options.map(function (o) { return o.block; }).filter(Boolean), out);
+      if (b.shots) b.shots.forEach(function (s) { if (s) flattenBlocks([s.after, s.before].filter(Boolean), out); });
     });
     return out;
   }
@@ -159,9 +160,14 @@
   function ownContent(block) {
     var copy = {};
     Object.keys(block).forEach(function (k) {
-      if (k === 'context' || k === 'left' || k === 'right' || k === 'options') return;
+      if (k === 'context' || k === 'left' || k === 'right' || k === 'options' || k === 'shots') return;
       copy[k] = block[k];
     });
+    if (block.shots) {
+      copy.shots = block.shots.map(function (s) {
+        return { title: s.title, summary: s.summary, afterId: s.after ? s.after.id : null, beforeId: s.before ? s.before.id : null };
+      });
+    }
     if (block.left) copy.leftLabel = block.left.label;
     if (block.right) copy.rightLabel = block.right.label;
     if (block.options) {
@@ -338,6 +344,9 @@
     }
     if (b.kind === 'compare') {
       return visit(b.left && b.left.block) || visit(b.right && b.right.block);
+    }
+    if (b.kind === 'strip') {
+      return (b.shots || []).some(s => s && (visit(s.after) || visit(s.before)));
     }
     return false;
   }
@@ -8855,6 +8864,7 @@
         if (b.left && b.left.block) walkOwners([b.left.block], top);
         if (b.right && b.right.block) walkOwners([b.right.block], top);
         if (b.options) walkOwners(b.options.map(function (o) { return o.block; }).filter(Boolean), top);
+        if (b.shots) b.shots.forEach(function (s) { if (s) walkOwners([s.after, s.before].filter(Boolean), top); });
       });
     })(fresh.blocks, null);
 

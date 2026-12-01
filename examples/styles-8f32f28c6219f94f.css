@@ -1401,6 +1401,25 @@ body.comment-mode .blocks { cursor: crosshair; }
 .card-head > .compare-label:first-child { flex: none; margin: 0 auto 0 0; }
 .compare-side .block { border: none; background: none; padding: 0; box-shadow: none; }
 .compare-side .block:hover { box-shadow: none; }
+.strip-count { flex: none; margin-left: auto; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.strip-row { display: flex; align-items: flex-start; gap: var(--space-3); overflow-x: auto; overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity; padding-bottom: var(--space-2); }
+.strip-shot { flex: 0 0 min(360px, 85%); min-width: 0; scroll-snap-align: start; background: var(--panel-2);
+  border: 1px solid var(--hairline); border-radius: var(--r-md); padding: var(--space-3); }
+.strip-shot .block { border: none; background: none; padding: 0; margin: 0; box-shadow: none; }
+.strip-shot .block:hover { box-shadow: none; }
+.strip-shot-title { flex: 1 1 auto; min-width: 0; margin-right: auto; font-size: 12.5px; font-weight: 600; color: var(--ink);
+  overflow-wrap: anywhere; }
+.strip-note { margin-top: var(--space-2); }
+.strip-before { margin-top: var(--space-2); }
+.strip-before > summary { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; list-style: none;
+  font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.strip-before > summary::-webkit-details-marker { display: none; }
+.strip-before > summary::before { content: "\25B8"; color: var(--muted); }
+.strip-before[open] > summary::before { content: "\25BE"; }
+.strip-before > summary:hover { color: var(--accent); }
+.strip-before > summary:focus-visible, .strip-note > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.strip-before[open] > .block { margin-top: var(--space-2); padding-top: var(--space-2); border-top: 1px dashed var(--hairline); }
 
 /* the action bar is the one thing that must never scroll away */
 .send-bar { position: sticky; bottom: 0; z-index: 20; margin-top: var(--space-6); padding: var(--space-4) 0;
@@ -1912,14 +1931,14 @@ body.home-page .mode-toggle:disabled { opacity: 0.5; cursor: default; }
   .thread-path, .thread-id { display: none; }
 }
 
-/* the Missions view (src/indexpage.mjs missionsParts): five columns by derived state,
-   a card per mission. Columns share the width the bar's content has, at least 250px
-   each, so they wrap only on a narrow window. */
+/* the Missions view (src/indexpage.mjs missionsParts): six columns by derived state,
+   a card per mission. Columns share the width the bar's content has, at least 200px
+   each, so they sit in one row from 1440px and wrap only on a narrower window. */
 .mission-counts { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: var(--space-4); }
 .mission-count { font-size: 12.5px; padding: 2px 10px; border-radius: var(--r-pill); border: 1px solid var(--hairline-2);
   color: var(--ink-2); background: var(--panel); }
 .mission-count b { color: var(--ink); }
-.mission-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 14px; align-items: start; }
+.mission-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; align-items: start; }
 .mission-col { background: var(--panel-2); border: 1px solid var(--hairline); border-radius: var(--r-md); padding: 10px; min-width: 0; }
 .mission-col[data-col="needs-you"] { border-color: var(--warning-border); }
 .mission-col-head { display: flex; align-items: center; justify-content: space-between; font-size: 13px; margin: 2px 4px 10px; font-weight: 600; }
@@ -1931,6 +1950,7 @@ body.home-page .mode-toggle:disabled { opacity: 0.5; cursor: default; }
 .mission-badge::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .mission-badge[data-col="needs-you"] { color: var(--warning); background: var(--warning-soft); border-color: var(--warning-border); }
 .mission-badge[data-col="working"] { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
+.mission-badge[data-col="parked"] { color: var(--ink-2); background: var(--panel-3); }
 .mission-badge[data-col="stalled"] { color: var(--critical); background: var(--critical-soft); border-color: var(--critical-border); }
 .mission-badge[data-col="released"] { color: var(--good); background: var(--panel); }
 /* A mission card is as tall as its text, in a list's density: a grey line with its key
@@ -2037,8 +2057,7 @@ body.home-page .mode-toggle:disabled { opacity: 0.5; cursor: default; }
 .tab-turn { color: var(--warning); background: var(--warning-soft); border-color: var(--warning-border); }
 /* a retired mission still listed, waiting on its open work (ADR 147) */
 .mission-retired { color: var(--retired); border-color: var(--retired-border); }
-/* a mission parked at a spin-down: a neutral grey tag, beside needs you's tone when a
-   round waits on the PM */
+/* a parked mission under needs you while a round waits on the PM: the Parked column's grey */
 .mission-parked { color: var(--ink-2); background: var(--panel-3); }
 /* the spin-down flag on: the counts row's last chip */
 .mission-spin-down { color: var(--ink); background: var(--panel-3); font-weight: 600; }
@@ -2771,6 +2790,9 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
   .compare-side, .variant-card { min-width: 0; padding-left: var(--space-3); padding-right: var(--space-3); }
   .md-content th, .md-content td { overflow-wrap: normal; }
   .comment-btn, .stage-fold-toggle, .fold-toggle, .card-details > summary, .btn-defer { min-height: 44px; }
+  .strip-row { flex-direction: column; align-items: stretch; overflow-x: visible; scroll-snap-type: none; }
+  .strip-shot { flex: none; width: 100%; }
+  .strip-before > summary { min-height: 44px; }
   .fold-toggle { margin-top: 0; }
   .card-details { margin-top: var(--space-1); }
   .card-details > summary { min-width: 44px; }

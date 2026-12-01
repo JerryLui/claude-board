@@ -58,13 +58,13 @@ check('renderBoardPage() of the committed JSON is byte-identical to the committe
 
 const document = parseHTML(committedHtmlText);
 
-check('every one of the six content block kinds appears in the rendered DOM', () => {
+check('every one of the seven content block kinds appears in the rendered DOM', () => {
   const kindsFound = new Set(document.querySelectorAll('[data-block-kind]').map(el => el.getAttribute('data-block-kind')));
   const expectedKinds = Object.keys(KIND_LETTER);
   for (const kind of expectedKinds) {
     assert.ok(kindsFound.has(kind), `no element carries data-block-kind="${kind}"`);
   }
-  assert.equal(expectedKinds.length, 6, 'setup failure: expected exactly six block kinds in the protocol');
+  assert.equal(expectedKinds.length, 7, 'setup failure: expected exactly seven block kinds in the protocol');
 });
 
 check('every one of the five widgets appears on a rendered question block', () => {
