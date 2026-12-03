@@ -4255,6 +4255,7 @@ export const ui = `
     view.at = Math.min(view.at, shots.length - 1);
     view.seen[view.at] = true;
     shots.forEach(function (shot, i) { shot.classList.toggle('strip-shot-current', i === view.at); });
+    placeStripNav(strip, shots[view.at]);
     var at = strip.querySelector('.strip-at');
     if (at) at.textContent = (view.at + 1) + ' of ' + shots.length;
     qsa('.strip-jump', strip).forEach(function (jump, i) {
@@ -4271,6 +4272,16 @@ export const ui = `
       jump.setAttribute('aria-label', 'Screen ' + (i + 1) + ': ' + (jump.getAttribute('title') || '')
         + (seen ? ', opened' : '') + (notes ? ', ' + notes + (notes === 1 ? ' comment' : ' comments') : ''));
     });
+  }
+
+  function placeStripNav(strip, shot) {
+    var nav = strip.querySelector('.strip-nav');
+    var title = shot.querySelector('.strip-shot-title');
+    if (!nav || !title || nav.parentNode === title.parentNode) return;
+    var focused = document.activeElement;
+    var kept = focused && focused.closest && focused.closest('.strip-nav') === nav ? focused : null;
+    title.parentNode.insertBefore(nav, title);
+    if (kept) kept.focus({ preventScroll: true });
   }
 
   function refreshStrips() {

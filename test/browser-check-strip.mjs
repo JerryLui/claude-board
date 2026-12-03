@@ -64,6 +64,12 @@ const MEASURE = `(function () {
     frame: frame ? { box: box(frame), reported: frame.__cbStageContentH || 0, classes: block.className, foldBar: shows(block.querySelector('.stage-fold')) } : null,
     before: before ? { open: before.open, stage: box(beforeFrame), reported: beforeFrame.__cbStageContentH || 0, classes: beforeFrame.closest('.html-block').className } : null,
     nav: shows(strip.querySelector('.strip-nav')),
+    navInHead: (function () {
+      var nav = strip.querySelector('.strip-nav');
+      var title = one ? one.querySelector('.strip-shot-title') : null;
+      return !!title && nav.parentElement === one.querySelector('.html-block > .card-head') && nav.nextElementSibling === title;
+    })(),
+    headRow: one ? ['.strip-nav', '.strip-shot-title', '.comment-btn'].map(function (sel) { return box(one.querySelector('.html-block > .card-head > ' + sel)); }) : null,
     jumpRow: shows(strip.querySelector('.strip-jumps')),
     jumpBox: box(strip.querySelector('.strip-jumps')),
     jumps: [].slice.call(strip.querySelectorAll('.strip-jump')).map(function (j) {
@@ -166,7 +172,11 @@ async function main() {
           assert.equal(m.at, '1 of 15');
           assert.ok(m.frame.box.width >= 1000, `the shot draws ${m.frame.box.width}px wide`);
           assertWhole(m, 800, 'screen 1');
-          assert.equal(m.nav, true, 'one previous, count and next over the strip');
+          assert.equal(m.nav, true, 'one previous, count and next on the strip');
+          assert.equal(m.navInHead, true, 'they sit in the shown screen\'s head, before its title');
+          const [nav, title, comment] = m.headRow;
+          assert.ok(nav.right <= title.left && title.right <= comment.left, `previous, count and next, then the title, then Comment, left to right: ${JSON.stringify(m.headRow)}`);
+          assert.ok([title, comment].every(b => near(b.top + b.height / 2, nav.top + nav.height / 2, 3)), `on one line: ${JSON.stringify(m.headRow)}`);
           assert.ok(m.jumpBox.top >= m.shots[0].bottom, `the jump row starts at ${m.jumpBox.top}px, under the shot ending at ${m.shots[0].bottom}px`);
           assert.ok(m.page.scrollWidth <= m.page.clientWidth, 'the page never scrolls sideways');
         });
@@ -174,13 +184,13 @@ async function main() {
         await row('previous and next step the screens, wrap at both ends, and the count reads "n of 15"', async () => {
           const seen = [];
           m = await step(desk, -1);
-          seen.push([m.shown, m.at]);
+          seen.push([m.shown, m.at, m.navInHead]);
           m = await step(desk, 1);
-          seen.push([m.shown, m.at]);
+          seen.push([m.shown, m.at, m.navInHead]);
           m = await step(desk, 1);
           m = await step(desk, 1);
-          seen.push([m.shown, m.at]);
-          assert.deepEqual(seen, [[[15], '15 of 15'], [[1], '1 of 15'], [[3], '3 of 15']]);
+          seen.push([m.shown, m.at, m.navInHead]);
+          assert.deepEqual(seen, [[[15], '15 of 15', true], [[1], '1 of 15', true], [[3], '3 of 15', true]]);
         });
 
         await row('a screen hidden since load draws whole when shown, past the 600px fold, and again after the window changed width while it was hidden', async () => {
@@ -258,7 +268,7 @@ async function main() {
           assert.deepEqual([m.round, m.shown], [2, [10]]);
           await pressKey(desk, 'Enter');
           m = await settle(desk);
-          assert.deepEqual([m.round, m.shown, m.at], [2, [11], '11 of 15']);
+          assert.deepEqual([m.round, m.shown, m.at, m.navInHead], [2, [11], '11 of 15', true]);
           await pressKey(desk, 'ArrowLeft');
           await pressKey(desk, 'ArrowLeft');
           await pressKey(desk, 'ArrowLeft');
@@ -272,7 +282,7 @@ async function main() {
           await postJson(`${origin}/api/board`, { boardId: first.boardId, blocks: [{ ...STRIP, id, title: 'Pictures, amended' }] }, daemon.secret);
           await desk.until(`document.querySelector('.round-current .strip-block .card-title').textContent === 'Pictures, amended'`, 'the amend');
           m = await settle(desk);
-          assert.deepEqual([m.round, m.shown, m.at], [2, [9], '9 of 15']);
+          assert.deepEqual([m.round, m.shown, m.at, m.navInHead], [2, [9], '9 of 15', true]);
           assert.deepEqual(m.jumps.map((j, i) => j.seen ? i + 1 : 0).filter(Boolean), [1, 2, 3, 8, 9, 10, 11, 15]);
           assertWhole(m, HEIGHTS[8 % 3], 'screen 9 after the update');
         });
