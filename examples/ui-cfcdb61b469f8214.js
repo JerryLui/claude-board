@@ -1071,6 +1071,8 @@
   // band a mock breathing a few pixels either side of it (a loader, an
   // animation) would put the Show full height bar in and out on every frame.
   var STAGE_FOLD_SLACK = 32;
+  // The phone breakpoint, held in step with src/styles.mjs's own.
+  var narrowWindow = window.matchMedia ? window.matchMedia('(max-width: 560px)') : null;
   // How long a smaller height has to hold before a stage shrinks to it. Growth
   // applies at once (content must never sit behind a scrollbar it does not
   // need); a shrink waits, so a mock whose height keeps moving does not jump
@@ -1367,6 +1369,8 @@
   //   __cbStageMatched   that report repeated the one before it
   //   __cbStageBox       the box height last applied (absent: the CSS 320px)
   //   __cbStageOpenBox   the snapshot an opened stage holds (0: not taken)
+  //   __cbStageViewHold  the box a strip's viewer holds, the width it was
+  //                      written at, and past the cap or the growth it echoes
   //   __cbStageQueued    an animation frame is already booked to apply
   //   __cbStageShrinkTo / __cbStageShrinkTimer / __cbStageShrinkDue
   //                      a smaller box waiting out STAGE_SETTLE_MS
@@ -1549,6 +1553,12 @@
    *     measured mid-build (a mock whose script is still building it, an
    *     image still loading), and the real height arriving after it would
    *     fold the stage over the comment the mark was there to keep in view.
+   *   - A strip's screen in the viewer never folds and keeps the opened
+   *     mark it carries. Its first report past the cap is held as its box
+   *     until the frame's width changes, for the same reason an opened stage
+   *     holds its snapshot. Under the cap it fits, save a report that grew
+   *     by exactly what the box last grew by at that width: that is a mock
+   *     sized in viewport units answering its own new box, and it is held.
    *   - Whatever box those rules leave, the block is marked '.stage-scrolls'
    *     while the report is taller than it (markStageScrolls). */
   function applyStageHeight(frame) {
@@ -1562,7 +1572,25 @@
     markStageScrolls(frame, block);
     var want = reported + STAGE_FRAME_EDGE;
     var whole = !!frame.closest('.strip-shot') && stripViewerShown();
-    if (block.classList.contains('stage-opened') && !whole) {
+    var opened = block.classList.contains('stage-opened');
+    var width = 0;
+    if (whole) {
+      width = frame.getBoundingClientRect().width;
+      var hold = frame.__cbStageViewHold;
+      if (hold && hold.box === frame.__cbStageBox && hold.width === width
+        && (hold.past || reported - hold.reported === hold.grew)) return;
+      frame.__cbStageOpenBox = 0;
+      if (want > STAGE_HEIGHT_CAP) {
+        clearStageShrink(frame);
+        var box = Math.min(want, STAGE_TRAVEL_CAP);
+        frame.__cbStageViewHold = { box: box, width: width, past: true };
+        setStageBox(frame, block, box, opened ? 'opened' : null);
+        return;
+      }
+    } else {
+      frame.__cbStageViewHold = null;
+    }
+    if (opened && !whole) {
       if (frame.__cbStageOpenBox) return;
       if (want > STAGE_HEIGHT_CAP) {
         frame.__cbStageOpenBox = stageOpenBox(reported);
@@ -1581,7 +1609,7 @@
     // nothing. Whether the frame scrolls inside is no part of it: that mark
     // follows the report with no box written (markStageScrolls).
     var held = folded ? 'folded' : block.classList.contains('stage-opened') ? 'opened' : null;
-    var target, state = null;
+    var target, state = whole && held === 'opened' ? 'opened' : null;
     if (want > cap || (folded && want > cap - STAGE_FOLD_SLACK)) {
       target = cap;
       if (folds) state = 'folded';
@@ -1593,6 +1621,7 @@
     }
     if (target >= current) {
       clearStageShrink(frame);
+      if (whole && target > current) frame.__cbStageViewHold = { box: target, width: width, reported: reported, grew: target - current };
       if (target !== current || state !== held) setStageBox(frame, block, target, state);
       return;
     }
@@ -4260,26 +4289,42 @@
   }
 
   function stripViewerShown() {
-    return !(window.matchMedia && window.matchMedia('(max-width: 560px)').matches);
+    return !(narrowWindow && narrowWindow.matches);
   }
 
-  function stripCommentCount(shot) {
-    var ids = qsa('.html-block', shot).map(function (el) { return el.getAttribute('data-block-id'); });
-    return commentsWithPending().filter(function (c) { return ids.indexOf(c.blockId) !== -1; }).length;
+  if (narrowWindow && narrowWindow.addEventListener) {
+    narrowWindow.addEventListener('change', function () {
+      qsa('.strip-shot iframe.html-stage').forEach(scheduleStageHeight);
+    });
   }
 
-  function drawStrip(strip) {
+  function commentCountsByBlock() {
+    var counts = {};
+    commentsWithPending().forEach(function (c) { counts[c.blockId] = (counts[c.blockId] || 0) + 1; });
+    return counts;
+  }
+
+  function stripCommentCount(shot, counts) {
+    return qsa('.html-block', shot).reduce(function (n, el) { return n + (counts[el.getAttribute('data-block-id')] || 0); }, 0);
+  }
+
+  function markStripViewing(strip) {
+    strip.classList.add('strip-viewing');
+    strip.setAttribute('tabindex', '-1');
+  }
+
+  function drawStrip(strip, counts) {
     var shots = qsa('.strip-shot', strip);
     if (!shots.length) return;
     var view = stripView(strip);
     view.at = Math.min(view.at, shots.length - 1);
     view.seen[view.at] = true;
-    strip.classList.add('strip-viewing');
-    strip.setAttribute('tabindex', '-1');
     shots.forEach(function (shot, i) { shot.classList.toggle('strip-shot-current', i === view.at); });
+    var at = strip.querySelector('.strip-at');
+    if (at) at.textContent = (view.at + 1) + ' of ' + shots.length;
     qsa('.strip-jump', strip).forEach(function (jump, i) {
       var seen = !!view.seen[i];
-      var notes = shots[i] ? stripCommentCount(shots[i]) : 0;
+      var notes = shots[i] ? stripCommentCount(shots[i], counts) : 0;
       if (i === view.at) jump.setAttribute('aria-current', 'true'); else jump.removeAttribute('aria-current');
       var tick = jump.querySelector('.strip-jump-seen');
       if (tick) { if (seen) tick.removeAttribute('hidden'); else tick.setAttribute('hidden', ''); }
@@ -4294,14 +4339,15 @@
   }
 
   function refreshStrips() {
-    qsa('.strip-viewing').forEach(drawStrip);
+    var counts = commentCountsByBlock();
+    qsa('.strip-viewing').forEach(function (strip) { drawStrip(strip, counts); });
   }
 
   function showStripShot(strip, at) {
     var count = qsa('.strip-shot', strip).length;
     if (!count) return;
     stripView(strip).at = (at + count) % count;
-    drawStrip(strip);
+    drawStrip(strip, commentCountsByBlock());
   }
 
   function stripViewerAt(el) {
@@ -4323,7 +4369,7 @@
 
   function wireRoot(root) {
 
-  qsa('.strip-block', root).forEach(drawStrip);
+  qsa('.strip-block', root).forEach(markStripViewing);
 
   qsa('.choice-single', root).forEach(function (btn) {
     var qid = btn.getAttribute('data-question-id');
@@ -4695,6 +4741,7 @@
   } // end wireRoot
 
   wireRoot(document);
+  refreshStrips();
 
   // The fold's two gestures, both delegated from the document: a control can
   // arrive at any time (a round pushed over SSE, a round re-rendered by a
@@ -4851,7 +4898,7 @@
   // said. The round's chip line goes too: the file's own head names the round.
   var EXPORT_DROP = '.round-chips, .round-end, .comment-btn, .comment-form, .comment-target, .pin-layer, '
     + '.pull-out, .stage-fold, .fold-toggle, .btn-defer, .rank-grip, .rank-moves, .question-picks, .note-head, '
-    + '.paste-hint, .thumb-remove, .strip-shot-nav, .strip-jumps, '
+    + '.paste-hint, .thumb-remove, .strip-nav, .strip-jumps, '
     + 'script, noscript, source, object, embed, base, meta';
   var nextExportDiagramId = 0;
 
@@ -5014,7 +5061,7 @@
     });
     qsa('details', copy).forEach(function (d) { d.setAttribute('open', ''); });
     qsa('.folded, .stage-folded, .stage-opened, .stage-scrolls, .strip-viewing', copy).forEach(function (el) {
-      el.classList.remove('folded', 'stage-folded', 'stage-opened', 'stage-scrolls', 'strip-viewing');
+      el.classList.remove('folded', 'stage-folded', 'stage-opened', 'stage-scrolls', 'strip-viewing', 'strip-measuring');
     });
     qsa('.note-field', copy).forEach(function (field) {
       if (!field.textContent.trim() && !field.querySelector('img')) field.remove();
@@ -5049,13 +5096,17 @@
   }
 
   // A stage the reader never scrolled to has reported no height: the browser
-  // lays out no frame it does not show. Each is asked for one, and given a
-  // moment to answer; one that does not keeps the box it has.
+  // lays out no frame it does not show. Each is asked for one, and asked
+  // again while it has not answered, since a frame just shown can measure
+  // before its new size reaches it and answer nothing; one that never does
+  // keeps the box it has.
   async function askStageHeights(section) {
     var unheard = function (frame) { return !(frame.__cbStageContentH > 0); };
     var asked = qsa('iframe.html-stage', section).filter(unheard);
-    asked.forEach(function (frame) { postToStage(frame, { type: 'height' }); });
-    for (var i = 0; i < 10 && asked.some(unheard); i++) await new Promise(function (done) { setTimeout(done, 30); });
+    for (var i = 0; i < 10 && asked.some(unheard); i++) {
+      asked.filter(unheard).forEach(function (frame) { postToStage(frame, { type: 'height' }); });
+      await new Promise(function (done) { setTimeout(done, 30); });
+    }
   }
 
   // A round not yet sent has no stored answer: its picks so far are this tab's
@@ -5114,7 +5165,10 @@
 
   // A round drawn full page is one mock: its file is that mock's own page. A
   // stage a push sent held is read first, as a Pull-out pressed on it does
-  // (pullOutHeldStage); one still held after that saves nothing.
+  // (pullOutHeldStage); one still held after that saves nothing. A strip's
+  // viewer hides every screen but one, and a hidden stage has no width to
+  // report or print at, so its screens are laid out unseen while the file is
+  // made ('.strip-measuring').
   async function downloadRound(section) {
     var n = Number(section.getAttribute('data-round'));
     if (isPageRound(blocksOfRound(n))) {
@@ -5123,6 +5177,16 @@
       await downloadMock(stage, exportFileName(board.title, n));
       return;
     }
+    var strips = qsa('.strip-viewing', section);
+    strips.forEach(function (strip) { strip.classList.add('strip-measuring'); });
+    try {
+      await saveRoundFile(section, n);
+    } finally {
+      strips.forEach(function (strip) { strip.classList.remove('strip-measuring'); });
+    }
+  }
+
+  async function saveRoundFile(section, n) {
     await askStageHeights(section);
     var round = (board.rounds || []).find(function (r) { return r.n === n; }) || {};
     var questions = questionBlocks({ blocks: (board.blocks || []).filter(function (b) { return b.round === n; }) });
@@ -6586,7 +6650,7 @@
     if (!nav) return;
     var active = document.activeElement;
     var focused = active && active.closest && active.closest('nav#round-pager') ? active : null;
-    var narrow = !!(window.matchMedia && window.matchMedia('(max-width: 560px)').matches);
+    var narrow = !!(narrowWindow && narrowWindow.matches);
     var lede = nav.querySelector('.round-pager-lede');
     if (lede && narrow) lede.setAttribute('hidden', '');
     else if (lede) lede.removeAttribute('hidden');
