@@ -827,6 +827,11 @@ one just laid out can answer a `height` ask before its new size reaches it, meas
 width; the board drops that answer. Ask again until it answers (`askStageHeights`, 2026-12-03:
 one ask lost most runs).
 
+A new box does not mean a new report. A mock sized by its content has nothing to observe when its
+frame grows, so it reports nothing, and the confirm repeat of its last report can land before or
+after the box moved. Two reports alone cannot say which box one was measured at: that is why a
+report carries `view` and the viewer asks after each growth (`holdStageEcho`, 2026-12-03).
+
 ### The stand-in has no `remove()` or `contains()`
 
 `test/dom-stand-in.mjs` elements carry neither. Client code a node check drives removes with
