@@ -1097,6 +1097,8 @@ export const ui = `
   // band a mock breathing a few pixels either side of it (a loader, an
   // animation) would put the Show full height bar in and out on every frame.
   var STAGE_FOLD_SLACK = 32;
+  // The phone breakpoint, held in step with src/styles.mjs's own.
+  var narrowWindow = window.matchMedia ? window.matchMedia('(max-width: 560px)') : null;
   // How long a smaller height has to hold before a stage shrinks to it. Growth
   // applies at once (content must never sit behind a scrollbar it does not
   // need); a shrink waits, so a mock whose height keeps moving does not jump
@@ -4168,7 +4170,7 @@ export const ui = `
   }
 
   function stripViewerShown() {
-    return !(window.matchMedia && window.matchMedia('(max-width: 560px)').matches);
+    return !(narrowWindow && narrowWindow.matches);
   }
 
   function stripCommentCount(shot) {
@@ -6403,7 +6405,7 @@ export const ui = `
     if (!nav) return;
     var active = document.activeElement;
     var focused = active && active.closest && active.closest('nav#round-pager') ? active : null;
-    var narrow = !!(window.matchMedia && window.matchMedia('(max-width: 560px)').matches);
+    var narrow = !!(narrowWindow && narrowWindow.matches);
     var lede = nav.querySelector('.round-pager-lede');
     if (lede && narrow) lede.setAttribute('hidden', '');
     else if (lede) lede.removeAttribute('hidden');
