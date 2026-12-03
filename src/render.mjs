@@ -1895,6 +1895,30 @@ export function stageAgentScript() {
    * function does not have yet -- an artifact that opts itself out, or a
    * shape test sturdier than a single geometry snapshot -- not a guess from
    * one number. */
+  // A frame the board draws whole has nothing to scroll down to, yet a
+  // classic scrollbar raised while its box was still short stays up after
+  // the box grows: Chrome keeps a bar the content would overflow without,
+  // and a picture scaled to the frame's width is that content, so the
+  // stage reports the picture at the narrower width and draws it beside an
+  // empty bar. Told it is drawn whole, the stage raises no vertical bar at
+  // all, and measures and draws at its full width. A sideways bar is left
+  // alone. The mock's own inline value is put back when it is not whole.
+  var ownOverflowY = null;
+  function applyWhole(whole) {
+    var root = document.documentElement;
+    if (!root) return;
+    if (whole && ownOverflowY === null) {
+      ownOverflowY = root.style.overflowY;
+      root.style.overflowY = 'hidden';
+    } else if (!whole && ownOverflowY !== null) {
+      root.style.overflowY = ownOverflowY;
+      ownOverflowY = null;
+    } else {
+      return;
+    }
+    reportHeightAfterLayout();
+  }
+
   function applyBand(top, bottom) {
     bandTop = top;
     if (!document.body) return;
@@ -2642,6 +2666,10 @@ export function stageAgentScript() {
       if (typeof data.bottom !== 'number' || !isFinite(data.bottom) || data.bottom < 0) return;
       applyBand(data.top, data.bottom);
       reportModal();
+      return;
+    }
+    if (data.type === 'fit') {
+      applyWhole(data.whole === true);
       return;
     }
     if (data.type === 'height') {

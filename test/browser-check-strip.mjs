@@ -441,6 +441,21 @@ async function main() {
     });
 
     await withChrome({ tag: 'cb-strip-bar', classicScrollbars: true }, async ({ send, onEvent }) => {
+      const desk = await openTab(send, onEvent, url, sessionToken(daemon.secret), { width: 1440, height: 1000, theme: 'light', expr: 'true' });
+      try {
+        await desk.evalPage(`document.documentElement.style.scrollBehavior = 'auto'`);
+        await row('under classic scrollbars, at 1440px the shown screen\'s 1280px shot draws whole at the frame\'s full width', async () => {
+          const m = await settle(desk);
+          assert.deepEqual(m.shown, [1]);
+          assertWhole(m, 800, 'screen 1');
+        });
+        await row('under classic scrollbars, a screen hidden since load draws whole at the frame\'s full width when shown, past the 600px fold', async () => {
+          const m = await jump(desk, 2);
+          assert.deepEqual(m.shown, [2]);
+          assertWhole(m, HEIGHTS[1], 'screen 2');
+        });
+      } finally { await desk.close(); }
+
       const wide = await openTab(send, onEvent, edgesUrl, sessionToken(daemon.secret), { width: 1440, height: 1000, theme: 'light', expr: 'true' });
       try {
         await wide.evalPage(`document.documentElement.style.scrollBehavior = 'auto'`);

@@ -1768,7 +1768,7 @@ check('every live message type (a real post()/postToStage() call site) has an en
   assert.deepEqual(missing, [], `undocumented live message type(s): ${missing.join(', ')}`);
 });
 
-check('the fourteen live types are exactly ready/hover/click/link/positions/height/scroll/modal/mermaid/scrollBy/mode/locate/band/diagrams', () => {
+check('the fifteen live types are exactly ready/hover/click/link/positions/height/scroll/modal/mermaid/scrollBy/mode/locate/band/diagrams/fit', () => {
   // Pinned by hand once, so a type silently renamed (not just added) is also
   // caught: the check above only ever notices ADDITIONS relative to the
   // comment, never a live type and its comment entry drifting to two
@@ -1790,7 +1790,7 @@ check('the fourteen live types are exactly ready/hover/click/link/positions/heig
   // ('top' in place of 'url'), so the board scrolling to it added no type.
   const live = liveMessageTypes(renderSrcText, uiSrcText);
   assert.deepEqual([...live].sort(),
-    ['band', 'click', 'diagrams', 'height', 'hover', 'link', 'locate', 'mermaid', 'modal', 'mode', 'positions', 'ready', 'scroll', 'scrollBy'].sort());
+    ['band', 'click', 'diagrams', 'fit', 'height', 'hover', 'link', 'locate', 'mermaid', 'modal', 'mode', 'positions', 'ready', 'scroll', 'scrollBy'].sort());
   // The deleted 'select' type (ADR.md entry 78) is absent from the live set
   // above, and PROTOCOL.md must not grow a table row for it either: the
   // "There is no `select` message" passage names it only in prose, and a row
