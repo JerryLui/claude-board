@@ -604,6 +604,11 @@ is `HTML`, and read and write agree fine — the problem was never the mode.
 
 ### Driving the real page in real Chrome
 
+**A page expression is a template literal, so its regex escapes need doubling.** `/\s+/` written
+inside a browser check's `` `...` `` expression reaches the page as `/s+/` and splits on the letter
+s, with no error (2026-12-03, `browser-check-strip.mjs`'s MEASURE). Write `\\s`, or compare
+strings.
+
 **Not every "real browser" is rendering.** A tab driven through the `claude-in-chrome`
 extension reports `document.visibilityState === 'hidden'` and `hasFocus() === false`
 permanently, even after a screenshot. Chrome then runs no rendering updates, so
@@ -817,10 +822,19 @@ read from there.
 Its frame may not lay out, so the board never hears a height and draws no fold. A browser check that
 measures a tall stage scrolls it into view and waits for `.stage-folded` before it reads anything.
 
+A stage that was `display: none` (a strip screen the viewer hides) reports nothing at all, and
+one just laid out can answer a `height` ask before its new size reaches it, measuring at zero
+width; the board drops that answer. Ask again until it answers (`askStageHeights`, 2026-12-03:
+one ask lost most runs).
+
 ### The stand-in has no `remove()` or `contains()`
 
 `test/dom-stand-in.mjs` elements carry neither. Client code a node check drives removes with
 `replaceWith()` and asks for containment with `closest`.
+
+Download round's file is the exception: `exportRoundContent` uses `remove()`, `DOMParser` and
+`document.styleSheets`, none of which the stand-in has, so a node check cannot read a round's
+file. What it holds is `test/browser-check-download.mjs`'s.
 
 ### The pomodoro master switch navigates the tab
 
