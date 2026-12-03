@@ -187,8 +187,8 @@ async function main() {
     assert.equal(boardCount(), boards);
   });
 
-  await check('a shot\'s thumb, a PNG or JPEG up to 320px wide and 32768 bytes, is stored as posted, and a shot without one stores none', async () => {
-    const thumbs = [png(320, 4, undefined, { bytes: 32768 }), jpeg(320), undefined];
+  await check('a shot\'s thumb, a PNG or JPEG up to 320px wide, 640px tall and 32768 bytes, is stored as posted, and a shot without one stores none', async () => {
+    const thumbs = [png(320, 640, undefined, { bytes: 32768 }), jpeg(320, 640), undefined];
     const shots = thumbs.map((thumb, i) => ({ title: `S${i + 1}`, ...(thumb && { thumb }), after: { kind: 'html', html: `<p>s${i + 1}</p>` } }));
     const posted = await postBoard(port, SECRET, { title: 'Thumbs', cwd: project, blocks: [{ kind: 'strip', title: 'Pictures', shots }, QUESTION] });
     const stored = readBoard(posted.boardId, home).blocks.find(b => b.kind === 'strip').shots;
@@ -202,14 +202,15 @@ async function main() {
     ['a PNG decoding to 33 KiB', png(100, 4, undefined, { bytes: 33 * 1024 }), 'is 33792 bytes, over the 32768-byte (32 KiB) cap'],
     ['a PNG 321px wide', png(321, 4), 'is 321px wide, over the 320px cap'],
     ['a JPEG 321px wide', jpeg(321), 'is 321px wide, over the 320px cap'],
+    ['a PNG 320px wide and 641px tall', png(320, 641), 'is 641px tall, over the 640px cap'],
     ['a text data URL', `data:text/plain;base64,${Buffer.from('hello').toString('base64')}`, 'must be a PNG or JPEG data URL'],
     ['a GIF data URL', `data:image/gif;base64,${Buffer.from('GIF89a').toString('base64')}`, 'must be a PNG or JPEG data URL'],
     ['a path', 'thumb.png', 'must be a PNG or JPEG data URL'],
     ['a number', 7, 'must be a PNG or JPEG data URL'],
     ['PNG-labelled bytes that are no PNG', `data:image/png;base64,${Buffer.from('not a picture').toString('base64')}`, 'is not a real PNG image'],
-    ['a JPEG with no frame header', `data:image/jpeg;base64,${Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString('base64')}`, 'is a JPEG whose width cannot be read'],
+    ['a JPEG with no frame header', `data:image/jpeg;base64,${Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString('base64')}`, 'is a JPEG whose size cannot be read'],
   ];
-  await check('a shot whose thumb is too large, too wide or no PNG or JPEG is refused naming the shot, and nothing is stored', async () => {
+  await check('a shot whose thumb is too large, too wide, too tall or no PNG or JPEG is refused naming the shot, and nothing is stored', async () => {
     const boards = boardCount();
     for (const [what, thumb, fault] of THUMB_FAULTS) {
       const strip = { kind: 'strip', title: 'P', shots: [{ title: 'A', after }, { title: 'B', thumb, after }] };

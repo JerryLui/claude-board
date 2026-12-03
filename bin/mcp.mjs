@@ -724,7 +724,7 @@ const ASK_TOOL = {
                 properties: {
                   title: { type: 'string', description: 'The screen\'s name, 1 to 200 characters.' },
                   summary: { type: 'string', description: 'A note on the screen, markdown, 1 to 600 characters, folded.' },
-                  thumb: { type: 'string', description: 'Optional: the screen\'s jump-row thumbnail, a data:image/png;base64 or data:image/jpeg;base64 URL, at most 320px wide and 32768 bytes decoded; cut from the top of the shot. A post with one larger, wider or of another type is refused.' },
+                  thumb: { type: 'string', description: 'Optional: the screen\'s jump-row thumbnail, a data:image/png;base64 or data:image/jpeg;base64 URL, at most 320px wide, 640px tall and 32768 bytes decoded; cut from the top of the shot. A post with one larger, wider, taller or of another type is refused.' },
                   after: { type: 'object', description: 'An html block, { kind: "html", source: { path } } or { kind: "html", html }.' },
                   before: { type: 'object', description: 'An html block, as after; left out on a new screen.' },
                 },

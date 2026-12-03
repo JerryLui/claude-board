@@ -105,15 +105,16 @@ export function boardImageNames(board) {
 
 const MAX_THUMB_BYTES = 32 * 1024;
 const MAX_THUMB_WIDTH = 320;
+const MAX_THUMB_HEIGHT = 2 * MAX_THUMB_WIDTH;
 
 const JPEG_SOF = new Set([0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf]);
 
-function pngWidth(bytes) {
+function pngSize(bytes) {
   if (bytes.length < 24 || bytes.subarray(12, 16).toString('latin1') !== 'IHDR') return null;
-  return bytes.readUInt32BE(16);
+  return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
 }
 
-function jpegWidth(bytes) {
+function jpegSize(bytes) {
   let i = 2;
   while (i + 4 <= bytes.length) {
     if (bytes[i] !== 0xff) return null;
@@ -122,22 +123,24 @@ function jpegWidth(bytes) {
     if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) { i += 2; continue; }
     if (marker === 0xd9 || marker === 0xda) return null;
     const length = bytes.readUInt16BE(i + 2);
-    if (JPEG_SOF.has(marker)) return i + 9 <= bytes.length ? bytes.readUInt16BE(i + 7) : null;
+    if (JPEG_SOF.has(marker)) return i + 9 <= bytes.length ? { height: bytes.readUInt16BE(i + 5), width: bytes.readUInt16BE(i + 7) } : null;
     i += 2 + length;
   }
   return null;
 }
 
 /** Why `url` is not a strip shot's thumbnail (a PNG or JPEG data URL of at most
- * MAX_THUMB_BYTES decoded and MAX_THUMB_WIDTH pixels wide), or null when it is one. */
+ * MAX_THUMB_BYTES decoded, MAX_THUMB_WIDTH pixels wide and MAX_THUMB_HEIGHT tall), or null
+ * when it is one. A JPEG whose height its frame header leaves to later (0) has no readable size. */
 export function thumbFault(url) {
   const image = parseImageDataUrl(url, { types: ['png', 'jpeg'], maxBytes: MAX_THUMB_BYTES });
   if (image.fault === 'type') return 'must be a PNG or JPEG data URL, data:image/png;base64,… or data:image/jpeg;base64,…';
   if (image.fault === 'size') return `is ${image.size} bytes, over the ${MAX_THUMB_BYTES}-byte (32 KiB) cap`;
   const kind = image.type.toUpperCase();
   if (image.fault === 'magic') return `is not a real ${kind} image`;
-  const width = image.type === 'png' ? pngWidth(image.bytes) : jpegWidth(image.bytes);
-  if (width === null) return `is a ${kind} whose width cannot be read`;
-  if (width > MAX_THUMB_WIDTH) return `is ${width}px wide, over the ${MAX_THUMB_WIDTH}px cap`;
+  const size = image.type === 'png' ? pngSize(image.bytes) : jpegSize(image.bytes);
+  if (!size || !size.width || !size.height) return `is a ${kind} whose size cannot be read`;
+  if (size.width > MAX_THUMB_WIDTH) return `is ${size.width}px wide, over the ${MAX_THUMB_WIDTH}px cap`;
+  if (size.height > MAX_THUMB_HEIGHT) return `is ${size.height}px tall, over the ${MAX_THUMB_HEIGHT}px cap`;
   return null;
 }

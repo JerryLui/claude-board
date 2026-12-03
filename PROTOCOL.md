@@ -290,11 +290,12 @@ under a Before click and its note folded. Under the phone breakpoint the strip i
 full-width screens with no viewer controls.
 
 **`thumb`** is optional per shot: a `data:image/png;base64,…` or `data:image/jpeg;base64,…` URL
-whose decoded bytes are at most 32768 and whose width, read from the PNG's `IHDR` or the JPEG's
-frame header, is at most 320px. The board cannot draw a small picture of a page, so the poster
-sends one. A post whose `thumb` is another type, larger, wider, or bytes that are not the image
-its URL claims is refused whole, naming it as `shot <n> of strip block <id>`. Stored as posted; a
-shot without one, a shot stored before the field existed included, draws as its numbered chip.
+whose decoded bytes are at most 32768 and whose size, read from the PNG's `IHDR` or the JPEG's
+frame header, is at most 320px wide and 640px tall. The board cannot draw a small picture of a
+page, so the poster sends one. A post whose `thumb` is another type, larger, wider, taller, or
+bytes that are not the image its URL claims is refused whole, naming it as `shot <n> of strip
+block <id>`. Stored as posted; a shot without one, a shot stored before the field existed
+included, draws as its numbered chip.
 
 **`error`**: when a block carries `source` and `src/resolve.mjs` fails to resolve it (missing
 file, out-of-range lines, section not found), the block holds the failure where its content

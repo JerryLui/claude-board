@@ -161,7 +161,8 @@ Shot was opened in this tab and counts the comments on its after and before. _Av
 thumbnails (the pictures in it), pager (the round pager's).
 
 **Thumbnail**: the small picture of a Shot in the Jump row, the Shot's `thumb`: a PNG or JPEG the
-poster sends, at most 320px wide and 32 KiB, since the board cannot picture a Stage itself.
+poster sends, at most 320px wide, 640px tall and 32 KiB, since the board cannot picture a Stage
+itself.
 _Avoid_: preview (an option's), poster image.
 
 **Explainer**: the one to three sentences a question carries under its prompt, on the card's full
