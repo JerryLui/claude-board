@@ -36,17 +36,25 @@ const TINTS = [[220, 239, 223], [219, 227, 241], [241, 228, 214]];
 const PICTURES = HEIGHTS.map((h, i) => png(1280, h, TINTS[i]));
 const THUMB = png(160, 100, [45, 58, 79]);
 const screen = i => ({ kind: 'html', html: `<img src="${PICTURES[i % 3]}" width="1280" height="${HEIGHTS[i % 3]}" alt="" style="display:block;max-width:100%;height:auto">` });
+const TALL_BEFORE = 900;
+const tall = (text, height) => ({ kind: 'html', html: `<div style="height:${height}px;display:flex;align-items:center;justify-content:center;font:600 16px/1.4 sans-serif;background:#f1e4d6">${text}</div>` });
 const plain = text => ({ kind: 'html', html: `<div style="height:220px;display:flex;align-items:center;justify-content:center;font:600 16px/1.4 sans-serif;background:#dbe3f1">${text}</div>` });
 const SHOTS = Array.from({ length: 15 }, (_, i) => ({
   title: `Screen ${i + 1}`,
   ...(i < 12 && { thumb: THUMB }),
   ...(i === 1 && { summary: 'The save button moved to the foot.' }),
   after: screen(i),
-  ...((i === 0 || i === 8) && { before: plain(`Screen ${i + 1} before`) }),
+  ...(i === 0 && { before: plain('Screen 1 before') }),
+  ...(i === 8 && { before: tall('Screen 9 before', TALL_BEFORE) }),
 }));
 const STRIP = { kind: 'strip', title: 'Pictures', shots: SHOTS };
 const TARGET = { kind: 'html', html: '<div style="height:220px;display:flex;align-items:center;justify-content:center;font:600 16px/1.4 sans-serif;background:#dbe3f1"><b>Target</b></div>' };
 const SENT_STRIP = { kind: 'strip', title: 'Sent pictures', shots: [{ title: 'Plain', after: plain('Plain') }, { title: 'Pinned', after: TARGET }] };
+const TALL_AFTER = 1400;
+const EDGES = { kind: 'strip', title: 'Edges', shots: [
+  { title: 'Window-sized', after: { kind: 'html', html: '<style>body { margin: 8px !important; min-height: 100vh; background: #dbe3f1; }</style><p>Sized to its window</p>' } },
+  { title: 'Commented', after: tall('<b>Commented</b>', TALL_AFTER) },
+] };
 const QUESTION = { kind: 'question', prompt: 'Merge?', widget: 'single', options: [{ label: 'Merge' }, { label: 'Hold' }] };
 
 const MEASURE = `(function () {
@@ -61,13 +69,14 @@ const MEASURE = `(function () {
   var frame = one ? one.querySelector('.stage-wrap iframe.html-stage') : null;
   var block = frame ? frame.closest('.html-block') : null;
   var before = one ? one.querySelector('details.strip-before') : null;
+  var beforeFrame = before ? before.querySelector('iframe.html-stage') : null;
   return {
     round: current ? Number(current.getAttribute('data-round')) : null,
     title: (strip.querySelector('.card-head .card-title') || {}).textContent || '',
     shown: shown.map(function (s) { return Number(s.getAttribute('data-shot')); }),
     at: shows(strip.querySelector('.strip-nav')) ? strip.querySelector('.strip-at').textContent : null,
     frame: frame ? { box: box(frame), reported: frame.__cbStageContentH || 0, classes: block.className, foldBar: shows(block.querySelector('.stage-fold')) } : null,
-    before: before ? { open: before.open, stage: box(before.querySelector('iframe.html-stage')) } : null,
+    before: before ? { open: before.open, stage: box(beforeFrame), reported: beforeFrame.__cbStageContentH || 0, classes: beforeFrame.closest('.html-block').className } : null,
     nav: shows(strip.querySelector('.strip-nav')),
     jumpRow: shows(strip.querySelector('.strip-jumps')),
     jumps: [].slice.call(strip.querySelectorAll('.strip-jump')).map(function (j) {
@@ -82,8 +91,10 @@ const MEASURE = `(function () {
       };
     }),
     shots: shown.map(function (s) { return box(s); }),
+    heights: shown.map(function (s) { var f = s.querySelector('iframe.html-stage'); return { box: f.getBoundingClientRect().height, reported: f.__cbStageContentH || 0 }; }),
     row: box(strip.querySelector('.strip-row')),
     focus: document.activeElement === strip ? 'strip' : document.activeElement && document.activeElement.closest('.strip-block') ? 'in-strip' : 'outside',
+    blocks: shots.map(function (s) { return s.querySelector('.html-block').className.split(" ").filter(function (c) { return c === "stage-folded" || c === "stage-opened"; }).join(' '); }),
     page: { scrollWidth: document.documentElement.scrollWidth, clientWidth: document.documentElement.clientWidth },
   };
 })()`;
@@ -135,6 +146,9 @@ async function main() {
     const second = await postJson(`${origin}/api/board`, { boardId: first.boardId, blocks: [STRIP, QUESTION] }, daemon.secret);
     assert.equal(second.round, 2, `setup: the strip is round 2: ${JSON.stringify(second)}`);
     const url = `${origin}${new URL(first.url).pathname}`;
+    const edges = await postJson(`${origin}/api/board`, { title: 'strip edges', blocks: [EDGES, QUESTION] }, daemon.secret);
+    await postJson(`${origin}/api/board/${edges.boardId}/submit`, { action: 'send', round: 1, answers: [{ id: 'q1', status: 'answered', choice: 'Hold', note: '' }], comments: [{ blockId: 'h2', anchor: { kind: 'dom', ref: '1.1', hint: 'Commented' }, text: 'keep in view' }] }, daemon.secret);
+    const edgesUrl = `${origin}${new URL(edges.url).pathname}`;
     await withChrome({ tag: 'cb-strip' }, async ({ send, onEvent }) => {
       const cookie = sessionToken(daemon.secret);
 
@@ -192,7 +206,9 @@ async function main() {
           assert.equal(m.before.open, false, 'the before starts folded');
           m = await click(desk, `${SHOWN}.querySelector('details.strip-before > summary')`);
           assert.equal(m.before.open, true);
-          assert.ok(m.before.stage.height >= 200, `the before stage is ${m.before.stage.height}px`);
+          assert.ok(near(m.before.reported, TALL_BEFORE, 1), `setup: the before reports ${m.before.reported}px, past the 600px fold`);
+          assert.ok(m.before.stage.height >= m.before.reported + 2 - 0.5, `the before draws whole: ${m.before.stage.height}px for ${m.before.reported}px`);
+          assert.deepEqual(m.before.classes.split(/\s+/).filter(c => /^stage-(folded|opened|scrolls)$/.test(c)), [], 'the before neither folds nor scrolls inside');
           for (const side of ['.round-current .strip-shot-current > .html-block', '.round-current .strip-shot-current details.strip-before .html-block']) {
             await desk.evalPage(`(function () {
               var block = document.querySelector('${side}');
@@ -287,6 +303,42 @@ async function main() {
           console.log(`wrote ${SHOT_FILE}`);
         }
       } finally { await desk.close(); }
+
+      const wide = await openTab(send, onEvent, edgesUrl, cookie, { width: 1440, height: 1000, theme: 'light', expr: 'true' });
+      try {
+        await wide.evalPage(`document.documentElement.style.scrollBehavior = 'auto'`);
+        let m;
+        await row('a mock sized to its window settles in the viewer at its first height and never grows', async () => {
+          m = await settle(wide);
+          assert.deepEqual(m.shown, [1]);
+          assert.ok(m.frame.box.height < 400, `the window-sized mock stands ${m.frame.box.height}px`);
+          await sleep(1000);
+          const later = await settle(wide);
+          assert.equal(later.frame.box.height, m.frame.box.height, 'a second later it stands where it settled');
+        });
+
+        await row('a comment stored on a screen counts on its jump entry, and that screen keeps its opened mark in the viewer, drawn whole', async () => {
+          assert.deepEqual(m.jumps.map(j => j.notes), ['', '1']);
+          m = await jump(wide, 2);
+          assert.deepEqual(m.shown, [2]);
+          assert.ok(near(m.frame.reported, TALL_AFTER, 1), `setup: the screen reports ${m.frame.reported}px`);
+          assert.ok(m.frame.box.height >= m.frame.reported + 2 - 0.5, `drawn whole: ${m.frame.box.height}px for ${m.frame.reported}px`);
+          assert.equal(m.blocks[1], 'stage-opened');
+        });
+
+        await row('a live resize under 560px stacks every screen with no viewer controls, the commented screen opened and not folded; back over it, the viewer returns on the same screen', async () => {
+          await wide.sp('Emulation.setDeviceMetricsOverride', { width: 500, height: 1000, deviceScaleFactor: 1, mobile: false });
+          m = await settle(wide);
+          assert.deepEqual([m.shown, m.nav, m.jumpRow], [[1, 2], false, false]);
+          assert.equal(m.blocks[1], 'stage-opened');
+          assert.ok(m.heights[1].box >= m.heights[1].reported + 2 - 0.5 && m.heights[1].box > 600, `the commented screen stands ${m.heights[1].box}px for ${m.heights[1].reported}px`);
+          await wide.sp('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+          m = await settle(wide);
+          assert.deepEqual([m.shown, m.at, m.nav, m.jumpRow], [[2], '2 of 2', true, true]);
+          assert.equal(m.blocks[1], 'stage-opened');
+          assert.ok(m.frame.box.height >= m.frame.reported + 2 - 0.5, `drawn whole again: ${m.frame.box.height}px for ${m.frame.reported}px`);
+        });
+      } finally { await wide.close(); }
 
       const phone = await openPhone(send, onEvent, url, cookie, { theme: 'dark', expr: 'true' });
       try {

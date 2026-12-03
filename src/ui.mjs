@@ -1395,6 +1395,8 @@ export const ui = `
   //   __cbStageMatched   that report repeated the one before it
   //   __cbStageBox       the box height last applied (absent: the CSS 320px)
   //   __cbStageOpenBox   the snapshot an opened stage holds (0: not taken)
+  //   __cbStageViewHold  the box a strip's viewer holds, the width it was
+  //                      written at, and past the cap or the growth it echoes
   //   __cbStageQueued    an animation frame is already booked to apply
   //   __cbStageShrinkTo / __cbStageShrinkTimer / __cbStageShrinkDue
   //                      a smaller box waiting out STAGE_SETTLE_MS
@@ -1577,6 +1579,12 @@ export const ui = `
    *     measured mid-build (a mock whose script is still building it, an
    *     image still loading), and the real height arriving after it would
    *     fold the stage over the comment the mark was there to keep in view.
+   *   - A strip's screen in the viewer never folds and keeps the opened
+   *     mark it carries. Its first report past the cap is held as its box
+   *     until the frame's width changes, for the same reason an opened stage
+   *     holds its snapshot. Under the cap it fits, save a report that grew
+   *     by exactly what the box last grew by at that width: that is a mock
+   *     sized in viewport units answering its own new box, and it is held.
    *   - Whatever box those rules leave, the block is marked '.stage-scrolls'
    *     while the report is taller than it (markStageScrolls). */
   function applyStageHeight(frame) {
@@ -1590,7 +1598,25 @@ export const ui = `
     markStageScrolls(frame, block);
     var want = reported + STAGE_FRAME_EDGE;
     var whole = !!frame.closest('.strip-shot') && stripViewerShown();
-    if (block.classList.contains('stage-opened') && !whole) {
+    var opened = block.classList.contains('stage-opened');
+    var width = 0;
+    if (whole) {
+      width = frame.getBoundingClientRect().width;
+      var hold = frame.__cbStageViewHold;
+      if (hold && hold.box === frame.__cbStageBox && hold.width === width
+        && (hold.past || reported - hold.reported === hold.grew)) return;
+      frame.__cbStageOpenBox = 0;
+      if (want > STAGE_HEIGHT_CAP) {
+        clearStageShrink(frame);
+        var box = Math.min(want, STAGE_TRAVEL_CAP);
+        frame.__cbStageViewHold = { box: box, width: width, past: true };
+        setStageBox(frame, block, box, opened ? 'opened' : null);
+        return;
+      }
+    } else {
+      frame.__cbStageViewHold = null;
+    }
+    if (opened && !whole) {
       if (frame.__cbStageOpenBox) return;
       if (want > STAGE_HEIGHT_CAP) {
         frame.__cbStageOpenBox = stageOpenBox(reported);
@@ -1609,7 +1635,7 @@ export const ui = `
     // nothing. Whether the frame scrolls inside is no part of it: that mark
     // follows the report with no box written (markStageScrolls).
     var held = folded ? 'folded' : block.classList.contains('stage-opened') ? 'opened' : null;
-    var target, state = null;
+    var target, state = whole && held === 'opened' ? 'opened' : null;
     if (want > cap || (folded && want > cap - STAGE_FOLD_SLACK)) {
       target = cap;
       if (folds) state = 'folded';
@@ -1621,6 +1647,7 @@ export const ui = `
     }
     if (target >= current) {
       clearStageShrink(frame);
+      if (whole && target > current) frame.__cbStageViewHold = { box: target, width: width, reported: reported, grew: target - current };
       if (target !== current || state !== held) setStageBox(frame, block, target, state);
       return;
     }
@@ -4171,6 +4198,12 @@ export const ui = `
 
   function stripViewerShown() {
     return !(narrowWindow && narrowWindow.matches);
+  }
+
+  if (narrowWindow && narrowWindow.addEventListener) {
+    narrowWindow.addEventListener('change', function () {
+      qsa('.strip-shot iframe.html-stage').forEach(scheduleStageHeight);
+    });
   }
 
   function commentCountsByBlock() {
