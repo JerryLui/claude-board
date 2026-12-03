@@ -1396,8 +1396,9 @@ export const ui = `
   //   __cbStageBox       the box height last applied (absent: the CSS 320px)
   //   __cbStageOpenBox   the snapshot an opened stage holds (0: not taken)
   //   __cbStageView      the frame's own height the latest report was measured at
-  //   __cbStageViewHold  the box a strip's viewer grew to, the report and view
-  //                      that grew it, and the echo it holds (holdStageEcho)
+  //   __cbStageViewHold  the box a strip's viewer moved to, the report and view
+  //                      that moved it, and the edge later reports are fitted
+  //                      with while the box stands there (holdStageEcho)
   //   __cbStageQueued    an animation frame is already booked to apply
   //   __cbStageShrinkTo / __cbStageShrinkTimer / __cbStageShrinkDue
   //                      a smaller box waiting out STAGE_SETTLE_MS
@@ -1582,8 +1583,9 @@ export const ui = `
    *     image still loading), and the real height arriving after it would
    *     fold the stage over the comment the mark was there to keep in view.
    *   - A strip's screen in the viewer never folds, fits up to
-   *     STAGE_TRAVEL_CAP and keeps the opened mark it carries, save the echo
-   *     of its own growth, which is held (isStageEcho).
+   *     STAGE_TRAVEL_CAP and keeps the opened mark it carries. Each move of
+   *     its box is held against its own echo, the box standing still while
+   *     the mock answers it (judgeStageEdge), in the viewer and stacked.
    *   - Whatever box those rules leave, the block is marked '.stage-scrolls'
    *     while the report is taller than it (markStageScrolls). */
   function applyStageHeight(frame) {
@@ -1595,19 +1597,14 @@ export const ui = `
     // snapshot first among them), and a box that is written further down is
     // marked again where it is written, in setStageBox.
     markStageScrolls(frame, block);
-    var want = reported + STAGE_FRAME_EDGE;
+    var want = reported + judgeStageEdge(frame);
     var whole = !!frame.closest('.strip-shot') && stripViewerShown();
     var opened = block.classList.contains('stage-opened');
-    if (whole) {
-      frame.__cbStageOpenBox = 0;
-      if (isStageEcho(frame, reported)) return;
-    } else {
-      frame.__cbStageViewHold = null;
-    }
+    if (whole) frame.__cbStageOpenBox = 0;
     if (opened && !whole) {
       if (frame.__cbStageOpenBox) return;
       if (want > STAGE_HEIGHT_CAP) {
-        frame.__cbStageOpenBox = stageOpenBox(reported);
+        frame.__cbStageOpenBox = stageOpenBox(want);
         setStageBox(frame, block, frame.__cbStageOpenBox, 'opened');
         return;
       }
@@ -1635,12 +1632,13 @@ export const ui = `
     }
     if (target >= current) {
       clearStageShrink(frame);
-      if (whole && target > current) holdStageEcho(frame, target, reported);
+      if (whole && target > current) holdStageEcho(frame, target, reported, want - reported);
       if (target !== current || state !== held) setStageBox(frame, block, target, state);
       return;
     }
     if (frame.__cbStageShrinkDue && frame.__cbStageShrinkTo === target) {
       clearStageShrink(frame);
+      if (whole) holdStageEcho(frame, target, reported, want - reported);
       setStageBox(frame, block, target, state);
       return;
     }
@@ -1656,32 +1654,38 @@ export const ui = `
   }
 
   /** A mock sized in viewport units grows with the box it is given, so in
-   * the viewer, which grows the box to every report, it would grow without
-   * end. Its tell is the first report measured at the new box: it grew by
-   * exactly what the frame grew by. That one report is held, and so is every
-   * later one that repeats it (a width change, a step away and back), until
-   * the box moves. Anything else applies: a mock that grows on its own, by
-   * any step, draws whole.
+   * the viewer, which fits the box to every report, it would grow without
+   * end. Its tell is the first report measured at the new box: it moved by
+   * exactly what the frame moved by. That report is its echo, and from then
+   * on every report is fitted with the edge the echo left (the box less the
+   * echo) until the box moves again: the echo and its repeats move nothing,
+   * and anything else moves the box by its difference from the echo, a
+   * sideways scrollbar coming and going included, so a change undone puts
+   * the box back where it stood. A first report that did not move with the
+   * frame is a mock sized by its content, fitted whole again.
    *
    * Which report was measured at the new box is the stage's word
    * ('view', its window's height), since a stage often has no new size to
    * report and a stale one can still arrive after the box moved. So the
-   * stage is asked until one comes from the new box (askStageEcho). */
-  function holdStageEcho(frame, box, reported) {
-    var hold = { box: box, reported: reported, view: frame.__cbStageView, waiting: true, echo: 0 };
+   * stage is asked until one comes from the new box (askStageEcho). A box
+   * moved by anything else (a fold, a stacked open) ends the hold: a report
+   * there is fitted whole. */
+  function holdStageEcho(frame, box, reported, edge) {
+    var hold = { box: box, reported: reported, view: frame.__cbStageView, waiting: true, edge: edge };
     frame.__cbStageViewHold = hold;
     askStageEcho(frame, hold);
   }
 
-  function isStageEcho(frame, reported) {
+  function judgeStageEdge(frame) {
     var hold = frame.__cbStageViewHold;
-    if (!hold || hold.box !== frame.__cbStageBox) return false;
-    if (reported === hold.echo) return true;
-    if (!hold.waiting || frame.__cbStageView === hold.view) return false;
-    hold.waiting = false;
-    if (reported - hold.reported !== frame.__cbStageView - hold.view) return false;
-    hold.echo = reported;
-    return true;
+    if (!hold || hold.box !== frame.__cbStageBox) return STAGE_FRAME_EDGE;
+    var reported = frame.__cbStageContentH;
+    var view = frame.__cbStageView;
+    if (hold.waiting && view !== hold.view) {
+      hold.waiting = false;
+      hold.edge = reported - hold.reported === view - hold.view ? hold.box - reported : STAGE_FRAME_EDGE;
+    }
+    return hold.edge;
   }
 
   function askStageEcho(frame, hold) {
@@ -1712,7 +1716,7 @@ export const ui = `
     }
     var reported = frame.__cbStageContentH;
     if (!(reported > 0)) return;
-    frame.__cbStageOpenBox = stageOpenBox(reported);
+    frame.__cbStageOpenBox = stageOpenBox(reported + judgeStageEdge(frame));
     setStageBox(frame, block, frame.__cbStageOpenBox, 'opened');
   }
 
@@ -1832,12 +1836,13 @@ export const ui = `
     window.scrollTo(move);
   }
 
-  /** The box an open takes: the whole report and the frame's border, capped
-   * at STAGE_TRAVEL_CAP, and never under the cap it opens from -- a stage
+  /** The box an open takes: the box the report wants (the report and the
+   * frame's border, or the edge a held echo left), capped at
+   * STAGE_TRAVEL_CAP, and never under the cap it opens from -- a stage
    * folded inside the slack band opens to where it already stands, not
    * smaller. */
-  function stageOpenBox(reported) {
-    return Math.max(STAGE_HEIGHT_CAP, Math.min(reported + STAGE_FRAME_EDGE, STAGE_TRAVEL_CAP));
+  function stageOpenBox(want) {
+    return Math.max(STAGE_HEIGHT_CAP, Math.min(want, STAGE_TRAVEL_CAP));
   }
 
   /** One wheel notch in pixels, whatever unit the event reports it in. Chrome

@@ -34,12 +34,16 @@ const GROW_STEP = 40;
 const TALL_GROW_FROM = 900;
 const TALL_GROW_STEP = 300;
 const growing = (from, step) => ({ kind: 'html', html: `<div id="rows" style="font:600 16px/1.4 sans-serif;background:#dbe3f1"><div style="height:${from}px">Grows</div></div><script>addEventListener('message', function (e) { if (e.data !== 'grow') return; var r = document.createElement('div'); r.style.height = '${step}px'; r.textContent = 'row'; document.getElementById('rows').appendChild(r); });</script>` });
+const WIDE_CONTENT = 960;
+const WINDOW_TALL = 700;
 const GROW = `document.querySelector('.round-current .strip-shot-current iframe.html-stage').contentWindow.postMessage('grow', '*')`;
 const EDGES = { kind: 'strip', title: 'Edges', shots: [
   { title: 'Window-sized', after: { kind: 'html', html: '<style>body { margin: 8px !important; min-height: 100vh; background: #dbe3f1; }</style><p>Sized to its window</p>' } },
   { title: 'Commented', after: tall('<b>Commented</b>', TALL_AFTER) },
   { title: 'Growing', after: growing(GROW_FROM, GROW_STEP) },
   { title: 'Tall, growing', after: growing(TALL_GROW_FROM, TALL_GROW_STEP) },
+  { title: 'Window-sized, wide', after: { kind: 'html', html: `<div style="width:${WIDE_CONTENT}px">Wider than the frame under 1000px</div><style>body { margin: 8px !important; min-height: 100vh; background: #dbe3f1; }</style>` } },
+  { title: 'Window-sized, commented', after: { kind: 'html', html: `<div style="height:${WINDOW_TALL}px"><b>Window-sized, commented</b></div><style>body { margin: 8px !important; min-height: 100vh; background: #f1e4d6; }</style>` } },
 ] };
 const QUESTION = { kind: 'question', prompt: 'Merge?', widget: 'single', options: [{ label: 'Merge' }, { label: 'Hold' }] };
 
@@ -157,7 +161,7 @@ async function main() {
     assert.equal(second.round, 2, `setup: the strip is round 2: ${JSON.stringify(second)}`);
     const url = `${origin}${new URL(first.url).pathname}`;
     const edges = await postJson(`${origin}/api/board`, { title: 'strip edges', blocks: [EDGES, QUESTION] }, daemon.secret);
-    await postJson(`${origin}/api/board/${edges.boardId}/submit`, { action: 'send', round: 1, answers: [{ id: 'q1', status: 'answered', choice: 'Hold', note: '' }], comments: [{ blockId: 'h2', anchor: { kind: 'dom', ref: '1.1', hint: 'Commented' }, text: 'keep in view' }] }, daemon.secret);
+    await postJson(`${origin}/api/board/${edges.boardId}/submit`, { action: 'send', round: 1, answers: [{ id: 'q1', status: 'answered', choice: 'Hold', note: '' }], comments: [{ blockId: 'h2', anchor: { kind: 'dom', ref: '1.1', hint: 'Commented' }, text: 'keep in view' }, { blockId: 'h6', anchor: { kind: 'dom', ref: '1.1', hint: 'Window-sized, commented' }, text: 'keep in view too' }] }, daemon.secret);
     const edgesUrl = `${origin}${new URL(edges.url).pathname}`;
     await withChrome({ tag: 'cb-strip' }, async ({ send, onEvent }) => {
       const cookie = sessionToken(daemon.secret);
@@ -342,7 +346,7 @@ async function main() {
         });
 
         await row('a comment stored on a screen counts on its jump entry, and that screen keeps its opened mark in the viewer, drawn whole', async () => {
-          assert.deepEqual(m.jumps.map(j => j.notes), ['', '1', '', '']);
+          assert.deepEqual(m.jumps.map(j => j.notes), ['', '1', '', '', '', '1']);
           m = await jump(wide, 2);
           assert.deepEqual(m.shown, [2]);
           assert.ok(near(m.frame.reported, TALL_AFTER, 1), `setup: the screen reports ${m.frame.reported}px`);
@@ -353,12 +357,12 @@ async function main() {
         await row('a live resize under 560px stacks every screen with no viewer controls, the commented screen opened and not folded; back over it, the viewer returns on the same screen', async () => {
           await wide.sp('Emulation.setDeviceMetricsOverride', { width: 500, height: 1000, deviceScaleFactor: 1, mobile: false });
           m = await settle(wide);
-          assert.deepEqual([m.shown, m.nav, m.jumpRow], [[1, 2, 3, 4], false, false]);
+          assert.deepEqual([m.shown, m.nav, m.jumpRow], [[1, 2, 3, 4, 5, 6], false, false]);
           assert.equal(m.blocks[1], 'stage-opened');
           assert.ok(m.heights[1].box >= m.heights[1].reported + 2 - 0.5 && m.heights[1].box > 600, `the commented screen stands ${m.heights[1].box}px for ${m.heights[1].reported}px`);
           await wide.sp('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
           m = await settle(wide);
-          assert.deepEqual([m.shown, m.at, m.nav, m.jumpRow], [[2], '2 of 4', true, true]);
+          assert.deepEqual([m.shown, m.at, m.nav, m.jumpRow], [[2], '2 of 6', true, true]);
           assert.equal(m.blocks[1], 'stage-opened');
           assert.ok(m.frame.box.height >= m.frame.reported + 2 - 0.5, `drawn whole again: ${m.frame.box.height}px for ${m.frame.reported}px`);
         });
@@ -385,6 +389,26 @@ async function main() {
             assert.ok(near(m.frame.reported, TALL_GROW_FROM + n * TALL_GROW_STEP, 1), `setup: after step ${n} the screen reports ${m.frame.reported}px`);
             assertDrawnWhole(m.frame, `after step ${n}`);
           }
+        });
+
+        const resize = width => wide.sp('Emulation.setDeviceMetricsOverride', { width, height: 1000, deviceScaleFactor: 1, mobile: false });
+
+        await row('an opened screen sized to its window keeps its wide height through three round trips across 560px', async () => {
+          m = await jump(wide, 6);
+          assert.equal(m.blocks[5], 'stage-opened');
+          const wideHeight = m.frame.box.height;
+          assert.ok(wideHeight > 584, `setup: the screen stands ${wideHeight}px in the viewer`);
+          const seen = [];
+          for (let n = 0; n < 3; n++) {
+            await resize(500);
+            const stacked = await settle(wide);
+            assert.equal(stacked.blocks[5], 'stage-opened');
+            await resize(1440);
+            m = await settle(wide);
+            assert.deepEqual(m.shown, [6]);
+            seen.push([stacked.heights[5].box, m.frame.box.height]);
+          }
+          assert.deepEqual(seen.map(s => s[1]), [wideHeight, wideHeight, wideHeight], `the heights stacked and back in the viewer: ${JSON.stringify(seen)}`);
         });
       } finally { await wide.close(); }
 
@@ -414,6 +438,31 @@ async function main() {
           writeFileSync(SHOT_FILE.replace(/\.png$/, '-phone.png'), Buffer.from(shot.data, 'base64'));
         }
       } finally { await phone.close(); }
+    });
+
+    await withChrome({ tag: 'cb-strip-bar', classicScrollbars: true }, async ({ send, onEvent }) => {
+      const wide = await openTab(send, onEvent, edgesUrl, sessionToken(daemon.secret), { width: 1440, height: 1000, theme: 'light', expr: 'true' });
+      try {
+        await wide.evalPage(`document.documentElement.style.scrollBehavior = 'auto'`);
+        await settle(wide);
+        const resize = width => wide.sp('Emulation.setDeviceMetricsOverride', { width, height: 1000, deviceScaleFactor: 1, mobile: false });
+        await row('a mock sized to its window that draws a sideways scrollbar under some window width keeps its height through three round trips across that width', async () => {
+          const m = await jump(wide, 5);
+          assert.ok(m.frame.box.width - 2 > WIDE_CONTENT + 16, `setup: at 1440px the frame is ${m.frame.box.width}px, wide enough for the mock`);
+          const at1440 = m.frame.box.height;
+          const seen = [];
+          for (let n = 0; n < 3; n++) {
+            await resize(900);
+            const narrowed = await settle(wide);
+            assert.ok(narrowed.frame.box.width - 2 < WIDE_CONTENT, `setup: at 900px the frame is ${narrowed.frame.box.width}px, narrower than the mock`);
+            assert.ok(narrowed.frame.reported > m.frame.reported, `setup: the sideways scrollbar adds to the report, ${narrowed.frame.reported}px at 900px for ${m.frame.reported}px at 1440px`);
+            await resize(1440);
+            seen.push([narrowed.frame.box.height, (await settle(wide)).frame.box.height]);
+          }
+          assert.deepEqual(seen.map(s => s[1]), [at1440, at1440, at1440], `the heights at 900px and back at 1440px: ${JSON.stringify(seen)}`);
+          assert.ok(seen.every(s => s[0] === seen[0][0]), `the height at 900px holds too: ${JSON.stringify(seen)}`);
+        });
+      } finally { await wide.close(); }
     });
   } finally {
     await daemon.stop();
