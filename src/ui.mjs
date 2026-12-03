@@ -4206,19 +4206,10 @@ export const ui = `
   }
 
   function showStripShot(strip, at) {
-    var shots = qsa('.strip-shot', strip);
-    if (!shots.length) return;
-    stripView(strip).at = (at + shots.length) % shots.length;
+    var count = qsa('.strip-shot', strip).length;
+    if (!count) return;
+    stripView(strip).at = (at + count) % count;
     drawStrip(strip);
-    var frames = qsa('iframe.html-stage', shots[stripView(strip).at]);
-    function ask() {
-      frames.forEach(function (frame) {
-        postToStage(frame, { type: 'height' });
-        relocateStagePins(frame);
-      });
-    }
-    if (typeof requestAnimationFrame !== 'function') { ask(); return; }
-    requestAnimationFrame(function () { requestAnimationFrame(ask); });
   }
 
   function stripViewerAt(el) {

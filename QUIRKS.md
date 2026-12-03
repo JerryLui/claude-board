@@ -25,6 +25,7 @@ Tooling traps in this repo. Read before fighting something; append when somethin
 - [A backtick inside a template-literal payload ends the whole file](#a-backtick-inside-a-template-literal-payload-ends-the-whole-file)
 - [Readonly is locked twice — CSS and JS — and reusing chrome inherits both](#readonly-is-locked-twice--css-and-js--and-reusing-chrome-inherits-both)
 - [`100vw` is wider than the page whenever the page actually scrolls](#100vw-is-wider-than-the-page-whenever-the-page-actually-scrolls)
+- [`button[data-step]` belongs to the round pager, page-wide](#buttondata-step-belongs-to-the-round-pager-page-wide)
 
 ### The stylesheet and the markup are checked against each other
 
@@ -252,6 +253,15 @@ definition: write it to a custom property (`--doc-w`, `measureDocWidth`,
 cosmetic-gap tradeoff are commented at the call site). Verify anything using this
 trick in a real browser, on a page long enough to actually need a scrollbar — the
 one case that matters is also the one no automated check here can produce.
+
+### `button[data-step]` belongs to the round pager, page-wide
+
+`src/ui.mjs` wires every `button[data-step]` in the document as a round flip
+(`stepRound`) and re-disables each one by the round's position on every pager
+refresh. A new control that names its own direction `data-step` flips rounds on
+click and goes dead at the first or last round, with no error. The strip's
+viewer hit it (2026-12-03); its buttons carry `data-strip-step`. Name a step
+attribute after its control.
 
 ---
 

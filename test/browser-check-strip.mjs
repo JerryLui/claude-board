@@ -45,13 +45,16 @@ const SHOTS = Array.from({ length: 15 }, (_, i) => ({
   ...((i === 0 || i === 8) && { before: plain(`Screen ${i + 1} before`) }),
 }));
 const STRIP = { kind: 'strip', title: 'Pictures', shots: SHOTS };
+const TARGET = { kind: 'html', html: '<div style="height:220px;display:flex;align-items:center;justify-content:center;font:600 16px/1.4 sans-serif;background:#dbe3f1"><b>Target</b></div>' };
+const SENT_STRIP = { kind: 'strip', title: 'Sent pictures', shots: [{ title: 'Plain', after: plain('Plain') }, { title: 'Pinned', after: TARGET }] };
 const QUESTION = { kind: 'question', prompt: 'Merge?', widget: 'single', options: [{ label: 'Merge' }, { label: 'Hold' }] };
 
 const MEASURE = `(function () {
   function box(el) { if (!el) return null; var r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; }
   function shows(el) { return !!el && el.checkVisibility({ checkVisibilityCSS: true }); }
   var current = document.querySelector('.round-current');
-  var strip = document.querySelector('.strip-block');
+  var strip = document.querySelector('.round-current .strip-block');
+  if (!strip) return { round: current ? Number(current.getAttribute('data-round')) : null };
   var shots = [].slice.call(strip.querySelectorAll('.strip-shot'));
   var shown = shots.filter(shows);
   var one = shown.length === 1 ? shown[0] : null;
@@ -105,10 +108,10 @@ async function centreOf(tab, expr) {
   })()`);
 }
 
-const SHOWN = `document.querySelector('.strip-shot.strip-shot-current')`;
+const SHOWN = `document.querySelector('.round-current .strip-shot.strip-shot-current')`;
 const click = async (tab, expr) => { await clickAt(tab, await centreOf(tab, expr)); return settle(tab); };
 const step = (tab, dir) => click(tab, `${SHOWN}.querySelector('.strip-step[data-strip-step="${dir}"]')`);
-const jump = (tab, n) => click(tab, `document.querySelector('.strip-jump[data-shot="${n}"]')`);
+const jump = (tab, n) => click(tab, `document.querySelector('.round-current .strip-jump[data-shot="${n}"]')`);
 const near = (a, b, slack) => Math.abs(a - b) <= slack;
 
 function assertWhole(m, height, label) {
@@ -126,7 +129,8 @@ async function main() {
   try {
     const port = await daemon.port();
     const origin = `http://127.0.0.1:${port}`;
-    const first = await postJson(`${origin}/api/board`, { title: 'strip browser check', wait: true, blocks: [plain('Round one')] }, daemon.secret);
+    const first = await postJson(`${origin}/api/board`, { title: 'strip browser check', blocks: [SENT_STRIP, QUESTION] }, daemon.secret);
+    await postJson(`${origin}/api/board/${first.boardId}/submit`, { action: 'send', round: 1, answers: [{ id: 'q1', status: 'answered', choice: 'Merge', note: '' }], comments: [{ blockId: 'h2', anchor: { kind: 'dom', ref: '1.1', hint: 'Target' }, text: 'here' }] }, daemon.secret);
     const second = await postJson(`${origin}/api/board`, { boardId: first.boardId, blocks: [STRIP, QUESTION] }, daemon.secret);
     assert.equal(second.round, 2, `setup: the strip is round 2: ${JSON.stringify(second)}`);
     const url = `${origin}${new URL(first.url).pathname}`;
@@ -187,7 +191,7 @@ async function main() {
           m = await click(desk, `${SHOWN}.querySelector('details.strip-before > summary')`);
           assert.equal(m.before.open, true);
           assert.ok(m.before.stage.height >= 200, `the before stage is ${m.before.stage.height}px`);
-          for (const side of ['.strip-shot-current > .html-block', '.strip-shot-current details.strip-before .html-block']) {
+          for (const side of ['.round-current .strip-shot-current > .html-block', '.round-current .strip-shot-current details.strip-before .html-block']) {
             await desk.evalPage(`(function () {
               var block = document.querySelector('${side}');
               block.querySelector('.comment-btn').click();
@@ -202,7 +206,7 @@ async function main() {
         });
 
         await row('with focus inside the viewer the arrow keys step screens and the round stays; with focus outside they flip rounds', async () => {
-          m = await click(desk, `document.querySelector('.strip-block > .card-head .card-title')`);
+          m = await click(desk, `document.querySelector('.round-current .strip-block > .card-head .card-title')`);
           assert.equal(m.focus, 'strip', 'setup: a click on the strip\'s head puts focus in the viewer');
           await pressKey(desk, 'ArrowRight');
           m = await settle(desk);
@@ -223,12 +227,34 @@ async function main() {
 
         await row('a live update of the round keeps the reviewer on the screen they were on, and its ticks', async () => {
           m = await jump(desk, 9);
-          await postJson(`${origin}/api/board`, { boardId: first.boardId, blocks: [{ ...STRIP, id: 's1', title: 'Pictures, amended' }] }, daemon.secret);
-          await desk.until(`document.querySelector('.strip-block .card-title').textContent === 'Pictures, amended'`, 'the amend');
+          const id = await desk.evalPage(`document.querySelector('.round-current .strip-block').getAttribute('data-block-id')`);
+          await postJson(`${origin}/api/board`, { boardId: first.boardId, blocks: [{ ...STRIP, id, title: 'Pictures, amended' }] }, daemon.secret);
+          await desk.until(`document.querySelector('.round-current .strip-block .card-title').textContent === 'Pictures, amended'`, 'the amend');
           m = await settle(desk);
           assert.deepEqual([m.round, m.shown, m.at], [2, [9], '9 of 15']);
           assert.deepEqual(m.jumps.map((j, i) => j.seen ? i + 1 : 0).filter(Boolean), [1, 2, 3, 8, 9, 10, 15]);
           assertWhole(m, HEIGHTS[8 % 3], 'screen 9 after the update');
+        });
+
+        await row('in a sent round the viewer still steps, and a comment pinned on a screen hidden since load sits on its element once shown', async () => {
+          m = await click(desk, `document.querySelector('.round-current .question-prompt')`);
+          await pressKey(desk, 'ArrowLeft');
+          m = await settle(desk);
+          assert.deepEqual([m.round, m.shown, m.at], [1, [1], '1 of 2']);
+          m = await step(desk, 1);
+          assert.deepEqual(m.shown, [2]);
+          const pin = await desk.until(`(function () {
+            var frame = document.querySelector('.round-current .strip-shot-current iframe.html-stage');
+            var pin = document.querySelector('.round-current .strip-shot-current .anchor-pin');
+            if (!frame || !pin || !pin.style.left) return null;
+            return { left: parseFloat(pin.style.left), top: parseFloat(pin.style.top), width: frame.getBoundingClientRect().width, height: frame.getBoundingClientRect().height };
+          })()`, 'the pin');
+          await sleep(500);
+          const settled = await desk.evalPage(`(function () { var pin = document.querySelector('.round-current .strip-shot-current .anchor-pin'); return { left: parseFloat(pin.style.left), top: parseFloat(pin.style.top) }; })()`);
+          assert.ok(near(settled.left, pin.width / 2, 60) && near(settled.top, 110, 20), `the pin sits at ${JSON.stringify(settled)} in a ${pin.width}x${pin.height} frame, its element centred`);
+          await pressKey(desk, 'ArrowRight');
+          m = await settle(desk);
+          assert.equal(m.round, 2);
         });
 
         if (SHOT_FILE) {
