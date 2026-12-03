@@ -95,11 +95,15 @@ export function storedImages(images) {
   return names.length ? { images: names } : {};
 }
 
-/** Every image name `board`'s answers and comments hold. */
+/** Every image name `board`'s answers, comments and strip shots' thumbs hold. */
 export function boardImageNames(board) {
   const names = new Set();
   for (const a of Object.values(board.answers || {})) for (const n of (a && a.images) || []) names.add(n);
   for (const c of board.comments || []) for (const n of c.images || []) names.add(n);
+  for (const b of board.blocks || []) {
+    if (b.kind !== 'strip') continue;
+    for (const shot of b.shots || []) if (typeof shot.thumb === 'string' && IMAGE_NAME.test(shot.thumb)) names.add(shot.thumb);
+  }
   return names;
 }
 
@@ -129,18 +133,19 @@ function jpegSize(bytes) {
   return null;
 }
 
-/** Why `url` is not a strip shot's thumbnail (a PNG or JPEG data URL of at most
- * MAX_THUMB_BYTES decoded, MAX_THUMB_WIDTH pixels wide and MAX_THUMB_HEIGHT tall), or null
- * when it is one. A JPEG whose height its frame header leaves to later (0) has no readable size. */
-export function thumbFault(url) {
+/** A strip shot's `thumb` data URL as the image to store, `{ name, bytes }`, or `{ fault }`
+ * saying why it is not a thumbnail: a PNG or JPEG of at most MAX_THUMB_BYTES decoded,
+ * MAX_THUMB_WIDTH pixels wide and MAX_THUMB_HEIGHT tall. A JPEG whose height its frame header
+ * leaves to later (0) has no readable size. */
+export function decodeThumb(url) {
   const image = parseImageDataUrl(url, { types: ['png', 'jpeg'], maxBytes: MAX_THUMB_BYTES });
-  if (image.fault === 'type') return 'must be a PNG or JPEG data URL, data:image/png;base64,… or data:image/jpeg;base64,…';
-  if (image.fault === 'size') return `is ${image.size} bytes, over the ${MAX_THUMB_BYTES}-byte (32 KiB) cap`;
+  if (image.fault === 'type') return { fault: 'must be a PNG or JPEG data URL, data:image/png;base64,… or data:image/jpeg;base64,…' };
+  if (image.fault === 'size') return { fault: `is ${image.size} bytes, over the ${MAX_THUMB_BYTES}-byte (32 KiB) cap` };
   const kind = image.type.toUpperCase();
-  if (image.fault === 'magic') return `is not a real ${kind} image`;
+  if (image.fault === 'magic') return { fault: `is not a real ${kind} image` };
   const size = image.type === 'png' ? pngSize(image.bytes) : jpegSize(image.bytes);
-  if (!size || !size.width || !size.height) return `is a ${kind} whose size cannot be read`;
-  if (size.width > MAX_THUMB_WIDTH) return `is ${size.width}px wide, over the ${MAX_THUMB_WIDTH}px cap`;
-  if (size.height > MAX_THUMB_HEIGHT) return `is ${size.height}px tall, over the ${MAX_THUMB_HEIGHT}px cap`;
-  return null;
+  if (!size || !size.width || !size.height) return { fault: `is a ${kind} whose size cannot be read` };
+  if (size.width > MAX_THUMB_WIDTH) return { fault: `is ${size.width}px wide, over the ${MAX_THUMB_WIDTH}px cap` };
+  if (size.height > MAX_THUMB_HEIGHT) return { fault: `is ${size.height}px tall, over the ${MAX_THUMB_HEIGHT}px cap` };
+  return { name: imageName(image), bytes: image.bytes };
 }

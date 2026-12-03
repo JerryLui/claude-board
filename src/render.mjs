@@ -42,6 +42,7 @@ import { SCRIPT_ASSET, STYLE_ASSET } from './assets.mjs';
 import { STATUS_TONES } from './card-status.mjs';
 import { ROUND_DOWNLOAD_BUTTON, HEAD_DOWNLOAD_BUTTON, MENU_DOWNLOAD_BUTTON, STAGE_MARGIN_RESET } from './round-export.mjs';
 import { MAX_IMAGE_BYTES, megabytes } from './post-limit.mjs';
+import { IMAGE_NAME } from './images.mjs';
 import { themeBootScript, themeToggle } from './theme.mjs';
 import { resolveComments, stripDaemonOnly } from './board.mjs';
 import { buildSteps, stepsToPath, pathToSteps, resolveSteps, videoIdentity, videoSecond } from './anchor.mjs';
@@ -3332,8 +3333,8 @@ function renderStripShot(shot, n, total, board, commentsByBlock, historical) {
   return `<div class="strip-shot" role="listitem" data-shot="${n}">${after}${note}${before}</div>`;
 }
 
-function renderStripJump(shot, n) {
-  const picture = typeof shot.thumb === 'string' ? `<img class="strip-jump-thumb" src="${escAttr(shot.thumb)}" alt="">` : '';
+function renderStripJump(shot, n, boardId) {
+  const picture = typeof shot.thumb === 'string' && IMAGE_NAME.test(shot.thumb) ? `<img class="strip-jump-thumb" src="${escAttr(`${boardId}/${shot.thumb}`)}" alt="">` : '';
   return `<button type="button" class="strip-jump${picture ? '' : ' strip-jump-chip'}" data-shot="${n}" title="${escAttr(shot.title)}" aria-label="Screen ${n}: ${escAttr(shot.title)}">${picture}<span class="strip-jump-marks"><span class="strip-jump-n">${n}</span><span class="strip-jump-seen" hidden>\u2713</span><span class="strip-jump-notes" hidden></span></span></button>`;
 }
 
@@ -3345,7 +3346,7 @@ function renderStripBlock(block, board, commentsByBlock, historical) {
 <section class="block strip-block" data-block-id="${escAttr(block.id)}" data-block-kind="strip">
   ${cardHead(cardTitle(block.title), count, statusChip(block.status))}${cardSummary(block)}
   <div class="strip-row" role="list">${shots.map((shot, i) => renderStripShot(shot, i + 1, shots.length, board, commentsByBlock, historical)).join('')}</div>
-  <div class="strip-jumps${pictures ? ' strip-jumps-pictures' : ''}" role="group" aria-label="Screens">${shots.map((shot, i) => renderStripJump(shot, i + 1)).join('')}</div>
+  <div class="strip-jumps${pictures ? ' strip-jumps-pictures' : ''}" role="group" aria-label="Screens">${shots.map((shot, i) => renderStripJump(shot, i + 1, board.id)).join('')}</div>
   ${cardDetails(block)}
 </section>`;
 }

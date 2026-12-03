@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, realpathSync, readdirSync, existsSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, realpathSync, readdirSync, existsSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { startServer } from '../src/server.mjs';
 import { readBoard } from '../src/store.mjs';
+import { renderBoardPage } from '../src/render.mjs';
 import { parseHTML } from './dom-stand-in.mjs';
 import { check, runMain, secretHome, secretFetch, writeHeaders, spawnShim, withTimeout, postBoard, rawRequest, png, jpeg } from './support.mjs';
 
@@ -37,6 +39,8 @@ let server, port, base, shim, boardId, strip;
 
 const text = el => String(el.textContent || '').replace(/\s+/g, ' ').trim();
 const srcdocOf = section => section.querySelector('iframe.html-stage').getAttribute('srcdoc');
+// A stored image's name, PROTOCOL.md "Paths": the first 16 hex of its bytes' sha256 and its extension.
+const storedName = url => `${createHash('sha256').update(Buffer.from(url.split(',')[1], 'base64')).digest('hex').slice(0, 16)}.${url.startsWith('data:image/png') ? 'png' : 'jpg'}`;
 
 async function main() {
   ({ server, port } = await startServer({ home, port: 0 }));
@@ -101,9 +105,9 @@ async function main() {
 
     const jumps = section.querySelector('.strip-jumps').children;
     assert.deepEqual(jumps.map(j => [j.getAttribute('data-shot'), text(j.querySelector('.strip-jump-n')), j.querySelector('img.strip-jump-thumb')?.getAttribute('src') ?? null, j.classList.contains('strip-jump-chip')]), [
-      ['1', '1', thumbs[0], false],
+      ['1', '1', `${posted.boardId}/${storedName(thumbs[0])}`, false],
       ['2', '2', null, true],
-      ['3', '3', thumbs[2], false],
+      ['3', '3', `${posted.boardId}/${storedName(thumbs[2])}`, false],
     ]);
 
     const before = parseHTML(await (await fetch(`${base}/b/${boardId}`)).text()).querySelector('section[data-block-kind="strip"] .strip-jumps').children;
@@ -187,15 +191,38 @@ async function main() {
     assert.equal(boardCount(), boards);
   });
 
-  await check('a shot\'s thumb, a PNG or JPEG up to 320px wide, 640px tall and 32768 bytes, is stored as posted, and a shot without one stores none', async () => {
-    const thumbs = [png(320, 640, undefined, { bytes: 32768 }), jpeg(320, 640), undefined];
-    const shots = thumbs.map((thumb, i) => ({ title: `S${i + 1}`, ...(thumb && { thumb }), after: { kind: 'html', html: `<p>s${i + 1}</p>` } }));
+  await check('a shot\'s thumb, a PNG or JPEG up to 320px wide, 640px tall and 32768 bytes, is stored as an image file beside its board and drawn from there, with no data URL on the page; a shot without one, or with thumb null, stores none', async () => {
+    const thumbs = [png(320, 640, undefined, { bytes: 32768 }), jpeg(320, 640), undefined, null];
+    const shots = thumbs.map((thumb, i) => ({ title: `S${i + 1}`, ...(thumb !== undefined && { thumb }), after: { kind: 'html', html: `<p>s${i + 1}</p>` } }));
     const posted = await postBoard(port, SECRET, { title: 'Thumbs', cwd: project, blocks: [{ kind: 'strip', title: 'Pictures', shots }, QUESTION] });
-    const stored = readBoard(posted.boardId, home).blocks.find(b => b.kind === 'strip').shots;
-    assert.equal(Buffer.from(thumbs[0].split(',')[1], 'base64').length, 32768, 'setup: the PNG sits on the byte cap');
-    assert.deepEqual(stored.map(s => s.thumb), thumbs);
-    assert.equal('thumb' in stored[2], false, 'a shot posted without a thumb is stored as one stored before thumbs existed');
-    assert.equal((await fetch(`${base}/b/${posted.boardId}`)).status, 200);
+    const id = posted.boardId;
+    const bytes = thumbs.slice(0, 2).map(url => Buffer.from(url.split(',')[1], 'base64'));
+    const names = thumbs.slice(0, 2).map(storedName);
+    assert.equal(bytes[0].length, 32768, 'setup: the PNG sits on the byte cap');
+
+    const stored = readBoard(id, home).blocks.find(b => b.kind === 'strip').shots;
+    assert.deepEqual(stored.map(s => s.thumb), [...names, undefined, undefined]);
+    assert.deepEqual(stored.map(s => 'thumb' in s), [true, true, false, false], 'a shot posted without a thumb, or with thumb null, is stored as one stored before thumbs existed');
+    assert.deepEqual(readdirSync(path.join(home, 'pages', id)).sort(), [...names].sort());
+    names.forEach((name, i) => assert.deepEqual(readFileSync(path.join(home, 'pages', id, name)), bytes[i]));
+
+    const html = await (await fetch(`${base}/b/${id}`)).text();
+    const srcs = parseHTML(html).querySelectorAll('.strip-jumps img.strip-jump-thumb').map(img => img.getAttribute('src'));
+    assert.deepEqual(srcs, names.map(name => `${id}/${name}`));
+    for (const [i, src] of srcs.entries()) {
+      const img = await fetch(new URL(src, `${base}/b/${id}`));
+      assert.equal(img.status, 200, src);
+      assert.equal(img.headers.get('content-type'), ['image/png', 'image/jpeg'][i]);
+      assert.deepEqual(Buffer.from(await img.arrayBuffer()), bytes[i]);
+    }
+    assert.deepEqual(['data:image/png', 'data:image/jpeg'].filter(url => html.includes(url)), [], 'no thumb rides the page or its #board-data as a data URL');
+  });
+
+  await check('a strip whose stored thumb is not an image name draws its chip', async () => {
+    const board = readBoard(boardId, home);
+    board.blocks.find(b => b.kind === 'strip').shots[0].thumb = png(10, 10);
+    const jump = parseHTML(renderBoardPage(board)).querySelector('.strip-jumps').children[0];
+    assert.deepEqual([jump.querySelectorAll('img').length, jump.classList.contains('strip-jump-chip')], [0, true]);
   });
 
   const THUMB_FAULTS = [
