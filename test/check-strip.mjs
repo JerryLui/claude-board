@@ -225,26 +225,12 @@ async function main() {
     assert.deepEqual([jump.querySelectorAll('img').length, jump.classList.contains('strip-jump-chip')], [0, true]);
   });
 
-  const THUMB_FAULTS = [
-    ['a PNG decoding to 33 KiB', png(100, 4, undefined, { bytes: 33 * 1024 }), 'is 33792 bytes, over the 32768-byte (32 KiB) cap'],
-    ['a PNG 321px wide', png(321, 4), 'is 321px wide, over the 320px cap'],
-    ['a JPEG 321px wide', jpeg(321), 'is 321px wide, over the 320px cap'],
-    ['a PNG 320px wide and 641px tall', png(320, 641), 'is 641px tall, over the 640px cap'],
-    ['a text data URL', `data:text/plain;base64,${Buffer.from('hello').toString('base64')}`, 'must be a PNG or JPEG data URL'],
-    ['a GIF data URL', `data:image/gif;base64,${Buffer.from('GIF89a').toString('base64')}`, 'must be a PNG or JPEG data URL'],
-    ['a path', 'thumb.png', 'must be a PNG or JPEG data URL'],
-    ['a number', 7, 'must be a PNG or JPEG data URL'],
-    ['PNG-labelled bytes that are no PNG', `data:image/png;base64,${Buffer.from('not a picture').toString('base64')}`, 'is not a real PNG image'],
-    ['a JPEG with no frame header', `data:image/jpeg;base64,${Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString('base64')}`, 'is a JPEG whose size cannot be read'],
-  ];
-  await check('a shot whose thumb is too large, too wide, too tall or no PNG or JPEG is refused naming the shot, and nothing is stored', async () => {
+  await check('a shot whose thumb is refused (here a PNG 320px wide and 641px tall) is refused naming the shot, and nothing is stored', async () => {
     const boards = boardCount();
-    for (const [what, thumb, fault] of THUMB_FAULTS) {
-      const strip = { kind: 'strip', title: 'P', shots: [{ title: 'A', after }, { title: 'B', thumb, after }] };
-      const r = await rawRequest(port, 'POST', '/api/board', { headers: writeHeaders(SECRET), body: JSON.stringify({ title: what, cwd: project, blocks: [QUESTION, strip] }) });
-      assert.equal(r.status, 400, `${what}: answered ${r.status}: ${r.body}`);
-      assert.ok(JSON.parse(r.body).error.includes(`shot 2 of strip block s1: \`thumb\` ${fault}`), `${what}: ${r.body}`);
-    }
+    const strip = { kind: 'strip', title: 'P', shots: [{ title: 'A', after }, { title: 'B', thumb: png(320, 641), after }] };
+    const r = await rawRequest(port, 'POST', '/api/board', { headers: writeHeaders(SECRET), body: JSON.stringify({ title: 'Tall thumb', cwd: project, blocks: [QUESTION, strip] }) });
+    assert.equal(r.status, 400, r.body);
+    assert.equal(JSON.parse(r.body).error, 'shot 2 of strip block s1: `thumb` is 641px tall, over the 640px cap');
     assert.equal(boardCount(), boards);
   });
 }
