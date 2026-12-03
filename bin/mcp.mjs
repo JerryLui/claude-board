@@ -714,13 +714,17 @@ const ASK_TOOL = {
             shots: {
               type: 'array',
               description:
-                'A strip block\'s screens (kind "strip", top level only, title required): after shots in one row, ' +
-                'each before one click away and its summary folded. A comment on a shot comes back naming it as `shot`.',
+                'A strip block\'s screens (kind "strip", top level only, title required), drawn as a viewer: one after shot at a time ' +
+                'at the card\'s full width and whole, never folded, previous and next buttons that wrap with an "n of N" count, ' +
+                'the left and right arrow keys while focus is inside it, and a jump row under the shot, one entry per screen: ' +
+                'its thumb, else a numbered chip, ticked once opened and counting its comments. Each before is one click away ' +
+                'and each summary folded; on a phone the screens stack. A comment on a shot comes back naming it as `shot`.',
               items: {
                 type: 'object',
                 properties: {
                   title: { type: 'string', description: 'The screen\'s name, 1 to 200 characters.' },
                   summary: { type: 'string', description: 'A note on the screen, markdown, 1 to 600 characters, folded.' },
+                  thumb: { type: 'string', description: 'Optional: the screen\'s jump-row thumbnail, a data:image/png;base64 or data:image/jpeg;base64 URL, at most 320px wide and 32768 bytes decoded; cut from the top of the shot. A post with one larger, wider or of another type is refused.' },
                   after: { type: 'object', description: 'An html block, { kind: "html", source: { path } } or { kind: "html", html }.' },
                   before: { type: 'object', description: 'An html block, as after; left out on a new screen.' },
                 },

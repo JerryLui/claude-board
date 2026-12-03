@@ -26,7 +26,7 @@ import { isPageRound, questionBlocks } from './badge.mjs';
 import { STATUS_TONES } from './card-status.mjs';
 import { DEFAULT_WAIT_TIMEOUT_MS } from './handoff.mjs';
 import { sessionMatches } from './missions.mjs';
-import { storedImages } from './images.mjs';
+import { storedImages, thumbFault } from './images.mjs';
 export { questionBlocks };
 
 // Kind letter for block id minting (`q1`, `d3`, `m2`, ...): kind letter + ordinal
@@ -583,7 +583,7 @@ function normalizeBlockContent(raw, round, counters, cwd, ids, { topLevel = true
       const where = `strip block ${id}`;
       if (raw.title === undefined || raw.title === null) throw new Error(`${where}: needs a \`title\``);
       if (!Array.isArray(raw.shots) || raw.shots.length === 0) {
-        throw new Error(`${where}: \`shots\` must be a non-empty array of { title, summary?, after, before? }, not ${typeName(raw.shots)}`);
+        throw new Error(`${where}: \`shots\` must be a non-empty array of { title, summary?, thumb?, after, before? }, not ${typeName(raw.shots)}`);
       }
       if (raw.shots.length > MAX_STRIP_SHOTS) {
         throw new Error(`${where}: ${raw.shots.length} shots, over the ${MAX_STRIP_SHOTS}-shot cap`);
@@ -783,12 +783,17 @@ const MAX_STRIP_SHOTS = 60;
 function normalizeStripShot(shot, n, stripId, round, counters, cwd, ids) {
   const where = `shot ${n} of strip block ${stripId}`;
   if (!shot || typeof shot !== 'object' || Array.isArray(shot)) {
-    throw new Error(`${where}: must be an object { title, summary?, after, before? }, not ${typeName(shot)}`);
+    throw new Error(`${where}: must be an object { title, summary?, thumb?, after, before? }, not ${typeName(shot)}`);
   }
   const out = { title: cardPlainText(shot.title, 'title', MAX_CARD_TITLE_CHARS, where) };
   if (shot.summary !== undefined && shot.summary !== null) {
     out.summary = cardPlainText(shot.summary, 'summary', MAX_CARD_SUMMARY_CHARS, where);
     out.summaryHtml = cardMarkdownHtml(out.summary, 'summary', where, ids);
+  }
+  if (shot.thumb !== undefined && shot.thumb !== null) {
+    const fault = thumbFault(shot.thumb);
+    if (fault) throw new Error(`${where}: \`thumb\` ${fault}`);
+    out.thumb = shot.thumb;
   }
   if (shot.after === undefined || shot.after === null) throw new Error(`${where}: needs \`after\`, an html block`);
   const side = (raw, name) => {

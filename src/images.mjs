@@ -90,3 +90,46 @@ export function boardImageNames(board) {
   for (const c of board.comments || []) for (const n of c.images || []) names.add(n);
   return names;
 }
+
+export const MAX_THUMB_BYTES = 32 * 1024;
+export const MAX_THUMB_WIDTH = 320;
+
+const THUMB_DATA_URL = /^data:image\/(png|jpeg);base64,([A-Za-z0-9+/]*={0,2})$/;
+
+const JPEG_SOF = new Set([0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf]);
+
+function pngWidth(bytes) {
+  if (bytes.length < 24 || bytes.subarray(12, 16).toString('latin1') !== 'IHDR') return null;
+  return bytes.readUInt32BE(16);
+}
+
+function jpegWidth(bytes) {
+  let i = 2;
+  while (i + 4 <= bytes.length) {
+    if (bytes[i] !== 0xff) return null;
+    const marker = bytes[i + 1];
+    if (marker === 0xff) { i += 1; continue; }
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) { i += 2; continue; }
+    if (marker === 0xd9 || marker === 0xda) return null;
+    const length = bytes.readUInt16BE(i + 2);
+    if (JPEG_SOF.has(marker)) return i + 9 <= bytes.length ? bytes.readUInt16BE(i + 7) : null;
+    i += 2 + length;
+  }
+  return null;
+}
+
+/** Why `url` is not a strip shot's thumbnail (a PNG or JPEG data URL of at most
+ * MAX_THUMB_BYTES decoded and MAX_THUMB_WIDTH pixels wide), or null when it is one. */
+export function thumbFault(url) {
+  const m = typeof url === 'string' ? THUMB_DATA_URL.exec(url) : null;
+  if (!m) return 'must be a PNG or JPEG data URL, data:image/png;base64,… or data:image/jpeg;base64,…';
+  const size = decodedBytes(m[2]);
+  if (size > MAX_THUMB_BYTES) return `is ${size} bytes, over the ${MAX_THUMB_BYTES}-byte (32 KiB) cap`;
+  const bytes = Buffer.from(m[2], 'base64');
+  const kind = m[1].toUpperCase();
+  if (!TYPES[m[1]].magic(bytes)) return `is not a real ${kind} image`;
+  const width = m[1] === 'png' ? pngWidth(bytes) : jpegWidth(bytes);
+  if (width === null) return `is a ${kind} whose width cannot be read`;
+  if (width > MAX_THUMB_WIDTH) return `is ${width}px wide, over the ${MAX_THUMB_WIDTH}px cap`;
+  return null;
+}

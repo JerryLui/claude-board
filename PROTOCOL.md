@@ -264,14 +264,14 @@ written once at post time and never re-read.
 { kind: 'code',     source: Ref,      text, sha, lang, error? }
 { kind: 'html',     source: Ref|null, html, sha, error? } // path-only source: `lines`/`section` refused
 { kind: 'compare',  left: { label, block }, right: { label, block } }
-{ kind: 'strip',    title, shots: [Shot] }   // top level only; 1 to 60 shots
+{ kind: 'strip',    title, shots: [Shot] }   // top level only; 1 to 60 shots; drawn as a viewer
 { kind: 'question', prompt, explainer?, explainerHtml?, context: [ContentBlock], widget, options: [Option], action? }
 
 Ref    = { path, section?, lines? }               // lines is [from, to], 1-based inclusive
 Option = { label, description?, preview? }                  // every widget except the one below
        | { label, description?, block: ContentBlock|null }  // widget 'choose-between-rendered-variants' only
 widget = 'single' | 'multi' | 'text' | 'rank' | 'choose-between-rendered-variants'
-Shot   = { title, summary?, summaryHtml?, after: HtmlBlock, before: HtmlBlock|null }
+Shot   = { title, summary?, summaryHtml?, thumb?, after: HtmlBlock, before: HtmlBlock|null }  // thumb: PNG/JPEG data URL
 Card   = { title?, status?: { label, tone }, summary?, summaryHtml?, details?, detailsHtml?, detailsLabel? }
 tone   = 'good' | 'warn' | 'bad' | 'neutral'   // Card on any block, anywhere; a question refuses title, status and summary
 ```
@@ -279,6 +279,22 @@ tone   = 'good' | 'warn' | 'bad' | 'neutral'   // Card on any block, anywhere; a
 A markdown block's `anchors` is markdown's own slug index for headings and top-level list items
 (`kind: 'md'`, `ref`, `label`) — stored state that backs the `id` attributes in the emitted HTML,
 and a different vocabulary from the comment `Anchor` below.
+
+**A `strip` draws as a viewer** (ADR 163): one shot's after stage at a time at the card's full
+width and whole, never under the 600px fold nor scrolling inside; previous and next buttons that
+wrap at both ends beside an `n of N` count; the left and right arrow keys step screens while focus
+is inside the viewer, and flip rounds everywhere else; and a jump row under the shot, one entry per
+shot in order, each its `thumb` or else a chip with its number, the current one marked, ticked once
+opened in this tab and counting the comments on its after and before. A shot's before stays folded
+under a Before click and its note folded. Under the phone breakpoint the strip is a stack of
+full-width screens with no viewer controls.
+
+**`thumb`** is optional per shot: a `data:image/png;base64,…` or `data:image/jpeg;base64,…` URL
+whose decoded bytes are at most 32768 and whose width, read from the PNG's `IHDR` or the JPEG's
+frame header, is at most 320px. The board cannot draw a small picture of a page, so the poster
+sends one. A post whose `thumb` is another type, larger, wider, or bytes that are not the image
+its URL claims is refused whole, naming it as `shot <n> of strip block <id>`. Stored as posted; a
+shot without one, a shot stored before the field existed included, draws as its numbered chip.
 
 **`error`**: when a block carries `source` and `src/resolve.mjs` fails to resolve it (missing
 file, out-of-range lines, section not found), the block holds the failure where its content

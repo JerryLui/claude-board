@@ -142,12 +142,27 @@ Chrome, never a comment target, and never a type caption. _Avoid_: caption, kick
 that do — `question`, `compare` and `strip`. Chrome as far as commenting goes: never Commentable itself,
 though a rendered block nested inside it still is. _Avoid_: container, layout block.
 
-**Strip**: a top-level block of screenshots, each Shot's after Stage in one row, its before Stage
-one click away and its note folded. _Avoid_: gallery, evidence page.
+**Strip**: a top-level block of screenshots, drawn as a Viewer, each Shot's before Stage one click
+away and its note folded; under the phone breakpoint a stack of full-width screens. _Avoid_:
+gallery, evidence page.
 
-**Shot**: one screen in a Strip — a title, an optional note, an after Stage and, on a changed
-screen, a before Stage. A comment on either Stage names its Shot. _Avoid_: screenshot (the image
-inside), frame.
+**Shot**: one screen in a Strip — a title, an optional note, an optional Thumbnail, an after Stage
+and, on a changed screen, a before Stage. A comment on either Stage names its Shot. _Avoid_:
+screenshot (the image inside), frame.
+
+**Viewer**: how a Strip draws: one Shot's after Stage at a time at the card's full width and whole,
+previous and next buttons that wrap with an `n of N` count, the arrow keys while focus is inside
+it, and the Jump row under it. Never a tab on the board, which is a Watcher. _Avoid_: carousel,
+slider, lightbox (the Lens).
+
+**Jump row**: the row under a Viewer's Shot, one entry per Shot in order, each its Thumbnail or
+else a numbered chip, the current one marked; a click opens that Shot. An entry is ticked once its
+Shot was opened in this tab and counts the comments on its after and before. _Avoid_: filmstrip,
+thumbnails (the pictures in it), pager (the round pager's).
+
+**Thumbnail**: the small picture of a Shot in the Jump row, the Shot's `thumb`: a PNG or JPEG the
+poster sends, at most 320px wide and 32 KiB, since the board cannot picture a Stage itself.
+_Avoid_: preview (an option's), poster image.
 
 **Explainer**: the one to three sentences a question carries under its prompt, on the card's full
 row above the options and the context, saying what is being decided and what it changes — markdown by value in the question's
