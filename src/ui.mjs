@@ -1587,7 +1587,8 @@ export const ui = `
     // marked again where it is written, in setStageBox.
     markStageScrolls(frame, block);
     var want = reported + STAGE_FRAME_EDGE;
-    if (block.classList.contains('stage-opened')) {
+    var whole = !!frame.closest('.strip-shot') && stripViewerShown();
+    if (block.classList.contains('stage-opened') && !whole) {
       if (frame.__cbStageOpenBox) return;
       if (want > STAGE_HEIGHT_CAP) {
         frame.__cbStageOpenBox = stageOpenBox(reported);
@@ -1598,7 +1599,6 @@ export const ui = `
       setStageFoldState(block, null);
     }
     var current = frame.__cbStageBox || STAGE_HEIGHT_FLOOR;
-    var whole = !!frame.closest('.strip-shot');
     var cap = whole ? STAGE_TRAVEL_CAP : STAGE_HEIGHT_CAP;
     var folds = !whole && !frame.closest('.choice-variant');
     var folded = block.classList.contains('stage-folded');
@@ -1606,7 +1606,7 @@ export const ui = `
     // or this changes, so a stage reporting the same height again writes
     // nothing. Whether the frame scrolls inside is no part of it: that mark
     // follows the report with no box written (markStageScrolls).
-    var held = folded ? 'folded' : null;
+    var held = folded ? 'folded' : block.classList.contains('stage-opened') ? 'opened' : null;
     var target, state = null;
     if (want > cap || (folded && want > cap - STAGE_FOLD_SLACK)) {
       target = cap;

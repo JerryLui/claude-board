@@ -31,7 +31,7 @@ function png(width, height, rgb) {
   return `data:image/png;base64,${bytes.toString('base64')}`;
 }
 
-const HEIGHTS = [800, 2400, 212];
+const HEIGHTS = [800, 4000, 212];
 const TINTS = [[220, 239, 223], [219, 227, 241], [241, 228, 214]];
 const PICTURES = HEIGHTS.map((h, i) => png(1280, h, TINTS[i]));
 const THUMB = png(160, 100, [45, 58, 79]);
@@ -66,7 +66,7 @@ const MEASURE = `(function () {
     title: (strip.querySelector('.card-head .card-title') || {}).textContent || '',
     shown: shown.map(function (s) { return Number(s.getAttribute('data-shot')); }),
     at: one ? one.querySelector('.strip-at').textContent : null,
-    frame: frame ? { box: box(frame), reported: frame.__cbStageContentH || 0, classes: block.className, foldBar: !!block.querySelector('.stage-fold') } : null,
+    frame: frame ? { box: box(frame), reported: frame.__cbStageContentH || 0, classes: block.className, foldBar: shows(block.querySelector('.stage-fold')) } : null,
     before: before ? { open: before.open, stage: box(before.querySelector('iframe.html-stage')) } : null,
     nav: shots.map(function (s) { return shows(s.querySelector('.strip-shot-nav')); }).filter(Boolean).length,
     jumpRow: shows(strip.querySelector('.strip-jumps')),
@@ -116,8 +116,8 @@ const near = (a, b, slack) => Math.abs(a - b) <= slack;
 
 function assertWhole(m, height, label) {
   const f = m.frame;
-  const drawn = f.box.width * height / 1280;
-  assert.ok(near(f.reported, drawn, 4), `${label}: the shot reports ${f.reported}px tall, its picture drawn at ${f.box.width}px wide is ${drawn.toFixed(1)}px`);
+  const drawn = (f.box.width - 2) * height / 1280;
+  assert.ok(near(f.reported, drawn, 2), `${label}: the shot reports ${f.reported}px tall, its picture drawn inside a ${f.box.width}px frame is ${drawn.toFixed(1)}px`);
   assert.ok(f.box.height >= f.reported + 2 - 0.5, `${label}: the frame is ${f.box.height}px for a ${f.reported}px shot`);
   assert.equal(f.foldBar, false, `${label}: no fold bar`);
   assert.deepEqual(f.classes.split(/\s+/).filter(c => /^stage-(folded|opened|scrolls)$/.test(c)), [], `${label}: neither folded nor scrolling inside`);
@@ -165,16 +165,16 @@ async function main() {
         await row('a screen hidden since load draws whole when shown, past the 600px fold, and again after the window changed width while it was hidden', async () => {
           m = await step(desk, -1);
           assert.deepEqual(m.shown, [2]);
-          assertWhole(m, 2400, 'screen 2 first shown');
-          assert.ok(m.frame.box.height > 1800, `screen 2 stands ${m.frame.box.height}px`);
+          assertWhole(m, HEIGHTS[1], 'screen 2 first shown');
+          assert.ok(m.frame.box.height > 3000, `screen 2 stands ${m.frame.box.height}px`);
           m = await step(desk, 1);
           await desk.sp('Emulation.setDeviceMetricsOverride', { width: 1200, height: 1000, deviceScaleFactor: 1, mobile: false });
           m = await step(desk, -1);
           assert.deepEqual(m.shown, [2]);
-          assertWhole(m, 2400, 'screen 2 shown again at 1200px');
+          assertWhole(m, HEIGHTS[1], 'screen 2 shown again at 1200px');
           await desk.sp('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
           m = await settle(desk);
-          assertWhole(m, 2400, 'screen 2 back at 1440px');
+          assertWhole(m, HEIGHTS[1], 'screen 2 back at 1440px');
         });
 
         await row('the jump row holds one entry per screen in order, a picture where the shot carries a thumb and a numbered chip where not, the current one marked', async () => {
@@ -277,6 +277,17 @@ async function main() {
           m.shots.forEach((s, i) => assert.ok(near(s.left, m.row.left, 1) && near(s.right, m.row.right, 1), `screen ${i + 1} spans the column`));
           assert.deepEqual([m.nav, m.jumpRow], [0, false]);
           assert.ok(m.page.scrollWidth <= m.page.clientWidth, 'the page never scrolls sideways');
+        });
+        await row('on a 390px phone a screen taller than 600px folds at the cap behind its Show full height bar, as before the viewer', async () => {
+          const tall = await phone.until(`(function () {
+            var shot = document.querySelector('.round-current .strip-shot[data-shot="2"]');
+            var block = shot.querySelector('.html-block');
+            if (!block.classList.contains('stage-folded')) { block.scrollIntoView({ block: 'center' }); return null; }
+            var bar = block.querySelector('.stage-fold');
+            return { frame: block.querySelector('iframe.html-stage').getBoundingClientRect().height, reported: block.querySelector('iframe.html-stage').__cbStageContentH, bar: bar.checkVisibility({ checkVisibilityCSS: true }), label: bar.textContent.trim() };
+          })()`, 'screen 2 folding on the phone');
+          assert.ok(tall.reported > 600, `setup: screen 2 is ${tall.reported}px tall on the phone`);
+          assert.deepEqual([tall.frame, tall.bar, tall.label], [600, true, 'Show full height']);
         });
         if (SHOT_FILE) {
           const shot = await phone.sp('Page.captureScreenshot', { format: 'png' });

@@ -1570,6 +1570,7 @@ body.comment-mode .blocks { cursor: crosshair; }
   .strip-viewing .strip-shot:not(.strip-shot-current) { display: none; }
   .strip-viewing .strip-shot-nav { display: inline-flex; }
   .strip-viewing .strip-jumps { display: flex; }
+  .strip-viewing .stage-fold { display: none; }
 }
 .strip-viewing:focus { outline: none; }
 .strip-shot-nav { flex: none; align-items: center; gap: var(--space-2); }

@@ -87,7 +87,7 @@ async function main() {
     assert.equal(text(notes[0].querySelector('.md-content')), 'The save button moved.');
   });
 
-  await check('each shot draws its "n of N" count between previous and next and no fold bar, and the jump row holds one entry per shot in order: its thumb as a picture, else a chip with its number', async () => {
+  await check('each shot draws its "n of N" count between previous and next, and the jump row holds one entry per shot in order: its thumb as a picture, else a chip with its number', async () => {
     const thumbs = [png(320), undefined, jpeg(200)];
     const shots = thumbs.map((thumb, i) => ({ title: `Screen ${i + 1}`, ...(thumb && { thumb }), after: { kind: 'html', html: `<p style="height:900px">s${i + 1}</p>` } }));
     const posted = await postBoard(port, SECRET, { title: 'Viewer', cwd: project, blocks: [{ kind: 'strip', title: 'Pictures', shots }, QUESTION] });
@@ -95,10 +95,10 @@ async function main() {
 
     const drawn = section.querySelector('.strip-row').children.map(shot => {
       const steps = shot.querySelectorAll('.card-head .strip-step');
-      return [text(shot.querySelector('.strip-at')), steps.map(b => [b.getAttribute('data-strip-step'), b.getAttribute('aria-label')]), shot.querySelectorAll('.stage-fold').length];
+      return [text(shot.querySelector('.strip-at')), steps.map(b => [b.getAttribute('data-strip-step'), b.getAttribute('aria-label')])];
     });
     const nav = [['-1', 'Previous screen'], ['1', 'Next screen']];
-    assert.deepEqual(drawn, [['1 of 3', nav, 0], ['2 of 3', nav, 0], ['3 of 3', nav, 0]]);
+    assert.deepEqual(drawn, [['1 of 3', nav], ['2 of 3', nav], ['3 of 3', nav]]);
 
     const jumps = section.querySelector('.strip-jumps').children;
     assert.deepEqual(jumps.map(j => [j.getAttribute('data-shot'), text(j.querySelector('.strip-jump-n')), j.querySelector('img.strip-jump-thumb')?.getAttribute('src') ?? null, j.classList.contains('strip-jump-chip')]), [
