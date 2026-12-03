@@ -1268,6 +1268,7 @@
     // reader ever sees it unpadded. reportStageBand re-derives the CURRENT
     // frame itself, so this is a correct no-op on a frame that isn't it.
     reportStageBand();
+    tellStageFit(frame);
     if (layer) requestStagePositions(frame, blockId, layer);
   }
 
@@ -4324,9 +4325,19 @@
     return !(narrowWindow && narrowWindow.matches);
   }
 
+  /** Tell a strip's screen whether the viewer draws it whole, so it raises
+   * no vertical scrollbar of its own there (src/render.mjs applyWhole). Any
+   * other stage is never told, and keeps its own. */
+  function tellStageFit(frame) {
+    if (frame.closest('.strip-shot')) postToStage(frame, { type: 'fit', whole: stripViewerShown() });
+  }
+
   if (narrowWindow && narrowWindow.addEventListener) {
     narrowWindow.addEventListener('change', function () {
-      qsa('.strip-shot iframe.html-stage').forEach(scheduleStageHeight);
+      qsa('.strip-shot iframe.html-stage').forEach(function (frame) {
+        if (isWiredStage(frame)) tellStageFit(frame);
+        scheduleStageHeight(frame);
+      });
     });
   }
 
