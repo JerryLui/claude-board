@@ -806,11 +806,14 @@ with the key (still 0px).
 A wide stage's sideways classic bar takes 15px out of its viewport, so a check of a
 fitted height adds `innerHeight - clientHeight`, read inside the frame.
 
-A row that needs the sideways bar gets a Chrome of its own. Under `classicScrollbars` the
-strip's picture rows (`test/browser-check-strip.mjs`) go red: a 1280px picture in a 1040px
-frame reports 640px where its width draws 648.8px, a vertical bar's width short. So the
-strip check runs the bar row in a second `withChrome` (2026-12-03), not the whole file
-under classic bars.
+A classic vertical bar raised while a frame is short stays up after the frame grows, when
+the content would overflow without it: a picture scaled to the frame's width is such
+content. Measured in a strip's 1040px frame (2026-12-03): the box grew from 320px to 642px,
+the bar stayed, and the 1280px picture drew 639.4px tall at 1023px wide, where the full
+width draws 648.8px. Overlay bars never show it. A strip's screen in the viewer is told
+`fit` and raises no vertical bar (`applyWhole`, src/render.mjs); every other stage keeps
+the trap. `test/browser-check-strip.mjs` holds its classic-bar rows in a second
+`withChrome`.
 
 ### A sandboxed frame below the first screen paints blank in a screenshot
 
