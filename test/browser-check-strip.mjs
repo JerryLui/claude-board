@@ -29,9 +29,17 @@ const STRIP = { kind: 'strip', title: 'Pictures', shots: SHOTS };
 const TARGET = { kind: 'html', html: '<div style="height:220px;display:flex;align-items:center;justify-content:center;font:600 16px/1.4 sans-serif;background:#dbe3f1"><b>Target</b></div>' };
 const SENT_STRIP = { kind: 'strip', title: 'Sent pictures', shots: [{ title: 'Plain', after: plain('Plain') }, { title: 'Pinned', after: TARGET }] };
 const TALL_AFTER = 1400;
+const GROW_FROM = 200;
+const GROW_STEP = 40;
+const TALL_GROW_FROM = 900;
+const TALL_GROW_STEP = 300;
+const growing = (from, step) => ({ kind: 'html', html: `<div id="rows" style="font:600 16px/1.4 sans-serif;background:#dbe3f1"><div style="height:${from}px">Grows</div></div><script>addEventListener('message', function (e) { if (e.data !== 'grow') return; var r = document.createElement('div'); r.style.height = '${step}px'; r.textContent = 'row'; document.getElementById('rows').appendChild(r); });</script>` });
+const GROW = `document.querySelector('.round-current .strip-shot-current iframe.html-stage').contentWindow.postMessage('grow', '*')`;
 const EDGES = { kind: 'strip', title: 'Edges', shots: [
   { title: 'Window-sized', after: { kind: 'html', html: '<style>body { margin: 8px !important; min-height: 100vh; background: #dbe3f1; }</style><p>Sized to its window</p>' } },
   { title: 'Commented', after: tall('<b>Commented</b>', TALL_AFTER) },
+  { title: 'Growing', after: growing(GROW_FROM, GROW_STEP) },
+  { title: 'Tall, growing', after: growing(TALL_GROW_FROM, TALL_GROW_STEP) },
 ] };
 const QUESTION = { kind: 'question', prompt: 'Merge?', widget: 'single', options: [{ label: 'Merge' }, { label: 'Hold' }] };
 
@@ -115,6 +123,11 @@ async function stillPin(tab) {
     if (now !== last) { last = now; since = Date.now(); } else if (Date.now() - since >= 600) return JSON.parse(now);
     if (Date.now() >= deadline) throw new Error('the pin never held still');
   }
+}
+
+function assertDrawnWhole(f, label) {
+  assert.ok(f.box.height >= f.reported + 2 - 0.5, `${label}: the frame is ${f.box.height}px for a ${f.reported}px shot`);
+  assert.deepEqual(f.classes.split(/\s+/).filter(c => /^stage-(folded|scrolls)$/.test(c)), [], `${label}: neither folded nor scrolling inside`);
 }
 
 function assertWhole(m, height, label) {
@@ -309,8 +322,17 @@ async function main() {
           assert.equal(later.frame.box.height, m.frame.box.height, 'a second later it stands where it settled');
         });
 
+        await row('a mock sized to its window keeps its first height while the window changes width', async () => {
+          const seen = [];
+          for (const width of [1300, 1200, 1440]) {
+            await wide.sp('Emulation.setDeviceMetricsOverride', { width, height: 1000, deviceScaleFactor: 1, mobile: false });
+            seen.push([width, (await settle(wide)).frame.box.height]);
+          }
+          assert.deepEqual(seen, [[1300, m.frame.box.height], [1200, m.frame.box.height], [1440, m.frame.box.height]]);
+        });
+
         await row('a comment stored on a screen counts on its jump entry, and that screen keeps its opened mark in the viewer, drawn whole', async () => {
-          assert.deepEqual(m.jumps.map(j => j.notes), ['', '1']);
+          assert.deepEqual(m.jumps.map(j => j.notes), ['', '1', '', '']);
           m = await jump(wide, 2);
           assert.deepEqual(m.shown, [2]);
           assert.ok(near(m.frame.reported, TALL_AFTER, 1), `setup: the screen reports ${m.frame.reported}px`);
@@ -321,14 +343,38 @@ async function main() {
         await row('a live resize under 560px stacks every screen with no viewer controls, the commented screen opened and not folded; back over it, the viewer returns on the same screen', async () => {
           await wide.sp('Emulation.setDeviceMetricsOverride', { width: 500, height: 1000, deviceScaleFactor: 1, mobile: false });
           m = await settle(wide);
-          assert.deepEqual([m.shown, m.nav, m.jumpRow], [[1, 2], false, false]);
+          assert.deepEqual([m.shown, m.nav, m.jumpRow], [[1, 2, 3, 4], false, false]);
           assert.equal(m.blocks[1], 'stage-opened');
           assert.ok(m.heights[1].box >= m.heights[1].reported + 2 - 0.5 && m.heights[1].box > 600, `the commented screen stands ${m.heights[1].box}px for ${m.heights[1].reported}px`);
           await wide.sp('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
           m = await settle(wide);
-          assert.deepEqual([m.shown, m.at, m.nav, m.jumpRow], [[2], '2 of 2', true, true]);
+          assert.deepEqual([m.shown, m.at, m.nav, m.jumpRow], [[2], '2 of 4', true, true]);
           assert.equal(m.blocks[1], 'stage-opened');
           assert.ok(m.frame.box.height >= m.frame.reported + 2 - 0.5, `drawn whole again: ${m.frame.box.height}px for ${m.frame.reported}px`);
+        });
+
+        await row('a screen that grows twice by the same step after load draws whole after each step', async () => {
+          m = await jump(wide, 3);
+          assert.ok(near(m.frame.reported, GROW_FROM, 1), `setup: the screen reports ${m.frame.reported}px`);
+          assertDrawnWhole(m.frame, 'before it grows');
+          for (const n of [1, 2]) {
+            await wide.evalPage(GROW);
+            m = await settle(wide);
+            assert.ok(near(m.frame.reported, GROW_FROM + n * GROW_STEP, 1), `setup: after step ${n} the screen reports ${m.frame.reported}px`);
+            assertDrawnWhole(m.frame, `after step ${n}`);
+          }
+        });
+
+        await row('a screen past the 600px fold that grows after its first report draws whole after each step', async () => {
+          m = await jump(wide, 4);
+          assert.ok(near(m.frame.reported, TALL_GROW_FROM, 1), `setup: the screen reports ${m.frame.reported}px`);
+          assertDrawnWhole(m.frame, 'before it grows');
+          for (const n of [1, 2]) {
+            await wide.evalPage(GROW);
+            m = await settle(wide);
+            assert.ok(near(m.frame.reported, TALL_GROW_FROM + n * TALL_GROW_STEP, 1), `setup: after step ${n} the screen reports ${m.frame.reported}px`);
+            assertDrawnWhole(m.frame, `after step ${n}`);
+          }
         });
       } finally { await wide.close(); }
 

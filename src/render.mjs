@@ -2336,7 +2336,7 @@ export function stageAgentScript() {
   var heightConfirmQueued = false;
   function reportHeight() {
     var h = measureHeight();
-    post({ type: 'height', height: h });
+    post({ type: 'height', height: h, view: window.innerHeight });
     if (h === heightLast) return;
     heightLast = h;
     heightConfirm();
