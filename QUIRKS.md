@@ -806,6 +806,12 @@ with the key (still 0px).
 A wide stage's sideways classic bar takes 15px out of its viewport, so a check of a
 fitted height adds `innerHeight - clientHeight`, read inside the frame.
 
+A row that needs the sideways bar gets a Chrome of its own. Under `classicScrollbars` the
+strip's picture rows (`test/browser-check-strip.mjs`) go red: a 1280px picture in a 1040px
+frame reports 640px where its width draws 648.8px, a vertical bar's width short. So the
+strip check runs the bar row in a second `withChrome` (2026-12-03), not the whole file
+under classic bars.
+
 ### A sandboxed frame below the first screen paints blank in a screenshot
 
 Headless Chromium's `Page.captureScreenshot` with `captureBeyondViewport` captures a sandboxed
