@@ -22,8 +22,6 @@ const CONTENT_TYPE = { png: 'image/png', jpg: 'image/jpeg', gif: 'image/gif', we
  * one shape `GET /b/<boardId>/<name>` serves and a stored answer or comment may name. */
 export const IMAGE_NAME = /^[0-9a-f]{16}\.(png|jpg|gif|webp)$/;
 
-const DATA_URL = /^data:image\/(png|jpeg|gif|webp);base64,([A-Za-z0-9+/]*={0,2})$/;
-
 export function imageContentType(name) {
   return CONTENT_TYPE[name.slice(name.lastIndexOf('.') + 1)];
 }
@@ -36,6 +34,23 @@ function decodedBytes(b64) {
   const pad = b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0;
   return Math.floor(b64.length * 3 / 4) - pad;
 }
+
+/** `url` as an image of one of `types`: `{ type, bytes }`, or `{ fault }`: 'type' when it is no
+ * base64 data URL of those types, 'size' (with `size`) when it decodes to over `maxBytes`,
+ * 'magic' (with `type`) when its bytes are not the type it names. */
+function parseImageDataUrl(url, { types, maxBytes }) {
+  const m = typeof url === 'string' ? /^data:image\/([a-z]+);base64,([A-Za-z0-9+/]*={0,2})$/.exec(url) : null;
+  if (!m || !types.includes(m[1])) return { fault: 'type' };
+  const size = decodedBytes(m[2]);
+  if (size > maxBytes) return { fault: 'size', size };
+  const bytes = Buffer.from(m[2], 'base64');
+  if (!TYPES[m[1]].magic(bytes)) return { fault: 'magic', type: m[1] };
+  return { type: m[1], bytes };
+}
+
+const SUBMIT_TYPES = ['png', 'jpeg', 'gif', 'webp'];
+
+const imageName = ({ type, bytes }) => `${createHash('sha256').update(bytes).digest('hex').slice(0, 16)}.${TYPES[type].ext}`;
 
 /** A submit's `answers` and `comments` with every `images` entry turned from a data URL
  * into its stored name, plus `files` (name -> bytes) to write. Throws a 400 naming the
@@ -53,17 +68,14 @@ export function decodeSubmitImages({ answers, comments }) {
     if (!Array.isArray(images)) throw refuse(`${label} "images" must be an array of image data URLs`);
     if (!images.length) return rest;
     const names = images.map((url, i) => {
-      const m = typeof url === 'string' ? DATA_URL.exec(url) : null;
-      if (!m) throw refuse(`${label} image ${i + 1} is not a PNG, JPEG, GIF or WebP data URL`);
-      const size = decodedBytes(m[2]);
-      if (size > MAX_IMAGE_BYTES) throw refuse(`${label} image ${i + 1} is ${megabytes(size)}, over the ${megabytes(MAX_IMAGE_BYTES)} limit for one image`);
-      total += size;
+      const image = parseImageDataUrl(url, { types: SUBMIT_TYPES, maxBytes: MAX_IMAGE_BYTES });
+      if (image.fault === 'type') throw refuse(`${label} image ${i + 1} is not a PNG, JPEG, GIF or WebP data URL`);
+      if (image.fault === 'size') throw refuse(`${label} image ${i + 1} is ${megabytes(image.size)}, over the ${megabytes(MAX_IMAGE_BYTES)} limit for one image`);
+      if (image.fault === 'magic') throw refuse(`${label} image ${i + 1} is not a real ${image.type.toUpperCase()} image`);
+      total += image.bytes.length;
       if (total > MAX_SEND_IMAGE_BYTES) throw refuse(`the images in this Send come to over ${megabytes(MAX_SEND_IMAGE_BYTES)}, the limit for one Send`);
-      const bytes = Buffer.from(m[2], 'base64');
-      const type = TYPES[m[1]];
-      if (!type.magic(bytes)) throw refuse(`${label} image ${i + 1} is not a real ${m[1].toUpperCase()} image`);
-      const name = `${createHash('sha256').update(bytes).digest('hex').slice(0, 16)}.${type.ext}`;
-      files.set(name, bytes);
+      const name = imageName(image);
+      files.set(name, image.bytes);
       return name;
     });
     return { ...rest, images: names };
@@ -91,10 +103,8 @@ export function boardImageNames(board) {
   return names;
 }
 
-export const MAX_THUMB_BYTES = 32 * 1024;
-export const MAX_THUMB_WIDTH = 320;
-
-const THUMB_DATA_URL = /^data:image\/(png|jpeg);base64,([A-Za-z0-9+/]*={0,2})$/;
+const MAX_THUMB_BYTES = 32 * 1024;
+const MAX_THUMB_WIDTH = 320;
 
 const JPEG_SOF = new Set([0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf]);
 
@@ -121,14 +131,12 @@ function jpegWidth(bytes) {
 /** Why `url` is not a strip shot's thumbnail (a PNG or JPEG data URL of at most
  * MAX_THUMB_BYTES decoded and MAX_THUMB_WIDTH pixels wide), or null when it is one. */
 export function thumbFault(url) {
-  const m = typeof url === 'string' ? THUMB_DATA_URL.exec(url) : null;
-  if (!m) return 'must be a PNG or JPEG data URL, data:image/png;base64,… or data:image/jpeg;base64,…';
-  const size = decodedBytes(m[2]);
-  if (size > MAX_THUMB_BYTES) return `is ${size} bytes, over the ${MAX_THUMB_BYTES}-byte (32 KiB) cap`;
-  const bytes = Buffer.from(m[2], 'base64');
-  const kind = m[1].toUpperCase();
-  if (!TYPES[m[1]].magic(bytes)) return `is not a real ${kind} image`;
-  const width = m[1] === 'png' ? pngWidth(bytes) : jpegWidth(bytes);
+  const image = parseImageDataUrl(url, { types: ['png', 'jpeg'], maxBytes: MAX_THUMB_BYTES });
+  if (image.fault === 'type') return 'must be a PNG or JPEG data URL, data:image/png;base64,… or data:image/jpeg;base64,…';
+  if (image.fault === 'size') return `is ${image.size} bytes, over the ${MAX_THUMB_BYTES}-byte (32 KiB) cap`;
+  const kind = image.type.toUpperCase();
+  if (image.fault === 'magic') return `is not a real ${kind} image`;
+  const width = image.type === 'png' ? pngWidth(image.bytes) : jpegWidth(image.bytes);
   if (width === null) return `is a ${kind} whose width cannot be read`;
   if (width > MAX_THUMB_WIDTH) return `is ${width}px wide, over the ${MAX_THUMB_WIDTH}px cap`;
   return null;
