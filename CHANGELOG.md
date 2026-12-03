@@ -2,12 +2,20 @@
 
 ## Unreleased
 
-- **A strip block for screenshots**: `{ kind: 'strip', title, shots: [{ title, summary?, after, before? }] }`,
-  each side an `html` block as a compare side carries one. The after shots sit in one row, each
-  before opens on a click under its after, and a shot's summary is folded under Note; on a phone
-  the shots stack. A comment on a shot's stage comes back in the packet and in `read` with
-  `shot: { strip, n, title, side }`. A malformed strip is refused whole, naming the fault. Restart
-  the daemon to take it.
+- **A strip draws as a viewer, with a jump row of thumbnails (ADR 163)**: one screen's after shot
+  at a time, at the card's full width and whole; previous and next buttons that wrap, with an
+  `n of N` count; the left and right arrow keys step screens while focus is in the viewer; and a
+  jump row under it, one entry per screen, ticked once opened and counting its comments. A shot
+  takes an optional `thumb`, a PNG or JPEG data URL at most 320px wide, 640px tall and 32768 bytes,
+  drawn as its jump-row picture and stored as an image file beside the board; a shot without one,
+  a strip stored before included, gets a numbered chip. A `thumb` wider, taller, larger or of
+  another type refuses the post, naming the shot. Restart the daemon to take it.
+- **A strip block for screenshots**: `{ kind: 'strip', title, shots: [{ title, summary?, thumb?, after, before? }] }`,
+  each side an `html` block as a compare side carries one. The after shots draw in the viewer
+  above, each before opens on a click under its after, and a shot's summary is folded under Note;
+  on a phone the shots stack. A comment on a shot's stage comes back in the packet and in `read`
+  with `shot: { strip, n, title, side }`. A malformed strip is refused whole, naming the fault.
+  Restart the daemon to take it.
 - **Parked has its own column on the Missions view**, between Waiting and Stalled: a mission whose
   session ended on purpose while its work waits shows there with what it waits for and its Resume
   line. Stalled still means its session died or went silent. Columns now share the width at 200px

@@ -69,8 +69,9 @@ $CLAUDE_BOARD_HOME/pages/styles-<hash>.css  the shared stylesheet a page names
 $CLAUDE_BOARD_HOME/pages/mermaid-<hash>.js  the shared diagram engine, named by ui.js
                                              rather than by any page (vendored, ADR 62)
 $CLAUDE_BOARD_HOME/pages/<boardId>/<name>   an image pasted into one of the board's answers
-                                             or comments, `<name>` the first 16 hex of its
-                                             sha256 then `.png`, `.jpg`, `.gif` or `.webp`
+                                             or comments, or a strip shot's `thumb`, `<name>`
+                                             the first 16 hex of its sha256 then `.png`,
+                                             `.jpg`, `.gif` or `.webp`
 $CLAUDE_BOARD_HOME/pomodoro.json            the pomodoro clock and its settings (ADR 8)
 $CLAUDE_BOARD_HOME/missions/<key>.json      one mission record (ADR 123), see "The missions
                                              routes" below
@@ -271,7 +272,7 @@ Ref    = { path, section?, lines? }               // lines is [from, to], 1-base
 Option = { label, description?, preview? }                  // every widget except the one below
        | { label, description?, block: ContentBlock|null }  // widget 'choose-between-rendered-variants' only
 widget = 'single' | 'multi' | 'text' | 'rank' | 'choose-between-rendered-variants'
-Shot   = { title, summary?, summaryHtml?, thumb?, after: HtmlBlock, before: HtmlBlock|null }  // thumb: PNG/JPEG data URL
+Shot   = { title, summary?, summaryHtml?, thumb?, after: HtmlBlock, before: HtmlBlock|null }  // thumb: an image <name>, posted as a PNG/JPEG data URL
 Card   = { title?, status?: { label, tone }, summary?, summaryHtml?, details?, detailsHtml?, detailsLabel? }
 tone   = 'good' | 'warn' | 'bad' | 'neutral'   // Card on any block, anywhere; a question refuses title, status and summary
 ```
@@ -290,11 +291,16 @@ under a Before click and its note folded. Under the phone breakpoint the strip i
 full-width screens with no viewer controls.
 
 **`thumb`** is optional per shot: a `data:image/png;base64,…` or `data:image/jpeg;base64,…` URL
-whose decoded bytes are at most 32768 and whose width, read from the PNG's `IHDR` or the JPEG's
-frame header, is at most 320px. The board cannot draw a small picture of a page, so the poster
-sends one. A post whose `thumb` is another type, larger, wider, or bytes that are not the image
-its URL claims is refused whole, naming it as `shot <n> of strip block <id>`. Stored as posted; a
-shot without one, a shot stored before the field existed included, draws as its numbered chip.
+whose decoded bytes are at most 32768 and whose size, read from the PNG's `IHDR` or the JPEG's
+frame header, is at most 320px wide and 640px tall. The board cannot draw a small picture of a
+page, so the poster sends one. A post whose `thumb` is another type, larger, wider, taller, or
+bytes that are not the image its URL claims is refused whole, naming it as `shot <n> of strip
+block <id>`. Its bytes are written beside the board at `pages/<boardId>/<name>`, as a pasted
+image's are, and the stored shot's `thumb` is that `<name>`; the jump row draws it as
+`<img src="<boardId>/<name>">`, served and from Finder alike, so neither the board file nor the
+page carries it as base64. A shot without one, a shot stored before the field existed included,
+draws as its numbered chip, and so does a stored `thumb` that is not an image name. A downloaded
+round leaves the jump row out, thumbnails with it.
 
 **`error`**: when a block carries `source` and `src/resolve.mjs` fails to resolve it (missing
 file, out-of-range lines, section not found), the block holds the failure where its content
@@ -806,7 +812,7 @@ GET  /b/<asset>                     the shared script or stylesheet a page names
                                     cannot. `mermaid-<hash>.js` alone is open (the caller
                                     is a sandboxed stage, which holds no credential);
                                     `ui-`/`styles-` are gated like every other read
-GET  /b/:boardId/<name>             one of the board's pasted images (see "Paths"), gated.
+GET  /b/:boardId/<name>             one of the board's pasted images or thumbs (see "Paths"), gated.
                                     A sent round's page draws each as
                                     `<img src="<boardId>/<name>">`, relative to the page, so
                                     the same src is this route served and the stored file

@@ -1246,6 +1246,7 @@ async function handlePostBoard(req, res, home, sse, stranded, stream, waiting, s
   let pushMode = null; // null: a brand-new board, nothing live to push to yet
   let touchedBlockIds = [];
   let blocksBefore = null; // an amend's: the board's top-level blocks before it
+  const thumbs = new Map();
   // The whole store, parsed at most ONCE per post and only if something below actually
   // needs it. Two places do: minting a board (thread binding and the taken-thread set,
   // below) and draining what the thread is owed (`drainOwedForPost` at the end, which
@@ -1403,7 +1404,7 @@ async function handlePostBoard(req, res, home, sse, stranded, stream, waiting, s
         // once: a post naming a different `cwd` alongside `boardId` got a 200 and the
         // caller believed it had retargeted the board. PROTOCOL.md and the guard's own
         // comment both specify a loud 400 instead of a silent no-op.
-        const result = amendRound(board, { blocks: body.blocks, title: body.title, cwd, ownFolder });
+        const result = amendRound(board, { blocks: body.blocks, title: body.title, cwd, ownFolder, images: thumbs });
         round = result.round;
         touchedBlockIds = result.blockIds;
         pushMode = 'amend';
@@ -1424,7 +1425,7 @@ async function handlePostBoard(req, res, home, sse, stranded, stream, waiting, s
         // `movingDeadline` (ADR 145): the shim declares it follows the stored deadline, so
         // the reviewer's activity may move this round's. Strictly `=== true`, and never
         // inferred: a shim from before it sends nothing and keeps its own fixed cap.
-        round = addRound(board, { blocks: body.blocks, title: body.title, cwd, wait: Boolean(body.wait), awaitTimeoutMs: waitTimeoutMs(), movingDeadline: body.movingDeadline === true, session: roundSession, ownFolder });
+        round = addRound(board, { blocks: body.blocks, title: body.title, cwd, wait: Boolean(body.wait), awaitTimeoutMs: waitTimeoutMs(), movingDeadline: body.movingDeadline === true, session: roundSession, ownFolder, images: thumbs });
         touchedBlockIds = board.blocks.filter(b => b.round === round).map(b => b.id);
         pushMode = 'new-round';
       }
@@ -1461,6 +1462,7 @@ async function handlePostBoard(req, res, home, sse, stranded, stream, waiting, s
         movingDeadline: body.movingDeadline === true,
         mission,
         session: roundSession,
+        images: thumbs,
       });
       round = 1;
       // A fresh board defers to an open tab (ADR.md entry 91). The decision is made HERE
@@ -1547,6 +1549,8 @@ async function handlePostBoard(req, res, home, sse, stranded, stream, waiting, s
     ? abandonOpenRounds(board, { session: roundSession, except: round, keepReopened: true })
     : [];
   const html = renderBoardPage(board);
+  const kept = boardImageNames(board);
+  writeBoardImages(board.id, [...thumbs].filter(([name]) => kept.has(name)), home);
   writeBoard(board, home);
   writePage(board.id, html, home);
   for (const n of freshClosed) sse.broadcast(board.id, 'awaitExpired', { round: n });

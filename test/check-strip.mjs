@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, realpathSync, readdirSync, existsSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, realpathSync, readdirSync, existsSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { crc32, deflateSync } from 'node:zlib';
 import { startServer } from '../src/server.mjs';
 import { readBoard } from '../src/store.mjs';
+import { renderBoardPage } from '../src/render.mjs';
 import { parseHTML } from './dom-stand-in.mjs';
-import { check, runMain, secretHome, secretFetch, writeHeaders, spawnShim, withTimeout, postBoard, rawRequest } from './support.mjs';
+import { check, runMain, secretHome, secretFetch, writeHeaders, spawnShim, withTimeout, postBoard, rawRequest, png, jpeg } from './support.mjs';
 
 const { home, secret: SECRET } = secretHome('claude-board-strip-', { secret: 'f'.repeat(64) });
 const fetch = secretFetch(SECRET);
@@ -38,6 +39,8 @@ let server, port, base, shim, boardId, strip;
 
 const text = el => String(el.textContent || '').replace(/\s+/g, ' ').trim();
 const srcdocOf = section => section.querySelector('iframe.html-stage').getAttribute('srcdoc');
+// A stored image's name, PROTOCOL.md "Paths": the first 16 hex of its bytes' sha256 and its extension.
+const storedName = url => `${createHash('sha256').update(Buffer.from(url.split(',')[1], 'base64')).digest('hex').slice(0, 16)}.${url.startsWith('data:image/png') ? 'png' : 'jpg'}`;
 
 async function main() {
   ({ server, port } = await startServer({ home, port: 0 }));
@@ -88,7 +91,7 @@ async function main() {
   });
 
   await check('the strip draws one previous, count and next, in that order, over its screens and outside each, and the jump row holds one entry per shot in order: its thumb as a picture, else a chip with its number', async () => {
-    const thumbs = [png(320), undefined, jpeg(200)];
+    const thumbs = [png(320, 4), undefined, jpeg(200)];
     const shots = thumbs.map((thumb, i) => ({ title: `Screen ${i + 1}`, ...(thumb && { thumb }), after: { kind: 'html', html: `<p style="height:900px">s${i + 1}</p>` } }));
     const posted = await postBoard(port, SECRET, { title: 'Viewer', cwd: project, blocks: [{ kind: 'strip', title: 'Pictures', shots }, QUESTION] });
     const section = parseHTML(await (await fetch(`${base}/b/${posted.boardId}`)).text()).querySelector('section[data-block-kind="strip"]');
@@ -104,9 +107,9 @@ async function main() {
 
     const jumps = section.querySelector('.strip-jumps').children;
     assert.deepEqual(jumps.map(j => [j.getAttribute('data-shot'), text(j.querySelector('.strip-jump-n')), j.querySelector('img.strip-jump-thumb')?.getAttribute('src') ?? null, j.classList.contains('strip-jump-chip')]), [
-      ['1', '1', thumbs[0], false],
+      ['1', '1', `${posted.boardId}/${storedName(thumbs[0])}`, false],
       ['2', '2', null, true],
-      ['3', '3', thumbs[2], false],
+      ['3', '3', `${posted.boardId}/${storedName(thumbs[2])}`, false],
     ]);
 
     const before = parseHTML(await (await fetch(`${base}/b/${boardId}`)).text()).querySelector('section[data-block-kind="strip"] .strip-jumps').children;
@@ -190,67 +193,48 @@ async function main() {
     assert.equal(boardCount(), boards);
   });
 
-  await check('a shot\'s thumb, a PNG or JPEG up to 320px wide and 32768 bytes, is stored as posted, and a shot without one stores none', async () => {
-    const thumbs = [png(320, 32768), jpeg(320), undefined];
-    const shots = thumbs.map((thumb, i) => ({ title: `S${i + 1}`, ...(thumb && { thumb }), after: { kind: 'html', html: `<p>s${i + 1}</p>` } }));
+  await check('a shot\'s thumb, a PNG or JPEG up to 320px wide, 640px tall and 32768 bytes, is stored as an image file beside its board and drawn from there, with no data URL on the page; a shot without one, or with thumb null, stores none', async () => {
+    const thumbs = [png(320, 640, undefined, { bytes: 32768 }), jpeg(320, 640), undefined, null];
+    const shots = thumbs.map((thumb, i) => ({ title: `S${i + 1}`, ...(thumb !== undefined && { thumb }), after: { kind: 'html', html: `<p>s${i + 1}</p>` } }));
     const posted = await postBoard(port, SECRET, { title: 'Thumbs', cwd: project, blocks: [{ kind: 'strip', title: 'Pictures', shots }, QUESTION] });
-    const stored = readBoard(posted.boardId, home).blocks.find(b => b.kind === 'strip').shots;
-    assert.equal(Buffer.from(thumbs[0].split(',')[1], 'base64').length, 32768, 'setup: the PNG sits on the byte cap');
-    assert.deepEqual(stored.map(s => s.thumb), thumbs);
-    assert.equal('thumb' in stored[2], false, 'a shot posted without a thumb is stored as one stored before thumbs existed');
-    assert.equal((await fetch(`${base}/b/${posted.boardId}`)).status, 200);
+    const id = posted.boardId;
+    const bytes = thumbs.slice(0, 2).map(url => Buffer.from(url.split(',')[1], 'base64'));
+    const names = thumbs.slice(0, 2).map(storedName);
+    assert.equal(bytes[0].length, 32768, 'setup: the PNG sits on the byte cap');
+
+    const stored = readBoard(id, home).blocks.find(b => b.kind === 'strip').shots;
+    assert.deepEqual(stored.map(s => s.thumb), [...names, undefined, undefined]);
+    assert.deepEqual(stored.map(s => 'thumb' in s), [true, true, false, false], 'a shot posted without a thumb, or with thumb null, is stored as one stored before thumbs existed');
+    assert.deepEqual(readdirSync(path.join(home, 'pages', id)).sort(), [...names].sort());
+    names.forEach((name, i) => assert.deepEqual(readFileSync(path.join(home, 'pages', id, name)), bytes[i]));
+
+    const html = await (await fetch(`${base}/b/${id}`)).text();
+    const srcs = parseHTML(html).querySelectorAll('.strip-jumps img.strip-jump-thumb').map(img => img.getAttribute('src'));
+    assert.deepEqual(srcs, names.map(name => `${id}/${name}`));
+    for (const [i, src] of srcs.entries()) {
+      const img = await fetch(new URL(src, `${base}/b/${id}`));
+      assert.equal(img.status, 200, src);
+      assert.equal(img.headers.get('content-type'), ['image/png', 'image/jpeg'][i]);
+      assert.deepEqual(Buffer.from(await img.arrayBuffer()), bytes[i]);
+    }
+    assert.deepEqual(['data:image/png', 'data:image/jpeg'].filter(url => html.includes(url)), [], 'no thumb rides the page or its #board-data as a data URL');
   });
 
-  const THUMB_FAULTS = [
-    ['a PNG decoding to 33 KiB', png(100, 33 * 1024), 'is 33792 bytes, over the 32768-byte (32 KiB) cap'],
-    ['a PNG 321px wide', png(321), 'is 321px wide, over the 320px cap'],
-    ['a JPEG 321px wide', jpeg(321), 'is 321px wide, over the 320px cap'],
-    ['a text data URL', `data:text/plain;base64,${Buffer.from('hello').toString('base64')}`, 'must be a PNG or JPEG data URL'],
-    ['a GIF data URL', `data:image/gif;base64,${Buffer.from('GIF89a').toString('base64')}`, 'must be a PNG or JPEG data URL'],
-    ['a path', 'thumb.png', 'must be a PNG or JPEG data URL'],
-    ['a number', 7, 'must be a PNG or JPEG data URL'],
-    ['PNG-labelled bytes that are no PNG', `data:image/png;base64,${Buffer.from('not a picture').toString('base64')}`, 'is not a real PNG image'],
-    ['a JPEG with no frame header', `data:image/jpeg;base64,${Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString('base64')}`, 'is a JPEG whose width cannot be read'],
-  ];
-  await check('a shot whose thumb is too large, too wide or no PNG or JPEG is refused naming the shot, and nothing is stored', async () => {
+  await check('a strip whose stored thumb is not an image name draws its chip', async () => {
+    const board = readBoard(boardId, home);
+    board.blocks.find(b => b.kind === 'strip').shots[0].thumb = png(10, 10);
+    const jump = parseHTML(renderBoardPage(board)).querySelector('.strip-jumps').children[0];
+    assert.deepEqual([jump.querySelectorAll('img').length, jump.classList.contains('strip-jump-chip')], [0, true]);
+  });
+
+  await check('a shot whose thumb is refused (here a PNG 320px wide and 641px tall) is refused naming the shot, and nothing is stored', async () => {
     const boards = boardCount();
-    for (const [what, thumb, fault] of THUMB_FAULTS) {
-      const strip = { kind: 'strip', title: 'P', shots: [{ title: 'A', after }, { title: 'B', thumb, after }] };
-      const r = await rawRequest(port, 'POST', '/api/board', { headers: writeHeaders(SECRET), body: JSON.stringify({ title: what, cwd: project, blocks: [QUESTION, strip] }) });
-      assert.equal(r.status, 400, `${what}: answered ${r.status}: ${r.body}`);
-      assert.ok(JSON.parse(r.body).error.includes(`shot 2 of strip block s1: \`thumb\` ${fault}`), `${what}: ${r.body}`);
-    }
+    const strip = { kind: 'strip', title: 'P', shots: [{ title: 'A', after }, { title: 'B', thumb: png(320, 641), after }] };
+    const r = await rawRequest(port, 'POST', '/api/board', { headers: writeHeaders(SECRET), body: JSON.stringify({ title: 'Tall thumb', cwd: project, blocks: [QUESTION, strip] }) });
+    assert.equal(r.status, 400, r.body);
+    assert.equal(JSON.parse(r.body).error, 'shot 2 of strip block s1: `thumb` is 641px tall, over the 640px cap');
     assert.equal(boardCount(), boards);
   });
-}
-
-function pngChunk(type, data) {
-  const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
-  const length = Buffer.alloc(4);
-  length.writeUInt32BE(data.length);
-  const crc = Buffer.alloc(4);
-  crc.writeUInt32BE(crc32(body));
-  return Buffer.concat([length, body, crc]);
-}
-
-function png(width, totalBytes) {
-  const height = 4;
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(width, 0);
-  ihdr.writeUInt32BE(height, 4);
-  ihdr.set([8, 0, 0, 0, 0], 8);
-  const pixels = deflateSync(Buffer.alloc((width + 1) * height, 0));
-  const head = [Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), pngChunk('IHDR', ihdr), pngChunk('IDAT', pixels)];
-  const end = pngChunk('IEND', Buffer.alloc(0));
-  const bare = Buffer.concat([...head, end]).length;
-  const pad = totalBytes ? [pngChunk('tEXt', Buffer.alloc(totalBytes - bare - 12, 0x61))] : [];
-  return `data:image/png;base64,${Buffer.concat([...head, ...pad, end]).toString('base64')}`;
-}
-
-function jpeg(width) {
-  const app0 = [0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00];
-  const sof0 = [0xff, 0xc0, 0x00, 0x0b, 0x08, 0x00, 0x04, width >> 8, width & 0xff, 0x01, 0x01, 0x11, 0x00];
-  return `data:image/jpeg;base64,${Buffer.from([0xff, 0xd8, ...app0, ...sof0, 0xff, 0xd9]).toString('base64')}`;
 }
 
 await runMain('check-strip', main, {

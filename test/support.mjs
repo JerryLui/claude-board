@@ -24,6 +24,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { crc32, deflateSync } from 'node:zlib';
 import { SECRET_HEADER, SESSION_COOKIE, sessionToken } from '../src/secret.mjs';
 
 // A run from inside a Claude Code session inherits these, and the shims the checks spawn read
@@ -461,6 +462,42 @@ export function boardDataOf(page) {
   const m = /<script id="board-data" type="application\/json">([\s\S]*?)<\/script>/.exec(page);
   assert.ok(m, 'setup failure: the page inlines no #board-data');
   return m[1];
+}
+
+// --- image fixtures -----------------------------------------------------------------------
+
+export function pngChunk(type, data) {
+  const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
+  const length = Buffer.alloc(4);
+  length.writeUInt32BE(data.length);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(body));
+  return Buffer.concat([length, body, crc]);
+}
+
+/** A PNG data URL of `width` x `height` filled with `rgb`; with `bytes`, a text chunk pads
+ * its decoded size to exactly that. */
+export function png(width, height, rgb = [0, 0, 0], { bytes } = {}) {
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr.set([8, 2, 0, 0, 0], 8);
+  const line = Buffer.alloc(1 + width * 3);
+  for (let x = 0; x < width; x++) line.set(rgb, 1 + x * 3);
+  const pixels = deflateSync(Buffer.concat(Array.from({ length: height }, () => line)));
+  const head = [Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), pngChunk('IHDR', ihdr), pngChunk('IDAT', pixels)];
+  const end = pngChunk('IEND', Buffer.alloc(0));
+  const bare = Buffer.concat([...head, end]).length;
+  const pad = bytes ? [pngChunk('tEXt', Buffer.alloc(bytes - bare - 12, 0x61))] : [];
+  return `data:image/png;base64,${Buffer.concat([...head, ...pad, end]).toString('base64')}`;
+}
+
+/** A JPEG data URL whose frame header (marker `sof`) gives `width` x `height`, with
+ * `segments` (byte arrays) between its JFIF header and that frame header. */
+export function jpeg(width, height = 4, { sof = 0xc0, segments = [] } = {}) {
+  const app0 = [0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00];
+  const frame = [0xff, sof, 0x00, 0x0b, 0x08, height >> 8, height & 0xff, width >> 8, width & 0xff, 0x01, 0x01, 0x11, 0x00];
+  return `data:image/jpeg;base64,${Buffer.from([0xff, 0xd8, ...app0, ...segments.flat(), ...frame, 0xff, 0xd9]).toString('base64')}`;
 }
 
 // --- the MCP shim -------------------------------------------------------------------------
