@@ -1562,12 +1562,13 @@ body.comment-mode .blocks { cursor: crosshair; }
 .compare-side .block, .strip-shot .block { border: none; background: none; padding: 0; box-shadow: none; }
 .compare-side .block:hover, .strip-shot .block:hover { box-shadow: none; }
 .strip-count { flex: none; margin-left: auto; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.strip-row { display: flex; flex-direction: column; gap: var(--space-3); }
+.strip-row { position: relative; display: flex; flex-direction: column; gap: var(--space-3); }
 .strip-shot { min-width: 0; background: var(--panel-2);
   border: 1px solid var(--hairline); border-radius: var(--r-md); padding: var(--space-3); }
 .strip-nav, .strip-jumps { display: none; }
 @media (width > 560px) {
   .strip-viewing .strip-shot:not(.strip-shot-current) { display: none; }
+  .strip-viewing.strip-measuring .strip-shot:not(.strip-shot-current) { display: block; position: absolute; top: 0; left: 0; right: 0; visibility: hidden; }
   .strip-viewing .strip-nav { display: flex; }
   .strip-viewing .strip-jumps { display: flex; }
   .strip-viewing .stage-fold { display: none; }

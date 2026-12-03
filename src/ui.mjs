@@ -4880,7 +4880,7 @@ export const ui = `
     });
     qsa('details', copy).forEach(function (d) { d.setAttribute('open', ''); });
     qsa('.folded, .stage-folded, .stage-opened, .stage-scrolls, .strip-viewing', copy).forEach(function (el) {
-      el.classList.remove('folded', 'stage-folded', 'stage-opened', 'stage-scrolls', 'strip-viewing');
+      el.classList.remove('folded', 'stage-folded', 'stage-opened', 'stage-scrolls', 'strip-viewing', 'strip-measuring');
     });
     qsa('.note-field', copy).forEach(function (field) {
       if (!field.textContent.trim() && !field.querySelector('img')) field.remove();
@@ -4915,13 +4915,17 @@ export const ui = `
   }
 
   // A stage the reader never scrolled to has reported no height: the browser
-  // lays out no frame it does not show. Each is asked for one, and given a
-  // moment to answer; one that does not keeps the box it has.
+  // lays out no frame it does not show. Each is asked for one, and asked
+  // again while it has not answered, since a frame just shown can measure
+  // before its new size reaches it and answer nothing; one that never does
+  // keeps the box it has.
   async function askStageHeights(section) {
     var unheard = function (frame) { return !(frame.__cbStageContentH > 0); };
     var asked = qsa('iframe.html-stage', section).filter(unheard);
-    asked.forEach(function (frame) { postToStage(frame, { type: 'height' }); });
-    for (var i = 0; i < 10 && asked.some(unheard); i++) await new Promise(function (done) { setTimeout(done, 30); });
+    for (var i = 0; i < 10 && asked.some(unheard); i++) {
+      asked.filter(unheard).forEach(function (frame) { postToStage(frame, { type: 'height' }); });
+      await new Promise(function (done) { setTimeout(done, 30); });
+    }
   }
 
   // A round not yet sent has no stored answer: its picks so far are this tab's
@@ -4980,7 +4984,10 @@ export const ui = `
 
   // A round drawn full page is one mock: its file is that mock's own page. A
   // stage a push sent held is read first, as a Pull-out pressed on it does
-  // (pullOutHeldStage); one still held after that saves nothing.
+  // (pullOutHeldStage); one still held after that saves nothing. A strip's
+  // viewer hides every screen but one, and a hidden stage has no width to
+  // report or print at, so its screens are laid out unseen while the file is
+  // made ('.strip-measuring').
   async function downloadRound(section) {
     var n = Number(section.getAttribute('data-round'));
     if (isPageRound(blocksOfRound(n))) {
@@ -4989,6 +4996,16 @@ export const ui = `
       await downloadMock(stage, exportFileName(board.title, n));
       return;
     }
+    var strips = qsa('.strip-viewing', section);
+    strips.forEach(function (strip) { strip.classList.add('strip-measuring'); });
+    try {
+      await saveRoundFile(section, n);
+    } finally {
+      strips.forEach(function (strip) { strip.classList.remove('strip-measuring'); });
+    }
+  }
+
+  async function saveRoundFile(section, n) {
     await askStageHeights(section);
     var round = (board.rounds || []).find(function (r) { return r.n === n; }) || {};
     var questions = questionBlocks({ blocks: (board.blocks || []).filter(function (b) { return b.round === n; }) });

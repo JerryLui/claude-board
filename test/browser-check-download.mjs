@@ -128,6 +128,14 @@ const TALL_ROUND_3 = [
   { id: 'h4', kind: 'html', html: `<style>html, body { height: 100%; margin: 0; }</style><div style="height:${PINNED_PX}px;box-sizing:border-box;border:4px solid #3251c9;background:linear-gradient(#efe,#eef)">Pinned body, spilling content</div>` },
 ];
 // The third board: one artifact, shown and never sent, since it asks nothing.
+const STRIP_TITLE = 'Strip fixture';
+const STRIP_SHOT_W = 1280;
+const STRIP_SHOT_H = 2400;
+const STRIP_ROUND_1 = [
+  { kind: 'strip', title: 'Pictures', shots: [1, 2, 3].map(n => ({ title: `Screen ${n}`,
+    after: { kind: 'html', html: `<div style="aspect-ratio:${STRIP_SHOT_W}/${STRIP_SHOT_H};background:#dbe3f1">Screen ${n}</div>` } })) },
+  { kind: 'question', prompt: 'Merge?', widget: 'single', options: [{ label: 'Merge' }, { label: 'Hold' }] },
+];
 const SHOWN_TITLE = 'Shown fixture';
 const SHOWN_ROUND_1 = [
   { id: 'h5', kind: 'html', html: '<div style="height:1800px;box-sizing:border-box;border:4px solid #3251c9;background:linear-gradient(#eef,#efe)">Shown mock</div>' },
@@ -716,6 +724,8 @@ async function main() {
     const drawnUrl = `${origin}${new URL(drawn.url).pathname}`;
     const drawnPage = await postJson(`${origin}/api/board`, { title: DRAWN_PAGE_TITLE, blocks: DRAWN_PAGE_ROUND_1 }, daemon.secret);
     const drawnPageUrl = `${origin}${new URL(drawnPage.url).pathname}`;
+    const strip = await postJson(`${origin}/api/board`, { title: STRIP_TITLE, blocks: STRIP_ROUND_1 }, daemon.secret);
+    const stripUrl = `${origin}${new URL(strip.url).pathname}`;
 
     await withChrome({ tag: 'cb-download', hideScrollbars: true }, async ({ send, onEvent }) => {
       const cookie = sessionToken(daemon.secret);
@@ -1303,6 +1313,30 @@ async function main() {
         assert.deepEqual(cutPieces(items), []);
         assert.deepEqual(contested, ['answer', 'comment', 'list item', 'note', 'option', 'paragraph'],
           'a page\'s edge fell inside an item of every kind: each was kept whole by its own rule, none by where the edges happened to fall');
+      });
+
+      const stripTab = await openTab(send, onEvent, stripUrl, cookie, { width: 1280, height: 900, theme: 'light', expr: 'true' });
+      await stripTab.until(`document.querySelector('.strip-shot-current iframe.html-stage').__cbStageContentH > 0`, 'the shown screen\'s height');
+      const stripDownload = await downloadFrom(send, onEvent, stripTab, ROUND_CLICK(1));
+      const afterwards = await stripTab.evalPage(`(function () {
+        var strip = document.querySelector('.strip-block');
+        return { viewing: strip.classList.contains('strip-viewing'), measuring: strip.classList.contains('strip-measuring'),
+          shown: [].slice.call(strip.querySelectorAll('.strip-shot')).filter(function (s) { return s.checkVisibility(); }).length };
+      })()`);
+      await stripTab.close();
+      const stripFile = readFileSync(stripDownload.file, 'utf8');
+      const printedStrip = await paginate(send, onEvent, stripDownload.file, cookie);
+      await row('a round holding a strip saves every screen, no viewer control among them, each taller than a page printed fitted to one; the page\'s strip stays one screen at a time', note => {
+        const screens = printedStrip.mocks.filter(k => /^h\d$/.test(k.id));
+        note(screens.map(mockLine).join('; '));
+        assert.deepEqual(screens.map(k => k.id), ['h1', 'h2', 'h3']);
+        assert.deepEqual(stripFile.match(/class="[^"]*\bstrip-(nav|step|at|jumps?)\b/g), null, 'no previous, next, count or jump row');
+        for (const k of screens) {
+          assert.ok(k.drawnW > 600, `${k.id} was laid out at the board's width, not ${k.drawnW}px`);
+          assert.ok(Math.abs(k.drawnH - 2 - (k.drawnW - 2) * STRIP_SHOT_H / STRIP_SHOT_W) <= 2, `${k.id} is saved at its own height, ${k.drawnH}px for ${k.drawnW}px wide`);
+          assert.ok(k.h <= FIT_H + 1 && keepsAspect(k), `${k.id} printed ${Math.round(k.w)}x${Math.round(k.h)}, fitted to one page`);
+        }
+        assert.deepEqual(afterwards, { viewing: true, measuring: false, shown: 1 });
       });
     });
   } finally {
