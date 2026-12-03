@@ -1565,15 +1565,15 @@ body.comment-mode .blocks { cursor: crosshair; }
 .strip-row { display: flex; flex-direction: column; gap: var(--space-3); }
 .strip-shot { min-width: 0; background: var(--panel-2);
   border: 1px solid var(--hairline); border-radius: var(--r-md); padding: var(--space-3); }
-.strip-shot-nav, .strip-jumps { display: none; }
+.strip-nav, .strip-jumps { display: none; }
 @media (width > 560px) {
   .strip-viewing .strip-shot:not(.strip-shot-current) { display: none; }
-  .strip-viewing .strip-shot-nav { display: inline-flex; }
+  .strip-viewing .strip-nav { display: flex; }
   .strip-viewing .strip-jumps { display: flex; }
   .strip-viewing .stage-fold { display: none; }
 }
 .strip-viewing:focus { outline: none; }
-.strip-shot-nav { flex: none; align-items: center; gap: var(--space-2); }
+.strip-nav { align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); }
 .strip-step { width: 36px; height: 36px; padding: 0; display: inline-flex; align-items: center; justify-content: center;
   border: 1px solid var(--hairline); border-radius: var(--r-sm); background: var(--panel); color: var(--ink);
   font: inherit; font-size: 18px; font-weight: 600; line-height: 1; cursor: pointer;

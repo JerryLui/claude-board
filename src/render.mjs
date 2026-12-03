@@ -3319,9 +3319,8 @@ function renderCompareBlock(block, board, commentsByBlock, historical, folds = t
 </section>`;
 }
 
-function renderStripShot(shot, n, total, board, commentsByBlock, historical) {
-  const nav = `<span class="strip-shot-nav"><button type="button" class="strip-step" data-strip-step="-1" aria-label="Previous screen">\u2039</button><span class="strip-at">${n} of ${total}</span><button type="button" class="strip-step" data-strip-step="1" aria-label="Next screen">\u203A</button></span>`;
-  const title = `${nav}<span class="strip-shot-title">${escHtml(shot.title)}</span>`;
+function renderStripShot(shot, n, board, commentsByBlock, historical) {
+  const title = `<span class="strip-shot-title">${escHtml(shot.title)}</span>`;
   const after = shot.after ? renderHtmlBlock(shot.after, board, commentsByBlock, historical, false, true, title) : '';
   const note = shot.summaryHtml
     ? `<details class="card-details strip-note"><summary>Note</summary><div class="md-content">${shot.summaryHtml}</div></details>`
@@ -3344,7 +3343,8 @@ function renderStripBlock(block, board, commentsByBlock, historical) {
   return `
 <section class="block strip-block" data-block-id="${escAttr(block.id)}" data-block-kind="strip">
   ${cardHead(cardTitle(block.title), count, statusChip(block.status))}${cardSummary(block)}
-  <div class="strip-row" role="list">${shots.map((shot, i) => renderStripShot(shot, i + 1, shots.length, board, commentsByBlock, historical)).join('')}</div>
+  <div class="strip-nav"><button type="button" class="strip-step" data-strip-step="-1" aria-label="Previous screen">\u2039</button><span class="strip-at" aria-live="polite"></span><button type="button" class="strip-step" data-strip-step="1" aria-label="Next screen">\u203A</button></div>
+  <div class="strip-row" role="list">${shots.map((shot, i) => renderStripShot(shot, i + 1, board, commentsByBlock, historical)).join('')}</div>
   <div class="strip-jumps${pictures ? ' strip-jumps-pictures' : ''}" role="group" aria-label="Screens">${shots.map((shot, i) => renderStripJump(shot, i + 1)).join('')}</div>
   ${cardDetails(block)}
 </section>`;

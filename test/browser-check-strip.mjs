@@ -65,10 +65,10 @@ const MEASURE = `(function () {
     round: current ? Number(current.getAttribute('data-round')) : null,
     title: (strip.querySelector('.card-head .card-title') || {}).textContent || '',
     shown: shown.map(function (s) { return Number(s.getAttribute('data-shot')); }),
-    at: one ? one.querySelector('.strip-at').textContent : null,
+    at: shows(strip.querySelector('.strip-nav')) ? strip.querySelector('.strip-at').textContent : null,
     frame: frame ? { box: box(frame), reported: frame.__cbStageContentH || 0, classes: block.className, foldBar: shows(block.querySelector('.stage-fold')) } : null,
     before: before ? { open: before.open, stage: box(before.querySelector('iframe.html-stage')) } : null,
-    nav: shots.map(function (s) { return shows(s.querySelector('.strip-shot-nav')); }).filter(Boolean).length,
+    nav: shows(strip.querySelector('.strip-nav')),
     jumpRow: shows(strip.querySelector('.strip-jumps')),
     jumps: [].slice.call(strip.querySelectorAll('.strip-jump')).map(function (j) {
       return {
@@ -110,7 +110,7 @@ async function centreOf(tab, expr) {
 
 const SHOWN = `document.querySelector('.round-current .strip-shot.strip-shot-current')`;
 const click = async (tab, expr) => { await clickAt(tab, await centreOf(tab, expr)); return settle(tab); };
-const step = (tab, dir) => click(tab, `${SHOWN}.querySelector('.strip-step[data-strip-step="${dir}"]')`);
+const step = (tab, dir) => click(tab, `document.querySelector('.round-current .strip-nav .strip-step[data-strip-step="${dir}"]')`);
 const jump = (tab, n) => click(tab, `document.querySelector('.round-current .strip-jump[data-shot="${n}"]')`);
 const near = (a, b, slack) => Math.abs(a - b) <= slack;
 
@@ -147,6 +147,7 @@ async function main() {
           assert.equal(m.at, '1 of 15');
           assert.ok(m.frame.box.width >= 1000, `the shot draws ${m.frame.box.width}px wide`);
           assertWhole(m, 800, 'screen 1');
+          assert.equal(m.nav, true, 'one previous, count and next over the strip');
           assert.ok(m.page.scrollWidth <= m.page.clientWidth, 'the page never scrolls sideways');
         });
 
@@ -225,6 +226,22 @@ async function main() {
           assert.deepEqual([m.round, m.shown], [2, [8]]);
         });
 
+        await row('after a click on next, the arrow keys step the screen and the round stays, and Enter on next steps again', async () => {
+          m = await step(desk, 1);
+          assert.deepEqual([m.round, m.shown, m.focus], [2, [9], 'in-strip']);
+          await pressKey(desk, 'ArrowRight');
+          m = await settle(desk);
+          assert.deepEqual([m.round, m.shown], [2, [10]]);
+          await pressKey(desk, 'Enter');
+          m = await settle(desk);
+          assert.deepEqual([m.round, m.shown, m.at], [2, [11], '11 of 15']);
+          await pressKey(desk, 'ArrowLeft');
+          await pressKey(desk, 'ArrowLeft');
+          await pressKey(desk, 'ArrowLeft');
+          m = await settle(desk);
+          assert.deepEqual([m.round, m.shown], [2, [8]]);
+        });
+
         await row('a live update of the round keeps the reviewer on the screen they were on, and its ticks', async () => {
           m = await jump(desk, 9);
           const id = await desk.evalPage(`document.querySelector('.round-current .strip-block').getAttribute('data-block-id')`);
@@ -232,7 +249,7 @@ async function main() {
           await desk.until(`document.querySelector('.round-current .strip-block .card-title').textContent === 'Pictures, amended'`, 'the amend');
           m = await settle(desk);
           assert.deepEqual([m.round, m.shown, m.at], [2, [9], '9 of 15']);
-          assert.deepEqual(m.jumps.map((j, i) => j.seen ? i + 1 : 0).filter(Boolean), [1, 2, 3, 8, 9, 10, 15]);
+          assert.deepEqual(m.jumps.map((j, i) => j.seen ? i + 1 : 0).filter(Boolean), [1, 2, 3, 8, 9, 10, 11, 15]);
           assertWhole(m, HEIGHTS[8 % 3], 'screen 9 after the update');
         });
 
@@ -252,6 +269,7 @@ async function main() {
           await sleep(500);
           const settled = await desk.evalPage(`(function () { var pin = document.querySelector('.round-current .strip-shot-current .anchor-pin'); return { left: parseFloat(pin.style.left), top: parseFloat(pin.style.top) }; })()`);
           assert.ok(near(settled.left, pin.width / 2, 60) && near(settled.top, 110, 20), `the pin sits at ${JSON.stringify(settled)} in a ${pin.width}x${pin.height} frame, its element centred`);
+          m = await click(desk, `document.querySelector('.round-current .question-prompt')`);
           await pressKey(desk, 'ArrowRight');
           m = await settle(desk);
           assert.equal(m.round, 2);
@@ -275,7 +293,7 @@ async function main() {
           assert.deepEqual(m.shown, SHOTS.map((s, i) => i + 1));
           m.shots.slice(1).forEach((s, i) => assert.ok(s.top >= m.shots[i].bottom, `screen ${i + 2} sits under screen ${i + 1}`));
           m.shots.forEach((s, i) => assert.ok(near(s.left, m.row.left, 1) && near(s.right, m.row.right, 1), `screen ${i + 1} spans the column`));
-          assert.deepEqual([m.nav, m.jumpRow], [0, false]);
+          assert.deepEqual([m.nav, m.jumpRow], [false, false]);
           assert.ok(m.page.scrollWidth <= m.page.clientWidth, 'the page never scrolls sideways');
         });
         await row('on a 390px phone a screen taller than 600px folds at the cap behind its Show full height bar, as before the viewer', async () => {

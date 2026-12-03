@@ -4187,6 +4187,8 @@ export const ui = `
     strip.classList.add('strip-viewing');
     strip.setAttribute('tabindex', '-1');
     shots.forEach(function (shot, i) { shot.classList.toggle('strip-shot-current', i === view.at); });
+    var at = strip.querySelector('.strip-at');
+    if (at) at.textContent = (view.at + 1) + ' of ' + shots.length;
     qsa('.strip-jump', strip).forEach(function (jump, i) {
       var seen = !!view.seen[i];
       var notes = shots[i] ? stripCommentCount(shots[i]) : 0;
@@ -4672,7 +4674,7 @@ export const ui = `
   // said. The round's chip line goes too: the file's own head names the round.
   var EXPORT_DROP = '.round-chips, .round-end, .comment-btn, .comment-form, .comment-target, .pin-layer, '
     + '.pull-out, .stage-fold, .fold-toggle, .btn-defer, .rank-grip, .rank-moves, .question-picks, .note-head, '
-    + '.paste-hint, .thumb-remove, .strip-shot-nav, .strip-jumps, '
+    + '.paste-hint, .thumb-remove, .strip-nav, .strip-jumps, '
     + 'script, noscript, source, object, embed, base, meta';
   var nextExportDiagramId = 0;
 
