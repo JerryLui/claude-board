@@ -466,7 +466,7 @@ export function boardDataOf(page) {
 
 // --- image fixtures -----------------------------------------------------------------------
 
-export function pngChunk(type, data) {
+function pngChunk(type, data) {
   const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
   const length = Buffer.alloc(4);
   length.writeUInt32BE(data.length);
@@ -492,11 +492,11 @@ export function png(width, height, rgb = [0, 0, 0], { bytes } = {}) {
   return `data:image/png;base64,${Buffer.concat([...head, ...pad, end]).toString('base64')}`;
 }
 
-/** A JPEG data URL whose frame header (marker `sof`) gives `width` x `height`, with
- * `segments` (byte arrays) between its JFIF header and that frame header. */
-export function jpeg(width, height = 4, { sof = 0xc0, segments = [] } = {}) {
+/** A baseline JPEG data URL whose frame header gives `width` x `height`, with `segments`
+ * (byte arrays) between its JFIF header and that frame header. */
+export function jpeg(width, height = 4, { segments = [] } = {}) {
   const app0 = [0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00];
-  const frame = [0xff, sof, 0x00, 0x0b, 0x08, height >> 8, height & 0xff, width >> 8, width & 0xff, 0x01, 0x01, 0x11, 0x00];
+  const frame = [0xff, 0xc0, 0x00, 0x0b, 0x08, height >> 8, height & 0xff, width >> 8, width & 0xff, 0x01, 0x01, 0x11, 0x00];
   return `data:image/jpeg;base64,${Buffer.from([0xff, 0xd8, ...app0, ...segments.flat(), ...frame, 0xff, 0xd9]).toString('base64')}`;
 }
 
