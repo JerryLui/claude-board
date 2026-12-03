@@ -3319,25 +3319,33 @@ function renderCompareBlock(block, board, commentsByBlock, historical, folds = t
 </section>`;
 }
 
-function renderStripShot(shot, n, board, commentsByBlock, historical) {
-  const title = `<span class="strip-shot-title">${escHtml(shot.title)}</span>`;
-  const after = shot.after ? renderHtmlBlock(shot.after, board, commentsByBlock, historical, false, true, title) : '';
+function renderStripShot(shot, n, total, board, commentsByBlock, historical) {
+  const nav = `<span class="strip-shot-nav"><button type="button" class="strip-step" data-strip-step="-1" aria-label="Previous screen">\u2039</button><span class="strip-at">${n} of ${total}</span><button type="button" class="strip-step" data-strip-step="1" aria-label="Next screen">\u203A</button></span>`;
+  const title = `${nav}<span class="strip-shot-title">${escHtml(shot.title)}</span>`;
+  const after = shot.after ? renderHtmlBlock(shot.after, board, commentsByBlock, historical, false, false, title) : '';
   const note = shot.summaryHtml
     ? `<details class="card-details strip-note"><summary>Note</summary><div class="md-content">${shot.summaryHtml}</div></details>`
     : '';
   const before = shot.before
-    ? `<details class="strip-before"><summary>Before</summary>${renderHtmlBlock(shot.before, board, commentsByBlock, historical, false, true, '')}</details>`
+    ? `<details class="strip-before"><summary>Before</summary>${renderHtmlBlock(shot.before, board, commentsByBlock, historical, false, false, '')}</details>`
     : '';
   return `<div class="strip-shot" role="listitem" data-shot="${n}">${after}${note}${before}</div>`;
+}
+
+function renderStripJump(shot, n) {
+  const picture = typeof shot.thumb === 'string' ? `<img class="strip-jump-thumb" src="${escAttr(shot.thumb)}" alt="">` : '';
+  return `<button type="button" class="strip-jump${picture ? '' : ' strip-jump-chip'}" data-shot="${n}" title="${escAttr(shot.title)}" aria-label="Screen ${n}: ${escAttr(shot.title)}">${picture}<span class="strip-jump-marks"><span class="strip-jump-n">${n}</span><span class="strip-jump-seen" hidden>\u2713</span><span class="strip-jump-notes" hidden></span></span></button>`;
 }
 
 function renderStripBlock(block, board, commentsByBlock, historical) {
   const shots = block.shots || [];
   const count = `<span class="strip-count">${shots.length} ${shots.length === 1 ? 'screen' : 'screens'}</span>`;
+  const pictures = shots.some(shot => typeof shot.thumb === 'string');
   return `
 <section class="block strip-block" data-block-id="${escAttr(block.id)}" data-block-kind="strip">
   ${cardHead(cardTitle(block.title), count, statusChip(block.status))}${cardSummary(block)}
-  <div class="strip-row" role="list">${shots.map((shot, i) => renderStripShot(shot, i + 1, board, commentsByBlock, historical)).join('')}</div>
+  <div class="strip-row" role="list">${shots.map((shot, i) => renderStripShot(shot, i + 1, shots.length, board, commentsByBlock, historical)).join('')}</div>
+  <div class="strip-jumps${pictures ? ' strip-jumps-pictures' : ''}" role="group" aria-label="Screens">${shots.map((shot, i) => renderStripJump(shot, i + 1)).join('')}</div>
   ${cardDetails(block)}
 </section>`;
 }

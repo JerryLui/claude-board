@@ -44,7 +44,7 @@ async function main() {
   base = `http://127.0.0.1:${port}`;
   shim = spawnShim({ CLAUDE_BOARD_HOME: home, CLAUDE_BOARD_PORT: String(port), CLAUDE_BOARD_NO_OPEN: '1', CLAUDE_CODE_ENTRYPOINT: 'cli' });
 
-  await check('a strip block validates and renders its after shots in one row, each before behind a click and each note folded', async () => {
+  await check('a strip block validates and renders each shot\'s after stage, its before behind a click and its note folded', async () => {
     ({ boardId } = await postBoard(port, SECRET, { title: 'Landing', cwd: project, blocks: [STRIP, QUESTION] }));
     strip = readBoard(boardId, home).blocks.find(b => b.kind === 'strip');
     assert.equal(strip.id, 's1');
@@ -85,6 +85,30 @@ async function main() {
     assert.equal(notes[0].hasAttribute('open'), false, 'a shot\'s note is folded');
     assert.equal(notes[0].parentElement, shots[1]);
     assert.equal(text(notes[0].querySelector('.md-content')), 'The save button moved.');
+  });
+
+  await check('each shot draws its "n of N" count between previous and next and no fold bar, and the jump row holds one entry per shot in order: its thumb as a picture, else a chip with its number', async () => {
+    const thumbs = [png(320), undefined, jpeg(200)];
+    const shots = thumbs.map((thumb, i) => ({ title: `Screen ${i + 1}`, ...(thumb && { thumb }), after: { kind: 'html', html: `<p style="height:900px">s${i + 1}</p>` } }));
+    const posted = await postBoard(port, SECRET, { title: 'Viewer', cwd: project, blocks: [{ kind: 'strip', title: 'Pictures', shots }, QUESTION] });
+    const section = parseHTML(await (await fetch(`${base}/b/${posted.boardId}`)).text()).querySelector('section[data-block-kind="strip"]');
+
+    const drawn = section.querySelector('.strip-row').children.map(shot => {
+      const steps = shot.querySelectorAll('.card-head .strip-step');
+      return [text(shot.querySelector('.strip-at')), steps.map(b => [b.getAttribute('data-strip-step'), b.getAttribute('aria-label')]), shot.querySelectorAll('.stage-fold').length];
+    });
+    const nav = [['-1', 'Previous screen'], ['1', 'Next screen']];
+    assert.deepEqual(drawn, [['1 of 3', nav, 0], ['2 of 3', nav, 0], ['3 of 3', nav, 0]]);
+
+    const jumps = section.querySelector('.strip-jumps').children;
+    assert.deepEqual(jumps.map(j => [j.getAttribute('data-shot'), text(j.querySelector('.strip-jump-n')), j.querySelector('img.strip-jump-thumb')?.getAttribute('src') ?? null, j.classList.contains('strip-jump-chip')]), [
+      ['1', '1', thumbs[0], false],
+      ['2', '2', null, true],
+      ['3', '3', thumbs[2], false],
+    ]);
+
+    const before = parseHTML(await (await fetch(`${base}/b/${boardId}`)).text()).querySelector('section[data-block-kind="strip"] .strip-jumps').children;
+    assert.deepEqual(before.map(j => [text(j.querySelector('.strip-jump-n')), j.querySelectorAll('img').length, j.classList.contains('strip-jump-chip')]), [['1', 0, true], ['2', 0, true], ['3', 0, true]], 'a strip with no thumbs draws numbered chips');
   });
 
   await check('a comment anchored to a shot\'s before or after stage is stored, drawn on that shot and returned by read naming the shot and side', async () => {

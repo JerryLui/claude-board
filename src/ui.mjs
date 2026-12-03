@@ -490,7 +490,10 @@ export const ui = `
    * new read-only affordance is one edit, not two that drift apart silently. */
   function staysLive(el) {
     return !!(el.classList && (el.classList.contains('pull-out') || el.classList.contains('fold-toggle')))
-      || isStageFoldToggle(el) || isCornerControl(el);
+      || isStageFoldToggle(el) || isCornerControl(el) || isStripControl(el);
+  }
+  function isStripControl(el) {
+    return !!(el.classList && (el.classList.contains('strip-step') || el.classList.contains('strip-jump')));
   }
   // A line of its own rather than a third term above, so a sibling control
   // joining the carve-out does not have to rewrite this one.
@@ -992,6 +995,7 @@ export const ui = `
       var list = document.querySelector('div#comment-list-' + entry.blockId);
       if (list) list.appendChild(renderPendingCommentItem(entry, base + i));
     });
+    refreshStrips();
   }
 
   /** Page-scoped 'dom' pins for one block section. ADR.md entry 28 narrowed what
@@ -1594,7 +1598,9 @@ export const ui = `
       setStageFoldState(block, null);
     }
     var current = frame.__cbStageBox || STAGE_HEIGHT_FLOOR;
-    var folds = !frame.closest('.choice-variant');
+    var whole = !!frame.closest('.strip-shot');
+    var cap = whole ? STAGE_TRAVEL_CAP : STAGE_HEIGHT_CAP;
+    var folds = !whole && !frame.closest('.choice-variant');
     var folded = block.classList.contains('stage-folded');
     // The fold state the block carries now. A box is written when the height
     // or this changes, so a stage reporting the same height again writes
@@ -1602,8 +1608,8 @@ export const ui = `
     // follows the report with no box written (markStageScrolls).
     var held = folded ? 'folded' : null;
     var target, state = null;
-    if (want > STAGE_HEIGHT_CAP || (folded && want > STAGE_HEIGHT_CAP - STAGE_FOLD_SLACK)) {
-      target = STAGE_HEIGHT_CAP;
+    if (want > cap || (folded && want > cap - STAGE_FOLD_SLACK)) {
+      target = cap;
       if (folds) state = 'folded';
     } else {
       target = Math.max(STAGE_HEIGHT_MIN, want);
@@ -4149,11 +4155,92 @@ export const ui = `
     });
   }
 
+  // --- the strip's viewer: one screen at a time over a wide window, its jump
+  // row under it. The screen on show and the screens opened are this tab's,
+  // kept by the strip's block id so a push that redraws the strip keeps them. ---
+
+  var stripViews = {};
+
+  function stripView(strip) {
+    var id = strip.getAttribute('data-block-id');
+    if (!stripViews[id]) stripViews[id] = { at: 0, seen: {} };
+    return stripViews[id];
+  }
+
+  function stripViewerShown() {
+    return !(window.matchMedia && window.matchMedia('(max-width: 560px)').matches);
+  }
+
+  function stripCommentCount(shot) {
+    var ids = qsa('.html-block', shot).map(function (el) { return el.getAttribute('data-block-id'); });
+    return commentsWithPending().filter(function (c) { return ids.indexOf(c.blockId) !== -1; }).length;
+  }
+
+  function drawStrip(strip) {
+    var shots = qsa('.strip-shot', strip);
+    if (!shots.length) return;
+    var view = stripView(strip);
+    view.at = Math.min(view.at, shots.length - 1);
+    view.seen[view.at] = true;
+    strip.classList.add('strip-viewing');
+    strip.setAttribute('tabindex', '-1');
+    shots.forEach(function (shot, i) { shot.classList.toggle('strip-shot-current', i === view.at); });
+    qsa('.strip-jump', strip).forEach(function (jump, i) {
+      var seen = !!view.seen[i];
+      var notes = shots[i] ? stripCommentCount(shots[i]) : 0;
+      if (i === view.at) jump.setAttribute('aria-current', 'true'); else jump.removeAttribute('aria-current');
+      var tick = jump.querySelector('.strip-jump-seen');
+      if (tick) { if (seen) tick.removeAttribute('hidden'); else tick.setAttribute('hidden', ''); }
+      var count = jump.querySelector('.strip-jump-notes');
+      if (count) {
+        count.textContent = notes ? String(notes) : '';
+        if (notes) count.removeAttribute('hidden'); else count.setAttribute('hidden', '');
+      }
+      jump.setAttribute('aria-label', 'Screen ' + (i + 1) + ': ' + (jump.getAttribute('title') || '')
+        + (seen ? ', opened' : '') + (notes ? ', ' + notes + (notes === 1 ? ' comment' : ' comments') : ''));
+    });
+  }
+
+  function refreshStrips() {
+    qsa('.strip-viewing').forEach(drawStrip);
+  }
+
+  function showStripShot(strip, at) {
+    var shots = qsa('.strip-shot', strip);
+    if (!shots.length) return;
+    stripView(strip).at = (at + shots.length) % shots.length;
+    drawStrip(strip);
+    var frames = qsa('iframe.html-stage', shots[stripView(strip).at]);
+    function ask() {
+      frames.forEach(function (frame) {
+        postToStage(frame, { type: 'height' });
+        relocateStagePins(frame);
+      });
+    }
+    if (typeof requestAnimationFrame !== 'function') { ask(); return; }
+    requestAnimationFrame(function () { requestAnimationFrame(ask); });
+  }
+
+  function stripViewerAt(el) {
+    var strip = el && el.closest ? el.closest('.strip-viewing') : null;
+    return strip && stripViewerShown() ? strip : null;
+  }
+
+  document.addEventListener('click', function (ev) {
+    var btn = ev.target && ev.target.closest ? ev.target.closest('.strip-step, .strip-jump') : null;
+    var strip = btn && btn.closest('.strip-viewing');
+    if (!strip) return;
+    if (btn.classList.contains('strip-step')) showStripShot(strip, stripView(strip).at + Number(btn.getAttribute('data-strip-step')));
+    else showStripShot(strip, Number(btn.getAttribute('data-shot')) - 1);
+  });
+
   // --- wiring, factored so it can run once at hydrate (root = document) and again
   // on just a freshly-inserted subtree after an SSE push (see applyRoundPush below)
   // -- an already-wired, already-filled-in element is never touched twice. ---------
 
   function wireRoot(root) {
+
+  qsa('.strip-block', root).forEach(drawStrip);
 
   qsa('.choice-single', root).forEach(function (btn) {
     var qid = btn.getAttribute('data-question-id');
@@ -4592,7 +4679,7 @@ export const ui = `
   // said. The round's chip line goes too: the file's own head names the round.
   var EXPORT_DROP = '.round-chips, .round-end, .comment-btn, .comment-form, .comment-target, .pin-layer, '
     + '.pull-out, .stage-fold, .fold-toggle, .btn-defer, .rank-grip, .rank-moves, .question-picks, .note-head, '
-    + '.paste-hint, .thumb-remove, '
+    + '.paste-hint, .thumb-remove, .strip-shot-nav, .strip-jumps, '
     + 'script, noscript, source, object, embed, base, meta';
   var nextExportDiagramId = 0;
 
@@ -4754,8 +4841,8 @@ export const ui = `
       btn.replaceWith(box);
     });
     qsa('details', copy).forEach(function (d) { d.setAttribute('open', ''); });
-    qsa('.folded, .stage-folded, .stage-opened, .stage-scrolls', copy).forEach(function (el) {
-      el.classList.remove('folded', 'stage-folded', 'stage-opened', 'stage-scrolls');
+    qsa('.folded, .stage-folded, .stage-opened, .stage-scrolls, .strip-viewing', copy).forEach(function (el) {
+      el.classList.remove('folded', 'stage-folded', 'stage-opened', 'stage-scrolls', 'strip-viewing');
     });
     qsa('.note-field', copy).forEach(function (field) {
       if (!field.textContent.trim() && !field.querySelector('img')) field.remove();
@@ -7460,6 +7547,12 @@ export const ui = `
       // guard above. Refuse rather than close: the arrow key is the reviewer
       // reading, not the reviewer leaving, and no flip path closes a lens.
       if ((lens && lens.open) || (stageLens && stageLens.open)) return;
+      var strip = stripViewerAt(focused);
+      if (strip) {
+        ev.preventDefault();
+        showStripShot(strip, stripView(strip).at + (ev.key === 'ArrowLeft' ? -1 : 1));
+        return;
+      }
       stepRound(ev.key === 'ArrowLeft' ? -1 : 1);
       return;
     }
