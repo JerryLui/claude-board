@@ -79,6 +79,7 @@ const MEASURE = `(function () {
     before: before ? { open: before.open, stage: box(beforeFrame), reported: beforeFrame.__cbStageContentH || 0, classes: beforeFrame.closest('.html-block').className } : null,
     nav: shows(strip.querySelector('.strip-nav')),
     jumpRow: shows(strip.querySelector('.strip-jumps')),
+    jumpBox: box(strip.querySelector('.strip-jumps')),
     jumps: [].slice.call(strip.querySelectorAll('.strip-jump')).map(function (j) {
       return {
         n: j.querySelector('.strip-jump-n').textContent,
@@ -126,6 +127,18 @@ const step = (tab, dir) => click(tab, `document.querySelector('.round-current .s
 const jump = (tab, n) => click(tab, `document.querySelector('.round-current .strip-jump[data-shot="${n}"]')`);
 const near = (a, b, slack) => Math.abs(a - b) <= slack;
 
+async function stillPin(tab) {
+  let last = null;
+  let since = Date.now();
+  const deadline = Date.now() + 20000;
+  for (;;) {
+    await sleep(100);
+    const now = JSON.stringify(await tab.evalPage(`(function () { var pin = document.querySelector('.round-current .strip-shot-current .anchor-pin'); return { left: parseFloat(pin.style.left), top: parseFloat(pin.style.top) }; })()`));
+    if (now !== last) { last = now; since = Date.now(); } else if (Date.now() - since >= 600) return JSON.parse(now);
+    if (Date.now() >= deadline) throw new Error('the pin never held still');
+  }
+}
+
 function assertWhole(m, height, label) {
   const f = m.frame;
   const drawn = (f.box.width - 2) * height / 1280;
@@ -163,6 +176,7 @@ async function main() {
           assert.ok(m.frame.box.width >= 1000, `the shot draws ${m.frame.box.width}px wide`);
           assertWhole(m, 800, 'screen 1');
           assert.equal(m.nav, true, 'one previous, count and next over the strip');
+          assert.ok(m.jumpBox.top >= m.shots[0].bottom, `the jump row starts at ${m.jumpBox.top}px, under the shot ending at ${m.shots[0].bottom}px`);
           assert.ok(m.page.scrollWidth <= m.page.clientWidth, 'the page never scrolls sideways');
         });
 
@@ -206,6 +220,7 @@ async function main() {
           assert.equal(m.before.open, false, 'the before starts folded');
           m = await click(desk, `${SHOWN}.querySelector('details.strip-before > summary')`);
           assert.equal(m.before.open, true);
+          assert.ok(m.before.stage.top >= m.frame.box.bottom, `the before starts at ${m.before.stage.top}px, under its after ending at ${m.frame.box.bottom}px`);
           assert.ok(near(m.before.reported, TALL_BEFORE, 1), `setup: the before reports ${m.before.reported}px, past the 600px fold`);
           assert.ok(m.before.stage.height >= m.before.reported + 2 - 0.5, `the before draws whole: ${m.before.stage.height}px for ${m.before.reported}px`);
           assert.deepEqual(m.before.classes.split(/\s+/).filter(c => /^stage-(folded|opened|scrolls)$/.test(c)), [], 'the before neither folds nor scrolls inside');
@@ -284,8 +299,7 @@ async function main() {
             if (!frame || !pin || !pin.style.left) return null;
             return { left: parseFloat(pin.style.left), top: parseFloat(pin.style.top), width: frame.getBoundingClientRect().width, height: frame.getBoundingClientRect().height };
           })()`, 'the pin');
-          await sleep(500);
-          const settled = await desk.evalPage(`(function () { var pin = document.querySelector('.round-current .strip-shot-current .anchor-pin'); return { left: parseFloat(pin.style.left), top: parseFloat(pin.style.top) }; })()`);
+          const settled = await stillPin(desk);
           assert.ok(near(settled.left, pin.width / 2, 60) && near(settled.top, 110, 20), `the pin sits at ${JSON.stringify(settled)} in a ${pin.width}x${pin.height} frame, its element centred`);
           m = await click(desk, `document.querySelector('.round-current .question-prompt')`);
           await pressKey(desk, 'ArrowRight');
