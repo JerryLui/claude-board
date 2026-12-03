@@ -78,6 +78,7 @@ const MEASURE = `(function () {
         current: j.getAttribute('aria-current') === 'true',
         seen: shows(j.querySelector('.strip-jump-seen')),
         notes: shows(j.querySelector('.strip-jump-notes')) ? j.querySelector('.strip-jump-notes').textContent : '',
+        label: j.getAttribute('aria-label'),
       };
     }),
     shots: shown.map(function (s) { return box(s); }),
@@ -204,6 +205,7 @@ async function main() {
           m = await settle(desk);
           assert.deepEqual(m.jumps.map((j, i) => j.notes ? [i + 1, j.notes] : null).filter(Boolean), [[9, '2']]);
           assert.deepEqual(m.jumps.map((j, i) => j.seen ? i + 1 : 0).filter(Boolean), [1, 2, 3, 9, 15]);
+          assert.deepEqual([m.jumps[8].label, m.jumps[3].label, m.jumps[0].label], ['Screen 9: Screen 9, opened, 2 comments', 'Screen 4: Screen 4', 'Screen 1: Screen 1, opened']);
         });
 
         await row('with focus inside the viewer the arrow keys step screens and the round stays; with focus outside they flip rounds', async () => {

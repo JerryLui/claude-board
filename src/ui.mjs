@@ -4173,25 +4173,33 @@ export const ui = `
     return !(narrowWindow && narrowWindow.matches);
   }
 
-  function stripCommentCount(shot) {
-    var ids = qsa('.html-block', shot).map(function (el) { return el.getAttribute('data-block-id'); });
-    return commentsWithPending().filter(function (c) { return ids.indexOf(c.blockId) !== -1; }).length;
+  function commentCountsByBlock() {
+    var counts = {};
+    commentsWithPending().forEach(function (c) { counts[c.blockId] = (counts[c.blockId] || 0) + 1; });
+    return counts;
   }
 
-  function drawStrip(strip) {
+  function stripCommentCount(shot, counts) {
+    return qsa('.html-block', shot).reduce(function (n, el) { return n + (counts[el.getAttribute('data-block-id')] || 0); }, 0);
+  }
+
+  function markStripViewing(strip) {
+    strip.classList.add('strip-viewing');
+    strip.setAttribute('tabindex', '-1');
+  }
+
+  function drawStrip(strip, counts) {
     var shots = qsa('.strip-shot', strip);
     if (!shots.length) return;
     var view = stripView(strip);
     view.at = Math.min(view.at, shots.length - 1);
     view.seen[view.at] = true;
-    strip.classList.add('strip-viewing');
-    strip.setAttribute('tabindex', '-1');
     shots.forEach(function (shot, i) { shot.classList.toggle('strip-shot-current', i === view.at); });
     var at = strip.querySelector('.strip-at');
     if (at) at.textContent = (view.at + 1) + ' of ' + shots.length;
     qsa('.strip-jump', strip).forEach(function (jump, i) {
       var seen = !!view.seen[i];
-      var notes = shots[i] ? stripCommentCount(shots[i]) : 0;
+      var notes = shots[i] ? stripCommentCount(shots[i], counts) : 0;
       if (i === view.at) jump.setAttribute('aria-current', 'true'); else jump.removeAttribute('aria-current');
       var tick = jump.querySelector('.strip-jump-seen');
       if (tick) { if (seen) tick.removeAttribute('hidden'); else tick.setAttribute('hidden', ''); }
@@ -4206,14 +4214,15 @@ export const ui = `
   }
 
   function refreshStrips() {
-    qsa('.strip-viewing').forEach(drawStrip);
+    var counts = commentCountsByBlock();
+    qsa('.strip-viewing').forEach(function (strip) { drawStrip(strip, counts); });
   }
 
   function showStripShot(strip, at) {
     var count = qsa('.strip-shot', strip).length;
     if (!count) return;
     stripView(strip).at = (at + count) % count;
-    drawStrip(strip);
+    drawStrip(strip, commentCountsByBlock());
   }
 
   function stripViewerAt(el) {
@@ -4235,7 +4244,7 @@ export const ui = `
 
   function wireRoot(root) {
 
-  qsa('.strip-block', root).forEach(drawStrip);
+  qsa('.strip-block', root).forEach(markStripViewing);
 
   qsa('.choice-single', root).forEach(function (btn) {
     var qid = btn.getAttribute('data-question-id');
@@ -4607,6 +4616,7 @@ export const ui = `
   } // end wireRoot
 
   wireRoot(document);
+  refreshStrips();
 
   // The fold's two gestures, both delegated from the document: a control can
   // arrive at any time (a round pushed over SSE, a round re-rendered by a

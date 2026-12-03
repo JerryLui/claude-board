@@ -3333,7 +3333,7 @@ function renderStripShot(shot, n, board, commentsByBlock, historical) {
 
 function renderStripJump(shot, n) {
   const picture = typeof shot.thumb === 'string' ? `<img class="strip-jump-thumb" src="${escAttr(shot.thumb)}" alt="">` : '';
-  return `<button type="button" class="strip-jump${picture ? '' : ' strip-jump-chip'}" data-shot="${n}" title="${escAttr(shot.title)}" aria-label="Screen ${n}: ${escAttr(shot.title)}">${picture}<span class="strip-jump-marks"><span class="strip-jump-n">${n}</span><span class="strip-jump-seen" hidden>\u2713</span><span class="strip-jump-notes" hidden></span></span></button>`;
+  return `<button type="button" class="strip-jump${picture ? '' : ' strip-jump-chip'}" data-shot="${n}" title="${escAttr(shot.title)}">${picture}<span class="strip-jump-marks"><span class="strip-jump-n">${n}</span><span class="strip-jump-seen" hidden>\u2713</span><span class="strip-jump-notes" hidden></span></span></button>`;
 }
 
 function renderStripBlock(block, board, commentsByBlock, historical) {
