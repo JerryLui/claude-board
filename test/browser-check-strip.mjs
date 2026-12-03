@@ -1,35 +1,13 @@
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
-import { crc32, deflateSync } from 'node:zlib';
 import { sessionToken } from '../src/secret.mjs';
-import { runMain, sleep } from './support.mjs';
+import { png, runMain, sleep } from './support.mjs';
 import { clickAt, guardRun, openPhone, openTab, postJson, pressKey, requireChrome, row, startScratchDaemon, withChrome } from './browser-support.mjs';
 
 guardRun('browser-check-strip', { deadlineMs: 240000 });
 
 const shotArg = process.argv.find(a => a.startsWith('--shot='));
 const SHOT_FILE = shotArg ? shotArg.slice('--shot='.length) : null;
-
-function pngChunk(type, data) {
-  const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
-  const length = Buffer.alloc(4);
-  length.writeUInt32BE(data.length);
-  const crc = Buffer.alloc(4);
-  crc.writeUInt32BE(crc32(body));
-  return Buffer.concat([length, body, crc]);
-}
-
-function png(width, height, rgb) {
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(width, 0);
-  ihdr.writeUInt32BE(height, 4);
-  ihdr.set([8, 2, 0, 0, 0], 8);
-  const line = Buffer.alloc(1 + width * 3);
-  for (let x = 0; x < width; x++) line.set(rgb, 1 + x * 3);
-  const pixels = deflateSync(Buffer.concat(Array.from({ length: height }, () => line)));
-  const bytes = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), pngChunk('IHDR', ihdr), pngChunk('IDAT', pixels), pngChunk('IEND', Buffer.alloc(0))]);
-  return `data:image/png;base64,${bytes.toString('base64')}`;
-}
 
 const HEIGHTS = [800, 4000, 212];
 const TINTS = [[220, 239, 223], [219, 227, 241], [241, 228, 214]];
