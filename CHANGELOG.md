@@ -6,8 +6,10 @@
   typed text or a pasted image nobody added, or an edit of a queued comment not added again, arms
   Send as an unanswered question does, naming what would be lost (`1 comment and 1 image not
   added — send anyway?`, an image still being read as `1 image still loading`) and bringing the
-  box on screen. An edit emptied asks nothing: the comment goes as queued. A second press sends
-  without it; Escape keeps it. Restart the daemon to take it.
+  box on screen. An edit emptied asks nothing: the comment goes as queued. Discuss and a page
+  round's own Send and Discuss ask the same, each on its own button; only Send asks about an
+  unanswered question. A second press of the button asking goes without it; Escape keeps it.
+  Restart the daemon to take it.
 - **A mission join can take over at once**: `POST /api/mission/:key/join` with `takeover: true`
   and `now: true` binds the joining session at once and answers 200 `{ bound: true, session }`,
   instead of the 202 pending wait. The session it takes from ends as one a launch replaced: its

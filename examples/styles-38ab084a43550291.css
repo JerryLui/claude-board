@@ -1692,12 +1692,11 @@ body.readonly:not(.page-board) .board-shell {
   transition: filter var(--dur) var(--ease), transform var(--dur) var(--ease); }
 .btn-send:hover:not(:disabled) { filter: brightness(1.08); }
 .btn-send:active:not(:disabled) { transform: translateY(1px); }
-/* the send guard's armed state: Send wears this
-   only while armSendGuard has it armed because questions are still
-   outstanding -- never for the plain Cmd+Enter arm at the end of a fully
-   traversed round, which keeps the ordinary accent color and its own label
+/* the send guard's armed state: a Send or Discuss wears this only while
+   armSendGuard has it armed, never for the plain Cmd+Enter arrival at the end of
+   a fully traversed round, which keeps the ordinary accent color and its own label
    (test/check-enter.mjs criterion 3 pins that one unchanged). */
-.btn-send.warn { background: var(--warning-soft); color: var(--warning-ink); border-color: var(--warning-border-strong); box-shadow: none; }
+.btn-send.warn, .btn-discuss.warn, .btn-discuss.warn:hover:not(:disabled) { background: var(--warning-soft); color: var(--warning-ink); border-color: var(--warning-border-strong); box-shadow: none; }
 .btn-send.warn:hover:not(:disabled) { filter: none; }
 /* the second way out: returns the
    call now with whatever is filled in. Secondary weight -- Send stays the primary

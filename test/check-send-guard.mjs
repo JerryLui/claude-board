@@ -38,7 +38,9 @@
 //      unchanged, and the fold's safety valve re-measuring a pushed round
 //      once it is attached.
 //   a comment box on the round being sent holding text, a pasted image or a
-//      changed edit that Add never queued arms Send, naming what would be lost.
+//      changed edit that Add never queued arms Send, naming what would be lost;
+//      Discuss and a page round's own Send and Discuss ask the same, each armed
+//      on its own.
 //
 // What this file deliberately does NOT do: re-litigate the Cmd+Enter
 // traversal itself (advance-to-next-question, plain Enter, Discuss's dead
@@ -1119,6 +1121,84 @@ await checkAsync('a queued comment reopened for an edit holds nothing unadded un
       assert.deepEqual(calls[0].body.comments.map(c => c.text), ['on the buy button']);
     }
   }
+});
+
+// === Every way out of a round asks =================================================
+// Discuss and a page round's own Send and Discuss rebuild the round they submit as
+// Send does, so each asks before emptying a comment box, armed on its own: the
+// button pressed is the one relabelled, and a second press of that button goes.
+
+/** A page round whose comment box sits open beside its Send and Discuss. */
+function loadPageWithBox() {
+  const board = createBoard({ title: 'Page', blocks: [mockSpec('<button>Buy</button>')], wait: true });
+  const document = loadBoard(renderBoardPage(board));
+  const input = document.getElementById('comment-form-' + board.blocks[0].id).querySelector('input[type=text]');
+  const status = () => (document.querySelector('.page-send-bar .send-status') || { textContent: '' }).textContent;
+  return { document, input, status };
+}
+
+const WAYS_OUT = [
+  ['Discuss', 'discuss', 'Discuss in chat', () => {
+    const { document, input } = loadAnsweredWithOpenBox();
+    return { document, input, btn: document.getElementById('discuss-btn'), status: () => document.getElementById('send-status').textContent };
+  }],
+  ['a page round\'s Send', 'send', 'Nothing to add', () => {
+    const page = loadPageWithBox();
+    return { ...page, btn: page.document.querySelector('.page-send-btn') };
+  }],
+  ['a page round\'s Discuss', 'discuss', 'Discuss in chat', () => {
+    const page = loadPageWithBox();
+    return { ...page, btn: page.document.querySelector('.page-discuss-btn') };
+  }],
+];
+
+for (const [way, action, idle, load] of WAYS_OUT) {
+  for (const [what, fill, label] of [
+    ['typed text', async input => { input.value = 'typed, never added'; }, '1 comment not added — send anyway?'],
+    ['a pasted image', pasteImage, '1 image not added — send anyway?'],
+  ]) {
+    await checkAsync(`${way} with the round's comment box holding ${what} never added asks first on that button alone, and posts nothing; its next press goes without it`, async () => {
+      const { document, input, btn, status } = load();
+      await fill(input);
+
+      const first = withFetchCapture(() => btn.dispatchEvent(new StandInEvent('click')));
+      assert.equal(first.length, 0, 'a way out that would empty the comment box must ask first');
+      assert.deepEqual([btn.textContent, btn.classList.contains('warn'), status()], [label, true, 'jumped to the comment not added']);
+      assert.equal(document.getElementById('send-btn').textContent, 'Send', 'the main Send is not the button asking');
+
+      const second = withFetchCapture(() => btn.dispatchEvent(new StandInEvent('click')));
+      assert.equal(second.length, 1, 'the second press of the same button is the confirmation and goes');
+      assert.deepEqual([second[0].body.action, second[0].body.comments], [action, []], 'what was never added is not posted');
+      assert.deepEqual([btn.textContent, btn.classList.contains('warn')], [idle, false]);
+    });
+  }
+}
+
+await checkAsync('Escape disarms a page round\'s Send armed by its comment box: its label, the warning and the status clear, and nothing posts', async () => {
+  const { document, input, status } = loadPageWithBox();
+  input.value = 'typed, never added';
+  const btn = document.querySelector('.page-send-btn');
+  assert.equal(withFetchCapture(() => btn.dispatchEvent(new StandInEvent('click'))).length, 0);
+
+  const calls = withFetchCapture(() => document.dispatchEvent(new StandInEvent('keydown', { key: 'Escape' })));
+
+  assert.equal(calls.length, 0);
+  assert.deepEqual([btn.textContent, btn.classList.contains('warn'), status()], ['Nothing to add', false, '']);
+  assert.equal(input.value, 'typed, never added', 'Escape keeps the typed text');
+});
+
+await checkAsync('a press of another way out while one is armed is no confirmation: Send asks for itself after Discuss asked, and Discuss gets its label back', async () => {
+  const { document, input } = loadAnsweredWithOpenBox();
+  answerSingle(openBlocks(document)[0], 'Yes');
+  input.value = 'typed, never added';
+  const discussBtn = document.getElementById('discuss-btn');
+  const sendBtn = document.getElementById('send-btn');
+  assert.equal(withFetchCapture(() => discussBtn.dispatchEvent(new StandInEvent('click'))).length, 0);
+
+  const calls = withFetchCapture(() => sendBtn.dispatchEvent(new StandInEvent('click')));
+
+  assert.equal(calls.length, 0, 'Send was never asked, so its first press asks');
+  assert.deepEqual([sendBtn.textContent, discussBtn.textContent, discussBtn.classList.contains('warn')], ['1 comment not added — send anyway?', 'Discuss in chat', false]);
 });
 
 finish('send-guard');
