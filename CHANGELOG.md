@@ -7,6 +7,13 @@
   Send as an unanswered question does, naming what would be lost (`1 comment and 1 image not
   added — send anyway?`) and bringing the box on screen. A second press sends without it; Escape
   keeps it. Restart the daemon to take it.
+- **A mission join can take over at once**: `POST /api/mission/:key/join` with `takeover: true`
+  and `now: true` binds the joining session at once and answers 200 `{ bound: true, session }`,
+  instead of the 202 pending wait. The session it takes from ends as one a launch replaced: its
+  next join is a 409 `ended`, its binding names no mission, and its open rounds and the mission's
+  handoff pass to the taker. A session whose process died while its id runs on in another (a
+  resume no launch made) ends in that one too. `now` without `takeover` is a 400. A plain
+  `takeover: true` still waits. Restart the daemon to take it.
 - **A strip draws as a viewer, with a jump row of thumbnails (ADR 163)**: one screen's after shot
   at a time, at the card's full width and whole; previous and next buttons that wrap, with an
   `n of N` count; the left and right arrow keys step screens while focus is in the viewer; and a
