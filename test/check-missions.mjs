@@ -637,6 +637,61 @@ async function main() {
     }
   });
 
+  await check('a join with takeover and now over a live session binds at once, 200, and the bound one reads replaced: its join a 409 ended, its binding no mission, its handoff the taker\'s; now without takeover is a 400', async () => {
+    const a = liveProcess();
+    const b = liveProcess();
+    const c = liveProcess();
+    const start = '2026-10-30T08:00:00Z';
+    try {
+      assert.equal((await post('/api/mission/JOIN_NOW/join', { id: 'now-a', pid: a.pid, procStart: start, phase: 'direct' })).status, 200);
+      assert.equal((await post('/api/mission/JOIN_NOW', { handoff: 'step 3 of 5 landed; next: the leave route' })).status, 200);
+      assert.equal((await post('/api/mission/JOIN_NOW/join', { id: 'now-c', pid: c.pid, procStart: start, takeover: true })).status, 202);
+
+      const alone = await post('/api/mission/JOIN_NOW/join', { id: 'now-b', pid: b.pid, procStart: start, now: true });
+      assert.deepEqual([alone.status, alone.body.error], [400, 'now needs takeover: true']);
+
+      const taken = await post('/api/mission/JOIN_NOW/join', { id: 'now-b', pid: b.pid, procStart: start, takeover: true, now: true });
+      assert.equal(taken.status, 200, JSON.stringify(taken.body));
+      assert.deepEqual([taken.body.bound, taken.body.session.id, taken.body.session.pid], [true, 'now-b', b.pid]);
+      assert.deepEqual(taken.body.session.ended, { pid: a.pid, procStart: start, id: 'now-a' });
+      const after = readMission('JOIN_NOW', home);
+      assert.deepEqual([after.state, after.phase, after.takeover], ['working', 'direct', undefined], 'the pending takeover is over');
+
+      const again = await post('/api/mission/JOIN_NOW/join', { id: 'now-a', pid: a.pid, procStart: start });
+      assert.deepEqual([again.status, again.body.error], [409, 'ended']);
+      assert.equal((await getJson('/api/binding?id=now-a')).body.key, null);
+      assert.equal((await post('/api/mission/JOIN_NOW/session', { id: 'now-a', pid: a.pid, procStart: start })).status, 409, 'its heartbeat binds nothing back');
+      const taker = (await getJson('/api/binding?id=now-b')).body;
+      assert.deepEqual([taker.key, taker.handoff], ['JOIN_NOW', 'step 3 of 5 landed; next: the leave route']);
+    } finally {
+      await endProcess(a);
+      await endProcess(b);
+      await endProcess(c);
+    }
+  });
+
+  await check('a join with takeover and now over a session whose process is gone but which runs on, resumed in another live process, binds at once while a plain takeover waits, and the resumed process reads replaced: its join a 409 ended and its bind a 409', () => {
+    const dir = scratchHome('join-now-resumed');
+    const t0 = Date.parse('2026-11-27T10:00:00Z');
+    const start = '2026-11-27T09:00:00Z';
+    const resumedStart = '2026-11-27T09:58:00Z';
+    const takerStart = '2026-11-27T09:59:00Z';
+    const listed = { at: t0, sessions: [{ id: 'cold-a', pid: 9402, procStart: resumedStart, since: t0 }] };
+    joinMission('JOIN_NOW_RESUMED', { id: 'cold-a', pid: 9401, procStart: start }, { home: dir, now: t0 - 60_000, isAlive: () => true });
+    const isAlive = pid => pid !== 9401;
+    const taker = { id: 'typed-b', pid: 9403, procStart: takerStart };
+
+    assert.equal(joinMission('JOIN_NOW_RESUMED', { ...taker, takeover: true }, { home: dir, now: t0, isAlive, listed }).status, 202, 'the resumed session holds the mission');
+    const taken = joinMission('JOIN_NOW_RESUMED', { ...taker, takeover: true, now: true }, { home: dir, now: t0 + 1000, isAlive, listed });
+    assert.deepEqual([taken.status, taken.session.id, taken.session.ended], [200, 'typed-b', { pid: 9402, procStart: resumedStart, id: 'cold-a' }],
+      'the session ends as it runs now, in its resumed process');
+
+    const resumed = { id: 'cold-a', pid: 9402, procStart: resumedStart };
+    assert.throws(() => joinMission('JOIN_NOW_RESUMED', resumed, { home: dir, now: t0 + 2000, isAlive, listed }), e => e.status === 409 && e.answer.error === 'ended');
+    assert.throws(() => bindSession('JOIN_NOW_RESUMED', resumed, { home: dir, now: t0 + 2000, isAlive, listed }), { status: 409 });
+    assert.equal(readMission('JOIN_NOW_RESUMED', dir).session.id, 'typed-b');
+  });
+
   await check('a join from the bound process under a new id (a /clear) rebinds the id; a launch\'s reservation is bound by the first join; a session gone with a takeover pending is replaced by the next join', () => {
     const dir = scratchHome('join-rules');
     const t0 = Date.parse('2026-10-30T09:00:00Z');

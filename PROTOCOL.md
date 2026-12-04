@@ -1985,9 +1985,11 @@ queued launch keeps no session, only that `ended`, or the `left` of the sessions
 before it (`leave` below), until it launches.
 
 ```
-POST /api/mission/:key/join         { id, pid?, procStart?, phase?, takeover? }
+POST /api/mission/:key/join         { id, pid?, procStart?, phase?, takeover?, now? }
        -> { bound: true, session, reopened?: [Named] }   bound; the mission is created when new
+       -> { bound: true, session }                 with takeover and now: true, another live session bound, now replaced
        -> 202 { takeover: 'pending', session }     with takeover: true, another live session bound
+       -> 400 { error: 'now needs takeover: true' }
        -> 409 { error: 'live', session }           another live session bound
        -> 409 { error: 'ended', session }          this is the session a launch replaced, not resumed
        -> 409 { error: 'bound elsewhere', mission, session }   this session holds another mission
@@ -2019,7 +2021,14 @@ after stopping the old process). It binds, and `ended` is dropped, so its heartb
 process itself, the same `pid` and `procStart`, or a new one while the old still runs, stays a 409.
 Another live session bound is a 409 naming it; with `takeover: true` the join is recorded as
 `takeover` and answers 202, the bound session reads it on its binding, finishes its step, writes
-its handoff and leaves, and the leave binds the session that asked. A bound session whose process
+its handoff and leaves, and the leave binds the session that asked. With `now: true` beside
+`takeover: true` the join binds at once instead, answering as a fresh bind does: the bound session
+ends as a launch's replaced one does, its `pid`, `procStart` and `id` in the taker's `ended`, so
+its join is a 409 `ended`, its binding names no mission and its board posts are refused; its
+rounds are handed over to the taker and the mission's `handoff` stays for the taker to read. A
+bound session whose own process is gone while its id runs on in another the snapshot lists (a
+resume no launch made) ends in that process, so the resume is refused too. Any pending takeover
+is dropped. Who may ask for one is the caller's call, never the daemon's. A bound session whose process
 is gone holds nothing, so the next join binds whatever was pending. Never two sessions on one
 mission.
 
@@ -3037,7 +3046,7 @@ write   { key, fields, session? }             POST /api/mission/:key, with field
                                               with session, POST .../session first with
                                               beat: true (a heartbeat only), and a 409
                                               there writes nothing
-join    { key, session, phase?, takeover? }   POST /api/mission/:key/join
+join    { key, session, phase?, takeover? }   POST /api/mission/:key/join (never now)
 leave   { key, session }                      POST /api/mission/:key/leave
 binding { session }                           GET  /api/binding
 seen    { key, order, session }               POST /api/mission/:key/order/:id/seen

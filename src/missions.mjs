@@ -948,6 +948,17 @@ function dropResumed(session, ref, isAlive) {
   if (session.ended && resumedFrom(session.ended, ref, isAlive)) delete session.ended;
 }
 
+/** `s` in the process it runs in now: the one the snapshot lists its id under once its own
+ * process is gone (`listingOf`'s `resume`), so a session ended there is refused in that
+ * process too, never read as resumed (`resumedFrom`). */
+function runningAs(s, listed, isAlive) {
+  const listing = listingOf(s, listed);
+  if (s.pid == null || isAlive(s.pid) || listing?.reason !== 'resume') return s;
+  const { procStart, ...rest } = s;
+  const { pid, procStart: runningStart } = listing.entry;
+  return { ...rest, pid, ...(runningStart != null ? { procStart: runningStart } : {}) };
+}
+
 /** A reservation `launchMission` made that no process has bound yet. */
 const isReservation = s => s.pid == null && s.id == null;
 
@@ -968,7 +979,9 @@ function conflict(answer) {
  * reservation. Another live session bound is a 409 `{ error: 'live', session }`; with
  * `takeover: true` it is recorded as `takeover: { by, at }` and answers
  * `{ status: 202, takeover: 'pending', session }`, the bound session told through
- * `bindingFor` to finish its step and leave. A fresh bind moves the mission to working, in
+ * `bindingFor` to finish its step and leave; with `now: true` beside it, it binds at once, a
+ * fresh bind whose `ended` is the bound session as it runs now (`runningAs`), replaced as a
+ * launch replaces one. A fresh bind moves the mission to working, in
  * `phase` when given, and clears any takeover; so does the bound session joining its
  * released or parked mission again. Two joins are refused whatever holds the mission: the session a
  * launch replaced (`ended`, not left), a 409 `{ error: 'ended', session }`, unless it is
@@ -984,10 +997,13 @@ function conflict(answer) {
 export function joinMission(key, body, { home = boardHome(), now = Date.now(), isAlive = pidAlive, listed = null } = {}) {
   assertMissionKey(key);
   assertObject(body, 'the body');
-  assertOnly(body, ['id', 'pid', 'procStart', 'phase', 'takeover'], 'the body');
+  assertOnly(body, ['id', 'pid', 'procStart', 'phase', 'takeover', 'now'], 'the body');
   const ref = sessionRef(body, { needId: true });
   const phase = body.phase === undefined ? undefined : oneOf(body.phase, PHASES, 'phase');
-  if (body.takeover !== undefined && typeof body.takeover !== 'boolean') throw refuse('takeover must be a boolean');
+  for (const f of ['takeover', 'now']) {
+    if (body[f] !== undefined && typeof body[f] !== 'boolean') throw refuse(`${f} must be a boolean`);
+  }
+  if (body.now && !body.takeover) throw refuse('now needs takeover: true');
   const m = readMission(key, home) || newMission(key, now, { phase: phase || 'grill', state: 'working' });
   const at = iso(now);
   const bound = currentSession(m);
@@ -1010,6 +1026,12 @@ export function joinMission(key, body, { home = boardHome(), now = Date.now(), i
     m.session = { ...bound, ...ref, seenAt: at };
     dropResumed(m.session, ref, isAlive);
     delete m.takeover;
+    moveTo(m, { phase: phase || m.phase, state: 'working' }, now);
+    answer = { status: 200, bound: true, session: m.session };
+  } else if (bound && body.now && hasLiveSession(m, now, isAlive, listed)) {
+    m.session = boundFrom(ref, at, runningAs(m.session, listed, isAlive));
+    delete m.takeover;
+    delete m.queue;
     moveTo(m, { phase: phase || m.phase, state: 'working' }, now);
     answer = { status: 200, bound: true, session: m.session };
   } else if (bound && hasLiveSession(m, now, isAlive, listed)) {
