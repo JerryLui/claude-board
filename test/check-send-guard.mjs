@@ -987,6 +987,21 @@ await checkAsync('Send with a question unanswered and a comment box holding text
   assert.equal(sendBtn.classList.contains('warn'), false);
 });
 
+await checkAsync('Send while a comment box\'s pasted image is still being read, with no Add, asks first, naming the image, and posts nothing; the image lands in the box', async () => {
+  const { document, form, input } = loadAnsweredWithOpenBox();
+  answerSingle(openBlocks(document)[0], 'Yes');
+  input.dispatchEvent(new StandInEvent('paste', { clipboardData: { files: [new File([PNG], 'clip', { type: 'image/png' })] } }));
+  const sendBtn = document.getElementById('send-btn');
+
+  const calls = withFetchCapture(() => sendBtn.dispatchEvent(new StandInEvent('click')));
+  await flush();
+
+  assert.equal(calls.length, 0, 'an image still being read would be lost with its box, so Send asks');
+  assert.equal(sendBtn.textContent, '1 image not added — send anyway?');
+  assert.equal(document.getElementById('send-status').textContent, 'jumped to the comment not added');
+  assert.equal(form.querySelectorAll('.thumb-row img').length, 1, 'the image lands in the box it was pasted on');
+});
+
 await checkAsync('a comment box holding text on another open round does not hold up this round\'s Send: Send rebuilds only the round it sends', async () => {
   const board = createBoard({ title: 'Draft on another round', blocks: [singleSpec(), mockSpec('<button>Buy</button>')] });
   const round2 = addRound(board, { title: 'Second page', blocks: [singleSpec()] });

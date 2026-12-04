@@ -5372,6 +5372,7 @@ export const ui = `
   // held (heldWayOut, heldPageWayOut).
   var imageReads = 0;
   var afterReads = {};
+  var readingImages = {};
   function afterImageReads(key, fn) {
     if (!imageReads) return false;
     afterReads[key] = fn;
@@ -5414,6 +5415,12 @@ export const ui = `
     if (!taken.length) return;
     var unread = [];
     imageReads++;
+    readingImages[key] = (readingImages[key] || 0) + taken.length;
+    function settled() {
+      readingImages[key] -= taken.length;
+      if (!readingImages[key]) delete readingImages[key];
+      imageReadDone();
+    }
     Promise.all(taken.map(function (f) {
       return readDataUrl(f).then(function (data) {
         var name = pasted || !f.name ? 'pasted-' + (++pastedCount) + '.' + IMAGE_TYPES[f.type] : f.name;
@@ -5426,7 +5433,7 @@ export const ui = `
       setDraftImages(key, (draftImages[key] || []).concat(imgs.filter(Boolean)));
       if (unread.length) showImageRefusal(key, (refusal ? refusal + ' ' : '') + unread.join(', ') + ' could not be loaded.' + KEPT_LINE);
       reportActivity(from);
-    }).then(imageReadDone, imageReadDone);
+    }).then(settled, settled);
   }
 
   document.addEventListener('paste', function (ev) {
@@ -7306,7 +7313,7 @@ export const ui = `
   }
 
   /** Round n's comment boxes holding what Add never queued: typed text, a pasted
-   * image, or an edit of a queued comment that differs from it. An Add held for an
+   * image, one still being read included, or an edit of a queued comment that differs from it. An Add held for an
    * image still being read was pressed, so its box holds nothing unadded. Send
    * rebuilds the round it sends, emptying every one of them. */
   function unaddedDrafts(n) {
@@ -7317,15 +7324,16 @@ export const ui = `
       var input = form.querySelector('input[type=text]');
       var text = input ? String(input.value || '').trim() : '';
       var images = draftImages['comment:' + id] || [];
+      var reading = readingImages['comment:' + id] || 0;
       var editingId = form.getAttribute('data-editing-id');
       var editing = editingId ? pendingComments.find(function (c) { return String(c.id) === editingId; }) : null;
       if (editing) {
-        if (text === editing.text && sameImages(images, editing.images || [])) return;
+        if (text === editing.text && sameImages(images, editing.images || []) && !reading) return;
         drafts.comments++;
       } else {
-        if (!text && !images.length) return;
+        if (!text && !images.length && !reading) return;
         if (text) drafts.comments++;
-        drafts.images += images.length;
+        drafts.images += images.length + reading;
       }
       drafts.forms.push(form);
     });
