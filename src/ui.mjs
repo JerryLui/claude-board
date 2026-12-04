@@ -7313,11 +7313,12 @@ export const ui = `
   }
 
   /** Round n's comment boxes holding what Add never queued: typed text, a pasted
-   * image, one still being read included, or an edit of a queued comment that differs from it. An Add held for an
-   * image still being read was pressed, so its box holds nothing unadded. Send
+   * image, one still being read counted apart as loading, or an edit of a queued comment that differs from it. An Add held for an
+   * image still being read was pressed, so its box holds nothing unadded, and an edit
+   * emptied loses nothing, the comment going as queued. Send
    * rebuilds the round it sends, emptying every one of them. */
   function unaddedDrafts(n) {
-    var drafts = { forms: [], comments: 0, images: 0 };
+    var drafts = { forms: [], comments: 0, images: 0, loading: 0 };
     qsa('.comment-form', document).forEach(function (form) {
       var id = form.getAttribute('data-block-id');
       if (roundOfBlockEl(id) !== n || afterReads['comment:' + id]) return;
@@ -7327,13 +7328,14 @@ export const ui = `
       var reading = readingImages['comment:' + id] || 0;
       var editingId = form.getAttribute('data-editing-id');
       var editing = editingId ? pendingComments.find(function (c) { return String(c.id) === editingId; }) : null;
+      if (!text && !images.length && !reading) return;
       if (editing) {
         if (text === editing.text && sameImages(images, editing.images || []) && !reading) return;
         drafts.comments++;
       } else {
-        if (!text && !images.length && !reading) return;
         if (text) drafts.comments++;
-        drafts.images += images.length + reading;
+        drafts.images += images.length;
+        drafts.loading += reading;
       }
       drafts.forms.push(form);
     });
@@ -7604,6 +7606,7 @@ export const ui = `
     if (drafts.comments) lost.push(drafts.comments + (drafts.comments === 1 ? ' comment' : ' comments'));
     if (drafts.images) lost.push(drafts.images + (drafts.images === 1 ? ' image' : ' images'));
     if (lost.length) parts.push(lost.join(' and ') + ' not added');
+    if (drafts.loading) parts.push(drafts.loading + (drafts.loading === 1 ? ' image' : ' images') + ' still loading');
     return parts.join(', ');
   }
 
