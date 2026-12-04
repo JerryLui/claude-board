@@ -10,7 +10,7 @@ import { readdirSync, mkdirSync, writeFileSync, readFileSync, rmSync, chmodSync,
 import path from 'node:path';
 import { startServer } from '../src/server.mjs';
 import { SECRET_HEADER } from '../src/secret.mjs';
-import { readBoard, readMission, writeBoard, writeMission, pruneStore, MISSION_RETENTION_MS } from '../src/store.mjs';
+import { readBoard, readMission, writeBoard, writeMission, pruneStore, listMissions, MISSION_RETENTION_MS } from '../src/store.mjs';
 import { createBoard } from '../src/board.mjs';
 import { createSessionList, ENDED_TAB_MS } from '../src/sessions.mjs';
 import {
@@ -668,6 +668,60 @@ async function main() {
       await endProcess(b);
       await endProcess(c);
     }
+  });
+
+  await check('a session waiting on its takeover reads on its binding that the wait is over once another session takes the mission at once, and its join names the session that holds it; asking again waits again', async () => {
+    const a = liveProcess();
+    const b = liveProcess();
+    const c = liveProcess();
+    const start = '2026-10-30T08:00:00Z';
+    try {
+      assert.equal((await post('/api/mission/JOIN_NOW_WAITER/join', { id: 'waiter-a', pid: a.pid, procStart: start })).status, 200);
+      assert.equal((await post('/api/mission/JOIN_NOW_WAITER/join', { id: 'waiter-c', pid: c.pid, procStart: start, takeover: true })).status, 202);
+      const waiting = (await getJson('/api/binding?id=waiter-c')).body;
+      assert.deepEqual([waiting.key, waiting.takeoverDropped], [null, null], 'a pending takeover is still waited on');
+
+      const taken = await post('/api/mission/JOIN_NOW_WAITER/join', { id: 'waiter-b', pid: b.pid, procStart: start, takeover: true, now: true });
+      assert.equal(taken.status, 200, JSON.stringify(taken.body));
+
+      const over = (await getJson(`/api/binding?id=waiter-c&pid=${c.pid}&procStart=${start}`)).body;
+      assert.deepEqual([over.key, over.takeoverDropped], [null, { key: 'JOIN_NOW_WAITER', at: taken.body.session.startedAt }], 'the waiting taker learns its wait is over');
+      assert.equal((await getJson('/api/binding?id=waiter-b')).body.takeoverDropped, null, 'the session bound reads no dropped takeover');
+      const refused = await post('/api/mission/JOIN_NOW_WAITER/join', { id: 'waiter-c', pid: c.pid, procStart: start });
+      assert.deepEqual([refused.status, refused.body.error, refused.body.session.id], [409, 'live', 'waiter-b']);
+
+      assert.equal((await post('/api/mission/JOIN_NOW_WAITER/join', { id: 'waiter-c', pid: c.pid, procStart: start, takeover: true })).status, 202);
+      assert.equal((await getJson('/api/binding?id=waiter-c')).body.takeoverDropped, null, 'asking again waits again');
+      assert.equal(readMission('JOIN_NOW_WAITER', home).droppedTakeovers, undefined);
+    } finally {
+      await endProcess(a);
+      await endProcess(b);
+      await endProcess(c);
+    }
+  });
+
+  await check('a takeover dropped unbound, by a later asker\'s or by the next join once the bound process is gone, is read on its asker\'s binding, and the asker binding drops it', () => {
+    const dir = scratchHome('takeover-dropped');
+    const t0 = Date.parse('2026-10-30T09:30:00Z');
+    const alive = new Set([8181, 8282, 8383, 8484]);
+    const isAlive = pid => alive.has(pid);
+    const start = '2026-10-30T09:00:00Z';
+    const [a, b, c, d] = ['a', 'b', 'c', 'd'].map((n, i) => ({ id: `drop-${n}`, pid: 8181 + 101 * i, procStart: start }));
+    const dropped = ref => bindingFor(listMissions(dir), ref, { home: dir }).takeoverDropped;
+    joinMission('DROPPED', a, { home: dir, now: t0, isAlive });
+    joinMission('DROPPED', { ...b, takeover: true }, { home: dir, now: t0 + 1000, isAlive });
+    joinMission('DROPPED', { ...c, takeover: true }, { home: dir, now: t0 + 2000, isAlive });
+    assert.deepEqual([dropped(b), dropped(c)], [{ key: 'DROPPED', at: iso(t0 + 2000) }, null], 'a later asker ends the first one\'s wait');
+
+    alive.delete(a.pid);
+    assert.equal(joinMission('DROPPED', d, { home: dir, now: t0 + 3000, isAlive }).status, 200);
+    assert.deepEqual([dropped(b), dropped(c), dropped(d)], [{ key: 'DROPPED', at: iso(t0 + 2000) }, { key: 'DROPPED', at: iso(t0 + 3000) }, null],
+      'the join that binds over a gone process ends the pending wait');
+
+    alive.delete(d.pid);
+    assert.equal(joinMission('DROPPED', c, { home: dir, now: t0 + 4000, isAlive }).status, 200);
+    assert.deepEqual([dropped(b), dropped(c)], [{ key: 'DROPPED', at: iso(t0 + 2000) }, null], 'an asker bound reads none');
+    assert.deepEqual(readMission('DROPPED', dir).droppedTakeovers.map(e => e.by), ['drop-b']);
   });
 
   await check('a join with takeover and now over a session whose process is gone but which runs on, resumed in another live process, binds at once while a plain takeover waits, and the resumed process reads replaced: its join a 409 ended and its bind a 409', () => {

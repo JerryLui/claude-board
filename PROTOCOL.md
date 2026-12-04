@@ -1870,6 +1870,7 @@ Mission = {
          | { ended, leftAt, left? }  // the session left (`leave`)
          | null,
   takeover?: { by, pid?, procStart?, at },         // a join asking for the mission (`join`)
+  droppedTakeovers?: [ { by, pid?, procStart?, at } ],   // askers whose takeover ended unbound, `at` the drop; at most 8
   handoff?,                  // a Handoff block, at most 4 KB
   fire?: { at, by },         // by: 'round' | 'card'; written by a Fire round's submit too, save one with a note or comment
   orders: [ { id, kind, text?, at, by, relayedAt?, ackedAt?, resentAt? } ],
@@ -1996,7 +1997,8 @@ POST /api/mission/:key/join         { id, pid?, procStart?, phase?, takeover?, n
 POST /api/mission/:key/leave        { id, pid?, procStart? } -> { left: true, session }
        -> 409 { error: 'not bound', session }
 GET  /api/binding?id=<session id>[&pid=&procStart=]
-       -> { key | null, takeover: { by, at } | null, orders: [Order], handoff | null,
+       -> { key | null, takeover: { by, at } | null, takeoverDropped: { key, at } | null,
+            orders: [Order], handoff | null,
             rejoin: { reason, since, id } | null, reopened: [Reopened], spinDown: { on, at? } }
 
 Reopened = { board, round, awaitDeadline }          // as the mission record holds it
@@ -2028,7 +2030,11 @@ its join is a 409 `ended`, its binding names no mission and its board posts are 
 rounds are handed over to the taker and the mission's `handoff` stays for the taker to read. A
 bound session whose own process is gone while its id runs on in another the snapshot lists (a
 resume no launch made) ends in that process, so the resume is refused too. Any pending takeover
-is dropped. Who may ask for one is the caller's call, never the daemon's. A bound session whose process
+is dropped. A takeover dropped unbound (a bind at once, the next join after the bound session's
+process ended, or a later asker's takeover in its place) is kept in `droppedTakeovers`, and the
+asker's binding, while it is bound to no mission, answers `takeoverDropped: { key, at }`, the
+latest: its wait is over, and a join tells it who holds the mission now. Its bind there, or a
+takeover it asks again, drops the entry. Who may ask for one is the caller's call, never the daemon's. A bound session whose process
 is gone holds nothing, so the next join binds whatever was pending. Never two sessions on one
 mission.
 

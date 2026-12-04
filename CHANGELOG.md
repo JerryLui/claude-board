@@ -14,6 +14,11 @@
   handoff pass to the taker. A session whose process died while its id runs on in another (a
   resume no launch made) ends in that one too. `now` without `takeover` is a 400. A plain
   `takeover: true` still waits. Restart the daemon to take it.
+- **A dropped takeover tells its asker**: a session waiting on its takeover whose wait ends
+  unbound (another session took the mission at once, the next join bound it after the bound
+  process ended, or a later asker's takeover replaced it) reads `takeoverDropped: { key, at }` on
+  `GET /api/binding` while it is bound to no mission, where before it waited on with no word. Its
+  bind there, or asking again, clears it. Restart the daemon to take it.
 - **A strip draws as a viewer, with a jump row of thumbnails (ADR 163)**: one screen's after shot
   at a time, at the card's full width and whole; previous and next buttons that wrap, with an
   `n of N` count; the left and right arrow keys step screens while focus is in the viewer; and a

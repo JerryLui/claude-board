@@ -3771,7 +3771,7 @@ function reopenedUnder(key, session, home, req) {
 
 /** `GET /api/binding?id=<session id>[&pid=&procStart=]`: the mission that session is bound
  * to (src/missions.mjs `bindingFor`), as
- * `{ key, takeover, orders, handoff, rejoin, reopened, spinDown }`, `rejoin` read off `listed`,
+ * `{ key, takeover, takeoverDropped, orders, handoff, rejoin, reopened, spinDown }`, `rejoin` read off `listed`,
  * the session watcher's latest snapshot, `reopened` the rounds a hand-over reopened under it
  * as the mission records them, and `spinDown` the flag as `spinDownBrief` reads it, carried
  * whether the session is bound or not. A session names itself by `id`, its process by `pid`

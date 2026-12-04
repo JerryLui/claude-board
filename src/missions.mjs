@@ -953,10 +953,24 @@ function dropResumed(session, ref, isAlive) {
  * process too, never read as resumed (`resumedFrom`). */
 function runningAs(s, listed, isAlive) {
   const listing = listingOf(s, listed);
-  if (s.pid == null || isAlive(s.pid) || listing?.reason !== 'resume') return s;
-  const { procStart, ...rest } = s;
-  const { pid, procStart: runningStart } = listing.entry;
-  return { ...rest, pid, ...(runningStart != null ? { procStart: runningStart } : {}) };
+  if (listing?.reason !== 'resume' || isAlive(s.pid)) return s;
+  return { ...s, pid: listing.entry.pid, procStart: listing.entry.procStart };
+}
+
+const MAX_DROPPED_TAKEOVERS = 8;
+
+const askerOf = t => ({ id: t.by, ...(t.pid !== undefined ? { pid: t.pid } : {}), ...(t.procStart !== undefined ? { procStart: t.procStart } : {}) });
+
+/** Ends `m`'s pending takeover as `ref` binds there or asks for it: an asker other than
+ * `ref` is kept in `droppedTakeovers`, dropped `at`, so its binding tells it its wait is
+ * over (`bindingFor`); `ref`'s own entry there goes. */
+function dropTakeover(m, ref, at) {
+  const t = m.takeover;
+  delete m.takeover;
+  const dropped = (m.droppedTakeovers || []).filter(d => !sessionMatches(askerOf(d), ref));
+  if (t && !sessionMatches(askerOf(t), ref)) dropped.push({ ...t, at });
+  if (dropped.length) m.droppedTakeovers = dropped.slice(-MAX_DROPPED_TAKEOVERS);
+  else delete m.droppedTakeovers;
 }
 
 /** A reservation `launchMission` made that no process has bound yet. */
@@ -982,7 +996,8 @@ function conflict(answer) {
  * `bindingFor` to finish its step and leave; with `now: true` beside it, it binds at once, a
  * fresh bind whose `ended` is the bound session as it runs now (`runningAs`), replaced as a
  * launch replaces one. A fresh bind moves the mission to working, in
- * `phase` when given, and clears any takeover; so does the bound session joining its
+ * `phase` when given, and clears any takeover, an asker other than the session bound kept as
+ * dropped (`dropTakeover`), as is one a later asker replaces; so does the bound session joining its
  * released or parked mission again. Two joins are refused whatever holds the mission: the session a
  * launch replaced (`ended`, not left), a 409 `{ error: 'ended', session }`, unless it is
  * that session resumed in a new process (`resumedFrom`), which binds and drops `ended`; and a session
@@ -1025,12 +1040,12 @@ export function joinMission(key, body, { home = boardHome(), now = Date.now(), i
   } else if (bound && isReservation(bound) && hasLiveSession(m, now, isAlive, listed)) {
     m.session = { ...bound, ...ref, seenAt: at };
     dropResumed(m.session, ref, isAlive);
-    delete m.takeover;
+    dropTakeover(m, ref, at);
     moveTo(m, { phase: phase || m.phase, state: 'working' }, now);
     answer = { status: 200, bound: true, session: m.session };
   } else if (bound && body.now && hasLiveSession(m, now, isAlive, listed)) {
     m.session = boundFrom(ref, at, runningAs(m.session, listed, isAlive));
-    delete m.takeover;
+    dropTakeover(m, ref, at);
     delete m.queue;
     moveTo(m, { phase: phase || m.phase, state: 'working' }, now);
     answer = { status: 200, bound: true, session: m.session };
@@ -1038,12 +1053,13 @@ export function joinMission(key, body, { home = boardHome(), now = Date.now(), i
     if (!body.takeover) throw conflict({ error: 'live', session: m.session });
     // The latest asker is the one bound at the leave; one asking again keeps its first `at`.
     const since = m.takeover?.by === ref.id ? m.takeover.at : at;
+    dropTakeover(m, ref, at);
     m.takeover = { by: ref.id, ...(ref.pid !== undefined ? { pid: ref.pid } : {}), ...(ref.procStart !== undefined ? { procStart: ref.procStart } : {}), at: since };
     answer = { status: 202, takeover: 'pending', session: m.session };
   } else {
     m.session = boundFrom(ref, at, m.session);
     dropResumed(m.session, ref, isAlive);
-    delete m.takeover;
+    dropTakeover(m, ref, at);
     delete m.queue;
     moveTo(m, { phase: phase || m.phase, state: 'working' }, now);
     answer = { status: 200, bound: true, session: m.session };
@@ -1092,9 +1108,9 @@ export function leaveMission(key, body, { home = boardHome(), now = Date.now() }
   const t = m.takeover;
   let answer = { left: true, session: null };
   if (t) {
-    const next = { id: t.by, ...(t.pid !== undefined ? { pid: t.pid } : {}), ...(t.procStart !== undefined ? { procStart: t.procStart } : {}) };
+    const next = askerOf(t);
     m.session = boundFrom(next, at, bound);
-    delete m.takeover;
+    dropTakeover(m, next, at);
     moveTo(m, { state: 'working' }, now);
     const { session, leavers } = leaversFor(m, next);
     answer = { left: true, session, ...(leavers.length ? { leavers } : {}) };
@@ -1115,7 +1131,8 @@ const unseenOrders = m => (m.orders || []).filter(o => o.kind === 'pm' && !o.ack
  * stored `records`, with its pending `takeover` (`{ by, at }`), its pm orders not yet seen,
  * its `handoff`, its `rejoin` (`rejoinOf`, read off `listed`, the watcher's latest
  * snapshot) and `reopened`, the rounds reopened under it as its latest join or takeover
- * recorded them (`recordReopened`), less any since sent or closed; all null and empty when it is bound to none. A released mission, a launch's
+ * recorded them (`recordReopened`), less any since sent or closed; all null and empty when it is bound to none,
+ * save `takeoverDropped`, the takeover it asked for and no longer waits on (`droppedFor`). A released mission, a launch's
  * bare reservation and a session that left bind no one. A plain scan of the records and the
  * snapshot in memory, no process read, and a board read only for a reopened round: a hook
  * asks it every minute (src/bindings.mjs keeps the records). */
@@ -1125,15 +1142,28 @@ export function bindingFor(records, ref, { listed = null, home = boardHome() } =
     if (m.state === 'released' || !boundTo(m, ref)) continue;
     if (!hit || String(m.session.seenAt) > String(hit.session.seenAt)) hit = m;
   }
-  if (!hit) return { key: null, takeover: null, orders: [], handoff: null, rejoin: null, reopened: [] };
+  if (!hit) return { key: null, takeover: null, takeoverDropped: droppedFor(records, ref), orders: [], handoff: null, rejoin: null, reopened: [] };
   return {
     key: hit.key,
     takeover: hit.takeover ? { by: hit.takeover.by, at: hit.takeover.at } : null,
+    takeoverDropped: null,
     orders: unseenOrders(hit),
     handoff: hit.handoff ?? null,
     rejoin: rejoinOf(hit, listed),
     reopened: (hit.session.reopened ?? []).filter(entry => stillOwed(entry, home)),
   };
+}
+
+/** The latest takeover `ref` asked for among `records` that was dropped (`dropTakeover`), as
+ * `{ key, at }`, or null. */
+function droppedFor(records, ref) {
+  let latest = null;
+  for (const m of records) {
+    for (const d of m.droppedTakeovers || []) {
+      if (sessionMatches(askerOf(d), ref) && (!latest || String(d.at) > String(latest.at))) latest = { key: m.key, at: d.at };
+    }
+  }
+  return latest;
 }
 
 /** Round `round` of board `board` still wants an answer (`roundWantsAnswer`). */
