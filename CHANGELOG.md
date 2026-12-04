@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Send asks before it empties a comment box**: a comment box on the round being sent that holds
+  typed text or a pasted image nobody added, or an edit of a queued comment not added again, arms
+  Send as an unanswered question does, naming what would be lost (`1 comment and 1 image not
+  added — send anyway?`) and bringing the box on screen. A second press sends without it; Escape
+  keeps it. Restart the daemon to take it.
 - **A strip draws as a viewer, with a jump row of thumbnails (ADR 163)**: one screen's after shot
   at a time, at the card's full width and whole; previous and next buttons that wrap, with an
   `n of N` count; the left and right arrow keys step screens while focus is in the viewer; and a

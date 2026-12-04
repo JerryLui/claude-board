@@ -37,6 +37,8 @@
 //   what a re-render must keep: a Defer on a question an amend re-renders
 //      unchanged, and the fold's safety valve re-measuring a pushed round
 //      once it is attached.
+//   a comment box on the round being sent holding text, a pasted image or a
+//      changed edit that Add never queued arms Send, naming what would be lost.
 //
 // What this file deliberately does NOT do: re-litigate the Cmd+Enter
 // traversal itself (advance-to-next-question, plain Enter, Discuss's dead
@@ -46,6 +48,7 @@
 // same checks.
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createBoard, addRound, amendRound, applySubmit } from '../src/board.mjs';
 import { renderBoardPage, renderRoundSection, groupCommentsByBlock } from '../src/render.mjs';
 import { closeLapsedAwaitedRounds } from '../src/badge.mjs';
@@ -55,7 +58,7 @@ import { buildRoundPushPayload } from '../src/server.mjs';
 import { StandInEvent } from './dom-stand-in.mjs';
 import { check, checkAsync, finish, flush, pageHarness } from './support.mjs';
 
-const { loadBoard, loadBoardWithEventSource, openBlocks, answerSingle, deferBlock, withFetchCapture } = await pageHarness();
+const { loadBoard, loadBoardWithEventSource, openBlocks, answerSingle, deferBlock, withFetchCapture, enableCommentMode } = await pageHarness();
 
 // Three question blocks -- same shape as check-enter.mjs's own fixture, so
 // "the first outstanding one" and "deferred vs. unanswered" are meaningfully
@@ -905,6 +908,142 @@ check('each open question\'s chip follows its answer live: Answered on a pick, D
   assert.deepEqual(blocks.map(chip), [['answered', 'Answered'], ['unanswered', ''], ['deferred', 'Deferred']]);
   deferBlock(blocks[2]);
   assert.deepEqual(chip(blocks[2]), ['unanswered', ''], 'undoing the defer clears the chip');
+});
+
+// === A comment box holding what was never added ===================================
+// Send rebuilds the round it sends, so a comment box on that round holding typed text
+// or a pasted image nobody pressed Add on would be emptied: Send asks first, naming
+// what would be lost, as it does for an unanswered question.
+
+globalThis.FileReader ??= class {
+  readAsDataURL(file) {
+    file.arrayBuffer().then(b => { this.result = `data:${file.type};base64,${Buffer.from(b).toString('base64')}`; this.onload(); });
+  }
+};
+const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000', 'hex');
+
+async function pasteImage(input) {
+  input.dispatchEvent(new StandInEvent('paste', { clipboardData: { files: [new File([PNG], 'clip', { type: 'image/png' })] } }));
+  await flush();
+}
+
+/** A question and a mock, the round's question answered and the mock's comment box open. */
+function loadAnsweredWithOpenBox(blocks = [singleSpec(), mockSpec('<button>Buy</button>')]) {
+  const board = createBoard({ title: 'Draft on Send', blocks });
+  const document = loadBoard(renderBoardPage(board));
+  const mockId = board.blocks.find(b => b.kind === 'html').id;
+  document.querySelector(`button.comment-btn[data-block-id="${mockId}"]`).dispatchEvent(new StandInEvent('click'));
+  const form = document.getElementById('comment-form-' + mockId);
+  assert.ok(form && form.classList.contains('open'), 'setup failure: the comment button did not open its form');
+  return { board, document, form, input: form.querySelector('input[type=text]') };
+}
+
+const SEND_GESTURES = [
+  ['a click', btn => btn.dispatchEvent(new StandInEvent('click'))],
+  ['Cmd+Enter', btn => btn.dispatchEvent(new StandInEvent('keydown', { key: 'Enter', metaKey: true }))],
+];
+
+for (const [what, fill, label] of [
+  ['typed text', async input => { input.value = 'typed, never added'; }, '1 comment not added — send anyway?'],
+  ['a pasted image', pasteImage, '1 image not added — send anyway?'],
+]) {
+  for (const [gesture, press] of SEND_GESTURES) {
+    await checkAsync(`Send by ${gesture} with the round's comment box holding ${what} never added asks first, naming it, and posts nothing; the next press sends without it`, async () => {
+      const { document, form, input } = loadAnsweredWithOpenBox();
+      answerSingle(openBlocks(document)[0], 'Yes');
+      await fill(input);
+      const sendBtn = document.getElementById('send-btn');
+
+      const first = withFetchCapture(() => press(sendBtn));
+      assert.equal(first.length, 0, 'a Send that would empty the comment box must ask first');
+      assert.equal(sendBtn.textContent, label);
+      assert.equal(sendBtn.classList.contains('warn'), true);
+      assert.equal(document.getElementById('send-status').textContent, 'jumped to the comment not added');
+      assert.equal(form.scrollIntoViewCallCount, 1, 'the comment box must be brought on screen');
+      assert.equal(input.value, what === 'typed text' ? 'typed, never added' : '', 'asking keeps the typed text');
+      assert.equal(form.querySelectorAll('.thumb-row img').length, what === 'a pasted image' ? 1 : 0, 'asking keeps the pasted image');
+
+      const second = withFetchCapture(() => press(sendBtn));
+      assert.equal(second.length, 1, 'the second press is the confirmation and sends');
+      assert.deepEqual(second[0].body.comments, [], 'what was never added is not posted');
+    });
+  }
+}
+
+await checkAsync('Send with a question unanswered and a comment box holding text and an image names all three, and rings the question', async () => {
+  const { document, input } = loadAnsweredWithOpenBox();
+  input.value = 'typed, never added';
+  await pasteImage(input);
+  const sendBtn = document.getElementById('send-btn');
+
+  const calls = withFetchCapture(() => sendBtn.dispatchEvent(new StandInEvent('click')));
+
+  assert.equal(calls.length, 0);
+  assert.equal(sendBtn.textContent, '1 question unanswered, 1 comment and 1 image not added — send anyway?');
+  assert.equal(openBlocks(document)[0].classList.contains('flagged'), true);
+  assert.equal(document.getElementById('send-status').textContent, 'jumped to the first unanswered');
+  document.dispatchEvent(new StandInEvent('keydown', { key: 'Escape' }));
+  assert.equal(sendBtn.textContent, 'Send');
+  assert.equal(sendBtn.classList.contains('warn'), false);
+});
+
+await checkAsync('a comment box holding text on another open round does not hold up this round\'s Send: Send rebuilds only the round it sends', async () => {
+  const board = createBoard({ title: 'Draft on another round', blocks: [singleSpec(), mockSpec('<button>Buy</button>')] });
+  const round2 = addRound(board, { title: 'Second page', blocks: [singleSpec()] });
+  const mockId = board.blocks.find(b => b.kind === 'html').id;
+  const q2 = board.blocks.find(b => b.round === round2).id;
+  const document = loadBoard(renderBoardPage(board));
+  const { flip, block, press } = pageControls(document);
+  flip(1);
+  document.querySelector(`button.comment-btn[data-block-id="${mockId}"]`).dispatchEvent(new StandInEvent('click'));
+  document.getElementById('comment-form-' + mockId).querySelector('input[type=text]').value = 'typed on round 1';
+  flip(round2);
+  answerSingle(block(q2), 'Yes');
+
+  const calls = press();
+
+  assert.equal(calls.length, 1, 'round 2\'s Send leaves round 1\'s box alone, so it has nothing to ask');
+  assert.equal(calls[0].body.round, round2);
+});
+
+await checkAsync('a queued comment reopened for an edit holds nothing unadded until its text changes: Send sends it as queued, and asks once it is edited', async () => {
+  // A diagram node is where a second click reopens a queued comment; a stage's never does.
+  const { svgId } = JSON.parse(readFileSync(new URL('./fixtures/mermaid-real-ids.json', import.meta.url), 'utf8'));
+  const nodeId = `${svgId}-flowchart-A-12`;
+  const mermaid = {
+    initialize() {},
+    async run(opts) {
+      (opts.nodes || []).forEach(n => { n.innerHTML = `<svg id="${svgId}"><g class="node" id="${nodeId}"><rect></rect><text class="nodeLabel">Buy</text></g></svg>`; });
+    },
+  };
+  for (const [edit, asks] of [[null, false], ['edited, not re-added', true]]) {
+    const board = createBoard({ title: 'Edit on Send', blocks: [singleSpec(), { kind: 'mermaid', text: 'flowchart LR\n  A[Buy]' }] });
+    const diagramId = board.blocks.find(b => b.kind === 'mermaid').id;
+    const document = loadBoard(renderBoardPage(board), { mermaid });
+    await flush(1);
+    answerSingle(openBlocks(document)[0], 'Yes');
+    enableCommentMode(document);
+    const node = () => document.querySelector(`[id="${nodeId}"]`);
+    const form = document.getElementById('comment-form-' + diagramId);
+    node().dispatchEvent(new StandInEvent('click'));
+    form.querySelector('input[type=text]').value = 'on the buy button';
+    form.dispatchEvent(new StandInEvent('submit'));
+    node().dispatchEvent(new StandInEvent('click'));
+    assert.ok(form.getAttribute('data-editing-id'), 'setup failure: a second click on the anchor must reopen its queued comment');
+    assert.equal(form.querySelector('input[type=text]').value, 'on the buy button', 'setup failure: the reopened form shows the queued text');
+    if (edit) form.querySelector('input[type=text]').value = edit;
+    const sendBtn = document.getElementById('send-btn');
+
+    const calls = withFetchCapture(() => sendBtn.dispatchEvent(new StandInEvent('click')));
+
+    if (asks) {
+      assert.equal(calls.length, 0, 'an edit never added would be lost, so Send asks');
+      assert.equal(sendBtn.textContent, '1 comment not added — send anyway?');
+    } else {
+      assert.equal(calls.length, 1, 'an unchanged reopened comment loses nothing, so Send sends at once');
+      assert.deepEqual(calls[0].body.comments.map(c => c.text), ['on the buy button']);
+    }
+  }
 });
 
 finish('send-guard');
