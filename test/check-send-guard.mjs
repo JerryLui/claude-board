@@ -1153,11 +1153,12 @@ const WAYS_OUT = [
 ];
 
 for (const [way, action, idle, load] of WAYS_OUT) {
+  const anyway = action === 'discuss' ? ' — discuss anyway?' : ' — send anyway?';
   for (const [what, fill, label] of [
-    ['typed text', async input => { input.value = 'typed, never added'; }, '1 comment not added — send anyway?'],
-    ['a pasted image', pasteImage, '1 image not added — send anyway?'],
+    ['typed text', async input => { input.value = 'typed, never added'; }, '1 comment not added' + anyway],
+    ['a pasted image', pasteImage, '1 image not added' + anyway],
   ]) {
-    await checkAsync(`${way} with the round's comment box holding ${what} never added asks first on that button alone, and posts nothing; its next press goes without it`, async () => {
+    await checkAsync(`${way} with the round's comment box holding ${what} never added asks first on that button alone, naming it and the way out, and posts nothing; its next press goes without it`, async () => {
       const { document, input, btn, status } = load();
       await fill(input);
 

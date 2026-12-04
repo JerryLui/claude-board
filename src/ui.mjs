@@ -7588,7 +7588,7 @@ export const ui = `
       flaggedBlock.classList.add('flagged');
     }
     if (target.scrollIntoView) target.scrollIntoView({ block: 'center' });
-    var asked = sendGuardLabel(outstanding.length, drafts) + ' — send anyway?';
+    var asked = sendGuardLabel(outstanding.length, drafts) + (btn === sendBtn || btn.classList.contains('page-send-btn') ? ' — send anyway?' : ' — discuss anyway?');
     sendArmed = { btn: btn, round: n, label: btn.textContent, asked: asked };
     btn.classList.add('warn');
     btn.textContent = asked;
