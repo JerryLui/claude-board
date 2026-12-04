@@ -1,8 +1,35 @@
 # Installing by hand
 
-Four pieces `install.sh` cannot do on its own: the board manual it writes only when it
-runs, the skills already on this machine that could route their questions to the board, the
-optional session-start hook it never writes, and answering one Mac's boards from another.
+A first board to try once `install.sh` has run, then four pieces it cannot do on its own: the
+board manual it writes only when it runs, the skills already on this machine that could route
+their questions to the board, the optional session-start hook it never writes, and answering one
+Mac's boards from another.
+
+## Your first board
+
+Three steps, from the clone. None changes what `install.sh` installs, which stays the manual
+alone.
+
+1. **Run the demo.** `npm run demo` posts the sample board to your daemon and opens it: the
+   daemon, the secret and the browser hop work if it opens.
+2. **Have your agent show you one page.** In a new Claude Code session, ask:
+
+   ```text
+   Build a one-page HTML mock of a settings screen for this project, every style and image
+   inline in the one file, and show it to me on the board on its own, nothing else beside it.
+   ```
+
+   One html block posted alone is a page board: the page fills the tab, and with `wait: true`
+   your comments on it come back to the agent.
+3. **Adopt the grill example**, a design interview that posts each round of open questions as a
+   board:
+
+   ```sh
+   cp -r skills/grill-example ~/.claude/skills/
+   ```
+
+   A new session then has `/grill-example`. It is yours to edit; a plugin install copies it
+   from its own checkout ([README](README.md), "An example skill").
 
 ## Refreshing the board manual
 

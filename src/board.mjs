@@ -26,7 +26,7 @@ import { isPageRound, questionBlocks } from './badge.mjs';
 import { STATUS_TONES } from './card-status.mjs';
 import { DEFAULT_WAIT_TIMEOUT_MS } from './handoff.mjs';
 import { sessionMatches } from './missions.mjs';
-import { storedImages } from './images.mjs';
+import { storedImages, decodeThumb } from './images.mjs';
 export { questionBlocks };
 
 // Kind letter for block id minting (`q1`, `d3`, `m2`, ...): kind letter + ordinal
@@ -141,7 +141,9 @@ function emptyIdLedger() {
   // renderer or a check calls on its own -- parses no diagrams at all, which is what
   // that path did before the door existed. `html` is the post's html allowance on the
   // same terms (`spendHtmlAllowance`): null bounds nothing past each block's own cap.
-  return { taken: new Map(), replaceable: new Set(), minted: new Set(), openRound: null, refusals: [], diagrams: null, html: null, questions: 0 };
+  // `images` collects each strip thumb the pass decodes (name -> bytes): createBoard,
+  // addRound and amendRound take the caller's Map as `images`, to write beside the board.
+  return { taken: new Map(), replaceable: new Set(), minted: new Set(), openRound: null, refusals: [], diagrams: null, html: null, questions: 0, images: new Map() };
 }
 
 /** Resolve a block's id: the caller's `raw.id` when present, well-formed and
@@ -583,7 +585,7 @@ function normalizeBlockContent(raw, round, counters, cwd, ids, { topLevel = true
       const where = `strip block ${id}`;
       if (raw.title === undefined || raw.title === null) throw new Error(`${where}: needs a \`title\``);
       if (!Array.isArray(raw.shots) || raw.shots.length === 0) {
-        throw new Error(`${where}: \`shots\` must be a non-empty array of { title, summary?, after, before? }, not ${typeName(raw.shots)}`);
+        throw new Error(`${where}: \`shots\` must be a non-empty array of { title, summary?, thumb?, after, before? }, not ${typeName(raw.shots)}`);
       }
       if (raw.shots.length > MAX_STRIP_SHOTS) {
         throw new Error(`${where}: ${raw.shots.length} shots, over the ${MAX_STRIP_SHOTS}-shot cap`);
@@ -783,12 +785,18 @@ const MAX_STRIP_SHOTS = 60;
 function normalizeStripShot(shot, n, stripId, round, counters, cwd, ids) {
   const where = `shot ${n} of strip block ${stripId}`;
   if (!shot || typeof shot !== 'object' || Array.isArray(shot)) {
-    throw new Error(`${where}: must be an object { title, summary?, after, before? }, not ${typeName(shot)}`);
+    throw new Error(`${where}: must be an object { title, summary?, thumb?, after, before? }, not ${typeName(shot)}`);
   }
   const out = { title: cardPlainText(shot.title, 'title', MAX_CARD_TITLE_CHARS, where) };
   if (shot.summary !== undefined && shot.summary !== null) {
     out.summary = cardPlainText(shot.summary, 'summary', MAX_CARD_SUMMARY_CHARS, where);
     out.summaryHtml = cardMarkdownHtml(out.summary, 'summary', where, ids);
+  }
+  if (shot.thumb !== undefined && shot.thumb !== null) {
+    const thumb = decodeThumb(shot.thumb);
+    if (thumb.fault) throw new Error(`${where}: \`thumb\` ${thumb.fault}`);
+    ids.images.set(thumb.name, thumb.bytes);
+    out.thumb = thumb.name;
   }
   if (shot.after === undefined || shot.after === null) throw new Error(`${where}: needs \`after\`, an html block`);
   const side = (raw, name) => {
@@ -1030,11 +1038,11 @@ function roundStamp(session, folder, boardFolder) {
  * `threadCwd`). It only ever narrows what `mintThreadId` may draw -- see its own comment
  * for why a collision is a routing fault rather than a cosmetic one -- and is irrelevant
  * when the caller names the thread. */
-export function createBoard({ title, blocks, cwd = null, thread = null, threadCwd = null, wait = false, awaitTimeoutMs = DEFAULT_WAIT_TIMEOUT_MS, movingDeadline = false, takenThreads = null, mission = null, session = null }) {
+export function createBoard({ title, blocks, cwd = null, thread = null, threadCwd = null, wait = false, awaitTimeoutMs = DEFAULT_WAIT_TIMEOUT_MS, movingDeadline = false, takenThreads = null, mission = null, session = null, images = new Map() }) {
   const now = new Date().toISOString();
   const boundCwd = bindBoardCwd(cwd, threadCwd);
   const counters = {};
-  const ids = emptyIdLedger();
+  const ids = { ...emptyIdLedger(), images };
   const normalized = normalizePost(blocks, 1, counters, boundCwd, ids);
   const awaitFields = mintAwait(normalized, 1, wait, now, awaitTimeoutMs, movingDeadline);
   return {
@@ -1067,13 +1075,14 @@ export function createBoard({ title, blocks, cwd = null, thread = null, threadCw
  * a Send racing an amend, and appending a second block under that id would silently
  * destroy the original round's answer (`board.answers` is keyed by id) and its
  * history-rail entry. Nothing on the board is mutated before the throw. */
-export function addRound(board, { blocks, cwd, title, wait = false, awaitTimeoutMs = DEFAULT_WAIT_TIMEOUT_MS, movingDeadline = false, session = null, ownFolder = false }) {
+export function addRound(board, { blocks, cwd, title, wait = false, awaitTimeoutMs = DEFAULT_WAIT_TIMEOUT_MS, movingDeadline = false, session = null, ownFolder = false, images = new Map() }) {
   const folder = roundFolder(board, cwd, ownFolder);
   const now = new Date().toISOString();
   const n = board.rounds.length + 1;
   const counters = countersFromBoard(board);
   const ids = idLedgerFromBoard(board, null);
   ids.openRound = n;
+  ids.images = images;
   const normalized = normalizePost(blocks, n, counters, folder, ids);
   const awaitFields = mintAwait(normalized, n, wait, now, awaitTimeoutMs, movingDeadline);
   // Per-round title, stored rather than dropped. `ask` requires a non-empty title on
@@ -1097,7 +1106,7 @@ export function addRound(board, { blocks, cwd, title, wait = false, awaitTimeout
  * rather than re-sending blocks the reviewer has already seen and may be mid-edit
  * on. Mutates `board` in place; caller persists it. Throws if no round is open
  * (use `addRound` instead once the open round has been sent). */
-export function amendRound(board, { blocks, cwd, title, ownFolder = false }) {
+export function amendRound(board, { blocks, cwd, title, ownFolder = false, images = new Map() }) {
   // The LATEST open round, not the first one. A board can hold two open rounds
   // at once now: an artifact round is never sendable (ADR.md entry 35), so it
   // stays `open` for good, and the question round posted after it is open too.
@@ -1124,6 +1133,7 @@ export function amendRound(board, { blocks, cwd, title, ownFolder = false }) {
   // rendering as if the question had never been asked. That is not an amend, it is corruption of a round that
   // already went out.
   const ids = idLedgerFromBoard(board, openRound.n);
+  ids.images = images;
   const normalized = normalizePost(blocks, openRound.n, counters, folder, ids);
   const blockIds = [];
   for (const nb of normalized) {

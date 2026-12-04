@@ -474,7 +474,7 @@ export const FIXED_TOP_EXPR = `[].slice.call(document.querySelectorAll('body *')
 // synthetic key with no character opens chrome://help").
 const KEYS = {
   Enter: [13, 36, '\r'], Tab: [9, 48, '\t'], Escape: [27, 53, '\u001b'],
-  ArrowDown: [40], ArrowUp: [38], Home: [36], End: [35],
+  ArrowDown: [40], ArrowUp: [38], ArrowLeft: [37], ArrowRight: [39], Home: [36], End: [35],
 };
 
 /** Presses `key` (a name in KEYS) on whatever has the tab `tab`'s focus, as a keyboard

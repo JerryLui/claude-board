@@ -279,6 +279,24 @@ async function main() {
     assert.equal(doc.timer.paused, false);
     assert.ok(Number.isFinite(doc.timer.deadline) && doc.timer.deadline > Date.now(), 'the deadline must be a real point in the future');
   });
+
+  await check('the first-board walkthrough runs a real demo script, and its one sh command, run from the clone, gives a new home /grill-example', async () => {
+    const doc = readFileSync(installMdPath, 'utf8');
+    const walkthrough = doc.slice(doc.indexOf('## Your first board'), doc.indexOf('\n## ', doc.indexOf('## Your first board') + 1));
+    assert.ok(walkthrough.includes('`npm run demo`'), 'the walkthrough runs the demo');
+    assert.equal(typeof JSON.parse(readFileSync(path.join(repoRoot, 'package.json'), 'utf8')).scripts.demo, 'string');
+    const commands = [...walkthrough.matchAll(/```sh\n([\s\S]*?)```/g)].map(m => m[1].trim());
+    assert.equal(commands.length, 1, 'one command adopts the grill example');
+    const adoptHome = mkdtempSync(path.join(tmpdir(), 'claude-board-installdoc-adopt-'));
+    try {
+      mkdirSync(path.join(adoptHome, '.claude', 'skills'), { recursive: true });
+      await execFileAsync('/bin/sh', ['-c', commands[0]], { cwd: repoRoot, env: { ...process.env, HOME: adoptHome } });
+      const skill = readFileSync(path.join(adoptHome, '.claude', 'skills', 'grill-example', 'SKILL.md'), 'utf8');
+      assert.match(skill, /^name: grill-example$/m);
+    } finally {
+      rmSync(adoptHome, { recursive: true, force: true });
+    }
+  });
 }
 
 runMain('install-doc', main, {

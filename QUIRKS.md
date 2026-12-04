@@ -25,6 +25,7 @@ Tooling traps in this repo. Read before fighting something; append when somethin
 - [A backtick inside a template-literal payload ends the whole file](#a-backtick-inside-a-template-literal-payload-ends-the-whole-file)
 - [Readonly is locked twice — CSS and JS — and reusing chrome inherits both](#readonly-is-locked-twice--css-and-js--and-reusing-chrome-inherits-both)
 - [`100vw` is wider than the page whenever the page actually scrolls](#100vw-is-wider-than-the-page-whenever-the-page-actually-scrolls)
+- [`button[data-step]` belongs to the round pager, page-wide](#buttondata-step-belongs-to-the-round-pager-page-wide)
 
 ### The stylesheet and the markup are checked against each other
 
@@ -252,6 +253,15 @@ definition: write it to a custom property (`--doc-w`, `measureDocWidth`,
 cosmetic-gap tradeoff are commented at the call site). Verify anything using this
 trick in a real browser, on a page long enough to actually need a scrollbar — the
 one case that matters is also the one no automated check here can produce.
+
+### `button[data-step]` belongs to the round pager, page-wide
+
+`src/ui.mjs` wires every `button[data-step]` in the document as a round flip
+(`stepRound`) and re-disables each one by the round's position on every pager
+refresh. A new control that names its own direction `data-step` flips rounds on
+click and goes dead at the first or last round, with no error. The strip's
+viewer hit it (2026-12-03); its buttons carry `data-strip-step`. Name a step
+attribute after its control.
 
 ---
 
@@ -594,6 +604,11 @@ is `HTML`, and read and write agree fine — the problem was never the mode.
 
 ### Driving the real page in real Chrome
 
+**A page expression is a template literal, so its regex escapes need doubling.** `/\s+/` written
+inside a browser check's `` `...` `` expression reaches the page as `/s+/` and splits on the letter
+s, with no error (2026-12-03, `browser-check-strip.mjs`'s MEASURE). Write `\\s`, or compare
+strings.
+
 **Not every "real browser" is rendering.** A tab driven through the `claude-in-chrome`
 extension reports `document.visibilityState === 'hidden'` and `hasFocus() === false`
 permanently, even after a screenshot. Chrome then runs no rendering updates, so
@@ -791,6 +806,15 @@ with the key (still 0px).
 A wide stage's sideways classic bar takes 15px out of its viewport, so a check of a
 fitted height adds `innerHeight - clientHeight`, read inside the frame.
 
+A classic vertical bar raised while a frame is short stays up after the frame grows, when
+the content would overflow without it: a picture scaled to the frame's width is such
+content. Measured in a strip's 1040px frame (2026-12-03): the box grew from 320px to 642px,
+the bar stayed, and the 1280px picture drew 639.4px tall at 1023px wide, where the full
+width draws 648.8px. Overlay bars never show it. A strip's screen in the viewer is told
+`fit` and raises no vertical bar (`applyWhole`, src/render.mjs); every other stage keeps
+the trap. `test/browser-check-strip.mjs` holds its classic-bar rows in a second
+`withChrome`.
+
 ### A sandboxed frame below the first screen paints blank in a screenshot
 
 Headless Chromium's `Page.captureScreenshot` with `captureBeyondViewport` captures a sandboxed
@@ -807,10 +831,24 @@ read from there.
 Its frame may not lay out, so the board never hears a height and draws no fold. A browser check that
 measures a tall stage scrolls it into view and waits for `.stage-folded` before it reads anything.
 
+A stage that was `display: none` (a strip screen the viewer hides) reports nothing at all, and
+one just laid out can answer a `height` ask before its new size reaches it, measuring at zero
+width; the board drops that answer. Ask again until it answers (`askStageHeights`, 2026-12-03:
+one ask lost most runs).
+
+A new box does not mean a new report. A mock sized by its content has nothing to observe when its
+frame grows, so it reports nothing, and the confirm repeat of its last report can land before or
+after the box moved. Two reports alone cannot say which box one was measured at: that is why a
+report carries `view` and the viewer asks after each growth (`holdStageEcho`, 2026-12-03).
+
 ### The stand-in has no `remove()` or `contains()`
 
 `test/dom-stand-in.mjs` elements carry neither. Client code a node check drives removes with
 `replaceWith()` and asks for containment with `closest`.
+
+Download round's file is the exception: `exportRoundContent` uses `remove()`, `DOMParser` and
+`document.styleSheets`, none of which the stand-in has, so a node check cannot read a round's
+file. What it holds is `test/browser-check-download.mjs`'s.
 
 ### The pomodoro master switch navigates the tab
 

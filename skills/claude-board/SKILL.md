@@ -34,7 +34,7 @@ ask({ title, blocks, wait, fresh })
 { kind: 'mermaid',  source: { path: 'docs/flow.mmd' } }
 { kind: 'html',     source: { path: 'render.html' } }   // whole file only: lines/section are refused
 { kind: 'compare',  left: { label, block }, right: { label, block } }   // two content blocks, side by side
-{ kind: 'strip', title, shots: [{ title, summary?, after: { kind: 'html', source }, before? }] }   // screens in a row, top level only
+{ kind: 'strip', title, shots: [{ title, summary?, thumb?, after: { kind: 'html', source }, before? }] }   // a screen viewer, top level only
 ```
 
 - The reference lives under `source` (a top-level path resolves to nothing) and is snapshotted at post time.
@@ -45,6 +45,8 @@ ask({ title, blocks, wait, fresh })
 - A reference resolves inside the board's project directory (relative or absolute) or a reference root: `~/.claude/skills`, `~/.claude/commands`, `~/.claude/agents` and `~/Documents/renders` by default. Any other directory needs adding to `CLAUDE_BOARD_REF_ROOTS` and a rerun of `install.sh`; until then its content goes up by value.
 - **A post carrying a reference that fails to resolve is refused whole** with a 400 naming the project directory, the roots in force and the ways out; nothing is stored or shown.
 - **Any block may carry card fields**, each left out when unused: `title` (the card's title line), `status: { label, tone }` (a verdict chip at the card's right edge, tone `'good'`, `'warn'`, `'bad'` or `'neutral'`), `summary` (a short summary under the title, markdown) and `details` (markdown folded closed, its fold named by `detailsLabel`, "Details" by default). Title each card, put a verdict in `status` and fold the supporting material into `details`. A question takes only `details` and `detailsLabel`: its prompt, answer state and explainer fill the rest.
+- **A `strip` shows one screen at a time** at the card's full width and whole, never folded: previous and next buttons that wrap, an `n of N` count, the arrow keys while focus is inside it, and a jump row under the shot with one entry per screen, ticked once opened and counting its comments. Each before is one click away; on a phone the screens stack.
+- **Give each shot a `thumb`** for its jump-row entry, cut from the top of the shot: a `data:image/png;base64,…` or `data:image/jpeg;base64,…` URL at most 320px wide, 640px tall and 32768 bytes decoded. A shot without one gets a numbered chip; a `thumb` wider, taller, larger or of another type refuses the post, naming the shot.
 - **A post or amend carrying a diagram that does not parse is refused**, whether a `mermaid` block or a `mermaid` fence in a `markdown` block, with the engine's first error line per diagram; a fence you cannot fix goes up by value, relabelled as code.
 
 ## Posting a rendered artifact

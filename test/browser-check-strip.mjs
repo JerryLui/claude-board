@@ -1,46 +1,98 @@
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { sessionToken } from '../src/secret.mjs';
-import { runMain, sleep } from './support.mjs';
-import { guardRun, openPhone, openTab, postJson, requireChrome, row, startScratchDaemon, withChrome } from './browser-support.mjs';
+import { png, runMain, sleep } from './support.mjs';
+import { clickAt, guardRun, openPhone, openTab, postJson, pressKey, requireChrome, row, startScratchDaemon, withChrome } from './browser-support.mjs';
 
-guardRun('browser-check-strip', { deadlineMs: 180000 });
+guardRun('browser-check-strip', { deadlineMs: 240000 });
 
 const shotArg = process.argv.find(a => a.startsWith('--shot='));
 const SHOT_FILE = shotArg ? shotArg.slice('--shot='.length) : null;
 
-const screen = (text, tint) => ({ kind: 'html', html: `<div style="height:220px;display:flex;align-items:center;justify-content:center;font:600 16px/1.4 sans-serif;color:#2d3a4f;background:${tint}">${text}</div>` });
-const SHOTS = [
-  { title: 'Case list', after: screen('Case list after', '#dcefdf'), before: screen('Case list before', '#dbe3f1') },
-  { title: 'Settings', summary: 'The save button moved to the foot.', after: screen('Settings after', '#dcefdf'), before: screen('Settings before', '#dbe3f1') },
-  { title: 'Case chat', after: screen('Case chat after', '#dcefdf') },
-  { title: 'Sign-in', after: screen('Sign-in after', '#dcefdf'), before: screen('Sign-in before', '#dbe3f1') },
-];
-const BOARD = {
-  title: 'strip browser check',
-  blocks: [
-    { kind: 'strip', title: 'Pictures', shots: SHOTS },
-    { kind: 'question', prompt: 'Merge?', widget: 'single', options: [{ label: 'Merge' }, { label: 'Hold' }] },
-  ],
-};
+const HEIGHTS = [800, 4000, 212];
+const TINTS = [[220, 239, 223], [219, 227, 241], [241, 228, 214]];
+const PICTURES = HEIGHTS.map((h, i) => png(1280, h, TINTS[i]));
+const THUMB = png(160, 100, [45, 58, 79]);
+const screen = i => ({ kind: 'html', html: `<img src="${PICTURES[i % 3]}" width="1280" height="${HEIGHTS[i % 3]}" alt="" style="display:block;max-width:100%;height:auto">` });
+const TALL_BEFORE = 900;
+const tall = (text, height) => ({ kind: 'html', html: `<div style="height:${height}px;display:flex;align-items:center;justify-content:center;font:600 16px/1.4 sans-serif;background:#f1e4d6">${text}</div>` });
+const plain = text => ({ kind: 'html', html: `<div style="height:220px;display:flex;align-items:center;justify-content:center;font:600 16px/1.4 sans-serif;background:#dbe3f1">${text}</div>` });
+const SHOTS = Array.from({ length: 15 }, (_, i) => ({
+  title: `Screen ${i + 1}`,
+  ...(i < 12 && { thumb: THUMB }),
+  ...(i === 1 && { summary: 'The save button moved to the foot.' }),
+  after: screen(i),
+  ...(i === 0 && { before: plain('Screen 1 before') }),
+  ...(i === 8 && { before: tall('Screen 9 before', TALL_BEFORE) }),
+}));
+const STRIP = { kind: 'strip', title: 'Pictures', shots: SHOTS };
+const TARGET = { kind: 'html', html: '<div style="height:220px;display:flex;align-items:center;justify-content:center;font:600 16px/1.4 sans-serif;background:#dbe3f1"><b>Target</b></div>' };
+const SENT_STRIP = { kind: 'strip', title: 'Sent pictures', shots: [{ title: 'Plain', after: plain('Plain') }, { title: 'Pinned', after: TARGET }] };
+const TALL_AFTER = 1400;
+const GROW_FROM = 200;
+const GROW_STEP = 40;
+const TALL_GROW_FROM = 900;
+const TALL_GROW_STEP = 300;
+const growing = (from, step) => ({ kind: 'html', html: `<div id="rows" style="font:600 16px/1.4 sans-serif;background:#dbe3f1"><div style="height:${from}px">Grows</div></div><script>addEventListener('message', function (e) { if (e.data !== 'grow') return; var r = document.createElement('div'); r.style.height = '${step}px'; r.textContent = 'row'; document.getElementById('rows').appendChild(r); });</script>` });
+const WIDE_CONTENT = 960;
+const WINDOW_TALL = 700;
+const GROW = `document.querySelector('.round-current .strip-shot-current iframe.html-stage').contentWindow.postMessage('grow', '*')`;
+const EDGES = { kind: 'strip', title: 'Edges', shots: [
+  { title: 'Window-sized', after: { kind: 'html', html: '<style>body { margin: 8px !important; min-height: 100vh; background: #dbe3f1; }</style><p>Sized to its window</p>' } },
+  { title: 'Commented', after: tall('<b>Commented</b>', TALL_AFTER) },
+  { title: 'Growing', after: growing(GROW_FROM, GROW_STEP) },
+  { title: 'Tall, growing', after: growing(TALL_GROW_FROM, TALL_GROW_STEP) },
+  { title: 'Window-sized, wide', after: { kind: 'html', html: `<div style="width:${WIDE_CONTENT}px">Wider than the frame under 1000px</div><style>body { margin: 8px !important; min-height: 100vh; background: #dbe3f1; }</style>` } },
+  { title: 'Window-sized, commented', after: { kind: 'html', html: `<div style="height:${WINDOW_TALL}px"><b>Window-sized, commented</b></div><style>body { margin: 8px !important; min-height: 100vh; background: #f1e4d6; }</style>` } },
+] };
+const QUESTION = { kind: 'question', prompt: 'Merge?', widget: 'single', options: [{ label: 'Merge' }, { label: 'Hold' }] };
 
 const MEASURE = `(function () {
-  function box(el) { if (!el) return null; var r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, height: r.height }; }
+  function box(el) { if (!el) return null; var r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; }
+  function shows(el) { return !!el && el.checkVisibility({ checkVisibilityCSS: true }); }
+  var current = document.querySelector('.round-current');
   var strip = document.querySelector('.round-current .strip-block');
-  var row = strip.querySelector('.strip-row');
+  if (!strip) return { round: current ? Number(current.getAttribute('data-round')) : null };
+  var shots = [].slice.call(strip.querySelectorAll('.strip-shot'));
+  var shown = shots.filter(shows);
+  var one = shown.length === 1 ? shown[0] : null;
+  var frame = one ? one.querySelector('.stage-wrap iframe.html-stage') : null;
+  var block = frame ? frame.closest('.html-block') : null;
+  var before = one ? one.querySelector('details.strip-before') : null;
+  var beforeFrame = before ? before.querySelector('iframe.html-stage') : null;
   return {
-    row: { box: box(row), scrollWidth: row.scrollWidth, clientWidth: row.clientWidth },
-    page: { scrollWidth: document.documentElement.scrollWidth, clientWidth: document.documentElement.clientWidth },
-    shots: [].slice.call(row.children).map(function (s) {
-      var before = s.querySelector('details.strip-before');
+    round: current ? Number(current.getAttribute('data-round')) : null,
+    title: (strip.querySelector('.card-head .card-title') || {}).textContent || '',
+    shown: shown.map(function (s) { return Number(s.getAttribute('data-shot')); }),
+    at: shows(strip.querySelector('.strip-nav')) ? strip.querySelector('.strip-at').textContent : null,
+    frame: frame ? { box: box(frame), reported: frame.__cbStageContentH || 0, classes: block.className, foldBar: shows(block.querySelector('.stage-fold')) } : null,
+    before: before ? { open: before.open, stage: box(beforeFrame), reported: beforeFrame.__cbStageContentH || 0, classes: beforeFrame.closest('.html-block').className } : null,
+    nav: shows(strip.querySelector('.strip-nav')),
+    navInHead: (function () {
+      var nav = strip.querySelector('.strip-nav');
+      var title = one ? one.querySelector('.strip-shot-title') : null;
+      return !!title && nav.parentElement === one.querySelector('.html-block > .card-head') && nav.nextElementSibling === title;
+    })(),
+    headRow: one ? ['.strip-nav', '.strip-shot-title', '.comment-btn'].map(function (sel) { return box(one.querySelector('.html-block > .card-head > ' + sel)); }) : null,
+    jumpRow: shows(strip.querySelector('.strip-jumps')),
+    jumpBox: box(strip.querySelector('.strip-jumps')),
+    jumps: [].slice.call(strip.querySelectorAll('.strip-jump')).map(function (j) {
       return {
-        box: box(s),
-        after: box(s.querySelector('.stage-wrap')),
-        beforeOpen: before ? before.open : null,
-        beforeStage: before ? box(before.querySelector('.stage-wrap')) : null,
-        noteOpen: s.querySelector('details.strip-note') ? s.querySelector('details.strip-note').open : null,
+        n: j.querySelector('.strip-jump-n').textContent,
+        img: !!j.querySelector('img.strip-jump-thumb'),
+        chip: j.classList.contains('strip-jump-chip'),
+        current: j.getAttribute('aria-current') === 'true',
+        seen: shows(j.querySelector('.strip-jump-seen')),
+        notes: shows(j.querySelector('.strip-jump-notes')) ? j.querySelector('.strip-jump-notes').textContent : '',
+        label: j.getAttribute('aria-label'),
       };
     }),
+    shots: shown.map(function (s) { return box(s); }),
+    heights: shown.map(function (s) { var f = s.querySelector('iframe.html-stage'); return { box: f.getBoundingClientRect().height, reported: f.__cbStageContentH || 0 }; }),
+    row: box(strip.querySelector('.strip-row')),
+    focus: document.activeElement === strip ? 'strip' : document.activeElement && document.activeElement.closest('.strip-block') ? 'in-strip' : 'outside',
+    blocks: shots.map(function (s) { return s.querySelector('.html-block').className.split(" ").filter(function (c) { return c === "stage-folded" || c === "stage-opened"; }).join(' '); }),
+    page: { scrollWidth: document.documentElement.scrollWidth, clientWidth: document.documentElement.clientWidth },
   };
 })()`;
 
@@ -51,9 +103,50 @@ async function settle(tab) {
   for (;;) {
     await sleep(100);
     const now = JSON.stringify(await tab.evalPage(MEASURE));
-    if (now !== last) { last = now; since = Date.now(); } else if (Date.now() - since >= 500) return JSON.parse(now);
+    if (now !== last) { last = now; since = Date.now(); } else if (Date.now() - since >= 600) return JSON.parse(now);
     if (Date.now() >= deadline) throw new Error('layout never held still');
   }
+}
+
+async function centreOf(tab, expr) {
+  return tab.evalPage(`(function () {
+    var el = ${expr};
+    el.scrollIntoView({ block: 'center' });
+    var r = el.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  })()`);
+}
+
+const SHOWN = `document.querySelector('.round-current .strip-shot.strip-shot-current')`;
+const click = async (tab, expr) => { await clickAt(tab, await centreOf(tab, expr)); return settle(tab); };
+const step = (tab, dir) => click(tab, `document.querySelector('.round-current .strip-nav .strip-step[data-strip-step="${dir}"]')`);
+const jump = (tab, n) => click(tab, `document.querySelector('.round-current .strip-jump[data-shot="${n}"]')`);
+const near = (a, b, slack) => Math.abs(a - b) <= slack;
+
+async function stillPin(tab) {
+  let last = null;
+  let since = Date.now();
+  const deadline = Date.now() + 20000;
+  for (;;) {
+    await sleep(100);
+    const now = JSON.stringify(await tab.evalPage(`(function () { var pin = document.querySelector('.round-current .strip-shot-current .anchor-pin'); return { left: parseFloat(pin.style.left), top: parseFloat(pin.style.top) }; })()`));
+    if (now !== last) { last = now; since = Date.now(); } else if (Date.now() - since >= 600) return JSON.parse(now);
+    if (Date.now() >= deadline) throw new Error('the pin never held still');
+  }
+}
+
+function assertDrawnWhole(f, label) {
+  assert.ok(f.box.height >= f.reported + 2 - 0.5, `${label}: the frame is ${f.box.height}px for a ${f.reported}px shot`);
+  assert.deepEqual(f.classes.split(/\s+/).filter(c => /^stage-(folded|scrolls)$/.test(c)), [], `${label}: neither folded nor scrolling inside`);
+}
+
+function assertWhole(m, height, label) {
+  const f = m.frame;
+  const drawn = (f.box.width - 2) * height / 1280;
+  assert.ok(near(f.reported, drawn, 2), `${label}: the shot reports ${f.reported}px tall, its picture drawn inside a ${f.box.width}px frame is ${drawn.toFixed(1)}px`);
+  assert.ok(f.box.height >= f.reported + 2 - 0.5, `${label}: the frame is ${f.box.height}px for a ${f.reported}px shot`);
+  assert.equal(f.foldBar, false, `${label}: no fold bar`);
+  assert.deepEqual(f.classes.split(/\s+/).filter(c => /^stage-(folded|opened|scrolls)$/.test(c)), [], `${label}: neither folded nor scrolling inside`);
 }
 
 async function main() {
@@ -62,56 +155,329 @@ async function main() {
   try {
     const port = await daemon.port();
     const origin = `http://127.0.0.1:${port}`;
-    const posted = await postJson(`${origin}/api/board`, BOARD, daemon.secret);
-    assert.ok(posted.url, JSON.stringify(posted));
-    const url = `${origin}${new URL(posted.url).pathname}`;
+    const first = await postJson(`${origin}/api/board`, { title: 'strip browser check', blocks: [SENT_STRIP, QUESTION] }, daemon.secret);
+    await postJson(`${origin}/api/board/${first.boardId}/submit`, { action: 'send', round: 1, answers: [{ id: 'q1', status: 'answered', choice: 'Merge', note: '' }], comments: [{ blockId: 'h2', anchor: { kind: 'dom', ref: '1.1', hint: 'Target' }, text: 'here' }] }, daemon.secret);
+    const second = await postJson(`${origin}/api/board`, { boardId: first.boardId, blocks: [STRIP, QUESTION] }, daemon.secret);
+    assert.equal(second.round, 2, `setup: the strip is round 2: ${JSON.stringify(second)}`);
+    const url = `${origin}${new URL(first.url).pathname}`;
+    const edges = await postJson(`${origin}/api/board`, { title: 'strip edges', blocks: [EDGES, QUESTION] }, daemon.secret);
+    await postJson(`${origin}/api/board/${edges.boardId}/submit`, { action: 'send', round: 1, answers: [{ id: 'q1', status: 'answered', choice: 'Hold', note: '' }], comments: [{ blockId: 'h2', anchor: { kind: 'dom', ref: '1.1', hint: 'Commented' }, text: 'keep in view' }, { blockId: 'h6', anchor: { kind: 'dom', ref: '1.1', hint: 'Window-sized, commented' }, text: 'keep in view too' }] }, daemon.secret);
+    const edgesUrl = `${origin}${new URL(edges.url).pathname}`;
     await withChrome({ tag: 'cb-strip' }, async ({ send, onEvent }) => {
       const cookie = sessionToken(daemon.secret);
 
-      const desk = await openTab(send, onEvent, url, cookie, { width: 1440, height: 1200, theme: 'light', expr: 'true' });
+      const desk = await openTab(send, onEvent, url, cookie, { width: 1440, height: 1000, theme: 'light', expr: 'true' });
       try {
-        const m = await settle(desk);
-        await row('at 1440px the after shots sit in one row, left to right, each stage drawn', () => {
-          const tops = m.shots.map(s => Math.round(s.box.top));
-          assert.deepEqual(tops, tops.map(() => tops[0]));
-          m.shots.slice(1).forEach((s, i) => assert.ok(s.box.left > m.shots[i].box.right, `shot ${i + 2} starts right of shot ${i + 1}`));
-          m.shots.forEach((s, i) => assert.ok(s.after.height >= 200, `shot ${i + 1}'s after stage is ${s.after.height}px tall`));
-          assert.ok(m.page.scrollWidth <= m.page.clientWidth, 'the page itself never scrolls sideways');
+        await desk.evalPage(`document.documentElement.style.scrollBehavior = 'auto'`);
+        let m = await settle(desk);
+        await row('at 1440px the strip shows one screen, its 1280px shot drawn at least 1000px wide and whole', () => {
+          assert.equal(m.round, 2);
+          assert.deepEqual(m.shown, [1]);
+          assert.equal(m.at, '1 of 15');
+          assert.ok(m.frame.box.width >= 1000, `the shot draws ${m.frame.box.width}px wide`);
+          assertWhole(m, 800, 'screen 1');
+          assert.equal(m.nav, true, 'one previous, count and next on the strip');
+          assert.equal(m.navInHead, true, 'they sit in the shown screen\'s head, before its title');
+          const [nav, title, comment] = m.headRow;
+          assert.ok(nav.right <= title.left && title.right <= comment.left, `previous, count and next, then the title, then Comment, left to right: ${JSON.stringify(m.headRow)}`);
+          assert.ok([title, comment].every(b => near(b.top + b.height / 2, nav.top + nav.height / 2, 3)), `on one line: ${JSON.stringify(m.headRow)}`);
+          assert.ok(m.jumpBox.top >= m.shots[0].bottom, `the jump row starts at ${m.jumpBox.top}px, under the shot ending at ${m.shots[0].bottom}px`);
+          assert.ok(m.page.scrollWidth <= m.page.clientWidth, 'the page never scrolls sideways');
         });
-        await row('each before and each note starts closed', () => {
-          assert.deepEqual(m.shots.map(s => s.beforeOpen), [false, false, null, false]);
-          assert.deepEqual(m.shots.map(s => s.noteOpen), [null, false, null, null]);
+
+        await row('previous and next step the screens, wrap at both ends, and the count reads "n of 15"', async () => {
+          const seen = [];
+          m = await step(desk, -1);
+          seen.push([m.shown, m.at, m.navInHead]);
+          m = await step(desk, 1);
+          seen.push([m.shown, m.at, m.navInHead]);
+          m = await step(desk, 1);
+          m = await step(desk, 1);
+          seen.push([m.shown, m.at, m.navInHead]);
+          assert.deepEqual(seen, [[[15], '15 of 15', true], [[1], '1 of 15', true], [[3], '3 of 15', true]]);
         });
-        await desk.evalPage(`document.querySelectorAll('.round-current .strip-shot')[1].querySelector('details.strip-before > summary').click()`);
-        const opened = await settle(desk);
-        await row('a click on Before opens that shot\'s before stage under its after, drawn, and no other', () => {
-          assert.deepEqual(opened.shots.map(s => s.beforeOpen), [false, true, null, false]);
-          const s = opened.shots[1];
-          assert.ok(s.beforeStage.height >= 200, `the before stage is ${s.beforeStage.height}px tall`);
-          assert.ok(s.beforeStage.top >= s.after.bottom, 'the before sits under the after');
+
+        await row('a screen hidden since load draws whole when shown, past the 600px fold, and again after the window changed width while it was hidden', async () => {
+          m = await step(desk, -1);
+          assert.deepEqual(m.shown, [2]);
+          assertWhole(m, HEIGHTS[1], 'screen 2 first shown');
+          assert.ok(m.frame.box.height > 3000, `screen 2 stands ${m.frame.box.height}px`);
+          m = await step(desk, 1);
+          await desk.sp('Emulation.setDeviceMetricsOverride', { width: 1200, height: 1000, deviceScaleFactor: 1, mobile: false });
+          m = await step(desk, -1);
+          assert.deepEqual(m.shown, [2]);
+          assertWhole(m, HEIGHTS[1], 'screen 2 shown again at 1200px');
+          await desk.sp('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+          m = await settle(desk);
+          assertWhole(m, HEIGHTS[1], 'screen 2 back at 1440px');
         });
+
+        await row('the jump row holds one entry per screen in order, a picture where the shot carries a thumb and a numbered chip where not, the current one marked', async () => {
+          m = await jump(desk, 9);
+          assert.deepEqual(m.shown, [9]);
+          assert.equal(m.at, '9 of 15');
+          assert.equal(m.jumpRow, true);
+          assert.deepEqual(m.jumps.map(j => [j.n, j.img, j.chip]), SHOTS.map((s, i) => [String(i + 1), i < 12, i >= 12]));
+          assert.deepEqual(m.jumps.map((j, i) => j.current ? i + 1 : 0).filter(Boolean), [9]);
+        });
+
+        await row('the shown screen\'s Before opens under its click, and a comment on its after and its before counts 2 on its jump entry; the screens opened in this tab are ticked', async () => {
+          assert.equal(m.before.open, false, 'the before starts folded');
+          m = await click(desk, `${SHOWN}.querySelector('details.strip-before > summary')`);
+          assert.equal(m.before.open, true);
+          assert.ok(m.before.stage.top >= m.frame.box.bottom, `the before starts at ${m.before.stage.top}px, under its after ending at ${m.frame.box.bottom}px`);
+          assert.ok(near(m.before.reported, TALL_BEFORE, 1), `setup: the before reports ${m.before.reported}px, past the 600px fold`);
+          assert.ok(m.before.stage.height >= m.before.reported + 2 - 0.5, `the before draws whole: ${m.before.stage.height}px for ${m.before.reported}px`);
+          assert.deepEqual(m.before.classes.split(/\s+/).filter(c => /^stage-(folded|opened|scrolls)$/.test(c)), [], 'the before neither folds nor scrolls inside');
+          for (const side of ['.round-current .strip-shot-current > .html-block', '.round-current .strip-shot-current details.strip-before .html-block']) {
+            await desk.evalPage(`(function () {
+              var block = document.querySelector('${side}');
+              block.querySelector('.comment-btn').click();
+              var form = block.querySelector('.comment-form');
+              form.querySelector('input[type=text]').value = 'check this';
+              form.requestSubmit();
+            })()`);
+          }
+          m = await settle(desk);
+          assert.deepEqual(m.jumps.map((j, i) => j.notes ? [i + 1, j.notes] : null).filter(Boolean), [[9, '2']]);
+          assert.deepEqual(m.jumps.map((j, i) => j.seen ? i + 1 : 0).filter(Boolean), [1, 2, 3, 9, 15]);
+          assert.deepEqual([m.jumps[8].label, m.jumps[3].label, m.jumps[0].label], ['Screen 9: Screen 9, opened, 2 comments', 'Screen 4: Screen 4', 'Screen 1: Screen 1, opened']);
+        });
+
+        await row('with focus inside the viewer the arrow keys step screens and the round stays; with focus outside they flip rounds', async () => {
+          m = await click(desk, `document.querySelector('.round-current .strip-block > .card-head .card-title')`);
+          assert.equal(m.focus, 'strip', 'setup: a click on the strip\'s head puts focus in the viewer');
+          await pressKey(desk, 'ArrowRight');
+          m = await settle(desk);
+          assert.deepEqual([m.round, m.shown], [2, [10]]);
+          await pressKey(desk, 'ArrowLeft');
+          await pressKey(desk, 'ArrowLeft');
+          m = await settle(desk);
+          assert.deepEqual([m.round, m.shown], [2, [8]]);
+          m = await click(desk, `document.querySelector('.round-current .question-prompt')`);
+          assert.equal(m.focus, 'outside');
+          await pressKey(desk, 'ArrowLeft');
+          m = await settle(desk);
+          assert.equal(m.round, 1, 'ArrowLeft outside the viewer flips to round 1');
+          await pressKey(desk, 'ArrowRight');
+          m = await settle(desk);
+          assert.deepEqual([m.round, m.shown], [2, [8]]);
+        });
+
+        await row('after a click on next, the arrow keys step the screen and the round stays, and Enter on next steps again', async () => {
+          m = await step(desk, 1);
+          assert.deepEqual([m.round, m.shown, m.focus], [2, [9], 'in-strip']);
+          await pressKey(desk, 'ArrowRight');
+          m = await settle(desk);
+          assert.deepEqual([m.round, m.shown], [2, [10]]);
+          await pressKey(desk, 'Enter');
+          m = await settle(desk);
+          assert.deepEqual([m.round, m.shown, m.at, m.navInHead], [2, [11], '11 of 15', true]);
+          await pressKey(desk, 'ArrowLeft');
+          await pressKey(desk, 'ArrowLeft');
+          await pressKey(desk, 'ArrowLeft');
+          m = await settle(desk);
+          assert.deepEqual([m.round, m.shown], [2, [8]]);
+        });
+
+        await row('a live update of the round keeps the reviewer on the screen they were on, and its ticks', async () => {
+          m = await jump(desk, 9);
+          const id = await desk.evalPage(`document.querySelector('.round-current .strip-block').getAttribute('data-block-id')`);
+          await postJson(`${origin}/api/board`, { boardId: first.boardId, blocks: [{ ...STRIP, id, title: 'Pictures, amended' }] }, daemon.secret);
+          await desk.until(`document.querySelector('.round-current .strip-block .card-title').textContent === 'Pictures, amended'`, 'the amend');
+          m = await settle(desk);
+          assert.deepEqual([m.round, m.shown, m.at, m.navInHead], [2, [9], '9 of 15', true]);
+          assert.deepEqual(m.jumps.map((j, i) => j.seen ? i + 1 : 0).filter(Boolean), [1, 2, 3, 8, 9, 10, 11, 15]);
+          assertWhole(m, HEIGHTS[8 % 3], 'screen 9 after the update');
+        });
+
+        await row('in a sent round the viewer still steps, and a comment pinned on a screen hidden since load sits on its element once shown', async () => {
+          m = await click(desk, `document.querySelector('.round-current .question-prompt')`);
+          await pressKey(desk, 'ArrowLeft');
+          m = await settle(desk);
+          assert.deepEqual([m.round, m.shown, m.at], [1, [1], '1 of 2']);
+          m = await step(desk, 1);
+          assert.deepEqual(m.shown, [2]);
+          const pin = await desk.until(`(function () {
+            var frame = document.querySelector('.round-current .strip-shot-current iframe.html-stage');
+            var pin = document.querySelector('.round-current .strip-shot-current .anchor-pin');
+            if (!frame || !pin || !pin.style.left) return null;
+            return { left: parseFloat(pin.style.left), top: parseFloat(pin.style.top), width: frame.getBoundingClientRect().width, height: frame.getBoundingClientRect().height };
+          })()`, 'the pin');
+          const settled = await stillPin(desk);
+          assert.ok(near(settled.left, pin.width / 2, 60) && near(settled.top, 110, 20), `the pin sits at ${JSON.stringify(settled)} in a ${pin.width}x${pin.height} frame, its element centred`);
+          m = await click(desk, `document.querySelector('.round-current .question-prompt')`);
+          await pressKey(desk, 'ArrowRight');
+          m = await settle(desk);
+          assert.equal(m.round, 2);
+        });
+
         if (SHOT_FILE) {
-          const bottom = await desk.evalPage(`document.querySelector('.round-current .strip-block').getBoundingClientRect().bottom`);
-          const shot = await desk.sp('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: 1440, height: Math.ceil(bottom + 24), scale: 1 } });
+          m = await jump(desk, 2);
+          const rect = await desk.evalPage(`(function () { window.scrollTo(0, 0); var r = document.querySelector('.strip-block').getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; })()`);
+          await desk.sp('Emulation.setDeviceMetricsOverride', { width: 1440, height: Math.ceil(rect.bottom + 24), deviceScaleFactor: 1, mobile: false });
+          await settle(desk);
+          const shot = await desk.sp('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: Math.max(0, rect.top - 24), width: 1440, height: Math.ceil(rect.bottom - rect.top + 48), scale: 1 } });
           writeFileSync(SHOT_FILE, Buffer.from(shot.data, 'base64'));
           console.log(`wrote ${SHOT_FILE}`);
         }
       } finally { await desk.close(); }
 
+      const wide = await openTab(send, onEvent, edgesUrl, cookie, { width: 1440, height: 1000, theme: 'light', expr: 'true' });
+      try {
+        await wide.evalPage(`document.documentElement.style.scrollBehavior = 'auto'`);
+        let m;
+        await row('a mock sized to its window settles in the viewer at its first height and never grows', async () => {
+          m = await settle(wide);
+          assert.deepEqual(m.shown, [1]);
+          assert.ok(m.frame.box.height < 400, `the window-sized mock stands ${m.frame.box.height}px`);
+          await sleep(1000);
+          const later = await settle(wide);
+          assert.equal(later.frame.box.height, m.frame.box.height, 'a second later it stands where it settled');
+        });
+
+        await row('a mock sized to its window keeps its first height while the window changes width', async () => {
+          const seen = [];
+          for (const width of [1300, 1200, 1440]) {
+            await wide.sp('Emulation.setDeviceMetricsOverride', { width, height: 1000, deviceScaleFactor: 1, mobile: false });
+            seen.push([width, (await settle(wide)).frame.box.height]);
+          }
+          assert.deepEqual(seen, [[1300, m.frame.box.height], [1200, m.frame.box.height], [1440, m.frame.box.height]]);
+        });
+
+        await row('a comment stored on a screen counts on its jump entry, and that screen keeps its opened mark in the viewer, drawn whole', async () => {
+          assert.deepEqual(m.jumps.map(j => j.notes), ['', '1', '', '', '', '1']);
+          m = await jump(wide, 2);
+          assert.deepEqual(m.shown, [2]);
+          assert.ok(near(m.frame.reported, TALL_AFTER, 1), `setup: the screen reports ${m.frame.reported}px`);
+          assert.ok(m.frame.box.height >= m.frame.reported + 2 - 0.5, `drawn whole: ${m.frame.box.height}px for ${m.frame.reported}px`);
+          assert.equal(m.blocks[1], 'stage-opened');
+        });
+
+        await row('a live resize under 560px stacks every screen with no viewer controls, the commented screen opened and not folded; back over it, the viewer returns on the same screen', async () => {
+          await wide.sp('Emulation.setDeviceMetricsOverride', { width: 500, height: 1000, deviceScaleFactor: 1, mobile: false });
+          m = await settle(wide);
+          assert.deepEqual([m.shown, m.nav, m.jumpRow], [[1, 2, 3, 4, 5, 6], false, false]);
+          assert.equal(m.blocks[1], 'stage-opened');
+          assert.ok(m.heights[1].box >= m.heights[1].reported + 2 - 0.5 && m.heights[1].box > 600, `the commented screen stands ${m.heights[1].box}px for ${m.heights[1].reported}px`);
+          await wide.sp('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+          m = await settle(wide);
+          assert.deepEqual([m.shown, m.at, m.nav, m.jumpRow], [[2], '2 of 6', true, true]);
+          assert.equal(m.blocks[1], 'stage-opened');
+          assert.ok(m.frame.box.height >= m.frame.reported + 2 - 0.5, `drawn whole again: ${m.frame.box.height}px for ${m.frame.reported}px`);
+        });
+
+        await row('a screen that grows twice by the same step after load draws whole after each step', async () => {
+          m = await jump(wide, 3);
+          assert.ok(near(m.frame.reported, GROW_FROM, 1), `setup: the screen reports ${m.frame.reported}px`);
+          assertDrawnWhole(m.frame, 'before it grows');
+          for (const n of [1, 2]) {
+            await wide.evalPage(GROW);
+            m = await settle(wide);
+            assert.ok(near(m.frame.reported, GROW_FROM + n * GROW_STEP, 1), `setup: after step ${n} the screen reports ${m.frame.reported}px`);
+            assertDrawnWhole(m.frame, `after step ${n}`);
+          }
+        });
+
+        await row('a screen past the 600px fold that grows after its first report draws whole after each step', async () => {
+          m = await jump(wide, 4);
+          assert.ok(near(m.frame.reported, TALL_GROW_FROM, 1), `setup: the screen reports ${m.frame.reported}px`);
+          assertDrawnWhole(m.frame, 'before it grows');
+          for (const n of [1, 2]) {
+            await wide.evalPage(GROW);
+            m = await settle(wide);
+            assert.ok(near(m.frame.reported, TALL_GROW_FROM + n * TALL_GROW_STEP, 1), `setup: after step ${n} the screen reports ${m.frame.reported}px`);
+            assertDrawnWhole(m.frame, `after step ${n}`);
+          }
+        });
+
+        const resize = width => wide.sp('Emulation.setDeviceMetricsOverride', { width, height: 1000, deviceScaleFactor: 1, mobile: false });
+
+        await row('an opened screen sized to its window keeps its wide height through three round trips across 560px', async () => {
+          m = await jump(wide, 6);
+          assert.equal(m.blocks[5], 'stage-opened');
+          const wideHeight = m.frame.box.height;
+          assert.ok(wideHeight > 584, `setup: the screen stands ${wideHeight}px in the viewer`);
+          const seen = [];
+          for (let n = 0; n < 3; n++) {
+            await resize(500);
+            const stacked = await settle(wide);
+            assert.equal(stacked.blocks[5], 'stage-opened');
+            await resize(1440);
+            m = await settle(wide);
+            assert.deepEqual(m.shown, [6]);
+            seen.push([stacked.heights[5].box, m.frame.box.height]);
+          }
+          assert.deepEqual(seen.map(s => s[1]), [wideHeight, wideHeight, wideHeight], `the heights stacked and back in the viewer: ${JSON.stringify(seen)}`);
+        });
+      } finally { await wide.close(); }
+
       const phone = await openPhone(send, onEvent, url, cookie, { theme: 'dark', expr: 'true' });
       try {
         const m = await settle(phone);
-        await row('on a 390px phone the shots stack in one column, full width, and nothing scrolls sideways', () => {
-          m.shots.slice(1).forEach((s, i) => assert.ok(s.box.top >= m.shots[i].box.bottom, `shot ${i + 2} sits under shot ${i + 1}`));
-          m.shots.forEach((s, i) => assert.ok(Math.abs(s.box.left - m.shots[0].box.left) < 1 && s.box.right <= m.row.box.right + 1, `shot ${i + 1} spans the column`));
-          assert.ok(m.row.scrollWidth <= m.row.clientWidth, 'the row never scrolls sideways');
+        await row('on a 390px phone the strip is a stack of every screen at full width, with no viewer controls', () => {
+          assert.deepEqual(m.shown, SHOTS.map((s, i) => i + 1));
+          m.shots.slice(1).forEach((s, i) => assert.ok(s.top >= m.shots[i].bottom, `screen ${i + 2} sits under screen ${i + 1}`));
+          m.shots.forEach((s, i) => assert.ok(near(s.left, m.row.left, 1) && near(s.right, m.row.right, 1), `screen ${i + 1} spans the column`));
+          assert.deepEqual([m.nav, m.jumpRow], [false, false]);
           assert.ok(m.page.scrollWidth <= m.page.clientWidth, 'the page never scrolls sideways');
+        });
+        await row('on a 390px phone a screen taller than 600px folds at the cap behind its Show full height bar, as before the viewer', async () => {
+          const tall = await phone.until(`(function () {
+            var shot = document.querySelector('.round-current .strip-shot[data-shot="2"]');
+            var block = shot.querySelector('.html-block');
+            if (!block.classList.contains('stage-folded')) { block.scrollIntoView({ block: 'center' }); return null; }
+            var bar = block.querySelector('.stage-fold');
+            return { frame: block.querySelector('iframe.html-stage').getBoundingClientRect().height, reported: block.querySelector('iframe.html-stage').__cbStageContentH, bar: bar.checkVisibility({ checkVisibilityCSS: true }), label: bar.textContent.trim() };
+          })()`, 'screen 2 folding on the phone');
+          assert.ok(tall.reported > 600, `setup: screen 2 is ${tall.reported}px tall on the phone`);
+          assert.deepEqual([tall.frame, tall.bar, tall.label], [600, true, 'Show full height']);
         });
         if (SHOT_FILE) {
           const shot = await phone.sp('Page.captureScreenshot', { format: 'png' });
           writeFileSync(SHOT_FILE.replace(/\.png$/, '-phone.png'), Buffer.from(shot.data, 'base64'));
         }
       } finally { await phone.close(); }
+    });
+
+    await withChrome({ tag: 'cb-strip-bar', classicScrollbars: true }, async ({ send, onEvent }) => {
+      const desk = await openTab(send, onEvent, url, sessionToken(daemon.secret), { width: 1440, height: 1000, theme: 'light', expr: 'true' });
+      try {
+        await desk.evalPage(`document.documentElement.style.scrollBehavior = 'auto'`);
+        await row('under classic scrollbars, at 1440px the shown screen\'s 1280px shot draws whole at the frame\'s full width', async () => {
+          const m = await settle(desk);
+          assert.deepEqual(m.shown, [1]);
+          assertWhole(m, 800, 'screen 1');
+        });
+        await row('under classic scrollbars, a screen hidden since load draws whole at the frame\'s full width when shown, past the 600px fold', async () => {
+          const m = await jump(desk, 2);
+          assert.deepEqual(m.shown, [2]);
+          assertWhole(m, HEIGHTS[1], 'screen 2');
+        });
+      } finally { await desk.close(); }
+
+      const wide = await openTab(send, onEvent, edgesUrl, sessionToken(daemon.secret), { width: 1440, height: 1000, theme: 'light', expr: 'true' });
+      try {
+        await wide.evalPage(`document.documentElement.style.scrollBehavior = 'auto'`);
+        await settle(wide);
+        const resize = width => wide.sp('Emulation.setDeviceMetricsOverride', { width, height: 1000, deviceScaleFactor: 1, mobile: false });
+        await row('a mock sized to its window that draws a sideways scrollbar under some window width keeps its height through three round trips across that width', async () => {
+          const m = await jump(wide, 5);
+          assert.ok(m.frame.box.width - 2 > WIDE_CONTENT + 16, `setup: at 1440px the frame is ${m.frame.box.width}px, wide enough for the mock`);
+          const at1440 = m.frame.box.height;
+          const seen = [];
+          for (let n = 0; n < 3; n++) {
+            await resize(900);
+            const narrowed = await settle(wide);
+            assert.ok(narrowed.frame.box.width - 2 < WIDE_CONTENT, `setup: at 900px the frame is ${narrowed.frame.box.width}px, narrower than the mock`);
+            assert.ok(narrowed.frame.reported > m.frame.reported, `setup: the sideways scrollbar adds to the report, ${narrowed.frame.reported}px at 900px for ${m.frame.reported}px at 1440px`);
+            await resize(1440);
+            seen.push([narrowed.frame.box.height, (await settle(wide)).frame.box.height]);
+          }
+          assert.deepEqual(seen.map(s => s[1]), [at1440, at1440, at1440], `the heights at 900px and back at 1440px: ${JSON.stringify(seen)}`);
+          assert.ok(seen.every(s => s[0] === seen[0][0]), `the height at 900px holds too: ${JSON.stringify(seen)}`);
+        });
+      } finally { await wide.close(); }
     });
   } finally {
     await daemon.stop();

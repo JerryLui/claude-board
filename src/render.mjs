@@ -42,6 +42,7 @@ import { SCRIPT_ASSET, STYLE_ASSET } from './assets.mjs';
 import { STATUS_TONES } from './card-status.mjs';
 import { ROUND_DOWNLOAD_BUTTON, HEAD_DOWNLOAD_BUTTON, MENU_DOWNLOAD_BUTTON, STAGE_MARGIN_RESET } from './round-export.mjs';
 import { MAX_IMAGE_BYTES, megabytes } from './post-limit.mjs';
+import { IMAGE_NAME } from './images.mjs';
 import { themeBootScript, themeToggle } from './theme.mjs';
 import { resolveComments, stripDaemonOnly } from './board.mjs';
 import { buildSteps, stepsToPath, pathToSteps, resolveSteps, videoIdentity, videoSecond } from './anchor.mjs';
@@ -1894,6 +1895,30 @@ export function stageAgentScript() {
    * function does not have yet -- an artifact that opts itself out, or a
    * shape test sturdier than a single geometry snapshot -- not a guess from
    * one number. */
+  // A frame the board draws whole has nothing to scroll down to, yet a
+  // classic scrollbar raised while its box was still short stays up after
+  // the box grows: Chrome keeps a bar the content would overflow without,
+  // and a picture scaled to the frame's width is that content, so the
+  // stage reports the picture at the narrower width and draws it beside an
+  // empty bar. Told it is drawn whole, the stage raises no vertical bar at
+  // all, and measures and draws at its full width. A sideways bar is left
+  // alone. The mock's own inline value is put back when it is not whole.
+  var ownOverflowY = null;
+  function applyWhole(whole) {
+    var root = document.documentElement;
+    if (!root) return;
+    if (whole && ownOverflowY === null) {
+      ownOverflowY = root.style.overflowY;
+      root.style.overflowY = 'hidden';
+    } else if (!whole && ownOverflowY !== null) {
+      root.style.overflowY = ownOverflowY;
+      ownOverflowY = null;
+    } else {
+      return;
+    }
+    reportHeightAfterLayout();
+  }
+
   function applyBand(top, bottom) {
     bandTop = top;
     if (!document.body) return;
@@ -2335,7 +2360,7 @@ export function stageAgentScript() {
   var heightConfirmQueued = false;
   function reportHeight() {
     var h = measureHeight();
-    post({ type: 'height', height: h });
+    post({ type: 'height', height: h, view: window.innerHeight });
     if (h === heightLast) return;
     heightLast = h;
     heightConfirm();
@@ -2641,6 +2666,10 @@ export function stageAgentScript() {
       if (typeof data.bottom !== 'number' || !isFinite(data.bottom) || data.bottom < 0) return;
       applyBand(data.top, data.bottom);
       reportModal();
+      return;
+    }
+    if (data.type === 'fit') {
+      applyWhole(data.whole === true);
       return;
     }
     if (data.type === 'height') {
@@ -3319,8 +3348,8 @@ function renderCompareBlock(block, board, commentsByBlock, historical, folds = t
 </section>`;
 }
 
-function renderStripShot(shot, n, board, commentsByBlock, historical) {
-  const title = `<span class="strip-shot-title">${escHtml(shot.title)}</span>`;
+function renderStripShot(shot, n, board, commentsByBlock, historical, nav = '') {
+  const title = `${nav}<span class="strip-shot-title">${escHtml(shot.title)}</span>`;
   const after = shot.after ? renderHtmlBlock(shot.after, board, commentsByBlock, historical, false, true, title) : '';
   const note = shot.summaryHtml
     ? `<details class="card-details strip-note"><summary>Note</summary><div class="md-content">${shot.summaryHtml}</div></details>`
@@ -3331,13 +3360,22 @@ function renderStripShot(shot, n, board, commentsByBlock, historical) {
   return `<div class="strip-shot" role="listitem" data-shot="${n}">${after}${note}${before}</div>`;
 }
 
+function renderStripJump(shot, n, boardId) {
+  const picture = typeof shot.thumb === 'string' && IMAGE_NAME.test(shot.thumb) ? `<img class="strip-jump-thumb" src="${escAttr(`${boardId}/${shot.thumb}`)}" alt="">` : '';
+  return `<button type="button" class="strip-jump${picture ? '' : ' strip-jump-chip'}" data-shot="${n}" title="${escAttr(shot.title)}">${picture}<span class="strip-jump-marks"><span class="strip-jump-n">${n}</span><span class="strip-jump-seen" hidden>\u2713</span><span class="strip-jump-notes" hidden></span></span></button>`;
+}
+
+const STRIP_NAV = `<span class="strip-nav"><button type="button" class="strip-step" data-strip-step="-1" aria-label="Previous screen">\u2039</button><span class="strip-at" aria-live="polite"></span><button type="button" class="strip-step" data-strip-step="1" aria-label="Next screen">\u203A</button></span>`;
+
 function renderStripBlock(block, board, commentsByBlock, historical) {
   const shots = block.shots || [];
   const count = `<span class="strip-count">${shots.length} ${shots.length === 1 ? 'screen' : 'screens'}</span>`;
+  const pictures = shots.some(shot => typeof shot.thumb === 'string');
   return `
 <section class="block strip-block" data-block-id="${escAttr(block.id)}" data-block-kind="strip">
   ${cardHead(cardTitle(block.title), count, statusChip(block.status))}${cardSummary(block)}
-  <div class="strip-row" role="list">${shots.map((shot, i) => renderStripShot(shot, i + 1, board, commentsByBlock, historical)).join('')}</div>
+  <div class="strip-row" role="list">${shots.map((shot, i) => renderStripShot(shot, i + 1, board, commentsByBlock, historical, i === 0 ? STRIP_NAV : '')).join('')}</div>
+  <div class="strip-jumps${pictures ? ' strip-jumps-pictures' : ''}" role="group" aria-label="Screens">${shots.map((shot, i) => renderStripJump(shot, i + 1, board.id)).join('')}</div>
   ${cardDetails(block)}
 </section>`;
 }

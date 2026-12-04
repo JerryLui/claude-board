@@ -461,7 +461,10 @@
    * new read-only affordance is one edit, not two that drift apart silently. */
   function staysLive(el) {
     return !!(el.classList && (el.classList.contains('pull-out') || el.classList.contains('fold-toggle')))
-      || isStageFoldToggle(el) || isCornerControl(el);
+      || isStageFoldToggle(el) || isCornerControl(el) || isStripControl(el);
+  }
+  function isStripControl(el) {
+    return !!(el.classList && (el.classList.contains('strip-step') || el.classList.contains('strip-jump')));
   }
   // A line of its own rather than a third term above, so a sibling control
   // joining the carve-out does not have to rewrite this one.
@@ -966,6 +969,7 @@
       var list = document.querySelector('div#comment-list-' + entry.blockId);
       if (list) list.appendChild(renderPendingCommentItem(entry, base + i));
     });
+    refreshStrips();
   }
 
   /** Page-scoped 'dom' pins for one block section. ADR.md entry 28 narrowed what
@@ -1067,6 +1071,8 @@
   // band a mock breathing a few pixels either side of it (a loader, an
   // animation) would put the Show full height bar in and out on every frame.
   var STAGE_FOLD_SLACK = 32;
+  // The phone breakpoint, held in step with src/styles.mjs's own.
+  var narrowWindow = window.matchMedia ? window.matchMedia('(max-width: 560px)') : null;
   // How long a smaller height has to hold before a stage shrinks to it. Growth
   // applies at once (content must never sit behind a scrollbar it does not
   // need); a shrink waits, so a mock whose height keeps moving does not jump
@@ -1262,6 +1268,7 @@
     // reader ever sees it unpadded. reportStageBand re-derives the CURRENT
     // frame itself, so this is a correct no-op on a frame that isn't it.
     reportStageBand();
+    tellStageFit(frame);
     if (layer) requestStagePositions(frame, blockId, layer);
   }
 
@@ -1363,6 +1370,10 @@
   //   __cbStageMatched   that report repeated the one before it
   //   __cbStageBox       the box height last applied (absent: the CSS 320px)
   //   __cbStageOpenBox   the snapshot an opened stage holds (0: not taken)
+  //   __cbStageView      the frame's own height the latest report was measured at
+  //   __cbStageViewHold  the box a strip's viewer moved to, the report and view
+  //                      that moved it, and the edge later reports are fitted
+  //                      with while the box stands there (holdStageEcho)
   //   __cbStageQueued    an animation frame is already booked to apply
   //   __cbStageShrinkTo / __cbStageShrinkTimer / __cbStageShrinkDue
   //                      a smaller box waiting out STAGE_SETTLE_MS
@@ -1408,6 +1419,7 @@
     // Download round's full-height copy, and applies nothing.
     frame.__cbStageMatched = h === frame.__cbStageContentH;
     frame.__cbStageContentH = h;
+    frame.__cbStageView = Number.isFinite(data.view) ? data.view : 0;
     if (isPageStage(frame)) return;
     scheduleStageHeight(frame);
   }
@@ -1545,6 +1557,10 @@
    *     measured mid-build (a mock whose script is still building it, an
    *     image still loading), and the real height arriving after it would
    *     fold the stage over the comment the mark was there to keep in view.
+   *   - A strip's screen in the viewer never folds, fits up to
+   *     STAGE_TRAVEL_CAP and keeps the opened mark it carries. Each move of
+   *     its box is held against its own echo, the box standing still while
+   *     the mock answers it (judgeStageEdge), in the viewer and stacked.
    *   - Whatever box those rules leave, the block is marked '.stage-scrolls'
    *     while the report is taller than it (markStageScrolls). */
   function applyStageHeight(frame) {
@@ -1556,11 +1572,14 @@
     // snapshot first among them), and a box that is written further down is
     // marked again where it is written, in setStageBox.
     markStageScrolls(frame, block);
-    var want = reported + STAGE_FRAME_EDGE;
-    if (block.classList.contains('stage-opened')) {
+    var want = reported + judgeStageEdge(frame);
+    var whole = !!frame.closest('.strip-shot') && stripViewerShown();
+    var opened = block.classList.contains('stage-opened');
+    if (whole) frame.__cbStageOpenBox = 0;
+    if (opened && !whole) {
       if (frame.__cbStageOpenBox) return;
       if (want > STAGE_HEIGHT_CAP) {
-        frame.__cbStageOpenBox = stageOpenBox(reported);
+        frame.__cbStageOpenBox = stageOpenBox(want);
         setStageBox(frame, block, frame.__cbStageOpenBox, 'opened');
         return;
       }
@@ -1568,16 +1587,17 @@
       setStageFoldState(block, null);
     }
     var current = frame.__cbStageBox || STAGE_HEIGHT_FLOOR;
-    var folds = !frame.closest('.choice-variant');
+    var cap = whole ? STAGE_TRAVEL_CAP : STAGE_HEIGHT_CAP;
+    var folds = !whole && !frame.closest('.choice-variant');
     var folded = block.classList.contains('stage-folded');
     // The fold state the block carries now. A box is written when the height
     // or this changes, so a stage reporting the same height again writes
     // nothing. Whether the frame scrolls inside is no part of it: that mark
     // follows the report with no box written (markStageScrolls).
-    var held = folded ? 'folded' : null;
-    var target, state = null;
-    if (want > STAGE_HEIGHT_CAP || (folded && want > STAGE_HEIGHT_CAP - STAGE_FOLD_SLACK)) {
-      target = STAGE_HEIGHT_CAP;
+    var held = folded ? 'folded' : block.classList.contains('stage-opened') ? 'opened' : null;
+    var target, state = whole && held === 'opened' ? 'opened' : null;
+    if (want > cap || (folded && want > cap - STAGE_FOLD_SLACK)) {
+      target = cap;
       if (folds) state = 'folded';
     } else {
       target = Math.max(STAGE_HEIGHT_MIN, want);
@@ -1587,11 +1607,13 @@
     }
     if (target >= current) {
       clearStageShrink(frame);
+      if (whole && target > current) holdStageEcho(frame, target, reported, want - reported);
       if (target !== current || state !== held) setStageBox(frame, block, target, state);
       return;
     }
     if (frame.__cbStageShrinkDue && frame.__cbStageShrinkTo === target) {
       clearStageShrink(frame);
+      if (whole) holdStageEcho(frame, target, reported, want - reported);
       setStageBox(frame, block, target, state);
       return;
     }
@@ -1604,6 +1626,51 @@
       frame.__cbStageShrinkDue = true;
       scheduleStageHeight(frame);
     }, STAGE_SETTLE_MS);
+  }
+
+  /** A mock sized in viewport units grows with the box it is given, so in
+   * the viewer, which fits the box to every report, it would grow without
+   * end. Its tell is the first report measured at the new box: it moved by
+   * exactly what the frame moved by. That report is its echo, and from then
+   * on every report is fitted with the edge the echo left (the box less the
+   * echo) until the box moves again: the echo and its repeats move nothing,
+   * and anything else moves the box by its difference from the echo, a
+   * sideways scrollbar coming and going included, so a change undone puts
+   * the box back where it stood. A first report that did not move with the
+   * frame is a mock sized by its content, fitted whole again.
+   *
+   * Which report was measured at the new box is the stage's word
+   * ('view', its window's height), since a stage often has no new size to
+   * report and a stale one can still arrive after the box moved. So the
+   * stage is asked until one comes from the new box (askStageEcho). A box
+   * moved by anything else (a fold, a stacked open) ends the hold: a report
+   * there is fitted whole. */
+  function holdStageEcho(frame, box, reported, edge) {
+    var hold = { box: box, reported: reported, view: frame.__cbStageView, waiting: true, edge: edge };
+    frame.__cbStageViewHold = hold;
+    askStageEcho(frame, hold);
+  }
+
+  function judgeStageEdge(frame) {
+    var hold = frame.__cbStageViewHold;
+    if (!hold || hold.box !== frame.__cbStageBox) return STAGE_FRAME_EDGE;
+    var reported = frame.__cbStageContentH;
+    var view = frame.__cbStageView;
+    if (hold.waiting && view !== hold.view) {
+      hold.waiting = false;
+      hold.edge = reported - hold.reported === view - hold.view ? hold.box - reported : STAGE_FRAME_EDGE;
+    }
+    return hold.edge;
+  }
+
+  function askStageEcho(frame, hold) {
+    if (typeof requestAnimationFrame !== 'function') return;
+    var tries = 0;
+    (function ask() {
+      if (frame.__cbStageViewHold !== hold || !hold.waiting || tries++ >= 10) return;
+      postToStage(frame, { type: 'height' });
+      setTimeout(ask, 30);
+    })();
   }
 
   /** The Show full height bar: open a folded stage in place to a snapshot of
@@ -1624,7 +1691,7 @@
     }
     var reported = frame.__cbStageContentH;
     if (!(reported > 0)) return;
-    frame.__cbStageOpenBox = stageOpenBox(reported);
+    frame.__cbStageOpenBox = stageOpenBox(reported + judgeStageEdge(frame));
     setStageBox(frame, block, frame.__cbStageOpenBox, 'opened');
   }
 
@@ -1744,12 +1811,13 @@
     window.scrollTo(move);
   }
 
-  /** The box an open takes: the whole report and the frame's border, capped
-   * at STAGE_TRAVEL_CAP, and never under the cap it opens from -- a stage
+  /** The box an open takes: the box the report wants (the report and the
+   * frame's border, or the edge a held echo left), capped at
+   * STAGE_TRAVEL_CAP, and never under the cap it opens from -- a stage
    * folded inside the slack band opens to where it already stands, not
    * smaller. */
-  function stageOpenBox(reported) {
-    return Math.max(STAGE_HEIGHT_CAP, Math.min(reported + STAGE_FRAME_EDGE, STAGE_TRAVEL_CAP));
+  function stageOpenBox(want) {
+    return Math.max(STAGE_HEIGHT_CAP, Math.min(want, STAGE_TRAVEL_CAP));
   }
 
   /** One wheel notch in pixels, whatever unit the event reports it in. Chrome
@@ -4241,11 +4309,121 @@
     });
   }
 
+  // --- the strip's viewer: one screen at a time over a wide window, its jump
+  // row under it. The screen on show and the screens opened are this tab's,
+  // kept by the strip's block id so a push that redraws the strip keeps them. ---
+
+  var stripViews = {};
+
+  function stripView(strip) {
+    var id = strip.getAttribute('data-block-id');
+    if (!stripViews[id]) stripViews[id] = { at: 0, seen: {} };
+    return stripViews[id];
+  }
+
+  function stripViewerShown() {
+    return !(narrowWindow && narrowWindow.matches);
+  }
+
+  /** Tell a strip's screen whether the viewer draws it whole, so it raises
+   * no vertical scrollbar of its own there (src/render.mjs applyWhole). Any
+   * other stage is never told, and keeps its own. */
+  function tellStageFit(frame) {
+    if (frame.closest('.strip-shot')) postToStage(frame, { type: 'fit', whole: stripViewerShown() });
+  }
+
+  if (narrowWindow && narrowWindow.addEventListener) {
+    narrowWindow.addEventListener('change', function () {
+      qsa('.strip-shot iframe.html-stage').forEach(function (frame) {
+        if (isWiredStage(frame)) tellStageFit(frame);
+        scheduleStageHeight(frame);
+      });
+    });
+  }
+
+  function commentCountsByBlock() {
+    var counts = {};
+    commentsWithPending().forEach(function (c) { counts[c.blockId] = (counts[c.blockId] || 0) + 1; });
+    return counts;
+  }
+
+  function stripCommentCount(shot, counts) {
+    return qsa('.html-block', shot).reduce(function (n, el) { return n + (counts[el.getAttribute('data-block-id')] || 0); }, 0);
+  }
+
+  function markStripViewing(strip) {
+    strip.classList.add('strip-viewing');
+    strip.setAttribute('tabindex', '-1');
+  }
+
+  function drawStrip(strip, counts) {
+    var shots = qsa('.strip-shot', strip);
+    if (!shots.length) return;
+    var view = stripView(strip);
+    view.at = Math.min(view.at, shots.length - 1);
+    view.seen[view.at] = true;
+    shots.forEach(function (shot, i) { shot.classList.toggle('strip-shot-current', i === view.at); });
+    placeStripNav(strip, shots[view.at]);
+    var at = strip.querySelector('.strip-at');
+    if (at) at.textContent = (view.at + 1) + ' of ' + shots.length;
+    qsa('.strip-jump', strip).forEach(function (jump, i) {
+      var seen = !!view.seen[i];
+      var notes = shots[i] ? stripCommentCount(shots[i], counts) : 0;
+      if (i === view.at) jump.setAttribute('aria-current', 'true'); else jump.removeAttribute('aria-current');
+      var tick = jump.querySelector('.strip-jump-seen');
+      if (tick) { if (seen) tick.removeAttribute('hidden'); else tick.setAttribute('hidden', ''); }
+      var count = jump.querySelector('.strip-jump-notes');
+      if (count) {
+        count.textContent = notes ? String(notes) : '';
+        if (notes) count.removeAttribute('hidden'); else count.setAttribute('hidden', '');
+      }
+      jump.setAttribute('aria-label', 'Screen ' + (i + 1) + ': ' + (jump.getAttribute('title') || '')
+        + (seen ? ', opened' : '') + (notes ? ', ' + notes + (notes === 1 ? ' comment' : ' comments') : ''));
+    });
+  }
+
+  function placeStripNav(strip, shot) {
+    var nav = strip.querySelector('.strip-nav');
+    var title = shot.querySelector('.strip-shot-title');
+    if (!nav || !title || nav.parentNode === title.parentNode) return;
+    var focused = document.activeElement;
+    var kept = focused && focused.closest && focused.closest('.strip-nav') === nav ? focused : null;
+    title.parentNode.insertBefore(nav, title);
+    if (kept) kept.focus({ preventScroll: true });
+  }
+
+  function refreshStrips() {
+    var counts = commentCountsByBlock();
+    qsa('.strip-viewing').forEach(function (strip) { drawStrip(strip, counts); });
+  }
+
+  function showStripShot(strip, at) {
+    var count = qsa('.strip-shot', strip).length;
+    if (!count) return;
+    stripView(strip).at = (at + count) % count;
+    drawStrip(strip, commentCountsByBlock());
+  }
+
+  function stripViewerAt(el) {
+    var strip = el && el.closest ? el.closest('.strip-viewing') : null;
+    return strip && stripViewerShown() ? strip : null;
+  }
+
+  document.addEventListener('click', function (ev) {
+    var btn = ev.target && ev.target.closest ? ev.target.closest('.strip-step, .strip-jump') : null;
+    var strip = btn && btn.closest('.strip-viewing');
+    if (!strip) return;
+    if (btn.classList.contains('strip-step')) showStripShot(strip, stripView(strip).at + Number(btn.getAttribute('data-strip-step')));
+    else showStripShot(strip, Number(btn.getAttribute('data-shot')) - 1);
+  });
+
   // --- wiring, factored so it can run once at hydrate (root = document) and again
   // on just a freshly-inserted subtree after an SSE push (see applyRoundPush below)
   // -- an already-wired, already-filled-in element is never touched twice. ---------
 
   function wireRoot(root) {
+
+  qsa('.strip-block', root).forEach(markStripViewing);
 
   qsa('.choice-single', root).forEach(function (btn) {
     var qid = btn.getAttribute('data-question-id');
@@ -4617,6 +4795,7 @@
   } // end wireRoot
 
   wireRoot(document);
+  refreshStrips();
 
   // The fold's two gestures, both delegated from the document: a control can
   // arrive at any time (a round pushed over SSE, a round re-rendered by a
@@ -4773,7 +4952,7 @@
   // said. The round's chip line goes too: the file's own head names the round.
   var EXPORT_DROP = '.round-chips, .round-end, .comment-btn, .comment-form, .comment-target, .pin-layer, '
     + '.pull-out, .stage-fold, .fold-toggle, .btn-defer, .rank-grip, .rank-moves, .question-picks, .note-head, '
-    + '.paste-hint, .thumb-remove, '
+    + '.paste-hint, .thumb-remove, .strip-nav, .strip-jumps, '
     + 'script, noscript, source, object, embed, base, meta';
   var nextExportDiagramId = 0;
 
@@ -4935,8 +5114,8 @@
       btn.replaceWith(box);
     });
     qsa('details', copy).forEach(function (d) { d.setAttribute('open', ''); });
-    qsa('.folded, .stage-folded, .stage-opened, .stage-scrolls', copy).forEach(function (el) {
-      el.classList.remove('folded', 'stage-folded', 'stage-opened', 'stage-scrolls');
+    qsa('.folded, .stage-folded, .stage-opened, .stage-scrolls, .strip-viewing', copy).forEach(function (el) {
+      el.classList.remove('folded', 'stage-folded', 'stage-opened', 'stage-scrolls', 'strip-viewing', 'strip-measuring');
     });
     qsa('.note-field', copy).forEach(function (field) {
       if (!field.textContent.trim() && !field.querySelector('img')) field.remove();
@@ -4971,13 +5150,17 @@
   }
 
   // A stage the reader never scrolled to has reported no height: the browser
-  // lays out no frame it does not show. Each is asked for one, and given a
-  // moment to answer; one that does not keeps the box it has.
+  // lays out no frame it does not show. Each is asked for one, and asked
+  // again while it has not answered, since a frame just shown can measure
+  // before its new size reaches it and answer nothing; one that never does
+  // keeps the box it has.
   async function askStageHeights(section) {
     var unheard = function (frame) { return !(frame.__cbStageContentH > 0); };
     var asked = qsa('iframe.html-stage', section).filter(unheard);
-    asked.forEach(function (frame) { postToStage(frame, { type: 'height' }); });
-    for (var i = 0; i < 10 && asked.some(unheard); i++) await new Promise(function (done) { setTimeout(done, 30); });
+    for (var i = 0; i < 10 && asked.some(unheard); i++) {
+      asked.filter(unheard).forEach(function (frame) { postToStage(frame, { type: 'height' }); });
+      await new Promise(function (done) { setTimeout(done, 30); });
+    }
   }
 
   // A round not yet sent has no stored answer: its picks so far are this tab's
@@ -5036,7 +5219,10 @@
 
   // A round drawn full page is one mock: its file is that mock's own page. A
   // stage a push sent held is read first, as a Pull-out pressed on it does
-  // (pullOutHeldStage); one still held after that saves nothing.
+  // (pullOutHeldStage); one still held after that saves nothing. A strip's
+  // viewer hides every screen but one, and a hidden stage has no width to
+  // report or print at, so its screens are laid out unseen while the file is
+  // made ('.strip-measuring').
   async function downloadRound(section) {
     var n = Number(section.getAttribute('data-round'));
     if (isPageRound(blocksOfRound(n))) {
@@ -5045,6 +5231,16 @@
       await downloadMock(stage, exportFileName(board.title, n));
       return;
     }
+    var strips = qsa('.strip-viewing', section);
+    strips.forEach(function (strip) { strip.classList.add('strip-measuring'); });
+    try {
+      await saveRoundFile(section, n);
+    } finally {
+      strips.forEach(function (strip) { strip.classList.remove('strip-measuring'); });
+    }
+  }
+
+  async function saveRoundFile(section, n) {
     await askStageHeights(section);
     var round = (board.rounds || []).find(function (r) { return r.n === n; }) || {};
     var questions = questionBlocks({ blocks: (board.blocks || []).filter(function (b) { return b.round === n; }) });
@@ -6508,7 +6704,7 @@
     if (!nav) return;
     var active = document.activeElement;
     var focused = active && active.closest && active.closest('nav#round-pager') ? active : null;
-    var narrow = !!(window.matchMedia && window.matchMedia('(max-width: 560px)').matches);
+    var narrow = !!(narrowWindow && narrowWindow.matches);
     var lede = nav.querySelector('.round-pager-lede');
     if (lede && narrow) lede.setAttribute('hidden', '');
     else if (lede) lede.removeAttribute('hidden');
@@ -7643,6 +7839,12 @@
       // guard above. Refuse rather than close: the arrow key is the reviewer
       // reading, not the reviewer leaving, and no flip path closes a lens.
       if ((lens && lens.open) || (stageLens && stageLens.open)) return;
+      var strip = stripViewerAt(focused);
+      if (strip) {
+        ev.preventDefault();
+        showStripShot(strip, stripView(strip).at + (ev.key === 'ArrowLeft' ? -1 : 1));
+        return;
+      }
       stepRound(ev.key === 'ArrowLeft' ? -1 : 1);
       return;
     }

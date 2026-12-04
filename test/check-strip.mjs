@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, realpathSync, readdirSync, existsSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, realpathSync, readdirSync, existsSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { startServer } from '../src/server.mjs';
 import { readBoard } from '../src/store.mjs';
+import { renderBoardPage } from '../src/render.mjs';
 import { parseHTML } from './dom-stand-in.mjs';
-import { check, runMain, secretHome, secretFetch, writeHeaders, spawnShim, withTimeout, postBoard, rawRequest } from './support.mjs';
+import { check, runMain, secretHome, secretFetch, writeHeaders, spawnShim, withTimeout, postBoard, rawRequest, png, jpeg } from './support.mjs';
 
 const { home, secret: SECRET } = secretHome('claude-board-strip-', { secret: 'f'.repeat(64) });
 const fetch = secretFetch(SECRET);
@@ -37,13 +39,15 @@ let server, port, base, shim, boardId, strip;
 
 const text = el => String(el.textContent || '').replace(/\s+/g, ' ').trim();
 const srcdocOf = section => section.querySelector('iframe.html-stage').getAttribute('srcdoc');
+// A stored image's name, PROTOCOL.md "Paths": the first 16 hex of its bytes' sha256 and its extension.
+const storedName = url => `${createHash('sha256').update(Buffer.from(url.split(',')[1], 'base64')).digest('hex').slice(0, 16)}.${url.startsWith('data:image/png') ? 'png' : 'jpg'}`;
 
 async function main() {
   ({ server, port } = await startServer({ home, port: 0 }));
   base = `http://127.0.0.1:${port}`;
   shim = spawnShim({ CLAUDE_BOARD_HOME: home, CLAUDE_BOARD_PORT: String(port), CLAUDE_BOARD_NO_OPEN: '1', CLAUDE_CODE_ENTRYPOINT: 'cli' });
 
-  await check('a strip block validates and renders its after shots in one row, each before behind a click and each note folded', async () => {
+  await check('a strip block validates and renders each shot\'s after stage, its before behind a click and its note folded', async () => {
     ({ boardId } = await postBoard(port, SECRET, { title: 'Landing', cwd: project, blocks: [STRIP, QUESTION] }));
     strip = readBoard(boardId, home).blocks.find(b => b.kind === 'strip');
     assert.equal(strip.id, 's1');
@@ -84,6 +88,34 @@ async function main() {
     assert.equal(notes[0].hasAttribute('open'), false, 'a shot\'s note is folded');
     assert.equal(notes[0].parentElement, shots[1]);
     assert.equal(text(notes[0].querySelector('.md-content')), 'The save button moved.');
+  });
+
+  await check('the strip draws one previous, count and next, in that order, in its first screen\'s head before that screen\'s title, and the jump row holds one entry per shot in order: its thumb as a picture, else a chip with its number', async () => {
+    const thumbs = [png(320, 4), undefined, jpeg(200)];
+    const shots = thumbs.map((thumb, i) => ({ title: `Screen ${i + 1}`, ...(thumb && { thumb }), after: { kind: 'html', html: `<p style="height:900px">s${i + 1}</p>` } }));
+    const posted = await postBoard(port, SECRET, { title: 'Viewer', cwd: project, blocks: [{ kind: 'strip', title: 'Pictures', shots }, QUESTION] });
+    const section = parseHTML(await (await fetch(`${base}/b/${posted.boardId}`)).text()).querySelector('section[data-block-kind="strip"]');
+
+    const nav = section.querySelector('.strip-nav');
+    const head = section.querySelector('.strip-row').children[0].children[0].querySelector('.card-head');
+    assert.equal(nav.parentElement, head, 'the controls sit in the first screen\'s head');
+    assert.equal(head.children[head.children.indexOf(nav) + 1], head.querySelector('.strip-shot-title'), 'right before its title');
+    assert.deepEqual(nav.children.map(el => [el.className, el.getAttribute('data-strip-step'), el.getAttribute('aria-label')]), [
+      ['strip-step', '-1', 'Previous screen'],
+      ['strip-at', null, null],
+      ['strip-step', '1', 'Next screen'],
+    ]);
+    assert.equal(section.querySelectorAll('.strip-step').length, 2, 'one pair for the strip');
+
+    const jumps = section.querySelector('.strip-jumps').children;
+    assert.deepEqual(jumps.map(j => [j.getAttribute('data-shot'), text(j.querySelector('.strip-jump-n')), j.querySelector('img.strip-jump-thumb')?.getAttribute('src') ?? null, j.classList.contains('strip-jump-chip')]), [
+      ['1', '1', `${posted.boardId}/${storedName(thumbs[0])}`, false],
+      ['2', '2', null, true],
+      ['3', '3', `${posted.boardId}/${storedName(thumbs[2])}`, false],
+    ]);
+
+    const before = parseHTML(await (await fetch(`${base}/b/${boardId}`)).text()).querySelector('section[data-block-kind="strip"] .strip-jumps').children;
+    assert.deepEqual(before.map(j => [text(j.querySelector('.strip-jump-n')), j.querySelectorAll('img').length, j.classList.contains('strip-jump-chip')]), [['1', 0, true], ['2', 0, true], ['3', 0, true]], 'a strip with no thumbs draws numbered chips');
   });
 
   await check('a comment anchored to a shot\'s before or after stage is stored, drawn on that shot and returned by read naming the shot and side', async () => {
@@ -160,6 +192,49 @@ async function main() {
       assert.equal(r.status, 400, `${what}: answered ${r.status}: ${r.body}`);
       assert.ok(JSON.parse(r.body).error.includes(message), `${what}: ${r.body}`);
     }
+    assert.equal(boardCount(), boards);
+  });
+
+  await check('a shot\'s thumb, a PNG or JPEG up to 320px wide, 640px tall and 32768 bytes, is stored as an image file beside its board and drawn from there, with no data URL on the page; a shot without one, or with thumb null, stores none', async () => {
+    const thumbs = [png(320, 640, undefined, { bytes: 32768 }), jpeg(320, 640), undefined, null];
+    const shots = thumbs.map((thumb, i) => ({ title: `S${i + 1}`, ...(thumb !== undefined && { thumb }), after: { kind: 'html', html: `<p>s${i + 1}</p>` } }));
+    const posted = await postBoard(port, SECRET, { title: 'Thumbs', cwd: project, blocks: [{ kind: 'strip', title: 'Pictures', shots }, QUESTION] });
+    const id = posted.boardId;
+    const bytes = thumbs.slice(0, 2).map(url => Buffer.from(url.split(',')[1], 'base64'));
+    const names = thumbs.slice(0, 2).map(storedName);
+    assert.equal(bytes[0].length, 32768, 'setup: the PNG sits on the byte cap');
+
+    const stored = readBoard(id, home).blocks.find(b => b.kind === 'strip').shots;
+    assert.deepEqual(stored.map(s => s.thumb), [...names, undefined, undefined]);
+    assert.deepEqual(stored.map(s => 'thumb' in s), [true, true, false, false], 'a shot posted without a thumb, or with thumb null, is stored as one stored before thumbs existed');
+    assert.deepEqual(readdirSync(path.join(home, 'pages', id)).sort(), [...names].sort());
+    names.forEach((name, i) => assert.deepEqual(readFileSync(path.join(home, 'pages', id, name)), bytes[i]));
+
+    const html = await (await fetch(`${base}/b/${id}`)).text();
+    const srcs = parseHTML(html).querySelectorAll('.strip-jumps img.strip-jump-thumb').map(img => img.getAttribute('src'));
+    assert.deepEqual(srcs, names.map(name => `${id}/${name}`));
+    for (const [i, src] of srcs.entries()) {
+      const img = await fetch(new URL(src, `${base}/b/${id}`));
+      assert.equal(img.status, 200, src);
+      assert.equal(img.headers.get('content-type'), ['image/png', 'image/jpeg'][i]);
+      assert.deepEqual(Buffer.from(await img.arrayBuffer()), bytes[i]);
+    }
+    assert.deepEqual(['data:image/png', 'data:image/jpeg'].filter(url => html.includes(url)), [], 'no thumb rides the page or its #board-data as a data URL');
+  });
+
+  await check('a strip whose stored thumb is not an image name draws its chip', async () => {
+    const board = readBoard(boardId, home);
+    board.blocks.find(b => b.kind === 'strip').shots[0].thumb = png(10, 10);
+    const jump = parseHTML(renderBoardPage(board)).querySelector('.strip-jumps').children[0];
+    assert.deepEqual([jump.querySelectorAll('img').length, jump.classList.contains('strip-jump-chip')], [0, true]);
+  });
+
+  await check('a shot whose thumb is refused (here a PNG 320px wide and 641px tall) is refused naming the shot, and nothing is stored', async () => {
+    const boards = boardCount();
+    const strip = { kind: 'strip', title: 'P', shots: [{ title: 'A', after }, { title: 'B', thumb: png(320, 641), after }] };
+    const r = await rawRequest(port, 'POST', '/api/board', { headers: writeHeaders(SECRET), body: JSON.stringify({ title: 'Tall thumb', cwd: project, blocks: [QUESTION, strip] }) });
+    assert.equal(r.status, 400, r.body);
+    assert.equal(JSON.parse(r.body).error, 'shot 2 of strip block s1: `thumb` is 641px tall, over the 640px cap');
     assert.equal(boardCount(), boards);
   });
 }

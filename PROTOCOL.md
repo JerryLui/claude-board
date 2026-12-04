@@ -69,8 +69,9 @@ $CLAUDE_BOARD_HOME/pages/styles-<hash>.css  the shared stylesheet a page names
 $CLAUDE_BOARD_HOME/pages/mermaid-<hash>.js  the shared diagram engine, named by ui.js
                                              rather than by any page (vendored, ADR 62)
 $CLAUDE_BOARD_HOME/pages/<boardId>/<name>   an image pasted into one of the board's answers
-                                             or comments, `<name>` the first 16 hex of its
-                                             sha256 then `.png`, `.jpg`, `.gif` or `.webp`
+                                             or comments, or a strip shot's `thumb`, `<name>`
+                                             the first 16 hex of its sha256 then `.png`,
+                                             `.jpg`, `.gif` or `.webp`
 $CLAUDE_BOARD_HOME/pomodoro.json            the pomodoro clock and its settings (ADR 8)
 $CLAUDE_BOARD_HOME/missions/<key>.json      one mission record (ADR 123), see "The missions
                                              routes" below
@@ -264,14 +265,14 @@ written once at post time and never re-read.
 { kind: 'code',     source: Ref,      text, sha, lang, error? }
 { kind: 'html',     source: Ref|null, html, sha, error? } // path-only source: `lines`/`section` refused
 { kind: 'compare',  left: { label, block }, right: { label, block } }
-{ kind: 'strip',    title, shots: [Shot] }   // top level only; 1 to 60 shots
+{ kind: 'strip',    title, shots: [Shot] }   // top level only; 1 to 60 shots; drawn as a viewer
 { kind: 'question', prompt, explainer?, explainerHtml?, context: [ContentBlock], widget, options: [Option], action? }
 
 Ref    = { path, section?, lines? }               // lines is [from, to], 1-based inclusive
 Option = { label, description?, preview? }                  // every widget except the one below
        | { label, description?, block: ContentBlock|null }  // widget 'choose-between-rendered-variants' only
 widget = 'single' | 'multi' | 'text' | 'rank' | 'choose-between-rendered-variants'
-Shot   = { title, summary?, summaryHtml?, after: HtmlBlock, before: HtmlBlock|null }
+Shot   = { title, summary?, summaryHtml?, thumb?, after: HtmlBlock, before: HtmlBlock|null }  // thumb: an image <name>, posted as a PNG/JPEG data URL
 Card   = { title?, status?: { label, tone }, summary?, summaryHtml?, details?, detailsHtml?, detailsLabel? }
 tone   = 'good' | 'warn' | 'bad' | 'neutral'   // Card on any block, anywhere; a question refuses title, status and summary
 ```
@@ -279,6 +280,27 @@ tone   = 'good' | 'warn' | 'bad' | 'neutral'   // Card on any block, anywhere; a
 A markdown block's `anchors` is markdown's own slug index for headings and top-level list items
 (`kind: 'md'`, `ref`, `label`) — stored state that backs the `id` attributes in the emitted HTML,
 and a different vocabulary from the comment `Anchor` below.
+
+**A `strip` draws as a viewer** (ADR 163): one shot's after stage at a time at the card's full
+width and whole, never under the 600px fold nor scrolling inside; previous and next buttons that
+wrap at both ends beside an `n of N` count; the left and right arrow keys step screens while focus
+is inside the viewer, and flip rounds everywhere else; and a jump row under the shot, one entry per
+shot in order, each its `thumb` or else a chip with its number, the current one marked, ticked once
+opened in this tab and counting the comments on its after and before. A shot's before stays folded
+under a Before click and its note folded. Under the phone breakpoint the strip is a stack of
+full-width screens with no viewer controls.
+
+**`thumb`** is optional per shot: a `data:image/png;base64,…` or `data:image/jpeg;base64,…` URL
+whose decoded bytes are at most 32768 and whose size, read from the PNG's `IHDR` or the JPEG's
+frame header, is at most 320px wide and 640px tall. The board cannot draw a small picture of a
+page, so the poster sends one. A post whose `thumb` is another type, larger, wider, taller, or
+bytes that are not the image its URL claims is refused whole, naming it as `shot <n> of strip
+block <id>`. Its bytes are written beside the board at `pages/<boardId>/<name>`, as a pasted
+image's are, and the stored shot's `thumb` is that `<name>`; the jump row draws it as
+`<img src="<boardId>/<name>">`, served and from Finder alike, so neither the board file nor the
+page carries it as base64. A shot without one, a shot stored before the field existed included,
+draws as its numbered chip, and so does a stored `thumb` that is not an image name. A downloaded
+round leaves the jump row out, thumbnails with it.
 
 **`error`**: when a block carries `source` and `src/resolve.mjs` fails to resolve it (missing
 file, out-of-range lines, section not found), the block holds the failure where its content
@@ -790,7 +812,7 @@ GET  /b/<asset>                     the shared script or stylesheet a page names
                                     cannot. `mermaid-<hash>.js` alone is open (the caller
                                     is a sandboxed stage, which holds no credential);
                                     `ui-`/`styles-` are gated like every other read
-GET  /b/:boardId/<name>             one of the board's pasted images (see "Paths"), gated.
+GET  /b/:boardId/<name>             one of the board's pasted images or thumbs (see "Paths"), gated.
                                     A sent round's page draws each as
                                     `<img src="<boardId>/<name>">`, relative to the page, so
                                     the same src is this route served and the stored file
@@ -2440,7 +2462,7 @@ from anything else that might postMessage this window (an extension, devtools, a
 | `click` | `{ ref, tag, text, time? }` | step path plus **raw** tag/text, never a composed hint. On a `<video>`, `text` is its identity (`aria-label`, else `title`, else empty) and `time` the whole second it shows |
 | `link` | `{ url }`, `{ top }` or `{ top, scrolled: true }` | `{ url }`: "the reviewer clicked this `http`/`https` address inside me", which the board opens in a new tab. `{ top }`, no `url`: "the reviewer clicked an in-page anchor I have nothing of my own to scroll to; its target sits this far down my viewport", which the board scrolls itself to. `{ top, scrolled: true }`: "I scrolled to an in-page anchor myself; its target now sits this far down my viewport", which the board scrolls to only if that spot is hidden: under its header, or within the same clearance of the window's bottom edge or past it (ADR 113 and 119, and "Links inside a stage" below) |
 | `positions` | `{ requestId, positions }` | response to `locate`: per requested ref, `{left, top}` in the frame's viewport coordinates (the element's own client rect), or `null` if the ref no longer resolves. Numbers and null only |
-| `height` | `{ height }` | the height this whole document needs to show with no vertical scrollbar (see below) |
+| `height` | `{ height, view }` | the height this whole document needs to show with no vertical scrollbar, and `view`, its window's height when it measured (see below) |
 | `scroll` | `{ top }` | "I am at this offset". Deduplicated on the last reported value |
 | `modal` | `{ open }` | "a modal dialog of mine reaches into your top band" (`true`) or "none does any more" (`false`): a full-size view the mock opens over itself, whose own bar sits where a page board's top strip floats. Sent on each change, and only ever on a page board, since no other stage is told a band. The board marks the stage's block, and takes its top strip away while the mock on screen is marked. Known limit (ADR 152): the report is the stage's word, so a mock's script can post `open: true` with no dialog open and keep the strip hidden while its round is on screen. That costs the strip's own controls only: Send and the pager sit outside it, so the mock decides nothing by it |
 | `mermaid` | `{ requestId, sources, config }` | "draw these diagrams for me". Sent only by the engine facade a diagram-bearing stage is given, and **repeated under the same `requestId` until answered** (see below) |
@@ -2495,6 +2517,11 @@ option. A page board's stage keeps its full-window box and no report is applied 
 - **Pace.** At most one applied height per animation frame, however many reports arrive.
   Growth applies at once; a shrink waits until the smaller box has held for 300ms
   (`STAGE_SETTLE_MS`), and any growth in between cancels it.
+- **Viewer.** A strip's screen in the viewer never folds and fits up to 30,000. After each growth
+  the board asks the stage for its height until it answers from the new box (a new `view`). That
+  first answer, when it grew by exactly what `view` grew by, is a mock sized in viewport units
+  answering its own box: it and every repeat of it are held until the box moves. Any other report
+  applies.
 
 What the cap hides on a variant option is not lost: the same reported height is what tells the
 parent the stage has somewhere to scroll, which is what `scrollBy` below forwards a wheel notch
@@ -2529,7 +2556,8 @@ the parent cannot observe it short of being told.
 | `band` | `{ top, bottom }` | the board's own chrome band, right now (ADR 59) |
 | `scroll` | `{ top }` | "put yourself at this offset" |
 | `scrollBy` | `{ delta }` | "move yourself this many pixels" — one forwarded wheel notch |
-| `height` | — | "report your height now". Sent by a question round's Download round to each stage of the round that has reported none: a frame the window does not show is given no animation frame, so its first report has not left |
+| `height` | — | "report your height now". Sent by a question round's Download round to each stage of the round that has reported none: a frame the window does not show is given no animation frame, so its first report has not left. Sent too after a strip viewer's screen grows, until it answers from its new box |
+| `fit` | `{ whole }` | a strip's screen only: `true` while the strip's viewer draws it whole, when the stage raises no vertical scrollbar of its own (a classic one raised while its box was short stays up after the box grows and narrows a picture scaled to the frame's width); `false` in the stacked layout, when it puts the mock's own back. No other stage is sent it |
 | `diagrams` | `{ requestId, svgs }` | response to `mermaid`: one entry per requested source, in the same order — the rendered SVG as a string, or `null` for one the board could not draw |
 
 `scroll` and `height` are the two bidirectional types on this channel: inbound, `height` asks for

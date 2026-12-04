@@ -3,6 +3,8 @@
 // kept beside their board at `pages/<boardId>/<name>`, named by absolute path in the
 // packets `ask` and `read` hand the agent, drawn read-only on the sent round's page, and
 // removed with their board by a delete or a prune (PROTOCOL.md "Submit", "Packet").
+// A strip shot's `thumb` is decoded by the same parser into the name and bytes it is stored
+// under, its unit rows called on `decodeThumb` itself.
 //
 // Real daemon on an ephemeral port against its own temp store and the real stdio shim, as
 // test/check-mcp.mjs runs them: the packet the agent reads is the shim's tool result, so
@@ -14,8 +16,10 @@ import path from 'node:path';
 import { startServer } from '../src/server.mjs';
 import { deleteBoard, pruneStore, readBoard } from '../src/store.mjs';
 import { MAX_IMAGE_BYTES, MAX_SEND_IMAGE_BYTES } from '../src/post-limit.mjs';
+import { decodeThumb } from '../src/images.mjs';
+import { createHash } from 'node:crypto';
 import { parseHTML } from './dom-stand-in.mjs';
-import { check, runMain, secretHome, secretFetch, writeHeaders, spawnShim, withTimeout, sleep, postBoard, rawRequest } from './support.mjs';
+import { check, runMain, secretHome, secretFetch, writeHeaders, spawnShim, withTimeout, sleep, postBoard, rawRequest, png, jpeg } from './support.mjs';
 
 const { home, secret: SECRET } = secretHome('claude-board-images-', { secret: 'e'.repeat(64) });
 const fetch = secretFetch(SECRET);
@@ -187,6 +191,54 @@ async function main() {
       assert.match((await r.json()).error, message, what);
       assert.equal(readBoard(id, home).rounds[0].status, 'open', `${what}: the round stays open`);
       assert.equal(existsSync(imagesDir(id)), false, `${what}: no image is kept`);
+    }
+  });
+
+  const SOI = [0xff, 0xd8];
+  const APP0 = [0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00];
+  const SOF0 = (width, height) => [0xff, 0xc0, 0x00, 0x0b, 0x08, height >> 8, height & 0xff, width >> 8, width & 0xff, 0x01, 0x01, 0x11, 0x00];
+  const APP1 = [0xff, 0xe1, 0x00, 0x08, 0x45, 0x78, 0x69, 0x66, 0x00, 0x00];
+  const DQT = [0xff, 0xdb, 0x00, 0x43, 0x00, ...Array(64).fill(1)];
+  const DHT = [0xff, 0xc4, 0x00, 0x1f, 0x00, 0, 1, 5, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, ...Array.from({ length: 12 }, (_, i) => i)];
+  const SOS = [0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3f, 0x00];
+  const jpegOf = bytes => dataUrl('jpeg', Buffer.from(bytes));
+  const MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  const THUMBS = [
+    ['a PNG 320px wide and 640px tall at exactly 32768 bytes', png(320, 640, [9, 9, 9], { bytes: 32768 }), 'png'],
+    ['a baseline JPEG with APP0, APP1, DQT and DHT before its frame header', jpeg(320, 240, { segments: [APP1, DQT, DHT] }), 'jpg'],
+    ['a real progressive JPEG (0xC2 frame header)', dataUrl('jpeg', JPEG), 'jpg'],
+    ['a JPEG with 0xFF fill bytes before a marker', jpegOf([...SOI, 0xff, 0xff, ...APP0, 0xff, ...SOF0(16, 16)]), 'jpg'],
+    ['a JPEG with the first and last RST markers and a TEM marker before its frame header', jpegOf([...SOI, 0xff, 0xd0, 0xff, 0xd7, 0xff, 0x01, ...APP0, ...SOF0(16, 16)]), 'jpg'],
+    ['a PNG of 32769 bytes', png(320, 4, [9, 9, 9], { bytes: 32769 }), 'is 32769 bytes, over the 32768-byte (32 KiB) cap'],
+    ['a PNG 321px wide', png(321, 4), 'is 321px wide, over the 320px cap'],
+    ['a PNG 320px wide and 641px tall', png(320, 641), 'is 641px tall, over the 640px cap'],
+    ['a JPEG 321px wide', jpeg(321), 'is 321px wide, over the 320px cap'],
+    ['a JPEG 320px wide and 641px tall', jpeg(320, 641), 'is 641px tall, over the 640px cap'],
+    ['a JPEG whose frame header leaves its height to later', jpeg(320, 0), 'is a JPEG whose size cannot be read'],
+    ['a PNG cut short after its IHDR width', dataUrl('png', Buffer.from([...MAGIC, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 16])), 'is a PNG whose size cannot be read'],
+    ['a 16x16 PNG whose first chunk is not IHDR', dataUrl('png', Buffer.from([...MAGIC, 0, 0, 0, 13, 0x49, 0x44, 0x41, 0x54, 0, 0, 0, 16, 0, 0, 0, 16, 8, 2, 0, 0, 0, 0, 0, 0, 0])), 'is a PNG whose size cannot be read'],
+    ['a JPEG whose segment runs off the end before any frame header', jpegOf([...SOI, 0xff, 0xe0, 0x00, 0xff, 0x4a, 0x46]), 'is a JPEG whose size cannot be read'],
+    ['a JPEG ending in a marker with no length after it', jpegOf([...SOI, ...APP0, 0xff, 0xe1]), 'is a JPEG whose size cannot be read'],
+    ['a JPEG cut inside its frame header', jpegOf([...SOI, ...APP0, ...SOF0(16, 16).slice(0, 7)]), 'is a JPEG whose size cannot be read'],
+    ['a JPEG whose scan starts before any frame header', jpegOf([...SOI, ...APP0, ...SOS, ...SOF0(16, 16)]), 'is a JPEG whose size cannot be read'],
+    ['a JPEG that ends before any frame header', jpegOf([...SOI, ...APP0, 0xff, 0xd9]), 'is a JPEG whose size cannot be read'],
+    ['a JPEG with bytes between segments that are no marker', jpegOf([...SOI, ...APP0, 0x00, ...SOF0(16, 16)]), 'is a JPEG whose size cannot be read'],
+    ['PNG-labelled bytes that are no PNG', dataUrl('png', Buffer.from('not a picture')), 'is not a real PNG image'],
+    ['JPEG-labelled PNG bytes', dataUrl('jpeg', PNG), 'is not a real JPEG image'],
+    ['a GIF data URL', dataUrl('gif', GIF), 'must be a PNG or JPEG data URL, data:image/png;base64,… or data:image/jpeg;base64,…'],
+    ['a text data URL', `data:text/plain;base64,${Buffer.from('hello').toString('base64')}`, 'must be a PNG or JPEG data URL, data:image/png;base64,… or data:image/jpeg;base64,…'],
+    ['a path', 'thumb.png', 'must be a PNG or JPEG data URL, data:image/png;base64,… or data:image/jpeg;base64,…'],
+    ['a number', 7, 'must be a PNG or JPEG data URL, data:image/png;base64,… or data:image/jpeg;base64,…'],
+  ];
+  await check('a strip shot\'s thumb decodes to its stored name and bytes when it is a PNG or JPEG within 32768 bytes, 320px wide and 640px tall, and is refused naming why otherwise', () => {
+    for (const [what, url, expected] of THUMBS) {
+      const got = decodeThumb(url);
+      if (expected === 'png' || expected === 'jpg') {
+        const bytes = Buffer.from(url.split(',')[1], 'base64');
+        assert.deepEqual(got, { name: `${createHash('sha256').update(bytes).digest('hex').slice(0, 16)}.${expected}`, bytes }, what);
+      } else {
+        assert.deepEqual(got, { fault: expected }, what);
+      }
     }
   });
 
