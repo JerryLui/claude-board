@@ -4090,12 +4090,12 @@ check('mode detection is synchronous, from the document\'s own protocol -- never
 
 check('every ui.mjs listener that mutates answer/comment state or submits guards on readonly', () => {
   const bodies = listenerBodies(ui);
-  // submitBoard( is in this list because the fetch now lives inside that one
-  // shared function (Send and Discuss in chat post the same body to the same
-  // route, differing only in `action`) rather than inline in a click listener --
+  // submitBoard( and pressWayOut( are in this list because the fetch lives in the
+  // shared submit path (every way out presses through pressWayOut to submitBoard
+  // or submitPageRound) rather than inline in a click listener --
   // the listeners that reach it must still be as inert in readonly as the ones
   // that write selections/notes/deferred directly.
-  const mutators = bodies.filter(b => /selections\[|notes\[|deferred\[|pendingComments\.push|fetch\(|submitBoard\(|settleRank\(|moveRankRow\(/.test(b));
+  const mutators = bodies.filter(b => /selections\[|notes\[|deferred\[|pendingComments\.push|fetch\(|submitBoard\(|pressWayOut\(|settleRank\(|moveRankRow\(/.test(b));
   assert.ok(mutators.length >= 10, `expected at least 10 mutating/submitting listeners, found ${mutators.length}`);
   for (const b of mutators) {
     assert.ok(/\breadonly\b/.test(b), `listener mutates state without checking readonly:\n${b}`);
