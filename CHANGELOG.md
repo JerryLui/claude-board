@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- **Send asks before it empties a comment box**: a comment box on the round being sent that holds
+  typed text or a pasted image nobody added, or an edit of a queued comment not added again, arms
+  Send as an unanswered question does, naming what would be lost (`1 comment and 1 image not
+  added — send anyway?`, an image still being read as `1 image still loading`) and bringing the
+  box on screen. An edit emptied asks nothing: the comment goes as queued. Discuss and a page
+  round's own Send and Discuss ask the same, each on its own button, a Discuss reading `— discuss
+  anyway?`; only Send asks about an unanswered question. A second press of the button asking goes without it; Escape keeps it.
+  Restart the daemon to take it.
+- **A mission join can take over at once**: `POST /api/mission/:key/join` with `takeover: true`
+  and `now: true` binds the joining session at once and answers 200 `{ bound: true, session }`,
+  instead of the 202 pending wait. The session it takes from ends as one a launch replaced: its
+  next join is a 409 `ended`, its binding names no mission, and its open rounds and the mission's
+  handoff pass to the taker. A session whose process died while its id runs on in another (a
+  resume no launch made) ends in that one too. `now` without `takeover` is a 400. A plain
+  `takeover: true` still waits. Restart the daemon to take it.
+- **A dropped takeover tells its asker**: a session waiting on its takeover whose wait ends
+  unbound (another session took the mission at once, the next join bound it after the bound
+  process ended, or a later asker's takeover replaced it) reads `takeoverDropped: { key, at }` on
+  `GET /api/binding` while it is bound to no mission, where before it waited on with no word. Its
+  bind there, or asking again, clears it. Restart the daemon to take it.
 - **A strip draws as a viewer, with a jump row of thumbnails (ADR 163)**: one screen's after shot
   at a time, at the card's full width and whole; previous and next buttons that wrap, with an
   `n of N` count; the left and right arrow keys step screens while focus is in the viewer; and a

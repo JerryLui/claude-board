@@ -3681,7 +3681,7 @@ export const ui = `
       var blockId = blocks[0].id;
       var count = commentsWithPending().filter(function (c) { return c.blockId === blockId; }).length;
       var sendBtn4 = bar.querySelector('.page-send-btn');
-      if (sendBtn4) sendBtn4.textContent = count === 0 ? 'Nothing to add' : ('Send ' + count + ' comment' + (count === 1 ? '' : 's'));
+      if (sendBtn4 && !(sendArmed && sendArmed.btn === sendBtn4)) sendBtn4.textContent = count === 0 ? 'Nothing to add' : ('Send ' + count + ' comment' + (count === 1 ? '' : 's'));
       var panel = bar.closest('.page-comments');
       var hint = panel && panel.querySelector('.page-comment-hint');
       if (hint) hint.style.display = count === 0 ? '' : 'none';
@@ -5372,6 +5372,7 @@ export const ui = `
   // held (heldWayOut, heldPageWayOut).
   var imageReads = 0;
   var afterReads = {};
+  var readingImages = {};
   function afterImageReads(key, fn) {
     if (!imageReads) return false;
     afterReads[key] = fn;
@@ -5414,6 +5415,12 @@ export const ui = `
     if (!taken.length) return;
     var unread = [];
     imageReads++;
+    readingImages[key] = (readingImages[key] || 0) + taken.length;
+    function settled() {
+      readingImages[key] -= taken.length;
+      if (!readingImages[key]) delete readingImages[key];
+      imageReadDone();
+    }
     Promise.all(taken.map(function (f) {
       return readDataUrl(f).then(function (data) {
         var name = pasted || !f.name ? 'pasted-' + (++pastedCount) + '.' + IMAGE_TYPES[f.type] : f.name;
@@ -5426,7 +5433,7 @@ export const ui = `
       setDraftImages(key, (draftImages[key] || []).concat(imgs.filter(Boolean)));
       if (unread.length) showImageRefusal(key, (refusal ? refusal + ' ' : '') + unread.join(', ') + ' could not be loaded.' + KEPT_LINE);
       reportActivity(from);
-    }).then(imageReadDone, imageReadDone);
+    }).then(settled, settled);
   }
 
   document.addEventListener('paste', function (ev) {
@@ -6117,8 +6124,9 @@ export const ui = `
 
   /** The pill's own count and label, reusing outstandingBlocks -- the send guard's
    * own single source of truth for what is still outstanding (the
-   * count "reaches zero exactly when the send guard would no longer arm"; these
-   * two can never disagree, because they read the identical function). Called
+   * count "reaches zero exactly when the send guard would no longer arm" for a
+   * question; these two can never disagree, because they read the identical
+   * function). Called
    * from every place an answer can change (below) and from setupSendBarDock's
    * callback whenever the rail's on-screen state changes -- the union of the two
    * is "the count or its visibility might now be different". Visible only at a
@@ -7301,11 +7309,41 @@ export const ui = `
   }
 
   function holdsUnaddedComment(n) {
-    return qsa('.comment-form', document).some(function (form) {
+    return unaddedDrafts(n).forms.length > 0;
+  }
+
+  /** Round n's comment boxes holding what Add never queued: typed text, a pasted
+   * image, one still being read counted apart as loading, or an edit of a queued comment that differs from it. An Add held for an
+   * image still being read was pressed, so its box holds nothing unadded, and an edit
+   * emptied loses nothing, the comment going as queued. Send
+   * rebuilds the round it sends, emptying every one of them. */
+  function unaddedDrafts(n) {
+    var drafts = { forms: [], comments: 0, images: 0, loading: 0 };
+    qsa('.comment-form', document).forEach(function (form) {
       var id = form.getAttribute('data-block-id');
+      if (roundOfBlockEl(id) !== n || afterReads['comment:' + id]) return;
       var input = form.querySelector('input[type=text]');
-      return roundOfBlockEl(id) === n && (!!(input && input.value.trim()) || !!draftImages['comment:' + id]);
+      var text = input ? String(input.value || '').trim() : '';
+      var images = draftImages['comment:' + id] || [];
+      var reading = readingImages['comment:' + id] || 0;
+      var editingId = form.getAttribute('data-editing-id');
+      var editing = editingId ? pendingComments.find(function (c) { return String(c.id) === editingId; }) : null;
+      if (!text && !images.length && !reading) return;
+      if (editing) {
+        if (text === editing.text && sameImages(images, editing.images || []) && !reading) return;
+        drafts.comments++;
+      } else {
+        if (text) drafts.comments++;
+        drafts.images += images.length;
+        drafts.loading += reading;
+      }
+      drafts.forms.push(form);
     });
+    return drafts;
+  }
+
+  function sameImages(a, b) {
+    return a.length === b.length && a.every(function (img, i) { return img.data === b[i].data; });
   }
 
   function sayInSendBar(n, text) {
@@ -7327,34 +7365,13 @@ export const ui = `
   if (sendBtn) {
     sendBtn.addEventListener('click', function () {
       if (readonly) return;
-      // Already armed (by this click path or by Cmd+Enter -- one shared
-      // sendArmed flag, see "Cmd+Enter board traversal" below): this press IS
-      // the confirmation, identically to a second chord. Submit unconditionally,
-      // with no re-check of what is still outstanding -- an armed button always
-      // means "send what's here now", the same contract the keyboard path
-      // already has.
-      if (sendArmed) {
-        disarmSend();
-        submitBoard('send');
-        return;
-      }
-      // A 'deferred' question is complete, only an
-      // 'unanswered' one is outstanding -- and an outstanding question arms
-      // the button instead of sending. Reuses collectAnswers's own rule via
-      // outstandingBlocks, so this can never drift from what submitBoard is
-      // about to post.
-      var outstanding = outstandingBlocks();
-      if (outstanding.length) {
-        armSendGuard(outstanding);
-        return;
-      }
-      submitBoard('send');
+      pressWayOut(sendBtn, currentRound, 'send');
     });
   }
   if (discussBtn) {
     discussBtn.addEventListener('click', function () {
       if (readonly) return;
-      submitBoard('discuss');
+      pressWayOut(discussBtn, currentRound, 'discuss');
     });
   }
 
@@ -7496,13 +7513,13 @@ export const ui = `
     var sendBtn3 = ev.target.closest('.page-send-btn');
     if (sendBtn3) {
       var n1 = parseInt(sendBtn3.getAttribute('data-round'), 10);
-      if (isFinite(n1)) submitPageRound(n1, 'send', true);
+      if (isFinite(n1)) pressWayOut(sendBtn3, n1, 'send');
       return;
     }
     var discussBtn3 = ev.target.closest('.page-discuss-btn');
     if (discussBtn3) {
       var n2 = parseInt(discussBtn3.getAttribute('data-round'), 10);
-      if (isFinite(n2)) submitPageRound(n2, 'discuss', true);
+      if (isFinite(n2)) pressWayOut(discussBtn3, n2, 'discuss');
     }
   });
 
@@ -7516,14 +7533,10 @@ export const ui = `
   // test on every platform) is ever intercepted.
   //
   // Arriving at Send -- on the button itself, on the last question, or on a
-  // round with no question blocks at all -- reads outstandingBlocks() and
-  // does exactly what a mouse click on Send would do with that same answer:
-  // nothing outstanding sends on that press, no relabel, no second press;
-  // anything outstanding arms with the click guard's own
-  // treatment (armSendGuard below) -- scroll, ring, label, Escape, all
-  // identical to a click. The keyboard path never re-derives "outstanding"
-  // itself, so it can never disagree with what submitBoard or the click guard
-  // see. Escape disarms without sending. Discuss has no keyboard path at all:
+  // round with no question blocks at all -- is pressWayOut on Send, as a
+  // mouse click on Send is: nothing owed sends on that press, no relabel, no
+  // second press; anything owed arms with the click guard's own treatment --
+  // scroll, ring, label, Escape, all identical to a click. Escape disarms without sending. Discuss has no keyboard path at all:
   // it ends board posting for the whole session and is irreversible, so it
   // stays mouse-only by design.
   //
@@ -7531,51 +7544,81 @@ export const ui = `
   // unanswered one" -- a key that jumps a different distance depending on
   // invisible state is worse than a predictable one.
   //
-  // sendArmed is shared with the plain mouse click on Send (see the sendBtn
-  // listener above, which calls armSendGuard/disarmSend below) -- one flag,
-  // one arm (armSendGuard), one way out (disarmSend), reached from either
-  // input. There used to be a second, keyboard-only arm (armSend, "you're
-  // done, confirm") that fired unconditionally on arrival regardless of what
-  // was outstanding -- deleted along with its label:
+  // sendArmed is the one armed state every way out shares (pressWayOut below):
+  // it names the button armed, so a second press of that button goes and any
+  // other press asks for its own round. There used to be a second, keyboard-only
+  // arm (armSend, "you're done, confirm") that fired unconditionally on arrival
+  // regardless of what was outstanding -- deleted along with its label:
   // arriving at Send now always means what a click on Send means.
 
-  var sendArmed = false;
-  var sendOriginalLabel = sendBtn ? sendBtn.textContent : '';
-  var flaggedBlock = null; // the outstanding question-block armSendGuard rang, if any
+  var sendArmed = null;
+  var flaggedBlock = null;
 
-  /** Scrolls to and rings the first outstanding question (outstanding[0],
-   * already in round order -- see outstandingBlocks) and relabels Send with
-   * the count and its warning treatment, correctly singular at exactly one.
-   * The one arm the page has: reached from a mouse click on Send and from
-   * Cmd+Enter arriving at Send, identically either way. Never called with an
-   * empty outstanding array -- both callers only reach here when there is
-   * something to flag. */
-  function armSendGuard(outstanding) {
-    if (!sendBtn) return;
-    flaggedBlock = outstanding[0];
-    flaggedBlock.classList.add('flagged');
-    if (flaggedBlock.scrollIntoView) flaggedBlock.scrollIntoView({ block: 'center' });
-    sendBtn.classList.add('warn');
-    var n = outstanding.length;
-    sendBtn.textContent = n + (n === 1 ? ' question unanswered' : ' questions unanswered') + ' — send anyway?';
-    sendBtn.focus();
-    if (sendStatus) sendStatus.textContent = 'jumped to the first unanswered';
-    sendArmed = true;
+  /** Every way out of a round -- Send, Discuss, a page round's own two, by click or
+   * Cmd+Enter -- comes through here. A press of the button the guard has armed is
+   * the confirmation and goes whatever is still owed; any other press disarms
+   * first and asks anew for the round that button submits. */
+  function pressWayOut(btn, n, action) {
+    var confirmed = !!sendArmed && sendArmed.btn === btn;
+    disarmSend();
+    if (!confirmed && armSendGuardIfOwed(btn, n)) return;
+    if (btn === sendBtn || btn === discussBtn) submitBoard(action);
+    else submitPageRound(n, action, true);
+  }
+
+  /** Arms 'btn' instead of letting it go while round n has a comment box holding
+   * what was never added, or, for Send alone, a question unanswered (a 'deferred'
+   * one is complete, the rule collectAnswers posts by; Discuss takes partial
+   * answers by design): false when nothing is owed and the press may go. */
+  function armSendGuardIfOwed(btn, n) {
+    var outstanding = btn === sendBtn ? outstandingBlocks() : [];
+    var drafts = unaddedDrafts(n);
+    if (!outstanding.length && !drafts.forms.length) return false;
+    armSendGuard(btn, n, outstanding, drafts);
+    return true;
+  }
+
+  /** Rings the first outstanding question, or with none brings the first unadded
+   * comment box on screen, and relabels the pressed button naming everything going
+   * would leave behind. */
+  function armSendGuard(btn, n, outstanding, drafts) {
+    var target = outstanding[0] || drafts.forms[0];
+    if (outstanding.length) {
+      flaggedBlock = outstanding[0];
+      flaggedBlock.classList.add('flagged');
+    }
+    if (target.scrollIntoView) target.scrollIntoView({ block: 'center' });
+    var asked = sendGuardLabel(outstanding.length, drafts) + (btn === sendBtn || btn.classList.contains('page-send-btn') ? ' — send anyway?' : ' — discuss anyway?');
+    sendArmed = { btn: btn, round: n, label: btn.textContent, asked: asked };
+    btn.classList.add('warn');
+    btn.textContent = asked;
+    btn.focus();
+    sayInSendBar(n, outstanding.length ? 'jumped to the first unanswered' : 'jumped to the comment not added');
+  }
+
+  function sendGuardLabel(questions, drafts) {
+    var parts = [];
+    if (questions) parts.push(questions + (questions === 1 ? ' question unanswered' : ' questions unanswered'));
+    var lost = [];
+    if (drafts.comments) lost.push(drafts.comments + (drafts.comments === 1 ? ' comment' : ' comments'));
+    if (drafts.images) lost.push(drafts.images + (drafts.images === 1 ? ' image' : ' images'));
+    if (lost.length) parts.push(lost.join(' and ') + ' not added');
+    if (drafts.loading) parts.push(drafts.loading + (drafts.loading === 1 ? ' image' : ' images') + ' still loading');
+    return parts.join(', ');
   }
 
   function disarmSend() {
-    if (!sendBtn) return;
-    sendBtn.textContent = sendOriginalLabel;
-    sendArmed = false;
+    var armed = sendArmed;
+    sendArmed = null;
     if (flaggedBlock) {
-      // Guards a disarm fired when nothing was actually armed (e.g. Escape
-      // on an unarmed board) -- armSendGuard is the only arm left, and it
-      // always sets flaggedBlock in the same call that sets sendArmed.
-      sendBtn.classList.remove('warn');
       flaggedBlock.classList.remove('flagged');
       flaggedBlock = null;
-      if (sendStatus) sendStatus.textContent = '';
     }
+    if (!armed) return;
+    armed.btn.classList.remove('warn');
+    if (armed.btn.textContent === armed.asked) armed.btn.textContent = armed.label;
+    sayInSendBar(armed.round, '');
+    updatePageSendControls();
   }
 
   /** Focus a question block's note field and bring it on screen -- the same
@@ -7696,10 +7739,9 @@ export const ui = `
       return;
     }
 
-    if (sendArmed) {
-      disarmSend();
+    if (sendArmed && sendArmed.btn === sendBtn) {
       ev.preventDefault();
-      submitBoard('send');
+      pressWayOut(sendBtn, currentRound, 'send');
       return;
     }
 
@@ -7719,12 +7761,7 @@ export const ui = `
       }
       // The last question falls through to the same "arrived at Send" rule.
     }
-    var outstanding = outstandingBlocks();
-    if (outstanding.length) {
-      armSendGuard(outstanding);
-    } else {
-      submitBoard('send');
-    }
+    pressWayOut(sendBtn, currentRound, 'send');
   });
 
   // --- "Open once, then badge" ------------

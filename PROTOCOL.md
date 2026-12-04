@@ -1870,6 +1870,7 @@ Mission = {
          | { ended, leftAt, left? }  // the session left (`leave`)
          | null,
   takeover?: { by, pid?, procStart?, at },         // a join asking for the mission (`join`)
+  droppedTakeovers?: [ { by, pid?, procStart?, at } ],   // askers whose takeover ended unbound, `at` the drop; at most 8
   handoff?,                  // a Handoff block, at most 4 KB
   fire?: { at, by },         // by: 'round' | 'card'; written by a Fire round's submit too, save one with a note or comment
   orders: [ { id, kind, text?, at, by, relayedAt?, ackedAt?, resentAt? } ],
@@ -1985,16 +1986,19 @@ queued launch keeps no session, only that `ended`, or the `left` of the sessions
 before it (`leave` below), until it launches.
 
 ```
-POST /api/mission/:key/join         { id, pid?, procStart?, phase?, takeover? }
+POST /api/mission/:key/join         { id, pid?, procStart?, phase?, takeover?, now? }
        -> { bound: true, session, reopened?: [Named] }   bound; the mission is created when new
+       -> { bound: true, session }                 with takeover and now: true, another live session bound, now replaced
        -> 202 { takeover: 'pending', session }     with takeover: true, another live session bound
+       -> 400 { error: 'now needs takeover: true' }
        -> 409 { error: 'live', session }           another live session bound
        -> 409 { error: 'ended', session }          this is the session a launch replaced, not resumed
        -> 409 { error: 'bound elsewhere', mission, session }   this session holds another mission
 POST /api/mission/:key/leave        { id, pid?, procStart? } -> { left: true, session }
        -> 409 { error: 'not bound', session }
 GET  /api/binding?id=<session id>[&pid=&procStart=]
-       -> { key | null, takeover: { by, at } | null, orders: [Order], handoff | null,
+       -> { key | null, takeover: { by, at } | null, takeoverDropped: { key, at } | null,
+            orders: [Order], handoff | null,
             rejoin: { reason, since, id } | null, reopened: [Reopened], spinDown: { on, at? } }
 
 Reopened = { board, round, awaitDeadline }          // as the mission record holds it
@@ -2019,7 +2023,18 @@ after stopping the old process). It binds, and `ended` is dropped, so its heartb
 process itself, the same `pid` and `procStart`, or a new one while the old still runs, stays a 409.
 Another live session bound is a 409 naming it; with `takeover: true` the join is recorded as
 `takeover` and answers 202, the bound session reads it on its binding, finishes its step, writes
-its handoff and leaves, and the leave binds the session that asked. A bound session whose process
+its handoff and leaves, and the leave binds the session that asked. With `now: true` beside
+`takeover: true` the join binds at once instead, answering as a fresh bind does: the bound session
+ends as a launch's replaced one does, its `pid`, `procStart` and `id` in the taker's `ended`, so
+its join is a 409 `ended`, its binding names no mission and its board posts are refused; its
+rounds are handed over to the taker and the mission's `handoff` stays for the taker to read. A
+bound session whose own process is gone while its id runs on in another the snapshot lists (a
+resume no launch made) ends in that process, so the resume is refused too. Any pending takeover
+is dropped. A takeover dropped unbound (a bind at once, the next join after the bound session's
+process ended, or a later asker's takeover in its place) is kept in `droppedTakeovers`, and the
+asker's binding, while it is bound to no mission, answers `takeoverDropped: { key, at }`, the
+latest: its wait is over, and a join tells it who holds the mission now. Its bind there, or a
+takeover it asks again, drops the entry. Who may ask for one is the caller's call, never the daemon's. A bound session whose process
 is gone holds nothing, so the next join binds whatever was pending. Never two sessions on one
 mission.
 
@@ -3037,7 +3052,7 @@ write   { key, fields, session? }             POST /api/mission/:key, with field
                                               with session, POST .../session first with
                                               beat: true (a heartbeat only), and a 409
                                               there writes nothing
-join    { key, session, phase?, takeover? }   POST /api/mission/:key/join
+join    { key, session, phase?, takeover? }   POST /api/mission/:key/join (never now)
 leave   { key, session }                      POST /api/mission/:key/leave
 binding { session }                           GET  /api/binding
 seen    { key, order, session }               POST /api/mission/:key/order/:id/seen
