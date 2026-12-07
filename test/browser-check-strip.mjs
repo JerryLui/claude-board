@@ -295,6 +295,26 @@ async function main() {
           assertWhole(m, HEIGHTS[8 % 3], 'screen 9 after the update');
         });
 
+        await row('a live update that leaves fewer screens than the one on show moves the reviewer to the last, its jump entry scrolled into view', async () => {
+          await jump(desk, 15);
+          await desk.evalPage(`document.querySelector('.round-current .strip-jumps').scrollLeft = 0`);
+          m = await settle(desk);
+          assert.deepEqual([m.jumps[0].inRow, m.jumps[11].inRow], [true, false], 'setup: the jump row is scrolled back to its start, entry 12 out of view');
+          const id = await desk.evalPage(`document.querySelector('.round-current .strip-block').getAttribute('data-block-id')`);
+          await postJson(`${origin}/api/board`, { boardId: first.boardId, blocks: [{ ...STRIP, id, title: 'Pictures, shrunk', shots: SHOTS.slice(0, 12) }] }, daemon.secret);
+          try {
+            await desk.until(`document.querySelector('.round-current .strip-block .card-title').textContent === 'Pictures, shrunk'`, 'the shrink');
+            m = await settle(desk);
+            assert.deepEqual([m.shown, m.at, m.jumps.length], [[12], '12 of 12', 12]);
+            assert.deepEqual(m.jumps.map((j, i) => j.current ? i + 1 : 0).filter(Boolean), [12]);
+            assert.equal(m.jumps[11].inRow, true, 'entry 12 is scrolled into view in the jump row');
+          } finally {
+            await postJson(`${origin}/api/board`, { boardId: first.boardId, blocks: [{ ...STRIP, id, title: 'Pictures, restored' }] }, daemon.secret);
+            await desk.until(`document.querySelector('.round-current .strip-block .card-title').textContent === 'Pictures, restored'`, 'the restore');
+            await settle(desk);
+          }
+        });
+
         await row('in a sent round the viewer still steps, and a comment pinned on a screen hidden since load sits on its element once shown', async () => {
           m = await click(desk, `document.querySelector('.round-current .question-prompt')`);
           await pressKey(desk, 'ArrowLeft');
