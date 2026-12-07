@@ -9366,7 +9366,7 @@
   };
 };
     var es = openSharedStream({
-      worker: "/api/stream/worker-b02bd5982f2ba22b.js",
+      worker: "/api/stream/worker-222a408323ef43d6.js",
       fallback: '/api/board/' + boardId + '/events?stages=held',
       board: boardId,
       held: true,

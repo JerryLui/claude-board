@@ -55,7 +55,8 @@ function portPair(worker) {
  * SharedWorker a moment later and starts nothing, as Chrome does on a 404. Each worker's
  * EventSource is a stand-in the check opens (`openStream`), its fetch answers every
  * `watch` with a new Watcher id, and the board's version where the check sets `version`,
- * a function, as the daemon does, and `posts` lists the routes it posted to. `connects`
+ * a function, sending first the `watcher` frame naming the tab down the stream, as the
+ * daemon does, and `posts` lists the routes it posted to. `connects`
  * counts the tab's `new SharedWorker` calls. */
 function browser() {
   const running = new Map();
@@ -68,10 +69,14 @@ function browser() {
       close() {}
     }
     let watchers = 0;
-    const fetch = url => {
+    const fetch = (url, opts) => {
       worker.posts.push(url.split('/').at(-1));
-      const answer = url.endsWith('/watch') ? { watcher: `w${started.length}-${++watchers}`, ...(b.version ? { version: b.version() } : {}) } : { unknown: [] };
-      return Promise.resolve({ ok: true, json: async () => answer });
+      if (!url.endsWith('/watch')) return Promise.resolve({ ok: true, json: async () => ({ unknown: [] }) });
+      const id = `w${started.length}-${++watchers}`;
+      const version = b.version ? { version: b.version() } : {};
+      const frame = { to: id, event: 'watcher', data: { id, tab: JSON.parse(opts.body).tab, ...version } };
+      queueMicrotask(() => worker.sources.at(-1).onmessage({ data: JSON.stringify(frame) }));
+      return Promise.resolve({ ok: true, json: async () => ({ watcher: id, ...version }) });
     };
     new Function('self', 'EventSource', 'fetch', 'setInterval', 'setTimeout', STREAM_WORKER_SOURCE)(
       worker.self, Source, fetch, () => 0, () => 0,
@@ -260,6 +265,21 @@ await check('a tab whose worker ended after a daemon update took its script away
   assert.equal(own.opened.length, 1);
 });
 
+await check('a tab registering again on a fresh port to the same worker, its first watch still unanswered, hears one watcher there, and the Watcher the first watch made is let go', async () => {
+  const b = browser();
+  const hello = { type: 'hello', tab: 'tabone', board: 'b_board', held: true, lock: null };
+  const first = new b.SharedWorker(STREAM_WORKER_URL, { name: 'claude-board-stream' });
+  b.started[0].openStream('stream-1');
+  const second = new b.SharedWorker(STREAM_WORKER_URL, { name: 'claude-board-stream' });
+  const heard = [];
+  second.port.onmessage = ev => { if (ev.data.type === 'event') heard.push(ev.data.event); };
+  first.port.postMessage(hello);
+  second.port.postMessage(hello);
+  await settle();
+  assert.deepEqual(heard, ['open', 'watcher'], 'the fresh port heard the first registration\'s watcher as well as its own');
+  assert.deepEqual(b.started[0].posts, ['watch', 'watch', 'unwatch'], 'the first registration\'s Watcher stayed on the daemon');
+});
+
 // A board tab's catch-up on each connect of its stream: the real page script in the DOM
 // stand-in, on the same stand-in worker, its pages served by a real daemon, and each read
 // it makes of the board counted.
@@ -288,10 +308,17 @@ async function boardTab(b, boardId, EventSource = NoEventSource) {
   } finally {
     globalThis.setInterval = realInterval;
   }
+  const visibility = state => {
+    document.visibilityState = state;
+    document.hidden = state !== 'visible';
+    document.dispatchEvent({ type: 'visibilitychange' });
+  };
   return {
     document,
     leave: () => window.dispatchEvent({ type: 'pagehide', persisted: true }),
     restore: () => window.dispatchEvent({ type: 'pageshow', persisted: true }),
+    hide: () => visibility('hidden'),
+    show: () => visibility('visible'),
   };
 }
 
@@ -446,6 +473,63 @@ try {
       await settle();
       assert.equal(boardReads().length, 1, `the restored page read the board ${boardReads().length} times`);
       assert.ok(showsNewer(t.document), 'the restored page does not show the block its read brought in');
+    });
+  });
+
+  await check('a board page whose shared stream reconnects reads the board again when the board changed meanwhile, and shows the newer state', async () => {
+    const { boardId } = await postBoard(port, secret, roundOne('Reconnected, newer version'));
+    await withReads(boardId, async ({ boardReads, settle }) => {
+      const b = browser();
+      const { document } = await boardTab(b, boardId);
+      b.started[0].openStream('stream-1');
+      await settle();
+      assert.deepEqual(boardReads(), [], 'setup: the page read the board on its first connect');
+      await postNewer(boardId);
+      b.started[0].openStream('stream-2');
+      await settle();
+      assert.equal(boardReads().length, 1, `the page read the board ${boardReads().length} times`);
+      assert.ok(showsNewer(document), 'the page does not show the block its read brought in');
+    });
+  });
+
+  // Chrome restoring a page from its back/forward cache fires both 'visibilitychange'
+  // (the tab beats) and a persisted 'pageshow' (it says hello), the beat first, after the
+  // 'pagehide' that left had said bye.
+  const leaveAndRestore = async (t, settle, whileAway) => {
+    t.leave();
+    t.hide();
+    await settle();
+    await whileAway();
+    t.show();
+    t.restore();
+    await settle();
+  };
+
+  await check('a Back or Forward restore heard as both a beat and a hello registers the tab once and, its stream reporting the version the page holds, reads the board no second time', async () => {
+    const { boardId } = await postBoard(port, secret, roundOne('Beat and hello, same version'));
+    await withReads(boardId, async ({ boardReads, settle }) => {
+      const b = browser();
+      const t = await boardTab(b, boardId);
+      b.started[0].openStream('stream-1');
+      await settle();
+      await leaveAndRestore(t, settle, async () => {});
+      assert.deepEqual(boardReads(), [], 'the restored page read the board it already holds');
+      assert.deepEqual(b.started[0].posts.filter(r => r !== 'beat'), ['watch', 'unwatch', 'watch'], 'the restore registered the tab other than once');
+    });
+  });
+
+  await check('a Back or Forward restore heard as both a beat and a hello registers the tab once and, its stream reporting another version, reads the board once and shows the newer state', async () => {
+    const { boardId } = await postBoard(port, secret, roundOne('Beat and hello, newer version'));
+    await withReads(boardId, async ({ boardReads, settle }) => {
+      const b = browser();
+      const t = await boardTab(b, boardId);
+      b.started[0].openStream('stream-1');
+      await settle();
+      assert.deepEqual(boardReads(), [], 'setup: the page read the board on its first connect');
+      await leaveAndRestore(t, settle, () => postNewer(boardId));
+      assert.equal(boardReads().length, 1, `the restored page read the board ${boardReads().length} times`);
+      assert.ok(showsNewer(t.document), 'the restored page does not show the block its read brought in');
+      assert.deepEqual(b.started[0].posts.filter(r => r !== 'beat'), ['watch', 'unwatch', 'watch'], 'the restore registered the tab other than once');
     });
   });
 

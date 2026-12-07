@@ -2430,12 +2430,16 @@ daemon subscribes a Watcher on that board, writes its `watcher` frame down the s
 its id. The tab hears `open` and then `watcher`, `{ id, version }`, as a tab holding its own
 `/events` stream does on each connect, reports `attended` under that id and reads the board only
 when `version` differs from its own copy's (see "SSE events"). The answer and the frame name the
-same `version`. A reconnect is a new stream: the worker registers every tab again.
+same `version`. `tab` names that one registration of the tab, and the worker hands a tab only the
+`watcher` frame naming its current one; a registration superseded before its answer lands is
+unwatched. A reconnect is a new stream: the worker registers every tab again.
 
 Presence is judged from beats. Each tab holds a Web Lock for its life and beats the worker every
 5 s; the worker drops a tab when its lock frees, on its `pagehide`, or after 75 s without a beat
 (past Chrome's once-a-minute timers in a tab hidden five minutes), sending `unwatch`; a beat from a
-tab it no longer holds (one dropped while the machine slept) registers that tab again. It beats the
+tab it no longer holds (one dropped while the machine slept, or one shown from the back/forward
+cache after its `pagehide`) registers that tab again, and a hello on the same port beside it
+registers nothing more: one showing is one Watcher and one `watcher`. It beats the
 daemon every 5 s naming every Watcher it holds; the daemon drops a Watcher no beat has named for
 20 s (`CLAUDE_BOARD_STREAM_BEAT_TTL_MS`, for checks), and every Watcher of a stream that closes.
 Each drop asks the stranded rule again, as a closed `/events` stream does.

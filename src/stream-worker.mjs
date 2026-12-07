@@ -180,6 +180,7 @@ function streamWorker(config) {
   var byWatcher = {};
   var streamId = null;
   var source = null;
+  var registrations = 0;
 
   function send(t, event, data) {
     try { t.port.postMessage({ type: 'event', event: event, data: data === undefined ? '' : JSON.stringify(data) }); } catch (e) { /* the tab is gone; its lock or silence drops it */ }
@@ -211,8 +212,10 @@ function streamWorker(config) {
     if (!t || !t.board || !streamId || t.watcher || t.pending === streamId) return;
     var sid = streamId;
     t.pending = sid;
-    post('watch', { tab: key, board: t.board, held: t.held }).then(function (r) {
-      if (tabs[key] === t && streamId === sid && r && typeof r.watcher === 'string') adopt(key, r.watcher, r.version);
+    post('watch', { tab: t.reg, board: t.board, held: t.held }).then(function (r) {
+      if (streamId !== sid || !r || typeof r.watcher !== 'string') return;
+      if (tabs[key] === t) adopt(key, r.watcher, r.version);
+      else if (t.watcher !== r.watcher) post('unwatch', { watcher: r.watcher }).catch(function () { /* the daemon's own sweep drops it */ });
     }, function () { /* the next beat asks again */ }).then(function () {
       if (t.pending === sid) t.pending = null;
     });
@@ -249,7 +252,7 @@ function streamWorker(config) {
       return;
     }
     if (m.event === 'watcher') {
-      if (m.data && typeof m.data.tab === 'string') adopt(m.data.tab, m.to, m.data.version);
+      for (key in tabs) if (m.data && tabs[key].reg === m.data.tab) adopt(key, m.to, m.data.version);
       return;
     }
     key = byWatcher[m.to];
@@ -271,8 +274,15 @@ function streamWorker(config) {
   }
 
   function register(port, m) {
-    var t = { port: port, board: typeof m.board === 'string' ? m.board : null, held: !!m.held, watcher: null, pending: null, beatAt: Date.now() };
-    if (tabs[m.tab]) drop(m.tab);
+    var held = tabs[m.tab];
+    // A tab shown from the back/forward cache both beats and says hello, and the beat
+    // registers it first: the hello is then that same showing's, not a second one.
+    if (held && held.port === port) {
+      held.beatAt = Date.now();
+      return;
+    }
+    var t = { port: port, reg: m.tab + '-' + (++registrations).toString(36), board: typeof m.board === 'string' ? m.board : null, held: !!m.held, watcher: null, pending: null, beatAt: Date.now() };
+    if (held) drop(m.tab);
     tabs[m.tab] = t;
     if (m.lock && self.navigator && self.navigator.locks) {
       self.navigator.locks.request(m.lock, function () { if (tabs[m.tab] === t) drop(m.tab); });
