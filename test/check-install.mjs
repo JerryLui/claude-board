@@ -498,10 +498,14 @@ async function main() {
 
     // 3. the executable is altered directly -- none of install.sh's own INPUTS changed,
     // only the bytes it produced last time -- and the next run must rebuild rather than
-    // trust a stamp that no longer describes what is actually on disk.
+    // trust a stamp that no longer describes what is actually on disk. This rebuild runs
+    // the real cc, not the harness's compile cache: the cache keys a compile without its
+    // build directory, so a toolchain writing install.sh's mktemp directory into an object
+    // would still reproduce the original from the cache, while a real reinstall produced a
+    // new signature and reset the TCC grant.
     const tampered = Buffer.concat([untouched, Buffer.from([0])]);
     writeFileSync(exec, tampered);
-    const third = spawnSync('bash', [installScript], { env: { ...tEnv, ...quietStubs('tamper-3') }, encoding: 'utf8' });
+    const third = spawnSync('bash', [installScript], { env: { ...tEnv, ...quietStubs('tamper-3'), CLAUDE_BOARD_CC: undefined }, encoding: 'utf8' });
     assert.equal(third.status, 0, `stdout:\n${third.stdout}\nstderr:\n${third.stderr}`);
     assert.match(third.stdout, /built and signed/, 'an altered executable must be rebuilt');
     assert.doesNotMatch(third.stdout, /already current/, 'and must not be reported as already current');
@@ -880,8 +884,7 @@ async function main() {
   // still-unmodified command file they installed all still exist at this point, so
   // "removes what install put there" is checked against real state rather than a
   // freshly-faked one. Nothing above this point re-reads claudeLog/claudeState/
-  // launchctlLog/launchctlState for counting, so appending more invocations here (the
-  // way the odd-path and lint-fail installs above already do) is safe.
+  // launchctlLog/launchctlState for counting, so appending more invocations here is safe.
 
   // Dropped beside the manual before uninstall runs, so the assertion below can tell
   // "removed the file we wrote" from "removed the directory it happened to sit in".

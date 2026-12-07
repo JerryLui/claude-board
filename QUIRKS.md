@@ -2612,6 +2612,11 @@ Traps that have bitten once. A second bite moves the entry up into the section i
   (`test/check-install*.mjs` over `test/install-harness.mjs`), 19 s to 42 s each alone at load
   11 to 17. Still about 1.6 s a run: `install.sh` starts node some seven times a run to hash its
   stamp inputs. A case that reinstalls over an earlier install stays in that install's file.
+  The cache stays per file: one shared by the whole run was weighed and dropped, since a pair of
+  compiles costs about 1.1 s on jerry-m6 and sharing would save four pairs across files that run
+  side by side, about a second of wall time, for the suite's one shared path. The tamper check's
+  rebuild runs the real cc: the cache keys a compile without its build directory, so only a real
+  recompile proves a rebuild reproduces the signed bytes.
 - **A stage frame that leaves the document loads again, and a Send's push used to take every
   frame out** (2026-10-19). Chrome 155: `applySubmittedPush` swapped the whole round section, so a
   video paused at 1.4s came back at 0 after a Send, and `el.replaceWith(el)` is no safe no-op

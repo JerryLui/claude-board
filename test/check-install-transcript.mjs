@@ -2,20 +2,15 @@
 // the plugin origin, and the shared transcript-styling block.
 
 import assert from 'node:assert/strict';
-import { rmSync, writeFileSync, readFileSync, existsSync, readdirSync, mkdirSync, chmodSync, statSync, cpSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync, readdirSync, mkdirSync, chmodSync, statSync, cpSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { spawnSync, spawn } from 'node:child_process';
-import { check, repoRoot, writeStub } from './support.mjs';
-import { runInstallCheck, installScript, uninstallScript, workDir, binDir, env, runInstall, fakeHomeUnderWorkDir, quietStubs, waitForExit, spawnSourceEditDaemon } from './install-harness.mjs';
+import { check, freePort, repoRoot, waitForHealthy, writeStub } from './support.mjs';
+import { runInstallCheck, baselineInstall, installScript, uninstallScript, workDir, binDir, env, fakeHomeUnderWorkDir, quietStubs } from './install-harness.mjs';
 
 async function main() {
-  // The cases below that run on the shared env reinstall over this, as they did over the
-  // install the first install check makes, so each finds the bundle, secret and
-  // registrations already in place.
-  const baseline = runInstall();
-  await check('a baseline install over this file\'s own temp root exits 0', async () => {
-    assert.equal(baseline.status, 0, `stdout:\n${baseline.stdout}\nstderr:\n${baseline.stderr}`);
-  });
+  baselineInstall();
 
   // --- plist XML injection --------------------------------
   //
@@ -806,6 +801,104 @@ async function main() {
     assert.doesNotMatch(r.stdout, /EPERM|daemon\.err\.log/, 'detail lines beneath a warned\/failed step must not appear on stdout either');
     assert.doesNotMatch(r.stderr, /already present|built and signed|installed and running/, 'and the good-path lines must never leak onto stderr');
   });
+}
+
+// --- the source-edit check's daemon, on a temp copy of src/ and bin/ ----------------
+//
+// Runs against a TEMP COPY of src/ and bin/, never this repo's own tree -- touching a
+// tracked file to prove anything about a watcher would be a side effect on the actual
+// worktree, and "revert it afterwards" is one uncaught exception away from leaving a
+// dirty tree behind. bin/daemon.mjs only imports from '../src/*.mjs' and nothing outside
+// that pair (checked: no src/*.mjs file reads anything by a path outside src/ except
+// server.mjs's own-version read of package.json, which is wrapped in try/catch and
+// defaults to '0.0.0' when absent), so the copy is a fully working daemon on its own.
+
+/** Resolves `true` if `child` exits within `deadlineMs`, `false` if it is still
+ * running (left running either way -- the caller kills it). Never rejects: a check
+ * that hangs here is the one thing test/run.mjs's process-group kill exists to catch,
+ * but this file should not depend on that backstop when a plain timeout does the job.
+ *
+ * Waits for 'close', not 'exit': 'exit' fires as soon as the process is gone but does
+ * not guarantee its stdio has finished delivering, and every caller reads accumulated
+ * stderr the instant this resolves to assert on the daemon's own log line. 'close'
+ * is the event node documents as waiting for the stdio streams too. */
+function waitForExit(child, deadlineMs) {
+  return new Promise(resolve => {
+    let done = false;
+    const timer = setTimeout(() => {
+      if (done) return;
+      done = true;
+      resolve(false);
+    }, deadlineMs);
+    timer.unref();
+    child.once('close', () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve(true);
+    });
+  });
+}
+
+/** A fresh temp copy of src/ + bin/, and a fresh bin/daemon.mjs spawned from it on its
+ * own ephemeral port, CLAUDE_BOARD_HOME and CLAUDE_BOARD_SECRET_FILE -- isolated from
+ * every other check in this suite and from the real repo tree. Resolves once
+ * /api/health answers; throws (after cleaning up) if it never does. */
+async function spawnSourceEditDaemon() {
+  // Everything from here down is wrapped so ANY failure -- a full disk on cpSync, a
+  // port race in freePort(), spawn() itself throwing -- still removes rWorkDir and
+  // kills whatever child made it as far as spawning, rather than leaking either. The
+  // alternative (only cleaning up the "never got healthy" case) misses exactly the
+  // failures that are least expected, which is the shape of leak that turns into a
+  // pile of /tmp/claude-board-srcedit-* directories nobody notices until disk pressure.
+  const rWorkDir = mkdtempSync(path.join(tmpdir(), 'claude-board-srcedit-'));
+  let child;
+  try {
+    cpSync(path.join(repoRoot, 'src'), path.join(rWorkDir, 'src'), { recursive: true });
+    cpSync(path.join(repoRoot, 'bin'), path.join(rWorkDir, 'bin'), { recursive: true });
+    const daemonCopy = path.join(rWorkDir, 'bin', 'daemon.mjs');
+    const home = path.join(rWorkDir, 'home');
+    mkdirSync(home, { recursive: true });
+    const rSecretFile = path.join(rWorkDir, 'secret');
+    writeFileSync(rSecretFile, 'f'.repeat(64), { mode: 0o600 });
+    const port = await freePort();
+
+    const rEnv = {
+      ...process.env,
+      CLAUDE_BOARD_HOME: home,
+      CLAUDE_BOARD_SECRET_FILE: rSecretFile,
+      CLAUDE_BOARD_PORT: String(port),
+    };
+    // Set, not deleted: the point of the check this feeds is that the variable the
+    // daemon once honoured is inert now, wherever it survives -- a stale plist, a
+    // developer's exported shell env.
+    rEnv.CLAUDE_BOARD_RELOAD_ON_CHANGE = '1';
+
+    child = spawn(process.execPath, [daemonCopy], { env: rEnv, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    let err = '';
+    child.stdout.on('data', c => { out += c.toString(); });
+    child.stderr.on('data', c => { err += c.toString(); });
+
+    const healthy = await waitForHealthy(port, 8000);
+    if (!healthy) {
+      throw new Error(`source-edit-check daemon never answered /api/health\nstdout:\n${out}\nstderr:\n${err}`);
+    }
+
+    return {
+      child,
+      srcFile: path.join(rWorkDir, 'src', 'store.mjs'),
+      stderr: () => err,
+      cleanup() {
+        try { child.kill('SIGKILL'); } catch { /* already gone */ }
+        rmSync(rWorkDir, { recursive: true, force: true });
+      },
+    };
+  } catch (caught) {
+    if (child) { try { child.kill('SIGKILL'); } catch { /* already gone */ } }
+    rmSync(rWorkDir, { recursive: true, force: true });
+    throw caught;
+  }
 }
 
 runInstallCheck('install transcript', main);

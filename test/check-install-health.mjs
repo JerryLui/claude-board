@@ -9,16 +9,10 @@ import { spawnSync, spawn } from 'node:child_process';
 // files that must not drift, so it is imported rather than copied.
 import { DEFAULT_PORT } from '../src/handoff.mjs';
 import { check, freePort, repoRoot, waitForHealthy } from './support.mjs';
-import { runInstallCheck, installScript, workDir, binDir, healthStub, healthProc, env, runInstall, fakeHomeUnderWorkDir, quietStubs, preflightRun } from './install-harness.mjs';
+import { runInstallCheck, baselineInstall, installScript, workDir, binDir, healthStub, healthProc, env, fakeHomeUnderWorkDir, quietStubs, preflightRun } from './install-harness.mjs';
 
 async function main() {
-  // The cases below that run on the shared env reinstall over this, as they did over the
-  // install the first install check makes, so each finds the bundle, secret and
-  // registrations already in place.
-  const baseline = runInstall();
-  await check('a baseline install over this file\'s own temp root exits 0', async () => {
-    assert.equal(baseline.status, 0, `stdout:\n${baseline.stdout}\nstderr:\n${baseline.stderr}`);
-  });
+  baselineInstall();
 
   // --- the health gate: a proxy must not hide the daemon, a stranger must not pass for it ---
 
