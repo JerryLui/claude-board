@@ -9091,7 +9091,9 @@
     adoptReopenedRounds(fresh, doc);
     if (roundsClosedUnsent(fresh).length) adoptClosedRounds(fresh);
     var nowSent = patch.roundsNowSent.concat(roundsSentElsewhere(fresh));
-    if (!patch.addedBlockIds.length && !patch.changedBlockIds.length && !nowSent.length) return;
+    // Nothing to draw, but the board read is the tab's from here: one that kept its
+    // own copy would differ from the daemon's version on every later connect.
+    if (!patch.addedBlockIds.length && !patch.changedBlockIds.length && !nowSent.length) { board = fresh; return; }
     lensClose(); // see applyRoundPush above -- after the no-op early return, not before
     stageLensClose();
 
