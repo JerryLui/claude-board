@@ -61,7 +61,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
 import { randomBytes, createHash } from 'node:crypto';
-import { readBoard, readMission, writeBoard, writePage, readAsset, boardHome, listBoards, storeFingerprint, searchBoards, pruneStore, migrateMissions, writeBoardImages, readBoardImage, boardImagePath, SAFE_BOARD_ID } from './store.mjs';
+import { readBoard, readMission, writeBoard, writePage, readAsset, boardHome, boardSummaries, searchBoards, pruneStore, migrateMissions, writeBoardImages, readBoardImage, boardImagePath, SAFE_BOARD_ID } from './store.mjs';
 import { decodeSubmitImages, boardImageNames, imageContentType, IMAGE_NAME } from './images.mjs';
 import { ASSET_NAME, MERMAID_ASSET_NAME, SHARED_ASSETS, assetContentType } from './assets.mjs';
 import { createBrowserStreams, boardVersionOf } from './browser-stream.mjs';
@@ -1178,10 +1178,9 @@ export function buildSubmittedPushPayload(board, round, { wholeStages = false } 
  * that is the one asked — reading "whatever the newest board says" would let a board
  * that somehow slipped through re-decide the answer for everything after it.
  *
- * Takes the store walk rather than making one: its only caller already has to walk for
- * the thread-uniqueness set beside it (see `handlePostBoard`), and two walks of the same
- * directory in one request handler is one more full parse of every board than the answer
- * needs. */
+ * Takes the board summaries (src/store.mjs `boardSummaries`) rather than reading them:
+ * its only caller already reads them for the thread-uniqueness set beside it (see
+ * `handlePostBoard`). */
 function boundCwdForThread(thread, boards) {
   const inThread = boards
     .filter(b => b && b.thread === thread && b.cwd)
@@ -1268,15 +1267,6 @@ async function handlePostBoard(req, res, home, sse, stranded, stream, waiting, s
   let touchedBlockIds = [];
   let blocksBefore = null; // an amend's: the board's top-level blocks before it
   const thumbs = new Map();
-  // The whole store, parsed at most ONCE per post and only if something below actually
-  // needs it. Two places do: minting a board (thread binding and the taken-thread set,
-  // below) and draining what the thread is owed (`drainOwedForPost` at the end, which
-  // otherwise walks again over the artifact this very request just wrote). Lazy rather
-  // than hoisted outright, because the commonest post of all -- a question round pushed
-  // into a board that exists, which then blocks on `/wait` -- needs neither, and paying
-  // for a whole-store parse on it would be a new cost, not a saved one.
-  let storeBoards = null;
-  const allBoards = () => (storeBoards ??= listBoards(home));
   try {
     if (targetId) {
       board = readBoard(targetId, home);
@@ -1337,7 +1327,7 @@ async function handlePostBoard(req, res, home, sse, stranded, stream, waiting, s
         // lost or the session gave up and asked the same thing: on a round whose deadline
         // moves, the wait restarts as an amend's does below (ADR 145). Without it the
         // re-ask follows the deadline the first ask was given, and can end minutes later.
-        if (restartMovingWait(guarded, Date.now())) publishDeadlineMove(req, board, guarded, home, sse, stranded, stream, waiting);
+        if (restartMovingWait(guarded, Date.now())) publishDeadlineMove(req, board, guarded, home, sse, stranded, stream);
         return sendJson(res, 200, {
           boardId: board.id,
           thread: board.thread,
@@ -1451,15 +1441,10 @@ async function handlePostBoard(req, res, home, sse, stranded, stream, waiting, s
         pushMode = 'new-round';
       }
     } else {
-      // ONE walk of the store for this branch, feeding both things a brand-new board
-      // needs to know about the threads that already exist. `boundCwdForThread` did its
-      // own walk here and `takenThreads` would have been a second; a create is the one
-      // post that legitimately has to look at more than its own board, and it should
-      // look exactly once -- which is why this asks `allBoards` rather than `listBoards`,
-      // and why the drain at the end of this handler asks the same memo instead of
-      // re-parsing the board it has just written. A round pushed into an existing board
-      // takes the branch above and reads one document.
-      const boards = allBoards();
+      // The board summaries, read once, feed both things a brand-new board needs to know
+      // about the threads that already exist. A round pushed into an existing board takes
+      // the branch above and reads one document.
+      const boards = boardSummaries(home);
       // A SECOND board in an EXISTING thread inherits that thread's already-bound
       // project directory and may not move it (src/board.mjs `bindBoardCwd`). Without
       // passing it, the additive `threadCwd` guard is dead code and the thread's
@@ -1658,7 +1643,7 @@ async function handlePostBoard(req, res, home, sse, stranded, stream, waiting, s
   // is byte-identical (the shim hands back the joined post); a retry that differs finds
   // the marks spent. Closing that needs the shim to hold what a post its caller abandoned
   // brought back, which is a delivery rule, not a guard on this line.
-  const owed = body.noWait === true ? drainOwedForPost(board, round, home, allBoards()) : null;
+  const owed = body.noWait === true ? drainOwedForPost(board, round, home) : null;
   if (owed) spendWhenSent(res, owed);
   // `clients` is the count at the instant this round landed. Nothing in bin/ reads it --
   // see createSseHub.clientCount.
@@ -1921,31 +1906,27 @@ async function handleSigninLink(req, res, parts, signins) {
   return sendJson(res, 200, { url: `http://127.0.0.1:${req.socket.localPort}/signin/${token}` });
 }
 
-/** `threadBoards` is every board of `thread` in the store, oldest first, with `board`'s
- * own entry substituted for the copy `listBoards` just re-read off disk -- same file, but
- * it keeps the caller's `pending` entries pointing at the very objects the packet was
- * built from. A caller that has ALREADY parsed the store passes it as `prebuilt`;
- * `board` is appended when that list predates it, so a list taken before a create still
- * describes the thread the create just joined.
+/** `threadBoards` is every board of `thread` in the store, oldest first, `board` itself
+ * in its own place -- the caller's object, not a copy re-read off disk, so the caller's
+ * `pending` entries keep pointing at the very objects the packet was built from.
  *
- * A thread's rounds can span more than one board (`boundCwdForThread` above does the same
- * walk for the same reason), so both drains below are thread-wide and neither can be
- * written against `board` alone. Shared rather than done twice: the two rules are
- * independent in every other respect, but this walk is the expensive part and there is no
- * sense paying for it twice per wait.
- *
- * ponytail: this reads and parses every board in the store on every `/wait` that
- * resolves, to find the few in this thread. The ceiling is the store's total size, not the
- * thread's -- `boundCwdForThread` above pays the same cost and its own comment justifies
- * keeping it off the hot path, which this is closer to. It is fine while a store holds
- * hundreds of boards and a wait is once per round; the upgrade path, when it stops being
- * fine, is a thread -> board-id index beside the boards rather than a smarter walk. */
-function threadBoards(thread, board, home, prebuilt = null) {
-  const all = prebuilt ?? listBoards(home);
-  return (all.some(b => b && b.id === board.id) ? all : [...all, board])
-    .filter(b => b && b.thread === thread)
-    .map(b => (b.id === board.id ? board : b))
-    .sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
+ * A thread's rounds can span more than one board (`boundCwdForThread` above reads the
+ * same summaries for the same reason), so both drains below are thread-wide and neither
+ * can be written against `board` alone. The board summaries (src/store.mjs) name the
+ * thread's other boards, and only those are read in full; one that will not read is
+ * skipped with a warning. */
+function threadBoards(thread, board, home) {
+  const others = [];
+  for (const s of boardSummaries(home)) {
+    if (s.thread !== thread || s.id === board.id) continue;
+    try {
+      const other = readBoard(s.id, home);
+      if (other) others.push(other);
+    } catch (err) {
+      console.warn(`claude-board: skipping unreadable store file boards/${s.id}.json: ${(err && err.message) || err}`);
+    }
+  }
+  return [...others, board].sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
 }
 
 // The rounds a response still on the wire is carrying, per board: `<home>\0<board id>` ->
@@ -2270,12 +2251,9 @@ export function buildPacketWithUndelivered(board, round, url, home) {
  *
  * The decision to CALL this is the caller's opt-in field and nothing else (see
  * `handlePostBoard`): a shim that does not send it never spends the mark, so a shim from
- * before this rule cannot mark answers delivered on a response that does not carry them.
- *
- * `boards` is that caller's already-parsed store: a create has walked it to bind the
- * thread, and re-walking here would re-parse the artifact the same request just wrote. */
-function drainOwedForPost(board, round, home, boards) {
-  const own = threadBoards(board.thread, board, home, boards);
+ * before this rule cannot mark answers delivered on a response that does not carry them. */
+function drainOwedForPost(board, round, home) {
+  const own = threadBoards(board.thread, board, home);
   const opts = { carriesOwnRound: false };
   const hold = createHold(home);
   const { comments, commit: commitComments } = drainUndeliveredComments(own, board, round, home, hold, opts);
@@ -2302,13 +2280,8 @@ function drainOwedForPost(board, round, home, boards) {
  * returned may ALSO ride a later `ask` packet on the same thread, which is a redelivery
  * the entries' own `round` field tells apart.
  *
- * ponytail: one board, by id -- never the store-wide walk `threadBoards` above makes for
- * every `/wait` and every drained post. The ceiling being dodged is that walk's, the
- * store's total size rather than the thread's, and dodging it is why a read of a board
- * somebody linked costs one file rather than a parse of every board on the machine. The
- * upgrade path is the one named on `threadBoards`: a thread -> board-id index beside the
- * boards, after which the walkers stop paying it too and this note stops being a
- * difference between them.
+ * One board, by id: a read of a board somebody linked costs that one file, never the
+ * thread's other boards `threadBoards` above reads.
  *
  * The id is validated by the store's own canonical rule rather than by a copy of it
  * here: `readBoard` -> `boardPath` -> `assertSafeId` (src/store.mjs), which throws a
@@ -2964,15 +2937,12 @@ function restartMovingWait(round, now) {
  * every index stream, and the stranded rule re-asked, whose banner reads the stored
  * deadline when it is raised (src/stranded.mjs). An amend's move rides the amend's own
  * write and round push instead. */
-function publishDeadlineMove(req, board, round, home, sse, stranded, stream, waiting) {
+function publishDeadlineMove(req, board, round, home, sse, stranded, stream) {
   // Rendered before either persist, as every other write here is.
   const html = renderBoardPage(board);
   writeBoard(board, home);
   writePage(board.id, html, home);
   broadcastDeadline(board, round, sse, stream);
-  // No waiting count moved, so nothing is published for it; the cache takes the write
-  // so its next read does not walk the store over a board this process just wrote.
-  waiting.noteWrite(board);
   stranded.evaluate(board.id, strandedTarget(req, board.id));
 }
 
@@ -3036,7 +3006,7 @@ async function handleActivity(req, res, id, home, sse, stranded, stream, waiting
   }
   reports.set(key, now);
   const moved = restartMovingWait(r, now);
-  if (moved) publishDeadlineMove(req, board, r, home, sse, stranded, stream, waiting);
+  if (moved) publishDeadlineMove(req, board, r, home, sse, stranded, stream);
   return sendJson(res, 200, { round, awaitDeadline: r.awaitDeadline ?? null, moved });
 }
 
@@ -3324,36 +3294,18 @@ function missionCounts(missions) {
   }
 }
 
-/** Every round in the store still waiting for an answer, cached behind the store's own
- * fingerprint -- the same device `GET /api/index/rows` already uses, applied to the two
- * paths that were re-parsing every board document in the store on the daemon's one
- * thread: `GET /api/waiting` (the status item's fixed 15s poll) and the waiting count
- * every post/submit/abandon/expiry publishes. Measured by the audit at ~39 ms per walk at
- * 200 boards and ~200 ms at 1000, ahead of every blocked `/wait` and every SSE heartbeat,
- * for a number nothing bounds the growth of.
+/** Every round in the store still waiting for an answer, newest board first, off the board
+ * summaries (src/store.mjs `boardSummaries`): `GET /api/waiting` (the status item's fixed
+ * 15 s poll), the Boards tab's count and the count every post, submit, abandon and expiry
+ * publishes. A read parses only the board files that changed since the last one, and a
+ * round whose wait lapsed since reads unawaited at this read, with no write behind it.
  *
- * Three things can move a row, and each has its own answer here:
- *
- *  - a board written by THIS daemon: `noteWrite` patches that one board's rows in place
- *    from the copy the request already has in memory, so a post costs no walk at all
- *    rather than a walk it could have avoided. Every route that writes a board also
- *    publishes the count, so every such write comes through here.
- *  - a wait LAPSING, which changes a row with no write behind it at all (`readBoard`
- *    sweeps it in memory and the file never moves): `lapseAt`, exactly as the rows cache
- *    computes it, off the same walk.
- *  - anything else that touches the directory -- a prune, a hand-edit, a second daemon:
- *    `storeFingerprint`, a readdir plus a stat per file and nothing parsed.
- *
- * `stamp` rides on the cached row so the sort survives a patch. It is `updatedAt` or the
- * empty string, never `String(...)`: a missing `updatedAt` stringifies to "undefined",
- * which collates ABOVE every ISO timestamp and would pin a hand-edited board to the head
- * of the list forever (the same trap buildThreadIndex documents in src/indexpage.mjs).
- * Newest first, matching how the thread index orders its own live rows.
- *
- * Per handler, like `rowsCache` beside it, so two daemons in one process never serve each
- * other's rows. */
-function createWaitingCache(home) {
-  let cache = null; // { print, lapseAt, rows } | null
+ * `stamp` is `updatedAt` or the empty string, never `String(...)`: a missing `updatedAt`
+ * stringifies to "undefined", which collates ABOVE every ISO timestamp and would pin a
+ * hand-edited board to the head of the list forever (the same trap buildThreadIndex
+ * documents in src/indexpage.mjs). Newest first, matching how the thread index orders its
+ * own live rows. */
+function createWaitingRows(home) {
   const rowsFor = board => waitingRounds(board).map(r => ({
     boardId: board.id,
     // The thread, so a client can group two board docs of one session the way the
@@ -3367,47 +3319,8 @@ function createWaitingCache(home) {
     round: r.n,
     stamp: typeof board.updatedAt === 'string' ? board.updatedAt : '',
   }));
-  const sorted = rows => rows.sort((a, b) => b.stamp.localeCompare(a.stamp));
   return {
-    rows() {
-      const print = storeFingerprint(home);
-      if (!cache || cache.print !== print || Date.now() >= cache.lapseAt) {
-        // Every board read through `readBoard` -- which is what applies
-        // `closeLapsedAwaitedRounds` (src/store.mjs's own comment), so a round whose
-        // wait died is already un-flagged before `waitingRounds` ever sees it. That is
-        // the whole handling of the lapsed case: no clock here, and no second sweep.
-        const boards = listBoards(home);
-        cache = { print, lapseAt: nextLapseAt(boards), rows: sorted(boards.flatMap(rowsFor)) };
-      }
-      return cache.rows;
-    },
-    /** The board a request has just written, still in memory: fold it in rather than
-     * re-reading the store to learn what this process already knows.
-     *
-     * `lapseAt` only ever moves EARLIER here. A board whose soonest deadline this write
-     * removed would leave the cache expiring sooner than it strictly must, which costs
-     * one walk and cannot serve a stale row; recomputing it properly would need the
-     * walk this whole function exists to skip.
-     *
-     * ponytail: re-fingerprinting here also ADOPTS whatever else has changed on disk
-     * since the last walk, which is only sound because every writer inside this daemon
-     * that can move a row publishes the count through here (`broadcastWaiting`'s call
-     * sites are exactly the routes that write a board) and the one that removes boards
-     * calls `reset` above. An outside editor writing a board file directly is the
-     * residual, and it is the same residual `storeFingerprint`'s own comment documents:
-     * at worst one row is a poll behind. The upgrade path, if a second writer ever
-     * appears, is to diff the fingerprint per file rather than adopt it wholesale. */
-    noteWrite(board) {
-      if (!cache) return; // nothing cached: the next read walks anyway
-      cache.rows = sorted(cache.rows.filter(r => r.boardId !== board.id).concat(rowsFor(board)));
-      cache.lapseAt = Math.min(cache.lapseAt, nextLapseAt([board]));
-      cache.print = storeFingerprint(home);
-    },
-    /** Drop the cache outright, for the one mutation that is not a board this process
-     * holds: `POST /api/store/prune` DELETES board documents (src/store.mjs), and a
-     * patch-and-re-fingerprint after that would adopt a fingerprint describing a store
-     * the cached rows no longer match -- serving rows for boards that are gone. */
-    reset() { cache = null; },
+    rows: () => boardSummaries(home).flatMap(rowsFor).sort((a, b) => b.stamp.localeCompare(a.stamp)),
   };
 }
 
@@ -3415,11 +3328,9 @@ function createWaitingCache(home) {
  * that could plausibly have moved it -- a round newly awaited, a round answered, a wait
  * expiring, a board abandoned -- rather than only where it provably did: a push that
  * happens to repeat the same number is indistinguishable from silence to anything
- * downstream. `board` is the document that route just wrote, folded into the cache here
- * so the count costs neither a walk nor a stale answer. Safe to call with no
- * subscribers; `createStreamHub.broadcast` is a no-op then. */
+ * downstream. `board` is the document that route just wrote, when one did. Safe to call
+ * with no subscribers; `createStreamHub.broadcast` is a no-op then. */
 function broadcastWaiting(stream, waiting, board = null) {
-  if (board) waiting.noteWrite(board);
   stream.broadcast('waiting', { total: waiting.rows().length, now: Date.now() });
   // A board's rounds decide whether its mission reads needs-you, so a write that moves
   // the waiting count may have moved that mission's view too; and a tab card's, for a
@@ -3559,7 +3470,7 @@ async function handlePomodoro(req, res, parts, pomo, home, stream) {
  *
  * No preview and no arming, matching the control that calls it: one click deletes. The
  * deliberate step is naming the window, not clicking after having named it. */
-async function handlePrune(req, res, home, waiting) {
+async function handlePrune(req, res, home) {
   let body;
   try {
     body = await readJsonBody(req);
@@ -3568,10 +3479,6 @@ async function handlePrune(req, res, home, waiting) {
   }
   try {
     const { boards, assets, missions } = pruneStore(body && body.days, home);
-    // The one mutation that removes boards rather than writing one. Every cached view of
-    // the store keyed on "which boards exist" has to hear about it; see
-    // `createWaitingCache.reset`.
-    waiting.reset();
     // Counts, not ids: nothing needs to know WHICH boards went (they are gone; there is
     // nothing left to address), and a list of every id in a large prune is a response
     // body that grows with the store for no reader.
@@ -3913,28 +3820,6 @@ async function handleSessions(req, res, parts, sessions) {
   }
 }
 
-/** The soonest instant at which a round still waiting anywhere in `boards` will lapse, or
- * `Infinity` when nothing is waiting. The one thing that changes an index row with no
- * write behind it: a wait dying takes the live dot out and the rounds-left badge down,
- * and `readBoard` performs that sweep in memory rather than writing it back, so the
- * board file is byte-identical either side of it. `GET /api/index/rows` expires its cache
- * here for exactly that reason — see the route.
- *
- * Read off boards that have ALREADY been through `readBoard`, so every round it sees is
- * one that is still genuinely waiting; the deadlines that have already passed were swept
- * to `awaited: false` before they got here, and cannot pull this back into the past. */
-function nextLapseAt(boards) {
-  let soonest = Infinity;
-  for (const board of boards) {
-    for (const round of (board.rounds || [])) {
-      if (!roundIsAwaitedOpen(round)) continue;
-      const at = Date.parse(round.awaitDeadline);
-      if (Number.isFinite(at) && at < soonest) soonest = at;
-    }
-  }
-  return soonest;
-}
-
 /** Build the daemon's request handler as a plain `node:http` listener, without
  * binding a port — used directly by the check and by `startServer` below.
  *
@@ -3965,16 +3850,9 @@ export function createRequestHandler({ home = boardHome(), secret: pinnedSecret,
   });
   const streamSweep = setInterval(() => browserStreams.sweep(), browserStreams.sweepEveryMs());
   streamSweep.unref?.();
-  // `GET /api/index/rows`'s one-entry cache: `{ print, query, html, lapseAt }`, or null
-  // before the first poll. Per handler, like everything else here, so two daemons in one
-  // process never serve each other's rows -- and dropped with the handler, so nothing here
-  // outlives a daemon. See the route itself for what the fingerprint buys and what
-  // `lapseAt` covers that it cannot.
-  let rowsCache = null;
-  // The same device for `GET /api/waiting` and the waiting count every write publishes
-  // (see `createWaitingCache`). Per handler for the same reason `rowsCache` above is:
-  // two daemons in one process must not answer from each other's store.
-  const waitingCache = createWaitingCache(home);
+  // `GET /api/waiting` and the waiting count every write publishes (see
+  // `createWaitingRows`), over this handler's store.
+  const waitingCache = createWaitingRows(home);
   // When each round last had an activity report accepted (`handleActivity`), keyed by board
   // and round. Per handler like the caches above; in memory only, so a restart forgets it
   // and lets one report through early, which moves a deadline once more and nothing else.
@@ -4134,12 +4012,12 @@ export function createRequestHandler({ home = boardHome(), secret: pinnedSecret,
           });
         }
         const query = url.searchParams.get('q') || '';
-        // One walk of the store, and no full-text search behind it: the box on this
-        // page filters the thread list on session identity alone (title, project
-        // folder, cwd, thread id), all of which buildThreadIndex has already
-        // extracted from this same walk. `GET /api/search` is unchanged and remains
-        // the full-text route over board bodies.
-        const threads = buildThreadIndex(listBoards(home));
+        // Off the board summaries (src/store.mjs `boardSummaries`), which parse only the
+        // board files that changed since the last read, and no full-text search behind
+        // them: the box on this page filters the thread list on session identity alone
+        // (title, project folder, cwd, thread id), all of which buildThreadIndex has
+        // extracted. `GET /api/search` remains the full-text route over board bodies.
+        const threads = buildThreadIndex(boardSummaries(home));
         // INDEX_CSP, not the board CSP: the search box is a plain GET form back to
         // this same route, and `form-action 'none'` makes the browser refuse to
         // submit it. See render.mjs's comment on INDEX_CSP.
@@ -4152,47 +4030,17 @@ export function createRequestHandler({ home = boardHome(), secret: pinnedSecret,
       // entry 77, amended by 87): the index already holds `GET /api/events`; giving these rows their own
       // live connection per open tab costs more than being at most one tick behind.
       //
-      // The same renderer `GET /` uses, so what a poll patches in can never disagree with
-      // what the page was served with -- and none of the page around it: no styles, no
-      // script, no board bodies.
-      //
-      // What makes it cheap enough to answer on that interval for every open index is the
-      // fingerprint, not the payload. `listBoards` is a synchronous read and parse of every
-      // board document, which `GET /` pays once per navigation and this route would pay
-      // every fifteen seconds per open tab, on the event loop, ahead of every blocked
-      // `/wait` and every SSE heartbeat. `storeFingerprint` is a `readdir` plus a `stat`
-      // per file and settles the common case -- nothing changed -- without parsing
-      // anything. The threads themselves are cached per query behind it.
-      //
-      // Keyed by the query as well as the fingerprint, because two indexes can poll the
-      // same daemon under different filters; one entry, not a map, since re-rendering on a
-      // query the last caller did not use is one walk, not a leak, and an index nobody is
-      // filtering is by far the common case.
+      // The same renderer `GET /boards` uses, off the same board summaries, so what a poll
+      // patches in can never disagree with what the page was served with -- and none of
+      // the page around it: no styles, no script, no board bodies. A poll against an
+      // unchanged store parses no board file, and a wait that lapsed since the last poll
+      // reads lapsed on this one: the summaries settle the clock at each read.
       if (req.method === 'GET' && url.pathname === '/api/index/rows') {
         const query = url.searchParams.get('q') || '';
-        const print = storeFingerprint(home);
-        // The fingerprint cannot see a wait LAPSING, and a lapse changes a row: the live
-        // dot goes out and the rounds-left badge drops. `readBoard` sweeps a lapsed
-        // awaited round in memory rather than writing the sweep back, so nothing about the
-        // file moves -- same size, same mtime, same listing -- and a fingerprint alone
-        // would serve that row stale forever. The agent-still-waiting case self-heals
-        // (`handleWait`'s timeout branch writes), but the one where nobody is waiting does
-        // not: the reviewer closed the terminal, or the MCP call was interrupted, and an
-        // index left open overnight goes on showing a live dot for a wait that died.
-        //
-        // So the cache also expires at the soonest deadline it can see, computed off the
-        // same walk it already paid for. Precise rather than a coarse clock bucket: this
-        // invalidates exactly when a row's content genuinely changes, and never otherwise.
-        const lapsed = rowsCache && Date.now() >= rowsCache.lapseAt;
-        if (!rowsCache || lapsed || rowsCache.print !== print || rowsCache.query !== query) {
-          const boards = listBoards(home);
-          const threads = buildThreadIndex(boards);
-          rowsCache = { print, query, html: renderThreadRows({ threads, query }), lapseAt: nextLapseAt(boards) };
-        }
-        return sendJson(res, 200, { html: rowsCache.html });
+        return sendJson(res, 200, { html: renderThreadRows({ threads: buildThreadIndex(boardSummaries(home)), query }) });
       }
 
-      // Beside `/api/search` because it is the same kind of thing: one walk of the store,
+      // Beside `/api/search` because it is the same kind of thing: a read across the store,
       // answered as JSON to a client with no page. See handleWaiting for why it is not on
       // `isOpenRoute` and why it returns everything rather than a client's first few.
       if (req.method === 'GET' && url.pathname === '/api/waiting') {
@@ -4306,7 +4154,7 @@ export function createRequestHandler({ home = boardHome(), secret: pinnedSecret,
       }
 
       if (req.method === 'POST' && url.pathname === '/api/store/prune') {
-        return await handlePrune(req, res, home, waitingCache);
+        return await handlePrune(req, res, home);
       }
 
       // install.sh's check that macOS lets this daemon read under ~/Documents, after its
