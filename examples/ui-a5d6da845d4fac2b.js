@@ -1460,12 +1460,11 @@
    * report applies straight away. */
   function scheduleStageHeight(frame) {
     if (frame.__cbStageQueued) return;
-    if (typeof requestAnimationFrame !== 'function') { applyStageHeight(frame); tellStageFit(frame); return; }
+    if (typeof requestAnimationFrame !== 'function') { applyStageHeight(frame); return; }
     frame.__cbStageQueued = true;
     requestAnimationFrame(function () {
       frame.__cbStageQueued = false;
       applyStageHeight(frame);
-      tellStageFit(frame);
     });
   }
 
@@ -1489,9 +1488,8 @@
   }
 
   /** The one place a stage's box is written, and so the one place its pins
-   * are asked for again after it moves (relocateStagePins), where the block
-   * is marked again for the new box (markStageScrolls), and where the stage
-   * hears whether it is drawn whole there (tellStageFit). 'state' is
+   * are asked for again after it moves (relocateStagePins), and where the
+   * block is marked again for the new box (markStageScrolls). 'state' is
    * setStageFoldState's. */
   function setStageBox(frame, block, box, state) {
     frame.__cbStageBox = box;
@@ -1499,7 +1497,6 @@
     setStageFoldState(block, state);
     markStageScrolls(frame, block);
     relocateStagePins(frame);
-    tellStageFit(frame);
   }
 
   /** Mark 'frame''s block '.stage-scrolls' for exactly as long as the frame
@@ -1520,10 +1517,15 @@
    * which is what reaches the reports that move no box. Until a box is
    * written the frame stands at the stylesheet's own height,
    * STAGE_HEIGHT_FLOOR. A page board's stage never gets here:
-   * handleStageHeight applies none of its reports. */
+   * handleStageHeight applies none of its reports.
+   *
+   * Every change to the fold state or this mark lands here, so the stage
+   * hears here whether it is drawn whole (tellStageFit); the narrowing of the
+   * window is the one change to that which does not. */
   function markStageScrolls(frame, block) {
     var box = frame.__cbStageBox || STAGE_HEIGHT_FLOOR;
     block.classList.toggle('stage-scrolls', frame.__cbStageContentH + STAGE_FRAME_EDGE > box);
+    tellStageFit(frame);
   }
 
   /** Ask 'frame''s stage again where its pinned elements are, once the box
@@ -1598,13 +1600,18 @@
    *     while the report is taller than it (markStageScrolls). */
   function applyStageHeight(frame) {
     var block = frame.closest('.html-block');
-    var reported = frame.__cbStageContentH;
-    if (!block || !(reported > 0)) return;
-    // The new report against the box as it stands. Most reports move no box
-    // (every return below that writes none, an opened stage holding its
-    // snapshot first among them), and a box that is written further down is
-    // marked again where it is written, in setStageBox.
+    if (!block || !(frame.__cbStageContentH > 0)) return;
+    fitStageBox(frame, block);
+    // The new report against the box the rules left. Most reports move no box
+    // (an opened stage holding its snapshot first among them); one that does
+    // was marked where its box was written, in setStageBox. Marked after the
+    // box, never before it: against the old box a growing mock would be told
+    // it scrolls, then told it fits, a moment apart.
     markStageScrolls(frame, block);
+  }
+
+  function fitStageBox(frame, block) {
+    var reported = frame.__cbStageContentH;
     var want = reported + judgeStageEdge(frame);
     var whole = !!frame.closest('.strip-shot') && stripViewerShown();
     var opened = block.classList.contains('stage-opened');

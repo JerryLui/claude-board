@@ -749,6 +749,69 @@ check('stage sizing: a stage the board draws whole raises no vertical scrollbar 
   });
 });
 
+/** The stage's own word for whether the board draws it whole: no vertical
+ * scrollbar of its own (src/render.mjs applyWhole). */
+const keepsOwnBar = frame => frame.contentDocument.documentElement.style.overflowY !== 'hidden';
+
+check('stage sizing: a strip\'s screen told it is drawn whole in the viewer is told it no longer is when the window narrows to the phone\'s stack before its first report, since no report has come to fit its stacked box (falsify: drop the tellStageFit call from the narrow window\'s change listener)', () => {
+  const strip = loadBoard(renderBoardPage(createBoard({
+    title: 'stage sizing: strip',
+    blocks: [{ kind: 'strip', title: 'Pictures', shots: [{ title: 'One', after: { kind: 'html', html: '<p>one</p>' } }] }, { kind: 'markdown', text: 'After.' }],
+  })));
+  const screen = strip.querySelector('.strip-shot .html-stage');
+  screen.loadSrcdoc();
+  withFrameClock((clock) => {
+    assert.equal(keepsOwnBar(screen), false, 'setup failure: in the viewer the screen is told it is drawn whole at ready');
+    assert.ok(!(screen.__cbStageContentH > 0), 'setup failure: the screen has reported no height');
+    strip.defaultView.matchMedia('(max-width: 560px)')._setMatches(true);
+    clock.frames();
+    assert.equal(keepsOwnBar(screen), true, 'stacked with no report, its box is the placeholder, and the screen keeps its own scrollbar');
+  });
+});
+
+check('stage sizing: a stage opened at the 30,000px limit over a taller mock keeps its own scrollbar, since the limit hides the rest of the mock (falsify: drop STAGE_FRAME_EDGE from markStageScrolls\'s comparison)', () => {
+  const { document, top } = placements('<p>a mock</p>');
+  top.loadSrcdoc();
+  withFrameClock((clock) => {
+    forgeStageHeight(document, top, 999999);
+    clock.frames();
+    assert.equal(keepsOwnBar(top), true, 'setup failure: folded, the stage keeps its own scrollbar');
+    toggleOf(top).dispatchEvent(new StandInEvent('click'));
+    assert.equal(top.style.height, '30000px', 'setup failure: the open stops at 30,000px');
+    assert.equal(keepsOwnBar(top), true, 'opened at the limit over a taller mock, the stage keeps its own scrollbar');
+  });
+});
+
+check('stage sizing: a page board\'s full-window stage is never told it is drawn whole, a height reported or not, ready again after a reload included (falsify: drop isPageStage from stageDrawnWhole)', () => {
+  const document = loadBoard(renderBoardPage(linkBoard('<p>a page mock</p>', true)));
+  const frame = document.querySelector('.html-stage');
+  assert.ok(document.body.classList.contains('page-board'), 'setup failure: one html block is a page board');
+  frame.loadSrcdoc();
+  withFrameClock((clock) => {
+    assert.equal(keepsOwnBar(frame), true, 'at ready');
+    forgeStageHeight(document, frame, 450);
+    clock.frames();
+    assert.equal(frame.__cbStageContentH, 450, 'setup failure: the report is kept for Download round');
+    assert.equal(keepsOwnBar(frame), true, 'after a report');
+    frame.loadSrcdoc();
+    clock.frames();
+    assert.equal(keepsOwnBar(frame), true, 'ready again, with a report on record');
+  });
+});
+
+check('stage sizing: a stage told it fits is told again when its frame loads a new document, which starts with its own scrollbar (falsify: drop handleStageReady\'s reset of __cbStageWhole)', () => {
+  const { document, top } = placements('<p>a mock</p>');
+  top.loadSrcdoc();
+  withFrameClock((clock) => {
+    forgeStageHeight(document, top, 450);
+    clock.frames();
+    assert.equal(keepsOwnBar(top), false, 'setup failure: a fitted stage is told it is drawn whole');
+    top.loadSrcdoc();
+    clock.frames();
+    assert.equal(keepsOwnBar(top), false, 'the reloaded document is told again');
+  });
+});
+
 // A folded stage as a browser lays it out: the 600px frame, and under it the
 // bar the reader pressed, 6px down ('.stage-fold' margin-top) and 28px tall.
 const FOLDED_BAR_BOTTOM = 600 + 6 + 28;
