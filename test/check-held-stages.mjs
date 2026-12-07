@@ -633,15 +633,15 @@ async function main() {
     assert.equal(shelf.querySelectorAll('iframe.html-stage[data-held]').length, 0, 'and holds no frame');
     const { document, es } = await openTab(boardId);
     await withPageReads(async ({ reads, settle }) => {
-      connectStream(es, boardVersionOf(stored(boardId)));
-      await settle();
-      assert.deepEqual(reads, [], 'a connect reporting the version the tab holds reads nothing, the rounds off screen included');
       const open = board.blocks.filter(b => b.round === 3).map(({ id, kind, prompt, widget, options, html }) => ({ id, kind, prompt, widget, options, html }));
       await post({ boardId, title: `${title}, retitled`, blocks: open });
       assert.notEqual(boardVersionOf(stored(boardId)), boardVersionOf(board), 'setup failure: the retitle left the board as it was');
       connectStream(es, boardVersionOf(stored(boardId)));
       await settle();
-      assert.deepEqual(reads, [`/b/${boardId}?stages=held`], 'and the catch-up on a connect reporting another version reads no stage: the round on screen came whole');
+      assert.deepEqual(reads, [`/b/${boardId}?stages=held`], 'the catch-up on a connect reporting another version reads no stage: the round on screen came whole');
+      connectStream(es, boardVersionOf(stored(boardId)));
+      await settle();
+      assert.deepEqual(reads, [`/b/${boardId}?stages=held`], 'and a connect reporting the version the tab now holds reads nothing, the rounds off screen included');
     });
     assert.equal(document.querySelectorAll('iframe.html-stage[data-held]').length, 2, 'and the rounds off screen stay held');
   });

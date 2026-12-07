@@ -411,6 +411,16 @@ const roundOne = title => ({
 });
 /** Posts a block to the open round of `boardId`, which the tab's stream never pushes. */
 const postNewer = boardId => postBoard(port, secret, { boardId, blocks: [{ kind: 'markdown', text: 'NEWER-BLOCK' }] });
+/** Retitles the open round of `boardId`, its blocks re-posted as they are: the board changes, no block does. */
+const retitle = async boardId => {
+  const board = readBoard(boardId, home);
+  const open = board.rounds[board.rounds.length - 1].n;
+  const blocks = board.blocks.filter(b => b.round === open)
+    .map(({ id, kind, text, html, prompt, widget, options }) => ({ id, kind, text, html, prompt, widget, options }));
+  const before = boardVersionOf(board);
+  await postBoard(port, secret, { boardId, title: `${board.title}, retitled`, blocks });
+  assert.notEqual(boardVersionOf(readBoard(boardId, home)), before, 'setup: the retitle left the board as it was');
+};
 const showsNewer = document => document.querySelectorAll('.round').some(r => r.textContent.includes('NEWER-BLOCK'));
 
 try {
@@ -489,6 +499,24 @@ try {
       await settle();
       assert.equal(boardReads().length, 1, `the page read the board ${boardReads().length} times`);
       assert.ok(showsNewer(document), 'the page does not show the block its read brought in');
+    });
+  });
+
+  await check('a board page whose catch-up found no block changed, the round only retitled, holds the board it read: its next reconnect reports that version and reads nothing', async () => {
+    const { boardId } = await postBoard(port, secret, roundOne('Retitled'));
+    await withReads(boardId, async ({ boardReads, settle }) => {
+      const b = browser();
+      await boardTab(b, boardId);
+      b.started[0].openStream('stream-1');
+      await settle();
+      assert.deepEqual(boardReads(), [], 'setup: the page read the board on its first connect');
+      await retitle(boardId);
+      b.started[0].openStream('stream-2');
+      await settle();
+      assert.equal(boardReads().length, 1, `the catch-up read the board ${boardReads().length} times`);
+      b.started[0].openStream('stream-3');
+      await settle();
+      assert.equal(boardReads().length, 1, 'the reconnect after the catch-up read the board again');
     });
   });
 
