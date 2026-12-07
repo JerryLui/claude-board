@@ -1294,6 +1294,7 @@ export const ui = `
     // reader ever sees it unpadded. reportStageBand re-derives the CURRENT
     // frame itself, so this is a correct no-op on a frame that isn't it.
     reportStageBand();
+    frame.__cbStageWhole = false;
     tellStageFit(frame);
     if (layer) requestStagePositions(frame, blockId, layer);
   }
@@ -1404,6 +1405,7 @@ export const ui = `
   //   __cbStageShrinkTo / __cbStageShrinkTimer / __cbStageShrinkDue
   //                      a smaller box waiting out STAGE_SETTLE_MS
   //   __cbStagePinsQueued  a pin re-ask is booked after a new box
+  //   __cbStageWhole     the stage was last told it is drawn whole (tellStageFit)
 
   /** A page board's stage is a constant full-window box (ADR.md entry 33;
    * QUIRKS.md "The stage is a constant 100vh box"), so no report is ever
@@ -1456,11 +1458,12 @@ export const ui = `
    * report applies straight away. */
   function scheduleStageHeight(frame) {
     if (frame.__cbStageQueued) return;
-    if (typeof requestAnimationFrame !== 'function') { applyStageHeight(frame); return; }
+    if (typeof requestAnimationFrame !== 'function') { applyStageHeight(frame); tellStageFit(frame); return; }
     frame.__cbStageQueued = true;
     requestAnimationFrame(function () {
       frame.__cbStageQueued = false;
       applyStageHeight(frame);
+      tellStageFit(frame);
     });
   }
 
@@ -1484,8 +1487,9 @@ export const ui = `
   }
 
   /** The one place a stage's box is written, and so the one place its pins
-   * are asked for again after it moves (relocateStagePins), and where the
-   * block is marked again for the new box (markStageScrolls). 'state' is
+   * are asked for again after it moves (relocateStagePins), where the block
+   * is marked again for the new box (markStageScrolls), and where the stage
+   * hears whether it is drawn whole there (tellStageFit). 'state' is
    * setStageFoldState's. */
   function setStageBox(frame, block, box, state) {
     frame.__cbStageBox = box;
@@ -1493,6 +1497,7 @@ export const ui = `
     setStageFoldState(block, state);
     markStageScrolls(frame, block);
     relocateStagePins(frame);
+    tellStageFit(frame);
   }
 
   /** Mark 'frame''s block '.stage-scrolls' for exactly as long as the frame
@@ -4233,17 +4238,33 @@ export const ui = `
     return !(narrowWindow && narrowWindow.matches);
   }
 
-  /** Tell a strip's screen whether the viewer draws it whole, so it raises
-   * no vertical scrollbar of its own there (src/render.mjs applyWhole). Any
-   * other stage is never told, and keeps its own. */
+  /** Tell a live stage whether the board draws it whole, so it raises no
+   * vertical scrollbar of its own there (src/render.mjs applyWhole), once
+   * each time the answer changes: a new document starts with its own. */
   function tellStageFit(frame) {
-    if (frame.closest('.strip-shot')) postToStage(frame, { type: 'fit', whole: stripViewerShown() });
+    if (!isWiredStage(frame)) return;
+    var whole = stageDrawnWhole(frame);
+    if (whole === !!frame.__cbStageWhole) return;
+    frame.__cbStageWhole = whole;
+    postToStage(frame, { type: 'fit', whole: whole });
+  }
+
+  /** Drawn whole: a strip's screen in the viewer, which fits it at any height,
+   * or a stage whose box shows all of its latest report, fitted or opened,
+   * the phone's stacked screens among them. A folded stage, one clipped at
+   * the cap or opened short of its mock, and a page board's full-window
+   * stage, scroll inside and keep their own scrollbar. */
+  function stageDrawnWhole(frame) {
+    if (frame.closest('.strip-shot') && stripViewerShown()) return true;
+    var block = frame.closest('.html-block');
+    if (!block || !(frame.__cbStageContentH > 0) || isPageStage(frame)) return false;
+    return !block.classList.contains('stage-folded') && !block.classList.contains('stage-scrolls');
   }
 
   if (narrowWindow && narrowWindow.addEventListener) {
     narrowWindow.addEventListener('change', function () {
       qsa('.strip-shot iframe.html-stage').forEach(function (frame) {
-        if (isWiredStage(frame)) tellStageFit(frame);
+        tellStageFit(frame);
         scheduleStageHeight(frame);
       });
     });

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **A stage drawn whole raises no scrollbar of its own**: under always-shown macOS scrollbars, a
+  stage that fits, an opened one and a phone's stacked screen that fits no longer scroll a few
+  pixels inside their frame beside an empty vertical bar; a picture in one draws at the frame's
+  full width. A folded stage keeps its own scroll. Restart the daemon to take it.
 - **Send asks before it empties a comment box**: a comment box on the round being sent that holds
   typed text or a pasted image nobody added, or an edit of a queued comment not added again, arms
   Send as an unanswered question does, naming what would be lost (`1 comment and 1 image not
