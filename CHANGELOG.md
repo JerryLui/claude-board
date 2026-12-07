@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **A live update of a strip keeps what the reviewer had on it**: a comment queued on a screen
+  stays on that screen, its pin, its list entry and its count on the jump row, and goes out with
+  Send on the screen's new block, where before the update stranded it and Send dropped it. The
+  jump row keeps its scroll and shows the current screen's entry, where before it went back to
+  its start. Restart the daemon to take it.
 - **Send asks before it empties a comment box**: a comment box on the round being sent that holds
   typed text or a pasted image nobody added, or an edit of a queued comment not added again, arms
   Send as an unanswered question does, naming what would be lost (`1 comment and 1 image not
