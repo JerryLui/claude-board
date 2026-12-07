@@ -356,6 +356,14 @@ export function runInstall() {
   return spawnSync('bash', [installScript], { env, encoding: 'utf8' });
 }
 
+/** The install a file's shared-env cases reinstall over, so each finds the bundle, secret
+ * and registrations already in place, as the cases in test/check-install.mjs find its first
+ * run's. Setup, not a check: that first run is the one that asserts an install exits 0. */
+export function baselineInstall() {
+  const r = runInstall();
+  if (r.status !== 0) throw new Error(`the baseline install exited ${r.status}\nstdout:\n${r.stdout}\nstderr:\n${r.stderr}`);
+}
+
 /** A throwaway $HOME for a check that needs install.sh to resolve every default somewhere
  * else. UNDER workDir rather than straight under tmpdir(), because the health stub above
  * answers with the identity of every daemon it can find below workDir -- and install.sh's

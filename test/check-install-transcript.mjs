@@ -7,16 +7,10 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { spawnSync, spawn } from 'node:child_process';
 import { check, freePort, repoRoot, waitForHealthy, writeStub } from './support.mjs';
-import { runInstallCheck, installScript, uninstallScript, workDir, binDir, env, runInstall, fakeHomeUnderWorkDir, quietStubs } from './install-harness.mjs';
+import { runInstallCheck, baselineInstall, installScript, uninstallScript, workDir, binDir, env, fakeHomeUnderWorkDir, quietStubs } from './install-harness.mjs';
 
 async function main() {
-  // The cases below that run on the shared env reinstall over this, as they did over the
-  // install the first install check makes, so each finds the bundle, secret and
-  // registrations already in place.
-  const baseline = runInstall();
-  await check('a baseline install over this file\'s own temp root exits 0', async () => {
-    assert.equal(baseline.status, 0, `stdout:\n${baseline.stdout}\nstderr:\n${baseline.stderr}`);
-  });
+  baselineInstall();
 
   // --- plist XML injection --------------------------------
   //

@@ -6,17 +6,9 @@ import { writeFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { check, repoRoot, writeStub } from './support.mjs';
-import { runInstallCheck, installScript, uninstallScript, workDir, env, runInstall, NO_CLIENTS, preflightRun } from './install-harness.mjs';
+import { runInstallCheck, installScript, uninstallScript, workDir, env, NO_CLIENTS, preflightRun } from './install-harness.mjs';
 
 async function main() {
-  // The cases below that run on the shared env reinstall over this, as they did over the
-  // install the first install check makes, so each finds the bundle, secret and
-  // registrations already in place.
-  const baseline = runInstall();
-  await check('a baseline install over this file\'s own temp root exits 0', async () => {
-    assert.equal(baseline.status, 0, `stdout:\n${baseline.stdout}\nstderr:\n${baseline.stderr}`);
-  });
-
   // --- preflight: the three refusals that must cost nothing ---------------------
   //
   // A non-macOS host, a node older than package.json's engines floor, and a missing

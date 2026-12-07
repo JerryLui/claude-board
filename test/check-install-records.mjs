@@ -12,16 +12,10 @@ import { spawnSync, spawn } from 'node:child_process';
 // empty allowlist on purpose. Imported rather than copied so the two cannot drift.
 import { DEFAULT_REF_ROOTS } from '../src/resolve.mjs';
 import { check, freePort, repoRoot, waitForHealthy } from './support.mjs';
-import { runInstallCheck, installScript, uninstallScript, workDir, healthPort, skillsDir, env, runInstall, fakeHomeUnderWorkDir, quietStubs } from './install-harness.mjs';
+import { runInstallCheck, baselineInstall, installScript, uninstallScript, workDir, healthPort, skillsDir, env, fakeHomeUnderWorkDir, quietStubs } from './install-harness.mjs';
 
 async function main() {
-  // The cases below that run on the shared env reinstall over this, as they did over the
-  // install the first install check makes, so each finds the bundle, secret and
-  // registrations already in place.
-  const baseline = runInstall();
-  await check('a baseline install over this file\'s own temp root exits 0', async () => {
-    assert.equal(baseline.status, 0, `stdout:\n${baseline.stdout}\nstderr:\n${baseline.stderr}`);
-  });
+  baselineInstall();
 
   await check('a plist from before the record file existed is read once, as a migration, and then persisted', async () => {
     // Today's carry-forward mechanism (see the checks below) reads a record file next
