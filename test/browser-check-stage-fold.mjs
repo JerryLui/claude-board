@@ -680,7 +680,7 @@ async function runRows({ send, sp, stages }) {
     });
   }
 
-  await row('AC8 (top): an opened stage stops at 30,000px', async note => {
+  await row('AC8 (top): an opened stage stops at 30,000px, and over a taller mock keeps its own vertical scrollbar', async note => {
     const name = 'huge-top';
     await focusStage(name);
     let s = await state(name);
@@ -688,9 +688,12 @@ async function runRows({ send, sp, stages }) {
     await clickBar(name);
     s = await state(name);
     const m = await metrics(name);
-    note(`opened: frame ${s.h}px; inner scrollHeight ${m.scrollHeight} / clientHeight ${m.clientHeight}`);
+    const bar = m.innerWidth - m.clientWidth;
+    note(`opened: frame ${s.h}px; inner scrollHeight ${m.scrollHeight} / clientHeight ${m.clientHeight}; vertical scrollbar ${bar}px`);
     assert.equal(s.h, OPEN_CAP, 'opened box');
     assert.ok(s.opened, 'not marked opened');
+    assert.ok(m.scrollHeight > m.clientHeight, 'nothing of the mock is left under the opened frame');
+    assert.ok(bar > 0, 'no vertical scrollbar of its own: the mock under the limit cannot be reached');
     await clickBar(name);
     s = await state(name);
     assert.equal(s.h, CAP, 'Show less box');
