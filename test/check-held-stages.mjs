@@ -26,6 +26,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { startServer } from '../src/server.mjs';
+import { boardVersionOf } from '../src/browser-stream.mjs';
 import { holdRoundsOffScreen, renderBoardPage } from '../src/render.mjs';
 import { readBoard } from '../src/store.mjs';
 import { computeBoardPatch } from '../src/patch.mjs';
@@ -631,6 +632,9 @@ async function main() {
       es.dispatch('open', '');
       await settle();
       assert.deepEqual(reads, [`/b/${boardId}?stages=held`], 'the tab\'s connect reads no stage: the round on screen came whole');
+      es.dispatch('open', JSON.stringify({ version: boardVersionOf(stored(boardId)) }));
+      await settle();
+      assert.deepEqual(reads, [`/b/${boardId}?stages=held`], 'and a connect reporting the version the tab holds reads nothing, the rounds off screen included');
     });
     assert.equal(document.querySelectorAll('iframe.html-stage[data-held]').length, 2, 'and the rounds off screen stay held');
   });
