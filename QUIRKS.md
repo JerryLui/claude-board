@@ -1309,10 +1309,16 @@ that relocates a node binary instead of pointing at it.
 
 ### `check-install.mjs` can time out under the full suite on a loaded Mac
 
-It builds and signs the launcher bundle. Four at a time beside other
+It runs `install.sh` 89 times and builds some 35 launcher bundles. Four at a time beside other
 heavy runs on the same Mac, it can pass the 180 s deadline and read `FAIL ... timed out` with every
 assertion printed ok. Run it alone before calling it red; `CLAUDE_BOARD_CHECK_TIMEOUT_MS` raises the
 deadline for a whole `node test/run.mjs`.
+
+The bundles' two Objective-C compiles now come from one cache (`STUB_CC_CACHE` in the check): CPU
+time 114 s to 88 s, wall 189 s to 144-161 s on jerry-m6 at load 11 to 18 (2026-12-07). What is
+left is per run, not per build: `install.sh` starts node about seven times a run to hash its stamp
+inputs (`sha256_file`, `sha256_string`, `payload_digest`, `node --version`), some 0.8 s a run, and
+only `install.sh` can fold those into one start.
 
 ---
 
@@ -2612,6 +2618,8 @@ Traps that have bitten once. A second bite moves the entry up into the section i
   Crept back (2026-10-28): 163s alone, green, and past 180s under `npm run check`'s 4-wide pool
   on a loaded jerry-m6, with `install.sh` and the check unchanged. Again 2026-10-29: killed at
   180s in the pool on a merge tip that touched neither, 104 rows green run alone.
+  Cut again (2026-12-07): the bundles' notify.o and menubar.o compiles, half the cc time, are
+  cached across runs; see "`check-install.mjs` can time out under the full suite on a loaded Mac".
 - **A stage frame that leaves the document loads again, and a Send's push used to take every
   frame out** (2026-10-19). Chrome 155: `applySubmittedPush` swapped the whole round section, so a
   video paused at 1.4s came back at 0 after a Send, and `el.replaceWith(el)` is no safe no-op

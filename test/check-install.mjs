@@ -153,6 +153,32 @@ esac
 exit 0
 `;
 
+// Stands in for cc through install.sh's CLAUDE_BOARD_CC seam, so the launcher's two
+// Objective-C halves are compiled once and every case's bundle links the same objects.
+// Those two compiles parse AppKit and were half the check's compiler time, repeated by
+// some thirty-five bundle builds with identical inputs. A compile is served from the
+// cache only when its arguments and source bytes match one already made and the source
+// has no quoted include, the one kind that reads a file of ours beside it; anything
+// else, launcher.c and every link among them, runs the real cc. A broken source is a
+// new key, so a compile failure still reaches install.sh as one.
+const STUB_CC_CACHE = String.raw`#!/bin/sh
+out=''; src=''; prev=''; compile=0
+for a in "$@"; do
+  if [ "$prev" = -o ]; then out="$a"; fi
+  case "$a" in -c) compile=1 ;; *.m|*.c) src="$a" ;; esac
+  prev="$a"
+done
+if [ "$compile" -ne 1 ] || [ -z "$out" ] || [ ! -f "$src" ] \
+   || /usr/bin/grep -Eq '^[[:space:]]*#[[:space:]]*(include|import)[[:space:]]*"' "$src"; then
+  exec cc "$@"
+fi
+key="$(for a in "$@"; do [ "$a" = "$out" ] || [ "$a" = "$src" ] || printf '%s\n' "$a"; done | /sbin/md5 -q)-$(/sbin/md5 -q "$src")"
+hit="$STUB_CC_CACHE/$key.o"
+if [ -f "$hit" ]; then printf '%s\n' "$key" >> "$STUB_CC_CACHE/hits"; exec /bin/cp "$hit" "$out"; fi
+cc "$@" || exit
+/bin/mkdir -p "$STUB_CC_CACHE" && /bin/cp "$out" "$hit.$$" && /bin/mv "$hit.$$" "$hit"
+`;
+
 const workDir = mkdtempSync(path.join(tmpdir(), 'claude-board-install-check-'));
 const launchAgentsDir = path.join(workDir, 'LaunchAgents');
 const logDir = path.join(workDir, 'Logs');
@@ -188,6 +214,7 @@ const codexStub = writeStub(binDir, 'codex-stub.sh', STUB_CODEX);
 // not a command), so the stub standing in for it is an executable that is never run.
 const opencodeStub = writeStub(binDir, 'opencode-stub.sh', '#!/bin/sh\nexit 0\n');
 const launchctlStub = writeStub(binDir, 'launchctl-stub.sh', STUB_LAUNCHCTL);
+const ccStub = writeStub(binDir, 'cc-cache-stub.sh', STUB_CC_CACHE);
 
 const claudeLog = path.join(workDir, 'claude-invocations.log');
 const claudeState = path.join(workDir, 'claude-registrations.json');
@@ -319,6 +346,8 @@ const env = {
   CLAUDE_BOARD_HOME: storeDir,
   CLAUDE_BOARD_MCP_CMD: claudeStub,
   CLAUDE_BOARD_LAUNCHCTL_CMD: launchctlStub,
+  CLAUDE_BOARD_CC: ccStub,
+  STUB_CC_CACHE: path.join(workDir, 'cc-cache'),
   CLAUDE_BOARD_PORT: String(healthPort),
   STUB_CLAUDE_LOG: claudeLog,
   STUB_CLAUDE_STATE: claudeState,
@@ -3656,6 +3685,14 @@ http.createServer((req, res) => {
     assert.doesNotMatch(r.stdout, /never answered/, 'a failed step must not appear on stdout');
     assert.doesNotMatch(r.stdout, /EPERM|daemon\.err\.log/, 'detail lines beneath a warned\/failed step must not appear on stdout either');
     assert.doesNotMatch(r.stderr, /already present|built and signed|installed and running/, 'and the good-path lines must never leak onto stderr');
+  });
+
+  await check('every launcher bundle this check built linked one compile of each Objective-C half', async () => {
+    const cacheDir = env.STUB_CC_CACHE;
+    const objects = existsSync(cacheDir) ? readdirSync(cacheDir).filter(f => f.endsWith('.o')) : [];
+    assert.equal(objects.length, 2, `notify.m and menubar.m compiled once each, got ${objects.length}: install.sh's compile arguments or the cc seam changed`);
+    const hits = readFileSync(path.join(cacheDir, 'hits'), 'utf8').trim().split('\n');
+    assert.ok(hits.length >= 40, `the later bundles reuse those two objects, got ${hits.length} reuses`);
   });
 
   // Last, so it sees the state every check above left behind. See REAL_PATHS.
