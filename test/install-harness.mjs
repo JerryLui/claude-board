@@ -14,7 +14,7 @@ import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync, readdirSy
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { spawnSync, spawn } from 'node:child_process';
-import { check, freePort, repoRoot, runMain, sleep, waitForHealthy, writeStub } from './support.mjs';
+import { check, freePort, repoRoot, runMain, waitForHealthy, writeStub } from './support.mjs';
 
 // Printed at the end: test/run.mjs's per-check deadline (180s unless
 // CLAUDE_BOARD_CHECK_TIMEOUT_MS says otherwise) applies to each install check.
@@ -293,9 +293,10 @@ http.createServer((req, res) => {
 export const healthPort = await freePort();
 export const healthProc = spawn(process.execPath, [healthStub, String(healthPort), workDir, repoRoot], { stdio: 'ignore' });
 // Wait until it is actually answering, so no install run below races its startup.
-for (let i = 0; i < 50; i++) {
-  if (spawnSync('curl', ['-fsS', '--max-time', '1', `http://127.0.0.1:${healthPort}/api/health`]).status === 0) break;
-  await sleep(100);
+if (!await waitForHealthy(healthPort, 5000)) {
+  healthProc.kill();
+  rmSync(workDir, { recursive: true, force: true });
+  throw new Error(`the health stub never answered on port ${healthPort} within 5s`);
 }
 
 // The local secret install.sh generates, redirected into this temp dir. Load-bearing:
