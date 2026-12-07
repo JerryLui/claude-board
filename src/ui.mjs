@@ -5092,7 +5092,9 @@ export const ui = `
   // viewer hides every screen but one, and a hidden stage has no width to
   // report or print at, so its screens are laid out unseen while the file is
   // made ('.strip-measuring'). A Before the reader left closed lays nothing
-  // out either, so it is opened unseen for as long ('.strip-before-measuring').
+  // out either, so it is opened unseen for as long ('.strip-before-measuring'),
+  // and closed again after unless the reader opened it meanwhile, which takes
+  // the mark off it.
   async function downloadRound(section) {
     var n = Number(section.getAttribute('data-round'));
     if (isPageRound(blocksOfRound(n))) {
@@ -5109,7 +5111,11 @@ export const ui = `
       await saveRoundFile(section, n);
     } finally {
       strips.forEach(function (strip) { strip.classList.remove('strip-measuring'); });
-      closed.forEach(function (before) { before.open = false; before.classList.remove('strip-before-measuring'); });
+      closed.forEach(function (before) {
+        if (!before.classList.contains('strip-before-measuring')) return;
+        before.open = false;
+        before.classList.remove('strip-before-measuring');
+      });
     }
   }
 
@@ -5216,6 +5222,17 @@ export const ui = `
     var section = btn.closest('.round') || document.querySelector('.round.round-current');
     if (!section) return;
     saveBehind(btn, downloadRound(section));
+  });
+
+  // A Before opened unseen to be measured still looks closed, so a click on it
+  // asks to open it: it stays open, is shown at once, and is left open when
+  // the measure ends (downloadRound).
+  document.addEventListener('click', function (ev) {
+    var summary = ev.target && ev.target.closest ? ev.target.closest('summary') : null;
+    var before = summary && summary.parentElement;
+    if (!before || !before.classList.contains('strip-before-measuring')) return;
+    ev.preventDefault();
+    before.classList.remove('strip-before-measuring');
   });
 
   // Keyboard focus reaching into the clipped part opens the fold: a Tab that

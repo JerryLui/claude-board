@@ -56,7 +56,7 @@ import { STAGE_MARGIN_RESET } from '../src/round-export.mjs';
 import { MERMAID_SOURCE } from '../src/vendor/mermaid/index.mjs';
 import { runMain, skipFile, withTimeout } from './support.mjs';
 import {
-  CHROME, copyArchive, evalIn, guardRun, measureTab, openPhone, openTab, postJson, row, scratchDir, startScratchDaemon, withChrome,
+  CHROME, clickAt, copyArchive, evalIn, guardRun, measureTab, openPhone, openTab, postJson, row, scratchDir, startScratchDaemon, withChrome,
 } from './browser-support.mjs';
 
 if (!existsSync(CHROME)) skipFile('browser-check-download', `browser-check-download: no Chrome at ${CHROME} (set CLAUDE_BOARD_CHROME_BIN to override)`);
@@ -142,6 +142,35 @@ const STRIP_ROUND_1 = [
     before: { id: `h1${n}`, kind: 'html', html: `<div style="aspect-ratio:${STRIP_SHOT_W}/${STRIP_SHOT_H};background:#f1e3db">Before ${n}</div>` } })) },
   { kind: 'question', prompt: 'Merge?', widget: 'single', options: [{ label: 'Merge' }, { label: 'Hold' }] },
 ];
+// The strip again, on a board of its own, with an option's preview the page cannot load:
+// HOLD_DECODE holds the round's measure on that picture (inlineImage decodes a picture
+// that did not load) until the check lets it go, so the reader can act, and a push land,
+// while the strip is measured.
+const HELD_TITLE = 'Held strip fixture';
+const HELD_STRIP = { id: 's1', kind: 'strip', title: 'Pictures', shots: [1, 2, 3].map(n => ({ title: `Screen ${n}`,
+  after: { kind: 'html', html: `<div style="aspect-ratio:${STRIP_SHOT_W}/${STRIP_SHOT_H};background:#dbe3f1">Screen ${n}</div>` },
+  before: { kind: 'html', html: `<div style="aspect-ratio:${STRIP_SHOT_W}/${STRIP_SHOT_H};background:#f1e3db">Before ${n}</div>` } })) };
+const HELD_ROUND_1 = [
+  HELD_STRIP,
+  { id: 'q1', kind: 'question', prompt: 'Merge?', widget: 'single',
+    options: [{ label: 'Merge', preview: 'http://images.invalid/held.png' }, { label: 'Hold' }] },
+];
+const HOLD_DECODE = `(function () {
+  var real = HTMLImageElement.prototype.decode;
+  var release = new Promise(function (resolve) { window.__releaseMeasure = resolve; });
+  window.__measureHeld = false;
+  HTMLImageElement.prototype.decode = function () {
+    var img = this;
+    window.__measureHeld = true;
+    return release.then(function () { return real.call(img); });
+  };
+  return true;
+})()`;
+// Each Before of the strip: open, and whether its picture shows.
+const HELD_BEFORES = `[].slice.call(document.querySelectorAll('.strip-block details.strip-before')).map(function (d) {
+  return { open: d.open, shown: d.querySelector('.block').checkVisibility({ visibilityProperty: true }) };
+})`;
+const HELD_MEASURING = `document.querySelectorAll('.strip-measuring, .strip-before-measuring').length`;
 const SHOWN_TITLE = 'Shown fixture';
 const SHOWN_ROUND_1 = [
   { id: 'h5', kind: 'html', html: '<div style="height:1800px;box-sizing:border-box;border:4px solid #3251c9;background:linear-gradient(#eef,#efe)">Shown mock</div>' },
@@ -753,6 +782,8 @@ async function main() {
     const drawnPageUrl = `${origin}${new URL(drawnPage.url).pathname}`;
     const strip = await postJson(`${origin}/api/board`, { title: STRIP_TITLE, blocks: STRIP_ROUND_1 }, daemon.secret);
     const stripUrl = `${origin}${new URL(strip.url).pathname}`;
+    const held = await postJson(`${origin}/api/board`, { title: HELD_TITLE, blocks: HELD_ROUND_1 }, daemon.secret);
+    const heldUrl = `${origin}${new URL(held.url).pathname}`;
 
     await withChrome({ tag: 'cb-download', hideScrollbars: true }, async ({ send, onEvent }) => {
       const cookie = sessionToken(daemon.secret);
@@ -1376,6 +1407,73 @@ async function main() {
         assert.ok(seenWhileMeasured.length > 0, 'setup: the strip was watched while measured');
         assert.deepEqual([...new Set([...seenWhileMeasured, seenAfter])], [seenBefore]);
       });
+
+      const heldDrawn = `(function () {
+        var r = document.querySelector('.strip-shot-current iframe.html-stage').getBoundingClientRect();
+        return Math.abs(r.height - 2 - (r.width - 2) * ${STRIP_SHOT_H / STRIP_SHOT_W}) <= 2;
+      })()`;
+      const clickTab = await openTab(send, onEvent, heldUrl, cookie, { width: 1280, height: 900, theme: 'light', expr: 'true' });
+      await clickTab.until(heldDrawn, 'the shown screen drawn at its own height');
+      await clickTab.evalPage(HOLD_DECODE);
+      const clickedDownload = downloadFrom(send, onEvent, clickTab, ROUND_CLICK(1));
+      await clickTab.until('window.__measureHeld', 'the measure held on the picture');
+      const clickedMeasuring = await clickTab.evalPage(HELD_MEASURING);
+      const summaryAt = await clickTab.evalPage(`(function () {
+        var s = document.querySelector('.strip-shot-current details.strip-before > summary');
+        s.scrollIntoView({ block: 'center', behavior: 'instant' });
+        var r = s.getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      })()`);
+      await clickAt(clickTab, summaryAt);
+      const clickedWhileMeasured = await clickTab.evalPage(HELD_BEFORES);
+      await clickTab.evalPage('window.__releaseMeasure()');
+      await clickedDownload;
+      const clickedAfter = await clickTab.evalPage(HELD_BEFORES);
+      const clickedMeasuringAfter = await clickTab.evalPage(HELD_MEASURING);
+      await clickTab.close();
+      await row('a reader\'s click on the shown screen\'s never-opened Before while the round is measured for Download round opens it at once, and it stays open once the file is made', note => {
+        note(`while measured: ${JSON.stringify(clickedWhileMeasured)}; after: ${JSON.stringify(clickedAfter)}`);
+        assert.ok(clickedMeasuring > 0, 'setup: the strip was being measured at the click');
+        assert.deepEqual(clickedWhileMeasured[0], { open: true, shown: true }, 'the click opened the Before, its picture shown');
+        assert.deepEqual(clickedAfter, [{ open: true, shown: true }, { open: false, shown: false }, { open: false, shown: false }]);
+        assert.equal(clickedMeasuringAfter, 0, 'nothing of the measuring is left');
+      });
+
+      // The same pictures keep their frames, and the push makes the strip over around
+      // them; new pictures replace the strip outright.
+      const recolored = side => ({ ...side, html: side.html.replace(/background:#\w+/, 'background:#e3f1db') });
+      const pushes = [
+        ['the same pictures', { ...HELD_STRIP, title: 'Pictures, amended' }],
+        ['new pictures', { ...HELD_STRIP, title: 'Pictures, redrawn',
+          shots: HELD_STRIP.shots.map(s => ({ ...s, after: recolored(s.after), before: recolored(s.before) })) }],
+      ];
+      for (const [what, pushed] of pushes) {
+        const pushTab = await openTab(send, onEvent, heldUrl, cookie, { width: 1280, height: 900, theme: 'light', expr: 'true' });
+        await pushTab.until(heldDrawn, 'the shown screen drawn at its own height');
+        await pushTab.evalPage(HOLD_DECODE);
+        const pushedDownload = downloadFrom(send, onEvent, pushTab, ROUND_CLICK(1));
+        await pushTab.until('window.__measureHeld', 'the measure held on the picture');
+        const pushedMeasuring = await pushTab.evalPage(`(window.__measuredStrip = document.querySelector('.strip-block'), ${HELD_MEASURING})`);
+        await postJson(`${origin}/api/board`, { boardId: held.boardId, blocks: [pushed] }, daemon.secret);
+        await pushTab.until(`document.querySelector('.strip-block .card-title').textContent === ${JSON.stringify(pushed.title)}`, 'the push');
+        const pushedOver = await pushTab.evalPage(`document.querySelector('.strip-block') === window.__measuredStrip ? 'made over' : 'replaced'`);
+        await pushTab.evalPage('window.__releaseMeasure()');
+        const pushedFile = readFileSync((await pushedDownload).file, 'utf8');
+        const afterPush = await pushTab.evalPage(`(function () {
+          var strip = document.querySelector('.strip-block');
+          return { viewing: strip.classList.contains('strip-viewing'), measuring: ${HELD_MEASURING},
+            shown: [].slice.call(strip.querySelectorAll('.strip-shot')).filter(function (s) { return s.checkVisibility(); }).length,
+            befores: ${HELD_BEFORES} };
+        })()`);
+        await pushTab.close();
+        await row(`a push of ${what} while the round is measured for Download round leaves the page as the push drew it: one screen at a time, each Before closed, nothing of the measuring left on it`, note => {
+          note(`the strip was ${pushedOver} by the push; after the file: ${JSON.stringify(afterPush)}`);
+          assert.ok(pushedMeasuring > 0, 'setup: the strip was being measured at the push');
+          assert.equal(pushedOver, what === 'new pictures' ? 'replaced' : 'made over', 'setup: the push took the path it was written for');
+          assert.ok(pushedFile.includes('Screen 3'), 'setup: the file was made, with the last screen');
+          assert.deepEqual(afterPush, { viewing: true, measuring: 0, shown: 1, befores: [1, 2, 3].map(() => ({ open: false, shown: false })) });
+        });
+      }
     });
   } finally {
     await daemon.stop();
