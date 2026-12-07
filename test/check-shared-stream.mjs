@@ -10,7 +10,7 @@ import { rmSync } from 'node:fs';
 import http from 'node:http';
 import { startServer } from '../src/server.mjs';
 import { STREAM_WORKER_URL, boardVersion } from '../src/stream-worker.mjs';
-import { boardDataOf, check, postBoard, rawRequest, runMain, secretHome, sessionCookieHeader, sleep, waitFor } from './support.mjs';
+import { boardDataOf, check, openSseClient, postBoard, rawRequest, runMain, secretHome, sessionCookieHeader, sleep, waitFor } from './support.mjs';
 
 const TTL_MS = 400;
 process.env.CLAUDE_BOARD_STREAM_BEAT_TTL_MS = String(TTL_MS);
@@ -108,6 +108,27 @@ async function main() {
       } finally {
         s.req.destroy();
       }
+    });
+
+    await check('a board\'s own event stream names the board\'s version on its first frame, watcher: the hash of the served page\'s own copy of the board, and a new one once the board changes', async () => {
+      const c = await postBoard(port, secret, { title: 'Versioned, own stream', blocks: [{ kind: 'markdown', text: 'one' }, { kind: 'html', html: '<p>STAGE</p>' }] });
+      const page = (await rawRequest(port, 'GET', `/b/${c.boardId}`, { headers: cookie })).body;
+      const held = boardVersion(JSON.stringify(JSON.parse(boardDataOf(page))));
+      const firstFrame = async () => {
+        const sse = await openSseClient(port, c.boardId, { secret, comments: false, query: '?stages=held' });
+        try {
+          await waitFor(() => sse.events.length, { what: 'the stream\'s first event' });
+          return sse.events[0];
+        } finally {
+          sse.req.destroy();
+        }
+      };
+      const first = await firstFrame();
+      assert.equal(first.event, 'watcher');
+      assert.equal(typeof first.data.id, 'string');
+      assert.equal(first.data.version, held, 'the version the daemon reports is not the one the served page holds');
+      await postBoard(port, secret, { boardId: c.boardId, blocks: [{ kind: 'markdown', text: 'two' }] });
+      assert.notEqual((await firstFrame()).data.version, held, 'a new round left the version as it was');
     });
 
     await check('unwatch drops the Watcher at once and leaves the stream\'s others', async () => {

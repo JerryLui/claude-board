@@ -2276,7 +2276,7 @@ fields, and every html block's `html`, wherever the block sits; the block keeps 
 how a diff sees a stage change. A page carries each stage once, in its frame's `srcdoc`:
 
 ```js
-event: watcher        data: { id }
+event: watcher        data: { id, version }
 event: round          data: { round, mode: 'new-round' | 'amend', blockIds, html, board }
 event: submitted      data: { round, board, html }
 event: awaitExpired   data: { round }
@@ -2288,7 +2288,9 @@ every reconnect alike: a server-minted id naming this one connection (CONTEXT.md
 the same tab then carries on every `POST /api/board/:id/attended` it sends (see below) so the
 daemon knows which live connection an attended report is updating. It is not a credential — it
 authorizes nothing on its own, the cookie still does that — only an identifier scoped to one open
-stream and worthless once that stream closes.
+stream and worthless once that stream closes. `version` is the board's as that connection joined, a
+hash of the page's own copy of the board (`#board-data`): a page whose copy hashes the same reads
+nothing on that connect, and any other re-reads the board once, as one given no `version` does.
 
 `html` is a pre-rendered fragment covering exactly `blockIds` — never the whole page — so the
 client only ever inserts or replaces that much DOM: `renderRoundSection`'s output (a full
@@ -2425,13 +2427,10 @@ data: { to: '<watcher>', event: '<name>', data }           // that Watcher's boa
 
 The worker registers each board tab with `POST /api/stream/:id/watch { tab, board, held }`; the
 daemon subscribes a Watcher on that board, writes its `watcher` frame down the stream and answers
-its id. The tab hears `open` and then `watcher`, as a tab holding its own `/events` stream does on
-each connect, and reports `attended` under that id. Both name `version`, the board's as the Watcher
-joined: a hash of the page's own copy of the board (`#board-data`), which the worker hands the tab
-as `open`'s data, `{ version }`. A tab whose copy hashes the same reads nothing on that connect; any
-other re-reads the board once. A tab on its own `/events` stream hears an `open` with no version and
-re-reads on every connect. A reconnect is a new stream: the worker
-registers every tab again.
+its id. The tab hears `open` and then `watcher`, `{ id, version }`, as a tab holding its own
+`/events` stream does on each connect, reports `attended` under that id and reads the board only
+when `version` differs from its own copy's (see "SSE events"). The answer and the frame name the
+same `version`. A reconnect is a new stream: the worker registers every tab again.
 
 Presence is judged from beats. Each tab holds a Web Lock for its life and beats the worker every
 5 s; the worker drops a tab when its lock frees, on its `pagehide`, or after 75 s without a beat

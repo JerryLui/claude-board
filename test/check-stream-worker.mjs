@@ -12,13 +12,15 @@
 
 import assert from 'node:assert/strict';
 import { rmSync } from 'node:fs';
+import http from 'node:http';
 import { openSharedStream, STREAM_WORKER_SOURCE, STREAM_WORKER_URL } from '../src/stream-worker.mjs';
 import { boardVersionOf } from '../src/browser-stream.mjs';
 import { startServer } from '../src/server.mjs';
+import { SECRET_HEADER } from '../src/secret.mjs';
 import { readBoard } from '../src/store.mjs';
 import { ui } from '../src/ui.mjs';
 import { parseHTML } from './dom-stand-in.mjs';
-import { check, finish, postBoard, secretFetch, secretHome } from './support.mjs';
+import { check, finish, postBoard, secretFetch, secretHome, waitFor } from './support.mjs';
 
 const settle = async () => {
   for (let i = 0; i < 3; i++) await new Promise(resolve => setImmediate(resolve));
@@ -204,7 +206,7 @@ await check('a tab hidden long enough for Chrome to beat it once a minute, shown
   assert.deepEqual(t.heard, ['open', 'watcher']);
 });
 
-await check('a tab whose worker ended opens a fresh one at its second beat, says hello there, and hears open again to re-read the board', async () => {
+await check('a tab whose worker ended opens a fresh one at its second beat, says hello there, and hears open and watcher again to re-read the board', async () => {
   const { b, t } = await registeredTab();
   b.started[0].ended = true;
   t.beat();
@@ -232,7 +234,7 @@ await check('a tab shown again finds its ended worker without waiting for its ne
   assert.deepEqual(t.heard, ['open', 'watcher', 'open', 'watcher']);
 });
 
-await check('a tab whose worker ended after a daemon update took its script away opens a stream of its own, hears open there to re-read the board, and stops asking for the script', async () => {
+await check('a tab whose worker ended after a daemon update took its script away opens a stream of its own, hears open and watcher there to re-read the board, and stops asking for the script', async () => {
   const own = ownStreams();
   const { b, t } = await registeredTab(own.EventSource);
   b.gone = true;
@@ -270,17 +272,19 @@ const realFetch = globalThis.fetch;
 const realParser = globalThis.DOMParser;
 
 /** The page of `boardId` as the daemon serves it, running the real page script in a tab of
- * `b`, the worker answering each `watch` with the board's version as the daemon does. Its
- * timers never run. */
-async function boardTab(b, boardId) {
-  b.version = () => boardVersionOf(readBoard(boardId, home));
+ * `b`, the worker answering each `watch` with the board's version as the daemon does; with
+ * no `b`, in a browser with no SharedWorker, on `EventSource`. Its timers never run. */
+async function boardTab(b, boardId, EventSource = NoEventSource) {
   const document = parseHTML(await (await daemonFetch(`${base}/b/${boardId}`)).text());
   const window = document.defaultView;
-  window.SharedWorker = b.SharedWorker;
+  if (b) {
+    b.version = () => boardVersionOf(readBoard(boardId, home));
+    window.SharedWorker = b.SharedWorker;
+  }
   const realInterval = globalThis.setInterval;
   globalThis.setInterval = () => 0;
   try {
-    new Function('document', 'window', 'location', 'EventSource', ui)(document, window, { protocol: 'http:' }, NoEventSource);
+    new Function('document', 'window', 'location', 'EventSource', ui)(document, window, { protocol: 'http:' }, EventSource);
   } finally {
     globalThis.setInterval = realInterval;
   }
@@ -289,6 +293,50 @@ async function boardTab(b, boardId) {
     leave: () => window.dispatchEvent({ type: 'pagehide', persisted: true }),
     restore: () => window.dispatchEvent({ type: 'pageshow', persisted: true }),
   };
+}
+
+/** A tab's stream of its own on the daemon, as `EventSource`: 'open' once the daemon answers,
+ * as the browser fires it, ahead of anything the daemon sends, then each named event, in
+ * order. `opened` lists each one; `heard` counts the 'watcher' events it handed on;
+ * `reconnect()` drops the connection and opens another, as the browser does after a drop or
+ * on a Back or Forward restore; `closeAll()` drops them all. */
+function daemonStreams() {
+  const opened = [];
+  class DaemonSource {
+    constructor(url) {
+      this.url = url;
+      this.listeners = {};
+      this.watchers = 0;
+      opened.push(this);
+      this.connect();
+    }
+    addEventListener(name, fn) { (this.listeners[name] = this.listeners[name] || []).push(fn); }
+    emit(name, data) { (this.listeners[name] || []).forEach(fn => fn({ data })); }
+    connect() {
+      this.req = http.get({ host: '127.0.0.1', port, path: this.url, headers: { [SECRET_HEADER]: secret } }, res => {
+        this.emit('open');
+        let buf = '';
+        res.setEncoding('utf8');
+        res.on('data', chunk => {
+          buf += chunk;
+          for (let i; (i = buf.indexOf('\n\n')) !== -1; buf = buf.slice(i + 2)) {
+            const lines = buf.slice(0, i).split('\n');
+            const name = lines.find(l => l.startsWith('event: '));
+            const data = lines.find(l => l.startsWith('data: '));
+            if (!name || !data) continue;
+            this.emit(name.slice('event: '.length), data.slice('data: '.length));
+            if (name === 'event: watcher') this.watchers++;
+          }
+        });
+      });
+      this.req.on('error', () => { /* dropped by the check */ });
+    }
+    reconnect() {
+      this.req.destroy();
+      this.connect();
+    }
+  }
+  return { EventSource: DaemonSource, opened, closeAll: () => opened.forEach(s => s.req.destroy()) };
 }
 
 /** Runs `fn` with the page's reads routed to the daemon: `fn({ boardReads, settle })`,
@@ -399,6 +447,96 @@ try {
       assert.equal(boardReads().length, 1, `the restored page read the board ${boardReads().length} times`);
       assert.ok(showsNewer(t.document), 'the restored page does not show the block its read brought in');
     });
+  });
+
+  // A tab with no SharedWorker (Chrome on Android, a worker script gone after an update)
+  // holds a stream of its own, whose 'open' the browser fires before the daemon has said
+  // anything: the version comes on the daemon's first frame, 'watcher'.
+
+  /** A tab of `boardId` on a stream of its own, its first connect heard. */
+  const fallbackTab = async (streams, boardId) => {
+    const t = await boardTab(null, boardId, streams.EventSource);
+    assert.equal(streams.opened.length, 1, 'setup: the tab opened no stream of its own');
+    assert.equal(streams.opened[0].url, `/api/board/${boardId}/events?stages=held`);
+    await waitFor(() => streams.opened[0].watchers === 1, { what: 'the stream\'s watcher frame' });
+    return t;
+  };
+  /** The tab's stream reconnecting, and its watcher frame heard. */
+  const reconnected = async source => {
+    const heard = source.watchers;
+    source.reconnect();
+    await waitFor(() => source.watchers > heard, { what: 'the reconnected stream\'s watcher frame' });
+  };
+
+  await check('a board page on a stream of its own whose daemon reports, on connecting, the version the page holds reads the board no second time', async () => {
+    const { boardId } = await postBoard(port, secret, roundOne('Own stream, same version'));
+    const streams = daemonStreams();
+    try {
+      await withReads(boardId, async ({ boardReads, settle }) => {
+        await fallbackTab(streams, boardId);
+        await settle();
+        assert.deepEqual(boardReads(), [], 'the page read the board it already holds');
+      });
+    } finally {
+      streams.closeAll();
+    }
+  });
+
+  await check('a board page on a stream of its own whose daemon reports a version other than the one it holds reads the board once and shows the newer state', async () => {
+    const { boardId } = await postBoard(port, secret, roundOne('Own stream, newer version'));
+    const streams = daemonStreams();
+    try {
+      await withReads(boardId, async ({ boardReads, settle }) => {
+        const { document } = await fallbackTab(streams, boardId);
+        await settle();
+        await postNewer(boardId);
+        await reconnected(streams.opened[0]);
+        await settle();
+        assert.equal(boardReads().length, 1, `the page read the board ${boardReads().length} times`);
+        assert.ok(showsNewer(document), 'the page does not show the block its read brought in');
+      });
+    } finally {
+      streams.closeAll();
+    }
+  });
+
+  await check('a Back or Forward restore on a stream of its own whose daemon reports the version the page holds reads the board no second time', async () => {
+    const { boardId } = await postBoard(port, secret, roundOne('Own stream restored, same version'));
+    const streams = daemonStreams();
+    try {
+      await withReads(boardId, async ({ boardReads, settle }) => {
+        const t = await fallbackTab(streams, boardId);
+        await settle();
+        t.leave();
+        t.restore();
+        await reconnected(streams.opened[0]);
+        await settle();
+        assert.deepEqual(boardReads(), [], 'the restored page read the board it already holds');
+      });
+    } finally {
+      streams.closeAll();
+    }
+  });
+
+  await check('a Back or Forward restore on a stream of its own whose daemon reports a version other than the one the page holds reads the board once and shows the newer state', async () => {
+    const { boardId } = await postBoard(port, secret, roundOne('Own stream restored, newer version'));
+    const streams = daemonStreams();
+    try {
+      await withReads(boardId, async ({ boardReads, settle }) => {
+        const t = await fallbackTab(streams, boardId);
+        await settle();
+        assert.deepEqual(boardReads(), [], 'setup: the page read the board on its first connect');
+        t.leave();
+        await postNewer(boardId);
+        t.restore();
+        await reconnected(streams.opened[0]);
+        await settle();
+        assert.equal(boardReads().length, 1, `the restored page read the board ${boardReads().length} times`);
+        assert.ok(showsNewer(t.document), 'the restored page does not show the block its read brought in');
+      });
+    } finally {
+      streams.closeAll();
+    }
   });
 } finally {
   await new Promise(resolve => server.close(resolve));

@@ -3094,7 +3094,9 @@ function handleEvents(req, res, id, home, sse, stranded, url, currentSecret) {
   // read it as data: it is what an `attended` report (below) names to say which
   // Watcher it is updating. Sent before anything else so a report the page fires
   // off its very first visibilitychange/focus handler still has an id to carry.
-  res.write(`event: watcher\ndata: ${JSON.stringify({ id: watcherId })}\n\n`);
+  // `version` is the board's as this Watcher joins, read in the same turn it
+  // subscribed: the page reads the board only when its own copy hashes otherwise.
+  res.write(`event: watcher\ndata: ${JSON.stringify({ id: watcherId, version: boardVersionOf(board) })}\n\n`);
   // A tab arriving holds any banner back at once, which is what makes "a tab that drops
   // and reconnects inside the grace window raises no banner" and "restarting the daemon
   // under an open board is silent" (criterion 4) true without a reconnect ever being a

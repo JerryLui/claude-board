@@ -34,7 +34,7 @@ import { SECRET_HEADER } from '../src/secret.mjs';
 import { styles } from '../src/styles.mjs';
 import { StandInEvent, parseHTML, resolveComputedProperty, withFrameClock } from './dom-stand-in.mjs';
 import {
-  boardDataOf, check, openSseClient, pageHarness, postBoard, rawRequest, renderedMarkup, runMain,
+  boardDataOf, check, connectStream, openSseClient, pageHarness, postBoard, rawRequest, renderedMarkup, runMain,
   secretFetch, secretHome, waitFor, writeHeaders,
 } from './support.mjs';
 
@@ -181,7 +181,7 @@ async function main() {
     let release;
     const slow = new Promise(resolve => { release = resolve; });
     await withPageReads(async ({ reads, settle }) => {
-      es.dispatch('open', '');
+      connectStream(es, boardVersionOf(stored(boardId)));
       await waitFor(() => fills(reads).length > 0, { what: 'the fill read' });
       await new Promise(resolve => setTimeout(resolve, 30));
       assert.equal(fills(reads).length, 1, `the reconnect sends one fill read, not one per missed round: ${JSON.stringify(reads)}`);
@@ -231,13 +231,15 @@ async function main() {
     };
     let failing = true;
     await withPageReads(async ({ reads, settle }) => {
-      const reconnect = async () => { es.dispatch('open', ''); await settle(); };
+      const reconnect = async ({ named = true } = {}) => { connectStream(es, named ? boardVersionOf(stored(boardId)) : undefined); await settle(); };
       const one = await amendStage('<p>STAGE-ONE</p>');
       await reconnect();
       assert.deepEqual(fills(reads), [`/b/${boardId}?stages=${one}`], 'setup failure: the amend\'s catch-up never sent its fill');
       assert.equal(frameOf(document, stageId).hasAttribute('data-held'), true, 'setup failure: the failed fill filled the frame');
       failing = false;
-      await reconnect();
+      // Named no version, as a daemon before it does, so the catch-up runs and finds
+      // nothing changed: the version the tab holds would skip it.
+      await reconnect({ named: false });
       assert.equal(reads.at(-2), `/b/${boardId}?stages=held`, 'setup failure: the second reconnect read no catch-up');
       assert.deepEqual(fills(reads), [`/b/${boardId}?stages=${one}`, `/b/${boardId}?stages=${one}`], 'a catch-up that finds nothing changed tries the fill again');
       assert.equal(frameOf(document, stageId).hasAttribute('data-held'), false, 'and fills the frame');
@@ -268,13 +270,13 @@ async function main() {
     let first = true;
     await withPageReads(async ({ reads, settle }) => {
       await amendStage('<p>STAGE-ONE</p>');
-      es.dispatch('open', '');
+      connectStream(es, boardVersionOf(stored(boardId)));
       await waitFor(() => fills(reads).length === 1, { what: 'the first fill read' });
       // The stream drops again while that read is out, the stage changes again, and the
       // catch-up on the next reconnect makes the frame over, held, under the new sha.
       await amendStage('<p>STAGE-TWO</p>');
       const two = stored(boardId).blocks.find(b => b.id === stageId).sha;
-      es.dispatch('open', '');
+      connectStream(es, boardVersionOf(stored(boardId)));
       await waitFor(() => frameOf(document, stageId).getAttribute('data-sha') === two, { what: 'the second catch-up' });
       release();
       await settle();
@@ -309,7 +311,7 @@ async function main() {
       await askWith('<p>S-ONE</p>', '<p>X-STAGE</p>');
       miss(sse);
       const s = stored(boardId).blocks[0].context[0].sha;
-      es.dispatch('open', '');
+      connectStream(es, boardVersionOf(stored(boardId)));
       await waitFor(() => fills(reads).length === 1, { what: 'the first fill read' });
       assert.deepEqual(named(fills(reads)[0]), [s], 'setup failure: the first read is not of the changed context stage alone');
       // Down again while that read is out, and the top-level stage changes: its
@@ -317,7 +319,7 @@ async function main() {
       await amend({ id: top.id, kind: 'html', html: '<p>T-ONE</p>' });
       miss(sse);
       const t = stored(boardId).blocks[1].sha;
-      es.dispatch('open', '');
+      connectStream(es, boardVersionOf(stored(boardId)));
       await waitFor(() => frameOf(document, top.id).getAttribute('data-sha') === t, { what: 'the second catch-up' });
       release(0);
       await waitFor(() => fills(reads).length === 2, { what: 'the second fill read' });
@@ -351,12 +353,12 @@ async function main() {
     const { gate, release, fail } = fillGates();
     await withPageReads(async ({ reads, settle }) => {
       const a = await amendStage(first.id, '<p>A-ONE</p>');
-      es.dispatch('open', '');
+      connectStream(es, boardVersionOf(stored(boardId)));
       await waitFor(() => fills(reads).length === 1, { what: 'the first fill read' });
       // A second catch-up, while the first read is still downloading, brings in a
       // second stage held and joins the fill.
       const b = await amendStage(second.id, '<p>B-ONE</p>');
-      es.dispatch('open', '');
+      connectStream(es, boardVersionOf(stored(boardId)));
       await waitFor(() => frameOf(document, second.id).getAttribute('data-sha') === b, { what: 'the second catch-up' });
       fail(0);
       release(1);
@@ -468,7 +470,7 @@ async function main() {
     await withPageReads(async ({ reads, settle }) => {
       await post({ boardId, title: 'Pull-out on a held frame', blocks: [{ id: stageId, kind: 'html', html: '<p>STAGE-ONE</p>' }] });
       const one = stored(boardId).blocks[1].sha;
-      es.dispatch('open', '');
+      connectStream(es, boardVersionOf(stored(boardId)));
       await settle();
       const frame = frameOf(document, stageId);
       assert.equal(frame.hasAttribute('data-held'), true, 'setup failure: the frame is not held');
@@ -507,7 +509,7 @@ async function main() {
     let failing = true;
     await withPageReads(async ({ settle }) => {
       await post({ boardId, title: 'Filled by a catch-up', blocks: [{ id: stageId, kind: 'html', html: '<p>STAGE-ONE</p>' }] });
-      es.dispatch('open', '');
+      connectStream(es, boardVersionOf(stored(boardId)));
       await settle();
       const frame = frameOf(document, stageId);
       const control = frame.closest('.html-block').querySelector('.pull-out');
@@ -516,7 +518,7 @@ async function main() {
       await settle();
       assert.match(pullOutNote(frame) ? pullOutNote(frame).textContent : '', /did not load/, 'setup failure: the press did not leave the did-not-load note');
       failing = false;
-      es.dispatch('open', '');
+      connectStream(es, boardVersionOf(stored(boardId)));
       await settle();
       assert.match(frame.getAttribute('srcdoc') || '', /STAGE-ONE/, 'setup failure: the catch-up did not fill the frame');
       assert.equal(pullOutNote(frame), null, 'the note goes once the stage is in, whichever fill put it there');
@@ -545,7 +547,7 @@ async function main() {
       await amendStage();
       miss(sse);
       fail(0);
-      es.dispatch('open', '');
+      connectStream(es, boardVersionOf(stored(boardId)));
       await settle();
       const frame = frameOf(document, stageId);
       assert.equal(frame.hasAttribute('data-held'), true, 'setup failure: the frame is not held');
@@ -582,7 +584,7 @@ async function main() {
     await withPageReads(async ({ reads, settle }) => {
       await post({ boardId, title: 'One of five', blocks: [{ id: blocks[2].id, kind: 'html', html: pad('STAGE-C-AMENDED') }] });
       const amended = stored(boardId).blocks.find(b => b.id === blocks[2].id);
-      es.dispatch('open', '');
+      connectStream(es, boardVersionOf(stored(boardId)));
       await settle();
       assert.deepEqual(fills(reads), [`/b/${boardId}?stages=${amended.sha}`], 'one read, naming that stage alone');
       const answer = await (await daemonFetch(`${base}${fills(reads)[0]}`)).text();
@@ -629,10 +631,10 @@ async function main() {
     assert.equal(shelf.querySelectorAll('iframe.html-stage[data-held]').length, 0, 'and holds no frame');
     const { document, es } = await openTab(boardId);
     await withPageReads(async ({ reads, settle }) => {
-      es.dispatch('open', '');
+      connectStream(es);
       await settle();
-      assert.deepEqual(reads, [`/b/${boardId}?stages=held`], 'the tab\'s connect reads no stage: the round on screen came whole');
-      es.dispatch('open', JSON.stringify({ version: boardVersionOf(stored(boardId)) }));
+      assert.deepEqual(reads, [`/b/${boardId}?stages=held`], 'the tab\'s catch-up on a connect naming no version reads no stage: the round on screen came whole');
+      connectStream(es, boardVersionOf(stored(boardId)));
       await settle();
       assert.deepEqual(reads, [`/b/${boardId}?stages=held`], 'and a connect reporting the version the tab holds reads nothing, the rounds off screen included');
     });

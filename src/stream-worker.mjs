@@ -45,8 +45,8 @@ export function boardVersion(text) {
  * tab does once its worker's script fails to load. Answers
  * an object whose `addEventListener(name, fn)` hears the same events, `fn({ data })` with
  * `data` the event's JSON text: 'open' each time the stream (re)connects (for a board tab,
- * once its Watcher exists, its data `{ version }`, the board's version then), then the
- * board's or the daemon's own events. An own EventSource's 'open' carries no data.
+ * once its Watcher exists), then the board's or the daemon's own events, a board tab's
+ * first being 'watcher', `{ id, version }`, as on its own EventSource.
  *
  * `opts`: `worker` (the worker's URL), `fallback` (the stream URL without a worker),
  * `board` (the board id, or null for the daemon-wide events), `held` (the page fills a
@@ -202,8 +202,8 @@ function streamWorker(config) {
     if (t.watcher) delete byWatcher[t.watcher];
     t.watcher = watcher;
     byWatcher[watcher] = key;
-    send(t, 'open', typeof version === 'string' ? { version: version } : undefined);
-    send(t, 'watcher', { id: watcher });
+    send(t, 'open');
+    send(t, 'watcher', typeof version === 'string' ? { id: watcher, version: version } : { id: watcher });
   }
 
   function watch(key) {

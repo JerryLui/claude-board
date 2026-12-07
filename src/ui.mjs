@@ -9076,27 +9076,23 @@ export const ui = `
       board: boardId,
       held: true,
     });
-    // 'open' fires on the first connection AND on every automatic reconnect,
-    // which is exactly the set of moments this client may have missed something.
-    // Through the worker it carries the board's version as this tab's Watcher
-    // joined (src/stream-worker.mjs's boardVersion), and a tab whose own copy
-    // hashes the same missed nothing: a load or a Back/Forward restore reads the
-    // board once, not twice. An 'open' with no version, a stream of the tab's own,
-    // catches up as before.
     var boardVersion = ${boardVersion.toString()};
-    es.addEventListener('open', function (ev) {
-      var version = null;
-      try { version = JSON.parse(ev.data).version; } catch (e) { /* no version: catch up */ }
-      if (typeof version === 'string' && version === boardVersion(JSON.stringify(board))) fillHeldStages();
-      else resync();
-    });
-    // Sent first, ahead of anything else, by src/server.mjs's handleEvents -- see
-    // PROTOCOL.md "SSE events". Reporting immediately on receipt covers both the
-    // initial load (a tab opened straight into the background never fires
+    // Sent first, ahead of anything else, on the first connection AND on every
+    // reconnect, through the worker or on a stream of the tab's own alike (src/
+    // server.mjs's handleEvents, PROTOCOL.md "SSE events"): exactly the moments this
+    // client may have missed something. Reporting immediately on receipt covers both
+    // the initial load (a tab opened straight into the background never fires
     // visibilitychange/focus on its own) and every reconnect (a fresh watcherId
-    // needs its own first report, since the daemon holds no history for it).
+    // needs its own first report, since the daemon holds no history for it). Its
+    // version is the board's as the Watcher joined, and a tab whose own copy hashes
+    // the same missed nothing: a load or a Back/Forward restore reads the board once,
+    // not twice. One with no version, from a daemon before it, catches up.
     es.addEventListener('watcher', function (ev) {
-      try { attendedWatcherId = JSON.parse(ev.data).id; reportAttended(); } catch (e) { /* malformed; the next reconnect tries again */ }
+      var joined = null;
+      try { joined = JSON.parse(ev.data); } catch (e) { /* malformed: catch up; the next reconnect reports */ }
+      if (joined) { attendedWatcherId = joined.id; reportAttended(); }
+      if (joined && typeof joined.version === 'string' && joined.version === boardVersion(JSON.stringify(board))) fillHeldStages();
+      else resync();
     });
     es.addEventListener('round', function (ev) {
       try { applyRoundPush(JSON.parse(ev.data)); } catch (e) { /* malformed push; ignore rather than crash the page */ }
