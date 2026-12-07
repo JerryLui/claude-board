@@ -8,11 +8,13 @@
   state that depends on the clock, a wait that ran out, is worked out at each read. A board page as
   served carries the stages of the round on screen and holds the others, each filled by one read
   when the pager shows its round; the archived `pages/<id>.html` is unchanged, a full render with
-  every stage. A tab reads its board again on a connect or a Back or Forward restore only when the
-  stream reports a version other than the one it holds. Home and the Boards list ask the browser to
-  prefetch board links, and a prefetch joins no stream and marks nobody present. A request slower
-  than a second writes one line to the daemon's log with its route and duration. Restart the daemon
-  to take it.
+  every stage. A tab on the browser's shared stream reads its board again on a connect or a Back or
+  Forward restore only when the stream reports a version, a hash of the page's own copy of the
+  board, other than the one it holds; a tab on a stream of its own catches up as before. Home and
+  the Boards list ask the browser, by speculation rules, to prefetch a board link the pointer rests
+  on (`moderate`), and a prefetch joins no stream, renews no sign-in and marks nobody present. A
+  request slower than a second writes one line to the daemon's log with its route and duration.
+  Restart the daemon to take it.
 - **Send asks before it empties a comment box**: a comment box on the round being sent that holds
   typed text or a pasted image nobody added, or an edit of a queued comment not added again, arms
   Send as an unanswered question does, naming what would be lost (`1 comment and 1 image not

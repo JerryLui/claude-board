@@ -6816,6 +6816,9 @@
     // the render pass left them as source until this flip. Queued, so it runs
     // after this flip has settled and skips anything already drawn.
     renderMermaidBlocks(section);
+    // The arriving page's stages, held when the page was served (ADR 164), are read now,
+    // in one read with any others still held on it.
+    if (flipped) fillHeldStages();
     refreshPager();
     // ADR.md entry 40's chrome belongs to the page that earned it, so it is
     // re-derived here from whatever the page flipped TO last reported -- after
@@ -8580,20 +8583,30 @@
    * ('settled'); null when there is none. */
   var stageFill = null;
 
-  /** The sha of each held frame on the page, once each, but those in 'skip'. */
+  /** True when 'frame' sits in the round on screen, or in no round: the page as served
+   * holds every round's stages but that one's (src/render.mjs's holdRoundsOffScreen,
+   * ADR 164), and a round's are read when the pager shows it (goToRound). */
+  function stageOnScreen(frame) {
+    var round = frame.closest('.round[data-round]');
+    return !round || round === roundSectionEl(currentRound);
+  }
+
+  /** The sha of each held frame in the round on screen, once each, but those in 'skip'. */
   function heldStageShas(skip) {
     var shas = [];
     qsa('iframe.html-stage[data-held]', document).forEach(function (frame) {
+      if (!stageOnScreen(frame)) return;
       var sha = frame.getAttribute('data-sha');
       if (sha && shas.indexOf(sha) === -1 && skip.indexOf(sha) === -1) shas.push(sha);
     });
     return shas;
   }
 
-  /** Fills each held frame on the page that no live frame stood in for: a tab that
-   * missed a push holds a stage older than the one a later push sends held, or none
-   * at all, and a catch-up holds every stage it brings in. It reads the page with
-   * those stages alone whole ('?stages=' naming their shas, src/server.mjs's
+  /** Fills each held frame in the round on screen that no live frame stood in for: the
+   * page as served holds every other round's stages, a tab that missed a push holds a
+   * stage older than the one a later push sends held, or none at all, and a catch-up
+   * holds every stage it brings in. A held frame in a round off screen waits for the
+   * pager to show its round (goToRound). It reads the page with those stages alone whole ('?stages=' naming their shas, src/server.mjs's
    * handleGetPage) and puts each stage into the held frames that name its sha, never
    * into a frame by its block: a push that made the frame over under another sha
    * while the read was out has put another stage there.
@@ -9202,10 +9215,9 @@
     // FRESHER snapshot whenever the older one answered first).
     var issued = ++resyncIssued;
     // With every stage held (src/server.mjs's handleGetPage): this tab holds its
-    // stages already, and this runs on every connect, the first one included, so
-    // reading them again would load every page twice. A stage the catch-up brings in
-    // that this tab does not hold is filled by fillHeldStages, and so is one a fill
-    // left empty before the stream dropped.
+    // stages already, so reading them again would load the page twice. A stage the
+    // catch-up brings in that this tab does not hold is filled by fillHeldStages,
+    // and so is one a fill left empty before the stream dropped.
     fetch('/b/' + encodeURIComponent(boardId) + '?stages=held').then(function (r) {
       if (!r.ok) throw new Error('resync failed: ' + r.status);
       return r.text();
@@ -9354,14 +9366,37 @@
   };
 };
     var es = openSharedStream({
-      worker: "/api/stream/worker-6575034dc9a9a803.js",
+      worker: "/api/stream/worker-7cc41acd9df955aa.js",
       fallback: '/api/board/' + boardId + '/events?stages=held',
       board: boardId,
       held: true,
     });
     // 'open' fires on the first connection AND on every automatic reconnect,
     // which is exactly the set of moments this client may have missed something.
-    es.addEventListener('open', function () { resync(); });
+    // Through the worker it carries the board's version as this tab's Watcher
+    // joined (src/stream-worker.mjs's boardVersion), and a tab whose own copy
+    // hashes the same missed nothing: a load or a Back/Forward restore reads the
+    // board once, not twice. An 'open' with no version, a stream of the tab's own,
+    // catches up as before.
+    var boardVersion = function boardVersion(text) {
+  var h1 = 0xdeadbeef ^ text.length;
+  var h2 = 0x41c6ce57 ^ text.length;
+  for (var i = 0; i < text.length; i++) {
+    var c = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 2654435761);
+    h2 = Math.imul(h2 ^ c, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  var hex = function (n) { return ('0000000' + (n >>> 0).toString(16)).slice(-8); };
+  return text.length.toString(36) + '-' + hex(h2) + hex(h1);
+};
+    es.addEventListener('open', function (ev) {
+      var version = null;
+      try { version = JSON.parse(ev.data).version; } catch (e) { /* no version: catch up */ }
+      if (typeof version === 'string' && version === boardVersion(JSON.stringify(board))) fillHeldStages();
+      else resync();
+    });
     // Sent first, ahead of anything else, by src/server.mjs's handleEvents -- see
     // PROTOCOL.md "SSE events". Reporting immediately on receipt covers both the
     // initial load (a tab opened straight into the background never fires

@@ -7,6 +7,17 @@
 // worker says (`unwatch`), and a Watcher it stops beating for is dropped by the sweep.
 
 import { randomBytes } from 'node:crypto';
+import { boardForClient } from './render.mjs';
+import { resolveComments } from './board.mjs';
+import { boardVersion } from './stream-worker.mjs';
+
+/** The version of `board`, read from the store: the one a page rendered from it holds, as
+ * its `#board-data` is this same client copy. That copy is all a tab's catch-up takes in
+ * (each stage by its sha), and readBoard closes a lapsed wait in it, so a write the tab
+ * would see, or a wait that ran out, changes it. */
+export function boardVersionOf(board) {
+  return boardVersion(JSON.stringify(boardForClient(board, resolveComments(board, board.comments))));
+}
 
 /** How long a Watcher on a shared stream counts without a beat naming it. The worker beats
  * every five seconds (src/stream-worker.mjs), so four beats are missed before it goes. */
@@ -54,9 +65,9 @@ export function createBrowserStreams({ sse, stream, onWatchersChanged }) {
       for (const watcherId of [...s.watchers.keys()]) dropWatcher(s, watcherId);
     },
     /** A tab of this browser opened `boardId`: answers its Watcher id, or null for a stream
-     * this daemon does not hold. The `watcher` frame naming the tab goes down the stream
-     * ahead of any push to it. */
-    watch(id, { boardId, tab, fillsHeld, target }) {
+     * this daemon does not hold. The `watcher` frame naming the tab, and `version`, the
+     * board's as the Watcher joins, goes down the stream ahead of any push to it. */
+    watch(id, { boardId, tab, fillsHeld, target, version }) {
       const s = streams.get(id);
       if (!s) return null;
       let watcherId = null;
@@ -65,7 +76,7 @@ export function createBrowserStreams({ sse, stream, onWatchersChanged }) {
         relay: (eventName, json) => s.res.write(frame(watcherId, eventName, json)),
       });
       s.watchers.set(watcherId, { boardId, target, beatAt: Date.now() });
-      s.res.write(frame(watcherId, 'watcher', JSON.stringify({ id: watcherId, tab })));
+      s.res.write(frame(watcherId, 'watcher', JSON.stringify({ id: watcherId, tab, version })));
       onWatchersChanged(boardId, target);
       return watcherId;
     },
