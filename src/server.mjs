@@ -61,7 +61,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
 import { randomBytes, createHash } from 'node:crypto';
-import { readBoard, readMission, writeBoard, writePage, readAsset, boardHome, boardSummaries, searchBoards, pruneStore, migrateMissions, writeBoardImages, readBoardImage, boardImagePath, SAFE_BOARD_ID } from './store.mjs';
+import { readBoard, readMission, writeBoard, writePage, readAsset, boardHome, boardSummaries, warnUnreadable, searchBoards, pruneStore, migrateMissions, writeBoardImages, readBoardImage, boardImagePath, SAFE_BOARD_ID } from './store.mjs';
 import { decodeSubmitImages, boardImageNames, imageContentType, IMAGE_NAME } from './images.mjs';
 import { ASSET_NAME, MERMAID_ASSET_NAME, SHARED_ASSETS, assetContentType } from './assets.mjs';
 import { createBrowserStreams, boardVersionOf } from './browser-stream.mjs';
@@ -631,6 +631,25 @@ function isEventStream(parts) {
 }
 
 export const SLOW_REQUEST_MS = 1000;
+
+/** Times a request from its start to its `res.end`, so a client slow to read the body adds
+ * nothing; a request the client drops before its end is timed to the drop. */
+function timeRequest(req, res, now) {
+  const startedAt = now();
+  let timed = false;
+  const stop = () => {
+    if (timed) return;
+    timed = true;
+    logSlowRequest(req, now() - startedAt);
+  };
+  const end = res.end;
+  res.end = function endTimed(...args) {
+    const ended = end.apply(this, args);
+    stop();
+    return ended;
+  };
+  res.once('close', stop);
+}
 
 /** One line in the daemon's log for a request slower than a second. A stream or a `/wait`
  * is held open by design, so its length is no slowness. */
@@ -1923,7 +1942,7 @@ function threadBoards(thread, board, home) {
       const other = readBoard(s.id, home);
       if (other) others.push(other);
     } catch (err) {
-      console.warn(`claude-board: skipping unreadable store file boards/${s.id}.json: ${(err && err.message) || err}`);
+      warnUnreadable(`boards/${s.id}.json`, err);
     }
   }
   return [...others, board].sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
@@ -3830,7 +3849,8 @@ async function handleSessions(req, res, parts, sessions) {
  * here rather than at module scope, so two independent daemons in one process (as the
  * checks spin up) never share subscribers, announce for each other's boards, or redeem
  * each other's handoffs. */
-export function createRequestHandler({ home = boardHome(), secret: pinnedSecret, pomodoro, stream, sse = createSseHub(), now = () => performance.now() } = {}) {
+export function createRequestHandler({ home = boardHome(), secret: pinnedSecret, pomodoro, stream, now = () => performance.now() } = {}) {
+  const sse = createSseHub();
   // Built here rather than passed in because it reads THIS handler's hub.
   // `requestHandler.close` below is how startServer hands it its own shutdown --
   // criterion 15's "stopping the daemon leaves none of them running".
@@ -3911,8 +3931,7 @@ export function createRequestHandler({ home = boardHome(), secret: pinnedSecret,
     );
   }
   const requestHandler = async function requestHandler(req, res) {
-    const startedAt = now();
-    res.once('close', () => logSlowRequest(req, now() - startedAt));
+    timeRequest(req, res, now);
     try {
       const secret = currentSecret();
       req.boardOrigin = requestOrigin(req.headers);

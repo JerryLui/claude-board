@@ -32,13 +32,13 @@
 // daemon-booting check in this suite uses.
 
 import assert from 'node:assert/strict';
-import { mkdirSync, rmSync, writeFileSync, readFileSync, chmodSync, readdirSync, unlinkSync, statSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync, readFileSync, chmodSync, readdirSync, unlinkSync, statSync, renameSync } from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
 import { SECRET_HEADER } from '../src/secret.mjs';
 import { startServer } from '../src/server.mjs';
 import { renderMissionsPage, buildThreadIndex, renderThreadRows } from '../src/indexpage.mjs';
-import { listBoards } from '../src/store.mjs';
+import { listBoards, boardSummaries, boardSummary } from '../src/store.mjs';
 import { StandInEvent, fetchSettler, parseHTML } from './dom-stand-in.mjs';
 import { check, runMain, secretHome, writeStub, rawRequest, projectFor, pageHarness, postBoard, sleep } from './support.mjs';
 
@@ -300,7 +300,7 @@ async function main() {
       assert.deepEqual(failed, [], 'no board file is parsed when none changed');
     });
 
-    await check('one board file changed on disk: the next read of the Boards list, its rows, the waiting rows and Home parses that file and no other', async () => {
+    await check('one board file changed on disk: the next read of the Boards list parses that file, and no read of the Boards list, its rows, the waiting rows or Home parses another', async () => {
       const posted = await postBoard(port, SECRET, { title: 'Changed on disk', blocks: [QUESTION('Still?')], cwd: projectFor(workDir, 'iota') });
       const READS = ['/boards', '/api/index/rows', '/api/waiting', '/'];
       for (const route of READS) assert.equal((await rawRequest(port, 'GET', route, authed)).status, 200);
@@ -362,6 +362,112 @@ async function main() {
       assert.notEqual(amended.html, added.html, 'a board rewritten in place must be picked up too');
     });
 
+    const stampOf = file => { const st = statSync(file); return `${st.size}:${st.mtimeMs}:${st.ino}`; };
+    const rowsList = async id => JSON.parse((await rawRequest(port, 'GET', '/api/index/rows', authed)).body).html.includes(id);
+
+    await check('a board file the store cannot open is listed again on the next read once it opens, its stamp unchanged', async () => {
+      const posted = await postBoard(port, SECRET, { title: 'Briefly shut', blocks: [QUESTION('Open?')], cwd: projectFor(workDir, 'lambda') });
+      const name = `${posted.boardId}.json`;
+      const file = path.join(home, 'boards', name);
+      writeFileSync(file, readFileSync(file, 'utf8').replace('Briefly shut', 'Briefly shut, then rewritten'));
+      const mode = statSync(file).mode;
+      const stamp = stampOf(file);
+      let failed;
+      try {
+        chmodSync(file, 0o000);
+        failed = await failedParses(async () => assert.equal(await rowsList(posted.boardId), false, 'setup: a file the store cannot open is not listed'));
+      } finally {
+        chmodSync(file, mode);
+      }
+      assert.deepEqual(failed, [name], 'setup: the read failed on that file');
+      assert.equal(stampOf(file), stamp, 'setup: the stamp did not move');
+      assert.equal(await rowsList(posted.boardId), true, 'listed again on the next read');
+      assert.ok(JSON.parse((await rawRequest(port, 'GET', '/api/waiting', authed)).body).waiting.some(w => w.boardId === posted.boardId), 'and on the waiting rows');
+    });
+
+    await check('a board file that does not parse is skipped, and not parsed again while its stamp holds', async () => {
+      const name = 'b_doesnotparse.json';
+      const file = path.join(home, 'boards', name);
+      writeFileSync(file, '{"id": "b_doesnotparse", ');
+      try {
+        const failed = await failedParses(async () => {
+          for (const route of ['/api/index/rows', '/boards', '/api/waiting', '/api/index/rows']) {
+            const r = await rawRequest(port, 'GET', route, authed);
+            assert.equal(r.status, 200, `${route} answers`);
+            assert.ok(!r.body.includes('b_doesnotparse'), `${route} leaves it out`);
+          }
+        });
+        assert.deepEqual(failed, [name], 'parsed once, at the first read');
+      } finally {
+        unlinkSync(file);
+      }
+    });
+
+    await check('the board summaries list exactly the board files readBoard reads: rounds the sweep cannot walk leave a board out, a null option does not', async () => {
+      const at = new Date().toISOString();
+      const board = id => ({
+        id, thread: `t_${id}`, cwd: projectFor(workDir, 'mu'), title: id, createdAt: at, updatedAt: at,
+        rounds: [{ n: 1, status: 'open', awaited: true, postedAt: at }],
+        blocks: [{ kind: 'question', id: 'q1', round: 1, prompt: 'Which?', widget: 'single', options: [{ label: 'A' }] }],
+      });
+      const shapes = {
+        b_shape_well_formed: b => b,
+        b_shape_rounds_object: b => ({ ...b, rounds: { 1: b.rounds[0] } }),
+        b_shape_null_round: b => ({ ...b, rounds: [...b.rounds, null] }),
+        b_shape_null_option: b => ({ ...b, blocks: [{ ...b.blocks[0], options: [{ label: 'A' }, null] }] }),
+      };
+      const files = Object.entries(shapes).map(([id, shape]) => {
+        const file = path.join(home, 'boards', `${id}.json`);
+        writeFileSync(file, JSON.stringify(shape(board(id))));
+        return file;
+      });
+      const ofShapes = list => list.map(b => b.id).filter(id => id in shapes).sort();
+      try {
+        let summarized;
+        const failed = await failedParses(() => { summarized = ofShapes(boardSummaries(home)); });
+        assert.deepEqual(summarized, ['b_shape_null_option', 'b_shape_well_formed']);
+        assert.deepEqual(failed.sort(), ['b_shape_null_round.json', 'b_shape_rounds_object.json'], 'each one left out is warned');
+        let read;
+        await failedParses(() => { read = ofShapes(listBoards(home)); });
+        assert.deepEqual(summarized, read, 'as readBoard reads the same files');
+        assert.equal(await rowsList('b_shape_null_option'), true, 'the Boards list lists the board with a null option');
+      } finally {
+        for (const file of files) unlinkSync(file);
+      }
+    });
+
+    await check('a board file that leaves the store is forgotten: back under its old stamp, it is read again, not served from memory', async () => {
+      const posted = await postBoard(port, SECRET, { title: 'Out and back', blocks: [QUESTION('Back?')], cwd: projectFor(workDir, 'nu') });
+      const name = `${posted.boardId}.json`;
+      const file = path.join(home, 'boards', name);
+      const aside = path.join(workDir, name);
+      const mode = statSync(file).mode;
+      const stamp = stampOf(file);
+      assert.equal(await rowsList(posted.boardId), true, 'setup: listed');
+      // Back shut, so a read of it fails and says so, while one served from memory lists it.
+      const backShut = async () => {
+        chmodSync(aside, 0o000);
+        renameSync(aside, file);
+        assert.equal(stampOf(file), stamp, 'setup: back under the stamp it left with');
+      };
+      const ways = [
+        ['the Boards list', async () => rowsList(posted.boardId)],
+        ['boardSummary', async () => boardSummary(posted.boardId, home) !== null],
+      ];
+      for (const [reader, listed] of ways) {
+        renameSync(file, aside);
+        try {
+          assert.equal(await listed(), false, `${reader}: gone while it is out`);
+          await backShut();
+          const failed = await failedParses(async () => assert.equal(await listed(), false, `${reader}: back shut, it is read and not listed`));
+          assert.deepEqual(failed, [name], `${reader}: the store tried to read it`);
+        } finally {
+          chmodSync(file, mode);
+        }
+        assert.equal(await rowsList(posted.boardId), true, `${reader}: listed once it opens`);
+      }
+    });
+
     await check('criterion 9: a round whose wait LAPSES settles its row, with nothing else writing to the store', async () => {
       // The one status change that happens with no write behind it, so no file stamp can
       // see it. A lapsed awaited round is swept in MEMORY at each read -- "a sweep on read
@@ -386,6 +492,9 @@ async function main() {
         assert.ok(live, 'setup failure: no row for the board under test');
         assert.equal(live.getAttribute('data-live'), 'true');
         assert.equal(live.getAttribute('data-rounds-left'), '1');
+        const waitingOf = async () => JSON.parse((await rawRequest(port, 'GET', '/api/waiting', authed)).body).waiting
+          .some(w => w.boardId === posted.boardId);
+        assert.equal(await waitingOf(), true, 'setup failure: the round is on the waiting rows while its wait lives');
 
         // Bring its deadline in close. This IS a write, so the file's stamp moves -- the
         // point is what happens AFTER it, with nothing touching the store at all.
@@ -397,9 +506,6 @@ async function main() {
         await tab.tick(); // still live, and this is the read that summarizes the file
         assert.equal(rowFor(tab.document, posted.thread).getAttribute('data-live'), 'true',
           'setup failure: the wait must still be alive at this point');
-        const waitingOf = async () => JSON.parse((await rawRequest(port, 'GET', '/api/waiting', authed)).body).waiting
-          .some(w => w.boardId === posted.boardId);
-        assert.equal(await waitingOf(), true, 'setup failure: the round is on the waiting rows while its wait lives');
         const printBefore = statSync(path.join(home, 'boards', file)).mtimeMs;
 
         await sleep(400); // the wait dies, and NOTHING writes
