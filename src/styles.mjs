@@ -1612,6 +1612,15 @@ body.comment-mode .blocks { cursor: crosshair; }
 .strip-before > summary:hover { color: var(--accent); }
 .strip-before > summary:focus-visible, .strip-note > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .strip-before[open] > .block { margin-top: var(--space-2); padding-top: var(--space-2); border-top: 1px dashed var(--hairline); }
+/* What is laid out only to be measured, a hidden screen or a closed Before opened,
+   keeps its own width and adds no height to the page or its scroll extent. */
+@media (width > 560px) {
+  .strip-viewing.strip-measuring .strip-shot:not(.strip-shot-current) { height: 0; overflow: hidden; }
+}
+.strip-before-measuring { position: relative; }
+.strip-before.strip-before-measuring > summary::before { content: "\\25B8"; }
+.strip-before.strip-before-measuring > .block { position: absolute; left: 0; right: 0; height: 0; margin: 0; padding: 0; border: none;
+  overflow: hidden; visibility: hidden; }
 
 /* the action bar is the one thing that must never scroll away */
 .send-bar { position: sticky; bottom: 0; z-index: 20; margin-top: var(--space-6); padding: var(--space-4) 0;

@@ -5114,8 +5114,8 @@
       btn.replaceWith(box);
     });
     qsa('details', copy).forEach(function (d) { d.setAttribute('open', ''); });
-    qsa('.folded, .stage-folded, .stage-opened, .stage-scrolls, .strip-viewing', copy).forEach(function (el) {
-      el.classList.remove('folded', 'stage-folded', 'stage-opened', 'stage-scrolls', 'strip-viewing', 'strip-measuring');
+    qsa('.folded, .stage-folded, .stage-opened, .stage-scrolls, .strip-viewing, .strip-before-measuring', copy).forEach(function (el) {
+      el.classList.remove('folded', 'stage-folded', 'stage-opened', 'stage-scrolls', 'strip-viewing', 'strip-measuring', 'strip-before-measuring');
     });
     qsa('.note-field', copy).forEach(function (field) {
       if (!field.textContent.trim() && !field.querySelector('img')) field.remove();
@@ -5222,7 +5222,8 @@
   // (pullOutHeldStage); one still held after that saves nothing. A strip's
   // viewer hides every screen but one, and a hidden stage has no width to
   // report or print at, so its screens are laid out unseen while the file is
-  // made ('.strip-measuring').
+  // made ('.strip-measuring'). A Before the reader left closed lays nothing
+  // out either, so it is opened unseen for as long ('.strip-before-measuring').
   async function downloadRound(section) {
     var n = Number(section.getAttribute('data-round'));
     if (isPageRound(blocksOfRound(n))) {
@@ -5232,11 +5233,14 @@
       return;
     }
     var strips = qsa('.strip-viewing', section);
+    var closed = qsa('details.strip-before:not([open])', section);
     strips.forEach(function (strip) { strip.classList.add('strip-measuring'); });
+    closed.forEach(function (before) { before.classList.add('strip-before-measuring'); before.open = true; });
     try {
       await saveRoundFile(section, n);
     } finally {
       strips.forEach(function (strip) { strip.classList.remove('strip-measuring'); });
+      closed.forEach(function (before) { before.open = false; before.classList.remove('strip-before-measuring'); });
     }
   }
 

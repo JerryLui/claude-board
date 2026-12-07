@@ -18,6 +18,9 @@
 // diagram drawn and its own script's work, having reached for no address. A Download
 // that cannot save (the board not handing over the diagram library, a full-page mock the
 // tab does not hold) saves no file and says so under the control, which is live again.
+// A round holding a strip saves every screen and each Before, opened or not, at the
+// board's width, while the page keeps showing one screen and each Before as the reader
+// left it, and nothing the reader sees moves.
 // A second board holds what is
 // taller than a printed page: a sent artifact round (drawn full page, its Download round
 // in the top strip), a long text,
@@ -131,9 +134,12 @@ const TALL_ROUND_3 = [
 const STRIP_TITLE = 'Strip fixture';
 const STRIP_SHOT_W = 1280;
 const STRIP_SHOT_H = 2400;
+// Each screen has a Before. The reader opens only the second (STRIP_OPENED), so the
+// shown screen's and the last screen's are saved never opened.
 const STRIP_ROUND_1 = [
   { kind: 'strip', title: 'Pictures', shots: [1, 2, 3].map(n => ({ title: `Screen ${n}`,
-    after: { kind: 'html', html: `<div style="aspect-ratio:${STRIP_SHOT_W}/${STRIP_SHOT_H};background:#dbe3f1">Screen ${n}</div>` } })) },
+    after: { id: `h${n}`, kind: 'html', html: `<div style="aspect-ratio:${STRIP_SHOT_W}/${STRIP_SHOT_H};background:#dbe3f1">Screen ${n}</div>` },
+    before: { id: `h1${n}`, kind: 'html', html: `<div style="aspect-ratio:${STRIP_SHOT_W}/${STRIP_SHOT_H};background:#f1e3db">Before ${n}</div>` } })) },
   { kind: 'question', prompt: 'Merge?', widget: 'single', options: [{ label: 'Merge' }, { label: 'Hold' }] },
 ];
 const SHOWN_TITLE = 'Shown fixture';
@@ -476,6 +482,27 @@ const BAR_EXPR = `(function () {
 })()`;
 const ROUND_CLICK = n => `document.querySelector('.round[data-round="${n}"] .round-download').click()`;
 const STRIP_CLICK = `document.querySelector('header.board-head .board-head-actions .head-download').click()`;
+// The strip's second Before opened, as a reader who stepped to that screen, opened it
+// and stepped back leaves it.
+const STRIP_OPENED = `document.querySelector('[data-block-id="h12"]').closest('details').open = true`;
+// What the reader sees of the strip: the shown screen's box, its Before's marker and
+// whether that Before's picture shows, and the page's scroll extent. STRIP_WATCH
+// records it at every change the page makes to the strip while it is measured.
+const STRIP_SEEN = `(function () {
+  var shot = document.querySelector('.strip-shot-current'), r = shot.getBoundingClientRect();
+  var before = shot.querySelector('details.strip-before');
+  return JSON.stringify({ top: r.top, height: r.height, marker: getComputedStyle(before.querySelector('summary'), '::before').content,
+    shown: before.querySelector('.block').checkVisibility({ visibilityProperty: true }),
+    scrollHeight: document.documentElement.scrollHeight, scrollY: window.scrollY });
+})()`;
+const STRIP_WATCH = `(function () {
+  var strip = document.querySelector('.strip-block');
+  window.__seen = [];
+  new MutationObserver(function () {
+    if (strip.classList.contains('strip-measuring')) window.__seen.push(${STRIP_SEEN});
+  }).observe(strip, { subtree: true, attributes: true });
+  return ${STRIP_SEEN};
+})()`;
 
 // Under print media at a printed page's width: every piece that must not be cut, with
 // whether it asks to be kept whole and how tall it is.
@@ -1316,27 +1343,38 @@ async function main() {
       });
 
       const stripTab = await openTab(send, onEvent, stripUrl, cookie, { width: 1280, height: 900, theme: 'light', expr: 'true' });
-      await stripTab.until(`document.querySelector('.strip-shot-current iframe.html-stage').__cbStageContentH > 0`, 'the shown screen\'s height');
+      await stripTab.until(`(function () {
+        var r = document.querySelector('.strip-shot-current iframe.html-stage').getBoundingClientRect();
+        return Math.abs(r.height - 2 - (r.width - 2) * ${STRIP_SHOT_H / STRIP_SHOT_W}) <= 2;
+      })()`, 'the shown screen drawn at its own height');
+      await stripTab.evalPage(STRIP_OPENED);
+      const seenBefore = await stripTab.evalPage(STRIP_WATCH);
       const stripDownload = await downloadFrom(send, onEvent, stripTab, ROUND_CLICK(1));
       const afterwards = await stripTab.evalPage(`(function () {
         var strip = document.querySelector('.strip-block');
         return { viewing: strip.classList.contains('strip-viewing'), measuring: strip.classList.contains('strip-measuring'),
-          shown: [].slice.call(strip.querySelectorAll('.strip-shot')).filter(function (s) { return s.checkVisibility(); }).length };
+          shown: [].slice.call(strip.querySelectorAll('.strip-shot')).filter(function (s) { return s.checkVisibility(); }).length,
+          opened: [].slice.call(strip.querySelectorAll('details.strip-before')).map(function (d) { return d.open; }) };
       })()`);
+      const seenWhileMeasured = await stripTab.evalPage('window.__seen');
+      const seenAfter = await stripTab.evalPage(STRIP_SEEN);
       await stripTab.close();
       const stripFile = readFileSync(stripDownload.file, 'utf8');
       const printedStrip = await paginate(send, onEvent, stripDownload.file, cookie);
-      await row('a round holding a strip saves every screen, no viewer control among them, each taller than a page printed fitted to one; the page\'s strip stays one screen at a time', note => {
-        const screens = printedStrip.mocks.filter(k => /^h\d$/.test(k.id));
+      await row('a round holding a strip saves every screen and its Before, opened or never opened, no viewer control among them, each taller than a page printed fitted to one; the page\'s strip stays one screen at a time, each Before as the reader left it, and nothing the reader sees moves while it is measured', note => {
+        const screens = printedStrip.mocks.filter(k => /^h\d+$/.test(k.id));
         note(screens.map(mockLine).join('; '));
-        assert.deepEqual(screens.map(k => k.id), ['h1', 'h2', 'h3']);
+        assert.deepEqual(screens.map(k => k.id), ['h1', 'h11', 'h2', 'h12', 'h3', 'h13']);
         assert.deepEqual(stripFile.match(/class="[^"]*\bstrip-(nav|step|at|jumps?)\b/g), null, 'no previous, next, count or jump row');
+        assert.deepEqual(stripFile.match(/class="[^"]*\bstrip-(before-)?measuring\b/g), null, 'nothing of the measuring');
         for (const k of screens) {
           assert.ok(k.drawnW > 600, `${k.id} was laid out at the board's width, not ${k.drawnW}px`);
           assert.ok(Math.abs(k.drawnH - 2 - (k.drawnW - 2) * STRIP_SHOT_H / STRIP_SHOT_W) <= 2, `${k.id} is saved at its own height, ${k.drawnH}px for ${k.drawnW}px wide`);
           assert.ok(k.h <= FIT_H + 1 && keepsAspect(k), `${k.id} printed ${Math.round(k.w)}x${Math.round(k.h)}, fitted to one page`);
         }
-        assert.deepEqual(afterwards, { viewing: true, measuring: false, shown: 1 });
+        assert.deepEqual(afterwards, { viewing: true, measuring: false, shown: 1, opened: [false, true, false] });
+        assert.ok(seenWhileMeasured.length > 0, 'setup: the strip was watched while measured');
+        assert.deepEqual([...new Set([...seenWhileMeasured, seenAfter])], [seenBefore]);
       });
     });
   } finally {
