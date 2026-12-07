@@ -952,8 +952,11 @@ export const ui = `
     item.setAttribute('data-block-id', entry.blockId);
     item.setAttribute('data-pending-id', String(entry.id));
     var label = document.createElement('span');
-    label.className = 'comment-anchor';
-    label.textContent = '#' + n + ' · ' + pendingAnchorTag(entry.anchor);
+    var lost = entry.lostScreen;
+    label.className = 'comment-anchor' + (lost ? ' comment-lost' : '');
+    label.textContent = '#' + n + ' · ' + (lost
+      ? 'lost: screen ' + lost.title + (lost.side === 'before' ? ' (before)' : '')
+      : pendingAnchorTag(entry.anchor));
     item.appendChild(label);
     item.appendChild(document.createTextNode(entry.text));
     // Its images, small and without a remove: deleting the comment is the way
@@ -991,12 +994,26 @@ export const ui = `
     // way to remove an element from its parent -- same technique, no new
     // surface for the stand-in to be missing.
     qsa('.comment-item.comment-pending', document).forEach(function (el) { el.replaceWith(); });
+    qsa('.strip-lost', document).forEach(function (el) { el.replaceWith(); });
     var base = nextCommentNumber();
     pendingComments.forEach(function (entry, i) {
-      var list = document.querySelector('div#comment-list-' + entry.blockId);
+      var list = entry.lostScreen ? stripLostList(entry.lostScreen.strip) : document.querySelector('div#comment-list-' + entry.blockId);
       if (list) list.appendChild(renderPendingCommentItem(entry, base + i));
     });
     refreshStrips();
+  }
+
+  /** The list at the foot of strip 'id' holding its comments whose screen left it on an
+   * update (carryPendingToStripShots): a strip has no comment list of its own. */
+  function stripLostList(id) {
+    var strip = findBlockEl(document, id);
+    if (!strip) return null;
+    var list = strip.querySelector('.strip-lost');
+    if (list) return list;
+    list = document.createElement('div');
+    list.className = 'comment-list strip-lost';
+    strip.appendChild(list);
+    return list;
   }
 
   /** Page-scoped 'dom' pins for one block section. ADR.md entry 28 narrowed what
@@ -7197,10 +7214,13 @@ export const ui = `
    * a submit carries under the round it names, and an agent hears only that round's
    * (buildPacket, src/board.mjs), so a comment goes out with its own page's Send.
    * A page that asks nothing has no Send of its own, so its comments ride the newest
-   * unsent page's. Every other comment stays queued for its own page. */
+   * unsent page's. Every other comment stays queued for its own page, and one whose
+   * screen left its strip stays queued until deleted: the daemon drops a comment naming
+   * no block, so Send holds it back and says so (heldBackText). */
   function commentsSentFrom(n) {
     var newest = n === openRoundNumber();
     return pendingComments.filter(function (c) {
+      if (c.lostScreen) return false;
       var round = roundOfBlockEl(c.blockId);
       return round === n || (newest && !roundOwesAnswer(roundEntry(round)));
     });
@@ -7315,7 +7335,7 @@ export const ui = `
       refreshPins(document);
       clearPendingMark();
       if (sendStatus) {
-        sendStatus.textContent = sentText(action);
+        sendStatus.textContent = sentText(action) + heldBackText();
       }
       moveOnAfter(round);
       // Deliberately NOT re-enabled here: the round is out.
@@ -7371,6 +7391,14 @@ export const ui = `
 
   function sentText(action) {
     return action === 'discuss' ? 'Handed over to chat.' : 'Sent.';
+  }
+
+  function heldBackText() {
+    var held = pendingComments.filter(function (c) { return c.lostScreen; }).length;
+    if (!held) return '';
+    return held === 1
+      ? ' 1 comment was not sent, as its screen left the strip: it is still listed there.'
+      : ' ' + held + ' comments were not sent, as their screens left the strip: they are still listed there.';
   }
 
   /** ADR 160's waiting round, asked by move-on and the pill's dot alike. */

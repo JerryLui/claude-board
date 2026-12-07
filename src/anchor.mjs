@@ -1239,11 +1239,12 @@ export function removePendingComment(pendingComments, id) {
  * naming no block (applySubmit). A shot carries no id of its own, so a screen is known
  * by its title within its strip, the one thing an amend restates while the picture
  * changes; its place decides only among shots sharing a title, and only when as many
- * share it before as after. A comment no screen is surely its own stays as it was,
- * never moved to whatever now sits in its slot. The anchor stays as it was, as it does
- * for a block an amend replaced under its own id, and resolves against the new stage
- * or reports lost. A new array, its moved entries new objects; embedded via
- * `.toString()`. */
+ * share it before as after. A comment no screen is surely its own keeps its old block,
+ * never moved to whatever now sits in its slot, and gains `lostScreen` naming the strip,
+ * title and side it was on, which src/ui.mjs lists it under and holds it back from Send
+ * by. The anchor stays as it was, as it does for a block an amend replaced under its own
+ * id, and resolves against the new stage or reports lost. A new array, its changed
+ * entries new objects; embedded via `.toString()`. */
 export function carryPendingToStripShots(pendingComments, prevBoard, nextBoard) {
   function screens(board) {
     var out = { byId: Object.create(null), titled: Object.create(null) };
@@ -1269,6 +1270,7 @@ export function carryPendingToStripShots(pendingComments, prevBoard, nextBoard) 
     var before = was.titled[from.strip][from.title];
     var after = (now.titled[from.strip] && now.titled[from.strip][from.title]) || [];
     var block = after.length === before.length ? after[from.at][from.side] : null;
-    return block ? Object.assign({}, c, { blockId: block.id }) : c;
+    if (block) return Object.assign({}, c, { blockId: block.id });
+    return Object.assign({}, c, { lostScreen: { strip: from.strip, title: from.title, side: from.side } });
   });
 }
