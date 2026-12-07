@@ -1231,3 +1231,35 @@ export function removePendingComment(pendingComments, id) {
   }
   return out;
 }
+
+/** `pendingComments` with each comment queued on a strip screen that `nextBoard` minted
+ * anew moved onto that same screen's new block: the same strip, shot number and side.
+ * An amend re-posts a strip whole and every screen's stage takes a fresh id
+ * (src/board.mjs ids are never reused), while a queued comment names the old one, and
+ * the daemon drops a comment naming no block (applySubmit). The anchor stays as it was,
+ * as it does for a block an amend replaced under its own id, and resolves against the
+ * new stage or reports lost. A comment whose screen or side the amend removed stays as
+ * it was. A new array, its moved entries new objects; embedded via `.toString()`. */
+export function carryPendingToStripShots(pendingComments, prevBoard, nextBoard) {
+  function places(board) {
+    var out = {};
+    ((board && board.blocks) || []).forEach(function (b) {
+      if (!b || b.kind !== 'strip') return;
+      (b.shots || []).forEach(function (shot, i) {
+        ['after', 'before'].forEach(function (side) {
+          if (shot && shot[side]) out[shot[side].id] = b.id + ' ' + (i + 1) + ' ' + side;
+        });
+      });
+    });
+    return out;
+  }
+  var has = Object.prototype.hasOwnProperty;
+  var was = places(prevBoard);
+  var now = places(nextBoard);
+  var idAt = {};
+  Object.keys(now).forEach(function (id) { idAt[now[id]] = id; });
+  return (pendingComments || []).map(function (c) {
+    if (!c || has.call(now, c.blockId) || !has.call(was, c.blockId) || !has.call(idAt, was[c.blockId])) return c;
+    return Object.assign({}, c, { blockId: idAt[was[c.blockId]] });
+  });
+}

@@ -3,11 +3,12 @@ import { mkdtempSync, writeFileSync, readFileSync, realpathSync, readdirSync, ex
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { startServer } from '../src/server.mjs';
+import { startServer, buildRoundPushPayload } from '../src/server.mjs';
 import { readBoard } from '../src/store.mjs';
 import { renderBoardPage } from '../src/render.mjs';
-import { parseHTML } from './dom-stand-in.mjs';
-import { check, runMain, secretHome, secretFetch, writeHeaders, spawnShim, withTimeout, postBoard, rawRequest, png, jpeg } from './support.mjs';
+import { createBoard, amendRound, applySubmit, resolveComment } from '../src/board.mjs';
+import { parseHTML, StandInEvent } from './dom-stand-in.mjs';
+import { check, runMain, secretHome, secretFetch, writeHeaders, spawnShim, withTimeout, postBoard, rawRequest, png, jpeg, pageHarness, flush } from './support.mjs';
 
 const { home, secret: SECRET } = secretHome('claude-board-strip-', { secret: 'f'.repeat(64) });
 const fetch = secretFetch(SECRET);
@@ -236,6 +237,56 @@ async function main() {
     assert.equal(r.status, 400, r.body);
     assert.equal(JSON.parse(r.body).error, 'shot 2 of strip block s1: `thumb` is 641px tall, over the 640px cap');
     assert.equal(boardCount(), boards);
+  });
+
+  await check('a comment queued on a strip\'s screen follows that screen across a live update of the strip: drawn on its stage, counted on its jump entry, and sent naming the screen\'s new block', async () => {
+    const { loadBoardWithEventSource, enableCommentMode } = await pageHarness();
+    const live = { kind: 'strip', title: 'Pictures', shots: ['One', 'Two', 'Three'].map(name => ({ title: name, after: { kind: 'html', html: `<button>${name} after</button>` }, ...(name === 'Two' && { before: { kind: 'html', html: '<button>Two before</button>' } }) })) };
+    const board = createBoard({ title: 'Live strip', blocks: [live, QUESTION] });
+    const stripId = board.blocks[0].id;
+    const afterOf = n => board.blocks[0].shots[n - 1].after.id;
+    const { document, es } = loadBoardWithEventSource(renderBoardPage(board));
+    const notesOn = () => document.querySelectorAll('.strip-jump').map(j => text(j.querySelector('.strip-jump-notes')));
+    const oldId = afterOf(2);
+
+    document.querySelector('.choice-single[data-choice="Merge"]').dispatchEvent(new StandInEvent('click'));
+    document.querySelector('.strip-jump[data-shot="2"]').dispatchEvent(new StandInEvent('click'));
+    enableCommentMode(document);
+    const frame = document.querySelector(`section[data-block-id="${oldId}"] iframe.html-stage`);
+    frame.loadSrcdoc();
+    frame.contentDocument.querySelector('button').dispatchEvent(new StandInEvent('click'));
+    const form = document.getElementById('comment-form-' + oldId);
+    form.querySelector('input[type=text]').value = 'bigger';
+    form.dispatchEvent(new StandInEvent('submit'));
+    assert.deepEqual(notesOn(), ['', '1', ''], 'setup: the queued comment counts on screen 2');
+    assert.equal(document.querySelectorAll(`section[data-block-id="${oldId}"] .pin-layer .anchor-pin`).length, 1, 'setup: its pin is drawn on screen 2\'s stage');
+
+    const { blockIds } = amendRound(board, { blocks: [{ ...live, id: stripId, title: 'Pictures, amended' }] });
+    const newId = afterOf(2);
+    assert.notEqual(newId, oldId, 'setup: the amend minted the screen a new block id');
+    es.dispatch('round', JSON.stringify(buildRoundPushPayload(board, 1, 'amend', blockIds)));
+    assert.equal(text(document.querySelector('.strip-block .card-title')), 'Pictures, amended', 'setup: the update landed');
+
+    const section = document.querySelector(`section[data-block-id="${newId}"]`);
+    const drawn = { notes: notesOn(), entries: section.querySelectorAll('.comment-item.comment-pending').length, pins: section.querySelectorAll('.pin-layer .anchor-pin').length };
+    const sent = [];
+    const original = globalThis.fetch;
+    globalThis.fetch = async (url, opts) => { sent.push(JSON.parse(opts.body)); return { ok: true, status: 200, json: async () => ({}) }; };
+    try {
+      document.getElementById('send-btn').dispatchEvent(new StandInEvent('click'));
+      await flush(1);
+    } finally {
+      globalThis.fetch = original;
+    }
+    applySubmit(board, sent[0], 1);
+    const read = board.comments.map(c => resolveComment(board, c)).map(c => ({ shot: c.shot, lost: c.lost }));
+    assert.deepEqual({ ...drawn, sent: sent[0].comments.map(c => [c.blockId, c.text]), read }, {
+      notes: ['', '1', ''],
+      entries: 1,
+      pins: 1,
+      sent: [[newId, 'bigger']],
+      read: [{ shot: { strip: stripId, n: 2, title: 'Two', side: 'after' }, lost: undefined }],
+    }, 'counted on screen 2, listed and pinned on its new block, sent under that block and read back on screen 2 with its anchor resolving');
   });
 }
 

@@ -1902,11 +1902,14 @@ export function stageAgentScript() {
   // stage reports the picture at the narrower width and draws it beside an
   // empty bar. Told it is drawn whole, the stage raises no vertical bar at
   // all, and measures and draws at its full width. A sideways bar is left
-  // alone. The mock's own inline value is put back when it is not whole.
+  // alone. The mock's own inline value is put back when it is not whole. A
+  // switch that moved the bar reports again; one that moved nothing has
+  // nothing new to report.
   var ownOverflowY = null;
   function applyWhole(whole) {
     var root = document.documentElement;
     if (!root) return;
+    var width = root.clientWidth;
     if (whole && ownOverflowY === null) {
       ownOverflowY = root.style.overflowY;
       root.style.overflowY = 'hidden';
@@ -1916,7 +1919,7 @@ export function stageAgentScript() {
     } else {
       return;
     }
-    reportHeightAfterLayout();
+    if (root.clientWidth !== width) reportHeightAfterLayout();
   }
 
   function applyBand(top, bottom) {
@@ -2398,7 +2401,27 @@ export function stageAgentScript() {
   // Rounded up, since a fraction of a pixel short is still a scrollbar. Every
   // read is guarded: the DOM stand-in has no layout and answers 0, undefined
   // or a fixture's declared value.
+  //
+  // Read as the board draws it whole, with no vertical scrollbar (applyWhole):
+  // beside a classic one, content scaled to the width (a picture) lays out
+  // narrower and so shorter, and a box sized to that reading, an opened
+  // stage's snapshot taken while it stood folded, say, would cut it off once
+  // the bar goes. So a bar the document shows is lifted for the reading and
+  // put back, its scroll offset with it, before anything paints.
   function measureHeight() {
+    var root = document.documentElement;
+    if (ownOverflowY !== null || !root || !root.style || !(window.innerWidth - root.clientWidth > 0)) return measureLaidOut();
+    var x = window.scrollX;
+    var y = window.scrollY;
+    var own = root.style.overflowY;
+    root.style.overflowY = 'hidden';
+    var h = measureLaidOut();
+    root.style.overflowY = own;
+    if (window.scrollX !== x || window.scrollY !== y) window.scrollTo({ left: x, top: y, behavior: 'instant' });
+    return h;
+  }
+
+  function measureLaidOut() {
     var root = document.documentElement;
     var body = document.body;
     var h = 0;

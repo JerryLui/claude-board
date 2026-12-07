@@ -85,6 +85,7 @@ const MEASURE = `(function () {
         seen: shows(j.querySelector('.strip-jump-seen')),
         notes: shows(j.querySelector('.strip-jump-notes')) ? j.querySelector('.strip-jump-notes').textContent : '',
         label: j.getAttribute('aria-label'),
+        inRow: (function () { var r = j.parentElement.getBoundingClientRect(), b = j.getBoundingClientRect(); return b.left >= r.left - 1 && b.right <= r.right + 1; })(),
       };
     }),
     shots: shown.map(function (s) { return box(s); }),
@@ -280,14 +281,17 @@ async function main() {
           assert.deepEqual([m.round, m.shown], [2, [8]]);
         });
 
-        await row('a live update of the round keeps the reviewer on the screen they were on, and its ticks', async () => {
+        await row('a live update of the round keeps the reviewer on the screen they were on, its ticks, its queued comments\' count and its jump entry in view', async () => {
           m = await jump(desk, 9);
+          assert.deepEqual([m.jumps[8].inRow, m.jumps[0].inRow], [true, false], 'setup: the jump row is scrolled to entry 9');
           const id = await desk.evalPage(`document.querySelector('.round-current .strip-block').getAttribute('data-block-id')`);
           await postJson(`${origin}/api/board`, { boardId: first.boardId, blocks: [{ ...STRIP, id, title: 'Pictures, amended' }] }, daemon.secret);
           await desk.until(`document.querySelector('.round-current .strip-block .card-title').textContent === 'Pictures, amended'`, 'the amend');
           m = await settle(desk);
           assert.deepEqual([m.round, m.shown, m.at, m.navInHead], [2, [9], '9 of 15', true]);
           assert.deepEqual(m.jumps.map((j, i) => j.seen ? i + 1 : 0).filter(Boolean), [1, 2, 3, 8, 9, 10, 11, 15]);
+          assert.deepEqual(m.jumps.map((j, i) => j.notes ? [i + 1, j.notes] : null).filter(Boolean), [[9, '2']], 'the two comments queued on screen 9 still count there');
+          assert.equal(m.jumps[8].inRow, true, 'entry 9 stays in view in the jump row');
           assertWhole(m, HEIGHTS[8 % 3], 'screen 9 after the update');
         });
 
