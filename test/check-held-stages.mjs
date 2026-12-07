@@ -20,7 +20,9 @@
 //   - the page as served holds every stage outside the round it opens on (ADR 164), the
 //     archived file keeps them all, and a pager flip reads the arriving round's stages
 //     once, after which a comment, an anchor, Pull-out, the Lens and the frame's height
-//     work on them as on a stage the page loaded with.
+//     work on them as on a stage the page loaded with;
+//   - paging through the rounds off screen parses the unchanged board file once at most,
+//     and a fill's answer is the named stages' frames, no page around them.
 
 import assert from 'node:assert/strict';
 import { readFileSync, rmSync } from 'node:fs';
@@ -720,6 +722,58 @@ async function main() {
       assert.equal(secondFrame.closest('.html-block').classList.contains('stage-folded'), true, 'and marks it folded');
     });
   });
+  await check('paging a board through its rounds off screen, its file unchanged, parses the file at most once and answers each flip\'s fill with the named stages\' frames alone, each as the archived file carries it, no page around them', async () => {
+    const title = 'Paged rounds';
+    const names = ['PAGED-ONE', 'PAGED-TWO', 'PAGED-THREE', 'PAGED-FOUR', 'PAGED-FIVE'];
+    const { boardId } = await post({ title, blocks: [{ kind: 'markdown', text: names[0] }, stage(`<p>${names[0]}</p>`)] });
+    for (const n of names.slice(1)) await post({ boardId, title, blocks: [{ kind: 'markdown', text: n }, stage(`<p>${n}</p>`)] });
+    const file = path.join(home, 'boards', `${boardId}.json`);
+    const text = readFileSync(file, 'utf8');
+    const archived = parseHTML(readFileSync(path.join(home, 'pages', `${boardId}.html`), 'utf8'));
+    const { document } = await openTab(boardId);
+    const { click } = await pageHarness();
+    const realParse = JSON.parse;
+    let parses = 0;
+    JSON.parse = function (source, ...rest) {
+      if (source === text) parses++;
+      return realParse.call(this, source, ...rest);
+    };
+    const answers = [];
+    try {
+      await withPageReads(async ({ settle }) => {
+        const pageFetch = globalThis.fetch;
+        globalThis.fetch = async (url, opts) => {
+          const r = await pageFetch(url, opts);
+          if (fills([String(url)]).length) answers.push({ url: String(url), body: await r.text() });
+          return r;
+        };
+        for (let flip = 1; flip < names.length; flip++) {
+          click(document.querySelector('button[data-step="-1"]'));
+          await settle();
+        }
+      });
+    } finally {
+      JSON.parse = realParse;
+    }
+    assert.equal(document.querySelector('.round.round-current').getAttribute('data-round'), '1', 'setup failure: the pager did not reach round one');
+    assert.equal(readFileSync(file, 'utf8'), text, 'setup failure: the board file changed');
+    assert.ok(parses <= 1, `${names.length - 1} flips parsed the unchanged board file ${parses} times`);
+    assert.equal(answers.length, names.length - 1, 'one fill read a flip');
+    for (const { url, body } of answers) {
+      assert.doesNotMatch(body, /board-data|<html|<body/i, `the answer to ${url} is the stages alone, not a page`);
+      const frames = [...parseHTML(body).querySelectorAll('iframe.html-stage')];
+      assert.deepEqual(frames.map(f => f.getAttribute('data-sha')), named(url), 'a frame for each stage it names');
+      for (const f of frames) {
+        const kept = archived.querySelector(`iframe.html-stage[data-sha="${f.getAttribute('data-sha')}"]`);
+        assert.equal(f.getAttribute('srcdoc'), kept.getAttribute('srcdoc'), 'its srcdoc the archived file\'s for that stage');
+      }
+    }
+    for (const n of names) {
+      const frame = [...document.querySelectorAll('iframe.html-stage')].find(f => (f.getAttribute('srcdoc') || '').includes(`<p>${n}</p>`));
+      assert.ok(frame && !frame.hasAttribute('data-held'), `${n}'s frame is filled`);
+    }
+  });
+
 }
 
 runMain('held-stages', main, {

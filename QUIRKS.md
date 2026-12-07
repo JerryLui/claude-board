@@ -1585,11 +1585,12 @@ front of you proves the wrong thing.
 ### A top-level board field you add is served into the page, so `writeBoard` without `writePage` breaks the archive
 
 `renderBoardPage` spreads the whole board into `<script id="board-data">`, and
-`test/check-http.mjs` pins that the served page, `pages/<id>.html` on disk and a fresh
-render of the stored JSON are all byte-identical — which is what makes an archived board
-open from Finder with no daemon. So a field written by anything that does NOT also
-re-render the page silently breaks that invariant: the served markup grows a key the
-file on disk does not have.
+`test/check-http.mjs` pins that `pages/<id>.html` on disk equals a full render of the
+stored JSON, and the served page is that render with the rounds off screen held, its
+`#board-data` the same bytes (ADR 164) — which is what makes an archived board open from
+Finder with no daemon. So a field written by anything that does NOT also re-render the
+page silently breaks that invariant: the served markup grows a key the file on disk does
+not have.
 
 The stranded rule hit this (`strandedBanner`, written from a timer callback, where
 re-rendering a multi-megabyte page board would be absurd). The fix is `stripDaemonOnly`

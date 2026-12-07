@@ -7,8 +7,8 @@
   changed, so the Boards list, the waiting rows and Home's mission cards cost a directory listing;
   state that depends on the clock, a wait that ran out, is worked out at each read. A board page as
   served carries the stages of the round on screen and holds the others, each filled by one read
-  when the pager shows its round; the archived `pages/<id>.html` is unchanged, a full render with
-  every stage. A tab reads its board again on a connect or a Back or Forward restore only when its
+  of those stages alone when the pager shows its round, an unchanged board file parsed once for
+  every flip; the archived `pages/<id>.html` is unchanged, a full render with every stage. A tab reads its board again on a connect or a Back or Forward restore only when its
   stream, the browser's shared one or its own, reports a version, a hash of the page's own copy
   of the board, other than the one it holds. Home and
   the Boards list ask the browser, by speculation rules, to prefetch a board link the pointer rests

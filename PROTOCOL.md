@@ -803,8 +803,8 @@ GET  /b/:boardId                    the served page
 GET  /b/:boardId?stages=held        the same page with every stage frame empty and
                                     held (ADR 122): a tab's own catch-up read, see
                                     "SSE events"
-GET  /b/:boardId?stages=<sha>,...   the same page with every stage held but those
-                                    named: a tab's fill of the frames a push left held
+GET  /b/:boardId?stages=<sha>,...   the frames of the stages named alone, no page
+                                    around them: a tab's fill of its held frames
 GET  /b/<asset>                     the shared script or stylesheet a page names, by
                                     content-addressed filename (ADR.md entry 70); the
                                     daemon's shared-asset route. Disjoint from the line
@@ -1695,7 +1695,8 @@ from before the field reads its mark as that round) — every round a banner has
 round order: a round a hand-over reopened at or below the mark earns a banner only when it is not
 among them, ADR 151; a record from before the list has none, and its mark alone decides), whether
 the reviewer has returned since, and the pid of the process serving the click. It is stripped from everything a
-client sees, so the served page stays byte-identical to `pages/<id>.html`. A daemon restart reads it
+client sees, so `pages/<id>.html` stays equal to a full render of the stored board, and the served page
+that render with the rounds off screen held (ADR.md entry 164). A daemon restart reads it
 back and does not re-announce; a record written before `returned` existed reads as a shut gate.
 A banner already up when a report moves the deadline keeps the lifetime it went up with, since its
 process takes its lifetime once, at launch; a report comes from a tab the reviewer is working in,
@@ -2306,8 +2307,8 @@ new round holds none. The client keeps its live frame wherever a push's markup n
 `data-sha` in the same place, making the markup over around it rather than replacing it, so the mock
 keeps its state (a paused video its second); a frame that names a new sha goes in as it came. A held
 frame no live frame can stand for is filled from `GET /b/:boardId?stages=<sha>,...`, naming the shas
-of the frames left held, which serves only those stages whole; the client puts each into the held
-frames that name its sha. So a push and a later full reload carry the same `board` bytes and the same
+of the frames left held, which serves the frames of those stages alone, no page around them; the
+client puts each into the held frames that name its sha. So a push and a later full reload carry the same `board` bytes and the same
 markup, but for a held frame, empty in the push.
 
 A push holds stages only for a subscription that declares it can fill a held frame, by opening the

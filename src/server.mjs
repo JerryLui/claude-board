@@ -61,7 +61,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
 import { randomBytes, createHash } from 'node:crypto';
-import { readBoard, readMission, writeBoard, writePage, readAsset, boardHome, boardSummaries, warnUnreadable, searchBoards, pruneStore, migrateMissions, writeBoardImages, readBoardImage, boardImagePath, SAFE_BOARD_ID } from './store.mjs';
+import { readBoard, readBoardBlocks, readMission, writeBoard, writePage, readAsset, boardHome, boardSummaries, warnUnreadable, searchBoards, pruneStore, migrateMissions, writeBoardImages, readBoardImage, boardImagePath, SAFE_BOARD_ID } from './store.mjs';
 import { decodeSubmitImages, boardImageNames, imageContentType, IMAGE_NAME } from './images.mjs';
 import { ASSET_NAME, MERMAID_ASSET_NAME, SHARED_ASSETS, assetContentType } from './assets.mjs';
 import { createBrowserStreams, boardVersionOf } from './browser-stream.mjs';
@@ -71,7 +71,7 @@ import { readAway, isAwayHost } from './away.mjs';
 import { createHandoffStore, handoffTarget, recoveryCommand, awayCommand, HANDOFF_TOKEN_RE, HANDOFF_ORIGIN, AWAY_LINK_TTL_MS, DEFAULT_PORT, DEFAULT_WAIT_TIMEOUT_MS, waitCeilingMs } from './handoff.mjs';
 import { createSigninStore, signinRefusal, startSignin, SIGNIN_STARTED_PAGE, SIGNIN_SPENT_PAGE } from './signin-link.mjs';
 import { createBoard, addRound, amendRound, abandonOpenRounds, roundOwnedBy, roundFolder, folderOfRound, handOverRounds, applySubmit, buildPacket, roundAnswers, dropResolved, resolveComments, questionBlocks, SUPPRESSED, ANSWERS_DELIVERED, roundContentDrifted } from './board.mjs';
-import { renderBoardPage, renderRoundSection, renderBlock, groupCommentsByBlock, renderRefusalPage, renderListFromElsewherePage, renderSignInPage, boardForClient, holdStages, holdAllStages, holdRoundsOffScreen, stageShas, CSP, INDEX_CSP, SIGN_IN_CSP } from './render.mjs';
+import { renderBoardPage, renderRoundSection, renderBlock, groupCommentsByBlock, renderRefusalPage, renderListFromElsewherePage, renderSignInPage, boardForClient, holdStages, holdAllStages, holdRoundsOffScreen, renderStageFrames, stageShas, CSP, INDEX_CSP, SIGN_IN_CSP } from './render.mjs';
 import { buildThreadIndex, renderIndexPage, renderMissionsPage, renderThreadRows, folderName } from './indexpage.mjs';
 // The one shape rule for "is this round a full-viewport page" (ADR.md entry 33),
 // imported rather than restated so the push path and the page path can never
@@ -1695,14 +1695,18 @@ async function handlePostBoard(req, res, home, sse, stranded, stream, waiting, s
  * page: it is a full render, every stage whole, since opened from disk nothing can
  * fill a frame.
  *
- * `?stages=` serves the same page with every stage held but those it names by sha,
- * comma-separated (src/render.mjs's holdAllStages): each held frame empty, the
- * `#board-data` the same bytes. `?stages=held` names none. It is what a tab's own reads
- * ask for: its catch-up (src/ui.mjs's resync, on a connect of its event stream whose
- * board version differs from the tab's own, the first included) holds every stage, since
- * the tab already holds them and wants the board and the markup around them; a fill
- * (fillHeldStages) names the held stages of the round on screen that the tab does not
- * hold, a push's or the page's own, and reads those alone.
+ * `?stages=held` serves the same page with every stage held (src/render.mjs's
+ * holdAllStages): each frame empty, the `#board-data` the same bytes. It is a tab's
+ * catch-up (src/ui.mjs's resync, on a connect of its event stream whose board version
+ * differs from the tab's own, the first included), which wants the board and the markup
+ * around the stages it already holds.
+ *
+ * `?stages=<shas>`, comma-separated, is a fill (fillHeldStages): the frames of the
+ * stages it names alone, no page around them (src/render.mjs's renderStageFrames), read
+ * from the board's blocks as parsed once per file stamp (src/store.mjs's
+ * readBoardBlocks), so a pager flip costs neither a parse of an unchanged board nor a
+ * render of the page. Every page script that fills (ADR 122 on) takes from this answer
+ * only each `iframe.html-stage`'s `srcdoc` by its `data-sha`.
  *
  * A fetch of the plain route from a page script, not a navigation
  * (`Sec-Fetch-Dest: empty`), is the catch-up of a script from before ADR 122, which
@@ -1713,13 +1717,15 @@ async function handlePostBoard(req, res, home, sse, stranded, stream, waiting, s
  * navigated, and such a tab reloads each stage on screen once and shows the rounds off
  * screen empty until it is reloaded. */
 function handleGetPage(req, res, id, home, url) {
+  const stages = url.searchParams.get('stages');
+  if (stages !== null && stages !== 'held') {
+    const blocks = readBoardBlocks(id, home);
+    if (!blocks) return sendText(res, 404, 'board not found');
+    return sendHtml(res, 200, renderStageFrames(blocks, new Set(stages.split(','))));
+  }
   const board = readBoard(id, home);
   if (!board) return sendText(res, 404, 'board not found');
-  const stages = url.searchParams.get('stages');
-  if (stages !== null) {
-    const whole = stages === 'held' ? null : new Set(stages.split(','));
-    return sendHtml(res, 200, renderBoardPage(holdAllStages(board, whole)));
-  }
+  if (stages === 'held') return sendHtml(res, 200, renderBoardPage(holdAllStages(board)));
   const oldScript = req.headers['sec-fetch-dest'] === 'empty';
   const page = oldScript ? renderBoardPage(board, { stageHtml: true }) : renderBoardPage(holdRoundsOffScreen(board));
   return sendHtml(res, 200, page, { vary: 'Sec-Fetch-Dest' });

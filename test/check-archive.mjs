@@ -57,7 +57,7 @@
 // of scope here.
 
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createBoard, addRound, applySubmit } from '../src/board.mjs';
@@ -1028,30 +1028,26 @@ check('archive: keyboard focus reaching into the clipped part of a folded item o
   } finally { restore(); }
 });
 
-check('ADR 164: an archived board of several rounds keeps every round\'s stage whole in its frame, and opened from disk a pager flip shows the earlier round\'s stage at once, reading nothing', () => {
+check('ADR 164: opened from disk, an archived board of several rounds shows an earlier round\'s stage at a pager flip, reading nothing', () => {
   const rounds = createBoard({ title: 'Rounds archived', blocks: [{ kind: 'markdown', text: 'One' }, { kind: 'html', html: '<p>ARCHIVED-ROUND-ONE</p>' }] });
   addRound(rounds, { blocks: [{ kind: 'markdown', text: 'Two' }, { kind: 'html', html: '<p>ARCHIVED-ROUND-TWO</p>' }] });
   const home = mkdtempSync(path.join(tmpdir(), 'claude-board-archive-rounds-'));
-  const file = path.join(home, 'pages', `${rounds.id}.html`);
-  writePage(rounds.id, renderBoardPage(rounds), home);
-  const bytes = readFileSync(file, 'utf8');
-  assert.equal(bytes, renderBoardPage(rounds), 'the file is the full render');
-  const frames = parseHTML(bytes).querySelectorAll('iframe.html-stage');
-  assert.equal(frames.length, 2, 'setup failure: expected one stage a round');
-  for (const f of frames) {
-    assert.equal(f.hasAttribute('data-held'), false, 'no frame in the file is held');
-    assert.match(f.getAttribute('srcdoc') || '', /ARCHIVED-ROUND-(ONE|TWO)/, 'each carries its stage');
-  }
   const originalFetch = globalThis.fetch;
   let fetched = 0;
   globalThis.fetch = () => { fetched++; return Promise.reject(new Error('the archive must never call fetch')); };
   try {
+    const file = path.join(home, 'pages', `${rounds.id}.html`);
+    writePage(rounds.id, renderBoardPage(rounds), home);
+    const bytes = readFileSync(file, 'utf8');
     const document = loadBoard(bytes, { protocol: 'file:', script: namedScript(file, bytes) });
     document.querySelector('button[data-step="-1"]').dispatchEvent(new StandInEvent('click'));
     assert.equal(document.querySelector('.round.round-current').getAttribute('data-round'), '1', 'setup failure: the pager did not flip');
     assert.match(document.querySelector('.round[data-round="1"] iframe.html-stage').getAttribute('srcdoc') || '', /ARCHIVED-ROUND-ONE/, 'the earlier round\'s stage is in its frame');
     assert.equal(fetched, 0, 'and nothing was read for it');
-  } finally { globalThis.fetch = originalFetch; }
+  } finally {
+    globalThis.fetch = originalFetch;
+    rmSync(home, { recursive: true, force: true });
+  }
 });
 
 finish('archive');

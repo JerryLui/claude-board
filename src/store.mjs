@@ -339,6 +339,58 @@ function parseBoard(text, nowMs) {
   return board;
 }
 
+/** The board files whose blocks readBoardBlocks holds, by path, least recently read
+ * first, each `{ stamp, size, blocks }`. Bounded by the files' sizes: past
+ * BLOCKS_HELD_BYTES the least recently read go, the one just read always kept, so a
+ * 26 MB board leaves room for little beside it, and two such boards read in turn are each
+ * parsed again. */
+const heldBlocks = new Map();
+const BLOCKS_HELD_BYTES = 32 * 1024 * 1024;
+
+/** Board `id`'s blocks as stored, deep-frozen, or null when there is no such board: parsed
+ * once per stamp (size, mtime, inode, as the summaries below), so a pager flipping
+ * through a board's rounds, each flip a fill read of its stages (src/server.mjs's
+ * handleGetPage), parses an unchanged file once. Blocks only, which no clock changes, so
+ * nothing here is swept as readBoard's rounds are. */
+export function readBoardBlocks(id, home = boardHome()) {
+  const file = boardPath(id, home);
+  let fd;
+  try {
+    fd = openSync(file, 'r');
+  } catch (err) {
+    if (err.code !== 'ENOENT') throw err;
+    heldBlocks.delete(file);
+    return null;
+  }
+  let entry;
+  try {
+    const stat = fstatSync(fd);
+    const stamp = stampOf(stat);
+    entry = heldBlocks.get(file);
+    if (!entry || entry.stamp !== stamp) entry = { stamp, size: stat.size, blocks: deepFreeze(JSON.parse(readFileSync(fd, 'utf8')).blocks) };
+  } finally {
+    closeSync(fd);
+  }
+  heldBlocks.delete(file);
+  heldBlocks.set(file, entry);
+  let bytes = 0;
+  for (const e of heldBlocks.values()) bytes += e.size;
+  for (const [f, e] of heldBlocks) {
+    if (bytes <= BLOCKS_HELD_BYTES || f === file) break;
+    heldBlocks.delete(f);
+    bytes -= e.size;
+  }
+  return entry.blocks;
+}
+
+function deepFreeze(value) {
+  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const v of Object.values(value)) deepFreeze(v);
+  }
+  return value;
+}
+
 export function writeBoard(board, home = boardHome()) {
   ensureDirs(home);
   const stat = atomicWrite(boardPath(board.id, home), JSON.stringify(board, null, 2));

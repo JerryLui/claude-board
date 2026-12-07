@@ -8606,7 +8606,7 @@
    * page as served holds every other round's stages, a tab that missed a push holds a
    * stage older than the one a later push sends held, or none at all, and a catch-up
    * holds every stage it brings in. A held frame in a round off screen waits for the
-   * pager to show its round (goToRound). It reads the page with those stages alone whole ('?stages=' naming their shas, src/server.mjs's
+   * pager to show its round (goToRound). It reads those stages' frames alone ('?stages=' naming their shas, src/server.mjs's
    * handleGetPage) and puts each stage into the held frames that name its sha, never
    * into a frame by its block: a push that made the frame over under another sha
    * while the read was out has put another stage there.

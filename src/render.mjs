@@ -3078,19 +3078,25 @@ export function holdStages(blocks, held) {
   return mapStages(blocks, b => (b.sha && held.has(b.sha) ? { ...b, [HELD_STAGE]: true } : b));
 }
 
-/** `board` with every html stage held but those whose sha is in `whole`: what a Send's
- * push renders (a Send changes no block), and what a tab's own reads of the page ask
- * for (src/server.mjs's handleGetPage): its catch-up holds every stage, and a fill of
- * the frames a push left held asks for those stages alone. `board` itself when no
- * stage is held. */
-export function holdAllStages(board, whole = null) {
+/** `board` with every html stage held, nested ones included, in each top-level block
+ * `keepWhole` does not keep: the one holding behind holdAllStages and
+ * holdRoundsOffScreen. `board` itself when no stage is held. */
+function holdStagesWhere(board, keepWhole) {
   let held = false;
-  const blocks = mapStages(board.blocks, b => {
-    if (!b.sha || (whole && whole.has(b.sha))) return b;
+  const hold = b => {
+    if (!b.sha) return b;
     held = true;
     return { ...b, [HELD_STAGE]: true };
-  });
+  };
+  const blocks = board.blocks.map(b => (keepWhole(b) ? b : mapStages([b], hold)[0]));
   return held ? { ...board, blocks } : board;
+}
+
+/** `board` with every html stage held: what a Send's push renders (a Send changes no
+ * block), and what a tab's catch-up reads (src/server.mjs's handleGetPage), since the
+ * tab already holds every stage. */
+export function holdAllStages(board) {
+  return holdStagesWhere(board, () => false);
 }
 
 /** The round a board page opens on: its newest (ADR 42). renderBoardPage paints it
@@ -3104,17 +3110,23 @@ export function roundInView(board) {
  * the page the live route serves (src/server.mjs's handleGetPage, ADR 164). A round's
  * blocks sit at the top level of `board.blocks`, each naming its round, and a stage nested
  * in one is held with it. src/ui.mjs fills a round's held stages when the pager shows it
- * (fillHeldStages). `board` itself when no stage is held. */
+ * (fillHeldStages). */
 export function holdRoundsOffScreen(board) {
   const inView = roundInView(board);
-  let held = false;
-  const hold = b => {
-    if (!b.sha) return b;
-    held = true;
-    return { ...b, [HELD_STAGE]: true };
-  };
-  const blocks = board.blocks.map(b => (b.round === inView ? b : mapStages([b], hold)[0]));
-  return held ? { ...board, blocks } : board;
+  return holdStagesWhere(board, b => b.round === inView);
+}
+
+/** The frame of each html stage in `blocks`, nested ones included, whose sha is in
+ * `shas`, once per sha, each as the full page renders it: what a fill reads
+ * (src/server.mjs's handleGetPage, src/ui.mjs's fillHeldStages), which takes the
+ * `srcdoc` of each `iframe.html-stage` by its `data-sha` and nothing else. */
+export function renderStageFrames(blocks, shas) {
+  const frames = new Map();
+  mapStages(blocks, b => {
+    if (b.sha && shas.has(b.sha) && !frames.has(b.sha)) frames.set(b.sha, stageFrame(b));
+    return b;
+  });
+  return [...frames.values()].join('\n');
 }
 
 /** The awaited page's own send control (ADR.md
