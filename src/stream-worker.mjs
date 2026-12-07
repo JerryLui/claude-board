@@ -21,12 +21,32 @@
 
 import { createHash } from 'node:crypto';
 
+/** A board's version: a 64-bit hash, prefixed by its length, of `text`, the board's client
+ * copy as JSON (src/render.mjs's boardForClient, the page's `#board-data`). The daemon
+ * reports it on each connect of a board tab (src/browser-stream.mjs's boardVersionOf) and
+ * the tab hashes its own copy (src/ui.mjs), reading the board only when the two differ.
+ * Spliced by `.toString()` into the board page's script. */
+export function boardVersion(text) {
+  var h1 = 0xdeadbeef ^ text.length;
+  var h2 = 0x41c6ce57 ^ text.length;
+  for (var i = 0; i < text.length; i++) {
+    var c = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 2654435761);
+    h2 = Math.imul(h2 ^ c, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  var hex = function (n) { return ('0000000' + (n >>> 0).toString(16)).slice(-8); };
+  return text.length.toString(36) + '-' + hex(h2) + hex(h1);
+}
+
 /** Opens this page's stream: through the browser's shared worker where there is one, else
  * an EventSource of its own on `opts.fallback`, as every page did before ADR 144, and as a
  * tab does once its worker's script fails to load. Answers
  * an object whose `addEventListener(name, fn)` hears the same events, `fn({ data })` with
  * `data` the event's JSON text: 'open' each time the stream (re)connects (for a board tab,
- * once its Watcher exists), then the board's or the daemon's own events.
+ * once its Watcher exists, its data `{ version }`, the board's version then), then the
+ * board's or the daemon's own events. An own EventSource's 'open' carries no data.
  *
  * `opts`: `worker` (the worker's URL), `fallback` (the stream URL without a worker),
  * `board` (the board id, or null for the daemon-wide events), `held` (the page fills a
@@ -176,13 +196,13 @@ function streamWorker(config) {
     });
   }
 
-  function adopt(key, watcher) {
+  function adopt(key, watcher, version) {
     var t = tabs[key];
     if (!t || t.watcher === watcher) return;
     if (t.watcher) delete byWatcher[t.watcher];
     t.watcher = watcher;
     byWatcher[watcher] = key;
-    send(t, 'open');
+    send(t, 'open', typeof version === 'string' ? { version: version } : undefined);
     send(t, 'watcher', { id: watcher });
   }
 
@@ -192,7 +212,7 @@ function streamWorker(config) {
     var sid = streamId;
     t.pending = sid;
     post('watch', { tab: key, board: t.board, held: t.held }).then(function (r) {
-      if (tabs[key] === t && streamId === sid && r && typeof r.watcher === 'string') adopt(key, r.watcher);
+      if (tabs[key] === t && streamId === sid && r && typeof r.watcher === 'string') adopt(key, r.watcher, r.version);
     }, function () { /* the next beat asks again */ }).then(function () {
       if (t.pending === sid) t.pending = null;
     });
@@ -229,7 +249,7 @@ function streamWorker(config) {
       return;
     }
     if (m.event === 'watcher') {
-      if (m.data && typeof m.data.tab === 'string') adopt(m.data.tab, m.to);
+      if (m.data && typeof m.data.tab === 'string') adopt(m.data.tab, m.to, m.data.version);
       return;
     }
     key = byWatcher[m.to];

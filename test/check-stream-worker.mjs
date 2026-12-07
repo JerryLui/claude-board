@@ -11,8 +11,14 @@
 // whose script is gone, is test/browser-check-answered-tabs.mjs's.
 
 import assert from 'node:assert/strict';
+import { rmSync } from 'node:fs';
 import { openSharedStream, STREAM_WORKER_SOURCE, STREAM_WORKER_URL } from '../src/stream-worker.mjs';
-import { check, finish } from './support.mjs';
+import { boardVersionOf } from '../src/browser-stream.mjs';
+import { startServer } from '../src/server.mjs';
+import { readBoard } from '../src/store.mjs';
+import { ui } from '../src/ui.mjs';
+import { parseHTML } from './dom-stand-in.mjs';
+import { check, finish, postBoard, secretFetch, secretHome } from './support.mjs';
 
 const settle = async () => {
   for (let i = 0; i < 3; i++) await new Promise(resolve => setImmediate(resolve));
@@ -46,12 +52,13 @@ function portPair(worker) {
  * sets `gone` (a daemon update took the script's URL away), fires 'error' at the
  * SharedWorker a moment later and starts nothing, as Chrome does on a 404. Each worker's
  * EventSource is a stand-in the check opens (`openStream`), its fetch answers every
- * `watch` with a new Watcher id, and `posts` lists the routes it posted to. `connects`
+ * `watch` with a new Watcher id, and the board's version where the check sets `version`,
+ * a function, as the daemon does, and `posts` lists the routes it posted to. `connects`
  * counts the tab's `new SharedWorker` calls. */
 function browser() {
   const running = new Map();
   const started = [];
-  const b = { SharedWorker, started, gone: false, connects: 0 };
+  const b = { SharedWorker, started, gone: false, connects: 0, version: null };
   function start() {
     const worker = { ended: false, sources: [], hellos: [], posts: [], self: { navigator: {} } };
     class Source {
@@ -61,7 +68,7 @@ function browser() {
     let watchers = 0;
     const fetch = url => {
       worker.posts.push(url.split('/').at(-1));
-      const answer = url.endsWith('/watch') ? { watcher: `w${started.length}-${++watchers}` } : { unknown: [] };
+      const answer = url.endsWith('/watch') ? { watcher: `w${started.length}-${++watchers}`, ...(b.version ? { version: b.version() } : {}) } : { unknown: [] };
       return Promise.resolve({ ok: true, json: async () => answer });
     };
     new Function('self', 'EventSource', 'fetch', 'setInterval', 'setTimeout', STREAM_WORKER_SOURCE)(
@@ -250,5 +257,152 @@ await check('a tab whose worker ended after a daemon update took its script away
   assert.equal(b.connects, connects, 'the tab on its own stream still asks for the worker script that is gone');
   assert.equal(own.opened.length, 1);
 });
+
+// A board tab's catch-up on each connect of its stream: the real page script in the DOM
+// stand-in, on the same stand-in worker, its pages served by a real daemon, and each read
+// it makes of the board counted.
+
+const { home, secret } = secretHome('claude-board-stream-worker-');
+const daemonFetch = secretFetch(secret);
+const { server, port } = await startServer({ home, port: 0 });
+const base = `http://127.0.0.1:${port}`;
+const realFetch = globalThis.fetch;
+const realParser = globalThis.DOMParser;
+
+/** The page of `boardId` as the daemon serves it, running the real page script in a tab of
+ * `b`, the worker answering each `watch` with the board's version as the daemon does. Its
+ * timers never run. */
+async function boardTab(b, boardId) {
+  b.version = () => boardVersionOf(readBoard(boardId, home));
+  const document = parseHTML(await (await daemonFetch(`${base}/b/${boardId}`)).text());
+  const window = document.defaultView;
+  window.SharedWorker = b.SharedWorker;
+  const realInterval = globalThis.setInterval;
+  globalThis.setInterval = () => 0;
+  try {
+    new Function('document', 'window', 'location', 'EventSource', ui)(document, window, { protocol: 'http:' }, NoEventSource);
+  } finally {
+    globalThis.setInterval = realInterval;
+  }
+  return {
+    document,
+    leave: () => window.dispatchEvent({ type: 'pagehide', persisted: true }),
+    restore: () => window.dispatchEvent({ type: 'pageshow', persisted: true }),
+  };
+}
+
+/** Runs `fn` with the page's reads routed to the daemon: `fn({ boardReads, settle })`,
+ * `boardReads()` each read of the whole board the page made, `settle()` resolving once no
+ * read is out and the page has done what each answer set off. */
+async function withReads(boardId, fn) {
+  const reads = [];
+  let out = 0;
+  globalThis.DOMParser = class { parseFromString(text) { return parseHTML(text); } };
+  globalThis.fetch = async (url, opts) => {
+    const u = String(url);
+    if (!u.startsWith('/b/')) return { ok: true, status: 200, json: async () => ({ ok: true }), text: async () => '{}' };
+    reads.push(u);
+    out++;
+    try {
+      const r = await daemonFetch(`${base}${u}`, opts);
+      const text = await r.text();
+      return { ok: r.ok, status: r.status, text: async () => text };
+    } finally {
+      out--;
+    }
+  };
+  const settle = async () => {
+    for (let quiet = 0; quiet < 5;) {
+      await new Promise(resolve => setTimeout(resolve, 5));
+      quiet = out ? 0 : quiet + 1;
+    }
+  };
+  const whole = new Set([`/b/${boardId}`, `/b/${boardId}?stages=held`]);
+  try {
+    return await fn({ boardReads: () => reads.filter(u => whole.has(u)), settle });
+  } finally {
+    globalThis.fetch = realFetch;
+    globalThis.DOMParser = realParser;
+  }
+}
+
+const roundOne = title => ({
+  title,
+  blocks: [
+    { kind: 'markdown', text: 'ROUND-ONE' },
+    { kind: 'html', html: '<p>STAGE-ONE</p>' },
+    { kind: 'question', prompt: 'Ship it?', widget: 'single', options: [{ label: 'yes' }, { label: 'no' }] },
+  ],
+});
+/** Posts a block to the open round of `boardId`, which the tab's stream never pushes. */
+const postNewer = boardId => postBoard(port, secret, { boardId, blocks: [{ kind: 'markdown', text: 'NEWER-BLOCK' }] });
+const showsNewer = document => document.querySelectorAll('.round').some(r => r.textContent.includes('NEWER-BLOCK'));
+
+try {
+  await check('a board page whose stream reports, on connecting, the version the page holds reads the board no second time', async () => {
+    const { boardId } = await postBoard(port, secret, roundOne('Same version'));
+    await withReads(boardId, async ({ boardReads, settle }) => {
+      const b = browser();
+      await boardTab(b, boardId);
+      await settle();
+      b.started[0].openStream('stream-1');
+      await settle();
+      assert.deepEqual(b.started[0].posts.filter(r => r === 'watch'), ['watch'], 'setup: the tab was never registered on its worker');
+      assert.deepEqual(boardReads(), [], 'the page read the board it already holds');
+    });
+  });
+
+  await check('a board page whose stream reports a version other than the one it holds reads the board once and shows the newer state', async () => {
+    const { boardId } = await postBoard(port, secret, roundOne('Newer version'));
+    await withReads(boardId, async ({ boardReads, settle }) => {
+      const b = browser();
+      const { document } = await boardTab(b, boardId);
+      await postNewer(boardId);
+      await settle();
+      assert.equal(showsNewer(document), false, 'setup: the page already shows the newer block');
+      b.started[0].openStream('stream-1');
+      await settle();
+      assert.equal(boardReads().length, 1, `the page read the board ${boardReads().length} times`);
+      assert.ok(showsNewer(document), 'the page does not show the block its read brought in');
+    });
+  });
+
+  await check('a Back or Forward restore whose stream reports the version the page holds reads the board no second time', async () => {
+    const { boardId } = await postBoard(port, secret, roundOne('Restored, same version'));
+    await withReads(boardId, async ({ boardReads, settle }) => {
+      const b = browser();
+      const t = await boardTab(b, boardId);
+      b.started[0].openStream('stream-1');
+      await settle();
+      t.leave();
+      await settle();
+      t.restore();
+      await settle();
+      assert.deepEqual(b.started[0].posts.filter(r => r !== 'beat'), ['watch', 'unwatch', 'watch'], 'setup: the restore did not register the tab again');
+      assert.deepEqual(boardReads(), [], 'the restored page read the board it already holds');
+    });
+  });
+
+  await check('a Back or Forward restore whose stream reports a version other than the one the page holds reads the board once and shows the newer state', async () => {
+    const { boardId } = await postBoard(port, secret, roundOne('Restored, newer version'));
+    await withReads(boardId, async ({ boardReads, settle }) => {
+      const b = browser();
+      const t = await boardTab(b, boardId);
+      b.started[0].openStream('stream-1');
+      await settle();
+      assert.deepEqual(boardReads(), [], 'setup: the page read the board on its first connect');
+      t.leave();
+      await settle();
+      await postNewer(boardId);
+      t.restore();
+      await settle();
+      assert.equal(boardReads().length, 1, `the restored page read the board ${boardReads().length} times`);
+      assert.ok(showsNewer(t.document), 'the restored page does not show the block its read brought in');
+    });
+  });
+} finally {
+  await new Promise(resolve => server.close(resolve));
+  rmSync(home, { recursive: true, force: true });
+}
 
 finish('check-stream-worker');

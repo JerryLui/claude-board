@@ -64,7 +64,7 @@ import { randomBytes, createHash } from 'node:crypto';
 import { readBoard, readMission, writeBoard, writePage, readAsset, boardHome, listBoards, storeFingerprint, searchBoards, pruneStore, migrateMissions, writeBoardImages, readBoardImage, boardImagePath, SAFE_BOARD_ID } from './store.mjs';
 import { decodeSubmitImages, boardImageNames, imageContentType, IMAGE_NAME } from './images.mjs';
 import { ASSET_NAME, MERMAID_ASSET_NAME, SHARED_ASSETS, assetContentType } from './assets.mjs';
-import { createBrowserStreams } from './browser-stream.mjs';
+import { createBrowserStreams, boardVersionOf } from './browser-stream.mjs';
 import { STREAM_WORKER_FILE, STREAM_WORKER_SOURCE } from './stream-worker.mjs';
 import { readSecret, secretPath, secretMatches, sessionToken, sessionCookieMatches, tapCookieMatches, signInCookies, SECRET_HEADER } from './secret.mjs';
 import { readAway, isAwayHost } from './away.mjs';
@@ -1685,9 +1685,9 @@ async function handlePostBoard(req, res, home, sse, stranded, stream, waiting, s
  * `?stages=` serves the same page with every stage held but those it names by sha,
  * comma-separated (src/render.mjs's holdAllStages): each held frame empty, the
  * `#board-data` the same bytes. `?stages=held` names none. It is what a tab's own reads
- * ask for: its catch-up (src/ui.mjs's resync, on every connect of its event stream, the
- * first included) holds every stage, since the tab already holds them and wants the
- * board and the markup around them, so a page loads once, not twice; a fill
+ * ask for: its catch-up (src/ui.mjs's resync, on a connect of its event stream whose
+ * board version differs from the tab's own, the first included) holds every stage, since
+ * the tab already holds them and wants the board and the markup around them; a fill
  * (fillHeldStages) names the stages a push left held that the tab does not hold, and
  * reads those alone.
  *
@@ -3155,7 +3155,8 @@ function handleStreamWorker(res) {
 
 const STREAM_TAB_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
-/** `POST /api/stream/:id/watch` `{ tab, board, held }` answers `{ watcher }`; `unwatch`
+/** `POST /api/stream/:id/watch` `{ tab, board, held }` answers `{ watcher, version }`,
+ * `version` the board's (boardVersionOf), which the tab's catch-up compares; `unwatch`
  * `{ watcher }` answers `{ ok }`; `beat` `{ watchers }` answers `{ unknown }`, the named
  * Watchers this stream no longer holds. A stream this daemon does not hold is a 404, which
  * the worker meets only across a reconnect, whose new stream registers its tabs again. */
@@ -3170,12 +3171,16 @@ async function handleStreamWrite(req, res, streamId, action, home, browserStream
   if (action === 'watch') {
     if (typeof body.tab !== 'string' || !STREAM_TAB_RE.test(body.tab)) return sendJson(res, 400, { error: 'watch requires a "tab" of 1 to 64 letters, digits, - or _' });
     if (typeof body.board !== 'string' || !body.board) return sendJson(res, 400, { error: 'watch requires a string "board"' });
-    if (!readBoard(body.board, home)) return sendJson(res, 404, { error: 'board not found' });
+    const board = readBoard(body.board, home);
+    if (!board) return sendJson(res, 404, { error: 'board not found' });
+    // Read in the same turn as the Watcher subscribes, so a write after it is pushed to
+    // the tab and one before it is in this version.
+    const version = boardVersionOf(board);
     const watcher = browserStreams.watch(streamId, {
-      boardId: body.board, tab: body.tab, fillsHeld: body.held === true, target: strandedTarget(req, body.board),
+      boardId: body.board, tab: body.tab, fillsHeld: body.held === true, target: strandedTarget(req, body.board), version,
     });
     if (!watcher) return sendJson(res, 404, { error: 'stream not found' });
-    return sendJson(res, 200, { watcher });
+    return sendJson(res, 200, { watcher, version });
   }
   if (action === 'unwatch') {
     if (typeof body.watcher !== 'string' || !body.watcher) return sendJson(res, 400, { error: 'unwatch requires a string "watcher"' });
