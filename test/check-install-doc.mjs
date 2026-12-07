@@ -19,8 +19,8 @@
 // and costs nothing here.
 //
 // That install.sh never reads or writes ~/.claude/settings.json is already
-// proved twice in test/check-install.mjs ("mention settings.json only in a comment or
-// an echo" and the byte-identical-survival run) -- not duplicated here.
+// proved twice in test/check-install-transcript.mjs ("mention settings.json only in a
+// comment or an echo" and the byte-identical-survival run) -- not duplicated here.
 //
 // The unattended-session marker (ADR.md entry 68) is bound here for the same reason the
 // route is: the guard is a fragment of the shell command itself, so the only honest way

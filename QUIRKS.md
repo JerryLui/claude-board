@@ -878,7 +878,6 @@ next page. Set `enabled` over `POST /api/pomodoro/settings` and open a new tab.
 - [A fixed flush sleep is a bet on node's loopback latency, and node 26 lost it](#a-fixed-flush-sleep-is-a-bet-on-nodes-loopback-latency-and-node-26-lost-it)
 - [A copied homebrew node binary dies before main](#a-copied-homebrew-node-binary-dies-before-main)
 - [The header checks read stylesheet text, so phone rules and safe-area insets have one shape](#the-header-checks-read-stylesheet-text-so-phone-rules-and-safe-area-insets-have-one-shape)
-- [`check-install.mjs` can time out under the full suite on a loaded Mac](#check-installmjs-can-time-out-under-the-full-suite-on-a-loaded-mac)
 
 ### The header checks read stylesheet text, so phone rules and safe-area insets have one shape
 
@@ -1038,8 +1037,8 @@ Several checks start the daemon with `startServer` inside the check's own proces
 synchronous spawn (`execFileSync`, `spawnSync`) that talks to that daemon blocks the
 event loop the daemon needs to answer, so the child times out and the check fails with
 "daemon is not reachable" — a message that names the wrong problem entirely. Use
-`promisify(execFile)` and `await` it. `test/check-install.mjs` gets away with
-`spawnSync` because its daemon is a separate process.
+`promisify(execFile)` and `await` it. The install checks (`test/check-install*.mjs`) get away
+with `spawnSync` because their daemon is a separate process.
 
 ### An orphaned grandchild holding a `spawn`'s pipes makes the whole check file hang, silently
 
@@ -1307,19 +1306,6 @@ which is all the test ever needed: a real node ANSWERING at a different path, so
 path bakes into the launcher and forces the rebuild. The same trap awaits anything else
 that relocates a node binary instead of pointing at it.
 
-### `check-install.mjs` can time out under the full suite on a loaded Mac
-
-It runs `install.sh` 89 times and builds some 35 launcher bundles. Four at a time beside other
-heavy runs on the same Mac, it can pass the 180 s deadline and read `FAIL ... timed out` with every
-assertion printed ok. Run it alone before calling it red; `CLAUDE_BOARD_CHECK_TIMEOUT_MS` raises the
-deadline for a whole `node test/run.mjs`.
-
-The bundles' two Objective-C compiles now come from one cache (`STUB_CC_CACHE` in the check): CPU
-time 114 s to 88 s, wall 189 s to 144-161 s on jerry-m6 at load 11 to 18 (2026-12-07). What is
-left is per run, not per build: `install.sh` starts node about seven times a run to hash its stamp
-inputs (`sha256_file`, `sha256_string`, `payload_digest`, `node --version`), some 0.8 s a run, and
-only `install.sh` can fold those into one start.
-
 ---
 
 ## launchd, TCC and the app bundle
@@ -1391,8 +1377,8 @@ names the fault, the first two only tell you something is wrong:
 
 Read the program path out of `launchctl print` rather than assuming it — the plist is
 rewritten on every install, and a stale path is the same failure with a different
-cause. `test/check-install.mjs` now asserts the real bundle, plist and secret survive
-the check suite untouched, which is what closed the way this used to happen.
+cause. Every install check now asserts the real bundle, plist and secret survive
+the check suite untouched (`test/install-harness.mjs`, `REAL_PATHS`), which is what closed the way this used to happen.
 
 ### A bare `kickstart` no longer picks up a source edit — only `./install.sh` does
 
@@ -1437,7 +1423,7 @@ Nothing about that is visible from the check suite, and a clone in `~/Documents`
 normal case. A health-gate check that points the installer at a port nothing will ever
 bind could wait out the whole 480 tries — comfortably past `test/run.mjs`'s 180s
 per-check ceiling, for a wait no human was ever going to answer.
-`test/check-install.mjs`'s own health-gate check avoids exactly this with
+`test/check-install-records.mjs`'s own health-gate check avoids exactly this with
 `CLAUDE_BOARD_HEALTH_TRIES`, which overrides the resolved count (set to 4 there) after
 both branches of the conditional, so neither real-world default moves. If a check that
 shells out to `install.sh` is inexplicably slow, this is the first thing to measure —
@@ -2546,7 +2532,7 @@ Traps that have bitten once. A second bite moves the entry up into the section i
   reads, a zero one for what the page hides, or an undeclared element counts as showing.
 - **A text swap over `test/` also rewrites child programs held in template literals**
   (2026-10-12). Several checks write a child script or stub to disk from a string
-  (`test/check-stranded.mjs`'s reporter child, `test/check-install.mjs`'s health stub). A
+  (`test/check-stranded.mjs`'s reporter child, `test/install-harness.mjs`'s health stub). A
   `perl -pi` swap of an inline wait for `sleep(N)` reached into the stranded child, where
   `test/support.mjs`'s `sleep` does not exist: `ReferenceError`, and only a run showed it.
   The same shape fools a line grep the other way: `const repoRoot = process.argv[4];` inside
@@ -2618,8 +2604,11 @@ Traps that have bitten once. A second bite moves the entry up into the section i
   Crept back (2026-10-28): 163s alone, green, and past 180s under `npm run check`'s 4-wide pool
   on a loaded jerry-m6, with `install.sh` and the check unchanged. Again 2026-10-29: killed at
   180s in the pool on a merge tip that touched neither, 104 rows green run alone.
-  Cut again (2026-12-07): the bundles' notify.o and menubar.o compiles, half the cc time, are
-  cached across runs; see "`check-install.mjs` can time out under the full suite on a loaded Mac".
+  Cut and split (2026-12-07): the bundles' notify.o and menubar.o compiles, half the cc time,
+  come from one cache per file (`STUB_CC_CACHE`), and the cases run as five check files
+  (`test/check-install*.mjs` over `test/install-harness.mjs`), 19 s to 42 s each alone at load
+  11 to 17. Still about 1.6 s a run: `install.sh` starts node some seven times a run to hash its
+  stamp inputs. A case that reinstalls over an earlier install stays in that install's file.
 - **A stage frame that leaves the document loads again, and a Send's push used to take every
   frame out** (2026-10-19). Chrome 155: `applySubmittedPush` swapped the whole round section, so a
   video paused at 1.4s came back at 0 after a Send, and `el.replaceWith(el)` is no safe no-op
