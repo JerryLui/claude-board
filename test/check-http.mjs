@@ -3322,6 +3322,106 @@ async function main() {
     }
   });
 
+  await check('GET / and the Boards list ask the browser to prefetch board links on a hover, and never to prerender', async () => {
+    for (const pathName of ['/', '/boards']) {
+      const r = await rawRequest(port, 'GET', pathName, { headers: { cookie: COOKIE } });
+      assert.equal(r.status, 200, pathName);
+      const rules = [...r.body.matchAll(/<script type="speculationrules">([\s\S]*?)<\/script>/g)].map(m => JSON.parse(m[1]));
+      assert.deepEqual(rules, [{ prefetch: [{ where: { href_matches: '/b/:id' }, eagerness: 'moderate' }] }], pathName);
+      assert.match(r.headers['content-security-policy'], /script-src [^;]*'unsafe-inline'/, `${pathName}: the inline rules run under the page's policy`);
+    }
+    const list = await rawRequest(port, 'GET', '/boards', { headers: { cookie: COOKIE } });
+    const links = [...list.body.matchAll(/<a class="thread-item[^"]*" href="([^"]+)"/g)].map(m => new URL(m[1], `http://127.0.0.1:${port}`).href);
+    assert.ok(links.length > 0, 'the Boards list shows board links');
+    const pattern = new URLPattern('/b/:id', `http://127.0.0.1:${port}/boards`);
+    for (const href of links) assert.ok(pattern.test(href), `${href} is prefetched`);
+    assert.equal(pattern.test(`http://127.0.0.1:${port}/b/${boardId}/${'a'.repeat(64)}.png`), false, 'a board image is no board link');
+  });
+
+  await check('a prefetch read of a board renews no session and joins no stream or presence until the board is shown', async () => {
+    const prefetchHome = mkdtempSync(path.join(tmpdir(), 'claude-board-http-prefetch-'));
+    const sse = createSseHub();
+    const handler = createRequestHandler({ home: prefetchHome, secret: SECRET, sse });
+    const prefetchServer = http.createServer(handler);
+    await new Promise(resolve => prefetchServer.listen(0, '127.0.0.1', resolve));
+    const prefetchPort = prefetchServer.address().port;
+    let stream = null;
+    try {
+      const { boardId: id } = await postBoard(prefetchPort, SECRET, { title: 'prefetched', blocks: [{ kind: 'markdown', text: 'hello' }] });
+      const nav = { cookie: COOKIE, 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' };
+      for (const purpose of [{ 'sec-purpose': 'prefetch' }, { purpose: 'prefetch' }]) {
+        const r = await rawRequest(prefetchPort, 'GET', `/b/${id}`, { headers: { ...nav, ...purpose } });
+        assert.equal(r.status, 200, `${JSON.stringify(purpose)}: the prefetch gets the page`);
+        assert.equal(r.headers['set-cookie'], undefined, `${JSON.stringify(purpose)}: a prefetch renews no session`);
+        assert.equal(sse.clientCount(id), 0, `${JSON.stringify(purpose)}: a prefetch joins no stream`);
+        assert.equal(sse.attendedRemainingMs(id), 0, `${JSON.stringify(purpose)}: a prefetch marks nobody present`);
+      }
+      const shown = await rawRequest(prefetchPort, 'GET', `/b/${id}`, { headers: nav });
+      assert.ok(shown.headers['set-cookie'], 'the board shown renews the session');
+      stream = await openSseClient(prefetchPort, id, { headers: { cookie: COOKIE } });
+      assert.equal(sse.clientCount(id), 1, 'the shown page\'s script joins the stream');
+    } finally {
+      stream?.req.destroy();
+      prefetchServer.close();
+      handler.close();
+      rmSync(prefetchHome, { recursive: true, force: true });
+    }
+  });
+
+  await check('a request over one second writes one log line with its method, route and duration, and a faster one writes none', async () => {
+    const slowHome = mkdtempSync(path.join(tmpdir(), 'claude-board-http-slow-'));
+    let elapsed = 0;
+    let reads = 0;
+    let clock = 0;
+    const now = () => {
+      reads++;
+      const at = clock;
+      clock += elapsed;
+      return at;
+    };
+    const handler = createRequestHandler({ home: slowHome, secret: SECRET, now });
+    const slowServer = http.createServer(handler);
+    await new Promise(resolve => slowServer.listen(0, '127.0.0.1', resolve));
+    const slowPort = slowServer.address().port;
+    const said = [];
+    const realError = console.error;
+    console.error = (...args) => said.push(args.join(' '));
+    const timed = async (ms, method, pathName, headers = { [SECRET_HEADER]: SECRET }) => {
+      elapsed = ms;
+      said.length = 0;
+      const before = reads;
+      const r = await rawRequest(slowPort, method, pathName, { headers });
+      await waitForCount(() => Array.from({ length: reads - before }), 2);
+      assert.equal(reads - before, 2, `${pathName}: the clock is read at the request's start and its end`);
+      return r;
+    };
+    try {
+      const { boardId: id } = await postBoard(slowPort, SECRET, { title: 'slow', blocks: [{ kind: 'markdown', text: 'hello' }] });
+      await timed(1500, 'GET', `/b/${id}?stages=held`);
+      assert.deepEqual(said, ['claude-board: slow request: GET /b/:param took 1500 ms']);
+      await timed(1001, 'GET', `/api/board/${id}/read`);
+      assert.deepEqual(said, ['claude-board: slow request: GET /api/board/:param/read took 1001 ms']);
+      await timed(2000, 'GET', `/signin/${'f'.repeat(64)}`, {});
+      assert.deepEqual(said, ['claude-board: slow request: GET /signin/:param took 2000 ms'], 'a sign-in link\'s token never reaches the log');
+      for (const [ms, pathName] of [[1000, `/b/${id}`], [0, '/boards'], [999, '/api/health']]) {
+        await timed(ms, 'GET', pathName);
+        assert.deepEqual(said, [], `${pathName} in ${ms} ms writes nothing`);
+      }
+      elapsed = 5000;
+      said.length = 0;
+      const before = reads;
+      const stream = await openSseClient(slowPort, id, { secret: SECRET });
+      stream.req.destroy();
+      await waitForCount(() => Array.from({ length: reads - before }), 2);
+      assert.deepEqual(said, [], 'a stream held open is no slow request');
+    } finally {
+      console.error = realError;
+      slowServer.close();
+      handler.close();
+      rmSync(slowHome, { recursive: true, force: true });
+    }
+  });
+
   const STREAM_PATHS = id => [`/api/board/${id}/events`, '/api/events', '/api/stream'];
   const openStream = (origin, pathName, credential = { cookie: COOKIE }) => new Promise((resolve, reject) => {
     const req = http.request({ host: '127.0.0.1', port, path: pathName, headers: { host: origin.host, ...credential } }, res => {

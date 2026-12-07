@@ -851,8 +851,8 @@ GET  /api/board/:id/events          SSE: round pushes, state changes; `?stages=h
 GET  /api/stream                    SSE: one browser's shared stream (ADR 144), held by its
                                     worker for every tab; see "The shared stream"
 GET  /api/stream/worker-<hash>.js   that worker's script, by content-addressed name
-POST /api/stream/:id/watch          { tab, board, held? } -> { watcher }: a tab of that
-                                    browser opened `board`; it is now a Watcher on it
+POST /api/stream/:id/watch          { tab, board, held? } -> { watcher, version }: a tab of
+                                    that browser opened `board`; it is now a Watcher on it
 POST /api/stream/:id/unwatch        { watcher } -> { ok }: that tab went away
 POST /api/stream/:id/beat           { watchers } -> { unknown }: the worker still holds
                                     these tabs; `unknown` names the ones the daemon dropped
@@ -2419,14 +2419,18 @@ more tabs open than Chrome's six connections per host never leaves a page waitin
 ```js
 data: { to: null, event: 'stream', data: { id } }          // first, naming this stream
 data: { to: null, event: '<name>', data }                  // a daemon-wide event, as on /api/events
-data: { to: '<watcher>', event: 'watcher', data: { id, tab } }  // a tab's Watcher, ahead of its pushes
+data: { to: '<watcher>', event: 'watcher', data: { id, tab, version } }  // a tab's Watcher, ahead of its pushes
 data: { to: '<watcher>', event: '<name>', data }           // that Watcher's board event, as on /events
 ```
 
 The worker registers each board tab with `POST /api/stream/:id/watch { tab, board, held }`; the
 daemon subscribes a Watcher on that board, writes its `watcher` frame down the stream and answers
 its id. The tab hears `open` and then `watcher`, as a tab holding its own `/events` stream does on
-each connect, and reports `attended` under that id. A reconnect is a new stream: the worker
+each connect, and reports `attended` under that id. Both name `version`, the board's as the Watcher
+joined: a hash of the page's own copy of the board (`#board-data`), which the worker hands the tab
+as `open`'s data, `{ version }`. A tab whose copy hashes the same reads nothing on that connect; any
+other re-reads the board once. A tab on its own `/events` stream hears an `open` with no version and
+re-reads on every connect. A reconnect is a new stream: the worker
 registers every tab again.
 
 Presence is judged from beats. Each tab holds a Web Lock for its life and beats the worker every
