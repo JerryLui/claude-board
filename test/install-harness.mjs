@@ -149,8 +149,8 @@ exit 0
 // has no quoted include, the one kind that reads a file of ours beside it; anything
 // else, launcher.c and every link among them, runs the real cc. A broken source is a
 // new key, so a compile failure still reaches install.sh as one. Every call appends a
-// line to the cache's log, "pass", or "hit" or "miss" with the source's digest, which
-// runInstallCheck's last check reads.
+// line to the cache's log, "pass" with the source's name, or "hit" or "miss" with its
+// name and digest, which runInstallCheck's last check reads.
 const STUB_CC_CACHE = String.raw`#!/bin/sh
 out=''; src=''; prev=''; compile=0
 for a in "$@"; do
@@ -158,16 +158,17 @@ for a in "$@"; do
   case "$a" in -c) compile=1 ;; *.m|*.c) src="$a" ;; esac
   prev="$a"
 done
+name=-; [ -z "$src" ] || name="$(/usr/bin/basename "$src")"
 if [ "$compile" -ne 1 ] || [ -z "$out" ] || [ ! -f "$src" ] \
    || /usr/bin/grep -Eq '^[[:space:]]*#[[:space:]]*(include|import)[[:space:]]*"' "$src"; then
-  printf 'pass\n' >> "$STUB_CC_CACHE/log"
+  printf 'pass %s\n' "$name" >> "$STUB_CC_CACHE/log"
   exec cc "$@"
 fi
 srcsum="$(/sbin/md5 -q "$src")"
 key="$(for a in "$@"; do [ "$a" = "$out" ] || [ "$a" = "$src" ] || printf '%s\n' "$a"; done | /sbin/md5 -q)-$srcsum"
 hit="$STUB_CC_CACHE/$key.o"
-if [ -f "$hit" ]; then printf 'hit %s\n' "$srcsum" >> "$STUB_CC_CACHE/log"; exec /bin/cp "$hit" "$out"; fi
-printf 'miss %s\n' "$srcsum" >> "$STUB_CC_CACHE/log"
+if [ -f "$hit" ]; then printf 'hit %s %s\n' "$name" "$srcsum" >> "$STUB_CC_CACHE/log"; exec /bin/cp "$hit" "$out"; fi
+printf 'miss %s %s\n' "$name" "$srcsum" >> "$STUB_CC_CACHE/log"
 cc "$@" || exit
 /bin/cp "$out" "$hit.$$" && /bin/mv "$hit.$$" "$hit"
 `;
@@ -455,17 +456,18 @@ export function preflightRun(tag, extra) {
 export function runInstallCheck(label, main) {
   runMain(label, async () => {
     await main();
-    await check('every Objective-C compile after the first of its source was a cache hit', async () => {
+    await check('each Objective-C source was compiled once per version of its bytes and every later build of it was a cache hit', async () => {
       const logFile = path.join(ccCache, 'log');
       const calls = existsSync(logFile) ? readFileSync(logFile, 'utf8').split('\n').filter(Boolean).map(l => l.split(' ')) : [];
       assert.ok(calls.length, 'no cc call reached the CLAUDE_BOARD_CC seam: no case in this file built a launcher bundle, or install.sh stopped calling $CLAUDE_BOARD_CC');
-      const compiles = calls.filter(([kind]) => kind !== 'pass');
-      assert.ok(compiles.length, `install.sh called the cc seam ${calls.length} times but sent it no notify.m or menubar.m compile it can cache: its compile arguments changed shape, or a source gained a quoted include`);
-      const misses = {};
-      for (const [kind, src] of compiles) if (kind === 'miss') misses[src] = (misses[src] || 0) + 1;
-      const recompiled = Object.values(misses).filter(n => n > 1);
-      assert.deepEqual(recompiled, [], 'a source was compiled again where its first object should have served: the cache key changes between identical builds, so install.sh\'s compile arguments now vary from build to build');
-      assert.ok(compiles.some(([kind]) => kind === 'hit'), `this file built one launcher bundle (${compiles.length} compiles, all first of their source), so the cache had nothing to serve: the check needs a file that builds two`);
+      for (const source of ['notify.m', 'menubar.m']) {
+        const mine = calls.filter(([, name]) => name === source);
+        const count = kind => mine.filter(([k]) => k === kind).length;
+        const misses = mine.filter(([k]) => k === 'miss').map(([, , digest]) => digest);
+        assert.ok(count('miss') + count('hit'), `install.sh sent ${source} to the cc seam ${count('pass')} times, never as a compile the cache can serve: its compile arguments changed shape, or it gained a quoted include`);
+        assert.equal(misses.length, new Set(misses).size, `${source} was compiled ${misses.length} times from ${new Set(misses).size} ${new Set(misses).size === 1 ? 'version' : 'versions'} of its bytes where the first object of each should have served: the cache key changes between identical builds, so install.sh's compile arguments now vary from build to build`);
+        assert.ok(count('hit'), `this file built one launcher bundle, so the cache had nothing to serve ${source}: the check needs a file that builds two`);
+      }
     });
 
     // Last, so it sees the state every check above left behind. See REAL_PATHS.

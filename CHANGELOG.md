@@ -13,8 +13,10 @@
   stays on that screen, its pin, its list entry and its count on the jump row, and goes out with
   Send on the screen's new block, where before the update stranded it and Send dropped it. A
   screen is known by its title, so a comment follows its screen when the update inserts or
-  reorders screens, and when the page catches up after its stream dropped; one whose screen the
-  update removed, or whose title more or fewer screens now share, stays where it was. The jump row
+  reorders screens, and when the page catches up after its stream dropped. One whose screen the
+  update removed or renamed, or whose title more or fewer screens now share, is listed with its
+  text at the foot of its strip, marked `lost: screen <title>`, and Send holds it back and says it
+  was not sent, where before it vanished and Send dropped it without a word. The jump row
   keeps its scroll and shows the current screen's entry, the last one when the update left fewer
   screens than the one on show, where before it went back to its start. Restart the daemon to
   take it.
