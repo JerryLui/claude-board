@@ -2386,15 +2386,14 @@ async function main() {
       assert.equal(searchRes.status, 200, 'a corrupt board file must not 500 archive search');
       assert.ok((await searchRes.json()).results.length > 0);
 
-      // L4: the corrupt file is logged once per store walk, so the warning count is a
-      // direct count of how many times the store was walked. Three here: one for the
-      // boards list, one for the waiting cache behind the Boards tab's count (the store
-      // changed since it last filled; an unchanged store answers it from the cache), and
-      // one for the separate /api/search request. The list's own count is what matters
-      // -- it is 1 whether or not a query is present, since the filter reads what
-      // buildThreadIndex already extracted and never re-walks.
+      // L4: the corrupt file is logged once each time it is parsed, so the warning count
+      // is a direct count of its parses. Two here: one for the page, whose list and
+      // Boards-tab count both read the board summaries (src/store.mjs), which parse a
+      // file once per change of it, and one for the separate /api/search request, a
+      // full-text walk of every board body. A query changes nothing: the filter reads
+      // what buildThreadIndex already extracted.
       const indexWarnings = warnings.filter(w => w.includes('b_deadbe11.json'));
-      assert.equal(indexWarnings.length, 3, `GET /boards?q= must walk the store once for its list (plus the waiting cache's refill and the separate /api/search request), got ${indexWarnings.length} walks`);
+      assert.equal(indexWarnings.length, 2, `GET /boards?q= must parse the changed file once for its list and count (plus the separate /api/search request), got ${indexWarnings.length} parses`);
     } finally {
       console.warn = realWarn;
       unlinkSync(corruptPath);
@@ -6290,12 +6289,11 @@ async function main() {
     assert.equal(readBoard(posted.boardId, home).rounds[0].status, 'open', 'and it left the list without the round being closed -- an open, unanswered round it is simply too late to answer');
   });
 
-  /** Run `fn` with a live count of how many times the daemon walked the WHOLE store.
-   *
-   * `listBoards` (src/store.mjs) warns once per unreadable file per walk, so a
-   * deliberately corrupt board document turns "did this handler re-parse every board"
-   * into a number the check can assert on -- the same instrument the index's own
-   * walk-count check further up this file uses. `fn` is handed a `count()` it may call at
+  /** Run `fn` with a live count of how many times the daemon parsed a board file that
+   * changed: the board summaries (src/store.mjs) warn once per parse of an unreadable
+   * file, so a deliberately corrupt board document turns "did this handler re-parse
+   * every board" into a number the check can assert on -- the same instrument the
+   * index's own parse-count check further up this file uses. `fn` is handed a `count()` it may call at
    * any point; the corrupt file is planted before it runs and removed after, so the store
    * is exactly as it was either side. */
   async function withStoreWalkCount(fn) {
@@ -6312,13 +6310,13 @@ async function main() {
     }
   }
 
-  await check('WAITING: a repeat poll, and a round posted into a live board, answer from the store fingerprint instead of re-parsing every board', async () => {
+  await check('WAITING: a repeat poll, and a round posted into a live board, answer from the board summaries instead of re-parsing every board', async () => {
     // `GET /api/waiting` is the status item's fixed fifteen-second poll and the waiting
     // count rides every post -- both were a synchronous readFileSync + JSON.parse of
     // EVERY board in the store, on the daemon's one thread, ahead of every blocked /wait
     // and every SSE heartbeat, for a store nothing bounds the growth of (the audit
-    // measured ~39 ms at 200 boards, ~200 ms at 1000). The fingerprint cache that fixes
-    // it already existed at GET /api/index/rows and was simply never wired to these.
+    // measured ~39 ms at 200 boards, ~200 ms at 1000). The board summaries parse a file
+    // only once it changed, and a board this daemon writes is summarized from memory.
     const posted = await (await fetch(`${base}/api/board`, {
       method: 'POST',
       headers: writeHeaders(SECRET),
@@ -6330,8 +6328,7 @@ async function main() {
     })).json();
 
     await withStoreWalkCount(async count => {
-      // Cold: planting the counter's own file changed the store, so this poll walks --
-      // which is the point of a fingerprint, not a failure of one.
+      // Cold: planting the counter's own file changed the store, so this poll parses it.
       const first = await (await fetch(`${base}/api/waiting`)).json();
       const cold = count();
       assert.equal(cold, 1, `the first poll after a store change reads it once (got ${cold})`);
