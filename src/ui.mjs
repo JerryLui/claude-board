@@ -8933,6 +8933,9 @@ export const ui = `
 
   function applyResync(fresh, doc) {
     var patch = computeBoardPatch(board, fresh);
+    // Before adoptClosedRounds takes the board to the snapshot, which would
+    // leave the replays' carry comparing the board with itself.
+    pendingComments = carryPendingToStripShots(pendingComments, board, fresh);
     // A deadline moved while this tab's stream was down (ADR 145): the snapshot
     // is the only place this tab hears of it, and a patch that changes no block
     // returns below without ever taking the fresh rounds.

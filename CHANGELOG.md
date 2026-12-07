@@ -8,9 +8,13 @@
   full width. A folded stage keeps its own scroll. Restart the daemon to take it.
 - **A live update of a strip keeps what the reviewer had on it**: a comment queued on a screen
   stays on that screen, its pin, its list entry and its count on the jump row, and goes out with
-  Send on the screen's new block, where before the update stranded it and Send dropped it. The
-  jump row keeps its scroll and shows the current screen's entry, where before it went back to
-  its start. Restart the daemon to take it.
+  Send on the screen's new block, where before the update stranded it and Send dropped it. A
+  screen is known by its title, so a comment follows its screen when the update inserts or
+  reorders screens, and when the page catches up after its stream dropped; one whose screen the
+  update removed, or whose title more or fewer screens now share, stays where it was. The jump row
+  keeps its scroll and shows the current screen's entry, the last one when the update left fewer
+  screens than the one on show, where before it went back to its start. Restart the daemon to
+  take it.
 - **Send asks before it empties a comment box**: a comment box on the round being sent that holds
   typed text or a pasted image nobody added, or an edit of a queued comment not added again, arms
   Send as an unanswered question does, naming what would be lost (`1 comment and 1 image not

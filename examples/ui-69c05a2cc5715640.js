@@ -279,26 +279,31 @@
   return out;
 };
   var carryPendingToStripShots = function carryPendingToStripShots(pendingComments, prevBoard, nextBoard) {
-  function places(board) {
-    var out = {};
+  function screens(board) {
+    var out = { byId: Object.create(null), titled: Object.create(null) };
     ((board && board.blocks) || []).forEach(function (b) {
       if (!b || b.kind !== 'strip') return;
-      (b.shots || []).forEach(function (shot, i) {
+      var titled = out.titled[b.id] = Object.create(null);
+      (b.shots || []).forEach(function (shot) {
+        if (!shot) return;
+        var same = titled[shot.title] || (titled[shot.title] = []);
         ['after', 'before'].forEach(function (side) {
-          if (shot && shot[side]) out[shot[side].id] = b.id + ' ' + (i + 1) + ' ' + side;
+          if (shot[side]) out.byId[shot[side].id] = { strip: b.id, title: shot.title, at: same.length, side: side };
         });
+        same.push(shot);
       });
     });
     return out;
   }
-  var has = Object.prototype.hasOwnProperty;
-  var was = places(prevBoard);
-  var now = places(nextBoard);
-  var idAt = {};
-  Object.keys(now).forEach(function (id) { idAt[now[id]] = id; });
+  var was = screens(prevBoard);
+  var now = screens(nextBoard);
   return (pendingComments || []).map(function (c) {
-    if (!c || has.call(now, c.blockId) || !has.call(was, c.blockId) || !has.call(idAt, was[c.blockId])) return c;
-    return Object.assign({}, c, { blockId: idAt[was[c.blockId]] });
+    var from = c && !now.byId[c.blockId] ? was.byId[c.blockId] : null;
+    if (!from) return c;
+    var before = was.titled[from.strip][from.title];
+    var after = (now.titled[from.strip] && now.titled[from.strip][from.title]) || [];
+    var block = after.length === before.length ? after[from.at][from.side] : null;
+    return block ? Object.assign({}, c, { blockId: block.id }) : c;
   });
 };
 
@@ -9138,6 +9143,9 @@
 
   function applyResync(fresh, doc) {
     var patch = computeBoardPatch(board, fresh);
+    // Before adoptClosedRounds takes the board to the snapshot, which would
+    // leave the replays' carry comparing the board with itself.
+    pendingComments = carryPendingToStripShots(pendingComments, board, fresh);
     // A deadline moved while this tab's stream was down (ADR 145): the snapshot
     // is the only place this tab hears of it, and a patch that changes no block
     // returns below without ever taking the fresh rounds.
