@@ -630,6 +630,27 @@ function isEventStream(parts) {
   return parts[1] === 'board' && parts.length === 4 && parts[3] === 'events';
 }
 
+export const SLOW_REQUEST_MS = 1000;
+
+/** One line in the daemon's log for a request slower than a second. A stream or a `/wait`
+ * is held open by design, so its length is no slowness. */
+function logSlowRequest(req, elapsedMs) {
+  if (!(elapsedMs > SLOW_REQUEST_MS)) return;
+  const pathname = (req.url || '').split(/[?#]/)[0];
+  const parts = pathname.split('/').filter(Boolean);
+  const held = isEventStream(parts) || (parts[0] === 'api' && parts[1] === 'board' && parts.length === 4 && parts[3] === 'wait');
+  if (req.method === 'GET' && held) return;
+  console.error(`claude-board: slow request: ${req.method} ${requestRoute(parts)} took ${Math.round(elapsedMs)} ms`);
+}
+
+/** The path as a template: a segment that is not a plain lowercase word (an id, a hash, a
+ * name) reads `:param`, and a sign-in link's token always does, so no credential reaches
+ * the log. */
+function requestRoute(parts) {
+  const tokenRoute = parts[0] === 'auth' || parts[0] === 'signin';
+  return '/' + parts.map((part, i) => (/^[a-z]+(-[a-z]+)*$/.test(part) && !(tokenRoute && i > 0) ? part : ':param')).join('/');
+}
+
 /** Origin/Sec-Fetch-Site as they apply to a cookie-authenticated READ. Absence passes,
  * exactly as it does for writes: the shim, curl and the checks send neither, and a
  * top-level browser navigation — the bookmark case — sends
@@ -3913,8 +3934,7 @@ function nextLapseAt(boards) {
  * here rather than at module scope, so two independent daemons in one process (as the
  * checks spin up) never share subscribers, announce for each other's boards, or redeem
  * each other's handoffs. */
-export function createRequestHandler({ home = boardHome(), secret: pinnedSecret, pomodoro, stream } = {}) {
-  const sse = createSseHub();
+export function createRequestHandler({ home = boardHome(), secret: pinnedSecret, pomodoro, stream, sse = createSseHub(), now = () => performance.now() } = {}) {
   // Built here rather than passed in because it reads THIS handler's hub.
   // `requestHandler.close` below is how startServer hands it its own shutdown --
   // criterion 15's "stopping the daemon leaves none of them running".
@@ -4002,6 +4022,8 @@ export function createRequestHandler({ home = boardHome(), secret: pinnedSecret,
     );
   }
   const requestHandler = async function requestHandler(req, res) {
+    const startedAt = now();
+    res.once('close', () => logSlowRequest(req, now() - startedAt));
     try {
       const secret = currentSecret();
       req.boardOrigin = requestOrigin(req.headers);
