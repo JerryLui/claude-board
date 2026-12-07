@@ -18,7 +18,7 @@ import { check, freePort, repoRoot, runMain, sleep, waitForHealthy, writeStub } 
 
 // Printed at the end: test/run.mjs's per-check deadline (180s unless
 // CLAUDE_BOARD_CHECK_TIMEOUT_MS says otherwise) applies to each install check.
-export const startedAt = Date.now();
+const startedAt = Date.now();
 
 export const installScript = path.join(repoRoot, 'install.sh');
 export const uninstallScript = path.join(repoRoot, 'uninstall.sh');
@@ -32,12 +32,12 @@ export const uninstallScript = path.join(repoRoot, 'uninstall.sh');
 // carry one (node read it as U+FFFD, and a JSON reader of these files still does).
 //
 // q() quotes one string as JSON; ARGV_JSON prints the stub's argv as a JSON array.
-export const AWK_QUOTE = String.raw`function q(s) {
+const AWK_QUOTE = String.raw`function q(s) {
   gsub(/\\/, "\\\\", s); gsub(/"/, "\\\"", s)
   gsub(/\n/, "\\n", s); gsub(/\r/, "\\r", s); gsub(/\t/, "\\t", s)
   return "\"" s "\""
 }`;
-export const ARGV_JSON = String.raw`LC_ALL=C awk '${AWK_QUOTE}
+const ARGV_JSON = String.raw`LC_ALL=C awk '${AWK_QUOTE}
 BEGIN { out = "["; for (i = 1; i < ARGC; i++) out = out (i > 1 ? "," : "") q(ARGV[i]); print out "]" }' "$@"`;
 
 export const STUB_CLAUDE = String.raw`#!/bin/sh
@@ -102,7 +102,7 @@ exit 1
 // The same stub standing in for `codex`: its `mcp add NAME --env K=V -- CMD...` and
 // `mcp remove NAME` are the claude CLI's minus --scope, so one template serves both,
 // keyed to its own log and state files.
-export const STUB_CODEX = STUB_CLAUDE.replaceAll('STUB_CLAUDE_', 'STUB_CODEX_').replace("the real 'claude' CLI", "the real 'codex' CLI");
+const STUB_CODEX = STUB_CLAUDE.replaceAll('STUB_CLAUDE_', 'STUB_CODEX_').replace("the real 'claude' CLI", "the real 'codex' CLI");
 
 export const STUB_LAUNCHCTL = String.raw`#!/bin/sh
 # Test stub standing in for the real launchctl. Records every invocation and
@@ -149,7 +149,7 @@ exit 0
 // has no quoted include, the one kind that reads a file of ours beside it; anything
 // else, launcher.c and every link among them, runs the real cc. A broken source is a
 // new key, so a compile failure still reaches install.sh as one.
-export const STUB_CC_CACHE = String.raw`#!/bin/sh
+const STUB_CC_CACHE = String.raw`#!/bin/sh
 out=''; src=''; prev=''; compile=0
 for a in "$@"; do
   if [ "$prev" = -o ]; then out="$a"; fi
@@ -200,9 +200,9 @@ export const claudeStub = writeStub(binDir, 'claude-stub.sh', STUB_CLAUDE);
 export const codexStub = writeStub(binDir, 'codex-stub.sh', STUB_CODEX);
 // install.sh only asks whether \`opencode\` is on PATH (its registration is a config file,
 // not a command), so the stub standing in for it is an executable that is never run.
-export const opencodeStub = writeStub(binDir, 'opencode-stub.sh', '#!/bin/sh\nexit 0\n');
+const opencodeStub = writeStub(binDir, 'opencode-stub.sh', '#!/bin/sh\nexit 0\n');
 export const launchctlStub = writeStub(binDir, 'launchctl-stub.sh', STUB_LAUNCHCTL);
-export const ccStub = writeStub(binDir, 'cc-cache-stub.sh', STUB_CC_CACHE);
+const ccStub = writeStub(binDir, 'cc-cache-stub.sh', STUB_CC_CACHE);
 
 export const claudeLog = path.join(workDir, 'claude-invocations.log');
 export const claudeState = path.join(workDir, 'claude-registrations.json');
@@ -310,9 +310,9 @@ export const skillsDir = path.join(workDir, 'skills');
 export const installedSkill = path.join(skillsDir, 'claude-board', 'SKILL.md');
 // The two other client surfaces step 5 and step 6 write, seamed for the same reason:
 // the Codex copy of the manual (~/.agents/skills) and OpenCode's global config file.
-export const agentsSkillsDir = path.join(workDir, 'agents-skills');
+const agentsSkillsDir = path.join(workDir, 'agents-skills');
 export const installedAgentsSkill = path.join(agentsSkillsDir, 'claude-board', 'SKILL.md');
-export const opencodeDir = path.join(workDir, 'opencode');
+const opencodeDir = path.join(workDir, 'opencode');
 export const opencodeConfig = path.join(opencodeDir, 'opencode.json');
 
 export const env = {
@@ -570,7 +570,7 @@ export async function spawnDaemonWithEnv(extraEnv) {
 // signature with it. Nothing in the suite failed; it reported all green. The guard is
 // deliberately about the real paths rather than about any one env object, so the NEXT
 // spawn that forgets a seam is caught by the same assertion, whichever seam it forgets.
-export const REAL_PATHS = [
+const REAL_PATHS = [
   path.join(process.env.HOME || '/nonexistent', 'Applications', 'claude-board.app'),
   path.join(process.env.HOME || '/nonexistent', 'Library', 'LaunchAgents', 'claude-board.plist'),
   path.join(process.env.HOME || '/nonexistent', '.config', 'claude-board', 'secret'),
@@ -581,7 +581,7 @@ export const REAL_PATHS = [
   // later. A new seam belongs on this list the moment it exists, not after it bites.
   path.join(process.env.HOME || '/nonexistent', '.claude', 'skills', 'claude-board', 'SKILL.md'),
 ];
-export const realPathsBefore = REAL_PATHS.map(p => existsSync(p));
+const realPathsBefore = REAL_PATHS.map(p => existsSync(p));
 
 
 /** Env for a run expected to be refused, with every path install.sh could write under
