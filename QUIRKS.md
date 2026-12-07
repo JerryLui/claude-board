@@ -2677,6 +2677,12 @@ Traps that have bitten once. A second bite moves the entry up into the section i
   900px window read 0). A message still reaches it and a read forces its layout: Download round
   posts it `height` and waits. A check that needs the report without a download calls
   `scrollIntoView()` on the block first.
+- **Chrome measures a closed `<details>` on the shown screen, and not one on a hidden screen.**
+  A closed Before's content is `content-visibility: hidden`, which a read in Chrome lays out
+  anyway: the shown screen's never-opened Before saved at the board's width without the fix,
+  and only the one on a screen the strip hides read width 0 (2026-12-07,
+  `test/browser-check-download.mjs`). A check of something closed puts one where the page also
+  hides it; another engine may lay out neither.
 - **Emulated print media cannot split a scroll box.** `Emulation.setEmulatedMedia` with the body
   laid out as page-sized columns (the download check's `pagesExpr`) never breaks inside a box that
   scrolls, so a table row or code box split shows only in a real PDF (2026-11-12).
