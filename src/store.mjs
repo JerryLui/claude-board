@@ -178,36 +178,24 @@ export function writeSpinDownFile(flag, home = boardHome()) {
 /** Calls `visit(key)` for every mission record file in the store, temp files left out. A
  * throw from `visit` skips that file with a warning, as `listBoards` skips an unreadable one. */
 function eachMissionKey(home, visit) {
-  let files;
-  try {
-    files = readdirSync(missionsDir(home));
-  } catch (err) {
-    if (err.code === 'ENOENT') return;
-    throw err;
-  }
-  for (const f of files) {
-    if (!f.endsWith('.json') || f.includes('.tmp-')) continue;
+  for (const f of storeFiles(missionsDir(home)) ?? []) {
     try {
       visit(f.slice(0, -'.json'.length));
     } catch (err) {
-      console.warn(`claude-board: skipping unreadable store file missions/${f}: ${(err && err.message) || err}`);
+      warnUnreadable(`missions/${f}`, err);
     }
   }
 }
 
 /** Every readable mission record, a copy per call. Reads only the record files that
- * changed since the last call (`memoizedDir` below); one that will not read is skipped,
- * warned once per change. */
+ * changed since the last call (`memoizedDir` below); one that does not parse is skipped,
+ * warned once per change, and one that will not open is skipped and tried again at the
+ * next call (`readStoreFile`). */
 export function listMissions(home = boardHome()) {
   return memoizedDir(missionsDir(home), f => {
     const key = f.slice(0, -'.json'.length);
-    try {
-      const m = readMission(key, home);
-      return m && m.key === key ? m : null;
-    } catch (err) {
-      console.warn(`claude-board: skipping unreadable store file missions/${f}: ${(err && err.message) || err}`);
-      return null;
-    }
+    const m = readStoreFile(`missions/${f}`, () => readMission(key, home));
+    return m && m.key !== key ? null : m;
   }).map(m => structuredClone(m));
 }
 
@@ -329,8 +317,6 @@ export function boardExists(id, home = boardHome()) {
 
 export function readBoard(id, home = boardHome()) {
   try {
-    const raw = readFileSync(boardPath(id, home), 'utf8');
-    const board = JSON.parse(raw);
     // Every reader of a whole stored board comes through here (listBoards below
     // reads its entries with this function too, and the board summaries below apply
     // the same sweep at each read), which is why the one fact a stored board cannot
@@ -338,12 +324,19 @@ export function readBoard(id, home = boardHome()) {
     // that would otherwise each need its own clock: a round whose
     // wait has already died stops being awaited. See closeLapsedAwaitedRounds
     // (src/badge.mjs) for why the flag moves and the deadline stays.
-    closeLapsedAwaitedRounds(board);
-    return board;
+    return parseBoard(readFileSync(boardPath(id, home), 'utf8'), Date.now());
   } catch (err) {
     if (err.code === 'ENOENT') return null;
     throw err;
   }
+}
+
+/** Board JSON `text` as it reads at `nowMs`: a round whose wait lapsed by then reads
+ * unawaited. Throws on text that is not JSON and on rounds the sweep cannot walk. */
+function parseBoard(text, nowMs) {
+  const board = JSON.parse(text);
+  closeLapsedAwaitedRounds(board, nowMs);
+  return board;
 }
 
 export function writeBoard(board, home = boardHome()) {
@@ -436,8 +429,8 @@ function memoFor(dir) {
 }
 
 /** What `read(stamp)` made of file `f` of `dir` at its current `stat`, read only when the
- * stamp moved since the last read. A read that answers `undefined` (the file went between
- * the stat and the read) is not kept. */
+ * stamp moved since the last read. A read that answers `undefined` (the file went, or would
+ * not open) is not kept. */
 function memoized(dir, f, stat, read) {
   const memo = memoFor(dir);
   const stamp = stampOf(stat);
@@ -449,14 +442,43 @@ function memoized(dir, f, stat, read) {
   return value;
 }
 
-/** `memoized` over every stored `.json` file of `dir`, temp files left out, in directory
- * order; files no longer there are forgotten. A value of null is left out of the answer. */
-function memoizedDir(dir, read) {
+/** The stored `.json` files of `dir`, temp files left out, in directory order; null when
+ * `dir` does not exist. */
+function storeFiles(dir) {
   let names;
   try {
     names = readdirSync(dir);
   } catch (err) {
-    if (err.code !== 'ENOENT') throw err;
+    if (err.code === 'ENOENT') return null;
+    throw err;
+  }
+  return names.filter(f => f.endsWith('.json') && !f.includes('.tmp-'));
+}
+
+/** Says that store file `where` (`boards/<id>.json`) is skipped, and why. */
+export function warnUnreadable(where, err) {
+  console.warn(`claude-board: skipping unreadable store file ${where}: ${(err && err.message) || err}`);
+}
+
+/** What `read()` answers for store file `where`, or, when it throws, what a failed read
+ * leaves in the memo: null, kept under the file's stamp, for a file that does not parse or
+ * has the wrong shape; undefined, kept for nothing, for one the system would not open or
+ * read (`EACCES`, `EMFILE`, `EIO`), which may open at the next read with its stamp
+ * unchanged. Warned unless the file went. */
+function readStoreFile(where, read) {
+  try {
+    return read();
+  } catch (err) {
+    if (err?.code !== 'ENOENT') warnUnreadable(where, err);
+    return err?.syscall ? undefined : null;
+  }
+}
+
+/** `memoized` over every stored `.json` file of `dir`, temp files left out, in directory
+ * order; files no longer there are forgotten. A value of null is left out of the answer. */
+function memoizedDir(dir, read) {
+  const names = storeFiles(dir);
+  if (!names) {
     fileMemos.delete(dir);
     return [];
   }
@@ -464,7 +486,6 @@ function memoizedDir(dir, read) {
   const seen = new Set();
   const values = [];
   for (const f of names) {
-    if (!f.endsWith('.json') || f.includes('.tmp-')) continue;
     let stat;
     try {
       stat = statSync(path.join(dir, f));
@@ -482,12 +503,19 @@ function memoizedDir(dir, read) {
 /** A board's summary: the fields the Boards list, the waiting rows and the mission views
  * read, never its stage html. Its rounds as stored; `blocks` its question blocks alone,
  * flattened, each with what an asker reads (`questionBlocks` reads them as it reads a
- * board's); `stamp` the file's. Round state that hangs on the clock is not settled here:
+ * board's; a top-level block it cannot walk, one holding a null option say, adds none, so
+ * the board still lists as `readBoard` reads it); `stamp` the file's. Round state that hangs on the clock is not settled here:
  * `atRead` settles it at each read. */
 function summarize(board, stamp) {
   if (!board || typeof board !== 'object') return null;
-  const questions = questionBlocks({ blocks: Array.isArray(board.blocks) ? board.blocks : [] });
-  return deepFreeze(JSON.parse(JSON.stringify({
+  const questions = (Array.isArray(board.blocks) ? board.blocks : []).flatMap(b => {
+    try {
+      return questionBlocks({ blocks: [b] });
+    } catch {
+      return [];
+    }
+  });
+  return JSON.parse(JSON.stringify({
     id: board.id,
     thread: board.thread,
     cwd: board.cwd,
@@ -506,15 +534,7 @@ function summarize(board, stamp) {
       options: (Array.isArray(q.options) ? q.options : []).map(o => ({ label: o && o.label })),
     })),
     stamp,
-  })));
-}
-
-function deepFreeze(value) {
-  if (value && typeof value === 'object') {
-    for (const v of Object.values(value)) deepFreeze(v);
-    Object.freeze(value);
-  }
-  return value;
+  }));
 }
 
 /** `summary` as it reads at `nowMs`: a round whose wait has lapsed reads unawaited, as
@@ -525,27 +545,25 @@ function atRead(summary, nowMs) {
   return view;
 }
 
-/** The summary of board file `f`, or null when it will not parse, warned once per stamp. */
+/** The summary of board file `f`, parsed as `readBoard` parses it at a time before every
+ * deadline, so it skips the files `readBoard` throws on and closes no round; what a failed
+ * read leaves as `readStoreFile` says. */
 function readSummary(f, stamp, home) {
-  try {
-    return summarize(JSON.parse(readFileSync(boardPath(f.slice(0, -'.json'.length), home), 'utf8')), stamp);
-  } catch (err) {
-    if (err && err.code === 'ENOENT') return undefined;
-    console.warn(`claude-board: skipping unreadable store file boards/${f}: ${(err && err.message) || err}`);
-    return null;
-  }
+  return readStoreFile(`boards/${f}`, () =>
+    summarize(parseBoard(readFileSync(boardPath(f.slice(0, -'.json'.length), home), 'utf8'), -Infinity), stamp));
 }
 
-/** Every stored board's summary (`summarize`) as it reads at `nowMs`, in directory order,
- * a file that will not parse left out. Parses only the board files that changed since the
- * last call. */
-export function boardSummaries(home = boardHome(), nowMs = Date.now()) {
+/** Every stored board's summary (`summarize`) as it reads now, in directory order, a file
+ * that will not read left out. Parses only the board files that changed since the last
+ * call. */
+export function boardSummaries(home = boardHome()) {
+  const nowMs = Date.now();
   return memoizedDir(boardsDir(home), (f, stamp) => readSummary(f, stamp, home)).map(s => atRead(s, nowMs));
 }
 
-/** Board `id`'s summary as it reads at `nowMs`, or null when it is not stored or will not
- * parse. Parses the file only when it changed since it was last read. */
-export function boardSummary(id, home = boardHome(), nowMs = Date.now()) {
+/** Board `id`'s summary as it reads now, or null when it is not stored or will not read.
+ * Parses the file only when it changed since it was last read. */
+export function boardSummary(id, home = boardHome()) {
   const file = boardPath(id, home);
   const f = path.basename(file);
   let stat;
@@ -557,20 +575,12 @@ export function boardSummary(id, home = boardHome(), nowMs = Date.now()) {
     return null;
   }
   const summary = memoized(boardsDir(home), f, stat, stamp => readSummary(f, stamp, home));
-  return summary ? atRead(summary, nowMs) : null;
+  return summary ? atRead(summary, Date.now()) : null;
 }
 
 export function listBoards(home = boardHome()) {
-  let files;
-  try {
-    files = readdirSync(boardsDir(home));
-  } catch (err) {
-    if (err.code === 'ENOENT') return [];
-    throw err;
-  }
   const boards = [];
-  for (const f of files) {
-    if (!f.endsWith('.json') || f.includes('.tmp-')) continue;
+  for (const f of storeFiles(boardsDir(home)) ?? []) {
     const id = f.slice(0, -'.json'.length);
     let board;
     try {
@@ -580,7 +590,7 @@ export function listBoards(home = boardHome()) {
       // what `GET /` (the closed-tab recovery path) and `/api/search` are built on, and
       // an unclean kill mid-write is a routine event here. Skip it, say so once per
       // walk, and keep going — every other board is still readable.
-      console.warn(`claude-board: skipping unreadable store file boards/${f}: ${(err && err.message) || err}`);
+      warnUnreadable(`boards/${f}`, err);
       continue;
     }
     if (board) boards.push(board);

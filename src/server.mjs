@@ -61,7 +61,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
 import { randomBytes, createHash } from 'node:crypto';
-import { readBoard, readMission, writeBoard, writePage, readAsset, boardHome, boardSummaries, searchBoards, pruneStore, migrateMissions, writeBoardImages, readBoardImage, boardImagePath, SAFE_BOARD_ID } from './store.mjs';
+import { readBoard, readMission, writeBoard, writePage, readAsset, boardHome, boardSummaries, warnUnreadable, searchBoards, pruneStore, migrateMissions, writeBoardImages, readBoardImage, boardImagePath, SAFE_BOARD_ID } from './store.mjs';
 import { decodeSubmitImages, boardImageNames, imageContentType, IMAGE_NAME } from './images.mjs';
 import { ASSET_NAME, MERMAID_ASSET_NAME, SHARED_ASSETS, assetContentType } from './assets.mjs';
 import { createBrowserStreams, boardVersionOf } from './browser-stream.mjs';
@@ -1923,7 +1923,7 @@ function threadBoards(thread, board, home) {
       const other = readBoard(s.id, home);
       if (other) others.push(other);
     } catch (err) {
-      console.warn(`claude-board: skipping unreadable store file boards/${s.id}.json: ${(err && err.message) || err}`);
+      warnUnreadable(`boards/${s.id}.json`, err);
     }
   }
   return [...others, board].sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));

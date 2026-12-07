@@ -1152,6 +1152,28 @@ async function main() {
     assert.deepEqual(warnings.filter(w => w.includes('skipping unreadable')), [], 'no other board file or mission record is read');
   });
 
+  await check('a mission record the store cannot open is listed again once it opens, its stamp unchanged', () => {
+    if (typeof process.getuid === 'function' && process.getuid() === 0) return;
+    const dir = scratchHome('record-shut');
+    seed(dir, 'SHUT', {});
+    const file = path.join(dir, 'missions', 'SHUT.json');
+    const stampOf = () => { const st = statSync(file); return `${st.size}:${st.mtimeMs}:${st.ino}`; };
+    const stamp = stampOf();
+    const warnings = [];
+    const warn = console.warn;
+    console.warn = (...args) => warnings.push(args.join(' '));
+    try {
+      chmodSync(file, 0o000);
+      assert.deepEqual(listMissions(dir).map(m => m.key), [], 'setup: a record the store cannot open is not listed');
+    } finally {
+      console.warn = warn;
+      chmodSync(file, 0o644);
+    }
+    assert.equal(warnings.filter(w => w.includes('missions/SHUT.json')).length, 1, `setup: the read failed on it: ${JSON.stringify(warnings)}`);
+    assert.equal(stampOf(), stamp, 'setup: the stamp did not move');
+    assert.deepEqual(listMissions(dir).map(m => m.key), ['SHUT'], 'listed again once it opens');
+  });
+
   await check('with sessions listed, the overview counts each tab in its column and never in the caps; a tab\'s rounds follow board writes and removals, a board file is read again only once it moved, and an unreadable one warns once', () => {
     const dir = scratchHome('cache-tabs');
     const start = '2026-10-29T11:00:00Z';
