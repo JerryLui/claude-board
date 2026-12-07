@@ -708,6 +708,47 @@ check('stage sizing: Show full height opens a folded stage in place to a one-tim
   });
 });
 
+check('stage sizing: a stage the board draws whole raises no vertical scrollbar of its own -- fitted, opened, and a strip\'s screen in the viewer or stacked on a phone -- while a folded one, one clipped at the cap and one opened short of its mock keep theirs (ablation: let tellStageFit tell only a strip\'s screen and the fitted and opened stages keep their bar)', () => {
+  const ownBar = frame => frame.contentDocument.documentElement.style.overflowY !== 'hidden';
+  const { document, top } = placements('<p>a mock</p>');
+  const variants = loadBoard(renderBoardPage(variantsBoard(['<p>a mock</p>'])));
+  const variant = variants.querySelector('.choice-variant .html-stage');
+  const strip = loadBoard(renderBoardPage(createBoard({
+    title: 'stage sizing: strip',
+    blocks: [{ kind: 'strip', title: 'Pictures', shots: [{ title: 'One', after: { kind: 'html', html: '<p>one</p>' } }] }, { kind: 'markdown', text: 'After.' }],
+  })));
+  const screen = strip.querySelector('.strip-shot .html-stage');
+  // Loaded before the clock is installed: no stage reports a height of its own.
+  for (const frame of [top, variant, screen]) frame.loadSrcdoc();
+  withFrameClock((clock) => {
+    const report = (doc, frame, h) => { forgeStageHeight(doc, frame, h); clock.frames(); clock.elapse(5000); clock.frames(); };
+    assert.equal(ownBar(top), true, 'before its first report a stage keeps its own');
+    report(document, top, 450);
+    assert.equal(ownBar(top), false, 'fitted');
+    report(document, top, 4000);
+    assert.equal(ownBar(top), true, 'folded');
+    toggleOf(top).dispatchEvent(new StandInEvent('click'));
+    assert.equal(ownBar(top), false, 'opened');
+    report(document, top, 12000);
+    assert.equal(ownBar(top), true, 'opened, its mock outgrown the box it opened to');
+    toggleOf(top).dispatchEvent(new StandInEvent('click'));
+    assert.equal(ownBar(top), true, 'folded again by Show less');
+
+    report(variants, variant, 4000);
+    assert.equal(ownBar(variant), true, 'a variant option clipped at the cap');
+    report(variants, variant, 450);
+    assert.equal(ownBar(variant), false, 'a variant option that fits');
+
+    assert.equal(ownBar(screen), false, 'a strip\'s screen in the viewer, from its first message');
+    strip.defaultView.matchMedia('(max-width: 560px)')._setMatches(true);
+    clock.frames();
+    report(strip, screen, 450);
+    assert.equal(ownBar(screen), false, 'a stacked screen that fits');
+    report(strip, screen, 4000);
+    assert.equal(ownBar(screen), true, 'a stacked screen folded');
+  });
+});
+
 // A folded stage as a browser lays it out: the 600px frame, and under it the
 // bar the reader pressed, 6px down ('.stage-fold' margin-top) and 28px tall.
 const FOLDED_BAR_BOTTOM = 600 + 6 + 28;

@@ -810,10 +810,13 @@ A classic vertical bar raised while a frame is short stays up after the frame gr
 the content would overflow without it: a picture scaled to the frame's width is such
 content. Measured in a strip's 1040px frame (2026-12-03): the box grew from 320px to 642px,
 the bar stayed, and the 1280px picture drew 639.4px tall at 1023px wide, where the full
-width draws 648.8px. Overlay bars never show it. A strip's screen in the viewer is told
-`fit` and raises no vertical bar (`applyWhole`, src/render.mjs); every other stage keeps
-the trap. `test/browser-check-strip.mjs` holds its classic-bar rows in a second
-`withChrome`.
+width draws 648.8px. Overlay bars never show it. Every stage the board draws whole, a
+strip's screen in the viewer or any fitted or opened stage, is told `fit` and raises no
+vertical bar (`applyWhole`, src/render.mjs); a folded one keeps its bar. A stage measures
+its height with any bar it shows lifted for the reading (`measureHeight`), so an opened
+stage's snapshot, taken while it stood folded beside its bar, is the height it draws at
+once the bar goes. `test/browser-check-strip.mjs` holds its classic-bar rows in a second
+`withChrome`, `test/browser-check-stage-fold.mjs` its Whole row.
 
 ### A sandboxed frame below the first screen paints blank in a screenshot
 

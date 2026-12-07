@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **A stage drawn whole raises no scrollbar of its own**: under always-shown macOS scrollbars, a
+  stage that fits, an opened one and a phone's stacked screen that fits no longer scroll a few
+  pixels inside their frame beside an empty vertical bar; a picture in one draws at the frame's
+  full width. A folded stage keeps its own scroll. Restart the daemon to take it.
 - **A live update of a strip keeps what the reviewer had on it**: a comment queued on a screen
   stays on that screen, its pin, its list entry and its count on the jump row, and goes out with
   Send on the screen's new block, where before the update stranded it and Send dropped it. The
