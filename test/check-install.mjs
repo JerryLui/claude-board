@@ -498,10 +498,14 @@ async function main() {
 
     // 3. the executable is altered directly -- none of install.sh's own INPUTS changed,
     // only the bytes it produced last time -- and the next run must rebuild rather than
-    // trust a stamp that no longer describes what is actually on disk.
+    // trust a stamp that no longer describes what is actually on disk. This rebuild runs
+    // the real cc, not the harness's compile cache: the cache keys a compile without its
+    // build directory, so a toolchain writing install.sh's mktemp directory into an object
+    // would still reproduce the original from the cache, while a real reinstall produced a
+    // new signature and reset the TCC grant.
     const tampered = Buffer.concat([untouched, Buffer.from([0])]);
     writeFileSync(exec, tampered);
-    const third = spawnSync('bash', [installScript], { env: { ...tEnv, ...quietStubs('tamper-3') }, encoding: 'utf8' });
+    const third = spawnSync('bash', [installScript], { env: { ...tEnv, ...quietStubs('tamper-3'), CLAUDE_BOARD_CC: undefined }, encoding: 'utf8' });
     assert.equal(third.status, 0, `stdout:\n${third.stdout}\nstderr:\n${third.stderr}`);
     assert.match(third.stdout, /built and signed/, 'an altered executable must be rebuilt');
     assert.doesNotMatch(third.stdout, /already current/, 'and must not be reported as already current');
