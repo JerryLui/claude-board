@@ -1233,33 +1233,42 @@ export function removePendingComment(pendingComments, id) {
 }
 
 /** `pendingComments` with each comment queued on a strip screen that `nextBoard` minted
- * anew moved onto that same screen's new block: the same strip, shot number and side.
- * An amend re-posts a strip whole and every screen's stage takes a fresh id
- * (src/board.mjs ids are never reused), while a queued comment names the old one, and
- * the daemon drops a comment naming no block (applySubmit). The anchor stays as it was,
- * as it does for a block an amend replaced under its own id, and resolves against the
- * new stage or reports lost. A comment whose screen or side the amend removed stays as
- * it was. A new array, its moved entries new objects; embedded via `.toString()`. */
+ * anew moved onto that same screen's new block, on the same side. An amend re-posts a
+ * strip whole and every screen's stage takes a fresh id (src/board.mjs ids are never
+ * reused), while a queued comment names the old one, and the daemon drops a comment
+ * naming no block (applySubmit). A shot carries no id of its own, so a screen is known
+ * by its title within its strip, the one thing an amend restates while the picture
+ * changes; its place decides only among shots sharing a title, and only when as many
+ * share it before as after. A comment no screen is surely its own stays as it was,
+ * never moved to whatever now sits in its slot. The anchor stays as it was, as it does
+ * for a block an amend replaced under its own id, and resolves against the new stage
+ * or reports lost. A new array, its moved entries new objects; embedded via
+ * `.toString()`. */
 export function carryPendingToStripShots(pendingComments, prevBoard, nextBoard) {
-  function places(board) {
-    var out = {};
+  function screens(board) {
+    var out = { byId: Object.create(null), titled: Object.create(null) };
     ((board && board.blocks) || []).forEach(function (b) {
       if (!b || b.kind !== 'strip') return;
-      (b.shots || []).forEach(function (shot, i) {
+      var titled = out.titled[b.id] = Object.create(null);
+      (b.shots || []).forEach(function (shot) {
+        if (!shot) return;
+        var same = titled[shot.title] || (titled[shot.title] = []);
         ['after', 'before'].forEach(function (side) {
-          if (shot && shot[side]) out[shot[side].id] = b.id + ' ' + (i + 1) + ' ' + side;
+          if (shot[side]) out.byId[shot[side].id] = { strip: b.id, title: shot.title, at: same.length, side: side };
         });
+        same.push(shot);
       });
     });
     return out;
   }
-  var has = Object.prototype.hasOwnProperty;
-  var was = places(prevBoard);
-  var now = places(nextBoard);
-  var idAt = {};
-  Object.keys(now).forEach(function (id) { idAt[now[id]] = id; });
+  var was = screens(prevBoard);
+  var now = screens(nextBoard);
   return (pendingComments || []).map(function (c) {
-    if (!c || has.call(now, c.blockId) || !has.call(was, c.blockId) || !has.call(idAt, was[c.blockId])) return c;
-    return Object.assign({}, c, { blockId: idAt[was[c.blockId]] });
+    var from = c && !now.byId[c.blockId] ? was.byId[c.blockId] : null;
+    if (!from) return c;
+    var before = was.titled[from.strip][from.title];
+    var after = (now.titled[from.strip] && now.titled[from.strip][from.title]) || [];
+    var block = after.length === before.length ? after[from.at][from.side] : null;
+    return block ? Object.assign({}, c, { blockId: block.id }) : c;
   });
 }
