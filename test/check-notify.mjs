@@ -2,7 +2,7 @@
 //
 // NO REAL NOTIFICATION MAY EVER FIRE FROM THIS SUITE. Every check below stubs
 // `osascript` with a fake executable placed first on PATH -- the exact shape
-// test/check-install.mjs already uses for `claude` and `launchctl` (STUB_CLAUDE /
+// test/install-harness.mjs already uses for `claude` and `launchctl` (STUB_CLAUDE /
 // STUB_LAUNCHCTL, and the fakeNvm PATH-prepend for `node`) -- so `execFile('osascript',
 // ...)` in src/notify.mjs resolves to the stub, never to /usr/bin/osascript. The stub
 // records its argv to a log file this check reads back; nothing here ever calls the

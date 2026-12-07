@@ -19,7 +19,7 @@
 // workDir, with $HOME itself pointed at a fake directory for the duration of every
 // install.sh run and every launcher invocation — never this repo's own tree, and never
 // the real ~/Applications, ~/Library/LaunchAgents or ~/.config/claude-board. See
-// test/check-install.mjs's REAL_PATHS guard and its own header comment for why that
+// test/install-harness.mjs's REAL_PATHS guard and its own header comment for why that
 // discipline matters; this file follows the same rule without duplicating the guard,
 // since it never touches a real path in the first place (HOME itself is fake, and every
 // default install.sh would otherwise resolve — LaunchAgents, Applications, skills, the
@@ -80,7 +80,7 @@ const launchctlStub = writeStub(binDir, 'launchctl-stub.mjs', STUB_LAUNCHCTL);
 
 // install.sh refuses to report success until the daemon answers /api/health (and
 // /api/probe/documents after it), and launchctl is stubbed (starts nothing) -- so this
-// stands in for it, exactly like test/check-install.mjs's own healthStub.
+// stands in for it, exactly like test/install-harness.mjs's own healthStub.
 //
 // The gate checks WHICH daemon answered, not just that one did (src/server.mjs's DAEMON_ID,
 // a digest of the daemon's own program path), so the stub has to name the identity every
