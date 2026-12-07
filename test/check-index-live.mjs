@@ -37,7 +37,8 @@ import path from 'node:path';
 import http from 'node:http';
 import { SECRET_HEADER } from '../src/secret.mjs';
 import { startServer } from '../src/server.mjs';
-import { renderMissionsPage } from '../src/indexpage.mjs';
+import { renderMissionsPage, buildThreadIndex, renderThreadRows } from '../src/indexpage.mjs';
+import { listBoards } from '../src/store.mjs';
 import { StandInEvent, fetchSettler, parseHTML } from './dom-stand-in.mjs';
 import { check, runMain, secretHome, writeStub, rawRequest, projectFor, pageHarness, postBoard, sleep } from './support.mjs';
 
@@ -58,6 +59,42 @@ writeStub(stubDir, 'osascript', '#!/bin/sh\nexit 0\n');
 process.env.PATH = `${stubDir}:${process.env.PATH}`;
 
 const QUESTION = prompt => ({ kind: 'question', prompt, widget: 'single', options: [{ label: 'Yes' }] });
+
+const authed = { headers: { [SECRET_HEADER]: SECRET } };
+
+/** Runs `fn` and answers the board files the daemon tried to parse and could not read, by
+ * name: the store warns once per failed parse, so with every file but the ones a check
+ * changed made unreadable (`othersUnreadable`), this is a count of the other files parsed. */
+async function failedParses(fn) {
+  const real = console.warn;
+  const failed = [];
+  console.warn = (...args) => {
+    const m = /skipping unreadable store file boards\/(\S+):/.exec(args.join(' '));
+    if (m) failed.push(m[1]);
+    else real(...args);
+  };
+  try {
+    await fn();
+  } finally {
+    console.warn = real;
+  }
+  return failed;
+}
+
+/** Runs `fn` with every board file but `keep` (file names) unreadable to this process, and
+ * restores their modes after. A mode change moves neither a file's size, mtime nor inode. */
+async function othersUnreadable(keep, fn) {
+  const boardsDir = path.join(home, 'boards');
+  const modes = readdirSync(boardsDir).filter(f => f.endsWith('.json') && !keep.includes(f))
+    .map(f => [f, statSync(path.join(boardsDir, f)).mode]);
+  assert.ok(modes.length > 0, 'setup failure: there must be other board files to leave unread');
+  try {
+    for (const [f] of modes) chmodSync(path.join(boardsDir, f), 0o000);
+    return await fn();
+  } finally {
+    for (const [f, mode] of modes) chmodSync(path.join(boardsDir, f), mode);
+  }
+}
 
 /** ADR 105: the Master switch ships off, so `ensure` (and the widget's own toggle,
  * which posts the same route) would no-op on a fresh document without this. */
@@ -238,38 +275,80 @@ async function main() {
 
     await check('an unchanged store answers the poll without parsing a single board document', async () => {
       // What makes this route cheap enough to answer every fifteen seconds for every open
-      // index (ADR 77). `listBoards` is a synchronous read and parse of every board
-      // document -- and a page board's document can be megabytes -- on the same event loop
-      // as every blocked /wait and every SSE heartbeat. `GET /` paid that once per
-      // navigation; a poll would pay it forever.
+      // index (ADR 77), and the Boards list and Home cheap to open: a parse of every board
+      // document -- and a page board's document can be megabytes -- runs on the same event
+      // loop as every blocked /wait and every SSE heartbeat.
       //
       // Proved by taking the documents away underneath the daemon rather than by timing
       // anything: with the files unreadable, a route that still parsed them could not
-      // possibly return the same rows. The fingerprint (readdir + stat, no open) is
-      // unaffected by the mode change, so a route that short-circuits on it answers
-      // exactly as before.
+      // possibly return the same rows, and the store warns for each one it failed to read.
+      // The board summaries' stamp (size, mtime, inode, read by a stat) is unaffected by
+      // the mode change, so a route built on them answers exactly as before.
       const before = JSON.parse((await rawRequest(port, 'GET', '/api/index/rows', { headers: { [SECRET_HEADER]: SECRET } })).body);
       assert.match(before.html, /class="thread-item/, 'setup failure: there must be rows to serve');
+      const listBefore = (await rawRequest(port, 'GET', '/boards', authed)).body;
+      const waitingBefore = JSON.parse((await rawRequest(port, 'GET', '/api/waiting', authed)).body).waiting;
 
-      const boardsDir = path.join(home, 'boards');
-      const files = readdirSync(boardsDir).filter(f => f.endsWith('.json'));
-      const modes = files.map(f => [f, statSync(path.join(boardsDir, f)).mode]);
-      try {
-        for (const [f] of modes) chmodSync(path.join(boardsDir, f), 0o000);
+      const failed = await failedParses(() => othersUnreadable([], async () => {
         const after = JSON.parse((await rawRequest(port, 'GET', '/api/index/rows', { headers: { [SECRET_HEADER]: SECRET } })).body);
         assert.equal(after.html, before.html,
-          'an unchanged store must be answered from the fingerprint, without opening a board document');
-      } finally {
-        for (const [f, mode] of modes) chmodSync(path.join(boardsDir, f), mode);
+          'an unchanged store must be answered from the board summaries, without opening a board document');
+        assert.equal((await rawRequest(port, 'GET', '/boards', authed)).body, listBefore, 'and so must the Boards list');
+        assert.deepEqual(JSON.parse((await rawRequest(port, 'GET', '/api/waiting', authed)).body).waiting, waitingBefore, 'and the waiting rows');
+        assert.equal((await rawRequest(port, 'GET', '/', authed)).status, 200, 'and Home');
+      }));
+      assert.deepEqual(failed, [], 'no board file is parsed when none changed');
+    });
+
+    await check('one board file changed on disk: the next read of the Boards list, its rows, the waiting rows and Home parses that file and no other', async () => {
+      const posted = await postBoard(port, SECRET, { title: 'Changed on disk', blocks: [QUESTION('Still?')], cwd: projectFor(workDir, 'iota') });
+      const READS = ['/boards', '/api/index/rows', '/api/waiting', '/'];
+      for (const route of READS) assert.equal((await rawRequest(port, 'GET', route, authed)).status, 200);
+
+      const name = `${posted.boardId}.json`;
+      const file = path.join(home, 'boards', name);
+      const stored = JSON.parse(readFileSync(file, 'utf8'));
+      stored.title = 'Renamed on disk by another writer';
+      const bodies = {};
+      const failed = await failedParses(() => othersUnreadable([name], async () => {
+        writeFileSync(file, JSON.stringify(stored, null, 2));
+        for (const route of READS) {
+          const r = await rawRequest(port, 'GET', route, authed);
+          assert.equal(r.status, 200, `${route} answers`);
+          bodies[route] = r.body;
+        }
+      }));
+      assert.deepEqual(failed, [], 'no other board file is parsed');
+      assert.ok(bodies['/boards'].includes('Renamed on disk by another writer'), 'the changed file is parsed: the Boards list shows its new title');
+      assert.ok(JSON.parse(bodies['/api/index/rows']).html.includes('Renamed on disk by another writer'), 'and so do its rows');
+      assert.ok(JSON.parse(bodies['/api/waiting']).waiting.some(w => w.boardId === posted.boardId && w.title === 'Renamed on disk by another writer'), 'and the waiting rows');
+    });
+
+    await check('the Boards list\'s rows equal an uncached build on the same store, a thread across two boards included', async () => {
+      const first = await postBoard(port, SECRET, { title: 'One thread, first board', blocks: [QUESTION('First?')], cwd: projectFor(workDir, 'kappa') });
+      const second = await postBoard(port, SECRET, { title: 'One thread, second board', thread: first.thread, blocks: [{ kind: 'markdown', text: 'settled' }], cwd: projectFor(workDir, 'kappa') });
+      assert.notEqual(second.boardId, first.boardId, 'setup failure: two boards');
+      assert.equal(second.thread, first.thread, 'setup failure: in one thread');
+
+      for (const query of ['', 'kappa']) {
+        const expected = renderThreadRows({ threads: buildThreadIndex(listBoards(home)), query });
+        const q = query ? `?q=${query}` : '';
+        assert.equal(JSON.parse((await rawRequest(port, 'GET', `/api/index/rows${q}`, authed)).body).html, expected, `the rows endpoint, query "${query}"`);
+        const page = (await rawRequest(port, 'GET', `/boards${q}`, authed)).body;
+        const open = `<div class="thread-list" data-query="${query}">\n    `;
+        const at = page.indexOf(open) + open.length;
+        assert.ok(at >= open.length, 'setup failure: the page holds its thread list');
+        assert.equal(page.slice(at, at + expected.length + '\n  </div>'.length), `${expected}\n  </div>`, `the Boards list, query "${query}"`);
       }
+      const row = JSON.parse((await rawRequest(port, 'GET', '/api/index/rows?q=kappa', authed)).body).html;
+      assert.equal((row.match(/class="thread-item/g) || []).length, 1, 'the two boards are one row');
     });
 
     await check('a store that HAS changed is re-read, however cheap the unchanged case is', async () => {
-      // The other direction, and the one that matters more: a fingerprint that ever says
-      // "nothing changed" when something did is an index that lies, which is the whole
-      // defect this ticket exists to fix. Both edges a board can move on -- a new file,
-      // and an existing file rewritten -- are checked, since they fingerprint differently
-      // (the directory listing versus one entry's size and mtime).
+      // The other direction, and the one that matters more: a summary kept when its file
+      // changed is an index that lies. Both edges a board can move on -- a new file, and
+      // an existing file rewritten -- are checked, since they show differently (the
+      // directory listing versus one entry's size, mtime and inode).
       const before = JSON.parse((await rawRequest(port, 'GET', '/api/index/rows', { headers: { [SECRET_HEADER]: SECRET } })).body);
 
       const posted = await postBoard(port, SECRET, { title: 'Freshly posted', blocks: [QUESTION('New?')], cwd: projectFor(workDir, 'eta') });
@@ -284,11 +363,12 @@ async function main() {
     });
 
     await check('criterion 9: a round whose wait LAPSES settles its row, with nothing else writing to the store', async () => {
-      // The gap a directory fingerprint cannot see, and the one status change that happens
-      // with no write behind it. `readBoard` sweeps a lapsed awaited round in MEMORY --
-      // "a sweep on read rather than a write on read" -- so when the wait dies the row's
-      // live dot and rounds-left badge change while the file stays byte-identical: same
-      // size, same mtime, same listing.
+      // The one status change that happens with no write behind it, so no file stamp can
+      // see it. A lapsed awaited round is swept in MEMORY at each read -- "a sweep on read
+      // rather than a write on read" -- so when the wait dies the row's live dot and
+      // rounds-left badge change while the file stays byte-identical: same size, same
+      // mtime, same listing. The board summaries hold the round as stored and settle the
+      // clock at each read.
       //
       // Reachable whenever a round lapses with no agent parked in /wait, which is the
       // ordinary abandoned session: the reviewer closed the terminal, or the MCP call was
@@ -307,16 +387,19 @@ async function main() {
         assert.equal(live.getAttribute('data-live'), 'true');
         assert.equal(live.getAttribute('data-rounds-left'), '1');
 
-        // Bring its deadline in close. This IS a write, so the fingerprint moves -- the
+        // Bring its deadline in close. This IS a write, so the file's stamp moves -- the
         // point is what happens AFTER it, with nothing touching the store at all.
         const file = readdirSync(path.join(home, 'boards')).find(f => f.startsWith(posted.boardId));
         const stored = JSON.parse(readFileSync(path.join(home, 'boards', file), 'utf8'));
         stored.rounds[0].awaitDeadline = new Date(Date.now() + 250).toISOString();
         writeFileSync(path.join(home, 'boards', file), JSON.stringify(stored));
 
-        await tab.tick(); // still live, and this is the poll that caches it
+        await tab.tick(); // still live, and this is the read that summarizes the file
         assert.equal(rowFor(tab.document, posted.thread).getAttribute('data-live'), 'true',
           'setup failure: the wait must still be alive at this point');
+        const waitingOf = async () => JSON.parse((await rawRequest(port, 'GET', '/api/waiting', authed)).body).waiting
+          .some(w => w.boardId === posted.boardId);
+        assert.equal(await waitingOf(), true, 'setup failure: the round is on the waiting rows while its wait lives');
         const printBefore = statSync(path.join(home, 'boards', file)).mtimeMs;
 
         await sleep(400); // the wait dies, and NOTHING writes
@@ -328,20 +411,10 @@ async function main() {
         assert.equal(settled.getAttribute('data-live'), 'false', 'criterion 9: the row settles within one tick');
         assert.equal(settled.getAttribute('data-rounds-left'), '0', 'and the reviewer is no longer told they owe a trip');
         assert.equal(settled.querySelector('.rounds-left-badge'), null);
+        assert.equal(await waitingOf(), false, 'and the waiting rows drop the round on the next read');
       } finally {
         tab.restoreFetch();
       }
-    });
-
-    await check('two indexes polling under different filters do not serve each other\'s rows', async () => {
-      // The cache is one entry, keyed by fingerprint AND query. A cache keyed on the
-      // fingerprint alone would hand a filtered index the unfiltered list the moment
-      // another tab polled, silently undoing a filter the reader is looking at.
-      const all = JSON.parse((await rawRequest(port, 'GET', '/api/index/rows', { headers: { [SECRET_HEADER]: SECRET } })).body);
-      const filtered = JSON.parse((await rawRequest(port, 'GET', '/api/index/rows?q=eta', { headers: { [SECRET_HEADER]: SECRET } })).body);
-      const allAgain = JSON.parse((await rawRequest(port, 'GET', '/api/index/rows', { headers: { [SECRET_HEADER]: SECRET } })).body);
-      assert.notEqual(filtered.html, all.html, 'the filtered poll must not be answered from the unfiltered cache');
-      assert.equal(allAgain.html, all.html, 'and the unfiltered one must not be answered from the filtered cache');
     });
 
     // ---------------------------------------------------------------------------------

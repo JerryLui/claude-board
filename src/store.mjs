@@ -18,9 +18,9 @@
 // corrupt a board: a reader always sees either the old or the new content, never a
 // partial one.
 
-import { readFileSync, openSync, writeSync, fsyncSync, closeSync, renameSync, mkdirSync, readdirSync, unlinkSync, existsSync, statSync, rmSync } from 'node:fs';
+import { readFileSync, openSync, writeSync, fsyncSync, fstatSync, closeSync, renameSync, mkdirSync, readdirSync, unlinkSync, existsSync, statSync, rmSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { closeLapsedAwaitedRounds } from './badge.mjs';
+import { closeLapsedAwaitedRounds, questionBlocks } from './badge.mjs';
 import { SHARED_ASSETS, ASSET_NAME, assetsNamedBy } from './assets.mjs';
 import { IMAGE_NAME } from './images.mjs';
 import path from 'node:path';
@@ -195,14 +195,20 @@ function eachMissionKey(home, visit) {
   }
 }
 
-/** Every readable mission record. */
+/** Every readable mission record, a copy per call. Reads only the record files that
+ * changed since the last call (`memoizedDir` below); one that will not read is skipped,
+ * warned once per change. */
 export function listMissions(home = boardHome()) {
-  const missions = [];
-  eachMissionKey(home, key => {
-    const m = readMission(key, home);
-    if (m && m.key === key) missions.push(m);
-  });
-  return missions;
+  return memoizedDir(missionsDir(home), f => {
+    const key = f.slice(0, -'.json'.length);
+    try {
+      const m = readMission(key, home);
+      return m && m.key === key ? m : null;
+    } catch (err) {
+      console.warn(`claude-board: skipping unreadable store file missions/${f}: ${(err && err.message) || err}`);
+      return null;
+    }
+  }).map(m => structuredClone(m));
 }
 
 /** Rewrites every mission record from before ADR 130 as `releasedRecord` reads it, once the
@@ -282,11 +288,14 @@ export function readBoardImage(id, name, home = boardHome()) {
  * The fsync is what makes the rename's atomicity mean anything after a hard stop: the
  * daemon runs under launchd `KeepAlive` and is SIGKILLed on reload, and a rename that
  * lands before the data it renames leaves a zero-length or truncated board file behind
- * — which is exactly the corrupt file listBoards below has to survive. */
+ * — which is exactly the corrupt file listBoards below has to survive. Answers the written
+ * file's stat, taken before the rename, so it is the stat of what was written and nothing
+ * else's. */
 function atomicWrite(targetPath, contents) {
   mkdirSync(path.dirname(targetPath), { recursive: true, mode: DIR_MODE });
   const tmp = `${targetPath}.tmp-${process.pid}-${randomBytes(4).toString('hex')}`;
   const fd = openSync(tmp, 'wx', FILE_MODE);
+  let stat;
   try {
     // Looped on the returned count. `fs.writeSync` issues exactly one
     // write(2) and returns the byte count -- it does not loop, and a short write
@@ -302,10 +311,12 @@ function atomicWrite(targetPath, contents) {
       off += n;
     }
     fsyncSync(fd);
+    stat = fstatSync(fd);
   } finally {
     closeSync(fd);
   }
   renameSync(tmp, targetPath);
+  return stat;
 }
 
 /** Whether board `id` is in the store, by its file alone: a mission's board is chosen on
@@ -320,10 +331,11 @@ export function readBoard(id, home = boardHome()) {
   try {
     const raw = readFileSync(boardPath(id, home), 'utf8');
     const board = JSON.parse(raw);
-    // Every reader of a stored board comes through here (listBoards below reads
-    // its entries with this function too), which is why the one fact a stored
-    // board cannot know about itself is applied here rather than at each of the
-    // five surfaces that would otherwise each need its own clock: a round whose
+    // Every reader of a whole stored board comes through here (listBoards below
+    // reads its entries with this function too, and the board summaries below apply
+    // the same sweep at each read), which is why the one fact a stored board cannot
+    // know about itself is applied here rather than at each of the five surfaces
+    // that would otherwise each need its own clock: a round whose
     // wait has already died stops being awaited. See closeLapsedAwaitedRounds
     // (src/badge.mjs) for why the flag moves and the deadline stays.
     closeLapsedAwaitedRounds(board);
@@ -336,7 +348,9 @@ export function readBoard(id, home = boardHome()) {
 
 export function writeBoard(board, home = boardHome()) {
   ensureDirs(home);
-  atomicWrite(boardPath(board.id, home), JSON.stringify(board, null, 2));
+  const stat = atomicWrite(boardPath(board.id, home), JSON.stringify(board, null, 2));
+  const stamp = stampOf(stat);
+  memoFor(boardsDir(home)).set(`${board.id}.json`, { stamp, value: summarize(board, stamp) });
   return board;
 }
 
@@ -404,43 +418,146 @@ export function readPage(id, home = boardHome()) {
   }
 }
 
-/** A cheap fingerprint of the boards directory: name, size and mtime of every stored
- * board, and nothing read or parsed. Two calls returning the same string mean no board
- * was added, removed, or written since the first — which is what lets a caller that would
- * otherwise `listBoards` skip the walk entirely.
- *
- * This exists for `GET /api/index/rows` (ADR.md entry 77), which every open index polls
- * every fifteen seconds. `listBoards` is a synchronous `readFileSync` + `JSON.parse` of
- * every board document on the event loop, and a page board's document can run to
- * megabytes — a cost `GET /` paid once per navigation and a poll would otherwise pay
- * forever, stalling every `/wait` long-poll and SSE heartbeat in the process. Almost
- * every tick finds nothing changed, so almost every tick now costs one `readdir` and a
- * `stat` per file.
- *
- * `mtimeMs` and `size` together rather than either alone: HFS+ and some network stores
- * carry second-resolution mtimes, so two writes inside one second can share a stamp, and
- * the size is what separates them when the content genuinely changed. A same-second write
- * that changes neither size nor mtime is the residual miss, and it costs one poll of
- * staleness — a fifteen-second-old index, which is the freshness the ADR promises anyway.
- *
- * Degrades to a unique string on any error, so an unreadable directory or a file that
- * vanished mid-walk always reads as "changed" and the caller falls through to the real
- * walk. Never the reverse: this must not be able to claim nothing changed when something
- * did. */
-export function storeFingerprint(home = boardHome()) {
+// --- what a file holds, read once per change ---
+//
+// Each stored file's reading is kept in daemon memory under its stamp, its size, mtime and
+// inode, and read again only once the stamp moves: a write lands a new inode (atomicWrite
+// renames a temp file over the old one), so a write by any process moves it. A walk of the
+// store then costs a readdir and a stat per file, and parses only the files that changed.
+// Nothing here outlives the process: a restart reads each file once more.
+const fileMemos = new Map(); // directory -> Map(file name -> { stamp, value })
+
+const stampOf = stat => `${stat.size}:${stat.mtimeMs}:${stat.ino}`;
+
+function memoFor(dir) {
+  let memo = fileMemos.get(dir);
+  if (!memo) fileMemos.set(dir, (memo = new Map()));
+  return memo;
+}
+
+/** What `read(stamp)` made of file `f` of `dir` at its current `stat`, read only when the
+ * stamp moved since the last read. A read that answers `undefined` (the file went between
+ * the stat and the read) is not kept. */
+function memoized(dir, f, stat, read) {
+  const memo = memoFor(dir);
+  const stamp = stampOf(stat);
+  const held = memo.get(f);
+  if (held && held.stamp === stamp) return held.value;
+  const value = read(stamp);
+  if (value === undefined) memo.delete(f);
+  else memo.set(f, { stamp, value });
+  return value;
+}
+
+/** `memoized` over every stored `.json` file of `dir`, temp files left out, in directory
+ * order; files no longer there are forgotten. A value of null is left out of the answer. */
+function memoizedDir(dir, read) {
+  let names;
   try {
-    const dir = boardsDir(home);
-    const files = readdirSync(dir).filter(f => f.endsWith('.json') && !f.includes('.tmp-')).sort();
-    const parts = [];
-    for (const f of files) {
-      const s = statSync(path.join(dir, f));
-      parts.push(`${f}:${s.size}:${s.mtimeMs}`);
-    }
-    return parts.join('|');
+    names = readdirSync(dir);
   } catch (err) {
-    if (err && err.code === 'ENOENT') return ''; // no store yet: a real, stable state
-    return `unreadable:${Date.now()}:${Math.random()}`;
+    if (err.code !== 'ENOENT') throw err;
+    fileMemos.delete(dir);
+    return [];
   }
+  const memo = memoFor(dir);
+  const seen = new Set();
+  const values = [];
+  for (const f of names) {
+    if (!f.endsWith('.json') || f.includes('.tmp-')) continue;
+    let stat;
+    try {
+      stat = statSync(path.join(dir, f));
+    } catch {
+      continue; // gone between the readdir and the stat
+    }
+    seen.add(f);
+    const value = memoized(dir, f, stat, stamp => read(f, stamp));
+    if (value) values.push(value);
+  }
+  for (const f of memo.keys()) if (!seen.has(f)) memo.delete(f);
+  return values;
+}
+
+/** A board's summary: the fields the Boards list, the waiting rows and the mission views
+ * read, never its stage html. Its rounds as stored; `blocks` its question blocks alone,
+ * flattened, each with what an asker reads (`questionBlocks` reads them as it reads a
+ * board's); `stamp` the file's. Round state that hangs on the clock is not settled here:
+ * `atRead` settles it at each read. */
+function summarize(board, stamp) {
+  if (!board || typeof board !== 'object') return null;
+  const questions = questionBlocks({ blocks: Array.isArray(board.blocks) ? board.blocks : [] });
+  return deepFreeze(JSON.parse(JSON.stringify({
+    id: board.id,
+    thread: board.thread,
+    cwd: board.cwd,
+    title: board.title,
+    createdAt: board.createdAt,
+    updatedAt: board.updatedAt,
+    session: board.session,
+    mission: board.mission,
+    rounds: Array.isArray(board.rounds) ? board.rounds : [],
+    blocks: questions.map(q => ({
+      kind: 'question',
+      id: q.id,
+      round: q.round,
+      widget: q.widget,
+      action: q.action,
+      options: (Array.isArray(q.options) ? q.options : []).map(o => ({ label: o && o.label })),
+    })),
+    stamp,
+  })));
+}
+
+function deepFreeze(value) {
+  if (value && typeof value === 'object') {
+    for (const v of Object.values(value)) deepFreeze(v);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+/** `summary` as it reads at `nowMs`: a round whose wait has lapsed reads unawaited, as
+ * `readBoard` reads it. A fresh object per read, so the clock never lands in the memo. */
+function atRead(summary, nowMs) {
+  const view = { ...summary, rounds: summary.rounds.map(r => ({ ...r })) };
+  closeLapsedAwaitedRounds(view, nowMs);
+  return view;
+}
+
+/** The summary of board file `f`, or null when it will not parse, warned once per stamp. */
+function readSummary(f, stamp, home) {
+  try {
+    return summarize(JSON.parse(readFileSync(boardPath(f.slice(0, -'.json'.length), home), 'utf8')), stamp);
+  } catch (err) {
+    if (err && err.code === 'ENOENT') return undefined;
+    console.warn(`claude-board: skipping unreadable store file boards/${f}: ${(err && err.message) || err}`);
+    return null;
+  }
+}
+
+/** Every stored board's summary (`summarize`) as it reads at `nowMs`, in directory order,
+ * a file that will not parse left out. Parses only the board files that changed since the
+ * last call. */
+export function boardSummaries(home = boardHome(), nowMs = Date.now()) {
+  return memoizedDir(boardsDir(home), (f, stamp) => readSummary(f, stamp, home)).map(s => atRead(s, nowMs));
+}
+
+/** Board `id`'s summary as it reads at `nowMs`, or null when it is not stored or will not
+ * parse. Parses the file only when it changed since it was last read. */
+export function boardSummary(id, home = boardHome(), nowMs = Date.now()) {
+  const file = boardPath(id, home);
+  const f = path.basename(file);
+  let stat;
+  try {
+    stat = statSync(file);
+  } catch (err) {
+    if (err.code !== 'ENOENT') throw err;
+    memoFor(boardsDir(home)).delete(f);
+    return null;
+  }
+  const summary = memoized(boardsDir(home), f, stat, stamp => readSummary(f, stamp, home));
+  return summary ? atRead(summary, nowMs) : null;
 }
 
 export function listBoards(home = boardHome()) {
