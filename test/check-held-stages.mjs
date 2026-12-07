@@ -16,16 +16,22 @@
 //   - Pull-out on a held frame starts a fill and says why nothing opened, on the control and
 //     in a note beside it, until the frame is filled by that fill or any later one, a round
 //     push that keeps the frame keeping both;
-//   - a fill reads the stages it fills, not every stage on the board.
+//   - a fill reads the stages it fills, not every stage on the board;
+//   - the page as served holds every stage outside the round it opens on (ADR 164), the
+//     archived file keeps them all, and a pager flip reads the arriving round's stages
+//     once, after which a comment, an anchor, Pull-out, the Lens and the frame's height
+//     work on them as on a stage the page loaded with.
 
 import assert from 'node:assert/strict';
-import { rmSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
+import path from 'node:path';
 import { startServer } from '../src/server.mjs';
+import { holdRoundsOffScreen, renderBoardPage } from '../src/render.mjs';
 import { readBoard } from '../src/store.mjs';
 import { computeBoardPatch } from '../src/patch.mjs';
 import { SECRET_HEADER } from '../src/secret.mjs';
 import { styles } from '../src/styles.mjs';
-import { parseHTML, resolveComputedProperty } from './dom-stand-in.mjs';
+import { StandInEvent, parseHTML, resolveComputedProperty, withFrameClock } from './dom-stand-in.mjs';
 import {
   boardDataOf, check, openSseClient, pageHarness, postBoard, rawRequest, renderedMarkup, runMain,
   secretFetch, secretHome, waitFor, writeHeaders,
@@ -159,7 +165,7 @@ async function main() {
   ({ server, port } = await startServer({ home, port: 0 }));
   base = `http://127.0.0.1:${port}`;
 
-  await check('a reconnect after several missed rounds reads the page once for every stage the catch-up brought in, and a push landing while that read is out joins it', async () => {
+  await check('a reconnect after several missed rounds reads the page once for the stages the catch-up brought into the round on screen, a push landing while that read is out joins it, and each missed round off screen is read when the pager shows it', async () => {
     const { boardId } = await post({ title: 'Missed rounds', blocks: [{ kind: 'markdown', text: 'Round one' }, stage('<p>ROUND-ONE</p>')] });
     const { document, es } = await openTab(boardId);
     const sse = await openStream(boardId, '?stages=held');
@@ -189,12 +195,25 @@ async function main() {
       release();
       await settle();
       assert.deepEqual(reads.filter(u => !fills(reads).includes(u)), [`/b/${boardId}?stages=held`], 'the one catch-up, with every stage held');
-      assert.equal(fills(reads).length, 1, 'and none after it, since it asked for every frame left held');
-      assert.deepEqual(named(fills(reads)[0]).sort(), missed.map(b => b.sha).sort(), 'naming each stage the missed rounds brought in');
+      assert.equal(fills(reads).length, 1, 'and none after it, since it asked for every frame left held on screen');
+      const onScreen = missed.filter(b => b.round === 4);
+      assert.deepEqual(named(fills(reads)[0]), onScreen.map(b => b.sha), 'naming the stage of the round on screen alone');
+      for (const b of missed) {
+        const frame = frameOf(document, b.id);
+        assert.ok(frame, `setup failure: round ${b.round}'s stage never reached the page`);
+        assert.equal(frame.hasAttribute('data-held'), b.round !== 4, `round ${b.round}'s frame is ${b.round === 4 ? 'filled' : 'still held, off screen'}`);
+      }
+      const { click } = await pageHarness();
+      for (const n of [3, 2]) {
+        const before = fills(reads).length;
+        click(document.querySelector('button[data-step="-1"]'));
+        await settle();
+        const round = missed.filter(b => b.round === n);
+        assert.deepEqual(fills(reads).slice(before).map(named), [round.map(b => b.sha)], `the pager showing round ${n} reads its stage once`);
+      }
     }, { gate: url => (fills([url]).length ? slow : null) });
     for (const b of missed) {
       const frame = frameOf(document, b.id);
-      assert.ok(frame, `setup failure: round ${b.round}'s stage never reached the page`);
       assert.equal(frame.hasAttribute('data-held'), false, `round ${b.round}'s frame is filled`);
       assert.ok(frame.getAttribute('srcdoc').includes(b.html), `with round ${b.round}'s own stage`);
     }
@@ -575,6 +594,124 @@ async function main() {
       assert.match(frame.getAttribute('srcdoc'), /STAGE-C-AMENDED/, 'with the stage the board holds now');
       assert.equal(frame.getAttribute('data-sha'), amended.sha, 'and named by its sha');
       blocks.filter((_, i) => i !== 2).forEach((b, i) => assert.equal(frameOf(document, b.id), others[i], 'the other stages keep their frames'));
+    });
+  });
+
+  await check('the live route serves the stages of the round it opens on, every other round\'s frames empty and held, and the archived file keeps every stage whole (ADR 164)', async () => {
+    const title = 'Rounds off screen';
+    const { boardId } = await post({ title, blocks: [{ kind: 'markdown', text: 'One' }, stage('<p>ROUND-ONE</p>')] });
+    await post({ boardId, title, blocks: [{ kind: 'markdown', text: 'Two' }, stage('<p>ROUND-TWO</p>')] });
+    await post({ boardId, title, blocks: [yesNo('Ship it?'), stage('<p>ROUND-THREE</p>')] });
+    const board = stored(boardId);
+    const served = await (await daemonFetch(`${base}/b/${boardId}`)).text();
+    const archived = readFileSync(path.join(home, 'pages', `${boardId}.html`), 'utf8');
+    assert.equal(served, renderBoardPage(holdRoundsOffScreen(board)), 'the served page is the render with the rounds off screen held');
+    assert.equal(archived, renderBoardPage(board), 'the archived file is the full render');
+    assert.equal(boardDataOf(served), boardDataOf(archived), 'and the two inline the same board');
+    const page = parseHTML(served);
+    const shelf = parseHTML(archived);
+    const marker = b => /<p>([A-Z-]+)<\/p>/.exec(b.html)[1];
+    assert.equal(page.querySelector('.round.round-current').getAttribute('data-round'), '3', 'the page opens on the round whose stages it carries');
+    for (const b of board.blocks.filter(b => b.kind === 'html')) {
+      const frame = page.querySelector(`iframe.html-stage[data-sha="${b.sha}"]`);
+      if (b.round === 3) {
+        assert.ok((frame.getAttribute('srcdoc') || '').includes(b.html), 'the round on screen\'s stage is whole');
+        assert.equal(frame.hasAttribute('data-held'), false, 'and not held');
+      } else {
+        assert.equal(frame.hasAttribute('data-held'), true, `round ${b.round}'s frame is held`);
+        assert.equal(frame.getAttribute('srcdoc'), null, `and empty`);
+        assert.ok(!served.includes(marker(b)), `round ${b.round}'s stage is nowhere in the served page`);
+      }
+      const kept = shelf.querySelector(`iframe.html-stage[data-sha="${b.sha}"]`);
+      assert.ok((kept.getAttribute('srcdoc') || '').includes(b.html), `the archived file carries round ${b.round}'s stage in its frame`);
+    }
+    assert.equal(shelf.querySelectorAll('iframe.html-stage[data-held]').length, 0, 'and holds no frame');
+    const { document, es } = await openTab(boardId);
+    await withPageReads(async ({ reads, settle }) => {
+      es.dispatch('open', '');
+      await settle();
+      assert.deepEqual(reads, [`/b/${boardId}?stages=held`], 'the tab\'s connect reads no stage: the round on screen came whole');
+    });
+    assert.equal(document.querySelectorAll('iframe.html-stage[data-held]').length, 2, 'and the rounds off screen stay held');
+  });
+
+  await check('a pager flip to a round off screen reads its stages once, and a comment, an anchor, Pull-out, the Lens and the frame\'s height work on a stage filled that way', async () => {
+    const title = 'A filled stage at work';
+    const mock = label => stage(`<div class="mock"><button>${label}</button></div>`);
+    const { boardId } = await post({ title, blocks: [mock('First'), { kind: 'markdown', text: 'Round one' }] });
+    const firstId = stored(boardId).blocks[0].id;
+    // The anchor is minted by the page itself, a click in the stage while round one is
+    // the only round, and sent with round one.
+    const { loadBoard, enableCommentMode } = await pageHarness();
+    const minting = loadBoard(await (await daemonFetch(`${base}/b/${boardId}`)).text());
+    enableCommentMode(minting);
+    const mintFrame = frameOf(minting, firstId);
+    mintFrame.loadSrcdoc();
+    mintFrame.contentDocument.querySelector('button').dispatchEvent(new StandInEvent('click'));
+    const mintForm = minting.getElementById(`comment-form-${firstId}`);
+    assert.ok(mintForm.classList.contains('open'), 'setup failure: the click minted no anchor');
+    const anchor = { kind: 'dom', ref: mintForm.getAttribute('data-anchor-ref'), hint: mintForm.getAttribute('data-anchor-label') };
+    const r = await daemonFetch(`${base}/api/board/${boardId}/submit`, {
+      method: 'POST', headers: writeHeaders(SECRET),
+      body: JSON.stringify({ round: 1, action: 'send', answers: [], comments: [{ blockId: firstId, anchor, text: 'ANCHORED' }] }),
+    });
+    assert.equal(r.status, 200, 'setup failure: round one was not sent');
+    await post({ boardId, title, blocks: [mock('Second'), { kind: 'markdown', text: 'Round two' }] });
+    await post({ boardId, title, blocks: [yesNo('Ship it?')] });
+    const second = stored(boardId).blocks.find(b => b.kind === 'html' && b.round === 2);
+    const first = stored(boardId).blocks.find(b => b.id === firstId);
+    const { document } = await openTab(boardId);
+    const { click } = await pageHarness();
+    const back = () => click(document.querySelector('button[data-step="-1"]'));
+    await withPageReads(async ({ reads, settle }) => {
+      back();
+      await settle();
+      assert.deepEqual(fills(reads), [`/b/${boardId}?stages=${second.sha}`], 'showing round two reads its stage, once');
+      back();
+      await settle();
+      assert.deepEqual(fills(reads).slice(1), [`/b/${boardId}?stages=${first.sha}`], 'showing round one reads its own');
+    });
+    const firstFrame = frameOf(document, firstId);
+    const secondFrame = frameOf(document, second.id);
+    for (const f of [firstFrame, secondFrame]) assert.equal(f.hasAttribute('data-held'), false, 'setup failure: a frame was left held');
+
+    // An anchor: the comment sent on round one's stage pins its element once the stage loads.
+    firstFrame.loadSrcdoc();
+    const firstPins = firstFrame.closest('.html-block').querySelector('.pin-layer').querySelectorAll('.anchor-pin');
+    assert.equal(firstPins.length, 1, 'the sent comment has its pin on the filled stage');
+    assert.equal(firstPins[0].classList.contains('pin-lost'), false, 'resolved, not lost');
+    const firstBox = firstFrame.contentDocument.querySelector('button').getBoundingClientRect();
+    assert.equal(`${firstPins[0].style.left},${firstPins[0].style.top}`, `${firstBox.left}px,${firstBox.top}px`, 'on the element it names');
+
+    // A comment: a click in round two's filled stage opens its form, and queuing it pins the element.
+    click(document.querySelector('button[data-step="1"]'));
+    secondFrame.loadSrcdoc();
+    enableCommentMode(document);
+    const button = secondFrame.contentDocument.querySelector('button');
+    button.dispatchEvent(new StandInEvent('click'));
+    const form = document.getElementById(`comment-form-${second.id}`);
+    assert.ok(form.classList.contains('open'), 'a click in the filled stage opens the block\'s comment form');
+    assert.equal(form.getAttribute('data-anchor-label'), 'Second', 'anchored on the clicked element');
+    form.querySelector('input[type=text]').value = 'on the filled stage';
+    form.dispatchEvent(new StandInEvent('submit'));
+    const pins = secondFrame.closest('.html-block').querySelector('.pin-layer').querySelectorAll('.anchor-pin');
+    assert.equal(pins.length, 1, 'the queued comment has its pin');
+    assert.equal(`${pins[0].style.left},${pins[0].style.top}`, `${button.getBoundingClientRect().left}px,${button.getBoundingClientRect().top}px`, 'on the element clicked');
+
+    // Pull-out and the Lens: the control opens the Lens on the stage the fill brought.
+    const pullOut = secondFrame.closest('.html-block').querySelector('.pull-out');
+    click(pullOut);
+    const lens = document.querySelector('.stage-lens-frame');
+    assert.ok(lens, 'Pull-out opens the Lens');
+    assert.equal(lens.getAttribute('srcdoc'), secondFrame.getAttribute('srcdoc'), 'on a copy of the filled stage');
+    assert.equal(pullOutNote(secondFrame), null, 'with no still-loading note');
+
+    // The frame's height: the filled stage's own report sizes it, folded at the cap.
+    withFrameClock(clock => {
+      secondFrame.contentWindow.parent.postMessage({ cb: 'cb-stage', type: 'height', height: 2000 }, '*');
+      clock.frames();
+      assert.equal(secondFrame.style.height, '600px', 'a 2000px report folds the filled stage at the cap');
+      assert.equal(secondFrame.closest('.html-block').classList.contains('stage-folded'), true, 'and marks it folded');
     });
   });
 }

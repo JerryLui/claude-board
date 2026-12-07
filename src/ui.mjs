@@ -6633,6 +6633,9 @@ export const ui = `
     // the render pass left them as source until this flip. Queued, so it runs
     // after this flip has settled and skips anything already drawn.
     renderMermaidBlocks(section);
+    // The arriving page's stages, held when the page was served (ADR 164), are read now,
+    // in one read with any others still held on it.
+    if (flipped) fillHeldStages();
     refreshPager();
     // ADR.md entry 40's chrome belongs to the page that earned it, so it is
     // re-derived here from whatever the page flipped TO last reported -- after
@@ -8397,20 +8400,30 @@ export const ui = `
    * ('settled'); null when there is none. */
   var stageFill = null;
 
-  /** The sha of each held frame on the page, once each, but those in 'skip'. */
+  /** True when 'frame' sits in the round on screen, or in no round: the page as served
+   * holds every round's stages but that one's (src/render.mjs's holdRoundsOffScreen,
+   * ADR 164), and a round's are read when the pager shows it (goToRound). */
+  function stageOnScreen(frame) {
+    var round = frame.closest('.round[data-round]');
+    return !round || round === roundSectionEl(currentRound);
+  }
+
+  /** The sha of each held frame in the round on screen, once each, but those in 'skip'. */
   function heldStageShas(skip) {
     var shas = [];
     qsa('iframe.html-stage[data-held]', document).forEach(function (frame) {
+      if (!stageOnScreen(frame)) return;
       var sha = frame.getAttribute('data-sha');
       if (sha && shas.indexOf(sha) === -1 && skip.indexOf(sha) === -1) shas.push(sha);
     });
     return shas;
   }
 
-  /** Fills each held frame on the page that no live frame stood in for: a tab that
-   * missed a push holds a stage older than the one a later push sends held, or none
-   * at all, and a catch-up holds every stage it brings in. It reads the page with
-   * those stages alone whole ('?stages=' naming their shas, src/server.mjs's
+  /** Fills each held frame in the round on screen that no live frame stood in for: the
+   * page as served holds every other round's stages, a tab that missed a push holds a
+   * stage older than the one a later push sends held, or none at all, and a catch-up
+   * holds every stage it brings in. A held frame in a round off screen waits for the
+   * pager to show its round (goToRound). It reads the page with those stages alone whole ('?stages=' naming their shas, src/server.mjs's
    * handleGetPage) and puts each stage into the held frames that name its sha, never
    * into a frame by its block: a push that made the frame over under another sha
    * while the read was out has put another stage there.

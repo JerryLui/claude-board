@@ -16,7 +16,7 @@ link where it is worth reading.
 
 | # | Decision | Date | Relations |
 |---|---|---|---|
-| 1 | [Theme selection is client-side only](.agents/adr/0001-theme-selection-is-client-side-only.md) | 2026-07-30 | accepted |
+| 1 | [Theme selection is client-side only](.agents/adr/0001-theme-selection-is-client-side-only.md) | 2026-07-30 | narrowed by 164 |
 | 3 | [References resolve inside a configured allowlist, not only `cwd`](.agents/adr/0003-references-resolve-inside-a-configured-allowlist-not-only.md) | 2026-07-30 | accepted |
 | 4 | [Every command falls back off the board, `/grill` included](.agents/adr/0004-every-command-falls-back-off-the-board-grill.md) | 2026-07-31 | narrowed by 55 |
 | 5 | [This repo ships the protocol, not its callers](.agents/adr/0005-this-repo-ships-the-protocol-not-its-callers.md) | 2026-07-31 | narrowed by 102 |
@@ -57,7 +57,7 @@ link where it is worth reading.
 | 67 | [The pomodoro day runs 05:00 to 05:00, and its rollover ends the loop](.agents/adr/0067-the-pomodoro-day-runs-05-00-to-05-00-and.md) | 2026-08-10 | narrows 8; narrowed by 68 |
 | 68 | [A session that must not start the timer marks itself](.agents/adr/0068-a-session-that-must-not-start-the-timer-marks.md) | 2026-08-10 | narrows 67 |
 | 69 | [A conversation boundary is declared by the agent, and starts a new thread](.agents/adr/0069-a-conversation-boundary-is-declared-by-the-agent.md) | 2026-08-10 | narrowed by 114; amended by 150 |
-| 70 | [A page references its script and styles, content-addressed and never rewritten](.agents/adr/0070-a-page-references-its-script-and-styles-content-addressed.md) | 2026-08-10 | accepted |
+| 70 | [A page references its script and styles, content-addressed and never rewritten](.agents/adr/0070-a-page-references-its-script-and-styles-content-addressed.md) | 2026-08-10 | narrowed by 164 |
 | 71 | [The store is prunable by hand, and the promise not to prune it is dropped](.agents/adr/0071-the-store-is-prunable-by-hand-and-the-promise-is-dropped.md) | 2026-08-10 | relates to 70 |
 | 72 | [The status item is a second process of the same bundle](.agents/adr/0072-status-item-is-a-second-process-of-the.md) | 2026-08-10 | replaces the deleted 9; narrowed by 57 |
 | 73 | [Attended survives a look-away for two minutes](.agents/adr/0073-attended-survives-a-look-away-for-two.md) | 2026-08-10 | narrows 58 |
@@ -108,7 +108,7 @@ link where it is worth reading.
 | 119 | [A stage fits its content and folds past 600px](.agents/adr/0119-a-stage-fits-its-content-and-folds-past-600px.md) | 2026-10-12 | widens 110 |
 | 120 | [One Pull-out in the corner of every rendered block](.agents/adr/0120-one-pull-out-in-the-corner-of-every-rendered-block.md) | 2026-10-12 | relates to 22, 110 |
 | 121 | [An html stage may carry the post limit](.agents/adr/0121-an-html-stage-may-carry-the-post-limit.md) | 2026-10-19 | amends 7; relates to 112, 117; amended by 122; narrowed by 138 |
-| 122 | [A page carries each stage once](.agents/adr/0122-a-page-carries-each-stage-once.md) | 2026-10-19 | amends 121; relates to 32, 42; narrowed by 138 |
+| 122 | [A page carries each stage once](.agents/adr/0122-a-page-carries-each-stage-once.md) | 2026-10-19 | amends 121; relates to 32, 42; narrowed by 138; amended by 164 |
 | 123 | [The board keeps missions beside its rounds](.agents/adr/0123-the-board-keeps-missions-beside-its-rounds.md) | 2026-10-28 | relates to 5, 71, 115; amended by 130, 140, 141; narrowed by 134 |
 | 124 | [The home page is Missions, in columns by state, under one top bar](.agents/adr/0124-the-home-page-is-missions-under-one-top-bar.md) | 2026-10-28 | relates to 30, 46, 87, 98, 123; amended by 137, 161; amended 2026-11-25 for phones |
 | 125 | [A card's Fire and Merge answer a live round; Stop is an order](.agents/adr/0125-a-cards-fire-and-merge-answer-a-live-round.md) | 2026-10-28 | relates to 46, 114, 123, 126; narrowed by 134, 142; amended by 161 |
@@ -148,3 +148,4 @@ link where it is worth reading.
 | 161 | [Parked has its own column, an ended tab reads ended and leaves after 24 hours, and a Fire with a note waits for its session](.agents/adr/0161-parked-has-its-own-column-an-ended-tab-leaves-and-a-fire-with-a-note-waits.md) | 2026-12-01 | amends 124, 125, 131, 147; relates to 128, 129, 140 |
 | 162 | [A landing's changed screens are one strip block: the afters in a row, each before a click away](.agents/adr/0162-a-landings-changed-screens-are-one-strip-block.md) | 2026-12-01 | relates to 121, 122, 132, 133; amended by 163 |
 | 163 | [A strip is a viewer: one screen at a time at full width, with a jump row of the poster's thumbnails](.agents/adr/0163-a-strip-is-a-viewer-one-screen-at-a-time-with-a-jump-row.md) | 2026-12-03 | amends 162; relates to 121, 122 |
+| 164 | [The served page holds the rounds off screen; the archived file stays a full render](.agents/adr/0164-the-served-page-holds-the-rounds-off-screen-the-archive-stays-whole.md) | 2026-12-07 | amends 122; narrows 1, 70; relates to 42 |

@@ -10,8 +10,9 @@
 // are REFERENCED, by the bare content-addressed sibling filenames src/assets.mjs names
 // (ADR 70) -- roughly 430KB a page that used to be written out again for every board. The
 // reference stays a pure function of the JSON, because the names are hashes of payloads
-// fixed at import: the served page, the pages/ file and a fresh render are still the same
-// bytes. It also keeps the page openable from Finder, as long as its folder travels with
+// fixed at import: the pages/ file and a fresh render are still the same bytes, and the
+// page the daemon serves differs from them only by the stages it holds outside the round
+// on screen (holdRoundsOffScreen). It also keeps the page openable from Finder, as long as its folder travels with
 // it -- see src/assets.mjs for why the reference has exactly that one form, and why the
 // script tag is a deferred CLASSIC script rather than a module.
 //
@@ -3009,9 +3010,9 @@ const HELD_STAGE = Symbol('held stage');
  * keeps its state (a paused video its second). A held block's frame goes out empty
  * and marked `data-held`: the tab already holds that stage, and src/ui.mjs puts the
  * live frame in its place (or, for a tab that turns out not to hold it, fills it
- * from the page). Only a push and a tab's own reads of the page are rendered from a
- * held view (src/server.mjs); the page as served and archived carries every stage in
- * its frame. */
+ * from the page). A push, a tab's own reads of the page and the page as served are
+ * rendered from a held view (src/server.mjs), the last holding every round but the one
+ * on screen (holdRoundsOffScreen); the archived page carries every stage in its frame. */
 function stageFrame(block) {
   const sha = block.sha ? ` data-sha="${escAttr(block.sha)}"` : '';
   return block[HELD_STAGE]
@@ -3089,6 +3090,30 @@ export function holdAllStages(board, whole = null) {
     held = true;
     return { ...b, [HELD_STAGE]: true };
   });
+  return held ? { ...board, blocks } : board;
+}
+
+/** The round a board page opens on: its newest (ADR 42). renderBoardPage paints it
+ * current, src/ui.mjs reads it back off the page, and holdRoundsOffScreen keeps its
+ * stages whole. */
+export function roundInView(board) {
+  return board.rounds.length ? board.rounds[board.rounds.length - 1].n : 1;
+}
+
+/** `board` with every html stage held outside the round the page opens on (roundInView):
+ * the page the live route serves (src/server.mjs's handleGetPage, ADR 164). A round's
+ * blocks sit at the top level of `board.blocks`, each naming its round, and a stage nested
+ * in one is held with it. src/ui.mjs fills a round's held stages when the pager shows it
+ * (fillHeldStages). `board` itself when no stage is held. */
+export function holdRoundsOffScreen(board) {
+  const inView = roundInView(board);
+  let held = false;
+  const hold = b => {
+    if (!b.sha) return b;
+    held = true;
+    return { ...b, [HELD_STAGE]: true };
+  };
+  const blocks = board.blocks.map(b => (b.round === inView ? b : mapStages([b], hold)[0]));
   return held ? { ...board, blocks } : board;
 }
 
@@ -3468,8 +3493,7 @@ export function renderRoundSection(board, roundN, commentsByBlock) {
   // next page. current: the board opens on its newest round, so that is the one
   // page rendered visible at first paint (src/styles.mjs hides the rest).
   const fullpage = isPageRound(blocksForRound);
-  const lastRound = board.rounds[board.rounds.length - 1];
-  const current = !!lastRound && lastRound.n === roundN;
+  const current = board.rounds.length > 0 && roundInView(board) === roundN;
   const blocksHtml = blocksForRound.map(b => renderBlock(b, board, commentsByBlock, historical, fullpage)).join('\n');
   // The round's own title, when it has one (src/board.mjs stores it per round). A
   // thread routinely runs several rounds across several branches, and a rail of
@@ -3741,7 +3765,7 @@ export function renderBoardPage(board, { stageHtml = false } = {}) {
   // and whether <body> is laid out as a page board -- so a fresh load can never
   // paint one page and name another. src/ui.mjs's goToRound takes over from
   // here and keeps all three in step for every later flip.
-  const initialRoundInView = board.rounds.length ? board.rounds[board.rounds.length - 1].n : 1;
+  const initialRoundInView = roundInView(board);
   const roundsHtml = board.rounds.map(r => renderRoundSection(board, r.n, commentsByBlock)).join('\n');
   // The page's own copy of the board, the same bytes every live push carries
   // (boardForClient): no `cwd`, no daemon-only bookkeeping, and no stage's html,

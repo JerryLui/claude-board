@@ -71,7 +71,7 @@ import { readAway, isAwayHost } from './away.mjs';
 import { createHandoffStore, handoffTarget, recoveryCommand, awayCommand, HANDOFF_TOKEN_RE, HANDOFF_ORIGIN, AWAY_LINK_TTL_MS, DEFAULT_PORT, DEFAULT_WAIT_TIMEOUT_MS, waitCeilingMs } from './handoff.mjs';
 import { createSigninStore, signinRefusal, startSignin, SIGNIN_STARTED_PAGE, SIGNIN_SPENT_PAGE } from './signin-link.mjs';
 import { createBoard, addRound, amendRound, abandonOpenRounds, roundOwnedBy, roundFolder, folderOfRound, handOverRounds, applySubmit, buildPacket, roundAnswers, dropResolved, resolveComments, questionBlocks, SUPPRESSED, ANSWERS_DELIVERED, roundContentDrifted } from './board.mjs';
-import { renderBoardPage, renderRoundSection, renderBlock, groupCommentsByBlock, renderRefusalPage, renderListFromElsewherePage, renderSignInPage, boardForClient, holdStages, holdAllStages, stageShas, CSP, INDEX_CSP, SIGN_IN_CSP } from './render.mjs';
+import { renderBoardPage, renderRoundSection, renderBlock, groupCommentsByBlock, renderRefusalPage, renderListFromElsewherePage, renderSignInPage, boardForClient, holdStages, holdAllStages, holdRoundsOffScreen, stageShas, CSP, INDEX_CSP, SIGN_IN_CSP } from './render.mjs';
 import { buildThreadIndex, renderIndexPage, renderMissionsPage, renderThreadRows, folderName } from './indexpage.mjs';
 // The one shape rule for "is this round a full-viewport page" (ADR.md entry 33),
 // imported rather than restated so the push path and the page path can never
@@ -1678,9 +1678,16 @@ async function handlePostBoard(req, res, home, sse, stranded, stream, waiting, s
 /** Serve the board page. Reached only by a caller that already presented a credential
  * (gate 4), so it hands out none of its own: nothing about the credential is in the
  * markup, and the `Set-Cookie` a renewing request gets is the gate's. That keeps the
- * served page's bytes a pure function of the board JSON, which is what makes the standalone `pages/*.html` archive byte-identical
- * to what the daemon serves — and what makes an archived board openable from disk with
- * no daemon and no credential at all.
+ * served page's bytes a pure function of the board JSON, and the page openable from disk
+ * with no daemon and no credential at all.
+ *
+ * The page as navigated holds every stage outside the round it opens on
+ * (src/render.mjs's holdRoundsOffScreen, ADR 164): each such frame empty and marked
+ * held, `#board-data` the same bytes, so a board of many rounds loads the stages on
+ * screen alone, and the tab fills a round's stages when its pager shows that round
+ * (src/ui.mjs's fillHeldStages). The standalone `pages/*.html` archive is not this
+ * page: it is a full render, every stage whole, since opened from disk nothing can
+ * fill a frame.
  *
  * `?stages=` serves the same page with every stage held but those it names by sha,
  * comma-separated (src/render.mjs's holdAllStages): each held frame empty, the
@@ -1688,16 +1695,17 @@ async function handlePostBoard(req, res, home, sse, stranded, stream, waiting, s
  * ask for: its catch-up (src/ui.mjs's resync, on every connect of its event stream, the
  * first included) holds every stage, since the tab already holds them and wants the
  * board and the markup around them, so a page loads once, not twice; a fill
- * (fillHeldStages) names the stages a push left held that the tab does not hold, and
- * reads those alone.
+ * (fillHeldStages) names the held stages of the round on screen that the tab does not
+ * hold, and reads those alone.
  *
- * The plain route is the page the archive is byte-identical to, but for one reader: a
- * fetch of it from a page script, not a navigation (`Sec-Fetch-Dest: empty`), is the
- * catch-up of a script from before ADR 122, which asks for nothing (today's script never
- * reads the plain route). That script sees a stage change through its html, so it gets
- * the board with each stage's html, the copy it holds, and its catch-up replaces no
+ * A fetch of the plain route from a page script, not a navigation
+ * (`Sec-Fetch-Dest: empty`), is the catch-up of a script from before ADR 122, which
+ * asks for nothing (today's script never reads the plain route). That script sees a
+ * stage change through its html and fills no held frame, so it gets the full render with
+ * the board carrying each stage's html, the copy it holds, and its catch-up replaces no
  * stage that did not change. A browser that sends no `Sec-Fetch-Dest` gets the page as
- * served, and such a tab reloads each stage once. */
+ * navigated, and such a tab reloads each stage on screen once and shows the rounds off
+ * screen empty until it is reloaded. */
 function handleGetPage(req, res, id, home, url) {
   const board = readBoard(id, home);
   if (!board) return sendText(res, 404, 'board not found');
@@ -1707,7 +1715,8 @@ function handleGetPage(req, res, id, home, url) {
     return sendHtml(res, 200, renderBoardPage(holdAllStages(board, whole)));
   }
   const oldScript = req.headers['sec-fetch-dest'] === 'empty';
-  return sendHtml(res, 200, renderBoardPage(board, { stageHtml: oldScript }), { vary: 'Sec-Fetch-Dest' });
+  const page = oldScript ? renderBoardPage(board, { stageHtml: true }) : renderBoardPage(holdRoundsOffScreen(board));
+  return sendHtml(res, 200, page, { vary: 'Sec-Fetch-Dest' });
 }
 
 /** The daemon's shared-asset route: `GET /b/<ui|styles>-<hash>.<js|css>`, the shared script
@@ -2929,8 +2938,8 @@ function restartMovingWait(round, now) {
 }
 
 /** Persists and publishes a deadline `restartMovingWait` moved, for a request that writes
- * nothing else: the board and its page together (the served page, `pages/<id>.html` and a
- * fresh render stay byte-identical), the `deadline` event to every tab of the board and
+ * nothing else: the board and its page together (`pages/<id>.html` stays a full render of
+ * the stored board, ADR 164), the `deadline` event to every tab of the board and
  * every index stream, and the stranded rule re-asked, whose banner reads the stored
  * deadline when it is raised (src/stranded.mjs). An amend's move rides the amend's own
  * write and round push instead. */

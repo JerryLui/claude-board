@@ -31,7 +31,7 @@ import { MAX_SUBMIT_BYTES } from '../src/post-limit.mjs';
 // bottom of this file.
 import { createPomodoro, readDoc as readPomodoroDoc, writeDoc as writePomodoroDoc, pomodoroDay } from '../src/pomodoro.mjs';
 import { cueNames, NO_CUE } from '../src/cues.mjs';
-import { renderBoardPage, CSP } from '../src/render.mjs';
+import { holdRoundsOffScreen, renderBoardPage, CSP } from '../src/render.mjs';
 import { assetsNamedBy, MERMAID_ASSET, SCRIPT_ASSET, STYLE_ASSET } from '../src/assets.mjs';
 import { isPageRound, ROUND_OPEN_UNAWAITED_TITLE, PILL_READONLY_TITLE } from '../src/badge.mjs';
 import { StandInEvent } from './dom-stand-in.mjs';
@@ -2027,20 +2027,29 @@ async function main() {
 
   // --- snapshot and standalone archive -----------------------------------
 
-  await check('the served page, the pages/ file on disk, and a fresh renderBoardPage() of the stored JSON are all byte-identical', async () => {
-    const served = await (await fetch(`${base}/b/${boardId}`)).text();
-    const onDisk = readFileSync(path.join(home, 'pages', `${boardId}.html`), 'utf8');
-    const freshlyRendered = renderBoardPage(readBoard(boardId, home));
-    assert.equal(served, onDisk, 'served page must match the pages/ file exactly -- that file is what Finder opens standalone');
-    assert.equal(served, freshlyRendered, 're-rendering the stored JSON must reproduce the served page exactly');
-    // The read gate lives entirely in headers and cookies, never in markup, which is
-    // what keeps the three equal above -- and what makes an archived board still open
-    // from disk with the daemon stopped and no credential anywhere.
-    // (Ablation: inline the session token or a handoff into the page and this fails,
-    // because renderBoardPage's output would stop being a function of the board JSON.)
-    for (const leak of [SESSION_COOKIE, sessionToken(SECRET), TAP_COOKIE, tapToken(SECRET), SECRET, SECRET_HEADER, '/auth/']) {
-      assert.ok(!served.includes(leak), `the rendered page must not carry ${leak}`);
+  await check('ADR 164: the pages/ file on disk equals a full renderBoardPage() of the stored JSON, every stage whole, and the served page is that render with the rounds off screen held', async () => {
+    const post = async body => (await (await fetch(`${base}/api/board`, { method: 'POST', headers: writeHeaders(SECRET), body: JSON.stringify(body) })).json()).boardId;
+    const rounds = await post({ title: 'Two rounds', blocks: [{ kind: 'markdown', text: 'One' }, { kind: 'html', html: '<p>EARLIER-STAGE</p>' }] });
+    await post({ boardId: rounds, title: 'Two rounds', blocks: [{ kind: 'markdown', text: 'Two' }, { kind: 'html', html: '<p>NEWER-STAGE</p>' }] });
+    for (const id of [boardId, rounds]) {
+      const served = await (await fetch(`${base}/b/${id}`)).text();
+      const onDisk = readFileSync(path.join(home, 'pages', `${id}.html`), 'utf8');
+      const stored = readBoard(id, home);
+      assert.equal(onDisk, renderBoardPage(stored), 'the pages/ file must be a full render of the stored JSON -- that file is what Finder opens standalone');
+      assert.equal(served, renderBoardPage(holdRoundsOffScreen(stored)), 'the served page must be that render with the rounds off screen held');
+      // The read gate lives entirely in headers and cookies, never in markup, which is
+      // what keeps the pages above functions of the board JSON -- and what makes an
+      // archived board still open from disk with the daemon stopped and no credential
+      // anywhere. (Ablation: inline the session token or a handoff into the page and this
+      // fails, because renderBoardPage's output would stop being a function of the JSON.)
+      for (const leak of [SESSION_COOKIE, sessionToken(SECRET), TAP_COOKIE, tapToken(SECRET), SECRET, SECRET_HEADER, '/auth/']) {
+        assert.ok(!served.includes(leak), `the rendered page must not carry ${leak}`);
+      }
     }
+    const served = await (await fetch(`${base}/b/${rounds}`)).text();
+    const onDisk = readFileSync(path.join(home, 'pages', `${rounds}.html`), 'utf8');
+    assert.ok(onDisk.includes('EARLIER-STAGE') && onDisk.includes('NEWER-STAGE'), 'the archive keeps every round\'s stage');
+    assert.ok(!served.includes('EARLIER-STAGE') && served.includes('NEWER-STAGE'), 'the served page carries the stage of the round on screen alone');
   });
 
   await check('answering mutates only the store JSON on disk; any regenerated page is a full re-render of that JSON, never an in-place edit', async () => {
@@ -4047,7 +4056,8 @@ async function main() {
     assert.ok(r1 !== -1 && r2 > r1, 'setup failure: the page must render both round sections, in order');
     const page1 = markup.slice(r1, r2);
     const page2 = markup.slice(r2);
-    assert.ok(page1.includes('TWO_ASK_ARTIFACT'), 'setup failure: the artifact is not in round 1\'s markup');
+    // Round 1 is off screen, so its frame comes held (ADR 164): its page is checked by its frame.
+    assert.ok(page1.includes('class="html-stage"'), 'setup failure: the artifact\'s frame is not in round 1\'s markup');
     assert.ok(!page1.includes('card-head'), 'the artifact\'s page carries no card head');
     assert.ok(!page1.includes('pull-out'), 'and no Pull-out');
     assert.ok(page1.includes('page-comments'), 'and its comment surface floats over the frame');
@@ -5619,13 +5629,13 @@ async function main() {
       'an abandoned round is the last packet this caller will ever get, so it carries what it is owed too');
   });
 
-  await check('ADR 107: the delivery ledger is daemon-only -- it never reaches a client, and the served page stays byte-identical to the archive on disk', async () => {
+  await check('ADR 107: the delivery ledger is daemon-only -- it never reaches a client, and the archive on disk stays a full render of the stored JSON', async () => {
     // The reason the mark is a board-level ledger rather than a flag on each round.
     // `renderBoardPage` spreads `board.rounds` into `<script id="board-data">` verbatim,
     // and `commit` runs on a response's `finish` with no re-render beside it -- so a
-    // per-round flag would make `GET /b/:id` serve markup `pages/<id>.html` does not
-    // have, breaking the invariant that makes an archived board open from Finder with no
-    // daemon. Same argument and same treatment as the check `STRANDED_BANNER` gets in
+    // per-round flag would leave `pages/<id>.html` short of what a fresh render of the
+    // stored JSON gives, breaking the invariant that the archive equals a full render
+    // (ADR 164), which is what makes an archived board open from Finder with no daemon. Same argument and same treatment as the check `STRANDED_BANNER` gets in
     // test/check-stranded.mjs, made here because this field is spent on every wait.
     const r1 = await askRound('LEDGER_IS_DAEMON_ONLY_Q');
     await askAndAnswer(r1.boardId, 1, r1.qid, 'Yes');
@@ -5633,9 +5643,9 @@ async function main() {
 
     const served = await (await fetch(`${base}/b/${r1.boardId}`)).text();
     const onDisk = readFileSync(path.join(home, 'pages', `${r1.boardId}.html`), 'utf8');
-    assert.equal(served, onDisk, 'served page must match the pages/ file exactly, after a wait has spent its marks');
-    assert.equal(served, renderBoardPage(readBoard(r1.boardId, home)),
-      're-rendering the stored JSON must reproduce it too -- the ledger is stripped, not merely absent from one of the three');
+    assert.equal(onDisk, renderBoardPage(readBoard(r1.boardId, home)),
+      'the pages/ file must be a full render of the stored JSON, after a wait has spent its marks -- the ledger is stripped, not merely absent from one of them');
+    assert.equal(served, renderBoardPage(holdRoundsOffScreen(readBoard(r1.boardId, home))), 'and the served page that render with the rounds off screen held');
     assert.ok(!served.includes(ANSWERS_DELIVERED), 'and the field name appears nowhere in the markup');
   });
 
