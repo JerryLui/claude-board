@@ -10,7 +10,7 @@
 // the real `launchctl`. No browser, no network.
 
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync, readdirSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { spawnSync, spawn } from 'node:child_process';
@@ -148,7 +148,9 @@ exit 0
 // cache only when its arguments and source bytes match one already made and the source
 // has no quoted include, the one kind that reads a file of ours beside it; anything
 // else, launcher.c and every link among them, runs the real cc. A broken source is a
-// new key, so a compile failure still reaches install.sh as one.
+// new key, so a compile failure still reaches install.sh as one. Every call appends a
+// line to the cache's log, "pass", or "hit" or "miss" with the source's digest, which
+// runInstallCheck's last check reads.
 const STUB_CC_CACHE = String.raw`#!/bin/sh
 out=''; src=''; prev=''; compile=0
 for a in "$@"; do
@@ -158,13 +160,16 @@ for a in "$@"; do
 done
 if [ "$compile" -ne 1 ] || [ -z "$out" ] || [ ! -f "$src" ] \
    || /usr/bin/grep -Eq '^[[:space:]]*#[[:space:]]*(include|import)[[:space:]]*"' "$src"; then
+  printf 'pass\n' >> "$STUB_CC_CACHE/log"
   exec cc "$@"
 fi
-key="$(for a in "$@"; do [ "$a" = "$out" ] || [ "$a" = "$src" ] || printf '%s\n' "$a"; done | /sbin/md5 -q)-$(/sbin/md5 -q "$src")"
+srcsum="$(/sbin/md5 -q "$src")"
+key="$(for a in "$@"; do [ "$a" = "$out" ] || [ "$a" = "$src" ] || printf '%s\n' "$a"; done | /sbin/md5 -q)-$srcsum"
 hit="$STUB_CC_CACHE/$key.o"
-if [ -f "$hit" ]; then printf '%s\n' "$key" >> "$STUB_CC_CACHE/hits"; exec /bin/cp "$hit" "$out"; fi
+if [ -f "$hit" ]; then printf 'hit %s\n' "$srcsum" >> "$STUB_CC_CACHE/log"; exec /bin/cp "$hit" "$out"; fi
+printf 'miss %s\n' "$srcsum" >> "$STUB_CC_CACHE/log"
 cc "$@" || exit
-/bin/mkdir -p "$STUB_CC_CACHE" && /bin/cp "$out" "$hit.$$" && /bin/mv "$hit.$$" "$hit"
+/bin/cp "$out" "$hit.$$" && /bin/mv "$hit.$$" "$hit"
 `;
 
 export const workDir = mkdtempSync(path.join(tmpdir(), 'claude-board-install-check-'));
@@ -178,6 +183,8 @@ export const binDir = path.join(workDir, 'bin');
 // the TCC grant attached to it.
 export const appDir = path.join(workDir, 'Applications');
 mkdirSync(binDir, { recursive: true });
+const ccCache = path.join(workDir, 'cc-cache');
+mkdirSync(ccCache);
 
 // The store: install.sh/uninstall.sh never write to it, but uninstall.sh has to
 // REPORT its path, and the whole point is that uninstall must never
@@ -336,7 +343,7 @@ export const env = {
   CLAUDE_BOARD_MCP_CMD: claudeStub,
   CLAUDE_BOARD_LAUNCHCTL_CMD: launchctlStub,
   CLAUDE_BOARD_CC: ccStub,
-  STUB_CC_CACHE: path.join(workDir, 'cc-cache'),
+  STUB_CC_CACHE: ccCache,
   CLAUDE_BOARD_PORT: String(healthPort),
   STUB_CLAUDE_LOG: claudeLog,
   STUB_CLAUDE_STATE: claudeState,
@@ -448,12 +455,17 @@ export function preflightRun(tag, extra) {
 export function runInstallCheck(label, main) {
   runMain(label, async () => {
     await main();
-    await check('every launcher bundle this check built linked one compile of each Objective-C half', async () => {
-      const cacheDir = env.STUB_CC_CACHE;
-      const objects = existsSync(cacheDir) ? readdirSync(cacheDir).filter(f => f.endsWith('.o')) : [];
-      assert.equal(objects.length, 2, `notify.m and menubar.m compiled once each, got ${objects.length}: install.sh's compile arguments or the cc seam changed`);
-      const hits = readFileSync(path.join(cacheDir, 'hits'), 'utf8').trim().split('\n');
-      assert.ok(hits.length >= 2, `a later bundle reuses both objects, got ${hits.length} reuses`);
+    await check('every Objective-C compile after the first of its source was a cache hit', async () => {
+      const logFile = path.join(ccCache, 'log');
+      const calls = existsSync(logFile) ? readFileSync(logFile, 'utf8').split('\n').filter(Boolean).map(l => l.split(' ')) : [];
+      assert.ok(calls.length, 'no cc call reached the CLAUDE_BOARD_CC seam: no case in this file built a launcher bundle, or install.sh stopped calling $CLAUDE_BOARD_CC');
+      const compiles = calls.filter(([kind]) => kind !== 'pass');
+      assert.ok(compiles.length, `install.sh called the cc seam ${calls.length} times but sent it no notify.m or menubar.m compile it can cache: its compile arguments changed shape, or a source gained a quoted include`);
+      const misses = {};
+      for (const [kind, src] of compiles) if (kind === 'miss') misses[src] = (misses[src] || 0) + 1;
+      const recompiled = Object.values(misses).filter(n => n > 1);
+      assert.deepEqual(recompiled, [], 'a source was compiled again where its first object should have served: the cache key changes between identical builds, so install.sh\'s compile arguments now vary from build to build');
+      assert.ok(compiles.some(([kind]) => kind === 'hit'), `this file built one launcher bundle (${compiles.length} compiles, all first of their source), so the cache had nothing to serve: the check needs a file that builds two`);
     });
 
     // Last, so it sees the state every check above left behind. See REAL_PATHS.
