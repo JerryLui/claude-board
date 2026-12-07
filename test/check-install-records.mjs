@@ -6,22 +6,16 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync, readdirSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawnSync, spawn } from 'node:child_process';
 // The installer bakes the reference allowlist into the launcher, and that value is the
 // only place the shipped default exists -- src/resolve.mjs reads an absent variable as an
 // empty allowlist on purpose. Imported rather than copied so the two cannot drift.
 import { DEFAULT_REF_ROOTS } from '../src/resolve.mjs';
-import { check, freePort } from './support.mjs';
-import { runInstallCheck, installScript, uninstallScript, workDir, healthPort, skillsDir, env, runInstall, fakeHomeUnderWorkDir, quietStubs, spawnDaemonWithEnv } from './install-harness.mjs';
+import { check, freePort, repoRoot, waitForHealthy } from './support.mjs';
+import { runInstallCheck, baselineInstall, installScript, uninstallScript, workDir, healthPort, skillsDir, env, fakeHomeUnderWorkDir, quietStubs } from './install-harness.mjs';
 
 async function main() {
-  // The cases below that run on the shared env reinstall over this, as they did over the
-  // install the first install check makes, so each finds the bundle, secret and
-  // registrations already in place.
-  const baseline = runInstall();
-  await check('a baseline install over this file\'s own temp root exits 0', async () => {
-    assert.equal(baseline.status, 0, `stdout:\n${baseline.stdout}\nstderr:\n${baseline.stderr}`);
-  });
+  baselineInstall();
 
   await check('a plist from before the record file existed is read once, as a migration, and then persisted', async () => {
     // Today's carry-forward mechanism (see the checks below) reads a record file next
@@ -552,6 +546,73 @@ async function main() {
     // ...and the MCP registration it does not own was never touched on the way out.
     assert.ok(!existsSync(path.join(workDir, 'claude-registrations-nohealth.json')), 'a failed install must not have rewritten the MCP registration');
   });
+}
+
+// --- a real daemon run with the roots under test ----------------------------------
+
+/** Spawn a real `bin/daemon.mjs` with whatever extra environment the caller passes
+ * (typically CLAUDE_BOARD_REF_ROOTS) and nothing else from this process.
+ * Used to prove that src/resolve.mjs actually enforces a given roots value against a
+ * real running daemon and a real HTTP request -- independent of HOW that value reaches
+ * the daemon at runtime. On the degraded (no-launcher) path that delivery mechanism is
+ * still the plist directly; with a launcher bundle in use it is bin/launcher.c's
+ * compiled-in OVERRIDE_ENV instead (install.sh no longer writes these into the plist at
+ * all -- see "the plist stops carrying what the launcher now bakes"), and THAT half of
+ * the chain -- the launcher actually delivering the right value and nothing else -- is
+ * proven separately, in full isolation, by test/check-launcher-env.mjs.
+ *
+ * Only three things are added on top of the caller's env, and each for a reason that is
+ * not about the value under test: PATH (launchd/the launcher supplies one), the
+ * store/secret testing seams (so this never touches the real ~/Library/Application
+ * Support or the real secret), and a free port (the plist's port belongs to this suite's
+ * health stub, which is already bound).
+ *
+ * Resolves once /api/health answers, with the secret the caller needs to speak to it. */
+async function spawnDaemonWithEnv(extraEnv) {
+  const dWork = mkdtempSync(path.join(tmpdir(), 'claude-board-envcheck-'));
+  let child;
+  try {
+    const home = path.join(dWork, 'home');
+    mkdirSync(home, { recursive: true });
+    const dSecretFile = path.join(dWork, 'secret');
+    const secret = 'b'.repeat(64);
+    writeFileSync(dSecretFile, secret, { mode: 0o600 });
+    const port = await freePort();
+
+    const dEnv = {
+      ...extraEnv,
+      PATH: process.env.PATH,
+      CLAUDE_BOARD_HOME: home,
+      CLAUDE_BOARD_SECRET_FILE: dSecretFile,
+      CLAUDE_BOARD_PORT: String(port),
+    };
+
+    child = spawn(process.execPath, [path.join(repoRoot, 'bin', 'daemon.mjs')], {
+      env: dEnv, stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let err = '';
+    child.stderr.on('data', c => { err += c.toString(); });
+
+    if (!await waitForHealthy(port, 8000)) {
+      throw new Error(`env-check daemon never answered /api/health\nstderr:\n${err}`);
+    }
+    return {
+      port,
+      secret,
+      // The daemon's own store, so a caller can assert what a refused post did NOT
+      // write -- no board document, no page -- rather than only what came back over
+      // HTTP.
+      home,
+      cleanup() {
+        try { child.kill('SIGKILL'); } catch { /* already gone */ }
+        rmSync(dWork, { recursive: true, force: true });
+      },
+    };
+  } catch (caught) {
+    if (child) { try { child.kill('SIGKILL'); } catch { /* already gone */ } }
+    rmSync(dWork, { recursive: true, force: true });
+    throw caught;
+  }
 }
 
 runInstallCheck('install records', main);

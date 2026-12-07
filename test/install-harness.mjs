@@ -10,15 +10,15 @@
 // the real `launchctl`. No browser, no network.
 
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync, readdirSync, mkdirSync, cpSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { spawnSync, spawn } from 'node:child_process';
-import { check, freePort, repoRoot, runMain, sleep, waitForHealthy, writeStub } from './support.mjs';
+import { check, freePort, repoRoot, runMain, waitForHealthy, writeStub } from './support.mjs';
 
 // Printed at the end: test/run.mjs's per-check deadline (180s unless
 // CLAUDE_BOARD_CHECK_TIMEOUT_MS says otherwise) applies to each install check.
-export const startedAt = Date.now();
+const startedAt = Date.now();
 
 export const installScript = path.join(repoRoot, 'install.sh');
 export const uninstallScript = path.join(repoRoot, 'uninstall.sh');
@@ -32,12 +32,12 @@ export const uninstallScript = path.join(repoRoot, 'uninstall.sh');
 // carry one (node read it as U+FFFD, and a JSON reader of these files still does).
 //
 // q() quotes one string as JSON; ARGV_JSON prints the stub's argv as a JSON array.
-export const AWK_QUOTE = String.raw`function q(s) {
+const AWK_QUOTE = String.raw`function q(s) {
   gsub(/\\/, "\\\\", s); gsub(/"/, "\\\"", s)
   gsub(/\n/, "\\n", s); gsub(/\r/, "\\r", s); gsub(/\t/, "\\t", s)
   return "\"" s "\""
 }`;
-export const ARGV_JSON = String.raw`LC_ALL=C awk '${AWK_QUOTE}
+const ARGV_JSON = String.raw`LC_ALL=C awk '${AWK_QUOTE}
 BEGIN { out = "["; for (i = 1; i < ARGC; i++) out = out (i > 1 ? "," : "") q(ARGV[i]); print out "]" }' "$@"`;
 
 export const STUB_CLAUDE = String.raw`#!/bin/sh
@@ -102,7 +102,7 @@ exit 1
 // The same stub standing in for `codex`: its `mcp add NAME --env K=V -- CMD...` and
 // `mcp remove NAME` are the claude CLI's minus --scope, so one template serves both,
 // keyed to its own log and state files.
-export const STUB_CODEX = STUB_CLAUDE.replaceAll('STUB_CLAUDE_', 'STUB_CODEX_').replace("the real 'claude' CLI", "the real 'codex' CLI");
+const STUB_CODEX = STUB_CLAUDE.replaceAll('STUB_CLAUDE_', 'STUB_CODEX_').replace("the real 'claude' CLI", "the real 'codex' CLI");
 
 export const STUB_LAUNCHCTL = String.raw`#!/bin/sh
 # Test stub standing in for the real launchctl. Records every invocation and
@@ -148,8 +148,10 @@ exit 0
 // cache only when its arguments and source bytes match one already made and the source
 // has no quoted include, the one kind that reads a file of ours beside it; anything
 // else, launcher.c and every link among them, runs the real cc. A broken source is a
-// new key, so a compile failure still reaches install.sh as one.
-export const STUB_CC_CACHE = String.raw`#!/bin/sh
+// new key, so a compile failure still reaches install.sh as one. Every call appends a
+// line to the cache's log, "pass", or "hit" or "miss" with the source's digest, which
+// runInstallCheck's last check reads.
+const STUB_CC_CACHE = String.raw`#!/bin/sh
 out=''; src=''; prev=''; compile=0
 for a in "$@"; do
   if [ "$prev" = -o ]; then out="$a"; fi
@@ -158,13 +160,16 @@ for a in "$@"; do
 done
 if [ "$compile" -ne 1 ] || [ -z "$out" ] || [ ! -f "$src" ] \
    || /usr/bin/grep -Eq '^[[:space:]]*#[[:space:]]*(include|import)[[:space:]]*"' "$src"; then
+  printf 'pass\n' >> "$STUB_CC_CACHE/log"
   exec cc "$@"
 fi
-key="$(for a in "$@"; do [ "$a" = "$out" ] || [ "$a" = "$src" ] || printf '%s\n' "$a"; done | /sbin/md5 -q)-$(/sbin/md5 -q "$src")"
+srcsum="$(/sbin/md5 -q "$src")"
+key="$(for a in "$@"; do [ "$a" = "$out" ] || [ "$a" = "$src" ] || printf '%s\n' "$a"; done | /sbin/md5 -q)-$srcsum"
 hit="$STUB_CC_CACHE/$key.o"
-if [ -f "$hit" ]; then printf '%s\n' "$key" >> "$STUB_CC_CACHE/hits"; exec /bin/cp "$hit" "$out"; fi
+if [ -f "$hit" ]; then printf 'hit %s\n' "$srcsum" >> "$STUB_CC_CACHE/log"; exec /bin/cp "$hit" "$out"; fi
+printf 'miss %s\n' "$srcsum" >> "$STUB_CC_CACHE/log"
 cc "$@" || exit
-/bin/mkdir -p "$STUB_CC_CACHE" && /bin/cp "$out" "$hit.$$" && /bin/mv "$hit.$$" "$hit"
+/bin/cp "$out" "$hit.$$" && /bin/mv "$hit.$$" "$hit"
 `;
 
 export const workDir = mkdtempSync(path.join(tmpdir(), 'claude-board-install-check-'));
@@ -178,6 +183,8 @@ export const binDir = path.join(workDir, 'bin');
 // the TCC grant attached to it.
 export const appDir = path.join(workDir, 'Applications');
 mkdirSync(binDir, { recursive: true });
+const ccCache = path.join(workDir, 'cc-cache');
+mkdirSync(ccCache);
 
 // The store: install.sh/uninstall.sh never write to it, but uninstall.sh has to
 // REPORT its path, and the whole point is that uninstall must never
@@ -200,9 +207,9 @@ export const claudeStub = writeStub(binDir, 'claude-stub.sh', STUB_CLAUDE);
 export const codexStub = writeStub(binDir, 'codex-stub.sh', STUB_CODEX);
 // install.sh only asks whether \`opencode\` is on PATH (its registration is a config file,
 // not a command), so the stub standing in for it is an executable that is never run.
-export const opencodeStub = writeStub(binDir, 'opencode-stub.sh', '#!/bin/sh\nexit 0\n');
+const opencodeStub = writeStub(binDir, 'opencode-stub.sh', '#!/bin/sh\nexit 0\n');
 export const launchctlStub = writeStub(binDir, 'launchctl-stub.sh', STUB_LAUNCHCTL);
-export const ccStub = writeStub(binDir, 'cc-cache-stub.sh', STUB_CC_CACHE);
+const ccStub = writeStub(binDir, 'cc-cache-stub.sh', STUB_CC_CACHE);
 
 export const claudeLog = path.join(workDir, 'claude-invocations.log');
 export const claudeState = path.join(workDir, 'claude-registrations.json');
@@ -293,9 +300,10 @@ http.createServer((req, res) => {
 export const healthPort = await freePort();
 export const healthProc = spawn(process.execPath, [healthStub, String(healthPort), workDir, repoRoot], { stdio: 'ignore' });
 // Wait until it is actually answering, so no install run below races its startup.
-for (let i = 0; i < 50; i++) {
-  if (spawnSync('curl', ['-fsS', '--max-time', '1', `http://127.0.0.1:${healthPort}/api/health`]).status === 0) break;
-  await sleep(100);
+if (!await waitForHealthy(healthPort, 5000)) {
+  healthProc.kill();
+  rmSync(workDir, { recursive: true, force: true });
+  throw new Error(`the health stub never answered on port ${healthPort} within 5s`);
 }
 
 // The local secret install.sh generates, redirected into this temp dir. Load-bearing:
@@ -310,9 +318,9 @@ export const skillsDir = path.join(workDir, 'skills');
 export const installedSkill = path.join(skillsDir, 'claude-board', 'SKILL.md');
 // The two other client surfaces step 5 and step 6 write, seamed for the same reason:
 // the Codex copy of the manual (~/.agents/skills) and OpenCode's global config file.
-export const agentsSkillsDir = path.join(workDir, 'agents-skills');
+const agentsSkillsDir = path.join(workDir, 'agents-skills');
 export const installedAgentsSkill = path.join(agentsSkillsDir, 'claude-board', 'SKILL.md');
-export const opencodeDir = path.join(workDir, 'opencode');
+const opencodeDir = path.join(workDir, 'opencode');
 export const opencodeConfig = path.join(opencodeDir, 'opencode.json');
 
 export const env = {
@@ -335,7 +343,7 @@ export const env = {
   CLAUDE_BOARD_MCP_CMD: claudeStub,
   CLAUDE_BOARD_LAUNCHCTL_CMD: launchctlStub,
   CLAUDE_BOARD_CC: ccStub,
-  STUB_CC_CACHE: path.join(workDir, 'cc-cache'),
+  STUB_CC_CACHE: ccCache,
   CLAUDE_BOARD_PORT: String(healthPort),
   STUB_CLAUDE_LOG: claudeLog,
   STUB_CLAUDE_STATE: claudeState,
@@ -353,6 +361,14 @@ delete env.CLAUDE_BOARD_REF_ROOTS;
 
 export function runInstall() {
   return spawnSync('bash', [installScript], { env, encoding: 'utf8' });
+}
+
+/** The install a file's shared-env cases reinstall over, so each finds the bundle, secret
+ * and registrations already in place, as the cases in test/check-install.mjs find its first
+ * run's. Setup, not a check: that first run is the one that asserts an install exits 0. */
+export function baselineInstall() {
+  const r = runInstall();
+  if (r.status !== 0) throw new Error(`the baseline install exited ${r.status}\nstdout:\n${r.stdout}\nstderr:\n${r.stderr}`);
 }
 
 /** A throwaway $HOME for a check that needs install.sh to resolve every default somewhere
@@ -392,175 +408,6 @@ export const NO_CLIENTS = {
   CLAUDE_BOARD_OPENCODE_CMD: 'claude-board-no-such-cli',
 };
 
-// --- a source edit must not restart the daemon --------------------------------
-//
-// This section used to prove the opposite: a daemon spawned with
-// CLAUDE_BOARD_RELOAD_ON_CHANGE=1 watching src/ and exiting on a change there. That
-// mechanism is gone (see the check below and bin/daemon.mjs), and what is proved here
-// now is that a real bin/daemon.mjs stays up when its own source changes underneath it,
-// even with the old env var set.
-//
-// Runs against a TEMP COPY of src/ and bin/, never this repo's own tree -- touching a
-// tracked file to prove anything about a watcher would be a side effect on the actual
-// worktree, and "revert it afterwards" is one uncaught exception away from leaving a
-// dirty tree behind. bin/daemon.mjs only imports from '../src/*.mjs' and nothing outside
-// that pair (checked: no src/*.mjs file reads anything by a path outside src/ except
-// server.mjs's own-version read of package.json, which is wrapped in try/catch and
-// defaults to '0.0.0' when absent), so the copy is a fully working daemon on its own.
-
-/** Resolves `true` if `child` exits within `deadlineMs`, `false` if it is still
- * running (left running either way -- the caller kills it). Never rejects: a check
- * that hangs here is the one thing test/run.mjs's process-group kill exists to catch,
- * but this file should not depend on that backstop when a plain timeout does the job.
- *
- * Waits for 'close', not 'exit': 'exit' fires as soon as the process is gone but does
- * not guarantee its stdio has finished delivering, and every caller reads accumulated
- * stderr the instant this resolves to assert on the daemon's own log line. 'close'
- * is the event node documents as waiting for the stdio streams too. */
-export function waitForExit(child, deadlineMs) {
-  return new Promise(resolve => {
-    let done = false;
-    const timer = setTimeout(() => {
-      if (done) return;
-      done = true;
-      resolve(false);
-    }, deadlineMs);
-    timer.unref();
-    child.once('close', () => {
-      if (done) return;
-      done = true;
-      clearTimeout(timer);
-      resolve(true);
-    });
-  });
-}
-
-/** A fresh temp copy of src/ + bin/, and a fresh bin/daemon.mjs spawned from it on its
- * own ephemeral port, CLAUDE_BOARD_HOME and CLAUDE_BOARD_SECRET_FILE -- isolated from
- * every other check in this suite and from the real repo tree. Resolves once
- * /api/health answers; throws (after cleaning up) if it never does. */
-export async function spawnSourceEditDaemon() {
-  // Everything from here down is wrapped so ANY failure -- a full disk on cpSync, a
-  // port race in freePort(), spawn() itself throwing -- still removes rWorkDir and
-  // kills whatever child made it as far as spawning, rather than leaking either. The
-  // alternative (only cleaning up the "never got healthy" case) misses exactly the
-  // failures that are least expected, which is the shape of leak that turns into a
-  // pile of /tmp/claude-board-srcedit-* directories nobody notices until disk pressure.
-  const rWorkDir = mkdtempSync(path.join(tmpdir(), 'claude-board-srcedit-'));
-  let child;
-  try {
-    cpSync(path.join(repoRoot, 'src'), path.join(rWorkDir, 'src'), { recursive: true });
-    cpSync(path.join(repoRoot, 'bin'), path.join(rWorkDir, 'bin'), { recursive: true });
-    const daemonCopy = path.join(rWorkDir, 'bin', 'daemon.mjs');
-    const home = path.join(rWorkDir, 'home');
-    mkdirSync(home, { recursive: true });
-    const rSecretFile = path.join(rWorkDir, 'secret');
-    writeFileSync(rSecretFile, 'f'.repeat(64), { mode: 0o600 });
-    const port = await freePort();
-
-    const rEnv = {
-      ...process.env,
-      CLAUDE_BOARD_HOME: home,
-      CLAUDE_BOARD_SECRET_FILE: rSecretFile,
-      CLAUDE_BOARD_PORT: String(port),
-    };
-    // Set, not deleted: the point of the check this feeds is that the variable the
-    // daemon once honoured is inert now, wherever it survives -- a stale plist, a
-    // developer's exported shell env.
-    rEnv.CLAUDE_BOARD_RELOAD_ON_CHANGE = '1';
-
-    child = spawn(process.execPath, [daemonCopy], { env: rEnv, stdio: ['ignore', 'pipe', 'pipe'] });
-    let out = '';
-    let err = '';
-    child.stdout.on('data', c => { out += c.toString(); });
-    child.stderr.on('data', c => { err += c.toString(); });
-
-    const healthy = await waitForHealthy(port, 8000);
-    if (!healthy) {
-      throw new Error(`source-edit-check daemon never answered /api/health\nstdout:\n${out}\nstderr:\n${err}`);
-    }
-
-    return {
-      child,
-      srcFile: path.join(rWorkDir, 'src', 'store.mjs'),
-      stderr: () => err,
-      cleanup() {
-        try { child.kill('SIGKILL'); } catch { /* already gone */ }
-        rmSync(rWorkDir, { recursive: true, force: true });
-      },
-    };
-  } catch (caught) {
-    if (child) { try { child.kill('SIGKILL'); } catch { /* already gone */ } }
-    rmSync(rWorkDir, { recursive: true, force: true });
-    throw caught;
-  }
-}
-
-/** Spawn a real `bin/daemon.mjs` with whatever extra environment the caller passes
- * (typically CLAUDE_BOARD_REF_ROOTS) and nothing else from this process.
- * Used to prove that src/resolve.mjs actually enforces a given roots value against a
- * real running daemon and a real HTTP request -- independent of HOW that value reaches
- * the daemon at runtime. On the degraded (no-launcher) path that delivery mechanism is
- * still the plist directly; with a launcher bundle in use it is bin/launcher.c's
- * compiled-in OVERRIDE_ENV instead (install.sh no longer writes these into the plist at
- * all -- see "the plist stops carrying what the launcher now bakes"), and THAT half of
- * the chain -- the launcher actually delivering the right value and nothing else -- is
- * proven separately, in full isolation, by test/check-launcher-env.mjs.
- *
- * Only three things are added on top of the caller's env, and each for a reason that is
- * not about the value under test: PATH (launchd/the launcher supplies one), the
- * store/secret testing seams (so this never touches the real ~/Library/Application
- * Support or the real secret), and a free port (the plist's port belongs to this suite's
- * health stub, which is already bound).
- *
- * Resolves once /api/health answers, with the secret the caller needs to speak to it. */
-export async function spawnDaemonWithEnv(extraEnv) {
-  const dWork = mkdtempSync(path.join(tmpdir(), 'claude-board-envcheck-'));
-  let child;
-  try {
-    const home = path.join(dWork, 'home');
-    mkdirSync(home, { recursive: true });
-    const dSecretFile = path.join(dWork, 'secret');
-    const secret = 'b'.repeat(64);
-    writeFileSync(dSecretFile, secret, { mode: 0o600 });
-    const port = await freePort();
-
-    const dEnv = {
-      ...extraEnv,
-      PATH: process.env.PATH,
-      CLAUDE_BOARD_HOME: home,
-      CLAUDE_BOARD_SECRET_FILE: dSecretFile,
-      CLAUDE_BOARD_PORT: String(port),
-    };
-
-    child = spawn(process.execPath, [path.join(repoRoot, 'bin', 'daemon.mjs')], {
-      env: dEnv, stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    let err = '';
-    child.stderr.on('data', c => { err += c.toString(); });
-
-    if (!await waitForHealthy(port, 8000)) {
-      throw new Error(`env-check daemon never answered /api/health\nstderr:\n${err}`);
-    }
-    return {
-      port,
-      secret,
-      // The daemon's own store, so a caller can assert what a refused post did NOT
-      // write -- no board document, no page -- rather than only what came back over
-      // HTTP.
-      home,
-      cleanup() {
-        try { child.kill('SIGKILL'); } catch { /* already gone */ }
-        rmSync(dWork, { recursive: true, force: true });
-      },
-    };
-  } catch (caught) {
-    if (child) { try { child.kill('SIGKILL'); } catch { /* already gone */ } }
-    rmSync(dWork, { recursive: true, force: true });
-    throw caught;
-  }
-}
-
 // What this machine's OWN installation looks like before a single script runs, so the
 // last check in main() can prove the suite left it alone. A seam that is merely
 // DOCUMENTED is not a seam that holds: one env object below forgot
@@ -570,7 +417,7 @@ export async function spawnDaemonWithEnv(extraEnv) {
 // signature with it. Nothing in the suite failed; it reported all green. The guard is
 // deliberately about the real paths rather than about any one env object, so the NEXT
 // spawn that forgets a seam is caught by the same assertion, whichever seam it forgets.
-export const REAL_PATHS = [
+const REAL_PATHS = [
   path.join(process.env.HOME || '/nonexistent', 'Applications', 'claude-board.app'),
   path.join(process.env.HOME || '/nonexistent', 'Library', 'LaunchAgents', 'claude-board.plist'),
   path.join(process.env.HOME || '/nonexistent', '.config', 'claude-board', 'secret'),
@@ -581,7 +428,7 @@ export const REAL_PATHS = [
   // later. A new seam belongs on this list the moment it exists, not after it bites.
   path.join(process.env.HOME || '/nonexistent', '.claude', 'skills', 'claude-board', 'SKILL.md'),
 ];
-export const realPathsBefore = REAL_PATHS.map(p => existsSync(p));
+const realPathsBefore = REAL_PATHS.map(p => existsSync(p));
 
 
 /** Env for a run expected to be refused, with every path install.sh could write under
@@ -608,12 +455,17 @@ export function preflightRun(tag, extra) {
 export function runInstallCheck(label, main) {
   runMain(label, async () => {
     await main();
-    await check('every launcher bundle this check built linked one compile of each Objective-C half', async () => {
-      const cacheDir = env.STUB_CC_CACHE;
-      const objects = existsSync(cacheDir) ? readdirSync(cacheDir).filter(f => f.endsWith('.o')) : [];
-      assert.equal(objects.length, 2, `notify.m and menubar.m compiled once each, got ${objects.length}: install.sh's compile arguments or the cc seam changed`);
-      const hits = readFileSync(path.join(cacheDir, 'hits'), 'utf8').trim().split('\n');
-      assert.ok(hits.length >= 2, `a later bundle reuses both objects, got ${hits.length} reuses`);
+    await check('every Objective-C compile after the first of its source was a cache hit', async () => {
+      const logFile = path.join(ccCache, 'log');
+      const calls = existsSync(logFile) ? readFileSync(logFile, 'utf8').split('\n').filter(Boolean).map(l => l.split(' ')) : [];
+      assert.ok(calls.length, 'no cc call reached the CLAUDE_BOARD_CC seam: no case in this file built a launcher bundle, or install.sh stopped calling $CLAUDE_BOARD_CC');
+      const compiles = calls.filter(([kind]) => kind !== 'pass');
+      assert.ok(compiles.length, `install.sh called the cc seam ${calls.length} times but sent it no notify.m or menubar.m compile it can cache: its compile arguments changed shape, or a source gained a quoted include`);
+      const misses = {};
+      for (const [kind, src] of compiles) if (kind === 'miss') misses[src] = (misses[src] || 0) + 1;
+      const recompiled = Object.values(misses).filter(n => n > 1);
+      assert.deepEqual(recompiled, [], 'a source was compiled again where its first object should have served: the cache key changes between identical builds, so install.sh\'s compile arguments now vary from build to build');
+      assert.ok(compiles.some(([kind]) => kind === 'hit'), `this file built one launcher bundle (${compiles.length} compiles, all first of their source), so the cache had nothing to serve: the check needs a file that builds two`);
     });
 
     // Last, so it sees the state every check above left behind. See REAL_PATHS.
