@@ -632,6 +632,25 @@ function isEventStream(parts) {
 
 export const SLOW_REQUEST_MS = 1000;
 
+/** Times a request from its start to its `res.end`, so a client slow to read the body adds
+ * nothing; a request the client drops before its end is timed to the drop. */
+function timeRequest(req, res, now) {
+  const startedAt = now();
+  let timed = false;
+  const stop = () => {
+    if (timed) return;
+    timed = true;
+    logSlowRequest(req, now() - startedAt);
+  };
+  const end = res.end;
+  res.end = function endTimed(...args) {
+    const ended = end.apply(this, args);
+    stop();
+    return ended;
+  };
+  res.once('close', stop);
+}
+
 /** One line in the daemon's log for a request slower than a second. A stream or a `/wait`
  * is held open by design, so its length is no slowness. */
 function logSlowRequest(req, elapsedMs) {
@@ -3830,7 +3849,8 @@ async function handleSessions(req, res, parts, sessions) {
  * here rather than at module scope, so two independent daemons in one process (as the
  * checks spin up) never share subscribers, announce for each other's boards, or redeem
  * each other's handoffs. */
-export function createRequestHandler({ home = boardHome(), secret: pinnedSecret, pomodoro, stream, sse = createSseHub(), now = () => performance.now() } = {}) {
+export function createRequestHandler({ home = boardHome(), secret: pinnedSecret, pomodoro, stream, now = () => performance.now() } = {}) {
+  const sse = createSseHub();
   // Built here rather than passed in because it reads THIS handler's hub.
   // `requestHandler.close` below is how startServer hands it its own shutdown --
   // criterion 15's "stopping the daemon leaves none of them running".
@@ -3911,8 +3931,7 @@ export function createRequestHandler({ home = boardHome(), secret: pinnedSecret,
     );
   }
   const requestHandler = async function requestHandler(req, res) {
-    const startedAt = now();
-    res.once('close', () => logSlowRequest(req, now() - startedAt));
+    timeRequest(req, res, now);
     try {
       const secret = currentSecret();
       req.boardOrigin = requestOrigin(req.headers);

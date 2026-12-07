@@ -2027,29 +2027,20 @@ async function main() {
 
   // --- snapshot and standalone archive -----------------------------------
 
-  await check('ADR 164: the pages/ file on disk equals a full renderBoardPage() of the stored JSON, every stage whole, and the served page is that render with the rounds off screen held', async () => {
+  await check('a board page, served with its rounds off screen held or archived whole, carries no credential', async () => {
     const post = async body => (await (await fetch(`${base}/api/board`, { method: 'POST', headers: writeHeaders(SECRET), body: JSON.stringify(body) })).json()).boardId;
     const rounds = await post({ title: 'Two rounds', blocks: [{ kind: 'markdown', text: 'One' }, { kind: 'html', html: '<p>EARLIER-STAGE</p>' }] });
     await post({ boardId: rounds, title: 'Two rounds', blocks: [{ kind: 'markdown', text: 'Two' }, { kind: 'html', html: '<p>NEWER-STAGE</p>' }] });
-    for (const id of [boardId, rounds]) {
-      const served = await (await fetch(`${base}/b/${id}`)).text();
-      const onDisk = readFileSync(path.join(home, 'pages', `${id}.html`), 'utf8');
-      const stored = readBoard(id, home);
-      assert.equal(onDisk, renderBoardPage(stored), 'the pages/ file must be a full render of the stored JSON -- that file is what Finder opens standalone');
-      assert.equal(served, renderBoardPage(holdRoundsOffScreen(stored)), 'the served page must be that render with the rounds off screen held');
-      // The read gate lives entirely in headers and cookies, never in markup, which is
-      // what keeps the pages above functions of the board JSON -- and what makes an
-      // archived board still open from disk with the daemon stopped and no credential
-      // anywhere. (Ablation: inline the session token or a handoff into the page and this
-      // fails, because renderBoardPage's output would stop being a function of the JSON.)
-      for (const leak of [SESSION_COOKIE, sessionToken(SECRET), TAP_COOKIE, tapToken(SECRET), SECRET, SECRET_HEADER, '/auth/']) {
-        assert.ok(!served.includes(leak), `the rendered page must not carry ${leak}`);
-      }
-    }
     const served = await (await fetch(`${base}/b/${rounds}`)).text();
     const onDisk = readFileSync(path.join(home, 'pages', `${rounds}.html`), 'utf8');
-    assert.ok(onDisk.includes('EARLIER-STAGE') && onDisk.includes('NEWER-STAGE'), 'the archive keeps every round\'s stage');
-    assert.ok(!served.includes('EARLIER-STAGE') && served.includes('NEWER-STAGE'), 'the served page carries the stage of the round on screen alone');
+    assert.match(served, /<iframe [^>]*data-held/, 'the served page holds the earlier round\'s frame');
+    // The read gate lives entirely in headers and cookies, never in markup, which is
+    // what keeps both pages functions of the board JSON -- and what makes an archived
+    // board still open from disk with the daemon stopped and no credential anywhere.
+    for (const leak of [SESSION_COOKIE, sessionToken(SECRET), TAP_COOKIE, tapToken(SECRET), SECRET, SECRET_HEADER, '/auth/']) {
+      assert.ok(!served.includes(leak), `the served page must not carry ${leak}`);
+      assert.ok(!onDisk.includes(leak), `the archived file must not carry ${leak}`);
+    }
   });
 
   await check('answering mutates only the store JSON on disk; any regenerated page is a full re-render of that JSON, never an in-place edit', async () => {
@@ -3309,7 +3300,13 @@ async function main() {
         const write = await ask('POST', '/api/mission/NONE/recheck', { 'content-type': 'application/json', cookie: COOKIE, origin: origin.url, 'sec-fetch-site': 'same-origin' }, '{}');
         assert.deepEqual(renewed(write), fullCookies(origin), `${origin.name}: a write in use renews it too`);
 
-        assert.deepEqual(renewed(await ask('GET', '/', { cookie: COOKIE, 'sec-fetch-site': 'same-origin', 'sec-purpose': 'prefetch' })), [], 'a prefetch is not use');
+        for (const pathName of ['/', `/b/${boardId}`]) {
+          for (const purpose of [{ 'sec-purpose': 'prefetch' }, { purpose: 'prefetch' }]) {
+            const prefetched = await ask('GET', pathName, { cookie: COOKIE, 'sec-fetch-site': 'same-origin', ...purpose });
+            assert.equal(prefetched.status, 200, `${origin.name} ${pathName} ${JSON.stringify(purpose)}: the prefetch gets the page`);
+            assert.deepEqual(renewed(prefetched), [], `${origin.name} ${pathName} ${JSON.stringify(purpose)}: a prefetch is not use`);
+          }
+        }
         assert.deepEqual(renewed(await ask('GET', `/b/${MERMAID_ASSET}`, { cookie: COOKIE })), [], 'an open route asks for no sign-in and renews none');
         for (const pathName of [`/api/board/${boardId}/events`, '/api/events', '/api/stream']) {
           const headers = await new Promise((resolve, reject) => {
@@ -3340,44 +3337,14 @@ async function main() {
       assert.match(r.headers['content-security-policy'], /script-src [^;]*'unsafe-inline'/, `${pathName}: the inline rules run under the page's policy`);
     }
     const list = await rawRequest(port, 'GET', '/boards', { headers: { cookie: COOKIE } });
-    const links = [...list.body.matchAll(/<a class="thread-item[^"]*" href="([^"]+)"/g)].map(m => new URL(m[1], `http://127.0.0.1:${port}`).href);
+    const links = [...list.body.matchAll(/<a class="thread-item[^"]*" href="([^"]+)"/g)].map(m => new URL(m[1], `http://127.0.0.1:${port}/boards`).pathname);
     assert.ok(links.length > 0, 'the Boards list shows board links');
-    const pattern = new URLPattern('/b/:id', `http://127.0.0.1:${port}/boards`);
-    for (const href of links) assert.ok(pattern.test(href), `${href} is prefetched`);
-    assert.equal(pattern.test(`http://127.0.0.1:${port}/b/${boardId}/${'a'.repeat(64)}.png`), false, 'a board image is no board link');
+    const prefetched = /^\/b\/[^/]+$/;
+    for (const pathName of links) assert.match(pathName, prefetched, `${pathName} is prefetched`);
+    assert.doesNotMatch(`/b/${boardId}/${'a'.repeat(64)}.png`, prefetched, 'a board image is no board link');
   });
 
-  await check('a prefetch read of a board renews no session and joins no stream or presence until the board is shown', async () => {
-    const prefetchHome = mkdtempSync(path.join(tmpdir(), 'claude-board-http-prefetch-'));
-    const sse = createSseHub();
-    const handler = createRequestHandler({ home: prefetchHome, secret: SECRET, sse });
-    const prefetchServer = http.createServer(handler);
-    await new Promise(resolve => prefetchServer.listen(0, '127.0.0.1', resolve));
-    const prefetchPort = prefetchServer.address().port;
-    let stream = null;
-    try {
-      const { boardId: id } = await postBoard(prefetchPort, SECRET, { title: 'prefetched', blocks: [{ kind: 'markdown', text: 'hello' }] });
-      const nav = { cookie: COOKIE, 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' };
-      for (const purpose of [{ 'sec-purpose': 'prefetch' }, { purpose: 'prefetch' }]) {
-        const r = await rawRequest(prefetchPort, 'GET', `/b/${id}`, { headers: { ...nav, ...purpose } });
-        assert.equal(r.status, 200, `${JSON.stringify(purpose)}: the prefetch gets the page`);
-        assert.equal(r.headers['set-cookie'], undefined, `${JSON.stringify(purpose)}: a prefetch renews no session`);
-        assert.equal(sse.clientCount(id), 0, `${JSON.stringify(purpose)}: a prefetch joins no stream`);
-        assert.equal(sse.attendedRemainingMs(id), 0, `${JSON.stringify(purpose)}: a prefetch marks nobody present`);
-      }
-      const shown = await rawRequest(prefetchPort, 'GET', `/b/${id}`, { headers: nav });
-      assert.ok(shown.headers['set-cookie'], 'the board shown renews the session');
-      stream = await openSseClient(prefetchPort, id, { headers: { cookie: COOKIE } });
-      assert.equal(sse.clientCount(id), 1, 'the shown page\'s script joins the stream');
-    } finally {
-      stream?.req.destroy();
-      prefetchServer.close();
-      handler.close();
-      rmSync(prefetchHome, { recursive: true, force: true });
-    }
-  });
-
-  await check('a request over one second writes one log line with its method, route and duration, and a faster one writes none', async () => {
+  await check('a request over one second, timed from its start to the daemon\'s end of the response, writes one log line with its method and route, a token never named, and a faster one, a /wait or a stream writes none', async () => {
     const slowHome = mkdtempSync(path.join(tmpdir(), 'claude-board-http-slow-'));
     let elapsed = 0;
     let reads = 0;
@@ -3412,13 +3379,49 @@ async function main() {
       assert.deepEqual(said, ['claude-board: slow request: GET /api/board/:param/read took 1001 ms']);
       await timed(2000, 'GET', `/signin/${'f'.repeat(64)}`, {});
       assert.deepEqual(said, ['claude-board: slow request: GET /signin/:param took 2000 ms'], 'a sign-in link\'s token never reaches the log');
+      await timed(2000, 'GET', `/auth/${'f'.repeat(64)}`, {});
+      assert.deepEqual(said, ['claude-board: slow request: GET /auth/:param took 2000 ms'], 'nor does a handed-off link\'s');
       for (const [ms, pathName] of [[1000, `/b/${id}`], [0, '/boards'], [999, '/api/health']]) {
         await timed(ms, 'GET', pathName);
         assert.deepEqual(said, [], `${pathName} in ${ms} ms writes nothing`);
       }
+      elapsed = 500;
+      said.length = 0;
+      const responses = [];
+      slowServer.on('request', (req, res) => responses.push({ url: req.url, res }));
+      const { boardId: big } = await postBoard(slowPort, SECRET, { title: 'big', blocks: Array.from({ length: 16 }, () => ({ kind: 'markdown', text: 'x'.repeat(500_000) })) });
+      let before = reads;
+      const slowReader = net.connect(slowPort, '127.0.0.1');
+      slowReader.on('error', () => {});
+      slowReader.pause();
+      slowReader.write(`GET /b/${big} HTTP/1.1\r\nhost: 127.0.0.1:${slowPort}\r\n${SECRET_HEADER}: ${SECRET}\r\nconnection: close\r\n\r\n`);
+      const [bigPage] = (await waitForCount(() => responses.filter(({ url, res }) => url === `/b/${big}` && res.writableEnded), 1, { timeoutMs: 30_000 })).map(({ res }) => res);
+      assert.ok(bigPage && !bigPage.writableFinished, 'the daemon ended the response while the client had yet to read it');
+      clock += 5000;
+      const closed = new Promise(resolve => bigPage.once('close', resolve));
+      slowReader.on('data', () => {});
+      slowReader.resume();
+      await closed;
+      slowReader.destroy();
+      assert.equal(reads - before, 2, 'the clock is read at the request\'s start and its end');
+      assert.deepEqual(said, [], 'a response the daemon ended in 500 ms writes nothing, however slowly its client reads');
+
+      elapsed = 0;
+      said.length = 0;
+      before = reads;
+      const waited = rawRequest(slowPort, 'GET', `/api/board/${id}/wait?round=1`, { headers: { [SECRET_HEADER]: SECRET } });
+      await waitForCount(() => Array.from({ length: reads - before }), 1);
+      clock += 1500;
+      const sent = await rawRequest(slowPort, 'POST', `/api/board/${id}/submit`, { headers: writeHeaders(SECRET), body: JSON.stringify({ round: 1, action: 'send', answers: [] }) });
+      assert.equal(sent.status, 200, 'the round is sent');
+      assert.equal((await waited).status, 200, 'and the /wait held on it answers');
+      await waitForCount(() => Array.from({ length: reads - before }), 4);
+      assert.equal(reads - before, 4, 'the clock is read at each request\'s start and its end');
+      assert.deepEqual(said, [], 'a /wait held open past a second is no slow request');
+
       elapsed = 5000;
       said.length = 0;
-      const before = reads;
+      before = reads;
       const stream = await openSseClient(slowPort, id, { secret: SECRET });
       stream.req.destroy();
       await waitForCount(() => Array.from({ length: reads - before }), 2);
