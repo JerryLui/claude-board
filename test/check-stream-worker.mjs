@@ -411,6 +411,16 @@ const roundOne = title => ({
 });
 /** Posts a block to the open round of `boardId`, which the tab's stream never pushes. */
 const postNewer = boardId => postBoard(port, secret, { boardId, blocks: [{ kind: 'markdown', text: 'NEWER-BLOCK' }] });
+/** Retitles the open round of `boardId`, its blocks re-posted as they are: the board changes, no block does. */
+const retitle = async boardId => {
+  const board = readBoard(boardId, home);
+  const open = board.rounds[board.rounds.length - 1].n;
+  const blocks = board.blocks.filter(b => b.round === open)
+    .map(({ id, kind, text, html, prompt, widget, options }) => ({ id, kind, text, html, prompt, widget, options }));
+  const before = boardVersionOf(board);
+  await postBoard(port, secret, { boardId, title: `${board.title}, retitled`, blocks });
+  assert.notEqual(boardVersionOf(readBoard(boardId, home)), before, 'setup: the retitle left the board as it was');
+};
 const showsNewer = document => document.querySelectorAll('.round').some(r => r.textContent.includes('NEWER-BLOCK'));
 
 try {
@@ -489,6 +499,24 @@ try {
       await settle();
       assert.equal(boardReads().length, 1, `the page read the board ${boardReads().length} times`);
       assert.ok(showsNewer(document), 'the page does not show the block its read brought in');
+    });
+  });
+
+  await check('a board page whose catch-up found no block changed, the round only retitled, holds the board it read: its next reconnect reports that version and reads nothing', async () => {
+    const { boardId } = await postBoard(port, secret, roundOne('Retitled'));
+    await withReads(boardId, async ({ boardReads, settle }) => {
+      const b = browser();
+      await boardTab(b, boardId);
+      b.started[0].openStream('stream-1');
+      await settle();
+      assert.deepEqual(boardReads(), [], 'setup: the page read the board on its first connect');
+      await retitle(boardId);
+      b.started[0].openStream('stream-2');
+      await settle();
+      assert.equal(boardReads().length, 1, `the catch-up read the board ${boardReads().length} times`);
+      b.started[0].openStream('stream-3');
+      await settle();
+      assert.equal(boardReads().length, 1, 'the reconnect after the catch-up read the board again');
     });
   });
 
@@ -617,6 +645,36 @@ try {
         await settle();
         assert.equal(boardReads().length, 1, `the restored page read the board ${boardReads().length} times`);
         assert.ok(showsNewer(t.document), 'the restored page does not show the block its read brought in');
+      });
+    } finally {
+      streams.closeAll();
+    }
+  });
+
+  await check('a push that throws partway, after the page took on its board, has the next connect read the board though the daemon reports the version the page holds, and the page shows what the push carried', async () => {
+    const { boardId } = await postBoard(port, secret, roundOne('A push that threw'));
+    const streams = daemonStreams();
+    try {
+      await withReads(boardId, async ({ boardReads, settle }) => {
+        const { document } = await fallbackTab(streams, boardId);
+        await settle();
+        const query = document.querySelector.bind(document);
+        let thrown = 0;
+        document.querySelector = sel => {
+          if (sel === '.round[data-round="1"]' && !thrown++) throw new Error('a push that throws partway');
+          return query(sel);
+        };
+        await postNewer(boardId);
+        await waitFor(() => thrown, { what: 'the amend push' });
+        await settle();
+        assert.equal(showsNewer(document), false, 'setup: the push drew its block');
+        await reconnected(streams.opened[0]);
+        await settle();
+        assert.equal(boardReads().length, 1, `the page read the board ${boardReads().length} times`);
+        assert.ok(showsNewer(document), 'the page does not show the block the push carried');
+        await reconnected(streams.opened[0]);
+        await settle();
+        assert.equal(boardReads().length, 1, 'a connect after the repair, reporting the version the page holds, read the board again');
       });
     } finally {
       streams.closeAll();

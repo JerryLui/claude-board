@@ -5037,17 +5037,18 @@ export const ui = `
   }
 
   // A round drawn full page is one mock: its file is that mock's own page. A
-  // stage a push sent held is read first, as a Pull-out pressed on it does
-  // (pullOutHeldStage); one still held after that saves nothing. A strip's
+  // stage the round holds empty (a push sent it held, or the page was served
+  // with this round off screen and its fill is out or failed) is read first, as
+  // a Pull-out pressed on it does (pullOutHeldStage); one still held after that
+  // saves nothing, or says in the round's file that it was not loaded. A strip's
   // viewer hides every screen but one, and a hidden stage has no width to
   // report or print at, so its screens are laid out unseen while the file is
   // made ('.strip-measuring').
   async function downloadRound(section) {
     var n = Number(section.getAttribute('data-round'));
+    if (section.querySelector('iframe.html-stage[data-held]')) await fillHeldStages();
     if (isPageRound(blocksOfRound(n))) {
-      var stage = section.querySelector('iframe.html-stage');
-      if (stage && stage.hasAttribute('data-held')) await fillHeldStages();
-      await downloadMock(stage, exportFileName(board.title, n));
+      await downloadMock(section.querySelector('iframe.html-stage'), exportFileName(board.title, n));
       return;
     }
     var strips = qsa('.strip-viewing', section);
@@ -6603,8 +6604,8 @@ export const ui = `
   /** Flip to round 'n'. The one writer of currentRound.
    *
    * Refuses a round with no section on the page rather than blanking the board:
-   * a client that missed a push has a 'board' naming a round its DOM has never
-   * held, and the resync (below) is what repairs that.
+   * a push that threw partway leaves a 'board' naming a round its DOM has never
+   * held, and the next catch-up repairs that (drawnBoard).
    *
    * The pins are recomputed because a hidden page is a page with no layout: a
    * stage inside display:none reports a zero-sized box, so a pin drawn while it
@@ -8239,6 +8240,11 @@ export const ui = `
   var resyncNewest = 0;
   // The rounds whose 'submitted' payload this tab has applied (applySubmittedPush).
   var submittedApplied = {};
+  // The board as this tab last drew it whole, kept when a push throws partway (takePush):
+  // the push has already taken 'board' to the daemon's copy, so a connect reporting that
+  // version says nothing of what the page never drew. The next catch-up diffs from here
+  // whatever version the connect reports; null while every push has landed.
+  var drawnBoard = null;
   // The rounds this tab marked sent from its Send's 409, whose record it has not seen.
   var sentElsewhere = {};
   // Those of them the board 'fresh' reads sent: this tab's own copy already read sent, so no
@@ -8902,7 +8908,9 @@ export const ui = `
     adoptReopenedRounds(fresh, doc);
     if (roundsClosedUnsent(fresh).length) adoptClosedRounds(fresh);
     var nowSent = patch.roundsNowSent.concat(roundsSentElsewhere(fresh));
-    if (!patch.addedBlockIds.length && !patch.changedBlockIds.length && !nowSent.length) return;
+    // Nothing to draw, but the board read is the tab's from here: one that kept its
+    // own copy would differ from the daemon's version on every later connect.
+    if (!patch.addedBlockIds.length && !patch.changedBlockIds.length && !nowSent.length) { board = fresh; return; }
     lensClose(); // see applyRoundPush above -- after the no-op early return, not before
     stageLensClose();
 
@@ -9051,7 +9059,10 @@ export const ui = `
       var doc = new DOMParser().parseFromString(text, 'text/html');
       var node = doc.querySelector('script#board-data[type="application/json"]');
       if (!node) return;
-      applyResync(JSON.parse(node.textContent), doc);
+      var fresh = JSON.parse(node.textContent);
+      if (drawnBoard) board = drawnBoard;
+      applyResync(fresh, doc);
+      drawnBoard = null;
       // The catch-up replays what it missed through the push paths, and each counts
       // itself a push; none is a live one, so a fresher catch-up in the air still lands.
       pushGeneration = generation;
@@ -9086,20 +9097,31 @@ export const ui = `
     // needs its own first report, since the daemon holds no history for it). Its
     // version is the board's as the Watcher joined, and a tab whose own copy hashes
     // the same missed nothing: a load or a Back/Forward restore reads the board once,
-    // not twice. One with no version, from a daemon before it, catches up.
+    // not twice. One with no version, from a daemon before it, catches up, and so does
+    // a tab a push threw partway on (drawnBoard), whose copy matches what it never drew.
     es.addEventListener('watcher', function (ev) {
       var joined = null;
       try { joined = JSON.parse(ev.data); } catch (e) { /* malformed: catch up; the next reconnect reports */ }
       if (joined) { attendedWatcherId = joined.id; reportAttended(); }
-      if (joined && typeof joined.version === 'string' && joined.version === boardVersion(JSON.stringify(board))) fillHeldStages();
+      if (!drawnBoard && joined && typeof joined.version === 'string' && joined.version === boardVersion(JSON.stringify(board))) fillHeldStages();
       else resync();
     });
-    es.addEventListener('round', function (ev) {
-      try { applyRoundPush(JSON.parse(ev.data)); } catch (e) { /* malformed push; ignore rather than crash the page */ }
-    });
-    es.addEventListener('submitted', function (ev) {
-      try { applySubmittedPush(JSON.parse(ev.data)); } catch (e) { /* ignore */ }
-    });
+    // A push that cannot be read or throws partway never breaks the page: the board as
+    // drawn before it is kept for the next catch-up (drawnBoard), and a 'submitted' push
+    // left unapplied is applied again by it.
+    function takePush(apply, ev) {
+      var before = board;
+      var data = null;
+      try {
+        data = JSON.parse(ev.data);
+        apply(data);
+      } catch (e) {
+        if (!drawnBoard) drawnBoard = before;
+        if (apply === applySubmittedPush && data) delete submittedApplied[data.round];
+      }
+    }
+    es.addEventListener('round', function (ev) { takePush(applyRoundPush, ev); });
+    es.addEventListener('submitted', function (ev) { takePush(applySubmittedPush, ev); });
     // AC 12: "when a wait dies while the page is open, the page is told over
     // SSE". src/server.mjs's handleWait broadcasts this the instant its own
     // /wait call times out, which is genuinely earlier than the periodic tick

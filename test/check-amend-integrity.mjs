@@ -411,7 +411,9 @@ await checkAsync('a resync answered after a live amend is dropped, not applied b
   });
   globalThis.DOMParser = class { parseFromString(text) { return parseHTML(text); } };
   try {
-    connectStream(es); // a reconnect naming no version, from a daemon before it: resync is now in flight, unanswered
+    // The one reconnect in these checks naming no version, deliberately: it stands for a
+    // daemon from before the 'watcher' frame carried one, whose every connect catches up.
+    connectStream(es); // resync is now in flight, unanswered
     assert.ok(release, 'setup failure: the subscription never issued its catch-up fetch');
 
     // The amend lands while that fetch is still in the air.
@@ -544,16 +546,17 @@ await checkAsync('of two catch-ups in flight, the fresher one answering after an
 
 // --- what a reconnect catches up on, and what it leaves alone ---------------
 //
-// 'open' fires on the first connection and on every reconnect, and the stream has
-// no replay, so each one re-reads the board and diffs it. Three outcomes, driven
-// in order on one tab: nothing was missed (the page, an open lens included, is
-// left exactly as it was -- a network blip must not close what the reviewer is
-// reading); a Send landed while away (that round becomes the sent record a
+// Each connect's 'watcher' frame names the board's version, and the stream has no
+// replay: a version other than the tab's re-reads the board and diffs it. Three
+// outcomes, driven in order on one tab: nothing was missed (a reconnect reads
+// nothing, and a re-read a lapsed wait's nudge makes diffs to nothing: the page, an
+// open lens included, is left exactly as it was -- a network blip must not close
+// what the reviewer is reading); a Send landed while away (that round becomes the sent record a
 // 'submitted' push would have brought, the answer that went out picked rather than
 // this tab's own draft, with no block changing, the status-only branch); a whole
 // round arrived while away (it lands as the new page it would have been).
 
-await checkAsync('a reconnect that missed nothing leaves an open lens open, one that missed a Send shows that round as the sent record, the answer sent from another tab picked over this tab\'s draft, and one that missed a round lands it (ablation: delete applyResync\'s nothing-missed return, mark its status-only rounds history in place, or delete its new-round replay)', async () => {
+await checkAsync('a reconnect that missed nothing reads nothing and leaves an open lens open, as does a re-read that finds nothing missed, one that missed a Send shows that round as the sent record, the answer sent from another tab picked over this tab\'s draft, and one that missed a round lands it (ablation: delete applyResync\'s nothing-missed return, mark its status-only rounds history in place, or delete its new-round replay)', async () => {
   const board = createBoard({
     title: 'Away',
     blocks: [
@@ -568,16 +571,19 @@ await checkAsync('a reconnect that missed nothing leaves an open lens open, one 
   let served = renderBoardPage(board);
   globalThis.fetch = async url => { fetched.push(url); return { ok: true, status: 200, text: async () => served }; };
   globalThis.DOMParser = class { parseFromString(text) { return parseHTML(text); } };
-  // The first reconnect names no version, as a daemon before it does, so the catch-up runs
-  // and finds nothing missed; the others name the board's version as it is then.
-  const reconnect = async version => { connectStream(es, version); await flush(1); };
+  // Each reconnect names the board's version as it is then.
+  const reconnect = async () => { connectStream(es, boardVersionOf(board)); await flush(1); };
   try {
     document.querySelector('.html-block .pull-out').dispatchEvent(new StandInEvent('click'));
     assert.ok(document.querySelector('.stage-lens-frame'), 'setup failure: the stage lens did not open');
     await reconnect();
+    assert.deepEqual(fetched.filter(u => u.startsWith('/b/')), [], 'a reconnect reporting the version this tab holds reads nothing');
+    assert.ok(document.querySelector('.stage-lens-frame'), 'a reconnect that missed nothing must not close the lens the reviewer has open');
+    es.dispatch('awaitExpired', JSON.stringify({ round: 1 }));
+    await flush(1);
     assert.equal(fetched.find(u => u.startsWith('/b/')), '/b/' + encodeURIComponent(board.id) + '?stages=held',
       'the catch-up must re-read this board\'s own page, with the stages this tab holds left out (ADR 122)');
-    assert.ok(document.querySelector('.stage-lens-frame'), 'a reconnect that missed nothing must not close the lens the reviewer has open');
+    assert.ok(document.querySelector('.stage-lens-frame'), 'a re-read that finds nothing missed must not close the lens the reviewer has open');
 
     // This tab's own draft, never sent: the other tab answers differently.
     const qid = board.blocks[0].id;
@@ -587,7 +593,7 @@ await checkAsync('a reconnect that missed nothing leaves an open lens open, one 
       'setup failure: the draft choice was not recorded');
     applySubmit(board, { action: 'send', answers: [{ id: qid, status: 'answered', choice: 'Yes', note: 'sent from the other tab' }], comments: [] }, 1);
     served = renderBoardPage(board);
-    await reconnect(boardVersionOf(board));
+    await reconnect();
     assert.equal(document.querySelector('.round[data-round="1"]').classList.contains('round-history'), true,
       'a round sent from another tab while this one was away must collapse into history on the catch-up');
     assert.deepEqual(choices().filter(el => el.classList.contains('selected')).map(el => el.getAttribute('data-choice')), ['Yes'],
@@ -597,7 +603,7 @@ await checkAsync('a reconnect that missed nothing leaves an open lens open, one 
 
     addRound(board, { blocks: [{ kind: 'question', prompt: 'Q2: and another', widget: 'single', options: [{ label: 'Yes' }, { label: 'No' }] }] });
     served = renderBoardPage(board);
-    await reconnect(boardVersionOf(board));
+    await reconnect();
     const round2 = document.querySelector('.round[data-round="2"]');
     assert.ok(round2 && round2.querySelector('.question-block'), 'a round posted while this tab was away must land on the catch-up');
   } finally {
