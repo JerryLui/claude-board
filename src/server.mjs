@@ -2221,8 +2221,7 @@ export function buildPacketWithUndelivered(board, round, url, home) {
  *
  * The decision to CALL this is the caller's opt-in field and nothing else (see
  * `handlePostBoard`): a shim that does not send it never spends the mark, so a shim from
- * before this rule cannot mark answers delivered on a response that does not carry them.
- */
+ * before this rule cannot mark answers delivered on a response that does not carry them. */
 function drainOwedForPost(board, round, home) {
   const own = threadBoards(board.thread, board, home);
   const opts = { carriesOwnRound: false };
