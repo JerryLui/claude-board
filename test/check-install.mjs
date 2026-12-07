@@ -880,8 +880,7 @@ async function main() {
   // still-unmodified command file they installed all still exist at this point, so
   // "removes what install put there" is checked against real state rather than a
   // freshly-faked one. Nothing above this point re-reads claudeLog/claudeState/
-  // launchctlLog/launchctlState for counting, so appending more invocations here (the
-  // way the odd-path and lint-fail installs above already do) is safe.
+  // launchctlLog/launchctlState for counting, so appending more invocations here is safe.
 
   // Dropped beside the manual before uninstall runs, so the assertion below can tell
   // "removed the file we wrote" from "removed the directory it happened to sit in".
