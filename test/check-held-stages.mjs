@@ -20,7 +20,9 @@
 //   - the page as served holds every stage outside the round it opens on (ADR 164), the
 //     archived file keeps them all, and a pager flip reads the arriving round's stages
 //     once, after which a comment, an anchor, Pull-out, the Lens and the frame's height
-//     work on them as on a stage the page loaded with.
+//     work on them as on a stage the page loaded with;
+//   - Download round on such a round waits for the read of its stages, or reads them
+//     again after a read that failed, so its file carries each mock whole.
 
 import assert from 'node:assert/strict';
 import { readFileSync, rmSync } from 'node:fs';
@@ -225,21 +227,21 @@ async function main() {
     const { boardId } = await post({ title: 'A fill that failed', blocks: [yesNo('Right?'), stage('<p>STAGE-ZERO</p>')] });
     const stageId = stored(boardId).blocks[1].id;
     const { document, es } = await openTab(boardId);
-    const amendStage = async html => {
-      await post({ boardId, title: 'A fill that failed', blocks: [{ id: stageId, kind: 'html', html }] });
+    const amendStage = async (html, title = 'A fill that failed') => {
+      await post({ boardId, title, blocks: [{ id: stageId, kind: 'html', html }] });
       return stored(boardId).blocks.find(b => b.id === stageId).sha;
     };
     let failing = true;
     await withPageReads(async ({ reads, settle }) => {
-      const reconnect = async ({ named = true } = {}) => { connectStream(es, named ? boardVersionOf(stored(boardId)) : undefined); await settle(); };
+      const reconnect = async () => { connectStream(es, boardVersionOf(stored(boardId))); await settle(); };
       const one = await amendStage('<p>STAGE-ONE</p>');
       await reconnect();
       assert.deepEqual(fills(reads), [`/b/${boardId}?stages=${one}`], 'setup failure: the amend\'s catch-up never sent its fill');
       assert.equal(frameOf(document, stageId).hasAttribute('data-held'), true, 'setup failure: the failed fill filled the frame');
       failing = false;
-      // Named no version, as a daemon before it does, so the catch-up runs and finds
-      // nothing changed: the version the tab holds would skip it.
-      await reconnect({ named: false });
+      // The round retitled, its stage as it was: the catch-up runs and finds no block changed.
+      assert.equal(await amendStage('<p>STAGE-ONE</p>', 'A fill that failed, retitled'), one, 'setup failure: the retitle changed the stage');
+      await reconnect();
       assert.equal(reads.at(-2), `/b/${boardId}?stages=held`, 'setup failure: the second reconnect read no catch-up');
       assert.deepEqual(fills(reads), [`/b/${boardId}?stages=${one}`, `/b/${boardId}?stages=${one}`], 'a catch-up that finds nothing changed tries the fill again');
       assert.equal(frameOf(document, stageId).hasAttribute('data-held'), false, 'and fills the frame');
@@ -631,12 +633,15 @@ async function main() {
     assert.equal(shelf.querySelectorAll('iframe.html-stage[data-held]').length, 0, 'and holds no frame');
     const { document, es } = await openTab(boardId);
     await withPageReads(async ({ reads, settle }) => {
-      connectStream(es);
-      await settle();
-      assert.deepEqual(reads, [`/b/${boardId}?stages=held`], 'the tab\'s catch-up on a connect naming no version reads no stage: the round on screen came whole');
       connectStream(es, boardVersionOf(stored(boardId)));
       await settle();
-      assert.deepEqual(reads, [`/b/${boardId}?stages=held`], 'and a connect reporting the version the tab holds reads nothing, the rounds off screen included');
+      assert.deepEqual(reads, [], 'a connect reporting the version the tab holds reads nothing, the rounds off screen included');
+      const open = board.blocks.filter(b => b.round === 3).map(({ id, kind, prompt, widget, options, html }) => ({ id, kind, prompt, widget, options, html }));
+      await post({ boardId, title: `${title}, retitled`, blocks: open });
+      assert.notEqual(boardVersionOf(stored(boardId)), boardVersionOf(board), 'setup failure: the retitle left the board as it was');
+      connectStream(es, boardVersionOf(stored(boardId)));
+      await settle();
+      assert.deepEqual(reads, [`/b/${boardId}?stages=held`], 'and the catch-up on a connect reporting another version reads no stage: the round on screen came whole');
     });
     assert.equal(document.querySelectorAll('iframe.html-stage[data-held]').length, 2, 'and the rounds off screen stay held');
   });
@@ -719,6 +724,64 @@ async function main() {
       assert.equal(secondFrame.style.height, '600px', 'a 2000px report folds the filled stage at the cap');
       assert.equal(secondFrame.closest('.html-block').classList.contains('stage-folded'), true, 'and marks it folded');
     });
+  });
+
+  await check('Download round on a round off screen, pressed before the read of its stage lands or after that read failed, writes each mock whole: a round of a mock and a question, and a round drawn full page', async () => {
+    const title = 'Download off screen';
+    const { boardId } = await post({ title, blocks: [stage('<main><h1>PAGE-MOCK</h1></main>')] });
+    await post({ boardId, title, blocks: [stage('<p>MIXED-MOCK</p>'), yesNo('Keep it?')] });
+    await submit(boardId, 2, [{ id: stored(boardId).blocks.find(b => b.kind === 'question').id, choice: 'yes' }]);
+    await post({ boardId, title, blocks: [yesNo('Ship it?')] });
+    const { document } = await openTab(boardId);
+    const { click } = await pageHarness();
+    const back = () => click(document.querySelector('button[data-step="-1"]'));
+    const saved = [];
+    const create = document.createElement.bind(document);
+    document.createElement = tag => {
+      const el = create(tag);
+      if (String(tag).toLowerCase() === 'a') el.click = () => { saved[saved.length - 1].name = el.download; };
+      return el;
+    };
+    const real = { create: URL.createObjectURL, timeout: globalThis.setTimeout };
+    URL.createObjectURL = blob => { saved.push({ blob }); return `blob:stub/${saved.length}`; };
+    // The page drops each file's blob a minute on, a timer that would hold this process open.
+    globalThis.setTimeout = (fn, ms, ...rest) => {
+      const timer = real.timeout(fn, ms, ...rest);
+      if (ms >= 1000) timer.unref();
+      return timer;
+    };
+    const gates = fillGates();
+    try {
+      await withPageReads(async ({ reads, settle }) => {
+        back();
+        await waitFor(() => fills(reads).length === 1, { what: 'round two\'s stage read' });
+        // Its height already heard, so a file made without the stage is made at once.
+        document.querySelector('.round[data-round="2"] iframe.html-stage').__cbStageContentH = 120;
+        click(document.querySelector('.round[data-round="2"] .round-download'));
+        await new Promise(resolve => real.timeout(resolve, 30));
+        assert.equal(saved.length, 0, 'the round\'s file waits for the read of its stage');
+        gates.release(0);
+        await waitFor(() => saved[0] && saved[0].name, { what: 'round two\'s file' });
+        const mixed = await saved[0].blob.text();
+        assert.ok(!mixed.includes('This mock was not loaded on the page'), 'the file says its mock was not loaded');
+        assert.ok(mixed.includes('MIXED-MOCK'), 'the file carries the mock');
+        assert.equal(fills(reads).length, 1, 'the press joined the read the flip sent');
+
+        back();
+        gates.fail(1);
+        await settle();
+        assert.equal(fills(reads).length, 2, 'setup failure: the flip to round one sent no read');
+        assert.ok(document.querySelector('.round[data-round="1"] iframe.html-stage').hasAttribute('data-held'), 'setup failure: the failed read filled the stage');
+        click(document.querySelector('header.board-head .head-download'));
+        await waitFor(() => fills(reads).length === 3, { what: 'the press reading round one\'s stage again' });
+        gates.release(2);
+        await waitFor(() => saved[1] && saved[1].name, { what: 'round one\'s file' });
+        assert.match(await saved[1].blob.text(), /<main><h1>PAGE-MOCK<\/h1><\/main>$/, 'the round drawn full page saves its mock whole');
+      }, { gate: gates.gate });
+    } finally {
+      URL.createObjectURL = real.create;
+      globalThis.setTimeout = real.timeout;
+    }
   });
 }
 

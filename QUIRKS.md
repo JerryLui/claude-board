@@ -292,7 +292,7 @@ attribute after its control.
 - [Headless Chrome's scrollbars follow the Mac's Show scroll bars setting](#headless-chromes-scrollbars-follow-the-macs-show-scroll-bars-setting)
 - [A sandboxed frame below the first screen paints blank in a screenshot](#a-sandboxed-frame-below-the-first-screen-paints-blank-in-a-screenshot)
 - [A stage below the fold reports no height in headless Chrome until it is scrolled to](#a-stage-below-the-fold-reports-no-height-in-headless-chrome-until-it-is-scrolled-to)
-- [The stand-in has no `remove()` or `contains()`](#the-stand-in-has-no-remove-or-contains)
+- [The stand-in has no `contains()`](#the-stand-in-has-no-contains)
 - [The pomodoro master switch navigates the tab](#the-pomodoro-master-switch-navigates-the-tab)
 
 ### `ResizeObserver` does not necessarily deliver an initial observation
@@ -841,14 +841,13 @@ frame grows, so it reports nothing, and the confirm repeat of its last report ca
 after the box moved. Two reports alone cannot say which box one was measured at: that is why a
 report carries `view` and the viewer asks after each growth (`holdStageEcho`, 2026-12-03).
 
-### The stand-in has no `remove()` or `contains()`
+### The stand-in has no `contains()`
 
-`test/dom-stand-in.mjs` elements carry neither. Client code a node check drives removes with
-`replaceWith()` and asks for containment with `closest`.
-
-Download round's file is the exception: `exportRoundContent` uses `remove()`, `DOMParser` and
-`document.styleSheets`, none of which the stand-in has, so a node check cannot read a round's
-file. What it holds is `test/browser-check-download.mjs`'s.
+`test/dom-stand-in.mjs` elements carry no `contains()`: client code a node check drives asks for
+containment with `closest`. They carry `remove()`, a serialising `innerHTML` and an empty
+`document.styleSheets`, enough for `exportRoundContent` to make a round's file in a node check
+(`test/check-held-stages.mjs`'s Download row) once the check routes `DOMParser` to `parseHTML`.
+The file's layout and print are `test/browser-check-download.mjs`'s.
 
 ### The pomodoro master switch navigates the tab
 

@@ -622,6 +622,36 @@ try {
       streams.closeAll();
     }
   });
+
+  await check('a push that throws partway, after the page took on its board, has the next connect read the board though the daemon reports the version the page holds, and the page shows what the push carried', async () => {
+    const { boardId } = await postBoard(port, secret, roundOne('A push that threw'));
+    const streams = daemonStreams();
+    try {
+      await withReads(boardId, async ({ boardReads, settle }) => {
+        const { document } = await fallbackTab(streams, boardId);
+        await settle();
+        const query = document.querySelector.bind(document);
+        let thrown = 0;
+        document.querySelector = sel => {
+          if (sel === '.round[data-round="1"]' && !thrown++) throw new Error('a push that throws partway');
+          return query(sel);
+        };
+        await postNewer(boardId);
+        await waitFor(() => thrown, { what: 'the amend push' });
+        await settle();
+        assert.equal(showsNewer(document), false, 'setup: the push drew its block');
+        await reconnected(streams.opened[0]);
+        await settle();
+        assert.equal(boardReads().length, 1, `the page read the board ${boardReads().length} times`);
+        assert.ok(showsNewer(document), 'the page does not show the block the push carried');
+        await reconnected(streams.opened[0]);
+        await settle();
+        assert.equal(boardReads().length, 1, 'a connect after the repair, reporting the version the page holds, read the board again');
+      });
+    } finally {
+      streams.closeAll();
+    }
+  });
 } finally {
   await new Promise(resolve => server.close(resolve));
   rmSync(home, { recursive: true, force: true });

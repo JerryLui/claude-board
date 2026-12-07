@@ -133,6 +133,7 @@ class TextNode {
     parent.childNodes.splice(idx, 1, ...nodes);
     if (!nodes.includes(this)) this.parentElement = null;
   }
+  remove() { this.replaceWith(); }
 }
 
 /** Parse an attribute list starting at `state.i`, mutating `el.attributes` and
@@ -1180,7 +1181,14 @@ export class Element extends EventTarget {
   // already builds the page/iframe tree) so an assignment of real markup (e.g.
   // src/ui.mjs's comment-item innerHTML) gets real child nodes, not just an
   // empty-string special case.
-  get innerHTML() { return ''; } // never read back by anything this stand-in runs
+  get innerHTML() {
+    const isOpaque = this.tag === 'script' || this.tag === 'style';
+    return this.childNodes.map(n => {
+      if (n.nodeType === 1) return n.outerHTML;
+      const text = String(n.data == null ? '' : n.data);
+      return isOpaque ? text : text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+    }).join('');
+  }
   set innerHTML(html) {
     const nodes = parseNodes(String(html == null ? '' : html));
     nodes.forEach(n => { n.parentElement = this; });
@@ -1204,13 +1212,7 @@ export class Element extends EventTarget {
       attrs += ' ' + name + '="' + String(value).replace(/&/g, '&amp;').replace(/"/g, '&quot;') + '"';
     }
     if (VOID_TAGS.has(tag)) return '<' + tag + attrs + '>';
-    const isOpaque = tag === 'script' || tag === 'style';
-    const inner = this.childNodes.map(n => {
-      if (n.nodeType === 1) return n.outerHTML;
-      const text = String(n.data == null ? '' : n.data);
-      return isOpaque ? text : text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
-    }).join('');
-    return '<' + tag + attrs + '>' + inner + '</' + tag + '>';
+    return '<' + tag + attrs + '>' + this.innerHTML + '</' + tag + '>';
   }
   appendChild(node) {
     node.parentElement = this;
@@ -1296,6 +1298,7 @@ export class Element extends EventTarget {
     // that walked ancestors (closest, wirePageDomPins' own walk).
     if (!nodes.includes(this)) this.parentElement = null;
   }
+  remove() { this.replaceWith(); }
   querySelector(sel) { return searchDescendants(this, sel)[0] || null; }
   querySelectorAll(sel) { return searchDescendants(this, sel); }
   closest(sel) {
@@ -1398,6 +1401,7 @@ export class StandInDocument extends EventTarget {
     this.parentElement = null; // bubbling terminus: an element's ancestor chain ends here
     htmlEl.parentElement = this;
     this.hidden = false;
+    this.styleSheets = [];
     // Backs `activeElement` below. Real DOM: `document.activeElement` is
     // `document.body` when nothing has been explicitly focused, and is never
     // null once the document exists. `this.body` itself, two lines up, can

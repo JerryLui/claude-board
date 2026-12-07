@@ -450,13 +450,14 @@ export async function waitForHealthy(port, deadlineMs) {
   return false;
 }
 
-/** `connectStream(es, version)` is a board page's stream (re)connecting as the page hears it on
- * `es`, a stand-in EventSource: the browser's own 'open', then the daemon's first frame,
- * 'watcher', naming the tab's Watcher and `version`, the board's as it joined (src/server.mjs's
- * handleEvents). With `version` left out, a daemon from before it, which names none. */
-export function connectStream(es, version) {
+/** `connectStream(es, version, { id })` is a board page's stream (re)connecting as the page hears
+ * it on `es`, a stand-in EventSource: the browser's own 'open', then the daemon's first frame,
+ * 'watcher', naming the tab's Watcher `id` (default 'w-connect') and `version`, the board's as it
+ * joined (src/server.mjs's handleEvents). With `version` left out, a daemon from before it, which
+ * names none. */
+export function connectStream(es, version, { id = 'w-connect' } = {}) {
   es.dispatch('open', '');
-  es.dispatch('watcher', JSON.stringify(version === undefined ? { id: 'w-connect' } : { id: 'w-connect', version }));
+  es.dispatch('watcher', JSON.stringify(version === undefined ? { id } : { id, version }));
 }
 
 /** `renderedMarkup(html)` is a served page minus its `board-data` script, the one place a
