@@ -1967,11 +1967,11 @@ export const ANSWERS_DELIVERED = 'answersDelivered';
  *
  * Not a nicety. The daemon writes the marker with `writeBoard` and does NOT re-render
  * the page (that would mean re-rendering a possibly multi-megabyte page board from a
- * timer callback), so if the marker reached the rendered payload, `GET /b/:id` would
- * serve markup that `pages/:id.html` on disk does not have -- breaking the invariant
- * test/check-http.mjs pins byte-for-byte ("the served page, the pages/ file on disk,
- * and a fresh renderBoardPage() of the stored JSON are all byte-identical"), which is
- * what makes an archived board openable from Finder with no daemon at all. Keeping
+ * timer callback), so if the marker reached the rendered payload, `pages/:id.html` on
+ * disk would fall short of what `GET /b/:id` renders fresh -- breaking the invariant
+ * test/check-http.mjs pins byte-for-byte (the pages/ file on disk equals a full
+ * renderBoardPage() of the stored JSON, ADR 164), which is what makes an archived
+ * board openable from Finder with no daemon at all. Keeping
  * these out of the payload keeps the rendered bytes a pure function of the board's
  * REVIEWER-facing state, which is the property that invariant is really about. */
 export function stripDaemonOnly(board) {

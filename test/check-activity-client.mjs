@@ -12,9 +12,10 @@
 import assert from 'node:assert/strict';
 import { closeLapsedAwaitedRounds } from '../src/badge.mjs';
 import { abandonOpenRounds, createBoard, handOverRounds } from '../src/board.mjs';
+import { boardVersionOf } from '../src/browser-stream.mjs';
 import { renderBoardPage } from '../src/render.mjs';
 import { parseHTML, StandInEvent } from './dom-stand-in.mjs';
-import { check, finish, flush, pageHarness } from './support.mjs';
+import { check, connectStream, finish, flush, pageHarness } from './support.mjs';
 
 const { loadBoardWithEventSource, click, answerSingle, deferBlock } = await pageHarness();
 
@@ -241,7 +242,7 @@ await check('a tab whose stream dropped while the deadline moved takes the new d
   const originalParser = globalThis.DOMParser;
   globalThis.DOMParser = class { parseFromString(text) { return parseHTML(text); } };
   try {
-    es.dispatch('open', '');
+    connectStream(es, boardVersionOf(later));
     await flush(1);
     assert.equal(countdown(document), '50m left');
   } finally {

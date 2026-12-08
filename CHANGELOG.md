@@ -20,6 +20,19 @@
   keeps its scroll and shows the current screen's entry, the last one when the update left fewer
   screens than the one on show, where before it went back to its start. Restart the daemon to
   take it.
+- **Returning to the board is instant (ADR 164)**: the daemon keeps a summary of each board file
+  in memory, keyed by its size, modified time and inode, and parses a file again only when it
+  changed, so the Boards list, the waiting rows and Home's mission cards cost a directory listing;
+  state that depends on the clock, a wait that ran out, is worked out at each read. A board page as
+  served carries the stages of the round on screen and holds the others, each filled by one read
+  of those stages alone when the pager shows its round, an unchanged board file parsed once for
+  every flip; the archived `pages/<id>.html` is unchanged, a full render with every stage. A tab reads its board again on a connect or a Back or Forward restore only when its
+  stream, the browser's shared one or its own, reports a version, a hash of the page's own copy
+  of the board, other than the one it holds. Home and
+  the Boards list ask the browser, by speculation rules, to prefetch a board link the pointer rests
+  on (`moderate`), and a prefetch joins no stream, renews no sign-in and marks nobody present. A
+  request slower than a second writes one line to the daemon's log with its route and duration.
+  Restart the daemon to take it.
 - **Send asks before it empties a comment box**: a comment box on the round being sent that holds
   typed text or a pasted image nobody added, or an edit of a queued comment not added again, arms
   Send as an unanswered question does, naming what would be lost (`1 comment and 1 image not

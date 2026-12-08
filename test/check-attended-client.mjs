@@ -16,11 +16,12 @@
 
 import assert from 'node:assert/strict';
 import { createBoard, addRound } from '../src/board.mjs';
+import { boardVersionOf } from '../src/browser-stream.mjs';
 import { renderBoardPage } from '../src/render.mjs';
 import { buildRoundPushPayload } from '../src/server.mjs';
 import { ui } from '../src/ui.mjs';
 import { parseHTML, StandInEvent, StandInHistory } from './dom-stand-in.mjs';
-import { check, finish, pageHarness, sleep } from './support.mjs';
+import { check, connectStream, finish, pageHarness, sleep } from './support.mjs';
 
 const { loadBoard, loadBoardWithEventSource } = await pageHarness();
 
@@ -50,7 +51,7 @@ await check('the watcher id arriving over SSE fires an immediate report, before 
   const { es } = loadBoardWithEventSource(renderBoardPage(board), { location: { protocol: 'http:', hash: '' } });
   const { calls, restore } = stubFetch();
   try {
-    es.dispatch('watcher', JSON.stringify({ id: 'w1' }));
+    connectStream(es, boardVersionOf(board), { id: 'w1' });
     assert.equal(calls.length, 1, "the 'watcher' event must trigger an immediate report -- a tab opened straight into the background never fires visibilitychange/focus/blur on its own");
     assert.equal(calls[0].url, `/api/board/${board.id}/attended`);
     assert.deepEqual(calls[0].body, { watcher: 'w1', attended: true, seq: 1 }, 'a freshly opened, visible tab must report attended: true, with its ordering seq -- the daemon has no other way to tell two in-flight reports for the same watcher apart');
@@ -76,7 +77,7 @@ await check("blur -- the tab stays VISIBLE, only loses focus to another window -
   // suite hanging after this rewrite, not by inspection.
   const { calls, restore } = stubFetch();
   try {
-    es.dispatch('watcher', JSON.stringify({ id: 'w1' }));
+    connectStream(es, boardVersionOf(board), { id: 'w1' });
     assert.equal(document.hidden, false, 'setup sanity: the tab must stay visible for this to be the blur scenario, not the hidden-tab one');
     focused = false;
     window.dispatchEvent(new StandInEvent('blur'));
@@ -111,7 +112,7 @@ await check('sinceFocusMs measures from when focus was LOST, not from when it wa
   document.hasFocus = () => focused;
   const { calls, restore } = stubFetch();
   try {
-    es.dispatch('watcher', JSON.stringify({ id: 'w1' }));
+    connectStream(es, boardVersionOf(board), { id: 'w1' });
     assert.equal(calls[0].body.attended, true, 'setup sanity: the reviewer is looking at it');
 
     const READING_MS = 250; // a stretch of reading, with no DOM edge and so no report
@@ -129,7 +130,7 @@ await check('sinceFocusMs measures from when focus was LOST, not from when it wa
     // of the window rather than one already spent by the time spent reading.
     const AWAY_MS = 120;
     await sleep(AWAY_MS);
-    es.dispatch('watcher', JSON.stringify({ id: 'w2' })); // EventSource reconnected
+    connectStream(es, boardVersionOf(board), { id: 'w2' }); // EventSource reconnected
     const reconnect = calls[calls.length - 1].body;
     assert.equal(reconnect.watcher, 'w2', 'setup sanity: this is the reconnect report');
     assert.ok(reconnect.sinceFocusMs >= AWAY_MS * 0.5 && reconnect.sinceFocusMs < READING_MS,
@@ -149,7 +150,7 @@ await check('a report from a tab that has never had focus carries no sinceFocusM
   try {
     // A tab that opened straight into the background: its very first report is `false`,
     // and it has no focus of its own to date.
-    buried.es.dispatch('watcher', JSON.stringify({ id: 'w2' }));
+    connectStream(buried.es, boardVersionOf(other), { id: 'w2' });
     assert.equal(buriedCalls[0].body.attended, false, 'setup sanity: this tab really is unfocused');
     assert.ok(!('sinceFocusMs' in buriedCalls[0].body),
       `a tab that has never had focus must send nothing: ${JSON.stringify(buriedCalls[0].body)}`);
@@ -164,7 +165,7 @@ await check('regaining focus after a blur reports attended: true again, through 
   // Stubbed before ANY dispatch, for the same reason as the check above.
   const { calls, restore } = stubFetch();
   try {
-    es.dispatch('watcher', JSON.stringify({ id: 'w1' }));
+    connectStream(es, boardVersionOf(board), { id: 'w1' });
     focused = false;
     window.dispatchEvent(new StandInEvent('blur'));
     focused = true;
@@ -205,7 +206,7 @@ await check('a focused tab whose attended reports keep failing retries UNBOUNDED
     return attempts <= FAIL_COUNT ? Promise.reject(new Error('network down')) : Promise.resolve({ ok: true });
   });
   try {
-    es.dispatch('watcher', JSON.stringify({ id: 'w1' }));
+    connectStream(es, boardVersionOf(board), { id: 'w1' });
     await flushMicrotasks(200);
     assert.equal(calls.length, FAIL_COUNT + 1, `expected ${FAIL_COUNT} failures plus the report that finally lands, got ${calls.length} call(s)`);
     assert.deepEqual(calls[calls.length - 1].body, { watcher: 'w1', attended: true, seq: 1 }, 'the report that finally lands must still carry the CURRENT state, not a stale snapshot from the first attempt');
@@ -241,7 +242,7 @@ await check("an HTTP-level rejection -- a 401 mid secret-rotation, a 5xx, anythi
     return Promise.resolve(attempts <= REJECT_COUNT ? { ok: false, status: 401 } : { ok: true });
   });
   try {
-    es.dispatch('watcher', JSON.stringify({ id: 'w1' }));
+    connectStream(es, boardVersionOf(board), { id: 'w1' });
     await flushMicrotasks(50);
     assert.equal(calls.length, REJECT_COUNT + 1, `expected ${REJECT_COUNT} rejected responses plus the one that finally lands, got ${calls.length} call(s)`);
     assert.equal(delays.length, REJECT_COUNT, 'a non-2xx response must arm a retry exactly like a dropped one -- none of these ever hit fetch()\'s own .catch, only the added ok-check should be arming them');
@@ -275,7 +276,7 @@ await check("a pending retry from a STALE call never fires its own duplicate rep
   let rejectNext = true;
   const { calls, restore: restoreFetch } = stubFetch(() => (rejectNext ? Promise.reject(new Error('down')) : Promise.resolve({ ok: true })));
   try {
-    es.dispatch('watcher', JSON.stringify({ id: 'w1' }));
+    connectStream(es, boardVersionOf(board), { id: 'w1' });
     await flushMicrotasks();
     assert.equal(calls.length, 1, 'setup: the initial report must have gone out and failed');
     assert.equal(timers.pending.size, 1, 'setup: exactly one retry timer must be armed after that failure');
@@ -315,7 +316,7 @@ await check("an alt-tab burst -- focus, blur, focus, blur, all within millisecon
     // the moment each one starts there is nothing yet for a single timer
     // handle to have "already armed" -- the alt-tab burst this listener
     // exists to catch in the first place.
-    es.dispatch('watcher', JSON.stringify({ id: 'w1' }));
+    connectStream(es, boardVersionOf(board), { id: 'w1' });
     focused = false; window.dispatchEvent(new StandInEvent('blur'));
     focused = true; window.dispatchEvent(new StandInEvent('focus'));
     focused = false; window.dispatchEvent(new StandInEvent('blur'));

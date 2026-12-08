@@ -9,8 +9,8 @@ import assert from 'node:assert/strict';
 import { rmSync } from 'node:fs';
 import http from 'node:http';
 import { startServer } from '../src/server.mjs';
-import { STREAM_WORKER_URL } from '../src/stream-worker.mjs';
-import { check, postBoard, rawRequest, runMain, secretHome, sessionCookieHeader, sleep, waitFor } from './support.mjs';
+import { STREAM_WORKER_URL, boardVersion } from '../src/stream-worker.mjs';
+import { boardDataOf, check, openSseClient, postBoard, rawRequest, runMain, secretHome, sessionCookieHeader, sleep, waitFor } from './support.mjs';
 
 const TTL_MS = 400;
 process.env.CLAUDE_BOARD_STREAM_BEAT_TTL_MS = String(TTL_MS);
@@ -79,17 +79,56 @@ async function main() {
       try {
         const r = await write(s.id, 'watch', { tab: 'tab-a', board: a.boardId, held: true });
         assert.equal(r.status, 200, r.body);
-        const { watcher } = JSON.parse(r.body);
+        const { watcher, version } = JSON.parse(r.body);
         assert.equal(await clientsOf(a.boardId), 1);
         assert.equal(await clientsOf(b.boardId), 0, 'another board gained no Watcher');
         await waitFor(() => s.frames.some(f => f.to === watcher && f.event === 'round'), { what: 'the push to board A' });
         const mine = s.frames.filter(f => f.to === watcher);
-        assert.deepEqual(mine[0], { to: watcher, event: 'watcher', data: { id: watcher, tab: 'tab-a' } });
+        assert.deepEqual(mine[0], { to: watcher, event: 'watcher', data: { id: watcher, tab: 'tab-a', version } });
         assert.ok(mine.slice(1).every(f => f.event === 'round'), `unexpected frames: ${JSON.stringify(mine.slice(1))}`);
         await waitFor(() => s.frames.some(f => f.to === null && f.event === 'waiting'), { what: 'the daemon-wide waiting count' });
       } finally {
         s.req.destroy();
       }
+    });
+
+    await check('a watch answers, and its watcher frame names, the board\'s version: the hash of the served page\'s own copy of the board, and a new one once the board changes', async () => {
+      const s = await opened();
+      try {
+        const c = await postBoard(port, secret, { title: 'Versioned', blocks: [{ kind: 'markdown', text: 'one' }, { kind: 'html', html: '<p>STAGE</p>' }] });
+        const page = (await rawRequest(port, 'GET', `/b/${c.boardId}`, { headers: cookie })).body;
+        const held = boardVersion(JSON.stringify(JSON.parse(boardDataOf(page))));
+        const first = JSON.parse((await write(s.id, 'watch', { tab: 'tab-v1', board: c.boardId })).body);
+        assert.equal(first.version, held, 'the version the daemon reports is not the one the served page holds');
+        const frame = await waitFor(() => s.frames.find(f => f.to === first.watcher && f.event === 'watcher'), { what: 'the watcher frame' });
+        assert.equal(frame.data.version, held);
+        await postBoard(port, secret, { boardId: c.boardId, blocks: [{ kind: 'markdown', text: 'two' }] });
+        const second = JSON.parse((await write(s.id, 'watch', { tab: 'tab-v2', board: c.boardId })).body);
+        assert.notEqual(second.version, held, 'a new round left the version as it was');
+      } finally {
+        s.req.destroy();
+      }
+    });
+
+    await check('a board\'s own event stream names the board\'s version on its first frame, watcher: the hash of the served page\'s own copy of the board, and a new one once the board changes', async () => {
+      const c = await postBoard(port, secret, { title: 'Versioned, own stream', blocks: [{ kind: 'markdown', text: 'one' }, { kind: 'html', html: '<p>STAGE</p>' }] });
+      const page = (await rawRequest(port, 'GET', `/b/${c.boardId}`, { headers: cookie })).body;
+      const held = boardVersion(JSON.stringify(JSON.parse(boardDataOf(page))));
+      const firstFrame = async () => {
+        const sse = await openSseClient(port, c.boardId, { secret, comments: false, query: '?stages=held' });
+        try {
+          await waitFor(() => sse.events.length, { what: 'the stream\'s first event' });
+          return sse.events[0];
+        } finally {
+          sse.req.destroy();
+        }
+      };
+      const first = await firstFrame();
+      assert.equal(first.event, 'watcher');
+      assert.equal(typeof first.data.id, 'string');
+      assert.equal(first.data.version, held, 'the version the daemon reports is not the one the served page holds');
+      await postBoard(port, secret, { boardId: c.boardId, blocks: [{ kind: 'markdown', text: 'two' }] });
+      assert.notEqual((await firstFrame()).data.version, held, 'a new round left the version as it was');
     });
 
     await check('unwatch drops the Watcher at once and leaves the stream\'s others', async () => {

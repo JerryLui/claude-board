@@ -472,9 +472,9 @@ body:not(.home-page) .board-head > * { pointer-events: auto; }
 /* the one way back to the thread
    index. Absent under body.readonly -- a standalone file://
    archive has no daemon behind "/" to navigate to -- same idiom as
-   .mode-toggle/.send-bar just above/below: kept in the markup (one
-   byte-identical page, live or archived) and hidden structurally, not merely
-   disabled.
+   .mode-toggle/.send-bar just above/below: kept in the markup (the archived
+   file is a full render, and the live page that render with the rounds off
+   screen held) and hidden structurally, not merely disabled.
 
    The slot holds the mark itself (markSvg, above), not an arrow in a framed
    button: it was already at favicon proportions, so brand and home became one

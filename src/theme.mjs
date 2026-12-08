@@ -1,8 +1,8 @@
 // Client-side theme selection: the single source of truth for how a reader's
 // theme preference is stored, applied, and controlled. See ADR.md entry 1 for
 // why this is entirely client-side (the server never learns the preference, so
-// the served page / the pages/ file on disk / a fresh renderBoardPage() stay
-// byte-identical -- test/check-http.mjs's standing guard) and the ticket's
+// the pages/ file on disk equals a fresh renderBoardPage(), and the served page that
+// render with its rounds off screen held -- test/check-http.mjs's standing guard) and the ticket's
 // spec decisions ("Three states, not two", "The control's affordance", "file:
 // is storage-free by decision") for the product calls this module carries out.
 //

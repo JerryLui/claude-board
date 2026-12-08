@@ -62,7 +62,7 @@ import { palettes } from './styles.mjs';
 // src/vendor/mermaid/index.mjs's own header for why both this file and
 // src/assets.mjs import the name from there rather than from each other.
 import { MERMAID_ASSET } from './vendor/mermaid/index.mjs';
-import { openSharedStream, STREAM_WORKER_URL } from './stream-worker.mjs';
+import { openSharedStream, boardVersion, STREAM_WORKER_URL } from './stream-worker.mjs';
 import { activityMinMs } from './activity.mjs';
 import {
   EXPORT_CSS, PRINT_PAGE_H, decisionRows, exportDate, exportFileName, exportDocument, printScale,
@@ -5104,8 +5104,10 @@ export const ui = `
   }
 
   // A round drawn full page is one mock: its file is that mock's own page. A
-  // stage a push sent held is read first, as a Pull-out pressed on it does
-  // (pullOutHeldStage); one still held after that saves nothing. A strip's
+  // stage the round holds empty (a push sent it held, or the page was served
+  // with this round off screen and its fill is out or failed) is read first, as
+  // a Pull-out pressed on it does (pullOutHeldStage); one still held after that
+  // saves nothing, or says in the round's file that it was not loaded. A strip's
   // viewer hides every screen but one, and a hidden stage has no width to
   // report or print at, so its screens are laid out unseen while the file is
   // made ('.strip-measuring'). A Before the reader left closed lays nothing
@@ -5114,10 +5116,9 @@ export const ui = `
   // the mark off it.
   async function downloadRound(section) {
     var n = Number(section.getAttribute('data-round'));
+    if (section.querySelector('iframe.html-stage[data-held]')) await fillHeldStages();
     if (isPageRound(blocksOfRound(n))) {
-      var stage = section.querySelector('iframe.html-stage');
-      if (stage && stage.hasAttribute('data-held')) await fillHeldStages();
-      await downloadMock(stage, exportFileName(board.title, n));
+      await downloadMock(section.querySelector('iframe.html-stage'), exportFileName(board.title, n));
       return;
     }
     var strips = qsa('.strip-viewing', section);
@@ -6691,8 +6692,8 @@ export const ui = `
   /** Flip to round 'n'. The one writer of currentRound.
    *
    * Refuses a round with no section on the page rather than blanking the board:
-   * a client that missed a push has a 'board' naming a round its DOM has never
-   * held, and the resync (below) is what repairs that.
+   * a push that threw partway leaves a 'board' naming a round its DOM has never
+   * held, and the next catch-up repairs that (drawnBoard).
    *
    * The pins are recomputed because a hidden page is a page with no layout: a
    * stage inside display:none reports a zero-sized box, so a pin drawn while it
@@ -6721,6 +6722,9 @@ export const ui = `
     // the render pass left them as source until this flip. Queued, so it runs
     // after this flip has settled and skips anything already drawn.
     renderMermaidBlocks(section);
+    // The arriving page's stages, held when the page was served (ADR 164), are read now,
+    // in one read with any others still held on it.
+    if (flipped) fillHeldStages();
     refreshPager();
     // ADR.md entry 40's chrome belongs to the page that earned it, so it is
     // re-derived here from whatever the page flipped TO last reported -- after
@@ -8335,6 +8339,11 @@ export const ui = `
   var resyncNewest = 0;
   // The rounds whose 'submitted' payload this tab has applied (applySubmittedPush).
   var submittedApplied = {};
+  // The board as this tab last drew it whole, kept when a push throws partway (takePush):
+  // the push has already taken 'board' to the daemon's copy, so a connect reporting that
+  // version says nothing of what the page never drew. The next catch-up diffs from here
+  // whatever version the connect reports; null while every push has landed.
+  var drawnBoard = null;
   // The rounds this tab marked sent from its Send's 409, whose record it has not seen.
   var sentElsewhere = {};
   // Those of them the board 'fresh' reads sent: this tab's own copy already read sent, so no
@@ -8496,20 +8505,30 @@ export const ui = `
    * ('settled'); null when there is none. */
   var stageFill = null;
 
-  /** The sha of each held frame on the page, once each, but those in 'skip'. */
+  /** True when 'frame' sits in the round on screen, or in no round: the page as served
+   * holds every round's stages but that one's (src/render.mjs's holdRoundsOffScreen,
+   * ADR 164), and a round's are read when the pager shows it (goToRound). */
+  function stageOnScreen(frame) {
+    var round = frame.closest('.round[data-round]');
+    return !round || round === roundSectionEl(currentRound);
+  }
+
+  /** The sha of each held frame in the round on screen, once each, but those in 'skip'. */
   function heldStageShas(skip) {
     var shas = [];
     qsa('iframe.html-stage[data-held]', document).forEach(function (frame) {
+      if (!stageOnScreen(frame)) return;
       var sha = frame.getAttribute('data-sha');
       if (sha && shas.indexOf(sha) === -1 && skip.indexOf(sha) === -1) shas.push(sha);
     });
     return shas;
   }
 
-  /** Fills each held frame on the page that no live frame stood in for: a tab that
-   * missed a push holds a stage older than the one a later push sends held, or none
-   * at all, and a catch-up holds every stage it brings in. It reads the page with
-   * those stages alone whole ('?stages=' naming their shas, src/server.mjs's
+  /** Fills each held frame in the round on screen that no live frame stood in for: the
+   * page as served holds every other round's stages, a tab that missed a push holds a
+   * stage older than the one a later push sends held, or none at all, and a catch-up
+   * holds every stage it brings in. A held frame in a round off screen waits for the
+   * pager to show its round (goToRound). It reads those stages' frames alone ('?stages=' naming their shas, src/server.mjs's
    * handleGetPage) and puts each stage into the held frames that name its sha, never
    * into a frame by its block: a push that made the frame over under another sha
    * while the read was out has put another stage there.
@@ -8998,7 +9017,9 @@ export const ui = `
     adoptReopenedRounds(fresh, doc);
     if (roundsClosedUnsent(fresh).length) adoptClosedRounds(fresh);
     var nowSent = patch.roundsNowSent.concat(roundsSentElsewhere(fresh));
-    if (!patch.addedBlockIds.length && !patch.changedBlockIds.length && !nowSent.length) return;
+    // Nothing to draw, but the board read is the tab's from here: one that kept its
+    // own copy would differ from the daemon's version on every later connect.
+    if (!patch.addedBlockIds.length && !patch.changedBlockIds.length && !nowSent.length) { board = fresh; return; }
     lensClose(); // see applyRoundPush above -- after the no-op early return, not before
     stageLensClose();
 
@@ -9128,10 +9149,9 @@ export const ui = `
     // FRESHER snapshot whenever the older one answered first).
     var issued = ++resyncIssued;
     // With every stage held (src/server.mjs's handleGetPage): this tab holds its
-    // stages already, and this runs on every connect, the first one included, so
-    // reading them again would load every page twice. A stage the catch-up brings in
-    // that this tab does not hold is filled by fillHeldStages, and so is one a fill
-    // left empty before the stream dropped.
+    // stages already, so reading them again would load the page twice. A stage the
+    // catch-up brings in that this tab does not hold is filled by fillHeldStages,
+    // and so is one a fill left empty before the stream dropped.
     fetch('/b/' + encodeURIComponent(boardId) + '?stages=held').then(function (r) {
       if (!r.ok) throw new Error('resync failed: ' + r.status);
       return r.text();
@@ -9148,7 +9168,10 @@ export const ui = `
       var doc = new DOMParser().parseFromString(text, 'text/html');
       var node = doc.querySelector('script#board-data[type="application/json"]');
       if (!node) return;
-      applyResync(JSON.parse(node.textContent), doc);
+      var fresh = JSON.parse(node.textContent);
+      if (drawnBoard) board = drawnBoard;
+      applyResync(fresh, doc);
+      drawnBoard = null;
       // The catch-up replays what it missed through the push paths, and each counts
       // itself a push; none is a live one, so a fresher catch-up in the air still lands.
       pushGeneration = generation;
@@ -9173,23 +9196,41 @@ export const ui = `
       board: boardId,
       held: true,
     });
-    // 'open' fires on the first connection AND on every automatic reconnect,
-    // which is exactly the set of moments this client may have missed something.
-    es.addEventListener('open', function () { resync(); });
-    // Sent first, ahead of anything else, by src/server.mjs's handleEvents -- see
-    // PROTOCOL.md "SSE events". Reporting immediately on receipt covers both the
-    // initial load (a tab opened straight into the background never fires
+    var boardVersion = ${boardVersion.toString()};
+    // Sent first, ahead of anything else, on the first connection AND on every
+    // reconnect, through the worker or on a stream of the tab's own alike (src/
+    // server.mjs's handleEvents, PROTOCOL.md "SSE events"): exactly the moments this
+    // client may have missed something. Reporting immediately on receipt covers both
+    // the initial load (a tab opened straight into the background never fires
     // visibilitychange/focus on its own) and every reconnect (a fresh watcherId
-    // needs its own first report, since the daemon holds no history for it).
+    // needs its own first report, since the daemon holds no history for it). Its
+    // version is the board's as the Watcher joined, and a tab whose own copy hashes
+    // the same missed nothing: a load or a Back/Forward restore reads the board once,
+    // not twice. One with no version, from a daemon before it, catches up, and so does
+    // a tab a push threw partway on (drawnBoard), whose copy matches what it never drew.
     es.addEventListener('watcher', function (ev) {
-      try { attendedWatcherId = JSON.parse(ev.data).id; reportAttended(); } catch (e) { /* malformed; the next reconnect tries again */ }
+      var joined = null;
+      try { joined = JSON.parse(ev.data); } catch (e) { /* malformed: catch up; the next reconnect reports */ }
+      if (joined) { attendedWatcherId = joined.id; reportAttended(); }
+      if (!drawnBoard && joined && typeof joined.version === 'string' && joined.version === boardVersion(JSON.stringify(board))) fillHeldStages();
+      else resync();
     });
-    es.addEventListener('round', function (ev) {
-      try { applyRoundPush(JSON.parse(ev.data)); } catch (e) { /* malformed push; ignore rather than crash the page */ }
-    });
-    es.addEventListener('submitted', function (ev) {
-      try { applySubmittedPush(JSON.parse(ev.data)); } catch (e) { /* ignore */ }
-    });
+    // A push that cannot be read or throws partway never breaks the page: the board as
+    // drawn before it is kept for the next catch-up (drawnBoard), and a 'submitted' push
+    // left unapplied is applied again by it.
+    function takePush(apply, ev) {
+      var before = board;
+      var data = null;
+      try {
+        data = JSON.parse(ev.data);
+        apply(data);
+      } catch (e) {
+        if (!drawnBoard) drawnBoard = before;
+        if (apply === applySubmittedPush && data) delete submittedApplied[data.round];
+      }
+    }
+    es.addEventListener('round', function (ev) { takePush(applyRoundPush, ev); });
+    es.addEventListener('submitted', function (ev) { takePush(applySubmittedPush, ev); });
     // AC 12: "when a wait dies while the page is open, the page is told over
     // SSE". src/server.mjs's handleWait broadcasts this the instant its own
     // /wait call times out, which is genuinely earlier than the periodic tick

@@ -2323,6 +2323,13 @@ export function renderTopBar({ active, waitingCount = 0, pomodoroEnabled = true,
 
 const MENU_TOMATO_ICON = TOMATO_ICON.replace(' role="img" aria-label="Pomodoro"><title>Pomodoro</title>', ' aria-hidden="true">');
 
+/** Board links are fetched ahead on a hover, never all at once and never prerendered: a
+ * prefetch runs no script, so the board joins no stream and marks nobody present until it
+ * is shown. */
+export const BOARD_PREFETCH_RULES = JSON.stringify({
+  prefetch: [{ where: { href_matches: '/b/:id' }, eagerness: 'moderate' }],
+});
+
 /** A home view's page: the top bar over `body`, in the board page's own shell
  * (`.board-shell`, the window's width up to 2560px), so the bar sits on the same
  * edges a board page's header does. */
@@ -2335,6 +2342,7 @@ function renderHomePage({ active, title, body, waitingCount, pomodoroEnabled, co
 <title>${escHtml(title)}</title>
 ${faviconLink}
 <script>${themeBootScript}</script>
+<script type="speculationrules">${BOARD_PREFETCH_RULES}</script>
 <link rel="stylesheet" href="/b/${STYLE_ASSET}">
 </head>
 <body class="home-page">
