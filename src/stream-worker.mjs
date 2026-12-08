@@ -21,12 +21,32 @@
 
 import { createHash } from 'node:crypto';
 
+/** A board's version: a 64-bit hash, prefixed by its length, of `text`, the board's client
+ * copy as JSON (src/render.mjs's boardForClient, the page's `#board-data`). The daemon
+ * reports it on each connect of a board tab (src/browser-stream.mjs's boardVersionOf) and
+ * the tab hashes its own copy (src/ui.mjs), reading the board only when the two differ.
+ * Spliced by `.toString()` into the board page's script. */
+export function boardVersion(text) {
+  var h1 = 0xdeadbeef ^ text.length;
+  var h2 = 0x41c6ce57 ^ text.length;
+  for (var i = 0; i < text.length; i++) {
+    var c = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 2654435761);
+    h2 = Math.imul(h2 ^ c, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  var hex = function (n) { return ('0000000' + (n >>> 0).toString(16)).slice(-8); };
+  return text.length.toString(36) + '-' + hex(h2) + hex(h1);
+}
+
 /** Opens this page's stream: through the browser's shared worker where there is one, else
  * an EventSource of its own on `opts.fallback`, as every page did before ADR 144, and as a
  * tab does once its worker's script fails to load. Answers
  * an object whose `addEventListener(name, fn)` hears the same events, `fn({ data })` with
  * `data` the event's JSON text: 'open' each time the stream (re)connects (for a board tab,
- * once its Watcher exists), then the board's or the daemon's own events.
+ * once its Watcher exists), then the board's or the daemon's own events, a board tab's
+ * first being 'watcher', `{ id, version }`, as on its own EventSource.
  *
  * `opts`: `worker` (the worker's URL), `fallback` (the stream URL without a worker),
  * `board` (the board id, or null for the daemon-wide events), `held` (the page fills a
@@ -160,6 +180,7 @@ function streamWorker(config) {
   var byWatcher = {};
   var streamId = null;
   var source = null;
+  var registrations = 0;
 
   function send(t, event, data) {
     try { t.port.postMessage({ type: 'event', event: event, data: data === undefined ? '' : JSON.stringify(data) }); } catch (e) { /* the tab is gone; its lock or silence drops it */ }
@@ -176,14 +197,14 @@ function streamWorker(config) {
     });
   }
 
-  function adopt(key, watcher) {
+  function adopt(key, watcher, version) {
     var t = tabs[key];
     if (!t || t.watcher === watcher) return;
     if (t.watcher) delete byWatcher[t.watcher];
     t.watcher = watcher;
     byWatcher[watcher] = key;
     send(t, 'open');
-    send(t, 'watcher', { id: watcher });
+    send(t, 'watcher', typeof version === 'string' ? { id: watcher, version: version } : { id: watcher });
   }
 
   function watch(key) {
@@ -191,8 +212,10 @@ function streamWorker(config) {
     if (!t || !t.board || !streamId || t.watcher || t.pending === streamId) return;
     var sid = streamId;
     t.pending = sid;
-    post('watch', { tab: key, board: t.board, held: t.held }).then(function (r) {
-      if (tabs[key] === t && streamId === sid && r && typeof r.watcher === 'string') adopt(key, r.watcher);
+    post('watch', { tab: t.reg, board: t.board, held: t.held }).then(function (r) {
+      if (streamId !== sid || !r || typeof r.watcher !== 'string') return;
+      if (tabs[key] === t) adopt(key, r.watcher, r.version);
+      else if (t.watcher !== r.watcher) post('unwatch', { watcher: r.watcher }).catch(function () { /* the daemon's own sweep drops it */ });
     }, function () { /* the next beat asks again */ }).then(function () {
       if (t.pending === sid) t.pending = null;
     });
@@ -229,7 +252,7 @@ function streamWorker(config) {
       return;
     }
     if (m.event === 'watcher') {
-      if (m.data && typeof m.data.tab === 'string') adopt(m.data.tab, m.to);
+      for (key in tabs) if (m.data && tabs[key].reg === m.data.tab) adopt(key, m.to, m.data.version);
       return;
     }
     key = byWatcher[m.to];
@@ -251,8 +274,15 @@ function streamWorker(config) {
   }
 
   function register(port, m) {
-    var t = { port: port, board: typeof m.board === 'string' ? m.board : null, held: !!m.held, watcher: null, pending: null, beatAt: Date.now() };
-    if (tabs[m.tab]) drop(m.tab);
+    var held = tabs[m.tab];
+    // A tab shown from the back/forward cache both beats and says hello, and the beat
+    // registers it first: the hello is then that same showing's, not a second one.
+    if (held && held.port === port) {
+      held.beatAt = Date.now();
+      return;
+    }
+    var t = { port: port, reg: m.tab + '-' + (++registrations).toString(36), board: typeof m.board === 'string' ? m.board : null, held: !!m.held, watcher: null, pending: null, beatAt: Date.now() };
+    if (held) drop(m.tab);
     tabs[m.tab] = t;
     if (m.lock && self.navigator && self.navigator.locks) {
       self.navigator.locks.request(m.lock, function () { if (tabs[m.tab] === t) drop(m.tab); });

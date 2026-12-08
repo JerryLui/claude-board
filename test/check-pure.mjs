@@ -22,7 +22,7 @@ import { mdToHtml, mdToHtmlAndAnchors, slugify } from '../src/markdown.mjs';
 // by golden strings re-derived from the current source. See the fixture's header.
 import { mdToHtmlAndAnchors as legacyMdToHtmlAndAnchors } from './fixtures/markdown-pre-marked.mjs';
 import { createBoard, addRound, amendRound, applySubmit, buildPacket, resolveComment, findBlock, questionBlocks, normalizeBlock } from '../src/board.mjs';
-import { renderBoardPage, renderRoundSection, renderBlock, groupCommentsByBlock, stageAgentScript, STAGE_ACCENT_HEX, STAGE_MARGIN_RESET, isPageBoard, renderRefusalPage, COMMENT_ICON, highlightFenceHtml, FOLD_CAP, CSP, INDEX_CSP } from '../src/render.mjs';
+import { renderBoardPage, renderRoundSection, renderBlock, groupCommentsByBlock, stageAgentScript, STAGE_ACCENT_HEX, STAGE_MARGIN_RESET, isPageBoard, renderRefusalPage, COMMENT_ICON, highlightFenceHtml, FOLD_CAP, CSP, INDEX_CSP, holdAllStages, holdRoundsOffScreen } from '../src/render.mjs';
 import { sessionToken, sessionCookieMatches, SESSION_COOKIE } from '../src/secret.mjs';
 import { createHandoffStore, handoffTarget, recoveryCommand, shellQuote } from '../src/handoff.mjs';
 import { resolveRef, langForPath, resolvePath, resolveRefRoots, resolveBoardCwd, DEFAULT_REF_ROOTS, MAX_REF_BYTES, MAX_HTML_BYTES } from '../src/resolve.mjs';
@@ -10989,5 +10989,25 @@ check('a forged ref into a card\'s head, summary or details never resolves, even
 });
 
 rmSync(fixturesDir, { recursive: true, force: true });
+
+check('ADR 164: holdRoundsOffScreen holds each stage outside the round on screen, nested ones included, exactly as holdAllStages holds every stage, and leaves the round on screen\'s stages as the full render has them', () => {
+  const stage = name => ({ kind: 'html', html: `<p>${name}</p>` });
+  const nested = n => [
+    stage(`TOP-${n}`),
+    { kind: 'question', prompt: `Round ${n}?`, widget: 'single', options: [{ label: 'Yes' }], context: [stage(`CONTEXT-${n}`)] },
+    { kind: 'compare', left: { label: 'Before', block: stage(`LEFT-${n}`) }, right: { label: 'After', block: stage(`RIGHT-${n}`) } },
+  ];
+  const board = createBoard({ title: 'Held one way', blocks: nested(1) });
+  addRound(board, { blocks: nested(2) });
+  const frames = (b, round) => [...parseHTML(renderBoardPage(b)).querySelectorAll(`.round[data-round="${round}"] iframe.html-stage`)]
+    .map(f => ({ sha: f.getAttribute('data-sha'), held: f.hasAttribute('data-held'), srcdoc: f.getAttribute('srcdoc') }));
+  const offScreen = holdRoundsOffScreen(board);
+  const all = holdAllStages(board);
+  assert.equal(frames(all, 1).length, 4, 'setup failure: expected a top-level, a context and two compare stages a round');
+  assert.ok(frames(all, 1).every(f => f.held && f.srcdoc === null), 'holdAllStages holds every stage, nested ones included');
+  assert.deepEqual(frames(offScreen, 1), frames(all, 1), 'the round off screen is held as holdAllStages holds it');
+  assert.deepEqual(frames(offScreen, 2), frames(board, 2), 'the round on screen keeps its stages as the full render has them');
+  assert.ok(frames(offScreen, 2).every(f => !f.held), 'every one of them whole');
+});
 
 await finish('pure');

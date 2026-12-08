@@ -24,7 +24,7 @@
 // the record.
 
 import { randomBytes } from 'node:crypto';
-import { readBoard, boardExists, boardHome, readMission, writeMission, listMissions, assertMissionKey, SAFE_MISSION_KEY, MISSION_RETENTION_MS } from './store.mjs';
+import { readBoard, boardSummary, boardExists, boardHome, readMission, writeMission, listMissions, assertMissionKey, SAFE_MISSION_KEY, MISSION_RETENTION_MS } from './store.mjs';
 import { questionBlocks } from './badge.mjs';
 import { processStartUtc } from './proc-start.mjs';
 
@@ -397,13 +397,14 @@ function hasLiveSession(m, now, isAlive, listed) {
   return !!s && !sessionFinished(m) && sessionHolds(m, s, now, isAlive, listed);
 }
 
-/** Each linked board that reads, once, with its question blocks. */
+/** Each linked board that reads, once, with its question blocks: its summary
+ * (src/store.mjs `boardSummary`), parsed only when its file changed since it was last read. */
 function linkedBoards(m, home) {
   const linked = [];
   for (const link of m.boards || []) {
     let board;
     try {
-      board = readBoard(link.id, home);
+      board = boardSummary(link.id, home);
     } catch {
       continue;
     }

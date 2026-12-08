@@ -16,18 +16,29 @@
 //   - Pull-out on a held frame starts a fill and says why nothing opened, on the control and
 //     in a note beside it, until the frame is filled by that fill or any later one, a round
 //     push that keeps the frame keeping both;
-//   - a fill reads the stages it fills, not every stage on the board.
+//   - a fill reads the stages it fills, not every stage on the board;
+//   - the page as served holds every stage outside the round it opens on (ADR 164), the
+//     archived file keeps them all, and a pager flip reads the arriving round's stages
+//     once, after which a comment, an anchor, Pull-out, the Lens and the frame's height
+//     work on them as on a stage the page loaded with;
+//   - Download round on such a round waits for the read of its stages, or reads them
+//     again after a read that failed, so its file carries each mock whole;
+//   - paging through the rounds off screen parses the unchanged board file once at most,
+//     and a fill's answer is the named stages' frames, no page around them.
 
 import assert from 'node:assert/strict';
-import { rmSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
+import path from 'node:path';
 import { startServer } from '../src/server.mjs';
+import { boardVersionOf } from '../src/browser-stream.mjs';
+import { holdRoundsOffScreen, renderBoardPage } from '../src/render.mjs';
 import { readBoard } from '../src/store.mjs';
 import { computeBoardPatch } from '../src/patch.mjs';
 import { SECRET_HEADER } from '../src/secret.mjs';
 import { styles } from '../src/styles.mjs';
-import { parseHTML, resolveComputedProperty } from './dom-stand-in.mjs';
+import { StandInEvent, parseHTML, resolveComputedProperty, withFrameClock } from './dom-stand-in.mjs';
 import {
-  boardDataOf, check, openSseClient, pageHarness, postBoard, rawRequest, renderedMarkup, runMain,
+  boardDataOf, check, connectStream, openSseClient, pageHarness, postBoard, rawRequest, renderedMarkup, runMain,
   secretFetch, secretHome, waitFor, writeHeaders,
 } from './support.mjs';
 
@@ -159,7 +170,7 @@ async function main() {
   ({ server, port } = await startServer({ home, port: 0 }));
   base = `http://127.0.0.1:${port}`;
 
-  await check('a reconnect after several missed rounds reads the page once for every stage the catch-up brought in, and a push landing while that read is out joins it', async () => {
+  await check('a reconnect after several missed rounds reads the page once for the stages the catch-up brought into the round on screen, a push landing while that read is out joins it, and each missed round off screen is read when the pager shows it', async () => {
     const { boardId } = await post({ title: 'Missed rounds', blocks: [{ kind: 'markdown', text: 'Round one' }, stage('<p>ROUND-ONE</p>')] });
     const { document, es } = await openTab(boardId);
     const sse = await openStream(boardId, '?stages=held');
@@ -174,7 +185,7 @@ async function main() {
     let release;
     const slow = new Promise(resolve => { release = resolve; });
     await withPageReads(async ({ reads, settle }) => {
-      es.dispatch('open', '');
+      connectStream(es, boardVersionOf(stored(boardId)));
       await waitFor(() => fills(reads).length > 0, { what: 'the fill read' });
       await new Promise(resolve => setTimeout(resolve, 30));
       assert.equal(fills(reads).length, 1, `the reconnect sends one fill read, not one per missed round: ${JSON.stringify(reads)}`);
@@ -189,12 +200,25 @@ async function main() {
       release();
       await settle();
       assert.deepEqual(reads.filter(u => !fills(reads).includes(u)), [`/b/${boardId}?stages=held`], 'the one catch-up, with every stage held');
-      assert.equal(fills(reads).length, 1, 'and none after it, since it asked for every frame left held');
-      assert.deepEqual(named(fills(reads)[0]).sort(), missed.map(b => b.sha).sort(), 'naming each stage the missed rounds brought in');
+      assert.equal(fills(reads).length, 1, 'and none after it, since it asked for every frame left held on screen');
+      const onScreen = missed.filter(b => b.round === 4);
+      assert.deepEqual(named(fills(reads)[0]), onScreen.map(b => b.sha), 'naming the stage of the round on screen alone');
+      for (const b of missed) {
+        const frame = frameOf(document, b.id);
+        assert.ok(frame, `setup failure: round ${b.round}'s stage never reached the page`);
+        assert.equal(frame.hasAttribute('data-held'), b.round !== 4, `round ${b.round}'s frame is ${b.round === 4 ? 'filled' : 'still held, off screen'}`);
+      }
+      const { click } = await pageHarness();
+      for (const n of [3, 2]) {
+        const before = fills(reads).length;
+        click(document.querySelector('button[data-step="-1"]'));
+        await settle();
+        const round = missed.filter(b => b.round === n);
+        assert.deepEqual(fills(reads).slice(before).map(named), [round.map(b => b.sha)], `the pager showing round ${n} reads its stage once`);
+      }
     }, { gate: url => (fills([url]).length ? slow : null) });
     for (const b of missed) {
       const frame = frameOf(document, b.id);
-      assert.ok(frame, `setup failure: round ${b.round}'s stage never reached the page`);
       assert.equal(frame.hasAttribute('data-held'), false, `round ${b.round}'s frame is filled`);
       assert.ok(frame.getAttribute('srcdoc').includes(b.html), `with round ${b.round}'s own stage`);
     }
@@ -205,18 +229,20 @@ async function main() {
     const { boardId } = await post({ title: 'A fill that failed', blocks: [yesNo('Right?'), stage('<p>STAGE-ZERO</p>')] });
     const stageId = stored(boardId).blocks[1].id;
     const { document, es } = await openTab(boardId);
-    const amendStage = async html => {
-      await post({ boardId, title: 'A fill that failed', blocks: [{ id: stageId, kind: 'html', html }] });
+    const amendStage = async (html, title = 'A fill that failed') => {
+      await post({ boardId, title, blocks: [{ id: stageId, kind: 'html', html }] });
       return stored(boardId).blocks.find(b => b.id === stageId).sha;
     };
     let failing = true;
     await withPageReads(async ({ reads, settle }) => {
-      const reconnect = async () => { es.dispatch('open', ''); await settle(); };
+      const reconnect = async () => { connectStream(es, boardVersionOf(stored(boardId))); await settle(); };
       const one = await amendStage('<p>STAGE-ONE</p>');
       await reconnect();
       assert.deepEqual(fills(reads), [`/b/${boardId}?stages=${one}`], 'setup failure: the amend\'s catch-up never sent its fill');
       assert.equal(frameOf(document, stageId).hasAttribute('data-held'), true, 'setup failure: the failed fill filled the frame');
       failing = false;
+      // The round retitled, its stage as it was: the catch-up runs and finds no block changed.
+      assert.equal(await amendStage('<p>STAGE-ONE</p>', 'A fill that failed, retitled'), one, 'setup failure: the retitle changed the stage');
       await reconnect();
       assert.equal(reads.at(-2), `/b/${boardId}?stages=held`, 'setup failure: the second reconnect read no catch-up');
       assert.deepEqual(fills(reads), [`/b/${boardId}?stages=${one}`, `/b/${boardId}?stages=${one}`], 'a catch-up that finds nothing changed tries the fill again');
@@ -248,13 +274,13 @@ async function main() {
     let first = true;
     await withPageReads(async ({ reads, settle }) => {
       await amendStage('<p>STAGE-ONE</p>');
-      es.dispatch('open', '');
+      connectStream(es, boardVersionOf(stored(boardId)));
       await waitFor(() => fills(reads).length === 1, { what: 'the first fill read' });
       // The stream drops again while that read is out, the stage changes again, and the
       // catch-up on the next reconnect makes the frame over, held, under the new sha.
       await amendStage('<p>STAGE-TWO</p>');
       const two = stored(boardId).blocks.find(b => b.id === stageId).sha;
-      es.dispatch('open', '');
+      connectStream(es, boardVersionOf(stored(boardId)));
       await waitFor(() => frameOf(document, stageId).getAttribute('data-sha') === two, { what: 'the second catch-up' });
       release();
       await settle();
@@ -289,7 +315,7 @@ async function main() {
       await askWith('<p>S-ONE</p>', '<p>X-STAGE</p>');
       miss(sse);
       const s = stored(boardId).blocks[0].context[0].sha;
-      es.dispatch('open', '');
+      connectStream(es, boardVersionOf(stored(boardId)));
       await waitFor(() => fills(reads).length === 1, { what: 'the first fill read' });
       assert.deepEqual(named(fills(reads)[0]), [s], 'setup failure: the first read is not of the changed context stage alone');
       // Down again while that read is out, and the top-level stage changes: its
@@ -297,7 +323,7 @@ async function main() {
       await amend({ id: top.id, kind: 'html', html: '<p>T-ONE</p>' });
       miss(sse);
       const t = stored(boardId).blocks[1].sha;
-      es.dispatch('open', '');
+      connectStream(es, boardVersionOf(stored(boardId)));
       await waitFor(() => frameOf(document, top.id).getAttribute('data-sha') === t, { what: 'the second catch-up' });
       release(0);
       await waitFor(() => fills(reads).length === 2, { what: 'the second fill read' });
@@ -331,12 +357,12 @@ async function main() {
     const { gate, release, fail } = fillGates();
     await withPageReads(async ({ reads, settle }) => {
       const a = await amendStage(first.id, '<p>A-ONE</p>');
-      es.dispatch('open', '');
+      connectStream(es, boardVersionOf(stored(boardId)));
       await waitFor(() => fills(reads).length === 1, { what: 'the first fill read' });
       // A second catch-up, while the first read is still downloading, brings in a
       // second stage held and joins the fill.
       const b = await amendStage(second.id, '<p>B-ONE</p>');
-      es.dispatch('open', '');
+      connectStream(es, boardVersionOf(stored(boardId)));
       await waitFor(() => frameOf(document, second.id).getAttribute('data-sha') === b, { what: 'the second catch-up' });
       fail(0);
       release(1);
@@ -448,7 +474,7 @@ async function main() {
     await withPageReads(async ({ reads, settle }) => {
       await post({ boardId, title: 'Pull-out on a held frame', blocks: [{ id: stageId, kind: 'html', html: '<p>STAGE-ONE</p>' }] });
       const one = stored(boardId).blocks[1].sha;
-      es.dispatch('open', '');
+      connectStream(es, boardVersionOf(stored(boardId)));
       await settle();
       const frame = frameOf(document, stageId);
       assert.equal(frame.hasAttribute('data-held'), true, 'setup failure: the frame is not held');
@@ -487,7 +513,7 @@ async function main() {
     let failing = true;
     await withPageReads(async ({ settle }) => {
       await post({ boardId, title: 'Filled by a catch-up', blocks: [{ id: stageId, kind: 'html', html: '<p>STAGE-ONE</p>' }] });
-      es.dispatch('open', '');
+      connectStream(es, boardVersionOf(stored(boardId)));
       await settle();
       const frame = frameOf(document, stageId);
       const control = frame.closest('.html-block').querySelector('.pull-out');
@@ -496,7 +522,7 @@ async function main() {
       await settle();
       assert.match(pullOutNote(frame) ? pullOutNote(frame).textContent : '', /did not load/, 'setup failure: the press did not leave the did-not-load note');
       failing = false;
-      es.dispatch('open', '');
+      connectStream(es, boardVersionOf(stored(boardId)));
       await settle();
       assert.match(frame.getAttribute('srcdoc') || '', /STAGE-ONE/, 'setup failure: the catch-up did not fill the frame');
       assert.equal(pullOutNote(frame), null, 'the note goes once the stage is in, whichever fill put it there');
@@ -525,7 +551,7 @@ async function main() {
       await amendStage();
       miss(sse);
       fail(0);
-      es.dispatch('open', '');
+      connectStream(es, boardVersionOf(stored(boardId)));
       await settle();
       const frame = frameOf(document, stageId);
       assert.equal(frame.hasAttribute('data-held'), true, 'setup failure: the frame is not held');
@@ -562,7 +588,7 @@ async function main() {
     await withPageReads(async ({ reads, settle }) => {
       await post({ boardId, title: 'One of five', blocks: [{ id: blocks[2].id, kind: 'html', html: pad('STAGE-C-AMENDED') }] });
       const amended = stored(boardId).blocks.find(b => b.id === blocks[2].id);
-      es.dispatch('open', '');
+      connectStream(es, boardVersionOf(stored(boardId)));
       await settle();
       assert.deepEqual(fills(reads), [`/b/${boardId}?stages=${amended.sha}`], 'one read, naming that stage alone');
       const answer = await (await daemonFetch(`${base}${fills(reads)[0]}`)).text();
@@ -576,6 +602,240 @@ async function main() {
       assert.equal(frame.getAttribute('data-sha'), amended.sha, 'and named by its sha');
       blocks.filter((_, i) => i !== 2).forEach((b, i) => assert.equal(frameOf(document, b.id), others[i], 'the other stages keep their frames'));
     });
+  });
+
+  await check('the live route serves the stages of the round it opens on, every other round\'s frames empty and held, and the archived file keeps every stage whole (ADR 164)', async () => {
+    const title = 'Rounds off screen';
+    const { boardId } = await post({ title, blocks: [{ kind: 'markdown', text: 'One' }, stage('<p>ROUND-ONE</p>')] });
+    await post({ boardId, title, blocks: [{ kind: 'markdown', text: 'Two' }, stage('<p>ROUND-TWO</p>')] });
+    await post({ boardId, title, blocks: [yesNo('Ship it?'), stage('<p>ROUND-THREE</p>')] });
+    const board = stored(boardId);
+    const served = await (await daemonFetch(`${base}/b/${boardId}`)).text();
+    const archived = readFileSync(path.join(home, 'pages', `${boardId}.html`), 'utf8');
+    assert.equal(served, renderBoardPage(holdRoundsOffScreen(board)), 'the served page is the render with the rounds off screen held');
+    assert.equal(archived, renderBoardPage(board), 'the archived file is the full render');
+    assert.equal(boardDataOf(served), boardDataOf(archived), 'and the two inline the same board');
+    const page = parseHTML(served);
+    const shelf = parseHTML(archived);
+    const marker = b => /<p>([A-Z-]+)<\/p>/.exec(b.html)[1];
+    assert.equal(page.querySelector('.round.round-current').getAttribute('data-round'), '3', 'the page opens on the round whose stages it carries');
+    for (const b of board.blocks.filter(b => b.kind === 'html')) {
+      const frame = page.querySelector(`iframe.html-stage[data-sha="${b.sha}"]`);
+      if (b.round === 3) {
+        assert.ok((frame.getAttribute('srcdoc') || '').includes(b.html), 'the round on screen\'s stage is whole');
+        assert.equal(frame.hasAttribute('data-held'), false, 'and not held');
+      } else {
+        assert.equal(frame.hasAttribute('data-held'), true, `round ${b.round}'s frame is held`);
+        assert.equal(frame.getAttribute('srcdoc'), null, `and empty`);
+        assert.ok(!served.includes(marker(b)), `round ${b.round}'s stage is nowhere in the served page`);
+      }
+      const kept = shelf.querySelector(`iframe.html-stage[data-sha="${b.sha}"]`);
+      assert.ok((kept.getAttribute('srcdoc') || '').includes(b.html), `the archived file carries round ${b.round}'s stage in its frame`);
+    }
+    assert.equal(shelf.querySelectorAll('iframe.html-stage[data-held]').length, 0, 'and holds no frame');
+    const { document, es } = await openTab(boardId);
+    await withPageReads(async ({ reads, settle }) => {
+      const open = board.blocks.filter(b => b.round === 3).map(({ id, kind, prompt, widget, options, html }) => ({ id, kind, prompt, widget, options, html }));
+      await post({ boardId, title: `${title}, retitled`, blocks: open });
+      assert.notEqual(boardVersionOf(stored(boardId)), boardVersionOf(board), 'setup failure: the retitle left the board as it was');
+      connectStream(es, boardVersionOf(stored(boardId)));
+      await settle();
+      assert.deepEqual(reads, [`/b/${boardId}?stages=held`], 'the catch-up on a connect reporting another version reads no stage: the round on screen came whole');
+      connectStream(es, boardVersionOf(stored(boardId)));
+      await settle();
+      assert.deepEqual(reads, [`/b/${boardId}?stages=held`], 'and a connect reporting the version the tab now holds reads nothing, the rounds off screen included');
+    });
+    assert.equal(document.querySelectorAll('iframe.html-stage[data-held]').length, 2, 'and the rounds off screen stay held');
+  });
+
+  await check('a pager flip to a round off screen reads its stages once, and a comment, an anchor, Pull-out, the Lens and the frame\'s height work on a stage filled that way', async () => {
+    const title = 'A filled stage at work';
+    const mock = label => stage(`<div class="mock"><button>${label}</button></div>`);
+    const { boardId } = await post({ title, blocks: [mock('First'), { kind: 'markdown', text: 'Round one' }] });
+    const firstId = stored(boardId).blocks[0].id;
+    // The anchor is minted by the page itself, a click in the stage while round one is
+    // the only round, and sent with round one.
+    const { loadBoard, enableCommentMode } = await pageHarness();
+    const minting = loadBoard(await (await daemonFetch(`${base}/b/${boardId}`)).text());
+    enableCommentMode(minting);
+    const mintFrame = frameOf(minting, firstId);
+    mintFrame.loadSrcdoc();
+    mintFrame.contentDocument.querySelector('button').dispatchEvent(new StandInEvent('click'));
+    const mintForm = minting.getElementById(`comment-form-${firstId}`);
+    assert.ok(mintForm.classList.contains('open'), 'setup failure: the click minted no anchor');
+    const anchor = { kind: 'dom', ref: mintForm.getAttribute('data-anchor-ref'), hint: mintForm.getAttribute('data-anchor-label') };
+    const r = await daemonFetch(`${base}/api/board/${boardId}/submit`, {
+      method: 'POST', headers: writeHeaders(SECRET),
+      body: JSON.stringify({ round: 1, action: 'send', answers: [], comments: [{ blockId: firstId, anchor, text: 'ANCHORED' }] }),
+    });
+    assert.equal(r.status, 200, 'setup failure: round one was not sent');
+    await post({ boardId, title, blocks: [mock('Second'), { kind: 'markdown', text: 'Round two' }] });
+    await post({ boardId, title, blocks: [yesNo('Ship it?')] });
+    const second = stored(boardId).blocks.find(b => b.kind === 'html' && b.round === 2);
+    const first = stored(boardId).blocks.find(b => b.id === firstId);
+    const { document } = await openTab(boardId);
+    const { click } = await pageHarness();
+    const back = () => click(document.querySelector('button[data-step="-1"]'));
+    await withPageReads(async ({ reads, settle }) => {
+      back();
+      await settle();
+      assert.deepEqual(fills(reads), [`/b/${boardId}?stages=${second.sha}`], 'showing round two reads its stage, once');
+      back();
+      await settle();
+      assert.deepEqual(fills(reads).slice(1), [`/b/${boardId}?stages=${first.sha}`], 'showing round one reads its own');
+    });
+    const firstFrame = frameOf(document, firstId);
+    const secondFrame = frameOf(document, second.id);
+    for (const f of [firstFrame, secondFrame]) assert.equal(f.hasAttribute('data-held'), false, 'setup failure: a frame was left held');
+
+    // An anchor: the comment sent on round one's stage pins its element once the stage loads.
+    firstFrame.loadSrcdoc();
+    const firstPins = firstFrame.closest('.html-block').querySelector('.pin-layer').querySelectorAll('.anchor-pin');
+    assert.equal(firstPins.length, 1, 'the sent comment has its pin on the filled stage');
+    assert.equal(firstPins[0].classList.contains('pin-lost'), false, 'resolved, not lost');
+    const firstBox = firstFrame.contentDocument.querySelector('button').getBoundingClientRect();
+    assert.equal(`${firstPins[0].style.left},${firstPins[0].style.top}`, `${firstBox.left}px,${firstBox.top}px`, 'on the element it names');
+
+    // A comment: a click in round two's filled stage opens its form, and queuing it pins the element.
+    click(document.querySelector('button[data-step="1"]'));
+    secondFrame.loadSrcdoc();
+    enableCommentMode(document);
+    const button = secondFrame.contentDocument.querySelector('button');
+    button.dispatchEvent(new StandInEvent('click'));
+    const form = document.getElementById(`comment-form-${second.id}`);
+    assert.ok(form.classList.contains('open'), 'a click in the filled stage opens the block\'s comment form');
+    assert.equal(form.getAttribute('data-anchor-label'), 'Second', 'anchored on the clicked element');
+    form.querySelector('input[type=text]').value = 'on the filled stage';
+    form.dispatchEvent(new StandInEvent('submit'));
+    const pins = secondFrame.closest('.html-block').querySelector('.pin-layer').querySelectorAll('.anchor-pin');
+    assert.equal(pins.length, 1, 'the queued comment has its pin');
+    assert.equal(`${pins[0].style.left},${pins[0].style.top}`, `${button.getBoundingClientRect().left}px,${button.getBoundingClientRect().top}px`, 'on the element clicked');
+
+    // Pull-out and the Lens: the control opens the Lens on the stage the fill brought.
+    const pullOut = secondFrame.closest('.html-block').querySelector('.pull-out');
+    click(pullOut);
+    const lens = document.querySelector('.stage-lens-frame');
+    assert.ok(lens, 'Pull-out opens the Lens');
+    assert.equal(lens.getAttribute('srcdoc'), secondFrame.getAttribute('srcdoc'), 'on a copy of the filled stage');
+    assert.equal(pullOutNote(secondFrame), null, 'with no still-loading note');
+
+    // The frame's height: the filled stage's own report sizes it, folded at the cap.
+    withFrameClock(clock => {
+      secondFrame.contentWindow.parent.postMessage({ cb: 'cb-stage', type: 'height', height: 2000 }, '*');
+      clock.frames();
+      assert.equal(secondFrame.style.height, '600px', 'a 2000px report folds the filled stage at the cap');
+      assert.equal(secondFrame.closest('.html-block').classList.contains('stage-folded'), true, 'and marks it folded');
+    });
+  });
+
+  await check('Download round on a round off screen, pressed before the read of its stage lands or after that read failed, writes each mock whole: a round of a mock and a question, and a round drawn full page', async () => {
+    const title = 'Download off screen';
+    const { boardId } = await post({ title, blocks: [stage('<main><h1>PAGE-MOCK</h1></main>')] });
+    await post({ boardId, title, blocks: [stage('<p>MIXED-MOCK</p>'), yesNo('Keep it?')] });
+    await submit(boardId, 2, [{ id: stored(boardId).blocks.find(b => b.kind === 'question').id, choice: 'yes' }]);
+    await post({ boardId, title, blocks: [yesNo('Ship it?')] });
+    const { document } = await openTab(boardId);
+    const { click } = await pageHarness();
+    const back = () => click(document.querySelector('button[data-step="-1"]'));
+    const saved = [];
+    const create = document.createElement.bind(document);
+    document.createElement = tag => {
+      const el = create(tag);
+      if (String(tag).toLowerCase() === 'a') el.click = () => { saved[saved.length - 1].name = el.download; };
+      return el;
+    };
+    const real = { create: URL.createObjectURL, timeout: globalThis.setTimeout };
+    URL.createObjectURL = blob => { saved.push({ blob }); return `blob:stub/${saved.length}`; };
+    // The page drops each file's blob a minute on, a timer that would hold this process open.
+    globalThis.setTimeout = (fn, ms, ...rest) => {
+      const timer = real.timeout(fn, ms, ...rest);
+      if (ms >= 1000) timer.unref();
+      return timer;
+    };
+    const gates = fillGates();
+    try {
+      await withPageReads(async ({ reads, settle }) => {
+        back();
+        await waitFor(() => fills(reads).length === 1, { what: 'round two\'s stage read' });
+        // Its height already heard, so a file made without the stage is made at once.
+        document.querySelector('.round[data-round="2"] iframe.html-stage').__cbStageContentH = 120;
+        click(document.querySelector('.round[data-round="2"] .round-download'));
+        await new Promise(resolve => real.timeout(resolve, 30));
+        assert.equal(saved.length, 0, 'the round\'s file waits for the read of its stage');
+        gates.release(0);
+        await waitFor(() => saved[0] && saved[0].name, { what: 'round two\'s file' });
+        const mixed = await saved[0].blob.text();
+        assert.ok(!mixed.includes('This mock was not loaded on the page'), 'the file says its mock was not loaded');
+        assert.ok(mixed.includes('MIXED-MOCK'), 'the file carries the mock');
+        assert.equal(fills(reads).length, 1, 'the press joined the read the flip sent');
+
+        back();
+        gates.fail(1);
+        await settle();
+        assert.equal(fills(reads).length, 2, 'setup failure: the flip to round one sent no read');
+        assert.ok(document.querySelector('.round[data-round="1"] iframe.html-stage').hasAttribute('data-held'), 'setup failure: the failed read filled the stage');
+        click(document.querySelector('header.board-head .head-download'));
+        await waitFor(() => fills(reads).length === 3, { what: 'the press reading round one\'s stage again' });
+        gates.release(2);
+        await waitFor(() => saved[1] && saved[1].name, { what: 'round one\'s file' });
+        assert.match(await saved[1].blob.text(), /<main><h1>PAGE-MOCK<\/h1><\/main>$/, 'the round drawn full page saves its mock whole');
+      }, { gate: gates.gate });
+    } finally {
+      URL.createObjectURL = real.create;
+      globalThis.setTimeout = real.timeout;
+    }
+  });
+
+  await check('paging a board through its rounds off screen, its file unchanged, parses the file at most once and answers each flip\'s fill with the named stages\' frames alone, each as the archived file carries it, no page around them', async () => {
+    const title = 'Paged rounds';
+    const names = ['PAGED-ONE', 'PAGED-TWO', 'PAGED-THREE', 'PAGED-FOUR', 'PAGED-FIVE'];
+    const { boardId } = await post({ title, blocks: [{ kind: 'markdown', text: names[0] }, stage(`<p>${names[0]}</p>`)] });
+    for (const n of names.slice(1)) await post({ boardId, title, blocks: [{ kind: 'markdown', text: n }, stage(`<p>${n}</p>`)] });
+    const file = path.join(home, 'boards', `${boardId}.json`);
+    const text = readFileSync(file, 'utf8');
+    const archived = parseHTML(readFileSync(path.join(home, 'pages', `${boardId}.html`), 'utf8'));
+    const { document } = await openTab(boardId);
+    const { click } = await pageHarness();
+    const realParse = JSON.parse;
+    let parses = 0;
+    JSON.parse = function (source, ...rest) {
+      if (source === text) parses++;
+      return realParse.call(this, source, ...rest);
+    };
+    const answers = [];
+    try {
+      await withPageReads(async ({ settle }) => {
+        const pageFetch = globalThis.fetch;
+        globalThis.fetch = async (url, opts) => {
+          const r = await pageFetch(url, opts);
+          if (fills([String(url)]).length) answers.push({ url: String(url), body: await r.text() });
+          return r;
+        };
+        for (let flip = 1; flip < names.length; flip++) {
+          click(document.querySelector('button[data-step="-1"]'));
+          await settle();
+        }
+      });
+    } finally {
+      JSON.parse = realParse;
+    }
+    assert.equal(document.querySelector('.round.round-current').getAttribute('data-round'), '1', 'setup failure: the pager did not reach round one');
+    assert.equal(readFileSync(file, 'utf8'), text, 'setup failure: the board file changed');
+    assert.ok(parses <= 1, `${names.length - 1} flips parsed the unchanged board file ${parses} times`);
+    assert.equal(answers.length, names.length - 1, 'one fill read a flip');
+    for (const { url, body } of answers) {
+      assert.doesNotMatch(body, /board-data|<html|<body/i, `the answer to ${url} is the stages alone, not a page`);
+      const frames = [...parseHTML(body).querySelectorAll('iframe.html-stage')];
+      assert.deepEqual(frames.map(f => f.getAttribute('data-sha')), named(url), 'a frame for each stage it names');
+      for (const f of frames) {
+        const kept = archived.querySelector(`iframe.html-stage[data-sha="${f.getAttribute('data-sha')}"]`);
+        assert.equal(f.getAttribute('srcdoc'), kept.getAttribute('srcdoc'), 'its srcdoc the archived file\'s for that stage');
+      }
+    }
+    for (const n of names) {
+      const frame = [...document.querySelectorAll('iframe.html-stage')].find(f => (f.getAttribute('srcdoc') || '').includes(`<p>${n}</p>`));
+      assert.ok(frame && !frame.hasAttribute('data-held'), `${n}'s frame is filled`);
+    }
   });
 }
 

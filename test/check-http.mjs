@@ -31,7 +31,7 @@ import { MAX_SUBMIT_BYTES } from '../src/post-limit.mjs';
 // bottom of this file.
 import { createPomodoro, readDoc as readPomodoroDoc, writeDoc as writePomodoroDoc, pomodoroDay } from '../src/pomodoro.mjs';
 import { cueNames, NO_CUE } from '../src/cues.mjs';
-import { renderBoardPage, CSP } from '../src/render.mjs';
+import { holdRoundsOffScreen, renderBoardPage, CSP } from '../src/render.mjs';
 import { assetsNamedBy, MERMAID_ASSET, SCRIPT_ASSET, STYLE_ASSET } from '../src/assets.mjs';
 import { isPageRound, ROUND_OPEN_UNAWAITED_TITLE, PILL_READONLY_TITLE } from '../src/badge.mjs';
 import { StandInEvent } from './dom-stand-in.mjs';
@@ -2027,19 +2027,19 @@ async function main() {
 
   // --- snapshot and standalone archive -----------------------------------
 
-  await check('the served page, the pages/ file on disk, and a fresh renderBoardPage() of the stored JSON are all byte-identical', async () => {
-    const served = await (await fetch(`${base}/b/${boardId}`)).text();
-    const onDisk = readFileSync(path.join(home, 'pages', `${boardId}.html`), 'utf8');
-    const freshlyRendered = renderBoardPage(readBoard(boardId, home));
-    assert.equal(served, onDisk, 'served page must match the pages/ file exactly -- that file is what Finder opens standalone');
-    assert.equal(served, freshlyRendered, 're-rendering the stored JSON must reproduce the served page exactly');
+  await check('a board page, served with its rounds off screen held or archived whole, carries no credential', async () => {
+    const post = async body => (await (await fetch(`${base}/api/board`, { method: 'POST', headers: writeHeaders(SECRET), body: JSON.stringify(body) })).json()).boardId;
+    const rounds = await post({ title: 'Two rounds', blocks: [{ kind: 'markdown', text: 'One' }, { kind: 'html', html: '<p>EARLIER-STAGE</p>' }] });
+    await post({ boardId: rounds, title: 'Two rounds', blocks: [{ kind: 'markdown', text: 'Two' }, { kind: 'html', html: '<p>NEWER-STAGE</p>' }] });
+    const served = await (await fetch(`${base}/b/${rounds}`)).text();
+    const onDisk = readFileSync(path.join(home, 'pages', `${rounds}.html`), 'utf8');
+    assert.match(served, /<iframe [^>]*data-held/, 'the served page holds the earlier round\'s frame');
     // The read gate lives entirely in headers and cookies, never in markup, which is
-    // what keeps the three equal above -- and what makes an archived board still open
-    // from disk with the daemon stopped and no credential anywhere.
-    // (Ablation: inline the session token or a handoff into the page and this fails,
-    // because renderBoardPage's output would stop being a function of the board JSON.)
+    // what keeps both pages functions of the board JSON -- and what makes an archived
+    // board still open from disk with the daemon stopped and no credential anywhere.
     for (const leak of [SESSION_COOKIE, sessionToken(SECRET), TAP_COOKIE, tapToken(SECRET), SECRET, SECRET_HEADER, '/auth/']) {
-      assert.ok(!served.includes(leak), `the rendered page must not carry ${leak}`);
+      assert.ok(!served.includes(leak), `the served page must not carry ${leak}`);
+      assert.ok(!onDisk.includes(leak), `the archived file must not carry ${leak}`);
     }
   });
 
@@ -2386,15 +2386,14 @@ async function main() {
       assert.equal(searchRes.status, 200, 'a corrupt board file must not 500 archive search');
       assert.ok((await searchRes.json()).results.length > 0);
 
-      // L4: the corrupt file is logged once per store walk, so the warning count is a
-      // direct count of how many times the store was walked. Three here: one for the
-      // boards list, one for the waiting cache behind the Boards tab's count (the store
-      // changed since it last filled; an unchanged store answers it from the cache), and
-      // one for the separate /api/search request. The list's own count is what matters
-      // -- it is 1 whether or not a query is present, since the filter reads what
-      // buildThreadIndex already extracted and never re-walks.
+      // L4: the corrupt file is logged once each time it is parsed, so the warning count
+      // is a direct count of its parses. Two here: one for the page, whose list and
+      // Boards-tab count both read the board summaries (src/store.mjs), which parse a
+      // file once per change of it, and one for the separate /api/search request, a
+      // full-text walk of every board body. A query changes nothing: the filter reads
+      // what buildThreadIndex already extracted.
       const indexWarnings = warnings.filter(w => w.includes('b_deadbe11.json'));
-      assert.equal(indexWarnings.length, 3, `GET /boards?q= must walk the store once for its list (plus the waiting cache's refill and the separate /api/search request), got ${indexWarnings.length} walks`);
+      assert.equal(indexWarnings.length, 2, `GET /boards?q= must parse the changed file once for its list and count (plus the separate /api/search request), got ${indexWarnings.length} parses`);
     } finally {
       console.warn = realWarn;
       unlinkSync(corruptPath);
@@ -3301,7 +3300,13 @@ async function main() {
         const write = await ask('POST', '/api/mission/NONE/recheck', { 'content-type': 'application/json', cookie: COOKIE, origin: origin.url, 'sec-fetch-site': 'same-origin' }, '{}');
         assert.deepEqual(renewed(write), fullCookies(origin), `${origin.name}: a write in use renews it too`);
 
-        assert.deepEqual(renewed(await ask('GET', '/', { cookie: COOKIE, 'sec-fetch-site': 'same-origin', 'sec-purpose': 'prefetch' })), [], 'a prefetch is not use');
+        for (const pathName of ['/', `/b/${boardId}`]) {
+          for (const purpose of [{ 'sec-purpose': 'prefetch' }, { purpose: 'prefetch' }]) {
+            const prefetched = await ask('GET', pathName, { cookie: COOKIE, 'sec-fetch-site': 'same-origin', ...purpose });
+            assert.equal(prefetched.status, 200, `${origin.name} ${pathName} ${JSON.stringify(purpose)}: the prefetch gets the page`);
+            assert.deepEqual(renewed(prefetched), [], `${origin.name} ${pathName} ${JSON.stringify(purpose)}: a prefetch is not use`);
+          }
+        }
         assert.deepEqual(renewed(await ask('GET', `/b/${MERMAID_ASSET}`, { cookie: COOKIE })), [], 'an open route asks for no sign-in and renews none');
         for (const pathName of [`/api/board/${boardId}/events`, '/api/events', '/api/stream']) {
           const headers = await new Promise((resolve, reject) => {
@@ -3320,6 +3325,112 @@ async function main() {
       assert.deepEqual(renewed(bySecret), [], 'the secret\'s holder is not a browser');
     } finally {
       awayOff();
+    }
+  });
+
+  await check('GET / and the Boards list ask the browser to prefetch board links on a hover, and never to prerender', async () => {
+    for (const pathName of ['/', '/boards']) {
+      const r = await rawRequest(port, 'GET', pathName, { headers: { cookie: COOKIE } });
+      assert.equal(r.status, 200, pathName);
+      const rules = [...r.body.matchAll(/<script type="speculationrules">([\s\S]*?)<\/script>/g)].map(m => JSON.parse(m[1]));
+      assert.deepEqual(rules, [{ prefetch: [{ where: { href_matches: '/b/:id' }, eagerness: 'moderate' }] }], pathName);
+      assert.match(r.headers['content-security-policy'], /script-src [^;]*'unsafe-inline'/, `${pathName}: the inline rules run under the page's policy`);
+    }
+    const list = await rawRequest(port, 'GET', '/boards', { headers: { cookie: COOKIE } });
+    const links = [...list.body.matchAll(/<a class="thread-item[^"]*" href="([^"]+)"/g)].map(m => new URL(m[1], `http://127.0.0.1:${port}/boards`).pathname);
+    assert.ok(links.length > 0, 'the Boards list shows board links');
+    const prefetched = /^\/b\/[^/]+$/;
+    for (const pathName of links) assert.match(pathName, prefetched, `${pathName} is prefetched`);
+    assert.doesNotMatch(`/b/${boardId}/${'a'.repeat(64)}.png`, prefetched, 'a board image is no board link');
+  });
+
+  await check('a request over one second, timed from its start to the daemon\'s end of the response, writes one log line with its method and route, a token never named, and a faster one, a /wait or a stream writes none', async () => {
+    const slowHome = mkdtempSync(path.join(tmpdir(), 'claude-board-http-slow-'));
+    let elapsed = 0;
+    let reads = 0;
+    let clock = 0;
+    const now = () => {
+      reads++;
+      const at = clock;
+      clock += elapsed;
+      return at;
+    };
+    const handler = createRequestHandler({ home: slowHome, secret: SECRET, now });
+    const slowServer = http.createServer(handler);
+    await new Promise(resolve => slowServer.listen(0, '127.0.0.1', resolve));
+    const slowPort = slowServer.address().port;
+    const said = [];
+    const realError = console.error;
+    console.error = (...args) => said.push(args.join(' '));
+    const timed = async (ms, method, pathName, headers = { [SECRET_HEADER]: SECRET }) => {
+      elapsed = ms;
+      said.length = 0;
+      const before = reads;
+      const r = await rawRequest(slowPort, method, pathName, { headers });
+      await waitForCount(() => Array.from({ length: reads - before }), 2);
+      assert.equal(reads - before, 2, `${pathName}: the clock is read at the request's start and its end`);
+      return r;
+    };
+    try {
+      const { boardId: id } = await postBoard(slowPort, SECRET, { title: 'slow', blocks: [{ kind: 'markdown', text: 'hello' }] });
+      await timed(1500, 'GET', `/b/${id}?stages=held`);
+      assert.deepEqual(said, ['claude-board: slow request: GET /b/:param took 1500 ms']);
+      await timed(1001, 'GET', `/api/board/${id}/read`);
+      assert.deepEqual(said, ['claude-board: slow request: GET /api/board/:param/read took 1001 ms']);
+      await timed(2000, 'GET', `/signin/${'f'.repeat(64)}`, {});
+      assert.deepEqual(said, ['claude-board: slow request: GET /signin/:param took 2000 ms'], 'a sign-in link\'s token never reaches the log');
+      await timed(2000, 'GET', `/auth/${'f'.repeat(64)}`, {});
+      assert.deepEqual(said, ['claude-board: slow request: GET /auth/:param took 2000 ms'], 'nor does a handed-off link\'s');
+      for (const [ms, pathName] of [[1000, `/b/${id}`], [0, '/boards'], [999, '/api/health']]) {
+        await timed(ms, 'GET', pathName);
+        assert.deepEqual(said, [], `${pathName} in ${ms} ms writes nothing`);
+      }
+      elapsed = 500;
+      said.length = 0;
+      const responses = [];
+      slowServer.on('request', (req, res) => responses.push({ url: req.url, res }));
+      const { boardId: big } = await postBoard(slowPort, SECRET, { title: 'big', blocks: Array.from({ length: 16 }, () => ({ kind: 'markdown', text: 'x'.repeat(500_000) })) });
+      let before = reads;
+      const slowReader = net.connect(slowPort, '127.0.0.1');
+      slowReader.on('error', () => {});
+      slowReader.pause();
+      slowReader.write(`GET /b/${big} HTTP/1.1\r\nhost: 127.0.0.1:${slowPort}\r\n${SECRET_HEADER}: ${SECRET}\r\nconnection: close\r\n\r\n`);
+      const [bigPage] = (await waitForCount(() => responses.filter(({ url, res }) => url === `/b/${big}` && res.writableEnded), 1, { timeoutMs: 30_000 })).map(({ res }) => res);
+      assert.ok(bigPage && !bigPage.writableFinished, 'the daemon ended the response while the client had yet to read it');
+      clock += 5000;
+      const closed = new Promise(resolve => bigPage.once('close', resolve));
+      slowReader.on('data', () => {});
+      slowReader.resume();
+      await closed;
+      slowReader.destroy();
+      assert.equal(reads - before, 2, 'the clock is read at the request\'s start and its end');
+      assert.deepEqual(said, [], 'a response the daemon ended in 500 ms writes nothing, however slowly its client reads');
+
+      elapsed = 0;
+      said.length = 0;
+      before = reads;
+      const waited = rawRequest(slowPort, 'GET', `/api/board/${id}/wait?round=1`, { headers: { [SECRET_HEADER]: SECRET } });
+      await waitForCount(() => Array.from({ length: reads - before }), 1);
+      clock += 1500;
+      const sent = await rawRequest(slowPort, 'POST', `/api/board/${id}/submit`, { headers: writeHeaders(SECRET), body: JSON.stringify({ round: 1, action: 'send', answers: [] }) });
+      assert.equal(sent.status, 200, 'the round is sent');
+      assert.equal((await waited).status, 200, 'and the /wait held on it answers');
+      await waitForCount(() => Array.from({ length: reads - before }), 4);
+      assert.equal(reads - before, 4, 'the clock is read at each request\'s start and its end');
+      assert.deepEqual(said, [], 'a /wait held open past a second is no slow request');
+
+      elapsed = 5000;
+      said.length = 0;
+      before = reads;
+      const stream = await openSseClient(slowPort, id, { secret: SECRET });
+      stream.req.destroy();
+      await waitForCount(() => Array.from({ length: reads - before }), 2);
+      assert.deepEqual(said, [], 'a stream held open is no slow request');
+    } finally {
+      console.error = realError;
+      slowServer.close();
+      handler.close();
+      rmSync(slowHome, { recursive: true, force: true });
     }
   });
 
@@ -4047,7 +4158,8 @@ async function main() {
     assert.ok(r1 !== -1 && r2 > r1, 'setup failure: the page must render both round sections, in order');
     const page1 = markup.slice(r1, r2);
     const page2 = markup.slice(r2);
-    assert.ok(page1.includes('TWO_ASK_ARTIFACT'), 'setup failure: the artifact is not in round 1\'s markup');
+    // Round 1 is off screen, so its frame comes held (ADR 164): its page is checked by its frame.
+    assert.ok(page1.includes('class="html-stage"'), 'setup failure: the artifact\'s frame is not in round 1\'s markup');
     assert.ok(!page1.includes('card-head'), 'the artifact\'s page carries no card head');
     assert.ok(!page1.includes('pull-out'), 'and no Pull-out');
     assert.ok(page1.includes('page-comments'), 'and its comment surface floats over the frame');
@@ -5619,13 +5731,13 @@ async function main() {
       'an abandoned round is the last packet this caller will ever get, so it carries what it is owed too');
   });
 
-  await check('ADR 107: the delivery ledger is daemon-only -- it never reaches a client, and the served page stays byte-identical to the archive on disk', async () => {
+  await check('ADR 107: the delivery ledger is daemon-only -- it never reaches a client, and the archive on disk stays a full render of the stored JSON', async () => {
     // The reason the mark is a board-level ledger rather than a flag on each round.
     // `renderBoardPage` spreads `board.rounds` into `<script id="board-data">` verbatim,
     // and `commit` runs on a response's `finish` with no re-render beside it -- so a
-    // per-round flag would make `GET /b/:id` serve markup `pages/<id>.html` does not
-    // have, breaking the invariant that makes an archived board open from Finder with no
-    // daemon. Same argument and same treatment as the check `STRANDED_BANNER` gets in
+    // per-round flag would leave `pages/<id>.html` short of what a fresh render of the
+    // stored JSON gives, breaking the invariant that the archive equals a full render
+    // (ADR 164), which is what makes an archived board open from Finder with no daemon. Same argument and same treatment as the check `STRANDED_BANNER` gets in
     // test/check-stranded.mjs, made here because this field is spent on every wait.
     const r1 = await askRound('LEDGER_IS_DAEMON_ONLY_Q');
     await askAndAnswer(r1.boardId, 1, r1.qid, 'Yes');
@@ -5633,9 +5745,9 @@ async function main() {
 
     const served = await (await fetch(`${base}/b/${r1.boardId}`)).text();
     const onDisk = readFileSync(path.join(home, 'pages', `${r1.boardId}.html`), 'utf8');
-    assert.equal(served, onDisk, 'served page must match the pages/ file exactly, after a wait has spent its marks');
-    assert.equal(served, renderBoardPage(readBoard(r1.boardId, home)),
-      're-rendering the stored JSON must reproduce it too -- the ledger is stripped, not merely absent from one of the three');
+    assert.equal(onDisk, renderBoardPage(readBoard(r1.boardId, home)),
+      'the pages/ file must be a full render of the stored JSON, after a wait has spent its marks -- the ledger is stripped, not merely absent from one of them');
+    assert.equal(served, renderBoardPage(holdRoundsOffScreen(readBoard(r1.boardId, home))), 'and the served page that render with the rounds off screen held');
     assert.ok(!served.includes(ANSWERS_DELIVERED), 'and the field name appears nowhere in the markup');
   });
 
@@ -6290,12 +6402,11 @@ async function main() {
     assert.equal(readBoard(posted.boardId, home).rounds[0].status, 'open', 'and it left the list without the round being closed -- an open, unanswered round it is simply too late to answer');
   });
 
-  /** Run `fn` with a live count of how many times the daemon walked the WHOLE store.
-   *
-   * `listBoards` (src/store.mjs) warns once per unreadable file per walk, so a
-   * deliberately corrupt board document turns "did this handler re-parse every board"
-   * into a number the check can assert on -- the same instrument the index's own
-   * walk-count check further up this file uses. `fn` is handed a `count()` it may call at
+  /** Run `fn` with a live count of how many times the daemon parsed a board file that
+   * changed: the board summaries (src/store.mjs) warn once per parse of an unreadable
+   * file, so a deliberately corrupt board document turns "did this handler re-parse
+   * every board" into a number the check can assert on -- the same instrument the
+   * index's own parse-count check further up this file uses. `fn` is handed a `count()` it may call at
    * any point; the corrupt file is planted before it runs and removed after, so the store
    * is exactly as it was either side. */
   async function withStoreWalkCount(fn) {
@@ -6312,13 +6423,13 @@ async function main() {
     }
   }
 
-  await check('WAITING: a repeat poll, and a round posted into a live board, answer from the store fingerprint instead of re-parsing every board', async () => {
+  await check('WAITING: a repeat poll, and a round posted into a live board, answer from the board summaries instead of re-parsing every board', async () => {
     // `GET /api/waiting` is the status item's fixed fifteen-second poll and the waiting
     // count rides every post -- both were a synchronous readFileSync + JSON.parse of
     // EVERY board in the store, on the daemon's one thread, ahead of every blocked /wait
     // and every SSE heartbeat, for a store nothing bounds the growth of (the audit
-    // measured ~39 ms at 200 boards, ~200 ms at 1000). The fingerprint cache that fixes
-    // it already existed at GET /api/index/rows and was simply never wired to these.
+    // measured ~39 ms at 200 boards, ~200 ms at 1000). The board summaries parse a file
+    // only once it changed, and a board this daemon writes is summarized from memory.
     const posted = await (await fetch(`${base}/api/board`, {
       method: 'POST',
       headers: writeHeaders(SECRET),
@@ -6330,8 +6441,7 @@ async function main() {
     })).json();
 
     await withStoreWalkCount(async count => {
-      // Cold: planting the counter's own file changed the store, so this poll walks --
-      // which is the point of a fingerprint, not a failure of one.
+      // Cold: planting the counter's own file changed the store, so this poll parses it.
       const first = await (await fetch(`${base}/api/waiting`)).json();
       const cold = count();
       assert.equal(cold, 1, `the first poll after a store change reads it once (got ${cold})`);

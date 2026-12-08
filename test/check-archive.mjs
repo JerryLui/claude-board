@@ -57,10 +57,10 @@
 // of scope here.
 
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { createBoard, applySubmit } from '../src/board.mjs';
+import { createBoard, addRound, applySubmit } from '../src/board.mjs';
 import { writePage } from '../src/store.mjs';
 import { renderBoardPage, STAGE_MARGIN_RESET } from '../src/render.mjs';
 import { ui } from '../src/ui.mjs';
@@ -342,12 +342,11 @@ check('archive: the sibling files the page names are really beside it on disk, a
   assert.equal(archiveCss, styles, 'the stylesheet sitting next to the archive must be the real stylesheet, byte for byte');
 });
 
-// The whole archive/live split is one byte-identical page ("JSON is
-// truth, the page is a projection", proven at the daemon level by
-// test/check-http.mjs's own "served page / pages/ file / fresh render" check): the
-// SAME markup src/render.mjs emits for a live GET is what gets written to disk and
-// read back here -- nothing in the bytes changes, only the branch src/ui.mjs takes
-// once `location.protocol` is actually `'file:'`.
+// The archive is a full render of the board ("JSON is truth, the page is a
+// projection", proven at the daemon level by test/check-http.mjs's ADR 164 check): the
+// live GET serves the same markup with the stages of the rounds off screen held, and
+// the archive written to disk and read back here carries every stage -- the rest is the
+// branch src/ui.mjs takes once `location.protocol` is actually `'file:'`.
 
 // --- load the archive exactly as Finder would: from the file's own bytes, with --
 // `location.protocol` actually 'file:' -- never a hand-set `readonly` flag. -------
@@ -455,7 +454,7 @@ check('archive: the claim -- the comment-mode toggle is both CSS-hidden and hard
   const { document, restore } = loadArchive();
   try {
     const toggle = document.getElementById('comment-mode-toggle');
-    assert.ok(toggle, 'the toggle is still IN the markup (the page is byte-identical live or archived -- see this file\'s header comment); readonly hides it structurally, not by omitting it');
+    assert.ok(toggle, 'the toggle is still IN the markup (one render live or archived -- see this file\'s header comment); readonly hides it structurally, not by omitting it');
     assert.equal(toggle.disabled, true, 'the toggle must be hard-disabled, not merely styled to look disabled');
     assert.equal(toggle.classList.contains('active'), false);
 
@@ -476,7 +475,7 @@ check('archive: the back-to-index control is absent, not merely disabled -- ther
   const { document, restore } = loadArchive();
   try {
     const backLink = document.querySelector('.back-to-index');
-    assert.ok(backLink, 'the control is still IN the markup (one byte-identical page, live or archived) -- readonly hides it structurally, not by omitting it');
+    assert.ok(backLink, 'the control is still IN the markup (one render, live or archived) -- readonly hides it structurally, not by omitting it');
     assert.equal(backLink.getAttribute('href'), '/', 'setup failure: expected the control to point at the thread index');
   } finally { restore(); }
 });
@@ -1027,6 +1026,28 @@ check('archive: keyboard focus reaching into the clipped part of a folded item o
     assert.equal(item.querySelector('.fold-toggle').getAttribute('aria-expanded'), 'true',
       'and the control agrees -- one state, not two');
   } finally { restore(); }
+});
+
+check('ADR 164: opened from disk, an archived board of several rounds shows an earlier round\'s stage at a pager flip, reading nothing', () => {
+  const rounds = createBoard({ title: 'Rounds archived', blocks: [{ kind: 'markdown', text: 'One' }, { kind: 'html', html: '<p>ARCHIVED-ROUND-ONE</p>' }] });
+  addRound(rounds, { blocks: [{ kind: 'markdown', text: 'Two' }, { kind: 'html', html: '<p>ARCHIVED-ROUND-TWO</p>' }] });
+  const home = mkdtempSync(path.join(tmpdir(), 'claude-board-archive-rounds-'));
+  const originalFetch = globalThis.fetch;
+  let fetched = 0;
+  globalThis.fetch = () => { fetched++; return Promise.reject(new Error('the archive must never call fetch')); };
+  try {
+    const file = path.join(home, 'pages', `${rounds.id}.html`);
+    writePage(rounds.id, renderBoardPage(rounds), home);
+    const bytes = readFileSync(file, 'utf8');
+    const document = loadBoard(bytes, { protocol: 'file:', script: namedScript(file, bytes) });
+    document.querySelector('button[data-step="-1"]').dispatchEvent(new StandInEvent('click'));
+    assert.equal(document.querySelector('.round.round-current').getAttribute('data-round'), '1', 'setup failure: the pager did not flip');
+    assert.match(document.querySelector('.round[data-round="1"] iframe.html-stage').getAttribute('srcdoc') || '', /ARCHIVED-ROUND-ONE/, 'the earlier round\'s stage is in its frame');
+    assert.equal(fetched, 0, 'and nothing was read for it');
+  } finally {
+    globalThis.fetch = originalFetch;
+    rmSync(home, { recursive: true, force: true });
+  }
 });
 
 finish('archive');

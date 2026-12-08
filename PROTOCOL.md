@@ -803,8 +803,8 @@ GET  /b/:boardId                    the served page
 GET  /b/:boardId?stages=held        the same page with every stage frame empty and
                                     held (ADR 122): a tab's own catch-up read, see
                                     "SSE events"
-GET  /b/:boardId?stages=<sha>,...   the same page with every stage held but those
-                                    named: a tab's fill of the frames a push left held
+GET  /b/:boardId?stages=<sha>,...   the frames of the stages named alone, no page
+                                    around them: a tab's fill of its held frames
 GET  /b/<asset>                     the shared script or stylesheet a page names, by
                                     content-addressed filename (ADR.md entry 70); the
                                     daemon's shared-asset route. Disjoint from the line
@@ -851,8 +851,8 @@ GET  /api/board/:id/events          SSE: round pushes, state changes; `?stages=h
 GET  /api/stream                    SSE: one browser's shared stream (ADR 144), held by its
                                     worker for every tab; see "The shared stream"
 GET  /api/stream/worker-<hash>.js   that worker's script, by content-addressed name
-POST /api/stream/:id/watch          { tab, board, held? } -> { watcher }: a tab of that
-                                    browser opened `board`; it is now a Watcher on it
+POST /api/stream/:id/watch          { tab, board, held? } -> { watcher, version }: a tab of
+                                    that browser opened `board`; it is now a Watcher on it
 POST /api/stream/:id/unwatch        { watcher } -> { ok }: that tab went away
 POST /api/stream/:id/beat           { watchers } -> { unknown }: the worker still holds
                                     these tabs; `unknown` names the ones the daemon dropped
@@ -1695,7 +1695,8 @@ from before the field reads its mark as that round) — every round a banner has
 round order: a round a hand-over reopened at or below the mark earns a banner only when it is not
 among them, ADR 151; a record from before the list has none, and its mark alone decides), whether
 the reviewer has returned since, and the pid of the process serving the click. It is stripped from everything a
-client sees, so the served page stays byte-identical to `pages/<id>.html`. A daemon restart reads it
+client sees, so `pages/<id>.html` stays equal to a full render of the stored board, and the served page
+that render with the rounds off screen held (ADR.md entry 164). A daemon restart reads it
 back and does not re-announce; a record written before `returned` existed reads as a shut gate.
 A banner already up when a report moves the deadline keeps the lifetime it went up with, since its
 process takes its lifetime once, at launch; a report comes from a tab the reviewer is working in,
@@ -2276,7 +2277,7 @@ fields, and every html block's `html`, wherever the block sits; the block keeps 
 how a diff sees a stage change. A page carries each stage once, in its frame's `srcdoc`:
 
 ```js
-event: watcher        data: { id }
+event: watcher        data: { id, version }
 event: round          data: { round, mode: 'new-round' | 'amend', blockIds, html, board }
 event: submitted      data: { round, board, html }
 event: awaitExpired   data: { round }
@@ -2288,7 +2289,9 @@ every reconnect alike: a server-minted id naming this one connection (CONTEXT.md
 the same tab then carries on every `POST /api/board/:id/attended` it sends (see below) so the
 daemon knows which live connection an attended report is updating. It is not a credential — it
 authorizes nothing on its own, the cookie still does that — only an identifier scoped to one open
-stream and worthless once that stream closes.
+stream and worthless once that stream closes. `version` is the board's as that connection joined, a
+hash of the page's own copy of the board (`#board-data`): a page whose copy hashes the same reads
+nothing on that connect, and any other re-reads the board once, as one given no `version` does.
 
 `html` is a pre-rendered fragment covering exactly `blockIds` — never the whole page — so the
 client only ever inserts or replaces that much DOM: `renderRoundSection`'s output (a full
@@ -2304,8 +2307,8 @@ new round holds none. The client keeps its live frame wherever a push's markup n
 `data-sha` in the same place, making the markup over around it rather than replacing it, so the mock
 keeps its state (a paused video its second); a frame that names a new sha goes in as it came. A held
 frame no live frame can stand for is filled from `GET /b/:boardId?stages=<sha>,...`, naming the shas
-of the frames left held, which serves only those stages whole; the client puts each into the held
-frames that name its sha. So a push and a later full reload carry the same `board` bytes and the same
+of the frames left held, which serves the frames of those stages alone, no page around them; the
+client puts each into the held frames that name its sha. So a push and a later full reload carry the same `board` bytes and the same
 markup, but for a held frame, empty in the push.
 
 A push holds stages only for a subscription that declares it can fill a held frame, by opening the
@@ -2419,20 +2422,25 @@ more tabs open than Chrome's six connections per host never leaves a page waitin
 ```js
 data: { to: null, event: 'stream', data: { id } }          // first, naming this stream
 data: { to: null, event: '<name>', data }                  // a daemon-wide event, as on /api/events
-data: { to: '<watcher>', event: 'watcher', data: { id, tab } }  // a tab's Watcher, ahead of its pushes
+data: { to: '<watcher>', event: 'watcher', data: { id, tab, version } }  // a tab's Watcher, ahead of its pushes
 data: { to: '<watcher>', event: '<name>', data }           // that Watcher's board event, as on /events
 ```
 
 The worker registers each board tab with `POST /api/stream/:id/watch { tab, board, held }`; the
 daemon subscribes a Watcher on that board, writes its `watcher` frame down the stream and answers
-its id. The tab hears `open` and then `watcher`, as a tab holding its own `/events` stream does on
-each connect, and reports `attended` under that id. A reconnect is a new stream: the worker
-registers every tab again.
+its id. The tab hears `open` and then `watcher`, `{ id, version }`, as a tab holding its own
+`/events` stream does on each connect, reports `attended` under that id and reads the board only
+when `version` differs from its own copy's (see "SSE events"). The answer and the frame name the
+same `version`. `tab` names that one registration of the tab, and the worker hands a tab only the
+`watcher` frame naming its current one; a registration superseded before its answer lands is
+unwatched. A reconnect is a new stream: the worker registers every tab again.
 
 Presence is judged from beats. Each tab holds a Web Lock for its life and beats the worker every
 5 s; the worker drops a tab when its lock frees, on its `pagehide`, or after 75 s without a beat
 (past Chrome's once-a-minute timers in a tab hidden five minutes), sending `unwatch`; a beat from a
-tab it no longer holds (one dropped while the machine slept) registers that tab again. It beats the
+tab it no longer holds (one dropped while the machine slept, or one shown from the back/forward
+cache after its `pagehide`) registers that tab again, and a hello on the same port beside it
+registers nothing more: one showing is one Watcher and one `watcher`. It beats the
 daemon every 5 s naming every Watcher it holds; the daemon drops a Watcher no beat has named for
 20 s (`CLAUDE_BOARD_STREAM_BEAT_TTL_MS`, for checks), and every Watcher of a stream that closes.
 Each drop asks the stranded rule again, as a closed `/events` stream does.

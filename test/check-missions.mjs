@@ -1119,6 +1119,61 @@ async function main() {
     assert.equal(viewOf('WRITTEN'), 'waiting', 'a record written inside the bound is read');
   });
 
+  await check(`past the ${MISSIONS_CACHE_MS / 1000} s bound, the overview re-reads only the board file and the mission record that changed`, () => {
+    const dir = scratchHome('cache-changed');
+    const t0 = Date.parse('2026-10-28T12:00:00Z');
+    const clock = { t: t0 };
+    const keys = ['ONE', 'TWO', 'THREE'];
+    for (const key of keys) seed(dir, key, { now: t0, boards: [seedBoard(dir, `b_${key.toLowerCase()}`, t0, [{}])] });
+    const cache = createMissionsCache({ home: dir, now: () => clock.t });
+    const viewOf = key => cache.overview().missions.find(m => m.key === key);
+    assert.deepEqual(keys.map(k => viewOf(k).view), ['needs-you', 'needs-you', 'needs-you'], 'setup: each mission waits on its board');
+
+    // One board answered and one record renamed, every other file made unreadable: a read
+    // of any of them warns, so the warnings count the files parsed beside the changed two.
+    seedBoard(dir, 'b_one', t0, [{ status: 'sent', sentAt: iso(t0 + 1000) }]);
+    seed(dir, 'TWO', { now: t0, title: 'Renamed', boards: [{ id: 'b_two', url: 'http://x/b/b_two', at: iso(t0) }] });
+    const others = [['boards', 'b_two.json'], ['boards', 'b_three.json'], ['missions', 'ONE.json'], ['missions', 'THREE.json']]
+      .map(([sub, f]) => path.join(dir, sub, f));
+    const unreadable = typeof process.getuid !== 'function' || process.getuid() !== 0;
+    const warnings = [];
+    const warn = console.warn;
+    console.warn = (...args) => warnings.push(args.join(' '));
+    try {
+      if (unreadable) for (const f of others) chmodSync(f, 0o000);
+      clock.t = t0 + MISSIONS_CACHE_MS;
+      assert.equal(viewOf('ONE').view, 'working', 'the changed board is read: its round no longer waits');
+      assert.equal(viewOf('TWO').title, 'Renamed', 'the changed record is read');
+      assert.equal(viewOf('THREE').view, 'needs-you', 'an unchanged mission reads as before');
+    } finally {
+      console.warn = warn;
+      if (unreadable) for (const f of others) chmodSync(f, 0o644);
+    }
+    assert.deepEqual(warnings.filter(w => w.includes('skipping unreadable')), [], 'no other board file or mission record is read');
+  });
+
+  await check('a mission record the store cannot open is listed again once it opens, its stamp unchanged', () => {
+    if (typeof process.getuid === 'function' && process.getuid() === 0) return;
+    const dir = scratchHome('record-shut');
+    seed(dir, 'SHUT', {});
+    const file = path.join(dir, 'missions', 'SHUT.json');
+    const stampOf = () => { const st = statSync(file); return `${st.size}:${st.mtimeMs}:${st.ino}`; };
+    const stamp = stampOf();
+    const warnings = [];
+    const warn = console.warn;
+    console.warn = (...args) => warnings.push(args.join(' '));
+    try {
+      chmodSync(file, 0o000);
+      assert.deepEqual(listMissions(dir).map(m => m.key), [], 'setup: a record the store cannot open is not listed');
+    } finally {
+      console.warn = warn;
+      chmodSync(file, 0o644);
+    }
+    assert.equal(warnings.filter(w => w.includes('missions/SHUT.json')).length, 1, `setup: the read failed on it: ${JSON.stringify(warnings)}`);
+    assert.equal(stampOf(), stamp, 'setup: the stamp did not move');
+    assert.deepEqual(listMissions(dir).map(m => m.key), ['SHUT'], 'listed again once it opens');
+  });
+
   await check('with sessions listed, the overview counts each tab in its column and never in the caps; a tab\'s rounds follow board writes and removals, a board file is read again only once it moved, and an unreadable one warns once', () => {
     const dir = scratchHome('cache-tabs');
     const start = '2026-10-29T11:00:00Z';
