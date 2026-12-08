@@ -29,6 +29,7 @@
 //        an amend to a page board renders the same markup a reload does.
 
 import assert from 'node:assert/strict';
+import { boardVersionOf } from '../src/browser-stream.mjs';
 import { createBoard, addRound, amendRound, applySubmit, abandonOpenRounds, resolveComments } from '../src/board.mjs';
 import { renderBoardPage, renderRoundSection, renderBlock, groupCommentsByBlock } from '../src/render.mjs';
 // The daemon's own push builder, imported rather than re-implemented: a check
@@ -40,7 +41,7 @@ import { computeBoardPatch } from '../src/patch.mjs';
 import { ui } from '../src/ui.mjs';
 import { ROUND_OPEN_UNAWAITED_TITLE } from '../src/badge.mjs';
 import { parseHTML, StandInEvent } from './dom-stand-in.mjs';
-import { check, checkAsync, finish, flush, pageHarness } from './support.mjs';
+import { check, checkAsync, connectStream, finish, flush, pageHarness } from './support.mjs';
 
 const { loadBoardWithEventSource } = await pageHarness();
 
@@ -86,7 +87,7 @@ await checkAsync('a resync catching up on an amended compare side re-renders the
   // exactly what a check must not mistake for "the catch-up did nothing".
   globalThis.DOMParser = class { parseFromString(text) { return parseHTML(text); } };
   try {
-    es.dispatch('open', '');
+    connectStream(es, boardVersionOf(board));
     // resync is a fetch, a .text() and two .then hops deep -- a macrotask turn
     // drains all of it, where counting microtasks by hand would not.
     await flush(1);
@@ -245,7 +246,7 @@ check('all three push paths close the stage lens, not just the diagram lens (abl
   ['applyRoundPush', 'applySubmittedPush', 'applyResync'].forEach(name => {
     const start = ui.indexOf(`function ${name}(`);
     assert.notEqual(start, -1, `setup failure: ${name} not found in the client script`);
-    const head = ui.slice(start, start + 1200);
+    const head = ui.slice(start, ui.indexOf('\n  }\n', start));
     assert.match(head, /lensClose\(\);/, `${name} must close the diagram lens`);
     assert.match(head, /stageLensClose\(\);/, `${name} must close the stage lens too -- it holds a pick control bound to a card the push is about to replace`);
   });
@@ -410,7 +411,9 @@ await checkAsync('a resync answered after a live amend is dropped, not applied b
   });
   globalThis.DOMParser = class { parseFromString(text) { return parseHTML(text); } };
   try {
-    es.dispatch('open', ''); // the reconnect: resync is now in flight, unanswered
+    // The one reconnect in these checks naming no version, deliberately: it stands for a
+    // daemon from before the 'watcher' frame carried one, whose every connect catches up.
+    connectStream(es); // resync is now in flight, unanswered
     assert.ok(release, 'setup failure: the subscription never issued its catch-up fetch');
 
     // The amend lands while that fetch is still in the air.
@@ -543,16 +546,17 @@ await checkAsync('of two catch-ups in flight, the fresher one answering after an
 
 // --- what a reconnect catches up on, and what it leaves alone ---------------
 //
-// 'open' fires on the first connection and on every reconnect, and the stream has
-// no replay, so each one re-reads the board and diffs it. Three outcomes, driven
-// in order on one tab: nothing was missed (the page, an open lens included, is
-// left exactly as it was -- a network blip must not close what the reviewer is
-// reading); a Send landed while away (that round becomes the sent record a
+// Each connect's 'watcher' frame names the board's version, and the stream has no
+// replay: a version other than the tab's re-reads the board and diffs it. Three
+// outcomes, driven in order on one tab: nothing was missed (a reconnect reads
+// nothing, and a re-read a lapsed wait's nudge makes diffs to nothing: the page, an
+// open lens included, is left exactly as it was -- a network blip must not close
+// what the reviewer is reading); a Send landed while away (that round becomes the sent record a
 // 'submitted' push would have brought, the answer that went out picked rather than
 // this tab's own draft, with no block changing, the status-only branch); a whole
 // round arrived while away (it lands as the new page it would have been).
 
-await checkAsync('a reconnect that missed nothing leaves an open lens open, one that missed a Send shows that round as the sent record, the answer sent from another tab picked over this tab\'s draft, and one that missed a round lands it (ablation: delete applyResync\'s nothing-missed return, mark its status-only rounds history in place, or delete its new-round replay)', async () => {
+await checkAsync('a reconnect that missed nothing reads nothing and leaves an open lens open, as does a re-read that finds nothing missed, one that missed a Send shows that round as the sent record, the answer sent from another tab picked over this tab\'s draft, and one that missed a round lands it (ablation: delete applyResync\'s nothing-missed return, mark its status-only rounds history in place, or delete its new-round replay)', async () => {
   const board = createBoard({
     title: 'Away',
     blocks: [
@@ -567,14 +571,19 @@ await checkAsync('a reconnect that missed nothing leaves an open lens open, one 
   let served = renderBoardPage(board);
   globalThis.fetch = async url => { fetched.push(url); return { ok: true, status: 200, text: async () => served }; };
   globalThis.DOMParser = class { parseFromString(text) { return parseHTML(text); } };
-  const reconnect = async () => { es.dispatch('open', ''); await flush(1); };
+  // Each reconnect names the board's version as it is then.
+  const reconnect = async () => { connectStream(es, boardVersionOf(board)); await flush(1); };
   try {
     document.querySelector('.html-block .pull-out').dispatchEvent(new StandInEvent('click'));
     assert.ok(document.querySelector('.stage-lens-frame'), 'setup failure: the stage lens did not open');
     await reconnect();
-    assert.equal(fetched[0], '/b/' + encodeURIComponent(board.id) + '?stages=held',
-      'the catch-up must re-read this board\'s own page, with the stages this tab holds left out (ADR 122)');
+    assert.deepEqual(fetched.filter(u => u.startsWith('/b/')), [], 'a reconnect reporting the version this tab holds reads nothing');
     assert.ok(document.querySelector('.stage-lens-frame'), 'a reconnect that missed nothing must not close the lens the reviewer has open');
+    es.dispatch('awaitExpired', JSON.stringify({ round: 1 }));
+    await flush(1);
+    assert.equal(fetched.find(u => u.startsWith('/b/')), '/b/' + encodeURIComponent(board.id) + '?stages=held',
+      'the catch-up must re-read this board\'s own page, with the stages this tab holds left out (ADR 122)');
+    assert.ok(document.querySelector('.stage-lens-frame'), 'a re-read that finds nothing missed must not close the lens the reviewer has open');
 
     // This tab's own draft, never sent: the other tab answers differently.
     const qid = board.blocks[0].id;
@@ -623,7 +632,7 @@ await checkAsync('a reconnect that missed a Send and the round posted after it l
   globalThis.fetch = async () => ({ ok: true, status: 200, text: async () => served });
   globalThis.DOMParser = class { parseFromString(text) { return parseHTML(text); } };
   try {
-    es.dispatch('open', '');
+    connectStream(es, boardVersionOf(board));
     await flush(1);
   } finally {
     globalThis.fetch = originalFetch;
@@ -654,7 +663,7 @@ await checkAsync('a tab whose Send met a 409 for a round another tab sent shows 
   const originalParser = globalThis.DOMParser;
   const refused = [];
   globalThis.fetch = async (url, opts) => {
-    if (opts && opts.method === 'POST') { refused.push(url); return { ok: false, status: 409, json: async () => ({}) }; }
+    if (opts && opts.method === 'POST' && url.endsWith('/submit')) { refused.push(url); return { ok: false, status: 409, json: async () => ({}) }; }
     return { ok: true, status: 200, text: async () => served };
   };
   globalThis.DOMParser = class { parseFromString(text) { return parseHTML(text); } };
@@ -663,7 +672,7 @@ await checkAsync('a tab whose Send met a 409 for a round another tab sent shows 
     await flush(1);
     assert.equal(refused.length, 1, 'setup failure: the Send did not go out');
     assert.equal(document.querySelector('span#round-meta').textContent, 'submitted', 'setup failure: the 409 did not mark the round sent');
-    es.dispatch('open', '');
+    connectStream(es, boardVersionOf(board));
     await flush(1);
   } finally {
     globalThis.fetch = originalFetch;

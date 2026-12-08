@@ -8,7 +8,8 @@ import { readBoard } from '../src/store.mjs';
 import { renderBoardPage } from '../src/render.mjs';
 import { createBoard, amendRound, abandonOpenRounds, applySubmit, findBlock, resolveComment } from '../src/board.mjs';
 import { parseHTML, StandInEvent } from './dom-stand-in.mjs';
-import { check, runMain, secretHome, secretFetch, writeHeaders, spawnShim, withTimeout, postBoard, rawRequest, png, jpeg, pageHarness, flush } from './support.mjs';
+import { check, runMain, secretHome, secretFetch, writeHeaders, spawnShim, withTimeout, postBoard, rawRequest, png, jpeg, pageHarness, flush, connectStream } from './support.mjs';
+import { boardVersionOf } from '../src/browser-stream.mjs';
 
 const { home, secret: SECRET } = secretHome('claude-board-strip-', { secret: 'f'.repeat(64) });
 const fetch = secretFetch(SECRET);
@@ -285,7 +286,7 @@ async function main() {
         globalThis.fetch = async () => ({ ok: true, status: 200, text: async () => page });
         globalThis.DOMParser = class { parseFromString(html) { return parseHTML(html); } };
         try {
-          es.dispatch('open', '');
+          connectStream(es, boardVersionOf(board));
           await flush(1);
         } finally {
           Object.assign(globalThis, original);
