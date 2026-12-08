@@ -69,6 +69,7 @@ const PRINT_W = 739; // Letter less Chrome's default 0.4in margins, at 96px an i
 const PRINT_H = 979;
 const A4_W = 717; // A4 less the same margins: the narrower paper, where a mock fitted to anything wider loses its right edge
 const FIT_H = 960; // the one page a mock taller than it is fitted to: Letter's height less a little
+const SHORT_WINDOW_PX = 600;
 const WIDE_STAGE_PX = 1100; // taller than a page and, at the board's width, wider than a page in proportion: its width is what limits it
 // Round 1's send time, set in the store: midday UTC is the same date in every zone the
 // checks run in.
@@ -838,8 +839,14 @@ async function main() {
       await board.sp('Fetch.continueRequest', { requestId: fill });
       await board.until(`window.__wideLoaded`, 'the wide mock loaded while its round was off screen');
       await board.sp('Fetch.disable');
-      await board.evalPage(`document.querySelector('.round-page[data-round="1"]').click()`);
-      await board.until(`document.querySelector('.round[data-round="1"]').classList.contains('round-current')`, 'the flip to round 1');
+      await board.sp('Emulation.setDeviceMetricsOverride', { width: 1280, height: SHORT_WINDOW_PX, deviceScaleFactor: 1, mobile: false });
+      const shownAgain = await board.evalPage(`(function () {
+        document.querySelector('.round-page[data-round="1"]').click();
+        return { top: document.querySelector('[data-block-id="h3"] iframe').getBoundingClientRect().top, windowBottom: window.innerHeight };
+      })()`);
+      await board.until(`document.querySelector('.round[data-round="1"]').classList.contains('round-current') && document.querySelector('[data-block-id="m1"] pre.mermaid svg') && document.querySelector('[data-block-id="h1"] iframe').__cbStageContentH`, 'round 1 drawn in the short window');
+      await board.quiet();
+      await board.sp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
       await board.quiet();
       const line = await board.evalPage(`(function () {
         function box(el) { var r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, mid: r.top + r.height / 2 }; }
@@ -1005,7 +1012,8 @@ async function main() {
       });
 
       await row('a mock below the window\'s bottom, never scrolled to, is saved at its full height too', note => {
-        note(`on the board its frame began at ${unseen.top}px of a ${unseen.windowBottom}px window, reported ${unseen.reported}px; file frame ${m.wideFrameHeight}px`);
+        note(`loaded off screen, shown again at ${shownAgain.top}px of a ${shownAgain.windowBottom}px window; at Download its frame began at ${unseen.top}px of a ${unseen.windowBottom}px window, reported ${unseen.reported}px; file frame ${m.wideFrameHeight}px`);
+        assert.ok(shownAgain.top > shownAgain.windowBottom, 'setup: shown again below the window\'s bottom, before the round above it settled');
         assert.ok(unseen.top > unseen.windowBottom, 'setup: the mock is below the window\'s bottom');
         assert.equal(unseen.reported, 0, 'setup: the board has heard no height from it');
         assert.equal(m.wideFrameHeight, WIDE_STAGE_PX + 2, 'its own height plus its frame edge, not the placeholder a stage holds until its first report');

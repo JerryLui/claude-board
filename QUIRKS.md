@@ -847,8 +847,15 @@ Since ADR 164 a round off screen is served held and filled at its flip, so its s
 and the race decides. `test/browser-check-download.mjs`'s below-the-bottom row read 0 at 1415px
 of a 900px window before it (2026-11-12) and 1100 after, failing 3 runs of 3. It now pauses the
 flip's fill (`Fetch.enable` on `?stages=`), flips away, lets the fill land in the hidden round and
-flips back: the fill answered after the reader left, as on a slow daemon. A check that needs the
-report without a download calls `scrollIntoView()` on the block first.
+flips back: the fill answered after the reader left, as on a slow daemon.
+
+Shown again, the hidden-loaded frame must be below the bottom in its very first layout. In a 900px
+window that layout put the wide mock's top at 955px in some runs and at 894px, 6px inside the
+window, in others (read in the click's own task, 2026-12-08). Those runs reported 1100, 2 of 10 at
+the verifier and 2 of 10 here, each after a `positions` message the mock sent from 894px. So the
+check flips back in a 600px window, waits for the diagram and the first mock's report, then
+restores 900: 10 of 10 read 0. A check that needs the report without a download calls
+`scrollIntoView()` on the block first.
 
 A stage that was `display: none` (a strip screen the viewer hides) reports nothing at all, and
 one just laid out can answer a `height` ask before its new size reaches it, measuring at zero
