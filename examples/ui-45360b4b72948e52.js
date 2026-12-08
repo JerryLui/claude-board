@@ -278,6 +278,35 @@
   }
   return out;
 };
+  var carryPendingToStripShots = function carryPendingToStripShots(pendingComments, prevBoard, nextBoard) {
+  function screens(board) {
+    var out = { byId: Object.create(null), titled: Object.create(null) };
+    ((board && board.blocks) || []).forEach(function (b) {
+      if (!b || b.kind !== 'strip') return;
+      var titled = out.titled[b.id] = Object.create(null);
+      (b.shots || []).forEach(function (shot) {
+        if (!shot) return;
+        var same = titled[shot.title] || (titled[shot.title] = []);
+        ['after', 'before'].forEach(function (side) {
+          if (shot[side]) out.byId[shot[side].id] = { strip: b.id, title: shot.title, at: same.length, side: side };
+        });
+        same.push(shot);
+      });
+    });
+    return out;
+  }
+  var was = screens(prevBoard);
+  var now = screens(nextBoard);
+  return (pendingComments || []).map(function (c) {
+    var from = c && !now.byId[c.blockId] ? was.byId[c.blockId] : null;
+    if (!from) return c;
+    var before = was.titled[from.strip][from.title];
+    var after = (now.titled[from.strip] && now.titled[from.strip][from.title]) || [];
+    var block = after.length === before.length ? after[from.at][from.side] : null;
+    if (block) return Object.assign({}, c, { blockId: block.id });
+    return Object.assign({}, c, { lostScreen: { strip: from.strip, title: from.title, side: from.side } });
+  });
+};
 
   // A video comment's second and its label suffix, spliced the same way: the
   // rule the stage, this page and the server's anchor sanitizer agree on.
@@ -925,8 +954,11 @@
     item.setAttribute('data-block-id', entry.blockId);
     item.setAttribute('data-pending-id', String(entry.id));
     var label = document.createElement('span');
-    label.className = 'comment-anchor';
-    label.textContent = '#' + n + ' · ' + pendingAnchorTag(entry.anchor);
+    var lost = entry.lostScreen;
+    label.className = 'comment-anchor' + (lost ? ' comment-lost' : '');
+    label.textContent = '#' + n + ' · ' + (lost
+      ? 'lost: screen ' + lost.title + (lost.side === 'before' ? ' (before)' : '')
+      : pendingAnchorTag(entry.anchor));
     item.appendChild(label);
     item.appendChild(document.createTextNode(entry.text));
     // Its images, small and without a remove: deleting the comment is the way
@@ -964,12 +996,26 @@
     // way to remove an element from its parent -- same technique, no new
     // surface for the stand-in to be missing.
     qsa('.comment-item.comment-pending', document).forEach(function (el) { el.replaceWith(); });
+    qsa('.strip-lost', document).forEach(function (el) { el.replaceWith(); });
     var base = nextCommentNumber();
     pendingComments.forEach(function (entry, i) {
-      var list = document.querySelector('div#comment-list-' + entry.blockId);
+      var list = entry.lostScreen ? stripLostList(entry.lostScreen.strip) : document.querySelector('div#comment-list-' + entry.blockId);
       if (list) list.appendChild(renderPendingCommentItem(entry, base + i));
     });
     refreshStrips();
+  }
+
+  /** The list at the foot of strip 'id' holding its comments whose screen left it on an
+   * update (carryPendingToStripShots): a strip has no comment list of its own. */
+  function stripLostList(id) {
+    var strip = findBlockEl(document, id);
+    if (!strip) return null;
+    var list = strip.querySelector('.strip-lost');
+    if (list) return list;
+    list = document.createElement('div');
+    list.className = 'comment-list strip-lost';
+    strip.appendChild(list);
+    return list;
   }
 
   /** Page-scoped 'dom' pins for one block section. ADR.md entry 28 narrowed what
@@ -1268,6 +1314,7 @@
     // reader ever sees it unpadded. reportStageBand re-derives the CURRENT
     // frame itself, so this is a correct no-op on a frame that isn't it.
     reportStageBand();
+    frame.__cbStageWhole = false;
     tellStageFit(frame);
     if (layer) requestStagePositions(frame, blockId, layer);
   }
@@ -1378,6 +1425,7 @@
   //   __cbStageShrinkTo / __cbStageShrinkTimer / __cbStageShrinkDue
   //                      a smaller box waiting out STAGE_SETTLE_MS
   //   __cbStagePinsQueued  a pin re-ask is booked after a new box
+  //   __cbStageWhole     the stage was last told it is drawn whole (tellStageFit)
 
   /** A page board's stage is a constant full-window box (ADR.md entry 33;
    * QUIRKS.md "The stage is a constant 100vh box"), so no report is ever
@@ -1487,10 +1535,15 @@
    * which is what reaches the reports that move no box. Until a box is
    * written the frame stands at the stylesheet's own height,
    * STAGE_HEIGHT_FLOOR. A page board's stage never gets here:
-   * handleStageHeight applies none of its reports. */
+   * handleStageHeight applies none of its reports.
+   *
+   * Every change to the fold state or this mark lands here, so the stage
+   * hears here whether it is drawn whole (tellStageFit); the narrowing of the
+   * window is the one change to that which does not. */
   function markStageScrolls(frame, block) {
     var box = frame.__cbStageBox || STAGE_HEIGHT_FLOOR;
     block.classList.toggle('stage-scrolls', frame.__cbStageContentH + STAGE_FRAME_EDGE > box);
+    tellStageFit(frame);
   }
 
   /** Ask 'frame''s stage again where its pinned elements are, once the box
@@ -1565,13 +1618,18 @@
    *     while the report is taller than it (markStageScrolls). */
   function applyStageHeight(frame) {
     var block = frame.closest('.html-block');
-    var reported = frame.__cbStageContentH;
-    if (!block || !(reported > 0)) return;
-    // The new report against the box as it stands. Most reports move no box
-    // (every return below that writes none, an opened stage holding its
-    // snapshot first among them), and a box that is written further down is
-    // marked again where it is written, in setStageBox.
+    if (!block || !(frame.__cbStageContentH > 0)) return;
+    fitStageBox(frame, block);
+    // The new report against the box the rules left. Most reports move no box
+    // (an opened stage holding its snapshot first among them); one that does
+    // was marked where its box was written, in setStageBox. Marked after the
+    // box, never before it: against the old box a growing mock would be told
+    // it scrolls, then told it fits, a moment apart.
     markStageScrolls(frame, block);
+  }
+
+  function fitStageBox(frame, block) {
+    var reported = frame.__cbStageContentH;
     var want = reported + judgeStageEdge(frame);
     var whole = !!frame.closest('.strip-shot') && stripViewerShown();
     var opened = block.classList.contains('stage-opened');
@@ -4325,17 +4383,33 @@
     return !(narrowWindow && narrowWindow.matches);
   }
 
-  /** Tell a strip's screen whether the viewer draws it whole, so it raises
-   * no vertical scrollbar of its own there (src/render.mjs applyWhole). Any
-   * other stage is never told, and keeps its own. */
+  /** Tell a live stage whether the board draws it whole, so it raises no
+   * vertical scrollbar of its own there (src/render.mjs applyWhole), once
+   * each time the answer changes: a new document starts with its own. */
   function tellStageFit(frame) {
-    if (frame.closest('.strip-shot')) postToStage(frame, { type: 'fit', whole: stripViewerShown() });
+    if (!isWiredStage(frame)) return;
+    var whole = stageDrawnWhole(frame);
+    if (whole === !!frame.__cbStageWhole) return;
+    frame.__cbStageWhole = whole;
+    postToStage(frame, { type: 'fit', whole: whole });
+  }
+
+  /** Drawn whole: a strip's screen in the viewer, which fits it at any height,
+   * or a stage whose box shows all of its latest report, fitted or opened,
+   * the phone's stacked screens among them. A folded stage, one clipped at
+   * the cap or opened short of its mock, and a page board's full-window
+   * stage, scroll inside and keep their own scrollbar. */
+  function stageDrawnWhole(frame) {
+    if (frame.closest('.strip-shot') && stripViewerShown()) return true;
+    var block = frame.closest('.html-block');
+    if (!block || !(frame.__cbStageContentH > 0) || isPageStage(frame)) return false;
+    return !block.classList.contains('stage-folded') && !block.classList.contains('stage-scrolls');
   }
 
   if (narrowWindow && narrowWindow.addEventListener) {
     narrowWindow.addEventListener('change', function () {
       qsa('.strip-shot iframe.html-stage').forEach(function (frame) {
-        if (isWiredStage(frame)) tellStageFit(frame);
+        tellStageFit(frame);
         scheduleStageHeight(frame);
       });
     });
@@ -4402,6 +4476,27 @@
     if (!count) return;
     stripView(strip).at = (at + count) % count;
     drawStrip(strip, commentCountsByBlock());
+  }
+
+  function stripJumpsScroll(block) {
+    var row = block.querySelector('.strip-jumps');
+    return row ? row.scrollLeft : 0;
+  }
+
+  /** A push makes the strip over with a fresh jump row, scrolled to its start: it
+   * takes back the old row's scroll, then scrolls on just far enough to show the
+   * current screen's entry. Only the row scrolls, never the page. */
+  function keepStripJumpInView(block, scrollLeft) {
+    var row = block.querySelector('.strip-jumps');
+    if (!row) return;
+    var jumps = qsa('.strip-jump', row);
+    var jump = jumps[Math.min(stripView(block).at, jumps.length - 1)];
+    row.scrollLeft = scrollLeft;
+    if (!jump) return;
+    var r = row.getBoundingClientRect();
+    var j = jump.getBoundingClientRect();
+    if (j.left < r.left) row.scrollLeft += j.left - r.left;
+    else if (j.right > r.right) row.scrollLeft += j.right - r.right;
   }
 
   function stripViewerAt(el) {
@@ -5114,8 +5209,8 @@
       btn.replaceWith(box);
     });
     qsa('details', copy).forEach(function (d) { d.setAttribute('open', ''); });
-    qsa('.folded, .stage-folded, .stage-opened, .stage-scrolls, .strip-viewing', copy).forEach(function (el) {
-      el.classList.remove('folded', 'stage-folded', 'stage-opened', 'stage-scrolls', 'strip-viewing', 'strip-measuring');
+    qsa('.folded, .stage-folded, .stage-opened, .stage-scrolls, .strip-viewing, .strip-before-measuring', copy).forEach(function (el) {
+      el.classList.remove('folded', 'stage-folded', 'stage-opened', 'stage-scrolls', 'strip-viewing', 'strip-measuring', 'strip-before-measuring');
     });
     qsa('.note-field', copy).forEach(function (field) {
       if (!field.textContent.trim() && !field.querySelector('img')) field.remove();
@@ -5224,7 +5319,10 @@
   // saves nothing, or says in the round's file that it was not loaded. A strip's
   // viewer hides every screen but one, and a hidden stage has no width to
   // report or print at, so its screens are laid out unseen while the file is
-  // made ('.strip-measuring').
+  // made ('.strip-measuring'). A Before the reader left closed lays nothing
+  // out either, so it is opened unseen for as long ('.strip-before-measuring'),
+  // and closed again after unless the reader opened it meanwhile, which takes
+  // the mark off it.
   async function downloadRound(section) {
     var n = Number(section.getAttribute('data-round'));
     if (section.querySelector('iframe.html-stage[data-held]')) await fillHeldStages();
@@ -5233,11 +5331,18 @@
       return;
     }
     var strips = qsa('.strip-viewing', section);
+    var closed = qsa('details.strip-before:not([open])', section);
     strips.forEach(function (strip) { strip.classList.add('strip-measuring'); });
+    closed.forEach(function (before) { before.classList.add('strip-before-measuring'); before.open = true; });
     try {
       await saveRoundFile(section, n);
     } finally {
       strips.forEach(function (strip) { strip.classList.remove('strip-measuring'); });
+      closed.forEach(function (before) {
+        if (!before.classList.contains('strip-before-measuring')) return;
+        before.open = false;
+        before.classList.remove('strip-before-measuring');
+      });
     }
   }
 
@@ -5344,6 +5449,17 @@
     var section = btn.closest('.round') || document.querySelector('.round.round-current');
     if (!section) return;
     saveBehind(btn, downloadRound(section));
+  });
+
+  // A Before opened unseen to be measured still looks closed, so a click on it
+  // asks to open it: it stays open, is shown at once, and is left open when
+  // the measure ends (downloadRound).
+  document.addEventListener('click', function (ev) {
+    var summary = ev.target && ev.target.closest ? ev.target.closest('summary') : null;
+    var before = summary && summary.parentElement;
+    if (!before || !before.classList.contains('strip-before-measuring')) return;
+    ev.preventDefault();
+    before.classList.remove('strip-before-measuring');
   });
 
   // Keyboard focus reaching into the clipped part opens the fold: a Tab that
@@ -7313,10 +7429,13 @@
    * a submit carries under the round it names, and an agent hears only that round's
    * (buildPacket, src/board.mjs), so a comment goes out with its own page's Send.
    * A page that asks nothing has no Send of its own, so its comments ride the newest
-   * unsent page's. Every other comment stays queued for its own page. */
+   * unsent page's. Every other comment stays queued for its own page, and one whose
+   * screen left its strip stays queued until deleted: the daemon drops a comment naming
+   * no block, so Send holds it back and says so (heldBackText). */
   function commentsSentFrom(n) {
     var newest = n === openRoundNumber();
     return pendingComments.filter(function (c) {
+      if (c.lostScreen) return false;
       var round = roundOfBlockEl(c.blockId);
       return round === n || (newest && !roundOwesAnswer(roundEntry(round)));
     });
@@ -7431,7 +7550,7 @@
       refreshPins(document);
       clearPendingMark();
       if (sendStatus) {
-        sendStatus.textContent = sentText(action);
+        sendStatus.textContent = sentText(action) + heldBackText();
       }
       moveOnAfter(round);
       // Deliberately NOT re-enabled here: the round is out.
@@ -7487,6 +7606,14 @@
 
   function sentText(action) {
     return action === 'discuss' ? 'Handed over to chat.' : 'Sent.';
+  }
+
+  function heldBackText() {
+    var held = pendingComments.filter(function (c) { return c.lostScreen; }).length;
+    if (!held) return '';
+    return held === 1
+      ? ' 1 comment was not sent, as its screen left the strip: it is still listed there.'
+      : ' ' + held + ' comments were not sent, as their screens left the strip: they are still listed there.';
   }
 
   /** ADR 160's waiting round, asked by move-on and the pill's dot alike. */
@@ -8695,6 +8822,7 @@
     // with no guard at all -- the two controls must never disagree.
     disarmSend();
     var patch = computeBoardPatch(board, data.board);
+    pendingComments = carryPendingToStripShots(pendingComments, board, data.board);
     // Advance the closure's board to the post-push state now, BEFORE any DOM
     // work below: the pin rendering wireRoot and renderMermaidBlocks drive reads
     // board.comments to place pins on whatever they wire, including the nodes
@@ -8805,7 +8933,13 @@
           if (nestedInFragment(blockEl, frag)) return;
           var id = blockEl.getAttribute('data-block-id');
           var existing = findBlockEl(roundSection, id);
-          if (existing) { placed.push(swapKeepingStages(existing, blockEl)); return; }
+          if (existing) {
+            var jumpsScroll = stripJumpsScroll(existing);
+            var landed = swapKeepingStages(existing, blockEl);
+            keepStripJumpInView(landed, jumpsScroll);
+            placed.push(landed);
+            return;
+          }
           var topLevel = (data.board.blocks || []).some(function (b) { return b.id === id; });
           if (!topLevel) return;
           if (rail) { roundSection.insertBefore(blockEl, rail); } else { roundSection.appendChild(blockEl); }
@@ -9081,6 +9215,9 @@
 
   function applyResync(fresh, doc) {
     var patch = computeBoardPatch(board, fresh);
+    // Before adoptClosedRounds takes the board to the snapshot, which would
+    // leave the replays' carry comparing the board with itself.
+    pendingComments = carryPendingToStripShots(pendingComments, board, fresh);
     // A deadline moved while this tab's stream was down (ADR 145): the snapshot
     // is the only place this tab hears of it, and a patch that changes no block
     // returns below without ever taking the fresh rounds.

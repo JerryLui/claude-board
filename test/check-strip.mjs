@@ -3,11 +3,13 @@ import { mkdtempSync, writeFileSync, readFileSync, realpathSync, readdirSync, ex
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { startServer } from '../src/server.mjs';
+import { startServer, buildRoundPushPayload } from '../src/server.mjs';
 import { readBoard } from '../src/store.mjs';
 import { renderBoardPage } from '../src/render.mjs';
-import { parseHTML } from './dom-stand-in.mjs';
-import { check, runMain, secretHome, secretFetch, writeHeaders, spawnShim, withTimeout, postBoard, rawRequest, png, jpeg } from './support.mjs';
+import { createBoard, amendRound, abandonOpenRounds, applySubmit, findBlock, resolveComment } from '../src/board.mjs';
+import { parseHTML, StandInEvent } from './dom-stand-in.mjs';
+import { check, runMain, secretHome, secretFetch, writeHeaders, spawnShim, withTimeout, postBoard, rawRequest, png, jpeg, pageHarness, flush, connectStream } from './support.mjs';
+import { boardVersionOf } from '../src/browser-stream.mjs';
 
 const { home, secret: SECRET } = secretHome('claude-board-strip-', { secret: 'f'.repeat(64) });
 const fetch = secretFetch(SECRET);
@@ -237,6 +239,96 @@ async function main() {
     assert.equal(JSON.parse(r.body).error, 'shot 2 of strip block s1: `thumb` is 641px tall, over the 640px cap');
     assert.equal(boardCount(), boards);
   });
+
+  const CARRIES = [
+    { name: 'its after, the strip re-posted as it was', from: ['One', 'Two', 'Three'], on: [2, 'after'], to: ['One', 'Two', 'Three'], lands: [2, 'after'], notes: ['', '1', ''] },
+    { name: 'its before, the strip re-posted as it was', from: ['One', 'Two', 'Three'], on: [2, 'before'], to: ['One', 'Two', 'Three'], lands: [2, 'before'], notes: ['', '1', ''] },
+    { name: 'a screen inserted ahead of it', from: ['One', 'Two', 'Three'], on: [2, 'after'], to: ['One', 'New', 'Two', 'Three'], lands: [3, 'after'], notes: ['', '', '1', ''] },
+    { name: 'two screens sharing its title, one inserted ahead of both', from: ['Same:first', 'Same:second'], on: [2, 'after'], to: ['New', 'Same:first', 'Same:second'], lands: [3, 'after'], notes: ['', '', '1'] },
+    { name: 'the page resyncing after a dropped stream, the round closed unsent meanwhile', from: ['One', 'Two', 'Three'], on: [2, 'after'], to: ['One', 'Two', 'Three'], resync: true, lands: [2, 'after'], notes: ['', '1', ''] },
+    { name: 'its screen removed', from: ['One', 'Two', 'Three'], on: [3, 'after'], to: ['One', 'Two'], lands: null, notes: ['', ''] },
+    { name: 'its screen renamed', from: ['One', 'Two', 'Three'], on: [2, 'before'], to: ['One', 'Deux', 'Three'], lands: null, notes: ['', '', ''] },
+    { name: 'its title on more screens than before', from: ['One', 'Same:first'], on: [2, 'after'], to: ['Same:other', 'One', 'Same:first'], lands: null, notes: ['', '', ''] },
+    { name: 'its title on fewer screens than before', from: ['One', 'Same:first', 'Same:second'], on: [2, 'after'], to: ['One', 'Same:first'], lands: null, notes: ['', ''] },
+    { name: 'its screen renamed, the page resyncing after a dropped stream', from: ['One', 'Two', 'Three'], on: [2, 'after'], to: ['One', 'Deux', 'Three'], resync: true, lands: null, notes: ['', '', ''] },
+  ];
+  for (const row of CARRIES) {
+    await check(`a comment queued on a strip's screen, across a live update of the strip (${row.name}), ${row.lands ? 'follows that screen, never its slot: drawn on its stage, counted on its jump entry, and sent naming the screen\'s new block' : 'has no screen surely its own, so it is listed under its strip with its text, marked lost, and held back from Send, which says it was not sent'}`, async () => {
+      const { loadBoardWithEventSource, enableCommentMode } = await pageHarness();
+      const stripOf = names => ({ kind: 'strip', title: 'Pictures', shots: names.map(name => {
+        const [title, label = title] = name.split(':');
+        return { title, after: { kind: 'html', html: `<button>${label} after</button>` }, before: { kind: 'html', html: `<button>${label} before</button>` } };
+      }) });
+      const board = createBoard({ title: 'Live strip', blocks: [stripOf(row.from), QUESTION] });
+      const stripId = board.blocks[0].id;
+      const idOf = ([n, side]) => board.blocks[0].shots[n - 1][side].id;
+      const { document, es } = loadBoardWithEventSource(renderBoardPage(board));
+      const notesOn = () => document.querySelectorAll('.strip-jump').map(j => text(j.querySelector('.strip-jump-notes')));
+      const oldId = idOf(row.on);
+
+      document.querySelector('.choice-single[data-choice="Merge"]').dispatchEvent(new StandInEvent('click'));
+      document.querySelector(`.strip-jump[data-shot="${row.on[0]}"]`).dispatchEvent(new StandInEvent('click'));
+      enableCommentMode(document);
+      const frame = document.querySelector(`section[data-block-id="${oldId}"] iframe.html-stage`);
+      frame.loadSrcdoc();
+      frame.contentDocument.querySelector('button').dispatchEvent(new StandInEvent('click'));
+      const form = document.getElementById('comment-form-' + oldId);
+      form.querySelector('input[type=text]').value = 'bigger';
+      form.dispatchEvent(new StandInEvent('submit'));
+      assert.equal(notesOn()[row.on[0] - 1], '1', 'setup: the queued comment counts on its screen');
+      assert.equal(document.querySelectorAll(`section[data-block-id="${oldId}"] .pin-layer .anchor-pin`).length, 1, 'setup: its pin is drawn on its screen\'s stage');
+
+      const { blockIds } = amendRound(board, { blocks: [{ ...stripOf(row.to), id: stripId, title: 'Pictures, amended' }] });
+      if (row.resync) {
+        abandonOpenRounds(board);
+        const page = renderBoardPage(board);
+        const original = { fetch: globalThis.fetch, DOMParser: globalThis.DOMParser };
+        globalThis.fetch = async () => ({ ok: true, status: 200, text: async () => page });
+        globalThis.DOMParser = class { parseFromString(html) { return parseHTML(html); } };
+        try {
+          connectStream(es, boardVersionOf(board));
+          await flush(1);
+        } finally {
+          Object.assign(globalThis, original);
+        }
+      } else {
+        es.dispatch('round', JSON.stringify(buildRoundPushPayload(board, 1, 'amend', blockIds)));
+      }
+      assert.equal(text(document.querySelector('.strip-block .card-title')), 'Pictures, amended', 'setup: the update landed');
+      const newId = row.lands ? idOf(row.lands) : oldId;
+      assert.equal(findBlock(board, oldId), null, 'setup: the amend minted every screen a new block id');
+
+      const drawn = {
+        notes: notesOn(),
+        listedOn: document.querySelectorAll('.comment-item.comment-pending').map(el => el.closest('section[data-block-id]').getAttribute('data-block-id')),
+        listed: document.querySelectorAll('.comment-item.comment-pending').map(el => [text(el.querySelector('.comment-anchor')), !!el.querySelector('.comment-anchor.comment-lost'), text(el)]),
+        pinnedOn: document.querySelectorAll('.strip-block .pin-layer .anchor-pin').map(el => el.closest('section[data-block-id]').getAttribute('data-block-id')),
+      };
+      const sent = [];
+      const original = globalThis.fetch;
+      globalThis.fetch = async (url, opts) => { sent.push(JSON.parse(opts.body)); return { ok: true, status: 200, json: async () => ({}) }; };
+      try {
+        document.getElementById('send-btn').dispatchEvent(new StandInEvent('click'));
+        await flush(1);
+      } finally {
+        globalThis.fetch = original;
+      }
+      applySubmit(board, sent[0], 1);
+      const read = board.comments.map(c => resolveComment(board, c)).map(c => ({ shot: c.shot, lost: c.lost }));
+      const [n, side] = row.lands || [];
+      const [title, shown = title] = row.from[row.on[0] - 1].split(':');
+      const label = row.lands ? `#1 · ${shown} ${row.on[1]}` : `#1 · lost: screen ${title}${row.on[1] === 'before' ? ' (before)' : ''}`;
+      assert.deepEqual({ ...drawn, sent: sent[0].comments.map(c => [c.blockId, c.text]), read, said: text(document.getElementById('send-status')) }, {
+        notes: row.notes,
+        listedOn: row.lands ? [newId] : [stripId],
+        listed: [[label, !row.lands, `${label}bigger×`]],
+        pinnedOn: row.lands ? [newId] : [],
+        sent: row.lands ? [[newId, 'bigger']] : [],
+        read: row.lands ? [{ shot: { strip: stripId, n, title: row.to[n - 1].split(':')[0], side }, lost: undefined }] : [],
+        said: row.lands ? 'Sent.' : 'Sent. 1 comment was not sent, as its screen left the strip: it is still listed there.',
+      }, row.lands ? `counted on screen ${n}, listed and pinned on its ${side}'s new block, sent under that block and read back there with its anchor resolving` : 'listed under its strip, marked lost with its text, pinned and counted nowhere, held back from the post and the reader told so');
+    });
+  }
 }
 
 await runMain('check-strip', main, {

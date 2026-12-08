@@ -2580,7 +2580,7 @@ the parent cannot observe it short of being told.
 | `scroll` | `{ top }` | "put yourself at this offset" |
 | `scrollBy` | `{ delta }` | "move yourself this many pixels" — one forwarded wheel notch |
 | `height` | — | "report your height now". Sent by a question round's Download round to each stage of the round that has reported none: a frame the window does not show is given no animation frame, so its first report has not left. Sent too after a strip viewer's screen grows, until it answers from its new box |
-| `fit` | `{ whole }` | a strip's screen only: `true` while the strip's viewer draws it whole, when the stage raises no vertical scrollbar of its own (a classic one raised while its box was short stays up after the box grows and narrows a picture scaled to the frame's width); `false` in the stacked layout, when it puts the mock's own back. No other stage is sent it |
+| `fit` | `{ whole }` | `true` while the board draws the stage whole: a strip's screen in the viewer, or a stage whose box shows all of its latest report, fitted or opened, the phone's stacked screens among them. The stage then raises no vertical scrollbar of its own (a classic one raised while its box was short stays up after the box grows and narrows a picture scaled to the frame's width). `false` once it folds, is clipped at the cap or outgrows the box it opened to, when it puts the mock's own back. Sent each time the answer changes; a page board's stage is never sent it |
 | `diagrams` | `{ requestId, svgs }` | response to `mermaid`: one entry per requested source, in the same order — the rendered SVG as a string, or `null` for one the board could not draw |
 
 `scroll` and `height` are the two bidirectional types on this channel: inbound, `height` asks for

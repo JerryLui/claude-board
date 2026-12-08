@@ -1,7 +1,8 @@
 // Real-browser check for the stage fold (ADR.md entry 119) and the in-page link
 // hand-off that rides on it. A stage outside a page board fits its content, folds
 // past 600px behind a Show full height bar, opens in place to its content height
-// (capped at 30,000px), keeps a wide mock's sideways scroll, and hands an in-page
+// (capped at 30,000px), draws a picture whole with no vertical scrollbar of its own
+// wherever it fits or stands opened, keeps a wide mock's sideways scroll, and hands an in-page
 // link to the BOARD when its frame has nothing of its own to scroll. All of that is
 // layout, and the DOM stand-in the suite runs on has none (QUIRKS.md "The DOM
 // stand-in's ceilings"), so the keepers in test/check-stage-isolation.mjs drive the
@@ -47,7 +48,7 @@ import assert from 'node:assert/strict';
 import { inflateSync } from 'node:zlib';
 import { sessionToken } from '../src/secret.mjs';
 import { THEME_STORAGE_KEY } from '../src/theme.mjs';
-import { runMain, sleep, withTimeout } from './support.mjs';
+import { png, runMain, sleep, withTimeout } from './support.mjs';
 import {
   evalIn, guardRun, postJson, requireChrome, row, setSessionCookie, startScratchDaemon, withChrome,
 } from './browser-support.mjs';
@@ -70,6 +71,12 @@ const near = (a, b, tol = 1) => Math.abs(a - b) <= tol;
 // its srcdoc) and its Chrome target (by its DOM) can both be found by name.
 const LOREM = 'A paragraph of ordinary prose, long enough to wrap onto a second line in a '
   + 'column the width of a board card, so the mock has a real text height.';
+// Pictures scaled to the frame's width, as a screenshot is drawn: beside a classic
+// vertical bar each draws narrower, so shorter, than the frame draws it whole. The
+// one that fits, at the 1280px window's card width, still starts past the 320px
+// placeholder, so its frame raises a bar before its first report.
+const PICTURE = { fit: 640, tall: 2400 };
+const picture = height => `<img src="${png(1280, height, [219, 227, 241])}" width="1280" height="${height}" alt="" style="display:block;max-width:100%;height:auto">`;
 const MOCKS = {
   // Under the 320px placeholder, and opening on an h1 whose top margin collapses
   // through <body>: the stray-scrollbar shape the whole-document measure exists for.
@@ -106,6 +113,8 @@ const MOCKS = {
     + '<a id="toc" href="#target">Jump to target</a></nav>'
     + '<main id="pane" style="flex:1;overflow-y:auto"><div style="height:1200px"></div>'
     + '<h2 id="target">Target</h2><div style="height:400px"></div></main></div>',
+  picfit: () => picture(PICTURE.fit),
+  pictall: () => picture(PICTURE.tall),
 };
 const DIAGRAM = '<h3>Diagram</h3><pre class="mermaid">graph LR; A-->B; B-->C; click A callback "The first node"</pre><p>After the diagram.</p>';
 const STILL = {
@@ -113,7 +122,7 @@ const STILL = {
   mermaiddoc: name => `<!doctype html><html><body data-mock="${name}">${DIAGRAM}</body></html>`,
 };
 const CTX = ['linkfit', 'linktall', 'short', 'tall', 'wide', 'vh'];
-const TOP = ['linkfit', 'linktall', 'shell', 'linkunder', 'linkend', 'short', 'tiny', 'tall', 'wide', 'widevh', 'vh', 'huge'];
+const TOP = ['linkfit', 'linktall', 'shell', 'linkunder', 'linkend', 'short', 'tiny', 'tall', 'wide', 'widevh', 'vh', 'huge', 'picfit', 'pictall'];
 // A rendered-variant option's card: its stage clips at the cap and never folds
 // (ADR.md entry 22), so it scrolls inside with no fold class on its block, only
 // the page's own mark that it scrolls inside.
@@ -671,7 +680,7 @@ async function runRows({ send, sp, stages }) {
     });
   }
 
-  await row('AC8 (top): an opened stage stops at 30,000px', async note => {
+  await row('AC8 (top): an opened stage stops at 30,000px, and over a taller mock keeps its own vertical scrollbar', async note => {
     const name = 'huge-top';
     await focusStage(name);
     let s = await state(name);
@@ -679,12 +688,65 @@ async function runRows({ send, sp, stages }) {
     await clickBar(name);
     s = await state(name);
     const m = await metrics(name);
-    note(`opened: frame ${s.h}px; inner scrollHeight ${m.scrollHeight} / clientHeight ${m.clientHeight}`);
+    const bar = m.innerWidth - m.clientWidth;
+    note(`opened: frame ${s.h}px; inner scrollHeight ${m.scrollHeight} / clientHeight ${m.clientHeight}; vertical scrollbar ${bar}px`);
     assert.equal(s.h, OPEN_CAP, 'opened box');
     assert.ok(s.opened, 'not marked opened');
+    assert.ok(m.scrollHeight > m.clientHeight, 'nothing of the mock is left under the opened frame');
+    assert.ok(bar > 0, 'no vertical scrollbar of its own: the mock under the limit cannot be reached');
     await clickBar(name);
     s = await state(name);
     assert.equal(s.h, CAP, 'Show less box');
+  });
+
+  // --- A stage drawn whole raises no vertical scrollbar of its own -----------
+  // A classic bar raised while the frame stood short (its 320px placeholder, or
+  // folded) stays up once the box has grown to the picture's height, since the
+  // picture drawn at the full width would overflow that box (QUIRKS.md "A classic
+  // vertical bar raised while a frame is short"). Drawn whole, fitted or opened,
+  // the frame shows no bar and the picture at its full width; folded, it keeps
+  // its bar and scrolls.
+  async function drawn(name) {
+    const s = await state(name);
+    const m = await metrics(name);
+    const img = await frameRect(name, 'img');
+    return { s, m, img, bar: m.innerWidth - m.clientWidth };
+  }
+  function assertDrawnWhole(d, label) {
+    assert.equal(d.bar, 0, `${label}: a ${d.bar}px vertical scrollbar beside the picture`);
+    assert.ok(near(d.img.w, d.m.innerWidth, 0.5), `${label}: the picture draws ${d.img.w}px wide in a ${d.m.innerWidth}px frame`);
+    assert.ok(d.m.scrollHeight <= d.m.clientHeight, `${label}: scrolls inside, scrollHeight ${d.m.scrollHeight} / clientHeight ${d.m.clientHeight}`);
+    assert.ok(near(d.s.h, Math.ceil(d.img.h) + BORDER), `${label}: the frame is ${d.s.h}px for a ${d.img.h}px picture`);
+  }
+  function assertKeepsScroll(d, label) {
+    assert.ok(d.s.folded && d.s.h === CAP, `${label}: not folded at the cap (${d.s.h}px, folded ${d.s.folded})`);
+    assert.ok(d.bar > 0, `${label}: no vertical scrollbar of its own`);
+    assert.ok(d.m.scrollHeight > d.m.clientHeight, `${label}: nothing to scroll inside`);
+  }
+  const shown = (d, label) => `${label}: frame ${d.s.h}px, picture ${d.img.w}x${d.img.h} in a ${d.m.innerWidth}px frame, vertical bar ${d.bar}px, scrollHeight ${d.m.scrollHeight} / clientHeight ${d.m.clientHeight}`;
+
+  await row('Whole (top): under classic scrollbars a fitted picture and an opened one raise no vertical scrollbar, drawn at the frame\'s full width and whole; folded, the picture keeps its bar and scrolls', async note => {
+    await focusStage('picfit-top');
+    const fit = await drawn('picfit-top');
+    note(shown(fit, 'fitted'));
+    assert.ok(!fit.s.folded && !fit.s.opened && fit.s.h > PLACEHOLDER && fit.s.h < CAP, `setup: the fitted picture stands ${fit.s.h}px (folded ${fit.s.folded}, opened ${fit.s.opened})`);
+    assertDrawnWhole(fit, 'fitted');
+
+    await focusStage('pictall-top');
+    const folded = await drawn('pictall-top');
+    note(shown(folded, 'folded'));
+    assertKeepsScroll(folded, 'folded');
+    await clickBar('pictall-top');
+    await focusStage('pictall-top');
+    const opened = await drawn('pictall-top');
+    note(shown(opened, 'opened'));
+    assert.ok(opened.s.opened && !opened.s.folded, `opened: fold state (folded ${opened.s.folded}, opened ${opened.s.opened})`);
+    assertDrawnWhole(opened, 'opened');
+    await clickBar('pictall-top');
+    await focusStage('pictall-top');
+    const back = await drawn('pictall-top');
+    note(shown(back, 'Show less'));
+    assertKeepsScroll(back, 'Show less');
   });
 
   // Show less is pressed at the foot of an opened stage, so the frame's top is

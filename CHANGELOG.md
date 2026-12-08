@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- **A stage drawn whole raises no scrollbar of its own**: under always-shown macOS scrollbars, a
+  stage that fits, an opened one and a phone's stacked screen that fits no longer scroll a few
+  pixels inside their frame beside an empty vertical bar; a picture in one draws at the frame's
+  full width. A folded stage keeps its own scroll. Restart the daemon to take it.
+- **A Before clicked while Download round makes its file opens**: a strip screen's closed Before
+  clicked in the moment the round is being saved opens at once and stays open, where before the
+  click did nothing to see and the Before stayed closed. Restart the daemon to take it.
+- **A live update of a strip keeps what the reviewer had on it**: a comment queued on a screen
+  stays on that screen, its pin, its list entry and its count on the jump row, and goes out with
+  Send on the screen's new block, where before the update stranded it and Send dropped it. A
+  screen is known by its title, so a comment follows its screen when the update inserts or
+  reorders screens, and when the page catches up after its stream dropped. One whose screen the
+  update removed or renamed, or whose title more or fewer screens now share, is listed with its
+  text at the foot of its strip, marked `lost: screen <title>`, and Send holds it back and says it
+  was not sent, where before it vanished and Send dropped it without a word. The jump row
+  keeps its scroll and shows the current screen's entry, the last one when the update left fewer
+  screens than the one on show, where before it went back to its start. Restart the daemon to
+  take it.
 - **Returning to the board is instant (ADR 164)**: the daemon keeps a summary of each board file
   in memory, keyed by its size, modified time and inode, and parses a file again only when it
   changed, so the Boards list, the waiting rows and Home's mission cards cost a directory listing;

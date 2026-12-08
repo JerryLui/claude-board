@@ -1231,3 +1231,46 @@ export function removePendingComment(pendingComments, id) {
   }
   return out;
 }
+
+/** `pendingComments` with each comment queued on a strip screen that `nextBoard` minted
+ * anew moved onto that same screen's new block, on the same side. An amend re-posts a
+ * strip whole and every screen's stage takes a fresh id (src/board.mjs ids are never
+ * reused), while a queued comment names the old one, and the daemon drops a comment
+ * naming no block (applySubmit). A shot carries no id of its own, so a screen is known
+ * by its title within its strip, the one thing an amend restates while the picture
+ * changes; its place decides only among shots sharing a title, and only when as many
+ * share it before as after. A comment no screen is surely its own keeps its old block,
+ * never moved to whatever now sits in its slot, and gains `lostScreen` naming the strip,
+ * title and side it was on, which src/ui.mjs lists it under and holds it back from Send
+ * by. The anchor stays as it was, as it does for a block an amend replaced under its own
+ * id, and resolves against the new stage or reports lost. A new array, its changed
+ * entries new objects; embedded via `.toString()`. */
+export function carryPendingToStripShots(pendingComments, prevBoard, nextBoard) {
+  function screens(board) {
+    var out = { byId: Object.create(null), titled: Object.create(null) };
+    ((board && board.blocks) || []).forEach(function (b) {
+      if (!b || b.kind !== 'strip') return;
+      var titled = out.titled[b.id] = Object.create(null);
+      (b.shots || []).forEach(function (shot) {
+        if (!shot) return;
+        var same = titled[shot.title] || (titled[shot.title] = []);
+        ['after', 'before'].forEach(function (side) {
+          if (shot[side]) out.byId[shot[side].id] = { strip: b.id, title: shot.title, at: same.length, side: side };
+        });
+        same.push(shot);
+      });
+    });
+    return out;
+  }
+  var was = screens(prevBoard);
+  var now = screens(nextBoard);
+  return (pendingComments || []).map(function (c) {
+    var from = c && !now.byId[c.blockId] ? was.byId[c.blockId] : null;
+    if (!from) return c;
+    var before = was.titled[from.strip][from.title];
+    var after = (now.titled[from.strip] && now.titled[from.strip][from.title]) || [];
+    var block = after.length === before.length ? after[from.at][from.side] : null;
+    if (block) return Object.assign({}, c, { blockId: block.id });
+    return Object.assign({}, c, { lostScreen: { strip: from.strip, title: from.title, side: from.side } });
+  });
+}

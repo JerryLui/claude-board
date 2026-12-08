@@ -246,7 +246,7 @@ check('all three push paths close the stage lens, not just the diagram lens (abl
   ['applyRoundPush', 'applySubmittedPush', 'applyResync'].forEach(name => {
     const start = ui.indexOf(`function ${name}(`);
     assert.notEqual(start, -1, `setup failure: ${name} not found in the client script`);
-    const head = ui.slice(start, start + 1200);
+    const head = ui.slice(start, ui.indexOf('\n  }\n', start));
     assert.match(head, /lensClose\(\);/, `${name} must close the diagram lens`);
     assert.match(head, /stageLensClose\(\);/, `${name} must close the stage lens too -- it holds a pick control bound to a card the push is about to replace`);
   });

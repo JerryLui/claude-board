@@ -810,10 +810,13 @@ A classic vertical bar raised while a frame is short stays up after the frame gr
 the content would overflow without it: a picture scaled to the frame's width is such
 content. Measured in a strip's 1040px frame (2026-12-03): the box grew from 320px to 642px,
 the bar stayed, and the 1280px picture drew 639.4px tall at 1023px wide, where the full
-width draws 648.8px. Overlay bars never show it. A strip's screen in the viewer is told
-`fit` and raises no vertical bar (`applyWhole`, src/render.mjs); every other stage keeps
-the trap. `test/browser-check-strip.mjs` holds its classic-bar rows in a second
-`withChrome`.
+width draws 648.8px. Overlay bars never show it. Every stage the board draws whole, a
+strip's screen in the viewer or any fitted or opened stage, is told `fit` and raises no
+vertical bar (`applyWhole`, src/render.mjs); a folded one keeps its bar. A stage measures
+its height with any bar it shows lifted for the reading (`measureHeight`), so an opened
+stage's snapshot, taken while it stood folded beside its bar, is the height it draws at
+once the bar goes. `test/browser-check-strip.mjs` holds its classic-bar rows in a second
+`withChrome`, `test/browser-check-stage-fold.mjs` its Whole row.
 
 ### A sandboxed frame below the first screen paints blank in a screenshot
 
@@ -830,6 +833,29 @@ read from there.
 
 Its frame may not lay out, so the board never hears a height and draws no fold. A browser check that
 measures a tall stage scrolls it into view and waits for `.stage-folded` before it reads anything.
+
+Whether it lays out depends on where the frame was when its document loaded. One that loads
+shown, below the window's bottom, races Chrome's throttling: its first animation frame comes or
+never does (2026-12-08, a mock at 1555px of a 900px window: 2 of 3 reported on the page's own
+load, before ADR 164 and after it, and 1 of 3 filled at a round's flip). One that loads in a
+round off screen and is then shown below the bottom never reports (6 of 6, and 3 of 3 before
+ADR 164, whose page loaded every round's stages hidden): no animation frame,
+no ResizeObserver delivery, `__cbStageContentH` unset until it is scrolled to. A message still
+reaches it and a read forces its layout, so Download round posts it `height` and waits.
+
+Since ADR 164 a round off screen is served held and filled at its flip, so its stages load shown
+and the race decides. `test/browser-check-download.mjs`'s below-the-bottom row read 0 at 1415px
+of a 900px window before it (2026-11-12) and 1100 after, failing 3 runs of 3. It now pauses the
+flip's fill (`Fetch.enable` on `?stages=`), flips away, lets the fill land in the hidden round and
+flips back: the fill answered after the reader left, as on a slow daemon.
+
+Shown again, the hidden-loaded frame must be below the bottom in its very first layout. In a 900px
+window that layout put the wide mock's top at 955px in some runs and at 894px, 6px inside the
+window, in others (read in the click's own task, 2026-12-08). Those runs reported 1100, 2 of 10 at
+the verifier and 2 of 10 here, each after a `positions` message the mock sent from 894px. So the
+check flips back in a 600px window, waits for the diagram and the first mock's report, then
+restores 900: 10 of 10 read 0. A check that needs the report without a download calls
+`scrollIntoView()` on the block first.
 
 A stage that was `display: none` (a strip screen the viewer hides) reports nothing at all, and
 one just laid out can answer a `height` ask before its new size reaches it, measuring at zero
@@ -877,7 +903,6 @@ next page. Set `enabled` over `POST /api/pomodoro/settings` and open a new tab.
 - [A fixed flush sleep is a bet on node's loopback latency, and node 26 lost it](#a-fixed-flush-sleep-is-a-bet-on-nodes-loopback-latency-and-node-26-lost-it)
 - [A copied homebrew node binary dies before main](#a-copied-homebrew-node-binary-dies-before-main)
 - [The header checks read stylesheet text, so phone rules and safe-area insets have one shape](#the-header-checks-read-stylesheet-text-so-phone-rules-and-safe-area-insets-have-one-shape)
-- [`check-install.mjs` can time out under the full suite on a loaded Mac](#check-installmjs-can-time-out-under-the-full-suite-on-a-loaded-mac)
 
 ### The header checks read stylesheet text, so phone rules and safe-area insets have one shape
 
@@ -1037,8 +1062,8 @@ Several checks start the daemon with `startServer` inside the check's own proces
 synchronous spawn (`execFileSync`, `spawnSync`) that talks to that daemon blocks the
 event loop the daemon needs to answer, so the child times out and the check fails with
 "daemon is not reachable" — a message that names the wrong problem entirely. Use
-`promisify(execFile)` and `await` it. `test/check-install.mjs` gets away with
-`spawnSync` because its daemon is a separate process.
+`promisify(execFile)` and `await` it. The install checks (`test/check-install*.mjs`) get away
+with `spawnSync` because their daemon is a separate process.
 
 ### An orphaned grandchild holding a `spawn`'s pipes makes the whole check file hang, silently
 
@@ -1306,13 +1331,6 @@ which is all the test ever needed: a real node ANSWERING at a different path, so
 path bakes into the launcher and forces the rebuild. The same trap awaits anything else
 that relocates a node binary instead of pointing at it.
 
-### `check-install.mjs` can time out under the full suite on a loaded Mac
-
-It builds and signs the launcher bundle. Four at a time beside other
-heavy runs on the same Mac, it can pass the 180 s deadline and read `FAIL ... timed out` with every
-assertion printed ok. Run it alone before calling it red; `CLAUDE_BOARD_CHECK_TIMEOUT_MS` raises the
-deadline for a whole `node test/run.mjs`.
-
 ---
 
 ## launchd, TCC and the app bundle
@@ -1384,8 +1402,8 @@ names the fault, the first two only tell you something is wrong:
 
 Read the program path out of `launchctl print` rather than assuming it — the plist is
 rewritten on every install, and a stale path is the same failure with a different
-cause. `test/check-install.mjs` now asserts the real bundle, plist and secret survive
-the check suite untouched, which is what closed the way this used to happen.
+cause. Every install check now asserts the real bundle, plist and secret survive
+the check suite untouched (`test/install-harness.mjs`, `REAL_PATHS`), which is what closed the way this used to happen.
 
 ### A bare `kickstart` no longer picks up a source edit — only `./install.sh` does
 
@@ -1430,7 +1448,7 @@ Nothing about that is visible from the check suite, and a clone in `~/Documents`
 normal case. A health-gate check that points the installer at a port nothing will ever
 bind could wait out the whole 480 tries — comfortably past `test/run.mjs`'s 180s
 per-check ceiling, for a wait no human was ever going to answer.
-`test/check-install.mjs`'s own health-gate check avoids exactly this with
+`test/check-install-records.mjs`'s own health-gate check avoids exactly this with
 `CLAUDE_BOARD_HEALTH_TRIES`, which overrides the resolved count (set to 4 there) after
 both branches of the conditional, so neither real-world default moves. If a check that
 shells out to `install.sh` is inexplicably slow, this is the first thing to measure —
@@ -2540,7 +2558,7 @@ Traps that have bitten once. A second bite moves the entry up into the section i
   reads, a zero one for what the page hides, or an undeclared element counts as showing.
 - **A text swap over `test/` also rewrites child programs held in template literals**
   (2026-10-12). Several checks write a child script or stub to disk from a string
-  (`test/check-stranded.mjs`'s reporter child, `test/check-install.mjs`'s health stub). A
+  (`test/check-stranded.mjs`'s reporter child, `test/install-harness.mjs`'s health stub). A
   `perl -pi` swap of an inline wait for `sleep(N)` reached into the stranded child, where
   `test/support.mjs`'s `sleep` does not exist: `ReferenceError`, and only a run showed it.
   The same shape fools a line grep the other way: `const repoRoot = process.argv[4];` inside
@@ -2612,6 +2630,16 @@ Traps that have bitten once. A second bite moves the entry up into the section i
   Crept back (2026-10-28): 163s alone, green, and past 180s under `npm run check`'s 4-wide pool
   on a loaded jerry-m6, with `install.sh` and the check unchanged. Again 2026-10-29: killed at
   180s in the pool on a merge tip that touched neither, 104 rows green run alone.
+  Cut and split (2026-12-07): the bundles' notify.o and menubar.o compiles, half the cc time,
+  come from one cache per file (`STUB_CC_CACHE`), and the cases run as five check files
+  (`test/check-install*.mjs` over `test/install-harness.mjs`), 19 s to 42 s each alone at load
+  11 to 17. Still about 1.6 s a run: `install.sh` starts node some seven times a run to hash its
+  stamp inputs. A case that reinstalls over an earlier install stays in that install's file.
+  The cache stays per file: one shared by the whole run was weighed and dropped, since a pair of
+  compiles costs about 1.1 s on jerry-m6 and sharing would save four pairs across files that run
+  side by side, about a second of wall time, for the suite's one shared path. The tamper check's
+  rebuild runs the real cc: the cache keys a compile without its build directory, so only a real
+  recompile proves a rebuild reproduces the signed bytes.
 - **A stage frame that leaves the document loads again, and a Send's push used to take every
   frame out** (2026-10-19). Chrome 155: `applySubmittedPush` swapped the whole round section, so a
   video paused at 1.4s came back at 0 after a Send, and `el.replaceWith(el)` is no safe no-op
@@ -2671,12 +2699,12 @@ Traps that have bitten once. A second bite moves the entry up into the section i
   the palette's tokens (`var(--ink)` on `var(--panel)` with an `opacity`) or add a token to both
   palettes; a render's literal is a reading of the look, not a value to paste.
 
-- **A stage below the window's bottom has reported no height.** Chrome gives a frame it does not
-  show no animation frame and no ResizeObserver delivery, so `__cbStageContentH` stays unset until
-  the stage is scrolled to (2026-11-12, `test/browser-check-download.mjs`: a mock at 1415px of a
-  900px window read 0). A message still reaches it and a read forces its layout: Download round
-  posts it `height` and waits. A check that needs the report without a download calls
-  `scrollIntoView()` on the block first.
+- **Chrome measures a closed `<details>` on the shown screen, and not one on a hidden screen.**
+  A closed Before's content is `content-visibility: hidden`, which a read in Chrome lays out
+  anyway: the shown screen's never-opened Before saved at the board's width without the fix,
+  and only the one on a screen the strip hides read width 0 (2026-12-07,
+  `test/browser-check-download.mjs`). A check of something closed puts one where the page also
+  hides it; another engine may lay out neither.
 - **Emulated print media cannot split a scroll box.** `Emulation.setEmulatedMedia` with the body
   laid out as page-sized columns (the download check's `pagesExpr`) never breaks inside a box that
   scrolls, so a table row or code box split shows only in a real PDF (2026-11-12).
