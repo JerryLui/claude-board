@@ -787,8 +787,9 @@ async function main() {
 
     await withChrome({ tag: 'cb-download', hideScrollbars: true }, async ({ send, onEvent }) => {
       const cookie = sessionToken(daemon.secret);
+      let boardSession = null;
       const board = await openTab(send, onEvent, boardUrl, cookie, { width: 1280, height: 900, theme: 'dark',
-        expr: `document.querySelector('.round-current').getAttribute('data-round')` });
+        expr: `document.querySelector('.round-current').getAttribute('data-round')`, prepare: (sp, sessionId) => { boardSession = sessionId; } });
 
       const offline = async sp => { await sp('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 }); };
       // The type of each blob the page hands the browser to save, in order.
@@ -823,6 +824,20 @@ async function main() {
         assert.equal(unsent.hints, 0, 'the page\'s paste hint stays on the page');
       });
 
+      const fillPaused = new Promise(resolve => {
+        const off = onEvent(msg => {
+          if (msg.method === 'Fetch.requestPaused' && msg.sessionId === boardSession) { off(); resolve(msg.params.requestId); }
+        });
+      });
+      await board.sp('Fetch.enable', { patterns: [{ urlPattern: '*?stages=*' }] });
+      await board.evalPage(`document.querySelector('.round-page[data-round="1"]').click()`);
+      const fill = await withTimeout(fillPaused, 15000, 'round 1\'s stage fill never asked');
+      await board.evalPage(`document.querySelector('.round-page[data-round="2"]').click()`);
+      await board.until(`document.querySelector('.round[data-round="2"]').classList.contains('round-current')`, 'the flip back to round 2');
+      await board.evalPage(`document.querySelector('[data-block-id="h3"] iframe').addEventListener('load', function () { window.__wideLoaded = true; })`);
+      await board.sp('Fetch.continueRequest', { requestId: fill });
+      await board.until(`window.__wideLoaded`, 'the wide mock loaded while its round was off screen');
+      await board.sp('Fetch.disable');
       await board.evalPage(`document.querySelector('.round-page[data-round="1"]').click()`);
       await board.until(`document.querySelector('.round[data-round="1"]').classList.contains('round-current')`, 'the flip to round 1');
       await board.quiet();
@@ -845,12 +860,6 @@ async function main() {
 
       // The stage reports its own height a frame or two after it lays out.
       const stageH = await board.until(`document.querySelector('[data-block-id="h1"] iframe').__cbStageContentH`, 'the stage reporting its height');
-      // The wide mock sits below the window's bottom and is never scrolled to: the browser
-      // lays out no frame it does not show, so the board has heard no height from it.
-      const unseen = await board.evalPage(`(function () {
-        var frame = document.querySelector('[data-block-id="h3"] iframe');
-        return { top: frame.getBoundingClientRect().top, windowBottom: window.innerHeight, reported: frame.__cbStageContentH || 0 };
-      })()`);
 
       // Pull-out, the full-window view of one mock or one diagram, and its own Download.
       const barOf = lens => `[].slice.call(document.querySelectorAll('dialog.${lens} .lens-bar .lens-btn')).map(function (b) { return b.textContent.trim(); })`;
@@ -895,6 +904,10 @@ async function main() {
       });
 
       await send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads, eventsEnabled: true });
+      const unseen = await board.evalPage(`(function () {
+        var frame = document.querySelector('[data-block-id="h3"] iframe');
+        return { top: frame.getBoundingClientRect().top, windowBottom: window.innerHeight, reported: frame.__cbStageContentH || 0 };
+      })()`);
       const done = waitForDownload(onEvent, downloads);
       await board.evalPage(`document.querySelector('.round[data-round="1"] .round-download').click()`);
       const files = await done;

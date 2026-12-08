@@ -834,6 +834,22 @@ read from there.
 Its frame may not lay out, so the board never hears a height and draws no fold. A browser check that
 measures a tall stage scrolls it into view and waits for `.stage-folded` before it reads anything.
 
+Whether it lays out depends on where the frame was when its document loaded. One that loads
+shown, below the window's bottom, races Chrome's throttling: its first animation frame comes or
+never does (2026-12-08, a mock at 1555px of a 900px window: 2 of 3 reported on the page's own
+load, before ADR 164 and after it, and 1 of 3 filled at a round's flip). One that loads in a
+round off screen and is then shown below the bottom never reports (6 of 6, and 3 of 3 before
+ADR 164, whose page loaded every round's stages hidden): no animation frame,
+no ResizeObserver delivery, `__cbStageContentH` unset until it is scrolled to. A message still
+reaches it and a read forces its layout, so Download round posts it `height` and waits.
+
+Since ADR 164 a round off screen is served held and filled at its flip, so its stages load shown
+and the race decides. `test/browser-check-download.mjs`'s below-the-bottom row read 0 at 1415px
+of a 900px window before it (2026-11-12) and 1100 after, failing 3 runs of 3. It now pauses the
+flip's fill (`Fetch.enable` on `?stages=`), flips away, lets the fill land in the hidden round and
+flips back: the fill answered after the reader left, as on a slow daemon. A check that needs the
+report without a download calls `scrollIntoView()` on the block first.
+
 A stage that was `display: none` (a strip screen the viewer hides) reports nothing at all, and
 one just laid out can answer a `height` ask before its new size reaches it, measuring at zero
 width; the board drops that answer. Ask again until it answers (`askStageHeights`, 2026-12-03:
@@ -2676,12 +2692,6 @@ Traps that have bitten once. A second bite moves the entry up into the section i
   the palette's tokens (`var(--ink)` on `var(--panel)` with an `opacity`) or add a token to both
   palettes; a render's literal is a reading of the look, not a value to paste.
 
-- **A stage below the window's bottom has reported no height.** Chrome gives a frame it does not
-  show no animation frame and no ResizeObserver delivery, so `__cbStageContentH` stays unset until
-  the stage is scrolled to (2026-11-12, `test/browser-check-download.mjs`: a mock at 1415px of a
-  900px window read 0). A message still reaches it and a read forces its layout: Download round
-  posts it `height` and waits. A check that needs the report without a download calls
-  `scrollIntoView()` on the block first.
 - **Chrome measures a closed `<details>` on the shown screen, and not one on a hidden screen.**
   A closed Before's content is `content-visibility: hidden`, which a read in Chrome lays out
   anyway: the shown screen's never-opened Before saved at the board's width without the fix,
