@@ -23,6 +23,7 @@ import { randomBytes } from 'node:crypto';
 import { closeLapsedAwaitedRounds, questionBlocks } from './badge.mjs';
 import { SHARED_ASSETS, ASSET_NAME, assetsNamedBy } from './assets.mjs';
 import { IMAGE_NAME } from './images.mjs';
+import { hasOpenStep, stepDoneAt } from './step-done.mjs';
 import path from 'node:path';
 import os from 'node:os';
 
@@ -218,14 +219,25 @@ export function migrateMissions(home = boardHome()) {
 /** How long a mission's record outlives its work's retirement before a prune removes it. */
 export const MISSION_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
-/** Delete every mission record whose `retiredAt` is at least `MISSION_RETENTION_MS` old,
- * and return their keys. A record that never retired, or whose `retiredAt` does not parse,
- * is kept. Called from `pruneStore` alone. */
+/** When `m`'s work ended, as epoch ms, or NaN: its `retiredAt`, else, for a hand-started
+ * work, which nothing retires, the latest done time of a track whose every step is done.
+ * Read off the record alone: its session may still live. */
+function missionEndedAt(m) {
+  const retired = Date.parse(m.retiredAt);
+  if (Number.isFinite(retired) || m.handStarted !== true) return retired;
+  if (!Array.isArray(m.steps) || !m.steps.length || hasOpenStep(m)) return NaN;
+  return Math.max(...m.steps.map(s => Date.parse(stepDoneAt(m, s))));
+}
+
+/** Delete every mission record whose work ended (`missionEndedAt`) at least
+ * `MISSION_RETENTION_MS` ago, and return their keys. A record that never ended, whose time
+ * does not parse, or that holds a step not done (`hasOpenStep`) is kept: a step still to do
+ * is open work, a deploy still to come among them. Called from `pruneStore` alone. */
 function pruneRetiredMissions(home, now) {
   const removed = [];
   for (const m of listMissions(home)) {
-    const retired = Date.parse(m.retiredAt);
-    if (!Number.isFinite(retired) || now - retired < MISSION_RETENTION_MS) continue;
+    const ended = missionEndedAt(m);
+    if (!Number.isFinite(ended) || now - ended < MISSION_RETENTION_MS || hasOpenStep(m)) continue;
     try { unlinkSync(missionPath(m.key, home)); } catch (err) { if (err.code !== 'ENOENT') throw err; }
     removed.push(m.key);
   }

@@ -21,6 +21,8 @@ function session(fields = {}) {
   };
 }
 
+const openStep = { id: 'a', label: 'Step a', kind: 'check', holder: 'agent', state: 'to-come' };
+
 function rig() {
   const clock = { t: T0 };
   let changes = 0;
@@ -224,7 +226,7 @@ async function main() {
     ]);
   });
 
-  await check('a session a mission holds or held is no tab: its bound id or pid, the id or pid its last launch ended, a job id that is the bound id\'s first 8 characters, or a poster of a mission\'s board', () => {
+  await check('a session a mission holds or held is no tab: its bound id or pid, the id or pid its last launch ended, a job id that is the bound id\'s first 8 characters, or a poster of a mission\'s board; a hand-started work\'s session is its one card the same way, by its id or, listed under a new id after a /clear, by its process', () => {
     const bound = 'bc01dc2a-1111-4000-8000-000000000000';
     const reservedStart = '2026-10-29T10:30:00Z';
     // A launch reserves a session with no pid or id; until its first beat binds them, the
@@ -240,16 +242,31 @@ async function main() {
         session({ id: 'ended-pid-anew', pid: 2 }),
         session({ id: 'reserved-one', pid: 3003, procStart: reservedStart }),
         session({ id: 'hand-tab', pid: 4004, procStart: '2026-10-29T09:00:00Z', jobId: 'ffff0000' }),
+        session({ id: 'hand-started-by-id', pid: 4005, procStart: '2026-10-29T09:00:00Z' }),
+        session({ id: 'hand-started-cleared', pid: 4006, procStart: '2026-10-29T09:00:00Z' }),
       ],
       missions: [
         { key: 'A', session: { pid: 1, id: bound } },
         { key: 'B', session: { startedAt: '2026-10-29T10:00:00Z', ended: { pid: 2, id: 'ended-one' } } },
         { key: 'C', session: null },
         { key: 'D', session: { startedAt: reservedStart, seenAt: reservedStart } },
+        { key: 'HAND_A', handStarted: true, state: 'waiting', steps: [openStep], session: { id: 'hand-started-by-id', pid: 4005, procStart: '2026-10-29T09:00:00Z', startedAt: reservedStart, seenAt: reservedStart } },
+        { key: 'HAND_B', handStarted: true, state: 'waiting', steps: [openStep], session: { id: 'before-clear', pid: 4006, procStart: '2026-10-29T09:00:00Z', startedAt: reservedStart, seenAt: reservedStart } },
       ],
       boards: [reservedBoard, handBoard].map(boardLink),
     });
     assert.deepEqual(tabs.map(t => [t.id, t.rounds]), [['hand-tab', [{ board: handBoard.id, round: 1 }]]]);
+  });
+
+  await check('a hand-started work with no step left, a merge step by its PR\'s fact alone, holds its session no longer: it is a tab\'s card again, and that work\'s one card again once a step of it is open', () => {
+    const start = '2026-10-29T09:00:00Z';
+    const sessions = [session({ id: 'done-tab', pid: 4101, procStart: start }), session({ id: 'merged-tab', pid: 4102, procStart: start })];
+    const hand = (key, id, pid, steps, prFacts = []) => ({ key, handStarted: true, state: 'waiting', steps, prFacts, session: { id, pid, procStart: start, startedAt: start, seenAt: start } });
+    const merge = { id: 'm', label: 'Merge', kind: 'merge', holder: 'you', state: 'to-come', pr: 'service#12' };
+    const fact = state => [{ repo: 'service', number: 12, state, head: 'abc', checkedAt: start }];
+    const tabsOf = missions => deriveTabs({ sessions, missions }).map(t => t.id);
+    assert.deepEqual(tabsOf([hand('DONE', 'done-tab', 4101, [{ ...openStep, state: 'done' }]), hand('MERGED', 'merged-tab', 4102, [merge], fact('merged'))]), ['done-tab', 'merged-tab']);
+    assert.deepEqual(tabsOf([hand('DONE', 'done-tab', 4101, [{ ...openStep, state: 'done' }, openStep]), hand('MERGED', 'merged-tab', 4102, [merge], fact('open'))]), []);
   });
 
   await check('a session that joined a mission and left it is a tab again, though a board it posted while bound still belongs to the mission', () => {

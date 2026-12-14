@@ -903,6 +903,16 @@ next page. Set `enabled` over `POST /api/pomodoro/settings` and open a new tab.
 - [A fixed flush sleep is a bet on node's loopback latency, and node 26 lost it](#a-fixed-flush-sleep-is-a-bet-on-nodes-loopback-latency-and-node-26-lost-it)
 - [A copied homebrew node binary dies before main](#a-copied-homebrew-node-binary-dies-before-main)
 - [The header checks read stylesheet text, so phone rules and safe-area insets have one shape](#the-header-checks-read-stylesheet-text-so-phone-rules-and-safe-area-insets-have-one-shape)
+- [A Missions card asserted on a live tab can be the server's](#a-missions-card-asserted-on-a-live-tab-can-be-the-servers)
+
+### A Missions card asserted on a live tab can be the server's
+
+`openMissionsTab` (test/check-missions-view.mjs) runs the real `indexScript` over the served
+page, and its first repaint throwing leaves every card as the server drew it: `patchMissionViews`
+swallows the error to keep the columns. So a helper `missionsParts` calls that never reached
+the page script (src/track-bar.mjs's `trackStopsScript`, spliced before it) passes every
+assertion on that tab. A check that the page script draws a card asserts a change only a
+repaint can show: write, push the stream's `missions` event, then read the card.
 
 ### The header checks read stylesheet text, so phone rules and safe-area insets have one shape
 
@@ -2409,6 +2419,15 @@ chrome band; if that ever surfaces, the fix is this same resend, not a broadcast
 ## First bites
 
 Traps that have bitten once. A second bite moves the entry up into the section it belongs to.
+
+- **A link that wraps has no link at the centre of its box.** At 390px a track page's link to
+  another work's step runs over two lines, and a press at its `getBoundingClientRect()` centre
+  landed on the plain text beside it: nothing opened (2026-12-14). Press inside one of its
+  `getClientRects()`, as `press` in `test/browser-check-missions.mjs` does with the first.
+- **An invisible hit area is no part of the element's box.** A phone's PR chip and a linked track
+  stop draw 20px and 24px and take 44px from an absolutely placed `::before`, which
+  `getBoundingClientRect()` leaves out, so `phoneFaults` read 20px chips as too small. It reads
+  the `::before`'s negative insets from `getComputedStyle(el, '::before')` (`test/browser-support.mjs`).
 
 - **Every shim a check spawns is the same session.** `bin/mcp.mjs` names its session by its
   parent process (`process.ppid` and its start), and `spawnShim` makes the check itself that

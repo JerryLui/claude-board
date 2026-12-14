@@ -1,0 +1,347 @@
+// The Flow tab (`GET /flow`): every open tracked work as one line of the track bar's stops,
+// arrows where a step waits on another work's step, and above them what waits on the PM.
+// flowParts is self-contained ES5, like src/track-bar.mjs's kit: the server draws the first
+// paint with it and indexScript carries its source to repaint, so the two cannot differ.
+
+import { makeTrackStops } from './track-bar.mjs';
+
+const trackStops = makeTrackStops();
+
+export function flowParts(overview) {
+  // Every stop sits in a cell of CELL px, GAP px apart, so step i of any line is centred at
+  // i * PITCH + CELL / 2 across, and a line r's stops at r * ROW + TOP + CELL / 2 down, a
+  // channel of TOP px clear above them and the current stop's caption under them: an arrow's
+  // route follows from the grid, with nothing measured. An arrow leaves and enters a stop at
+  // its top, runs across only in a channel and up or down only in a lane, the middle of a
+  // gap between two columns, the lane nearest its target that no caption on its way covers.
+  var CELL = trackStops.cell;
+  var GAP = trackStops.gap;
+  var PITCH = CELL + GAP;
+  var TOP = 24;
+  var CAPTION_TOP = TOP + CELL + 3;
+  var ROW = CAPTION_TOP + 21;
+  var CAPTION_HALF = 1.5 * PITCH;
+  var CHIP_ROOM = 106;
+  var RADIUS = 12;
+  var CURRENT_RADIUS = 17;
+  var BEND = 6;
+  var SLOT = 4;
+  var ORDER = ['needs-you', 'working', 'waiting', 'parked', 'stalled'];
+  var HOLDER_WORDS = { you: 'You', agent: 'Agent', clock: 'Clock', other: 'Other work' };
+  var esc = trackStops.esc;
+  var data = overview || {};
+  var nowMs = Date.parse(data.now);
+  if (!isFinite(nowMs)) nowMs = Date.now();
+  var missions = Array.isArray(data.missions) ? data.missions : [];
+  var listed = [];
+  ORDER.forEach(function (col) {
+    missions.forEach(function (m) { if ((m.view === 'queued' ? 'waiting' : m.view) === col) listed.push(m); });
+  });
+  var tracked = listed.filter(function (m) { return m.track && Array.isArray(m.steps) && m.steps.length; });
+  var trackless = listed.filter(function (m) { return !m.track; });
+  var rowOf = {};
+  tracked.forEach(function (m, r) { rowOf['~' + m.key] = r; });
+
+  function titleOf(m) {
+    return m.title || m.key;
+  }
+
+  function currentAt(m) {
+    for (var i = 0; i < m.steps.length; i++) if (m.steps[i].reads !== 'done') return i;
+    return -1;
+  }
+
+  function across(i) {
+    return i * PITCH + CELL / 2;
+  }
+
+  function down(r) {
+    return r * ROW + TOP + CELL / 2;
+  }
+
+  function radiusAt(m, i) {
+    return i === currentAt(m) ? CURRENT_RADIUS : RADIUS;
+  }
+
+  function topOf(m, r, i) {
+    return { x: across(i), y: down(r) - radiusAt(m, i) };
+  }
+
+  function channel(r) {
+    return r * ROW + TOP / 2;
+  }
+
+  function lane(k) {
+    return k * PITCH + CELL + GAP / 2;
+  }
+
+  var captions = [];
+  var cols = 1;
+  tracked.forEach(function (m, r) {
+    cols = Math.max(cols, m.steps.length);
+    var at = currentAt(m);
+    if (at === -1) return;
+    var left = Math.max(0, across(at) - CAPTION_HALF);
+    captions[r] = { at: at, left: left, right: left + 2 * CAPTION_HALF + (m.steps[at].reads === 'broken' ? CHIP_ROOM : 0) };
+  });
+
+  function laneFree(x, from, to) {
+    for (var r = Math.min(from, to); r <= Math.max(from, to); r++) {
+      var c = captions[r];
+      if (c && x > c.left - 2 * SLOT && x < c.right + 2 * SLOT) return false;
+    }
+    return true;
+  }
+
+  // A lane or a channel holds runs on five slots, 4px apart, inside its clear band. Runs of
+  // one source (a step, or a shared wait's line) share a slot, one trunk that forks; runs of
+  // two sources that overlap never do, until every slot is held: then a lane gives way to the
+  // next lane, and a channel, which has no other, puts the run on its least-loaded slot.
+  var SLOTS = [0, -1, 1, -2, 2];
+  var taken = {};
+  function overlaps(u, lo, hi) {
+    return u.lo <= hi + SLOT && lo <= u.hi + SLOT;
+  }
+
+  function slot(key, a, b, owner, force) {
+    var lo = Math.min(a, b);
+    var hi = Math.max(a, b);
+    var list = taken[key] || (taken[key] = []);
+    var mine = list.filter(function (u) { return u.owner === owner && overlaps(u, lo, hi); }).map(function (u) { return u.s; });
+    var tries = mine.concat(SLOTS);
+    for (var n = 0; n < tries.length; n++) {
+      var s = tries[n];
+      if (!list.some(function (u) { return u.s === s && u.owner !== owner && overlaps(u, lo, hi); })) {
+        list.push({ s: s, lo: lo, hi: hi, owner: owner });
+        return s * SLOT;
+      }
+    }
+    if (!force) return null;
+    var load = SLOTS.map(function (s) { return list.filter(function (u) { return u.s === s && overlaps(u, lo, hi); }).length; });
+    var least = SLOTS[load.indexOf(Math.min.apply(null, load))];
+    list.push({ s: least, lo: lo, hi: hi, owner: owner });
+    return least * SLOT;
+  }
+
+  // The x a run between rows `from` and `to` takes up or down to reach `x`, the run spanning
+  // `a` to `b`: the nearest lane that no caption on those rows covers and that has a slot
+  // free, a tie going toward `toward`; then the nearest lanes a caption covers, which masks
+  // the line; every slot of every lane held, the nearest lane's least-loaded slot.
+  function laneFor(x, toward, from, to, a, b, owner) {
+    var ks = [];
+    for (var k = 0; k < cols; k++) ks.push(k);
+    ks.sort(function (p, q) {
+      var d = Math.abs(lane(p) - x) - Math.abs(lane(q) - x);
+      if (d) return d;
+      return toward === null ? lane(p) - lane(q) : Math.abs(lane(p) - toward) - Math.abs(lane(q) - toward);
+    });
+    var order = ks.filter(function (k) { return laneFree(lane(k), from, to); })
+      .concat(ks.filter(function (k) { return !laneFree(lane(k), from, to); }));
+    for (var j = 0; j < order.length; j++) {
+      var o = slot('lane' + lane(order[j]), a, b, owner, false);
+      if (o !== null) return lane(order[j]) + o;
+    }
+    return lane(order[0]) + slot('lane' + lane(order[0]), a, b, owner, true);
+  }
+
+  function sign(n) {
+    return n > 0 ? 1 : n < 0 ? -1 : 0;
+  }
+
+  function path(points) {
+    var p = points.filter(function (q, i) { return !i || q.x !== points[i - 1].x || q.y !== points[i - 1].y; });
+    var d = 'M' + p[0].x + ' ' + p[0].y;
+    for (var i = 1; i < p.length - 1; i++) {
+      var a = p[i - 1];
+      var b = p[i];
+      var c = p[i + 1];
+      var r = Math.min(BEND, (Math.abs(b.x - a.x) + Math.abs(b.y - a.y)) / 2, (Math.abs(c.x - b.x) + Math.abs(c.y - b.y)) / 2);
+      d += ' L' + (b.x - sign(b.x - a.x) * r) + ' ' + (b.y - sign(b.y - a.y) * r)
+        + ' Q' + b.x + ' ' + b.y + ' ' + (b.x + sign(c.x - b.x) * r) + ' ' + (b.y + sign(c.y - b.y) * r);
+    }
+    return d + ' L' + p[p.length - 1].x + ' ' + p[p.length - 1].y;
+  }
+
+  // The last three legs into stop `end` of row `r`: up or down the lane run at `x` from `y`,
+  // across the channel above row `r`, then down into the stop's top.
+  function landing(x, y, r, end, owner) {
+    var cy = channel(r) + slot('channel' + r, x, end.x, owner, true);
+    return [{ x: x, y: y }, { x: x, y: cy }, { x: end.x, y: cy }, end];
+  }
+
+  function stepHref(key, id) {
+    return trackStops.href(key) + '#step-' + encodeURIComponent(id);
+  }
+
+  function boardHref(m) {
+    var boards = Array.isArray(m.boards) ? m.boards : [];
+    if (m.waiting) return '/b/' + m.waiting.board + '#round:' + m.waiting.round;
+    return boards.length ? '/b/' + boards[boards.length - 1].id : '';
+  }
+
+  // The step of another work on a line of its own that step `s` of `m` waits on, else null.
+  function heldBy(m, s) {
+    var to = s.link;
+    if (!to || to.key === m.key || !Object.prototype.hasOwnProperty.call(rowOf, '~' + to.key)) return null;
+    return { work: tracked[rowOf['~' + to.key]], at: to.n - 1 };
+  }
+
+  function arrow(points, done, label, attrs) {
+    return '<g class="flow-arrow' + (done ? ' is-done' : '') + '" role="img" aria-label="' + esc(label) + '"' + attrs + '><title>' + esc(label) + '</title>'
+      + '<path d="' + path(points) + '" marker-end="url(#' + (done ? 'flow-head-done' : 'flow-head') + ')"/></g>';
+  }
+
+  function plain(html) {
+    return html.replace(/<[^>]*>/g, '').replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  }
+
+  function item(m, line, href, chip) {
+    var tag = href ? 'a' : 'span';
+    return '<li class="flow-item"><' + tag + ' class="flow-item-link"' + (href ? ' href="' + esc(href) + '"' : '') + '>'
+      + '<b class="flow-item-work" title="' + esc(titleOf(m)) + '">' + esc(titleOf(m)) + '</b>' + chip
+      + '<span class="flow-item-line" title="' + esc(plain(line)) + '">' + line + '</span></' + tag + '></li>';
+  }
+
+  function list(kind, col, heading, items, none) {
+    return '<section class="mission-col flow-list" data-list="' + kind + '" aria-label="' + esc(heading) + '">'
+      + '<h2 class="mission-col-head"><span class="mission-badge" data-col="' + col + '">' + esc(heading) + '</span>'
+      + '<span class="mission-col-count">' + items.length + '</span></h2>'
+      + (items.length ? '<ol class="flow-items">' + items.join('') + '</ol>' : '<p class="flow-none">' + esc(none) + '</p>') + '</section>';
+  }
+
+  var onYou = [];
+  var moving = [];
+  tracked.forEach(function (m) {
+    var mine = m.steps.filter(function (s) { return s.reads === 'you'; });
+    mine.forEach(function (s) {
+      onYou.push(item(m, trackStops.line({ count: m.steps.length, current: s }, m.key, nowMs), stepHref(m.key, s.id), ''));
+    });
+    if (!mine.length && m.track.current) {
+      moving.push(item(m, trackStops.line(m.track, m.key, nowMs), stepHref(m.key, m.track.current.id), trackStops.chip(m.track.current)));
+    }
+  });
+  trackless.forEach(function (m) {
+    if (m.view === 'needs-you') onYou.push(item(m, esc(m.waitingOn || m.next || ''), boardHref(m), ''));
+  });
+  var html = '<div class="flow-lists">' + list('you', 'needs-you', 'On you now', onYou, 'Nothing waits on you.')
+    + list('moving', 'working', 'Moving without you', moving, 'Nothing is moving without you.') + '</div>';
+
+  var waits = {};
+  var waitOrder = [];
+  tracked.forEach(function (m, r) {
+    m.steps.forEach(function (s, i) {
+      var w = s.reads === 'done' ? null : trackStops.wait(s, m.key, nowMs);
+      var text = w && w.form === 'text' ? w.text.trim() : '';
+      if (!text) return;
+      var name = '~' + text.toLowerCase();
+      if (!Object.prototype.hasOwnProperty.call(waits, name)) {
+        waits[name] = { text: text, steps: [] };
+        waitOrder.push(name);
+      }
+      waits[name].steps.push({ m: m, r: r, i: i });
+    });
+  });
+  var shared = waitOrder.map(function (name) { return waits[name]; }).filter(function (w) { return w.steps.length > 1; });
+
+  var rows = '';
+  var arrows = '';
+  var reach = cols * PITCH;
+  tracked.forEach(function (m, r) {
+    var label = '';
+    var cap = captions[r];
+    if (cap) {
+      var c = m.steps[cap.at];
+      reach = Math.max(reach, cap.right);
+      label = '<span class="flow-label" style="--flow-at:' + across(cap.at) + 'px" title="' + esc(trackStops.chipLabel(c) + ': ' + c.label) + '">'
+        + '<span class="flow-label-text">' + esc((HOLDER_WORDS[c.holder] || HOLDER_WORDS.other) + ': ' + c.label) + '</span>'
+        + (c.reads === 'broken' ? trackStops.chip(c) : '') + '</span>';
+    }
+    var cur = m.track.current;
+    var sub = (cur ? cur.n + ' of ' + m.track.count : m.track.count + ' of ' + m.track.count + ' done') + (m.phase ? ' · ' + m.phase : '');
+    rows += '<div class="flow-line" data-key="' + esc(m.key) + '"><div class="flow-name">'
+      + '<a class="flow-title" href="' + esc(trackStops.href(m.key)) + '">' + esc(titleOf(m)) + '</a>'
+      + '<span class="flow-sub" title="' + esc(sub) + '">' + esc(sub) + '</span></div>'
+      + '<div class="flow-stops">' + trackStops.bar(m.steps, { form: 'full', stopHref: function (s) { return stepHref(m.key, s.id); } }) + label + '</div></div>';
+    m.steps.forEach(function (s, i) {
+      if (s.reads === 'broken') return;
+      var source = heldBy(m, s);
+      if (!source) return;
+      var from = source.work.steps[source.at];
+      var sr = rowOf['~' + source.work.key];
+      var start = topOf(source.work, sr, source.at);
+      var end = topOf(m, r, i);
+      var owner = 'step ' + source.work.key + '/' + from.id;
+      var x = laneFor(end.x, start.x, Math.min(sr, r), Math.max(sr, r) - 1, channel(sr), channel(r), owner);
+      var cy = channel(sr) + slot('channel' + sr, start.x, x, owner, true);
+      arrows += arrow([start, { x: start.x, y: cy }].concat(landing(x, cy, r, end, owner)),
+        from.reads === 'done', titleOf(m) + ': ' + s.label + ' cannot start before ' + titleOf(source.work) + ': ' + from.label,
+        ' data-from="' + esc(source.work.key + '/' + from.id) + '" data-to="' + esc(m.key + '/' + s.id) + '"');
+    });
+  });
+  shared.forEach(function (w, j) {
+    var r = tracked.length + j;
+    var y = down(r);
+    var legs = w.steps.map(function (t) {
+      var end = topOf(t.m, t.r, t.i);
+      var owner = 'wait ' + w.text;
+      return landing(laneFor(end.x, null, t.r, tracked.length - 1, y, channel(t.r), owner), y, t.r, end, owner);
+    });
+    var xs = legs.map(function (l) { return l[0].x; });
+    rows += '<div class="flow-line flow-wait" data-wait="' + esc(w.text) + '"><div class="flow-name">'
+      + '<span class="flow-title flow-wait-name">' + esc(w.text) + '</span>'
+      + '<span class="flow-sub" title="' + w.steps.length + ' steps wait on it">' + w.steps.length + ' steps wait on it</span></div><div class="flow-stops"></div></div>';
+    arrows += '<line class="flow-wait-line" data-wait="' + esc(w.text) + '" x1="' + (Math.min.apply(null, xs) - GAP / 2) + '" y1="' + y
+      + '" x2="' + (Math.max.apply(null, xs) + GAP / 2) + '" y2="' + y + '"/>';
+    w.steps.forEach(function (t, k) {
+      var s = t.m.steps[t.i];
+      arrows += arrow(legs[k], false,
+        titleOf(t.m) + ': ' + s.label + ' waits on ' + w.text, ' data-wait="' + esc(w.text) + '" data-to="' + esc(t.m.key + '/' + s.id) + '"');
+    });
+  });
+
+  if (tracked.length) {
+    var width = Math.ceil(reach);
+    var height = (tracked.length + shared.length) * ROW;
+    var head = function (id, done) {
+      return '<marker id="' + id + '" class="flow-head' + (done ? ' is-done' : '') + '" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="7" markerHeight="7" orient="auto">'
+        + '<path d="M1 1l5 3-5 3"/></marker>';
+    };
+    html += '<div class="flow-map" role="region" aria-label="Tracks" tabindex="0">'
+      + '<div class="flow-grid" style="--flow-row:' + ROW + 'px;--flow-top:' + TOP + 'px;--flow-width:' + width + 'px">'
+      + rows + '<svg class="flow-arrows" width="' + width + '" height="' + height + '" viewBox="0 0 ' + width + ' ' + height + '" role="group" aria-label="Waits between works">'
+      + '<defs>' + head('flow-head', false) + head('flow-head-done', true) + '</defs>' + arrows + '</svg></div></div>';
+    var KEYS = [['done', 'check', 'agent'], ['you', 'click', 'you'], ['agent', 'script', 'agent'], ['held', 'deploy', 'other'],
+      ['clock', 'check', 'clock'], ['to-come', 'merge', 'agent'], ['broken', 'script', 'other']];
+    html += '<div class="flow-legend" aria-label="Legend">' + KEYS.map(function (k) {
+      var s = { reads: k[0], kind: k[1], holder: k[2] };
+      return '<span class="flow-key"><span aria-hidden="true">' + trackStops.stop(s) + '</span>' + esc(k[0] === 'to-come' ? 'To come' : trackStops.chipLabel(s)) + '</span>';
+    }).join('')
+      + '<span class="flow-key"><svg class="flow-key-line" viewBox="0 0 28 10" aria-hidden="true"><g class="flow-arrow"><path d="M1 5h20" marker-end="url(#flow-head)"/></g></svg>Cannot start before</span>'
+      + '<span class="flow-key"><svg class="flow-key-line" viewBox="0 0 28 10" aria-hidden="true"><g class="flow-arrow is-done"><path d="M1 5h20" marker-end="url(#flow-head-done)"/></g></svg>Done, holds nothing</span>'
+      + '<span class="flow-key"><svg class="flow-key-line" viewBox="0 0 28 10" aria-hidden="true"><line class="flow-wait-line" x1="1" y1="5" x2="27" y2="5"/></svg>Shared wait</span></div>';
+  } else {
+    html += '<p class="empty-state">No work has a track yet. A session sets one when its grill closes.</p>';
+  }
+  var n = trackless.length;
+  if (n) html += '<p class="flow-trackless"><a href="/">' + (n === 1 ? '1 work has no track' : n + ' works have no track') + '</a></p>';
+  return { html: html };
+}
+
+export const flowScript = `
+var flowHtml = null;
+
+function flowMount() {
+  return document.querySelector('section#flow');
+}
+
+function paintFlow(html) {
+  var mount = flowMount();
+  if (!mount || html === flowHtml) return;
+  var map = mount.querySelector('div.flow-map');
+  var left = map ? map.scrollLeft : 0;
+  mount.innerHTML = html;
+  flowHtml = html;
+  var fresh = mount.querySelector('div.flow-map');
+  if (fresh && left) fresh.scrollLeft = left;
+}
+`;

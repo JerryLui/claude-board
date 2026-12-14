@@ -28,7 +28,7 @@
 // start time, so it never inherits a round or revives a card.
 
 import { randomBytes } from 'node:crypto';
-import { CARD_ORDER_KINDS, isUtcIso, roundWantsAnswer, sameStart, sessionsMovedOn } from './missions.mjs';
+import { CARD_ORDER_KINDS, handStartedDone, isUtcIso, roundWantsAnswer, sameStart, sessionsMovedOn } from './missions.mjs';
 import { questionBlocks } from './badge.mjs';
 import { folderName } from './indexpage.mjs';
 
@@ -365,7 +365,8 @@ export function createSessionList({ now = Date.now, onChange = () => {} } = {}) 
  * its last launch ended. A session a mission launched is that mission's card, never a tab,
  * even once the mission has moved on while its process lingers; the pid covers it under a
  * new id before its next beat binds that (a `/clear`). A session that left its mission
- * (`session: { ended, leftAt }`, src/missions.mjs `leaveMission`) is a tab again (ADR 141). */
+ * (`session: { ended, leftAt }`, src/missions.mjs `leaveMission`) is a tab again (ADR 141),
+ * and so is a hand-started work's once it has no step left (`handStartedDone`). */
 function missionSessions(missions) {
   const ids = new Set();
   const pids = new Set();
@@ -375,7 +376,7 @@ function missionSessions(missions) {
   };
   for (const m of missions) {
     const s = m && m.session;
-    if (!isObject(s)) continue;
+    if (!isObject(s) || handStartedDone(m)) continue;
     add(s);
     if (isObject(s.ended) && !s.leftAt) add(s.ended);
   }

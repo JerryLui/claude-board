@@ -17,7 +17,7 @@ import { spawnSync } from 'node:child_process';
 // empty allowlist on purpose. Imported rather than copied so the two cannot drift.
 import { DEFAULT_REF_ROOTS } from '../src/resolve.mjs';
 import { check, listFiles, repoRoot, writeStub } from './support.mjs';
-import { runInstallCheck, installScript, uninstallScript, workDir, launchAgentsDir, logDir, binDir, appDir, storeDir, storeBoardFile, storeBoardContent, pomodoroFile, claudeStub, codexStub, launchctlStub, claudeLog, claudeState, codexLog, codexState, launchctlLog, healthPort, secretFile, skillsDir, installedSkill, installedAgentsSkill, opencodeConfig, env, runInstall, fakeHomeUnderWorkDir, quietStubs } from './install-harness.mjs';
+import { runInstallCheck, installScript, uninstallScript, workDir, launchAgentsDir, logDir, binDir, appDir, storeDir, storeBoardFile, storeBoardContent, pomodoroFile, claudeStub, codexStub, launchctlStub, claudeLog, claudeState, codexLog, codexState, launchctlLog, healthPort, secretFile, skillsDir, installedSkill, installedTrackSkill, installedAgentsSkill, installedAgentsTrackSkill, opencodeConfig, env, runInstall, fakeHomeUnderWorkDir, quietStubs } from './install-harness.mjs';
 
 async function main() {
   const first = runInstall();
@@ -688,13 +688,16 @@ async function main() {
     });
   });
 
-  await check('one mcp line names every client served, and one manual line every copy', async () => {
+  await check('one mcp line names every client served, and one skills line every copy of both skills', async () => {
     assert.match(second.stdout, /registered with claude, codex, opencode$/m);
     assert.equal(readFileSync(installedAgentsSkill, 'utf8'), readFileSync(installedSkill, 'utf8'), 'the Codex copy is the same manual');
-    const manualLine = second.stdout.split('\n').find(l => /manual/.test(l) && /installed/.test(l));
-    assert.ok(manualLine, 'a manual step line');
-    assert.match(manualLine, /\.claude\/skills\/claude-board\/SKILL\.md|skills\/claude-board\/SKILL\.md/);
-    assert.match(manualLine, /agents-skills\/claude-board\/SKILL\.md/);
+    assert.equal(readFileSync(installedAgentsTrackSkill, 'utf8'), readFileSync(installedTrackSkill, 'utf8'), 'the Codex copy is the same track skill');
+    const skillsLine = second.stdout.split('\n').find(l => /skills/.test(l) && /installed/.test(l));
+    assert.ok(skillsLine, 'a skills step line');
+    for (const skill of ['claude-board', 'track']) {
+      assert.match(skillsLine, new RegExp(`(?<!agents-)skills/${skill}/SKILL\\.md`));
+      assert.match(skillsLine, new RegExp(`agents-skills/${skill}/SKILL\\.md`));
+    }
   });
 
   await check('launchd is (re)loaded idempotently: bootout/bootstrap/enable/kickstart each run, never the real launchctl', async () => {
@@ -848,12 +851,80 @@ async function main() {
     assert.equal(readFileSync(installedSkill, 'utf8'), shipped, 'the installed manual must be a byte-for-byte copy of the clone\'s');
   });
 
-  await check('a reinstall overwrites an edited copy of the manual rather than preserving it', async () => {
-    writeFileSync(installedSkill, '# drifted\n');
-    const r = spawnSync('bash', [installScript], { env: { ...env, ...quietStubs('skill-overwrite') }, encoding: 'utf8' });
-    assert.equal(r.status, 0, `stdout:\n${r.stdout}\nstderr:\n${r.stderr}`);
+  // ADR.md entry 166: a session runs the track command from the skill's text alone, so the
+  // copy names it as this Mac runs it, the pinned node and this clone's bin/track.mjs.
+  await check('install writes the track skill with this Mac\'s track command in place of every @TRACK@, and the command it names runs', async () => {
+    assert.ok(existsSync(installedTrackSkill), `install.sh must write ${installedTrackSkill}`);
+    const installed = readFileSync(installedTrackSkill, 'utf8');
+    const shipped = readFileSync(path.join(repoRoot, 'skills', 'track', 'SKILL.md'), 'utf8');
+    const cmd = installed.match(/`(.+) show <key>`/)?.[1];
+    assert.ok(cmd, 'the installed skill names its show command');
+    assert.ok(cmd.includes(path.join(repoRoot, 'bin', 'track.mjs')), `the command is this clone's bin/track.mjs: ${cmd}`);
+    assert.equal(installed, shipped.replaceAll('@TRACK@', cmd), 'the copy is the clone\'s with every @TRACK@ written in, and nothing else changed');
+    const r = spawnSync('sh', ['-c', cmd], { encoding: 'utf8' });
+    assert.equal(r.status, 64, `the named command must run on this Mac and answer its usage:\n${r.stderr}`);
+    assert.match(r.stderr, /^usage: node bin\/track\.mjs set <key>/m);
+  });
+
+  await check('install.sh and uninstall.sh tell an installed skill copy by the same test, byte for byte: what the install writes the uninstall takes back', async () => {
+    const block = src => src.match(/\n(# --- BEGIN installed-skill test .*?\n# --- END installed-skill test ---)\n/s)?.[1];
+    const installBlock = block(readFileSync(installScript, 'utf8'));
+    const uninstallBlock = block(readFileSync(uninstallScript, 'utf8'));
+    assert.ok(installBlock && installBlock.includes('is_installed_skill()'), 'install.sh must still carry the installed-skill test where this can read it');
+    assert.ok(uninstallBlock && uninstallBlock.includes('is_installed_skill()'), 'uninstall.sh must still carry the installed-skill test where this can read it');
+    assert.equal(uninstallBlock, installBlock, 'the installed-skill test has drifted between the two scripts');
+  });
+
+  // The marker line is what makes a copy the install's (ADR.md entry 166), so an edit that
+  // keeps it is still overwritten; the manual's older marker, from installs before
+  // 2026-10-06, must upgrade the same way.
+  await check('a reinstall overwrites an edited copy of the manual that carries its marker, the current one or the older one', async () => {
     const shipped = readFileSync(path.join(repoRoot, 'skills', 'claude-board', 'SKILL.md'), 'utf8');
-    assert.equal(readFileSync(installedSkill, 'utf8'), shipped, 'an edited copy must be replaced by the clone\'s');
+    for (const marker of [
+      "<!-- Copied by install.sh from the clone's skills/claude-board/SKILL.md; edit it there. -->",
+      "<!-- Installed by claude-board's install.sh from skills/claude-board/SKILL.md in the clone.\n     Edits here are overwritten by the next install; change it in the clone instead. -->",
+    ]) {
+      writeFileSync(installedSkill, `---\nname: claude-board\n---\n\n${marker}\n\n# drifted\n`);
+      const r = spawnSync('bash', [installScript], { env: { ...env, ...quietStubs('skill-overwrite') }, encoding: 'utf8' });
+      assert.equal(r.status, 0, `stdout:\n${r.stdout}\nstderr:\n${r.stderr}`);
+      assert.equal(readFileSync(installedSkill, 'utf8'), shipped, `an edited copy carrying ${marker.split('\n')[0]} must be replaced by the clone's`);
+    }
+  });
+
+  // ADR.md entry 166: a personal skill that happens to share a shipped skill's name is the user's file,
+  // not a copy of ours; the install leaves it in every destination, says so, and succeeds.
+  await check('a personal skill named track, with no marker, is left byte for byte by the install in each destination, which warns and succeeds; a marked copy there is overwritten', async () => {
+    const skills = path.join(workDir, 'skills-personal-track');
+    const agentsSkills = path.join(workDir, 'agents-skills-personal-track');
+    const targets = [path.join(skills, 'track', 'SKILL.md'), path.join(agentsSkills, 'track', 'SKILL.md')];
+    const run = () => spawnSync('bash', [installScript], {
+      env: { ...env, ...quietStubs('personal-track'), CLAUDE_BOARD_SKILLS_DIR: skills, CLAUDE_BOARD_AGENTS_SKILLS_DIR: agentsSkills },
+      encoding: 'utf8',
+    });
+    const personal = '---\nname: track\ndescription: my own running log\n---\n\n# track\n\nLog the miles.\n';
+    for (const target of targets) {
+      mkdirSync(path.dirname(target), { recursive: true });
+      writeFileSync(target, personal);
+    }
+    const r = run();
+    assert.equal(r.status, 0, `a personal skill must not fail the install:\nstdout:\n${r.stdout}\nstderr:\n${r.stderr}`);
+    for (const target of targets) {
+      assert.equal(readFileSync(target, 'utf8'), personal, `${target} must be left byte for byte`);
+      const shown = path.relative(workDir, target);
+      assert.match(r.stderr, new RegExp(`skills.*${shown.replaceAll('.', '\\.')} alone`), `the install must warn naming ${target}:\n${r.stderr}`);
+    }
+    assert.match(r.stderr, /move it away and run \.\/install\.sh again/, 'and say what to do');
+    assert.ok(existsSync(path.join(skills, 'claude-board', 'SKILL.md')), 'the manual beside it still installs');
+
+    const ours = readFileSync(installedTrackSkill, 'utf8');
+    for (const target of targets) {
+      writeFileSync(target, "<!-- Copied by install.sh from the clone's skills/track/SKILL.md, an older copy. -->\n");
+    }
+    const again = run();
+    assert.equal(again.status, 0, `stdout:\n${again.stdout}\nstderr:\n${again.stderr}`);
+    for (const target of targets) {
+      assert.equal(readFileSync(target, 'utf8'), ours, `the marked copy at ${target} must be overwritten with this install's`);
+    }
   });
 
   await check('a missing manual warns without failing the install', async () => {
@@ -870,10 +941,11 @@ async function main() {
       encoding: 'utf8',
     });
     assert.equal(r.status, 0, `a clone with no manual must still install:\nstdout:\n${r.stdout}\nstderr:\n${r.stderr}`);
-    // Styled as a warned "manual" step now rather than a literal "warning:" line -- the
+    // Styled as a warned "skills" step now rather than a literal "warning:" line -- the
     // glyph and colour carry that now, so this checks the step is warned and named, not
     // the word itself.
-    assert.match(r.stderr, /manual.*is missing/s, 'a missing manual must be announced, not silent');
+    assert.match(r.stderr, /skills.*skills\/claude-board\/SKILL\.md is missing/s, 'a missing manual must be announced, not silent');
+    assert.match(r.stderr, /skills.*skills\/track\/SKILL\.md is missing/s, 'and so must a missing track skill');
   });
 
 
@@ -915,11 +987,12 @@ async function main() {
     assert.match(uninstallResult.stdout, /Privacy & Security/, 'uninstall must tell the user about the settings entry it cannot remove');
   });
 
-  await check('uninstall removes the manual it installed, and only that', async () => {
+  await check('uninstall removes the skills it installed, and only those', async () => {
     // Symmetric with the launcher bundle above: what install.sh authored at that path,
     // uninstall takes back. The directory itself is not this repo's, so a neighbour file
     // must survive -- and does, because the rmdir is the non-forcing kind.
     assert.ok(!existsSync(installedSkill), 'the installed manual must be gone after uninstall');
+    assert.ok(!existsSync(path.dirname(installedTrackSkill)), 'the installed track skill and its emptied folder must be gone after uninstall');
     assert.ok(existsSync(neighbourSkillFile), 'a file the user put beside it must survive');
     assert.equal(readFileSync(neighbourSkillFile, 'utf8'), neighbourSkillContent, 'and be untouched');
   });
@@ -936,6 +1009,7 @@ async function main() {
     assert.ok(!cfg.mcp || !('claude-board' in cfg.mcp), 'the OpenCode entry must be removed');
     assert.equal(cfg.$schema, 'https://opencode.ai/config.json', 'and the file, which is OpenCode\'s, stays');
     assert.ok(!existsSync(installedAgentsSkill), 'the ~/.agents/skills copy must be gone');
+    assert.ok(!existsSync(installedAgentsTrackSkill), 'and so must its copy of the track skill');
     assert.match(uninstallResult.stdout, /removed from claude, codex, opencode$/m, `one mcp line naming every client:\n${uninstallResult.stdout}`);
   });
 
@@ -991,7 +1065,7 @@ async function main() {
     // `cleanup` (the stale serve_roots record) is deliberately excluded: this run's
     // fixture never plants that record, so the step is silent by design (see the
     // dedicated checks above for that case both ways).
-    for (const step of ['job', 'plist', 'launcher', 'mcp', 'pomodoro', 'manual']) {
+    for (const step of ['job', 'plist', 'launcher', 'mcp', 'pomodoro', 'skills']) {
       assert.match(
         uninstallResult.stdout,
         new RegExp(`^  \\u2713  ${step}\\b`, 'm'),
@@ -1049,6 +1123,47 @@ async function main() {
       !r.stdout.includes(path.join(home, 'Library', 'Application Support', 'claude-board')),
       'and must not name the default one it does not use',
     );
+  });
+
+  // ADR.md entry 166: only a copy carrying the install's marker is the uninstall's to take back.
+  await check('uninstall leaves a personal skill named track in each destination, says so, and removes the marked copies beside it', async () => {
+    const home = fakeHomeUnderWorkDir('uninstall-personal-track-');
+    const skills = path.join(home, 'skills');
+    const agentsSkills = path.join(home, 'agents-skills');
+    const personal = '---\nname: track\ndescription: my own running log\n---\n\n# track\n\nLog the miles.\n';
+    const personalFiles = [path.join(skills, 'track', 'SKILL.md'), path.join(agentsSkills, 'track', 'SKILL.md')];
+    const marked = {
+      [path.join(skills, 'claude-board', 'SKILL.md')]: readFileSync(path.join(repoRoot, 'skills', 'claude-board', 'SKILL.md'), 'utf8'),
+      [path.join(agentsSkills, 'claude-board', 'SKILL.md')]: "<!-- Installed by claude-board's install.sh from skills/claude-board/SKILL.md in the clone.\n     Edits here are overwritten by the next install; change it in the clone instead. -->\n",
+    };
+    for (const [file, content] of [...personalFiles.map(f => [f, personal]), ...Object.entries(marked)]) {
+      mkdirSync(path.dirname(file), { recursive: true });
+      writeFileSync(file, content);
+    }
+    const r = spawnSync('bash', [uninstallScript], {
+      env: {
+        ...env,
+        ...quietStubs('uninstall-personal-track'),
+        HOME: home,
+        CLAUDE_BOARD_LAUNCH_AGENTS_DIR: path.join(home, 'LaunchAgents'),
+        CLAUDE_BOARD_LOG_DIR: path.join(home, 'Logs'),
+        CLAUDE_BOARD_APP_DIR: path.join(home, 'Applications'),
+        CLAUDE_BOARD_HOME: path.join(home, 'Store'),
+        CLAUDE_BOARD_SECRET_FILE: path.join(home, 'config', 'claude-board', 'secret'),
+        CLAUDE_BOARD_CHECKOUT_DIR: path.join(home, 'checkout'),
+        CLAUDE_BOARD_SKILLS_DIR: skills,
+        CLAUDE_BOARD_AGENTS_SKILLS_DIR: agentsSkills,
+      },
+      encoding: 'utf8',
+    });
+    assert.equal(r.status, 0, `stdout:\n${r.stdout}\nstderr:\n${r.stderr}`);
+    for (const file of personalFiles) {
+      assert.equal(readFileSync(file, 'utf8'), personal, `${file} must be left byte for byte`);
+      assert.match(r.stdout, new RegExp(`skills.*left alone: not ours.*${file.replaceAll('.', '\\.')}`), `the uninstall must name ${file} as left:\n${r.stdout}`);
+    }
+    for (const file of Object.keys(marked)) {
+      assert.ok(!existsSync(path.dirname(file)), `the marked copy ${file} and its emptied folder must be gone`);
+    }
   });
 
   // ADR.md entry 5: install.sh no longer installs `/grill` or any other

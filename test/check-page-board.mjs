@@ -27,16 +27,21 @@
 // scroll-spy fires and a real <dialog> opens at 100vh is a real-browser question.
 
 import assert from 'node:assert/strict';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import { createBoard, addRound, amendRound, applySubmit, abandonOpenRounds, resolveComments } from '../src/board.mjs';
 import {
   renderBoardPage, renderRoundSection, renderBlock, groupCommentsByBlock, stageAgentScript, COMMENT_ICON,
 } from '../src/render.mjs';
 // The daemon's own push builders, so a push here is byte for byte what it broadcasts.
-import { buildRoundPushPayload, buildSubmittedPushPayload } from '../src/server.mjs';
+import { buildRoundPushPayload, buildSubmittedPushPayload, startServer } from '../src/server.mjs';
+import { SECRET_HEADER } from '../src/secret.mjs';
 import { styles } from '../src/styles.mjs';
 import { PAGE_SEND_EXPIRED_LABEL, PAGE_SEND_EXPIRED_TITLE, PILL_READONLY_TITLE } from '../src/badge.mjs';
 import { parseHTML, StandInEvent, withFrameClock } from './dom-stand-in.mjs';
-import { boardDataOf, check, checkAsync, finish, flush, inlineColorScheme, pageHarness } from './support.mjs';
+import {
+  boardDataOf, check, checkAsync, finish, flush, inlineColorScheme, pageHarness, postBoard, rawRequest, secretHome, waitFor, writeHeaders, writeStub,
+} from './support.mjs';
 
 const {
   loadBoard, loadBoardWithEventSource, withFetchCapture, enableCommentMode,
@@ -1938,5 +1943,220 @@ await checkAsync('the expired Send label survives the flush it announces (ablati
   assert.equal(frozen.title, PAGE_SEND_EXPIRED_TITLE);
   assert.equal(frozen.disabled, true);
 });
+
+// =================================================================================
+// The track bar under the header: a board linked to a work with a track draws the
+// work's full bar, its current step's holder, its one line and the link to its track
+// page, once per board, on the page the daemon serves (src/server.mjs's handleGetPage),
+// and a tab's resync takes it from the page it reads. Against a daemon on a temporary
+// store; the PATH stub and the day-long grace keep any banner off the screen.
+// =================================================================================
+
+{
+  const { home: trackWork, secret: SECRET } = secretHome('claude-board-round-track-', { secret: 'e'.repeat(64), setHome: false });
+  const home = path.join(trackWork, 'store');
+  mkdirSync(home, { recursive: true });
+  process.env.CLAUDE_BOARD_HOME = home;
+  process.env.CLAUDE_BOARD_STRANDED_GRACE_MS = String(24 * 60 * 60 * 1000);
+  const stubDir = path.join(trackWork, 'bin');
+  writeStub(stubDir, 'osascript', '#!/bin/sh\nexit 0\n');
+  process.env.PATH = `${stubDir}:${process.env.PATH}`;
+  const { server, port } = await startServer({ home, port: 0 });
+
+  const post = async (route, body) => {
+    const r = await rawRequest(port, 'POST', route, { headers: writeHeaders(SECRET), body: JSON.stringify(body) });
+    assert.equal(r.status, 200, `setup: ${route} answered ${r.status}: ${r.body}`);
+    return JSON.parse(r.body);
+  };
+  const served = async (id, query = '') => {
+    const r = await rawRequest(port, 'GET', `/b/${id}${query}`, { headers: { [SECRET_HEADER]: SECRET } });
+    assert.equal(r.status, 200, `setup: GET /b/${id}${query} answered ${r.status}`);
+    return r.body;
+  };
+  const QUESTION = { kind: 'question', prompt: 'Merge it?', widget: 'single', options: [{ label: 'Yes' }, { label: 'No' }] };
+  const NOTE = { kind: 'markdown', text: 'Where the work stands.' };
+  const STEPS = [
+    { id: 'deploy-test', label: 'Deployed to test', kind: 'deploy', holder: 'agent', state: 'done' },
+    { id: 'merge-fix', label: 'Merge the fix', kind: 'merge', holder: 'you', state: 'waiting', reason: 'pick the review depth' },
+    { id: 'apply-prod', label: 'Apply on production', kind: 'apply', holder: 'you' },
+    { id: 'drop-old', label: 'Delete the old instance', kind: 'check', holder: 'clock', waitsOn: 'date:2099-01-01' },
+  ];
+  const siblingsOf = el => {
+    const kids = [...el.parentElement.children];
+    const at = kids.indexOf(el);
+    return [kids[at - 1], kids[at + 1]].map(k => `${k.tag}.${k.className}`);
+  };
+  const trackOf = document => {
+    const bars = document.querySelectorAll('.round-track');
+    if (!bars.length) return null;
+    assert.equal(bars.length, 1, 'one bar a board');
+    const bar = bars[0];
+    const chip = bar.querySelector('.round-track-row .track-chip');
+    return {
+      href: bar.querySelector('a.track-bar').getAttribute('href'),
+      form: bar.querySelector('a.track-bar').getAttribute('data-form'),
+      stops: bar.querySelectorAll('.track-stop').map(s => s.getAttribute('title')),
+      done: bar.querySelectorAll('.track-stop.reads-done').length,
+      current: bar.querySelectorAll('.track-stop.track-current').map(s => s.getAttribute('title')),
+      chip: chip ? chip.textContent : null,
+      line: bar.querySelector('.round-track-line').textContent,
+      open: [bar.querySelector('a.round-track-open').textContent, bar.querySelector('a.round-track-open').getAttribute('href')],
+      underHead: siblingsOf(bar).join(' '),
+    };
+  };
+  const FIRST = {
+    href: '/track/ROUND_TRACK',
+    form: 'full',
+    stops: [
+      'Step 1 of 4: Deployed to test, done',
+      'Step 2 of 4: Merge the fix, waits on you',
+      'Step 3 of 4: Apply on production, you, later',
+      'Step 4 of 4: Delete the old instance, on the clock',
+    ],
+    done: 1,
+    current: ['Step 2 of 4: Merge the fix, waits on you'],
+    chip: 'Waits on you',
+    line: '2 of 4 · Merge the fix, pick the review depth',
+    open: ['Open the track ›', '/track/ROUND_TRACK'],
+    underHead: 'header.board-head div.blocks',
+  };
+
+  try {
+    const tracked = await postBoard(port, SECRET, { title: 'Tracked board', mission: 'ROUND_TRACK', blocks: [NOTE] });
+    await post('/api/mission/ROUND_TRACK/track', { steps: STEPS });
+
+    await check('a board linked to a work with a track draws the track bar under the header in the page\'s first HTML: every step a stop, the done one ticked, the current one larger, its holder, the one line and the link to the track page (ablation: drop roundTrackMarkup from renderBoardPage and no bar is drawn)', async () => {
+      assert.deepEqual(trackOf(parseHTML(await served(tracked.boardId))), FIRST);
+    });
+
+    await check('a hand-started work\'s first track write makes the two boards its session posted the work\'s, the older and the newer, and both pages draw its bar', async () => {
+      const start = '2026-12-14T08:00:00Z';
+      const listed = { id: 'round-hand-tab', pid: process.pid, procStart: start, kind: 'interactive', jobId: null, cwd: '/Users/pm/work', login: null, name: null, status: 'idle', reason: null };
+      await post('/api/sessions', { intervalMs: 30_000, sessions: [listed] });
+      try {
+        const session = { pid: process.pid, procStart: start };
+        const older = await postBoard(port, SECRET, { title: 'Hand tab board', blocks: [NOTE, QUESTION], session });
+        const newer = await postBoard(port, SECRET, { title: 'Hand tab second board', blocks: [NOTE, QUESTION], session });
+        assert.notEqual(newer.boardId, older.boardId, 'setup: two boards');
+        for (const board of [older, newer]) assert.equal(trackOf(parseHTML(await served(board.boardId))), null, 'setup: no bar before the work');
+        await post('/api/mission/ROUND_HAND/track', { steps: STEPS, session: { id: 'round-hand-tab' } });
+        for (const board of [older, newer]) {
+          assert.deepEqual(trackOf(parseHTML(await served(board.boardId))), { ...FIRST, href: '/track/ROUND_HAND', open: ['Open the track ›', '/track/ROUND_HAND'] }, board.boardId);
+        }
+      } finally {
+        await post('/api/sessions', { intervalMs: 30_000, sessions: [] });
+      }
+    });
+
+    await check('a work whose every step is done draws the bar with every stop ticked, the all-done line and no holder', async () => {
+      const finished = await postBoard(port, SECRET, { title: 'Finished board', mission: 'ROUND_TRACK_DONE', blocks: [NOTE, QUESTION] });
+      await post('/api/mission/ROUND_TRACK_DONE/track', { steps: STEPS.map(s => ({ ...s, state: 'done', waitsOn: undefined })) });
+      const bar = trackOf(parseHTML(await served(finished.boardId)));
+      assert.deepEqual([bar.done, bar.current, bar.chip, bar.line], [4, [], null, '4 of 4 · all steps done']);
+    });
+
+    await check('a board of several rounds draws one bar, outside every round, on each round\'s page', async () => {
+      await postBoard(port, SECRET, { boardId: tracked.boardId, mission: 'ROUND_TRACK', blocks: [{ ...QUESTION, prompt: 'And deploy?' }] });
+      const document = loadBoard(await served(tracked.boardId));
+      assert.equal(document.querySelectorAll('.round').length, 2, 'setup: two rounds');
+      assert.deepEqual(trackOf(document), FIRST);
+      assert.equal(document.querySelector('.round-track').closest('.round'), null);
+      document.querySelector('.round-page[data-round="1"]').dispatchEvent(new StandInEvent('click'));
+      assert.equal(document.querySelector('.round-current').getAttribute('data-round'), '1', 'setup: flipped to round 1');
+      assert.deepEqual(trackOf(document), FIRST);
+    });
+
+    await check('a board linked to no work, to a work with no track, to a key with no stored record or to a record that does not read draws no bar, the last saying so on the daemon\'s log', async () => {
+      const unlinked = await postBoard(port, SECRET, { title: 'Unlinked board', blocks: [NOTE, QUESTION] });
+      const trackless = await postBoard(port, SECRET, { title: 'Trackless board', mission: 'ROUND_TRACKLESS', blocks: [NOTE, QUESTION] });
+      const gone = await postBoard(port, SECRET, { title: 'Gone board', mission: 'ROUND_GONE', blocks: [NOTE, QUESTION] });
+      rmSync(path.join(home, 'missions', 'ROUND_GONE.json'));
+      const corrupt = await postBoard(port, SECRET, { title: 'Corrupt board', mission: 'ROUND_CORRUPT', blocks: [NOTE, QUESTION] });
+      const corruptRecord = path.join(home, 'missions', 'ROUND_CORRUPT.json');
+      writeFileSync(corruptRecord, '{');
+      const logged = [];
+      const error = console.error;
+      console.error = (...args) => logged.push(args.join(' '));
+      try {
+        for (const id of [unlinked.boardId, trackless.boardId, gone.boardId, corrupt.boardId]) {
+          assert.equal(trackOf(parseHTML(await served(id))), null, id);
+        }
+      } finally {
+        console.error = error;
+        rmSync(corruptRecord);
+      }
+      assert.deepEqual(logged.map(line => line.split(': ').slice(0, 2).join(': ')), [`claude-board: mission ROUND_CORRUPT could not be read for board ${corrupt.boardId}'s track bar`]);
+      assert.equal((await served(unlinked.boardId)).includes('round-track'), false, 'no bar markup at all on an unlinked board');
+    });
+
+    await check('the archived file and a downloaded round hold no bar: a track is live state', async () => {
+      const archived = readFileSync(path.join(home, 'pages', `${tracked.boardId}.html`), 'utf8');
+      assert.equal(parseHTML(archived).querySelector('.round-track'), null, 'the archive, written at the last post, after the track was set');
+      const original = { create: URL.createObjectURL, timeout: globalThis.setTimeout };
+      const saved = [];
+      URL.createObjectURL = blob => { saved.push(blob); return `blob:stub/${saved.length}`; };
+      globalThis.setTimeout = (fn, ms, ...rest) => (ms >= 1000 ? 0 : original.timeout(fn, ms, ...rest));
+      try {
+        const document = loadBoard(await served(tracked.boardId));
+        assert.ok(document.querySelector('.round-track'), 'setup: the page draws the bar');
+        document.querySelector('.round-current .round-download').dispatchEvent(new StandInEvent('click'));
+        await waitFor(() => saved.length, { what: 'the round\'s file' });
+        const file = parseHTML(await saved[0].text());
+        assert.ok(file.querySelector('.round'), 'setup: the file holds the round');
+        assert.equal(file.querySelector('.round-track'), null);
+      } finally {
+        URL.createObjectURL = original.create;
+        globalThis.setTimeout = original.timeout;
+      }
+    });
+
+    await check('a round drawn full page leaves the bar out of its flow, and a flip to an ordinary round shows it', async () => {
+      const mixed = await postBoard(port, SECRET, { title: 'Mixed board', mission: 'ROUND_TRACK_PAGE', blocks: [{ kind: 'html', html: ARTIFACT }] });
+      await post('/api/mission/ROUND_TRACK_PAGE/track', { steps: STEPS });
+      await postBoard(port, SECRET, { boardId: mixed.boardId, mission: 'ROUND_TRACK_PAGE', blocks: [QUESTION] });
+      const document = loadBoard(await served(mixed.boardId));
+      assert.notEqual(computed(document.querySelector('.round-track'), 'display'), 'none', 'round 2 asks a question: the bar shows');
+      document.querySelector('.round-page[data-round="1"]').dispatchEvent(new StandInEvent('click'));
+      assert.equal(document.body.classList.contains('page-board'), true, 'setup: round 1 is drawn full page');
+      assert.equal(computed(document.querySelector('.round-track'), 'display'), 'none');
+    });
+
+    await checkAsync('a tab\'s resync redraws the bar from the page it reads: a moved step, a track set since load, a track gone (ablation: drop applyRoundTrack from resync and the bar stays as loaded)', async () => {
+      const resyncTo = async (es, id) => withResync(es, 'awaitExpired', JSON.stringify({ round: 1 }), await served(id, '?stages=held'));
+
+      const open = loadBoardWithEventSource(await served(tracked.boardId));
+      await post('/api/mission/ROUND_TRACK/step/merge-fix', { state: 'done' });
+      await resyncTo(open.es, tracked.boardId);
+      assert.deepEqual(trackOf(open.document), {
+        ...FIRST,
+        stops: [
+          'Step 1 of 4: Deployed to test, done',
+          'Step 2 of 4: Merge the fix, done',
+          'Step 3 of 4: Apply on production, waits on you',
+          'Step 4 of 4: Delete the old instance, on the clock',
+        ],
+        done: 2,
+        current: ['Step 3 of 4: Apply on production, waits on you'],
+        line: '3 of 4 · Apply on production',
+      });
+
+      const later = await postBoard(port, SECRET, { title: 'Track set later', mission: 'ROUND_TRACK_LATER', blocks: [NOTE, QUESTION] });
+      const gains = loadBoardWithEventSource(await served(later.boardId));
+      assert.equal(trackOf(gains.document), null, 'setup: no track at load');
+      await post('/api/mission/ROUND_TRACK_LATER/track', { steps: STEPS });
+      await resyncTo(gains.es, later.boardId);
+      assert.deepEqual(trackOf(gains.document), { ...FIRST, href: '/track/ROUND_TRACK_LATER', open: ['Open the track ›', '/track/ROUND_TRACK_LATER'] });
+
+      await post('/api/mission/ROUND_TRACK_LATER/track', { steps: [] });
+      await resyncTo(gains.es, later.boardId);
+      assert.equal(trackOf(gains.document), null);
+    });
+  } finally {
+    server.close();
+    server.closeIdleConnections?.();
+    server.closeAllConnections?.();
+    rmSync(trackWork, { recursive: true, force: true });
+  }
+}
 
 await finish('page-board', { failText: n => `${n} page-board check(s) failed` });

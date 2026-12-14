@@ -1,9 +1,9 @@
 #!/bin/bash
 # Fresh clone -> running service, in one idempotent command. macOS only.
 #
-# Installs four things, all outside this repo. ADR.md entries 5 and 11 fix that
-# boundary: the service, its credential, and the manual for its one tool -- never a
-# caller of them.
+# Installs four things, all outside this repo. ADR.md entries 5, 11 and 166 fix that
+# boundary: the service, its credential, the manual for its one tool and the skill for
+# its one command -- never a caller of them.
 #
 #   1b. ~/Applications/claude-board.app -- launcher bundle, ad-hoc signed under
 #       $BUNDLE_ID, with a COPY of bin/daemon.mjs and src/ staged inside the
@@ -18,8 +18,9 @@
 #       ~/.config/opencode/opencode.json. The Codex and OpenCode registrations carry
 #       CLAUDE_BOARD_CLIENT, the interactivity declaration bin/mcp.mjs needs from a
 #       client that exports no entrypoint of its own (ADR.md entry 116).
-#   6.  skills/claude-board/SKILL.md -> ~/.claude/skills/claude-board/ (read by Claude
-#       Code and OpenCode), and -> ~/.agents/skills/claude-board/ when Codex is found.
+#   6.  skills/claude-board/SKILL.md and skills/track/SKILL.md -> ~/.claude/skills/<name>/
+#       (read by Claude Code and OpenCode), and -> ~/.agents/skills/<name>/ when Codex is
+#       found.
 #
 # A run that starts under the Claude Code plugin cache installs a fifth thing first:
 # a checkout of itself (default ~/Library/Application Support/claude-board-checkout),
@@ -355,9 +356,7 @@ CC_CMD="${CLAUDE_BOARD_CC:-cc}"
 CODESIGN_CMD="${CLAUDE_BOARD_CODESIGN:-codesign}"
 SKILLS_DIR="${CLAUDE_BOARD_SKILLS_DIR:-$HOME/.claude/skills}"
 AGENTS_SKILLS_DIR="${CLAUDE_BOARD_AGENTS_SKILLS_DIR:-$HOME/.agents/skills}"
-SKILL_SRC="$REPO_DIR/skills/claude-board/SKILL.md"
-SKILL_DEST_DIR="$SKILLS_DIR/claude-board"
-AGENTS_SKILL_DEST_DIR="$AGENTS_SKILLS_DIR/claude-board"
+SHIPPED_SKILLS="claude-board track"
 
 # Needed before the roots/store/port resolution just below, which now carries a previous
 # choice forward by reading it back from here rather than from the plist -- see that
@@ -1660,34 +1659,70 @@ JS
 fi
 cbs_step_ok "mcp" "registered with $REGISTERED_WITH"
 
-# --- 6. The manual ---------------------------------------------------------
-# skills/claude-board/SKILL.md -> where Claude Code looks for a personal skill, which
-# OpenCode reads too; Codex reads ~/.agents/skills instead, so a second copy lands there
-# when Codex was found. Not a caller (ADR.md entries 5 and 11): it teaches the `ask` tool's
-# call shape, blocks, widgets, packet and failure modes, and decides nothing about when to
-# ask, so callers name it and keep only what is specific to them.
+# --- 6. The skills ---------------------------------------------------------
+# skills/claude-board/SKILL.md and skills/track/SKILL.md -> where Claude Code looks for a
+# personal skill, which OpenCode reads too; Codex reads ~/.agents/skills instead, so a
+# second copy of each lands there when Codex was found. Neither is a caller (ADR.md entries
+# 5, 11 and 166): the manual teaches the `ask` tool's call shape, blocks, widgets, packet
+# and failure modes, and the track skill the one command a session sets a work's steps
+# through. A skill is static text, so every @TRACK@ in a copy becomes that command as this
+# Mac runs it: the pinned node and this clone's bin/track.mjs.
 #
-# Unconditional overwrite -- no hash record, no did-they-edit-it branch. The file is this
-# repo's and a copy that quietly stops matching the shim is the failure this step prevents.
-# Non-fatal: a daemon and a registration are the install.
-MANUAL_DESTS=("$SKILL_DEST_DIR")
-[ "$HAVE_CODEX" -eq 1 ] && MANUAL_DESTS+=("$AGENTS_SKILL_DEST_DIR")
-if [ ! -f "$SKILL_SRC" ]; then
-  cbs_step_warn "manual" "$SKILL_SRC is missing"
-  cbs_detail "skills that name the claude-board skill will not find it"
-  cbs_detail "the daemon and the MCP registration are unaffected"
-else
-  MANUAL_INSTALLED=""
-  for _dest in "${MANUAL_DESTS[@]}"; do
-    if ! (mkdir -p "$_dest" && cp "$SKILL_SRC" "$_dest/SKILL.md"); then
-      cbs_step_warn "manual" "could not write $_dest/SKILL.md"
+# A copy this install wrote is overwritten -- no hash record, no did-they-edit-it branch: it
+# is this repo's, and a copy that quietly stops matching the shim is the failure this step
+# prevents. Which copy is ours is read off its marker line (is_installed_skill), so a
+# personal skill of the same name is left byte for byte, with a warning. Non-fatal: a daemon
+# and a registration are the install.
+shell_word() {
+  case "$1" in
+    ''|*[!A-Za-z0-9_./+:,=%-]*) printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")" ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+TRACK_CMD="$(shell_word "$NODE_BIN") $(shell_word "$REPO_DIR/bin/track.mjs")"
+write_skill() {  # SRC DEST
+  TRACK_CMD="$TRACK_CMD" awk '{
+    out = ""
+    while ((i = index($0, "@TRACK@")) > 0) { out = out substr($0, 1, i - 1) ENVIRON["TRACK_CMD"]; $0 = substr($0, i + 7) }
+    print out $0
+  }' "$1" > "$2"
+}
+# --- BEGIN installed-skill test (byte-identical in uninstall.sh) ---
+# True when skill file $1 is a copy this install wrote of the clone's skills/$2/SKILL.md: it
+# carries the marker line that file opens with, or the one the manual carried before
+# 2026-10-06, so an older install's manual still upgrades. Without either it is the user's.
+is_installed_skill() {  # FILE NAME
+  grep -qF -- "<!-- Copied by install.sh from the clone's skills/$2/SKILL.md" "$1" \
+    || grep -qF -- "<!-- Installed by claude-board's install.sh from skills/$2/SKILL.md in the clone." "$1"
+}
+# --- END installed-skill test ---
+SKILLS_INSTALLED=""
+for _skill in $SHIPPED_SKILLS; do
+  _src="$REPO_DIR/skills/$_skill/SKILL.md"
+  if [ ! -f "$_src" ]; then
+    cbs_step_warn "skills" "$_src is missing"
+    cbs_detail "skills that name the $_skill skill will not find it"
+    cbs_detail "the daemon and the MCP registration are unaffected"
+    continue
+  fi
+  _dests=("$SKILLS_DIR/$_skill")
+  [ "$HAVE_CODEX" -eq 1 ] && _dests+=("$AGENTS_SKILLS_DIR/$_skill")
+  for _dest in "${_dests[@]}"; do
+    if [ -e "$_dest/SKILL.md" ] && ! is_installed_skill "$_dest/SKILL.md" "$_skill"; then
+      cbs_step_warn "skills" "left $(display_path "$_dest/SKILL.md") alone: it is not a copy this install wrote"
+      cbs_detail "move it away and run ./install.sh again to install the $_skill skill"
+      cbs_detail "the daemon and the MCP registration are unaffected"
+      continue
+    fi
+    if ! (mkdir -p "$_dest" && write_skill "$_src" "$_dest/SKILL.md"); then
+      cbs_step_warn "skills" "could not write $_dest/SKILL.md"
       cbs_detail "the daemon and the MCP registration are unaffected"
     else
-      MANUAL_INSTALLED="${MANUAL_INSTALLED:+$MANUAL_INSTALLED, }$(display_path "$_dest/SKILL.md")"
+      SKILLS_INSTALLED="${SKILLS_INSTALLED:+$SKILLS_INSTALLED, }$(display_path "$_dest/SKILL.md")"
     fi
   done
-  [ -n "$MANUAL_INSTALLED" ] && cbs_step_ok "manual" "installed" "$MANUAL_INSTALLED"
-fi
+done
+[ -n "$SKILLS_INSTALLED" ] && cbs_step_ok "skills" "installed" "$SKILLS_INSTALLED"
 echo
 
 # Same proxy trap as the health gate above: with a proxy exported and no loopback

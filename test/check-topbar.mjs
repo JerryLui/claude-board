@@ -1,7 +1,7 @@
-// The two home views and their one top bar: Missions at `/`, the board's home page, and
-// the boards list at `/boards`, each under the bar src/indexpage.mjs's renderTopBar draws.
+// The three home views and their one top bar: Missions at `/`, the board's home page, Flow
+// at `/flow`, and the boards list at `/boards`, each under the bar src/indexpage.mjs's renderTopBar draws.
 // Markup level, against the pages a real daemon serves on an ephemeral port: the bar is
-// the same bytes on both views apart from which tab is on, the boards list keeps its
+// the same bytes on every view apart from which tab is on, the boards list keeps its
 // filter, and an old `/?q=` link lands on the boards list with its query. Where the bar
 // sits and how wide the list runs is layout, which test/browser-check-topbar.mjs measures
 // in a real Chrome (QUIRKS.md "The DOM stand-in's ceilings").
@@ -17,7 +17,7 @@ import { startServer } from '../src/server.mjs';
 import { renderBoardPage } from '../src/render.mjs';
 import { createBoard } from '../src/board.mjs';
 import { parseHTML } from './dom-stand-in.mjs';
-import { check, runMain, secretHome, writeStub, rawRequest, projectFor, postBoard } from './support.mjs';
+import { check, runMain, secretHome, writeStub, writeHeaders, rawRequest, projectFor, postBoard } from './support.mjs';
 
 const { home: workDir, secret: SECRET } = secretHome('claude-board-topbar-', { secret: 'e'.repeat(64), setHome: false });
 const home = path.join(workDir, 'store');
@@ -37,7 +37,7 @@ async function get(port, pathName) {
 }
 
 /** The bar's markup with the active tab's two marks taken off, so what is left is
- * everything that has to be the same on both views. */
+ * everything that has to be the same on every view. */
 function barWithoutActive(html) {
   const bar = html.match(BAR);
   assert.ok(bar, 'setup: the page carries the top bar');
@@ -57,21 +57,22 @@ async function main() {
     await postBoard(port, SECRET, { title: 'Alpha session', blocks: [NOTE('A')], cwd: projectFor(workDir, 'alpha') });
     await postBoard(port, SECRET, { title: 'Beta session', blocks: [NOTE('B')], cwd: projectFor(workDir, 'beta') });
 
-    await check('Missions and Boards serve the same top bar, apart from which tab is on', async () => {
-      const missions = await get(port, '/');
-      const boards = await get(port, '/boards');
-      assert.equal(missions.status, 200);
-      assert.equal(boards.status, 200);
-      assert.equal(barWithoutActive(missions.body), barWithoutActive(boards.body));
-
-      assert.deepEqual(tabs(parseHTML(missions.body)), [
-        { label: 'Missions', href: '/', on: true, current: 'page' },
-        { label: 'Boards', href: '/boards', on: false, current: null },
-      ]);
-      assert.deepEqual(tabs(parseHTML(boards.body)), [
-        { label: 'Missions', href: '/', on: false, current: null },
-        { label: 'Boards', href: '/boards', on: true, current: 'page' },
-      ]);
+    await check('Missions, Flow and Boards serve the same top bar, apart from which tab is on', async () => {
+      const views = [['missions', '/'], ['flow', '/flow'], ['boards', '/boards']];
+      const pages = {};
+      for (const [view, href] of views) {
+        pages[view] = await get(port, href);
+        assert.equal(pages[view].status, 200, href);
+      }
+      assert.equal(barWithoutActive(pages.flow.body), barWithoutActive(pages.missions.body));
+      assert.equal(barWithoutActive(pages.boards.body), barWithoutActive(pages.missions.body));
+      for (const [view] of views) {
+        assert.deepEqual(tabs(parseHTML(pages[view].body)), [
+          { label: 'Missions', href: '/', on: view === 'missions', current: view === 'missions' ? 'page' : null },
+          { label: 'Flow', href: '/flow', on: view === 'flow', current: view === 'flow' ? 'page' : null },
+          { label: 'Boards', href: '/boards', on: view === 'boards', current: view === 'boards' ? 'page' : null },
+        ], view);
+      }
     });
 
     await check('the bar is the board page\'s own header: its shell, mark, title, timer, Comment and theme', async () => {
@@ -88,8 +89,8 @@ async function main() {
       assert.equal(actions.querySelector('button#theme-toggle').outerHTML, boardDoc.querySelector('button#theme-toggle').outerHTML);
     });
 
-    await check('Comment sits in the bar disabled on both views, where nothing waits on a comment (ADR 46, 98)', async () => {
-      for (const p of ['/', '/boards']) {
+    await check('Comment sits in the bar disabled on every view, where nothing waits on a comment (ADR 46, 98)', async () => {
+      for (const p of ['/', '/flow', '/boards']) {
         const toggle = parseHTML((await get(port, p)).body).querySelector('button#comment-mode-toggle');
         assert.ok(toggle, `${p}: the Comment control is in the bar`);
         assert.equal(toggle.getAttribute('disabled'), '', `${p}: and is off`);
@@ -106,7 +107,7 @@ async function main() {
       await postBoard(port, SECRET, { title: 'Gamma session', blocks: [QUESTION('G?')], cwd: projectFor(workDir, 'gamma'), wait: true });
       const total = JSON.parse((await get(port, '/api/waiting')).body).total;
       assert.equal(total, 1, 'setup: one round waiting');
-      for (const p of ['/', '/boards']) {
+      for (const p of ['/', '/flow', '/boards']) {
         const count = parseHTML((await get(port, p)).body).querySelector('span#waiting-count');
         assert.equal(count.textContent, '1 waiting', p);
         assert.equal(count.getAttribute('hidden'), null, p);
@@ -142,6 +143,27 @@ async function main() {
         assert.equal(r.headers.location, to, from);
       }
       assert.equal((await get(port, '/')).status, 200, 'no q: Missions');
+    });
+
+    await check('Missions, Flow and a work\'s track page serve one bar, the timer\'s controls included, apart from which tab is on and whether Comment has a card to reach', async () => {
+      const write = async (route, body) => {
+        const r = await rawRequest(port, 'POST', route, { headers: writeHeaders(SECRET), body: JSON.stringify(body) });
+        assert.equal(r.status, 200, `setup: ${route} answered ${r.status}: ${r.body}`);
+      };
+      await write('/api/pomodoro/settings', { enabled: true });
+      await write('/api/mission/BAR_WORK', { title: 'One bar', state: 'working', phase: 'direct' });
+      await write('/api/mission/BAR_WORK/track', { steps: [{ id: 'ship', label: 'Ship it', kind: 'deploy', holder: 'agent', state: 'now' }] });
+      const bars = {};
+      for (const [view, href] of [['missions', '/'], ['flow', '/flow'], ['track', '/track/BAR_WORK']]) {
+        const page = await get(port, href);
+        assert.equal(page.status, 200, href);
+        bars[view] = barWithoutActive(page.body).replace(' disabled title="Nothing here is waiting on a comment"', '');
+        assert.ok(parseHTML(page.body).querySelector('header.board-head button#pomodoro-toggle'), `${view}: the timer's controls are in the bar`);
+      }
+      assert.equal(bars.flow, bars.missions);
+      assert.equal(bars.track, bars.missions);
+      assert.equal(parseHTML((await get(port, '/track/BAR_WORK')).body).querySelector('a.view-tab[aria-current="page"]').textContent, 'Missions',
+        'the track page is a page of Missions');
     });
   } finally {
     server.close();

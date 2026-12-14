@@ -64,7 +64,14 @@ async function main() {
         }
       });
 
-      await row('Missions opened after Boards: Home goes to Missions again', async note => {
+      await row('Flow opened, then a board: Home goes to Flow', async note => {
+        await open(`${origin}/flow`, 'document.title');
+        const href = await open(boardUrl);
+        note(`href ${href}`);
+        assert.equal(href, '/flow');
+      });
+
+      await row('Missions opened after Flow: Home goes to Missions again', async note => {
         await open(`${origin}/`, 'document.title');
         const href = await open(boardUrl);
         note(`href ${href}`);

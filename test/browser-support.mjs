@@ -499,6 +499,16 @@ export function manyRounds(count, { title, waiting = [], roundTitle, blocks }) {
   return board;
 }
 
+/** The box a press on `el` lands in, run in the page: its own, grown by an absolutely placed
+ * `::before` that is drawn and takes the pointer (QUIRKS.md, "An invisible hit area is no part
+ * of the element's box"). Spliced into a page expression by its source. */
+export function hitBox(el) {
+  var r = el.getBoundingClientRect(), b = getComputedStyle(el, '::before');
+  if (b.content === 'none' || b.position !== 'absolute' || b.display === 'none' || b.pointerEvents === 'none') return { width: r.width, height: r.height };
+  var out = function (side) { return Math.max(0, -(parseFloat(b[side]) || 0)); };
+  return { width: r.width + out('left') + out('right'), height: r.height + out('top') + out('bottom') };
+}
+
 /** What a finger trips on in the phone tab `tab` as it stands: every visible control under
  * 44px either way or past the window's edge, every field whose text is under the 16px iOS
  * zooms in on, what spills out of the window in no scroller of its own (a box that only clips
@@ -508,7 +518,9 @@ export function manyRounds(count, { title, waiting = [], roundTitle, blocks }) {
  * which of the `expected` selectors it measured. Two kinds of target are exempt, WCAG
  * 2.5.8's own exceptions: a link inside a sentence (its size is the line's), and a node of
  * a drawing (its size is the drawing's; the lens enlarges it). A mission card's link
- * counts as the card its box covers, a checkbox as its label. */
+ * counts as the card its box covers, a checkbox as its label, and a control with an
+ * absolutely placed `::before` past its edges (a phone's PR chip, a linked stop) as the
+ * hit area that draws. */
 export async function phoneFaults(tab, expected = []) {
   await tab.quiet();
   return tab.evalPage(`(function (expected) {
@@ -539,9 +551,10 @@ export async function phoneFaults(tab, expected = []) {
     var out = { count: controls.length, small: [], zooms: [], spill: [], covered: [],
       saw: expected.filter(function (sel) { return controls.some(function (el) { return el.matches(sel); }); }),
       scrollW: root.scrollWidth, innerW: innerWidth };
+    ${hitBox.toString()}
     controls.forEach(function (el) {
       var box = (el.matches('.mission-link') && el.closest('.mission-card')) || (el.matches('input[type=checkbox]') && el.closest('label')) || el;
-      var r = box.getBoundingClientRect();
+      var r = hitBox(box);
       if (r.width < 43.95 || r.height < 43.95) out.small.push(name(el) + ' ' + r.width.toFixed(1) + 'x' + r.height.toFixed(1));
       if (el.matches('input:not([type=checkbox]), select, textarea') && parseFloat(getComputedStyle(el).fontSize) < 16) out.zooms.push(name(el) + ' ' + getComputedStyle(el).fontSize);
     });

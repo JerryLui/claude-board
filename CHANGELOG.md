@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- **A work's landing steps, on its card, its round's page, a track page and a Flow tab (ADR 165,
+  166, 167)**: a session sets a work's track, its landing steps in order, at its grill's close and
+  moves each step as it moves, through the new `track` skill and its command, `bin/track.mjs`,
+  which also shows the track. A card is its name line, its title, the track bar, a stop a step
+  with the current one larger and the rest past its room counted, and one line, the current
+  step's label and its reason or else what it waits on, then that step's holder, PR and Merge or
+  Fire; a card with no track keeps one line, what it waits on else what is next. That line opens
+  the work's track page, as the bar does. The summary, Next, Resume, Waiting on and recovered
+  hangs leave the card for the track page, `/track/<key>`, which holds them under the full bar
+  and every step in order, done ones dated, a wait on another work's step a link to it. A round's
+  page shows its work's bar and one line under the header. Flow, the tab between Missions and
+  Boards, draws each open tracked work as one line of stops, an arrow from a step to each step of
+  another work that waits on it and a dashed line for a wait several steps share, under what waits
+  on you now and what moves without you. A hand-started work, a tab that sets a track, keeps a
+  card: parked, never stalled, once its session ends, until its last step is done. Take it with
+  `./install.sh`, which installs the `track` skill beside the board's own; running sessions pick
+  it up when they restart.
 - **A stage drawn whole raises no scrollbar of its own**: under always-shown macOS scrollbars, a
   stage that fits, an opened one and a phone's stacked screen that fits no longer scroll a few
   pixels inside their frame beside an empty vertical bar; a picture in one draws at the frame's

@@ -120,7 +120,7 @@ async function main() {
       const card = cardFor(doc, 'PARKED_ASKING');
       assert.equal(columnOf(doc, 'PARKED_ASKING'), 'needs-you');
       assert.deepEqual(tags(card), ['Parked']);
-      assert.deepEqual(card.querySelectorAll('p.mission-fact').map(n => n.textContent), ['Waiting onyour pick']);
+      assert.deepEqual(card.querySelectorAll('a.mission-line').map(n => n.textContent), ['your pick']);
       assert.equal(card.querySelector('a.mission-link').getAttribute('href'), `/b/${posted.boardId}#round:1`);
     });
   } finally {

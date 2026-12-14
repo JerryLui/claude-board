@@ -436,6 +436,7 @@ const roundSection = (document, n) => document.querySelector(`.round[data-round=
 const flipTo = (document, n) => document.querySelector(`.round-page[data-round="${n}"]`).dispatchEvent(new StandInEvent('click'));
 const missionsHome = () => ({ getItem: () => null, setItem() {} });
 const boardsHome = () => ({ getItem: key => (key === 'cb-home' ? '/boards' : null), setItem() {} });
+const flowHome = () => ({ getItem: key => (key === 'cb-home' ? '/flow' : null), setItem() {} });
 
 await check('moving on: Send on a board with two waiting rounds shows "Sent.", then about a second later the other waiting round with "Round 1 still waits", its typed answer intact', async () => {
   const board = twoWaitingRounds();
@@ -500,17 +501,19 @@ await check('moving on: Discuss shows "Handed over to chat.", then flips to the 
   assert.equal(location.href, undefined);
 });
 
-await check('moving on: Discuss on the last waiting round goes to Boards when Boards was last used', async () => {
-  const board = lastWaitingRound();
-  const location = { protocol: 'http:' };
-  const document = loadBoard(renderBoardPage(board), { location, storage: boardsHome() });
-  await withSendClock(() => sentAnswer(board, 2, 'discuss'), async clock => {
-    document.getElementById('discuss-btn').dispatchEvent(new StandInEvent('click'));
-    await flush();
-    assert.equal(sendStatusText(document), 'Handed over to chat.');
-    clock.elapse(1100);
-  });
-  assert.equal(location.href, '/boards');
+await check('moving on: Discuss on the last waiting round goes to the overview last used, Boards or Flow', async () => {
+  for (const [storage, home] of [[boardsHome(), '/boards'], [flowHome(), '/flow']]) {
+    const board = lastWaitingRound();
+    const location = { protocol: 'http:' };
+    const document = loadBoard(renderBoardPage(board), { location, storage });
+    await withSendClock(() => sentAnswer(board, 2, 'discuss'), async clock => {
+      document.getElementById('discuss-btn').dispatchEvent(new StandInEvent('click'));
+      await flush();
+      assert.equal(sendStatusText(document), 'Handed over to chat.');
+      clock.elapse(1100);
+    });
+    assert.equal(location.href, home);
+  }
 });
 
 await check('moving on: a page round\'s own Send says "Sent." in its send bar, then flips to the question round still waiting', async () => {

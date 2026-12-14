@@ -7,8 +7,8 @@
 #      the claude-board key in ~/.config/opencode/opencode.json),
 #   3. ~/Applications/claude-board.app, the launcher bundle, the stamp that records
 #      what it was built from, and the bundle's LaunchServices record,
-#   4. ~/.claude/skills/claude-board/SKILL.md and ~/.agents/skills/claude-board/SKILL.md,
-#      the manual install.sh step 6 copied there out of this clone,
+#   4. ~/.claude/skills/{claude-board,track}/SKILL.md and their ~/.agents/skills copies,
+#      the two skills install.sh step 6 copied there out of this clone,
 #   5. the plugin checkout (default ~/Library/Application Support/claude-board-checkout)
 #      and its record beside the secret — only when it carries the marker file the
 #      plugin-origin relocation plants, see step 2e.
@@ -373,10 +373,7 @@ else
 fi
 APP_PATH="$APP_DIR/${LABEL}.app"
 LAUNCHER_STAMP_FILE="$SECRET_DIR/launcher.stamp"
-SKILL_DIR="$SKILLS_DIR/${LABEL}"
-SKILL_FILE="$SKILL_DIR/SKILL.md"
-AGENTS_SKILL_DIR="$AGENTS_SKILLS_DIR/${LABEL}"
-AGENTS_SKILL_FILE="$AGENTS_SKILL_DIR/SKILL.md"
+SHIPPED_SKILLS="claude-board track"
 OPENCODE_CONFIG="$OPENCODE_CONFIG_DIR/opencode.json"
 
 cbs_header "claude-board uninstall"
@@ -555,29 +552,48 @@ else
   cbs_step_ok "pomodoro" "no pomodoro state" "$POMODORO_FILE"
 fi
 
-# --- 2c. the manual ------------------------------------------------------------
-# install.sh step 6 wrote ~/.claude/skills/claude-board/SKILL.md, so this script takes
-# it back — the same rule the launcher bundle follows: what this repo installed, it
-# removes. It is not the command file entry 5 forbids reaching into; that file was never
-# ours, and this one is ours by definition (it is a copy of skills/claude-board/SKILL.md
-# in the clone, and says so in its own first line).
+# --- 2c. the skills ------------------------------------------------------------
+# install.sh step 6 wrote ~/.claude/skills/claude-board/SKILL.md and
+# ~/.claude/skills/track/SKILL.md, so this script takes them back — the same rule the
+# launcher bundle follows: what this repo installed, it removes. They are not the command
+# file entry 5 forbids reaching into; that file was never ours, and these are ours by
+# definition (each is a copy of skills/<name>/SKILL.md in the clone, and says so in its own
+# first lines). A SKILL.md without that marker line is a personal skill of the same name,
+# which install.sh left alone too: it stays, and the step says so.
 #
-# The directory goes only if the copy left it empty, so a `check.mjs` or a note the user
-# put beside it survives. The ~/.agents/skills copy install.sh writes for Codex goes the
+# A directory goes only if the copy left it empty, so a `check.mjs` or a note the user
+# put beside it survives. The ~/.agents/skills copies install.sh writes for Codex go the
 # same way; one step line names every copy found.
-MANUAL_REMOVED=""
-for _skill_dir in "$SKILL_DIR" "$AGENTS_SKILL_DIR"; do
-  if [ -f "$_skill_dir/SKILL.md" ]; then
-    rm -f "$_skill_dir/SKILL.md"
-    rmdir "$_skill_dir" 2>/dev/null || true
-    MANUAL_REMOVED="${MANUAL_REMOVED:+$MANUAL_REMOVED, }$_skill_dir/SKILL.md"
-  fi
+# --- BEGIN installed-skill test (byte-identical in uninstall.sh) ---
+# True when skill file $1 is a copy this install wrote of the clone's skills/$2/SKILL.md: it
+# carries the marker line that file opens with, or the one the manual carried before
+# 2026-10-06, so an older install's manual still upgrades. Without either it is the user's.
+is_installed_skill() {  # FILE NAME
+  grep -qF -- "<!-- Copied by install.sh from the clone's skills/$2/SKILL.md" "$1" \
+    || grep -qF -- "<!-- Installed by claude-board's install.sh from skills/$2/SKILL.md in the clone." "$1"
+}
+# --- END installed-skill test ---
+SKILLS_REMOVED=""
+SKILLS_LEFT=""
+for _skill in $SHIPPED_SKILLS; do
+  for _skill_dir in "$SKILLS_DIR/$_skill" "$AGENTS_SKILLS_DIR/$_skill"; do
+    if [ -f "$_skill_dir/SKILL.md" ]; then
+      if ! is_installed_skill "$_skill_dir/SKILL.md" "$_skill"; then
+        SKILLS_LEFT="${SKILLS_LEFT:+$SKILLS_LEFT, }$_skill_dir/SKILL.md"
+        continue
+      fi
+      rm -f "$_skill_dir/SKILL.md"
+      rmdir "$_skill_dir" 2>/dev/null || true
+      SKILLS_REMOVED="${SKILLS_REMOVED:+$SKILLS_REMOVED, }$_skill_dir/SKILL.md"
+    fi
+  done
 done
-if [ -n "$MANUAL_REMOVED" ]; then
-  cbs_step_ok "manual" "removed" "$MANUAL_REMOVED"
-else
-  cbs_step_ok "manual" "not installed" "$SKILL_FILE"
+if [ -n "$SKILLS_REMOVED" ]; then
+  cbs_step_ok "skills" "removed" "$SKILLS_REMOVED"
+elif [ -z "$SKILLS_LEFT" ]; then
+  cbs_step_ok "skills" "not installed" "$SKILLS_DIR"
 fi
+[ -n "$SKILLS_LEFT" ] && cbs_step_ok "skills" "left alone: not ours" "$SKILLS_LEFT"
 
 # --- 2d. a stale serve-root record, if an older install left one ---------------
 # ADR.md entry 38: `/file/` and its allowlist are gone, so `$SECRET_DIR/serve_roots`

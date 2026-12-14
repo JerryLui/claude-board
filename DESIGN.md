@@ -853,6 +853,56 @@ the earlier card with only its forced height dropped (it kept the roomy type and
 person called out), Open board and Stop always shown on every card, and relying on the agents that
 write a mission to keep `waitingOn` and `next` short, which no card can enforce.
 
+**The card is a bar and one line (amended 2026-12-14).** A work with a track shows, under its
+title, the folded track bar and one line, "<n> of <N> · <label>, <reason>", with the current
+step's holder, its PR and Merge or Fire in the foot; one without shows one line, what it waits on
+else what is next, its PRs and buttons. The one line, the reason falling back to what the step
+waits on, is the link to the work's track page on every card, in the card's text colour and
+lifted over the title's link as the bar is; a card with nothing else to say reads "Open the
+track ›" there. The summary (a merge's digest with it), Next, Resume,
+Waiting on and recovered hangs move to the work's track page; the fold now covers the title and
+the one line. The bar's stops are drawn by one renderer, `src/track-bar.mjs`, for every view, and
+its folded form drops stops into its "+N" as the card narrows (container queries, no script).
+Rejected: the segment bar, a now, next, then ladder, a second Then line, the bar alone.
+
+**Flow, the bar's third tab (2026-12-14).** The bar reads Missions, Flow, Boards. Flow, at
+`/flow`, puts "On you now" and "Moving without you" in two boxes with the columns' own heads,
+then one line a tracked open work: its title and "<n> of <N> · <phase>" pinned at the left,
+its steps as the full track bar's stops on a fixed 56px pitch, the current one labelled with
+its holder. The arrows between works and the dashed line of a shared free-text wait are one SVG
+layer drawn from that grid's arithmetic, so nothing is measured and a line's nth stop is in the
+same column on every line; the map scrolls sideways in its own box. Works with no track are
+counted in one line under the map, linking Missions. Rejected: the render's plain dots, for the
+kit's stops.
+
+**One pitch for every full bar (2026-12-14).** The bar on a round's page and on the track page
+takes Flow's pitch, defined once in `src/track-bar.mjs` (a 34px cell, a 22px gap): its stops
+packed from the left, never a connector stretched to the box, wrapping onto rows a cell tall and
+22px apart, so a step sits at the same offset in all three and the rows keep the pitch downward.
+A 20-step bar wraps its last stop in the round's 1100px column. At 560px and under the round's
+and the track page's bars close the gap to 10px (a 44px pitch, seven stops a row in a round's
+panel at 390), so a 13-step bar takes two rows and the question stays near the top of a phone;
+Flow keeps 22px, since its arrows are drawn from it and its map scrolls in its own box. On a phone a PR chip draws at a
+holder chip's 20px and takes its 44px touch height from an invisible hit area, as a linked stop
+does. Rejected: connectors stretched to the width, which spread a wrapped row's few stops across
+it.
+
+**Flow's arrows run in lanes (2026-12-14).** Every line shares one grid, so a vertical at a
+stop's own x cut through the stops and captions of every line between. An arrow now leaves and
+enters a stop at its top and runs at right angles with 6px rounded corners: across only in the
+24px channel kept clear above each line's stops (the line pitch grew to 82px for it), up or down
+only in a lane, the middle of a gap between two columns, the lane nearest its target that no
+caption on its way covers; a shared wait rises from its dashed line the same way. A lane or a
+channel holds five slots 4px apart inside its clear band: arrows of one source share a slot, one
+trunk that forks, and runs of two sources never share one; a full lane sends the run to the next
+lane, and a full channel, having no other, puts a sixth source's run on its least-loaded slot. A
+caption is centred under its stop, at most three pitches wide, one line with an ellipsis (where
+centring would start it left of the line, under the names, it starts at the line's edge), so the
+lanes either side of its neighbours stay free. The line's second line counts as the lists do,
+"<n> of <N>" by the current step, "<N> of <N> done" when no step is open. Rejected: curves and
+diagonals, which cross stops at any density, and routing measured in the browser, which the
+server's first paint cannot do.
+
 **Why columns.** Three layouts were mocked. A needs-you-first list puts the one urgent thing on
 top and buries the rest in one undifferentiated scroll, so "what is working" has no place to be
 read at a glance. A card per mission carrying its phase track (grill, direct, landing) answers

@@ -19,6 +19,10 @@ import { BLANK_ICON, commentAndThemeItems, commentModeToggle, cornerMenu, corner
 import { trackDocWidth, wireCornerMenu, HOME_STORAGE_KEY } from './ui.mjs';
 import { roundIsAwaited } from './badge.mjs';
 import { HANG_OUTCOMES } from './missions.mjs';
+import { makeTrackStops, trackStopsScript } from './track-bar.mjs';
+import { flowParts, flowScript } from './flow.mjs';
+import { makeMissionFacts, missionFactsScript } from './mission-facts.mjs';
+import { trackPageParts, trackPageScript } from './trackpage.mjs';
 // formatCountdown only -- src/pomodoro.mjs's document shape, HTTP surface and
 // clock are owned by other tickets and stay untouched here (this file consumes
 // the API, it does not extend it). Reused rather than reimplemented in
@@ -276,6 +280,8 @@ export function renderThreadRows({ threads = [], query = '' } = {}) {
 // mission key holds no colon. missionsParts reads it on the server, and indexScript emits it
 // as a var ahead of missionsParts' source for the browser.
 const TAB_KEY_PREFIX = 'tab:';
+const trackStops = makeTrackStops();
+const missionFacts = makeMissionFacts(HANG_OUTCOMES, trackStops.esc);
 
 // The Missions view's client, spliced into indexScript below after missionsParts' source.
 const missionsScript = `
@@ -285,9 +291,9 @@ const missionsScript = `
  * part is guarded on the mount 'section#missions', so on the Boards view all of this
  * stays still.
  *
- * Live: patchMissions re-reads GET /api/missions on the daemon-wide stream's 'missions'
- * and 'waiting' events, on connect, and on the fifteen-second tick (a stalled session
- * raises no event of its own), one fetch at a time like patchRows. A repaint patches
+ * Live: paintMissionsData repaints from each read patchMissionViews makes, on the
+ * daemon-wide stream's 'missions' and 'waiting' events, on connect, and on the
+ * fifteen-second tick (a stalled session raises no event of its own). A repaint patches
  * card by card: a card whose markup is unchanged is left alone, and a card holding an
  * open comment is never replaced under the reader's typing: only its buttons' disabled
  * state and its error line are written onto it in place.
@@ -302,8 +308,6 @@ const missionsScript = `
 var missionsUi = { confirming: {}, sending: {}, errors: {}, commenting: {}, drafts: {}, stopSent: {}, expanded: {} };
 var missionsData = null;
 var missionsCardHtml = {};
-var missionsInFlight = false;
-var missionsPending = false;
 
 function missionsMount() {
   return document.querySelector('section#missions');
@@ -410,7 +414,7 @@ function missionsMarkFits() {
     var fold = folds[i];
     var cardEl = fold.closest('article.mission-card');
     if (fold.open || !cardEl) { fold.removeAttribute('data-fits'); continue; }
-    var fields = cardEl.querySelectorAll('.mission-title, .mission-summary, .mission-waiting, .mission-next');
+    var fields = cardEl.querySelectorAll('.mission-title, .mission-summary, .mission-line-text');
     var fits = fields.length > 0;
     for (var j = 0; j < fields.length && fits; j++) {
       if (!(fields[j].clientHeight > 0) || fields[j].scrollHeight > fields[j].clientHeight + 1) fits = false;
@@ -431,14 +435,15 @@ function onMissionsToggle(ev) {
 }
 
 // A repaint replaces a card whose markup changed (its age moves every minute), and the
-// focus inside it would fall to the page: the card's link, its Stop or the card itself
+// focus inside it would fall to the page: the card's link, its one line, its Stop or the card itself
 // takes it back on the fresh card.
 function missionsFocusMark() {
   var el = document.activeElement;
   var cardEl = el && el.closest && el.closest('article.mission-card');
   if (!cardEl) return null;
   var cl = el.classList;
-  var sel = el === cardEl ? '' : cl.contains('mission-link') ? 'a.mission-link' : cl.contains('mission-stop') ? 'button.mission-stop' : null;
+  var sel = el === cardEl ? '' : cl.contains('mission-link') ? 'a.mission-link' : cl.contains('mission-line') ? 'a.mission-line'
+    : cl.contains('mission-stop') ? 'button.mission-stop' : null;
   return sel === null ? null : { key: cardEl.getAttribute('data-mission-key'), sel: sel };
 }
 
@@ -518,29 +523,10 @@ function paintMissionsCardsIn() {
   Object.keys(missionsCardHtml).forEach(function (key) { if (!seen[key]) delete missionsCardHtml[key]; });
 }
 
-function patchMissions() {
-  if (!missionsMount()) return;
-  if (missionsInFlight) { missionsPending = true; return; }
-  missionsInFlight = true;
-  return fetch('/api/missions', { credentials: 'same-origin' })
-    .then(function (r) {
-      if (!r.ok) throw new Error('missions fetch failed: ' + r.status);
-      return r.json();
-    })
-    .then(function (data) {
-      if (!data || !Array.isArray(data.missions)) return;
-      missionsData = data;
-      missionsSettleStops(data);
-      paintMissions();
-    })
-    .catch(function () { /* leave the columns as they are, as patchRows does */ })
-    .then(function () {
-      missionsInFlight = false;
-      if (missionsPending) {
-        missionsPending = false;
-        return patchMissions();
-      }
-    });
+function paintMissionsData(data) {
+  missionsData = data;
+  missionsSettleStops(data);
+  paintMissions();
 }
 
 // A stop this page sent stays on its card until the daemon's missions show it, or show
@@ -588,7 +574,7 @@ function missionsSend(key, request, failure) {
     .then(function (ok) {
       delete missionsUi.sending[key];
       paintMissions();
-      return Promise.resolve(patchMissions()).then(function () { return ok; });
+      return Promise.resolve(patchMissionViews()).then(function () { return ok; });
     });
 }
 
@@ -715,7 +701,7 @@ function onMissionsClick(ev) {
   // its chips, controls, fold and forms: the browser follows it, a Cmd or middle press
   // into a new tab. Comment mode turns that press, a click or Enter, into a note.
   var link = t.closest('a.mission-link');
-  if (missionsCommentModeOn()) {
+  if (missionsCommentModeOn() && missionsTakesNotes(cardEl)) {
     if (link) ev.preventDefault();
     if (!link && (t.closest('a') || t.closest('button') || t.closest('textarea') || t.closest('summary'))) return;
     missionsOpenNote(key);
@@ -724,6 +710,11 @@ function onMissionsClick(ev) {
   // A double-press's second click is not a click on the card: on Stop, the first one
   // took Stop off the card, and the link under it would take the second.
   if (link && ev.detail > 1) ev.preventDefault();
+}
+
+// A hand-started work's card takes no order: in Comment mode its link stays its board's.
+function missionsTakesNotes(cardEl) {
+  return cardEl.getAttribute('data-no-orders') === null;
 }
 
 function missionsOpenNote(key) {
@@ -740,7 +731,7 @@ function onMissionsAuxclick(ev) {
   if (ev.button !== 1 || !t || !t.closest || !missionsCommentModeOn()) return;
   var link = t.closest('a.mission-link');
   var cardEl = link && link.closest('article.mission-card');
-  if (!cardEl) return;
+  if (!cardEl || !missionsTakesNotes(cardEl)) return;
   ev.preventDefault();
   missionsOpenNote(cardEl.getAttribute('data-mission-key'));
 }
@@ -811,9 +802,46 @@ function initMissions() {
       setMissionsCommentMode(!missionsCommentModeOn());
     });
   }
-  patchMissions();
 }
 initMissions();
+`;
+
+// The one read of the missions behind every view of them, spliced into indexScript after the
+// Missions, Flow and track page clients: each wake fetches once and hands the answer to
+// whichever mount the page holds. One fetch at a time, one more owed for any wake while it
+// is out, as patchRows; a failed read leaves every view as drawn.
+const missionViewsScript = `
+var missionViewsInFlight = false;
+var missionViewsPending = false;
+
+function patchMissionViews() {
+  var missions = missionsMount();
+  var flow = flowMount();
+  var track = trackPageMount();
+  if (!missions && !flow && !track) return;
+  if (missionViewsInFlight) { missionViewsPending = true; return; }
+  missionViewsInFlight = true;
+  return fetch('/api/missions?steps=1', { credentials: 'same-origin' })
+    .then(function (r) {
+      if (!r.ok) throw new Error('missions fetch failed: ' + r.status);
+      return r.json();
+    })
+    .then(function (data) {
+      if (!data || !Array.isArray(data.missions)) return;
+      if (missions) paintMissionsData(data);
+      if (flow) paintFlow(flowParts(data).html);
+      if (track) paintTrackPage(track, data);
+    })
+    .catch(function () {})
+    .then(function () {
+      missionViewsInFlight = false;
+      if (missionViewsPending) {
+        missionViewsPending = false;
+        return patchMissionViews();
+      }
+    });
+}
+patchMissionViews();
 `;
 
 /** The index page's only client script. Two jobs on one fifteen-second tick: it
@@ -1060,7 +1088,7 @@ function fetchWaitingCount() {
 function tick() {
   refresh();
   patchRows();
-  patchMissions();
+  patchMissionViews();
 }
 
 refresh();
@@ -1902,7 +1930,7 @@ function wakePomodoro() {
 // missions columns too, though a write to a mission's own board sends 'missions'
 // beside it (broadcastWaiting), so a submit there re-reads the columns twice: the
 // second wake lands while the first fetch is out and runs once it is back
-// (patchMissions). A row change with no broadcast behind it -- a prune, a
+// (patchMissionViews). A row change with no broadcast behind it -- a prune, a
 // last-activity stamp drifting -- keeps arriving on the tick; teaching the daemon a
 // new event is a decision of its own, not a line added here.
 //
@@ -1911,33 +1939,35 @@ function initIndexStream() {
   if (typeof EventSource === 'undefined') return;
   // Through the browser's one shared stream (ADR 144), else a stream of its own.
   var es = openSharedStream({ worker: STREAM_WORKER_URL, fallback: '/api/events', board: null, held: false });
-  es.addEventListener('open', function () { patchRows(); patchMissions(); wakePomodoro(); fetchWaitingCount(); });
+  es.addEventListener('open', function () { patchRows(); patchMissionViews(); wakePomodoro(); fetchWaitingCount(); });
   // The one listener that reads what a push carried: the event's total IS the
   // count the Boards tab shows, so asking again would only fetch the same number.
   es.addEventListener('waiting', function (ev) {
     patchRows();
-    patchMissions();
+    patchMissionViews();
     var data = null;
     try { data = JSON.parse(ev && ev.data); } catch (e) { data = null; }
     if (data) setWaitingCount(data.total);
   });
   es.addEventListener('pomodoro', function () { wakePomodoro(); });
-  // A mission changed (src/server.mjs's broadcastMissions): re-read the columns.
-  es.addEventListener('missions', function () { patchMissions(); });
+  // A mission changed (src/server.mjs's broadcastMissions): re-read the columns, Flow, or the track page.
+  es.addEventListener('missions', function () { patchMissionViews(); });
 }
 initIndexStream();
-` + '\nvar TAB_KEY_PREFIX = ' + JSON.stringify(TAB_KEY_PREFIX) + ';\nvar HANG_OUTCOMES = ' + JSON.stringify(HANG_OUTCOMES) + ';\n' + missionsParts.toString() + '\n' + missionsScript
+` + '\nvar TAB_KEY_PREFIX = ' + JSON.stringify(TAB_KEY_PREFIX) + ';\nvar HANG_OUTCOMES = ' + JSON.stringify(HANG_OUTCOMES) + ';\n' + trackStopsScript + '\n' + missionFactsScript + '\n' + missionsParts.toString() + '\n' + missionsScript
+  + '\n' + flowParts.toString() + '\n' + flowScript
+  + '\n' + trackPageParts.toString() + '\n' + trackPageScript + missionViewsScript
   + '\n' + trackDocWidth.toString() + '\ntrackDocWidth();\n'
   + '\nvar wireCornerMenu = ' + wireCornerMenu.toString() + ';\nwireCornerMenu(onCornerMenuOpen);\n'
   + '\nvar HOME_STORAGE_KEY = ' + JSON.stringify(HOME_STORAGE_KEY) + ';\n' + rememberHomeView.toString() + '\nrememberHomeView();\n';
 
-/** Remembers the overview this page is, Missions or Boards, under HOME_STORAGE_KEY
+/** Remembers the overview this page is, Missions, Flow or Boards, under HOME_STORAGE_KEY
  * (src/ui.mjs), for a board page's Home mark. Runs in the browser, from indexScript. */
 function rememberHomeView() {
   var view = document.querySelector('main.home-view');
   if (!view) return;
   try {
-    window.localStorage.setItem(HOME_STORAGE_KEY, view.id === 'boards-view' ? '/boards' : '/');
+    window.localStorage.setItem(HOME_STORAGE_KEY, view.id === 'boards-view' ? '/boards' : view.id === 'flow-view' ? '/flow' : '/');
   } catch (e) { /* storage off: a board page's Home stays Missions */ }
 }
 
@@ -1968,14 +1998,19 @@ export function filterThreads(threads, query) {
  * server renders the first paint with it and indexScript carries its source to repaint
  * from every later fetch, so the two can never draw a card differently.
  *
- * Columns by derived state (`view`); a retired mission's card is tagged Retired, under waiting unless released (ADR 147). A card's Fire or
+ * Columns by derived state (`view`); a retired mission's card is tagged Retired, under waiting unless released (ADR 147). A card is
+ * its name line, its title, then for a work with a track (`track`, its `steps` read with
+ * `?steps=1`) the folded track bar (src/track-bar.mjs) and one line, its current step, each
+ * a link to its track page; a work with none gets the one line alone, what it waits on else
+ * what is next else "Open the track ›", the same link. Its summary, next, waiting on and recovered hangs are the track
+ * page's. A card's Fire or
  * Merge button exists only while `actions` holds that kind, which the daemon fills only
  * from a round still waiting on the PM. Fire carries what a click submits; Merge is a
- * link to the brief at its merge question, and the summary shows whole beside it. Stop
+ * link to the brief at its merge question. Stop
  * is offered while a session is live and no stop is already on its way. The whole card
  * opens its board, the round waiting on the PM where there is one. Each of the newest few
- * `hangs` is a line naming the hung agent, how long ago and how it was recovered; older
- * ones are counted in one line.
+ * `hangs` left for the PM is a line naming the hung agent and how long ago; older ones are
+ * counted in one line.
  *
  * A tab (`tabs`, a session the watcher reports that no mission launched; ADR 131) is a
  * card of its own in its state's column, after the missions: tagged "tab", its login and
@@ -2002,9 +2037,6 @@ function missionsParts(overview, ui) {
   var FOLD_TITLE_CHARS = 30;
   // A card lists this many of its newest hangs and counts the rest.
   var SHOWN_HANGS = 3;
-  // A PR's state is the view's, from GitHub at its head commit; 'checking' (no fact yet)
-  // takes the open ring, and one closed without merging the struck one.
-  var PR_MARKS = { green: '✓', merged: '✓', red: '✕', open: '○', draft: '○', closed: '⊘' };
   var STOP_ICON = '<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.5" fill="none" stroke="currentColor" stroke-width="1.8"/><line x1="4.7" y1="4.7" x2="15.3" y2="15.3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
   var data = overview || {};
   var missions = Array.isArray(data.missions) ? data.missions : [];
@@ -2013,19 +2045,11 @@ function missionsParts(overview, ui) {
   if (!isFinite(nowMs)) nowMs = Date.now();
 
   function age(iso) {
-    var then = Date.parse(iso);
-    if (!isFinite(then)) return '';
-    var minutes = Math.floor(Math.max(0, nowMs - then) / 60000);
-    if (minutes < 1) return 'now';
-    if (minutes < 60) return minutes + ' min';
-    var hours = Math.floor(minutes / 60);
-    if (hours < 24) return hours + ' h';
-    return Math.floor(hours / 24) + ' d';
+    return missionFacts.age(iso, nowMs);
   }
 
   function hangLine(hang) {
-    var ago = age(hang.at);
-    return 'Hung: ' + hang.agent + ', ' + (ago === 'now' ? 'just now' : ago + ' ago') + ', ' + HANG_OUTCOMES[hang.outcome];
+    return missionFacts.hangLine(hang, nowMs);
   }
 
   function columnOf(m) {
@@ -2065,11 +2089,13 @@ function missionsParts(overview, ui) {
     var key = o.key;
     var busy = pick('sending', key);
     var orders = orderLines(o.orders, o.live, pick('stopSent', key));
-    var stoppable = o.live && !orders.stopPending;
+    // A hand-started work's session is the PM's own tab: nothing relays an order to it.
+    var stoppable = !o.noOrders && o.live && !orders.stopPending;
     var reach = !o.href && stoppable ? ' role="group" tabindex="0" aria-label="' + esc(o.label) + '"' : '';
     // A card with no board has no link to carry its tooltip (cardTitle), so it carries it.
     var tip = o.href ? '' : ' title="' + esc(o.tip) + '"';
-    var out = '<article class="' + o.className + '" data-mission-key="' + esc(key) + '" data-view="' + esc(o.view) + '"' + reach + tip + '>';
+    var out = '<article class="' + o.className + '" data-mission-key="' + esc(key) + '" data-view="' + esc(o.view) + '"'
+      + (o.noOrders ? ' data-no-orders' : '') + reach + tip + '>';
     out += o.inner;
     if (stoppable) {
       out += '<button type="button" class="mission-stop" aria-label="Stop session" title="Stop: finish the step, hand off, end. Cmd-click stops at once" aria-expanded="'
@@ -2084,7 +2110,7 @@ function missionsParts(overview, ui) {
         + '<div class="mission-btns"><button type="button" class="mission-btn danger mission-stop-confirm" aria-label="Stop this session"' + (busy ? ' disabled' : '') + '>Stop</button>'
         + '<button type="button" class="mission-btn mission-stop-cancel" aria-label="Keep it working">Keep</button></div></div>';
     }
-    if (pick('commenting', key)) {
+    if (!o.noOrders && pick('commenting', key)) {
       var draft = state.drafts && state.drafts[key] ? state.drafts[key] : '';
       out += '<div class="mission-comment">'
         + '<textarea class="mission-comment-text" rows="3" aria-label="' + esc('Comment for ' + o.label) + '" placeholder="' + esc(o.placeholder) + '">' + esc(draft) + '</textarea>'
@@ -2113,6 +2139,8 @@ function missionsParts(overview, ui) {
     return [title].concat(facts.filter(Boolean)).join('\n');
   }
 
+  var prChip = missionFacts.prChip;
+
   function card(m) {
     var key = m.key;
     var actions = Array.isArray(m.actions) ? m.actions : [];
@@ -2128,14 +2156,12 @@ function missionsParts(overview, ui) {
     var out = '<div class="mission-text"><div class="mission-ident"><span class="mission-key">' + esc(ident) + '</span>'
       + '<span class="mission-age">' + esc(age(m.updatedAt)) + '</span></div>'
       + cardTitle(title, href, tip);
-    // While a merge waits the summary is the landing brief's digest, read on the card
-    // before its Merge opens the brief, so it shows whole rather than cut at its clamp.
-    var merging = actions.some(function (a) { return a.kind === 'merge'; });
-    if (m.summary) out += '<p class="mission-summary"' + (merging ? ' data-digest' : '') + '>' + esc(m.summary) + '</p>';
-    if (m.waitingOn) out += '<p class="mission-fact mission-waiting"><span class="mission-label">Waiting on</span>' + esc(m.waitingOn) + '</p>';
-    // A parked mission's next is the line that resumes it.
+    var track = m.track || null;
+    var steps = Array.isArray(m.steps) ? m.steps : [];
+    if (track && steps.length) out += trackStops.bar(steps, { form: 'folded', href: trackStops.href(key) });
+    var line = track ? trackStops.line(track, key, nowMs) : esc(m.waitingOn || m.next || '');
+    out += '<a class="mission-line" href="' + esc(trackStops.href(key)) + '"><span class="mission-line-text">' + (line || 'Open the track ›') + '</span></a>';
     var parked = m.state === 'parked';
-    if (m.next) out += '<p class="mission-fact mission-next"><span class="mission-label">' + (parked ? 'Resume' : 'Next') + '</span>' + esc(m.next) + '</p>';
     // A gone session says so with its last heartbeat, the whole time in its tooltip.
     if (m.gone) {
       var seen = age(m.gone.lastSeenAt);
@@ -2149,35 +2175,32 @@ function missionsParts(overview, ui) {
       out += '<p class="mission-fact" data-rejoin title="' + esc('Since ' + m.rejoin.since) + '">Session needs /mission again, '
         + esc(since === 'now' || !since ? 'just now' : 'for ' + since) + '</p>';
     }
-    // The newest hung calls the session's agent watch recovered, each with its age and the
-    // whole time in its tooltip; the older ones are one count, their lines its tooltip.
-    var older = m.hangs.slice(0, Math.max(0, m.hangs.length - SHOWN_HANGS)).map(hangLine);
+    // The newest hung calls left for the PM, each with its age and the whole time in its
+    // tooltip; the older ones are one count, their lines its tooltip. A recovered hang is
+    // the track page's.
+    var hangs = m.hangs.filter(function (hang) { return hang.outcome === 'reported'; });
+    var older = hangs.slice(0, Math.max(0, hangs.length - SHOWN_HANGS)).map(hangLine);
     if (older.length) {
       out += '<p class="mission-fact" data-hang-older title="' + esc(older.join('\n')) + '">'
         + older.length + (older.length === 1 ? ' earlier hang' : ' earlier hangs') + '</p>';
     }
-    m.hangs.slice(older.length).forEach(function (hang) {
+    hangs.slice(older.length).forEach(function (hang) {
       out += '<p class="mission-fact" data-hang title="' + esc('Hung at ' + hang.at) + '">' + esc(hangLine(hang)) + '</p>';
     });
-    // The title, summary, waiting on and next each stop at a few lines, and this one fold
-    // shows them whole. It is hidden on screen while nothing is cut (missionsMarkFits).
-    out += moreFold(key, m.summary || m.waitingOn || m.next || String(title).length > FOLD_TITLE_CHARS);
+    // The title and the one line each stop at two lines, and this one fold shows them
+    // whole. It is hidden on screen while nothing is cut (missionsMarkFits).
+    out += moreFold(key, line || String(title).length > FOLD_TITLE_CHARS);
     out += '</div>';
 
+    var prs = Array.isArray(m.prs) ? m.prs : [];
+    var current = track && track.current;
+    var foot = current ? trackStops.chip(current) : '';
+    if (current && current.pr) foot += missionFacts.stepPrChip(current.pr, prs);
     // A retired mission is listed only while it has open work (ADR 147).
-    var foot = m.retired ? '<span class="mission-tag mission-retired" title="' + esc('Retired ' + m.retiredAt) + '">Retired</span>'
+    foot += m.retired ? '<span class="mission-tag mission-retired" title="' + esc('Retired ' + m.retiredAt) + '">Retired</span>'
       : m.view === 'queued' ? '<span class="mission-tag">Queued</span>' : '';
     if (parked && m.view !== 'parked') foot += '<span class="mission-tag mission-parked">Parked</span>';
-    var prs = Array.isArray(m.prs) ? m.prs : [];
-    for (var p = 0; p < prs.length; p++) {
-      var pr = prs[p];
-      var name = pr.repo + ' #' + pr.number;
-      // Only a web address becomes a link: the url is whatever the writing agent sent.
-      var tag = /^https?:\/\//i.test(String(pr.url)) ? 'a' : 'span';
-      foot += '<' + tag + ' class="mission-pr" data-state="' + esc(pr.state) + '"' + (tag === 'a' ? ' href="' + esc(pr.url) + '"' : '')
-        + ' title="' + esc(name + ': ' + pr.state) + '">'
-        + '<i aria-hidden="true">' + (PR_MARKS[pr.state] || '○') + '</i>' + esc(name) + '</' + tag + '>';
-    }
+    if (!track) for (var p = 0; p < prs.length; p++) foot += prChip(prs[p]);
     // Check again re-derives the card now: its session's process and its PR facts.
     if (m.gone) foot += '<button type="button" class="mission-btn" data-recheck' + (busy ? ' disabled' : '') + '>Check again</button>';
     var shown = {};
@@ -2198,7 +2221,7 @@ function missionsParts(overview, ui) {
     }
     return cardShell({
       key: key, view: m.view, className: 'mission-card', inner: out, orders: m.orders, live: m.live, foot: foot, href: href,
-      label: title, tip: tip, placeholder: 'A note for this mission’s session',
+      label: title, tip: tip, placeholder: 'A note for this mission’s session', noOrders: m.handStarted === true,
     });
   }
 
@@ -2281,16 +2304,16 @@ function missionsParts(overview, ui) {
   return { html: html, countsHtml: countsHtml, noticeHtml: noticeHtml, columns: columns };
 }
 
-/** The one top bar the two home views share: the board page's own header
+/** The one top bar the three home views share: the board page's own header
  * (`.board-head` in src/render.mjs's renderBoardPage: the mark at 30px, the 20px
- * title, the actions row), holding the Missions and Boards tabs beside the title
- * and the timer, Comment and theme controls on the right. Both views call this
+ * title, the actions row), holding the Missions, Flow and Boards tabs beside the title
+ * and the timer, Comment and theme controls on the right. Every view calls this
  * with nothing different but `active`, so switching tabs moves nothing in the bar:
- * both tabs carry the same weight and border whichever is on, and the Boards tab's
+ * every tab carries the same weight and border whichever is on, and the Boards tab's
  * count is the daemon's one waiting total (src/server.mjs's `/api/waiting`), the
- * same number on either view at the same moment.
+ * same number on every view at the same moment.
  *
- * `active` is 'missions' or 'boards'. `waitingCount` is the rounds waiting when the
+ * `active` is 'missions', 'flow' or 'boards'. `waitingCount` is the rounds waiting when the
  * page was served; indexScript keeps it live off the stream. `commentable` is false
  * until a view holds something a comment can reach (ADR 46, 98): the Comment control
  * then renders disabled, in its place. */
@@ -2305,7 +2328,7 @@ export function renderTopBar({ active, waitingCount = 0, pomodoroEnabled = true,
     <div class="board-head-title">
       <a class="back-to-index" href="/" aria-label="Missions" title="Missions">${markSvg(30)}</a>
       <div class="board-head-ident"><h1>claude-board</h1></div>
-      <nav class="view-tabs" aria-label="Views">${tab('missions', '/', 'Missions')}${tab('boards', '/boards', 'Boards', count)}</nav>
+      <nav class="view-tabs" aria-label="Views">${tab('missions', '/', 'Missions')}${tab('flow', '/flow', 'Flow')}${tab('boards', '/boards', 'Boards', count)}</nav>
     </div>
     <div class="board-head-actions">
       ${pomodoroWidget({ enabled: pomodoroEnabled })}
@@ -2333,7 +2356,7 @@ export const BOARD_PREFETCH_RULES = JSON.stringify({
 /** A home view's page: the top bar over `body`, in the board page's own shell
  * (`.board-shell`, the window's width up to 2560px), so the bar sits on the same
  * edges a board page's header does. */
-function renderHomePage({ active, title, body, waitingCount, pomodoroEnabled, commentable = false }) {
+function renderHomePage({ active, view = active, title, body, waitingCount, pomodoroEnabled, commentable = false }) {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -2348,7 +2371,7 @@ ${faviconLink}
 <body class="home-page">
 <div class="board-shell">
   ${renderTopBar({ active, waitingCount, pomodoroEnabled, commentable })}
-  <main class="home-view" id="${active}-view">
+  <main class="home-view" id="${view}-view">
 ${body}
   </main>
 </div>
@@ -2369,6 +2392,22 @@ export function renderMissionsPage({ waitingCount = 0, pomodoroEnabled = true, o
   return renderHomePage({
     active: 'missions', title: 'claude-board', body, waitingCount, pomodoroEnabled,
     commentable: parts.columns.length > 0,
+  });
+}
+
+export function renderFlowPage({ waitingCount = 0, pomodoroEnabled = true, overview = null } = {}) {
+  const body = `    <section class="flow" id="flow" aria-label="Flow">${flowParts(overview).html}</section>`;
+  return renderHomePage({ active: 'flow', title: 'Flow - claude-board', body, waitingCount, pomodoroEnabled });
+}
+
+/** A work's track page (`GET /track/<key>`), a page of the Missions view: its tab on, a link
+ * back to it, and the mount `section#track-page` holding trackPageParts' drawing of `view`,
+ * which indexScript keeps live. */
+export function renderTrackPage({ view, overview = null, waitingCount = 0, pomodoroEnabled = true } = {}) {
+  const body = `    <a class="track-back" href="/">Missions</a>
+    <section class="track-page" id="track-page" data-key="${escAttr(view.key)}" aria-label="Track">${trackPageParts(view, overview)}</section>`;
+  return renderHomePage({
+    active: 'missions', view: 'track', title: `${view.title || view.key} - claude-board`, body, waitingCount, pomodoroEnabled,
   });
 }
 

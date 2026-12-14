@@ -61,7 +61,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
 import { randomBytes, createHash } from 'node:crypto';
-import { readBoard, readBoardBlocks, readMission, writeBoard, writePage, readAsset, boardHome, boardSummaries, warnUnreadable, searchBoards, pruneStore, migrateMissions, writeBoardImages, readBoardImage, boardImagePath, SAFE_BOARD_ID } from './store.mjs';
+import { readBoard, readBoardBlocks, readMission, writeBoard, writePage, readAsset, boardHome, boardSummaries, boardSummary, warnUnreadable, searchBoards, pruneStore, migrateMissions, writeBoardImages, readBoardImage, boardImagePath, SAFE_BOARD_ID } from './store.mjs';
 import { decodeSubmitImages, boardImageNames, imageContentType, IMAGE_NAME } from './images.mjs';
 import { ASSET_NAME, MERMAID_ASSET_NAME, SHARED_ASSETS, assetContentType } from './assets.mjs';
 import { createBrowserStreams, boardVersionOf } from './browser-stream.mjs';
@@ -72,7 +72,7 @@ import { createHandoffStore, handoffTarget, recoveryCommand, awayCommand, HANDOF
 import { createSigninStore, signinRefusal, startSignin, SIGNIN_STARTED_PAGE, SIGNIN_SPENT_PAGE } from './signin-link.mjs';
 import { createBoard, addRound, amendRound, abandonOpenRounds, roundOwnedBy, roundFolder, folderOfRound, handOverRounds, applySubmit, buildPacket, roundAnswers, dropResolved, resolveComments, questionBlocks, SUPPRESSED, ANSWERS_DELIVERED, roundContentDrifted } from './board.mjs';
 import { renderBoardPage, renderRoundSection, renderBlock, groupCommentsByBlock, renderRefusalPage, renderListFromElsewherePage, renderSignInPage, boardForClient, holdStages, holdAllStages, holdRoundsOffScreen, renderStageFrames, stageShas, CSP, INDEX_CSP, SIGN_IN_CSP } from './render.mjs';
-import { buildThreadIndex, renderIndexPage, renderMissionsPage, renderThreadRows, folderName } from './indexpage.mjs';
+import { buildThreadIndex, renderFlowPage, renderIndexPage, renderMissionsPage, renderTrackPage, renderThreadRows, folderName } from './indexpage.mjs';
 // The one shape rule for "is this round a full-viewport page" (ADR.md entry 33),
 // imported rather than restated so the push path and the page path can never
 // disagree about what a page round is -- see buildRoundPushPayload below.
@@ -86,7 +86,7 @@ import { createMissionWatch } from './mission-watch.mjs';
 import { createMissionsCache } from './missions-cache.mjs';
 import { MAX_POST_BYTES, MAX_DRAINED_BYTES, MAX_SUBMIT_BYTES, postTooLargeMessage } from './post-limit.mjs';
 import { activityMinMs } from './activity.mjs';
-import { getMissionView, missionView, upsertMission, launchMission, bindSession, joinMission, leaveMission, leaverHandedOver, recordReopened, sessionMatches, sameStart, addOrder, ackOrder, seenOrder, resentOrder, linkBoard, missionBoardId, recordFire, recordPrFacts, assertMissionKey } from './missions.mjs';
+import { getMissionView, missionView, workTrack, upsertMission, setTrack, moveStep, launchMission, bindSession, joinMission, leaveMission, leaverHandedOver, recordReopened, sessionMatches, sameStart, addOrder, ackOrder, seenOrder, resentOrder, linkBoard, missionBoardId, recordFire, recordPrFacts, assertMissionKey, SAFE_MISSION_KEY } from './missions.mjs';
 import { createBindingIndex } from './bindings.mjs';
 import { readSpinDown, setSpinDown, spinDownBrief } from './spin-down.mjs';
 import { createSessionList, validateSessionRef, bindBoardSession } from './sessions.mjs';
@@ -605,7 +605,7 @@ function isLinkTap(req) {
 }
 
 function isListPage(pathname) {
-  return pathname === '/' || pathname === '/boards';
+  return pathname === '/' || pathname === '/flow' || pathname === '/boards';
 }
 
 /** True iff a signed-in browser followed another page's link to a list. The list stays closed;
@@ -1700,11 +1700,27 @@ async function handlePostBoard(req, res, home, sse, stranded, stream, waiting, s
   });
 }
 
+/** The track bar a board's page draws (src/render.mjs's renderBoardPage `track`): its linked
+ * work's track (src/missions.mjs's workTrack), read only for a board linked to a work, so a
+ * board with none reads nothing. A record that fails to read draws no bar and leaves the page. */
+function pageTrack(board, home) {
+  if (!board.mission) return null;
+  try {
+    return workTrack(board.mission, { home });
+  } catch (err) {
+    console.error(`claude-board: mission ${board.mission} could not be read for board ${board.id}'s track bar: ${(err && err.message) || err}`);
+    return null;
+  }
+}
+
 /** Serve the board page. Reached only by a caller that already presented a credential
  * (gate 4), so it hands out none of its own: nothing about the credential is in the
  * markup, and the `Set-Cookie` a renewing request gets is the gate's. That keeps the
- * served page's bytes a pure function of the board JSON, and the page openable from disk
- * with no daemon and no credential at all.
+ * served page's bytes a pure function of the board JSON and its linked work's track
+ * (`pageTrack`), and the page openable from disk with no daemon and no credential at all.
+ *
+ * Every page answered here carries the track bar, the catch-up's included, so a tab's resync
+ * redraws it (src/ui.mjs's applyRoundTrack); the archived file never does.
  *
  * The page as navigated holds every stage outside the round it opens on
  * (src/render.mjs's holdRoundsOffScreen, ADR 164): each such frame empty and marked
@@ -1744,9 +1760,10 @@ function handleGetPage(req, res, id, home, url) {
   }
   const board = readBoard(id, home);
   if (!board) return sendText(res, 404, 'board not found');
-  if (stages === 'held') return sendHtml(res, 200, renderBoardPage(holdAllStages(board)));
+  const track = pageTrack(board, home);
+  if (stages === 'held') return sendHtml(res, 200, renderBoardPage(holdAllStages(board), { track }));
   const oldScript = req.headers['sec-fetch-dest'] === 'empty';
-  const page = oldScript ? renderBoardPage(board, { stageHtml: true }) : renderBoardPage(holdRoundsOffScreen(board));
+  const page = oldScript ? renderBoardPage(board, { stageHtml: true, track }) : renderBoardPage(holdRoundsOffScreen(board), { track });
   return sendHtml(res, 200, page, { vary: 'Sec-Fetch-Dest' });
 }
 
@@ -3529,7 +3546,11 @@ async function handlePrune(req, res, home) {
  *   POST /api/mission/:key/order/:id/resent { order }
  *   POST /api/mission/:key/facts            the watcher's PR facts, answers the view
  *   POST /api/mission/:key/recheck          drops the missions cache, answers the fresh view
+ *   POST /api/mission/:key/track            { steps, session? } sets the track whole, answers { key, track } | 400 | 404 | 409 closed or bound elsewhere;
+ *                                           on a key with no record, from a listed session, starts a hand-started work
+ *   POST /api/mission/:key/step/:id         { state, reason? } moves one step, answers { key, track } | 400 | 404 | 409
  *
+ * `?steps=1` on the GET answers the view with its full track, `steps`.
  * A refusal is `{ error }` with its status, and a 409 also carries the bound `session`, plus
  * `silent: true` on a launch refused by a session that reads stalled by silence while its
  * process lives. `heldSecret` is whether the request carried the secret, not the cookie.
@@ -3543,16 +3564,18 @@ async function handleMission(req, res, parts, home, stream, cache, heldSecret, l
   try {
     assertMissionKey(key);
     if (req.method === 'GET' && tail.length === 0) {
-      return sendJson(res, 200, missionFor(req, getMissionView(key, { home, listed })));
+      const steps = new URL(req.url, 'http://127.0.0.1').searchParams.get('steps') === '1';
+      return sendJson(res, 200, missionFor(req, getMissionView(key, { home, listed, steps })));
     }
     if (req.method !== 'POST') return sendText(res, 404, 'not found');
     if (tail.length === 1 && (tail[0] === 'facts' || tail[0] === 'recheck')) {
       return await handleMissionFacts(req, res, key, tail[0], home, stream, cache, listed);
     }
     const route = tail.length === 0 ? 'upsert'
-      : tail.length === 1 && ['launch', 'join', 'leave', 'session', 'order'].includes(tail[0]) ? tail[0]
-        : tail.length === 3 && tail[0] === 'order' && ['ack', 'seen', 'resent'].includes(tail[2]) ? tail[2]
-          : null;
+      : tail.length === 1 && ['launch', 'join', 'leave', 'session', 'order', 'track'].includes(tail[0]) ? tail[0]
+        : tail.length === 2 && tail[0] === 'step' ? 'step'
+          : tail.length === 3 && tail[0] === 'order' && ['ack', 'seen', 'resent'].includes(tail[2]) ? tail[2]
+            : null;
     if (!route) return sendText(res, 404, 'not found');
     let body;
     try {
@@ -3607,6 +3630,11 @@ async function handleMission(req, res, parts, home, stream, cache, heldSecret, l
     }
     else if (route === 'session') answer = { session: bindSession(key, body, { home, listed }).session };
     else if (route === 'order') answer = { order: addOrder(key, body, { home }) };
+    else if (route === 'track') {
+      answer = setTrack(key, body, { home, listed, boardUrl: id => boardUrl(req, id) });
+      holdLinkedBoards(key, home);
+    }
+    else if (route === 'step') answer = moveStep(key, tail[1], body, { home });
     else if (route === 'seen') answer = { order: seenOrder(key, tail[1], body, { home }) };
     else if (route === 'resent') answer = { order: resentOrder(key, tail[1], { home }) };
     else answer = { order: ackOrder(key, tail[1], { home }) };
@@ -3671,6 +3699,36 @@ function readLinkedBoards(key, home) {
     }
   }
   return { boards, clean };
+}
+
+/** Each board hand-started work `key` links (src/missions.mjs's `handStartedRecord`, at its
+ * first track write) and that holds no work comes to hold it, as a board a mission's session
+ * posts on does: its page then draws the work's track bar (`pageTrack`). A board already
+ * holding one is read off its summary alone. A board that fails is warned and the rest go on:
+ * the track is written. */
+function holdLinkedBoards(key, home) {
+  let m;
+  try {
+    m = readMission(key, home);
+  } catch (err) {
+    console.error(`claude-board: mission ${key}'s boards were not read: ${(err && err.message) || err}`);
+    return;
+  }
+  if (!m || m.handStarted !== true) return;
+  for (const { id } of m.boards || []) {
+    try {
+      const summary = boardSummary(id, home);
+      if (!summary || summary.mission) continue;
+      const board = readBoard(id, home);
+      if (!board || board.mission) continue;
+      board.mission = key;
+      const html = renderBoardPage(board);
+      writeBoard(board, home);
+      writePage(board.id, html, home);
+    } catch (err) {
+      console.error(`claude-board: board ${id} was not made mission ${key}'s: ${(err && err.message) || err}`);
+    }
+  }
 }
 
 /** Hands `taker`, the session a join or a takeover bound to mission `key`, the rounds of
@@ -3794,6 +3852,30 @@ function broadcastMissions(stream, key) {
 function overviewFor(req, overview, sessions, home) {
   const tabs = (overview.tabs || []).map(t => ({ ...t, rounds: t.rounds.map(r => ({ ...r, url: boardUrl(req, r.board) })) }));
   return { ...overview, missions: overview.missions.map(m => missionFor(req, m)), tabs, watcher: sessions.watcher(), spinDown: spinDownBrief(home) };
+}
+
+/** `GET /track/<key>`: the work's page drawn from the overview the Missions page reads, or from
+ * its record when that list has let it go; a key with no record is a 404. */
+function handleTrackPage(res, key, { home, missionsCache, sessions, waitingCount }) {
+  if (!SAFE_MISSION_KEY.test(key)) return sendText(res, 404, 'mission not found');
+  let overview;
+  try {
+    overview = missionsCache.overview({ steps: true });
+  } catch (err) {
+    console.error(`claude-board: the missions could not be read for a track page: ${(err && err.message) || err}`);
+    overview = emptyMissionsOverview();
+  }
+  let view = overview.missions.find(m => m.key === key);
+  if (!view) {
+    try {
+      view = getMissionView(key, { home, steps: true, listed: sessions.listed() });
+    } catch (err) {
+      if (err.status === 404) return sendText(res, 404, 'mission not found');
+      throw err;
+    }
+  }
+  const pomodoroEnabled = readPomodoroDoc(home).settings.enabled !== false;
+  return sendHtml(res, 200, renderTrackPage({ view, overview, waitingCount, pomodoroEnabled }), { 'content-security-policy': INDEX_CSP });
 }
 
 /** `GET /api/spin-down` answers the flag (src/spin-down.mjs); `POST /api/spin-down`
@@ -4003,8 +4085,8 @@ export function createRequestHandler({ home = boardHome(), secret: pinnedSecret,
         return await handleSigninLink(req, res, parts, signins);
       }
 
-      // The two home views under one top bar: Missions at `/`, the board's home page,
-      // and the boards list at `/boards`. A `/?q=` link from before the split names a
+      // The three home views under one top bar: Missions at `/`, the board's home page,
+      // Flow at `/flow`, both drawn from the missions, and the boards list at `/boards`. A `/?q=` link from before the split names a
       // filter on the boards list, so it lands there with its query.
       if (req.method === 'GET' && isListPage(url.pathname)) {
         if (url.pathname === '/' && url.searchParams.has('q')) {
@@ -4021,18 +4103,19 @@ export function createRequestHandler({ home = boardHome(), secret: pinnedSecret,
         const pomodoroEnabled = readPomodoroDoc(home).settings.enabled !== false;
         // The Boards tab's count, the same total `GET /api/waiting` serves.
         const waitingCount = waitingCache.rows().length;
-        if (url.pathname === '/') {
+        if (url.pathname === '/' || url.pathname === '/flow') {
           // A missions store that cannot be read draws empty columns rather than failing the
           // landing page; the page's live re-read then gets `/api/missions`'s error.
           let overview;
           try {
-            overview = missionsCache.overview();
+            overview = missionsCache.overview({ steps: true });
           } catch (err) {
             console.error(`claude-board: the missions could not be read for the home page: ${(err && err.message) || err}`);
             overview = emptyMissionsOverview();
           }
           overview = overviewFor(req, overview, sessions, home);
-          return sendHtml(res, 200, renderMissionsPage({ waitingCount, pomodoroEnabled, overview }), {
+          const render = url.pathname === '/flow' ? renderFlowPage : renderMissionsPage;
+          return sendHtml(res, 200, render({ waitingCount, pomodoroEnabled, overview }), {
             'content-security-policy': INDEX_CSP,
           });
         }
@@ -4049,6 +4132,11 @@ export function createRequestHandler({ home = boardHome(), secret: pinnedSecret,
         return sendHtml(res, 200, renderIndexPage({ threads, query, pomodoroEnabled, waitingCount }), {
           'content-security-policy': INDEX_CSP,
         });
+      }
+
+      // A work's track page, a page of the Missions view behind the same gate as `/`.
+      if (req.method === 'GET' && parts[0] === 'track' && parts.length === 2) {
+        return handleTrackPage(res, parts[1], { home, missionsCache, sessions, waitingCount: waitingCache.rows().length });
       }
 
       // The rows feed the open index pages poll on their own fifteen-second tick (ADR.md
@@ -4192,7 +4280,8 @@ export function createRequestHandler({ home = boardHome(), secret: pinnedSecret,
       // holding the cookie reads it through gate 4 above.
       if (req.method === 'GET' && url.pathname === '/api/missions') {
         try {
-          return sendJson(res, 200, overviewFor(req, missionsCache.overview({ all: url.searchParams.get('all') === '1' }), sessions, home));
+          const asked = { all: url.searchParams.get('all') === '1', steps: url.searchParams.get('steps') === '1' };
+          return sendJson(res, 200, overviewFor(req, missionsCache.overview(asked), sessions, home));
         } catch (err) {
           // Not an empty list: a reader told "no missions" would act on it. The page keeps
           // the columns it has on a failed read.

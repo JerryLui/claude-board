@@ -22,3 +22,25 @@ export function processStartUtc(pid) {
   const ms = Date.UTC(Number(m[6]), month, Number(m[2]), Number(m[3]), Number(m[4]), Number(m[5]));
   return new Date(ms).toISOString().replace('.000Z', 'Z');
 }
+
+/** How far up its process tree a command names itself: a session sits a shell or two above. */
+const MAX_UNDER = 8;
+
+/** The processes this one runs under, nearest first, as `[{ pid, procStart }]`: its shell,
+ * then the session that started it, and on up. Read once; a process that cannot be read ends
+ * the list. bin/watch.mjs and bin/track.mjs name their caller by it. */
+export function runningUnder() {
+  const under = [];
+  let pid = process.ppid;
+  while (pid > 1 && under.length < MAX_UNDER) {
+    const procStart = processStartUtc(pid);
+    if (!procStart) break;
+    under.push({ pid, procStart });
+    try {
+      pid = Number(execFileSync('ps', ['-o', 'ppid=', '-p', String(pid)], { encoding: 'utf8', timeout: 2_000, stdio: ['ignore', 'pipe', 'ignore'] }).trim());
+    } catch {
+      break;
+    }
+  }
+  return under;
+}

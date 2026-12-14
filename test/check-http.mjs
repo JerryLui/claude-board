@@ -2515,11 +2515,12 @@ async function main() {
     }
   });
 
-  await check('every HTML response refuses to be framed and carries a deny-by-default CSP that names no external host', async () => {
+  await check('every HTML response (Missions, Boards, Flow, a track page, a board) refuses to be framed and carries a deny-by-default CSP that names no external host', async () => {
     // The index sorts live-first then newest, so a board posted through a CSRF hole is
     // deterministically the top row, with an attacker-chosen cwd as its label -- one
     // clickjacked click from loading a board whose html stage runs at this origin.
-    for (const pathName of ['/', '/boards', `/b/${boardId}`]) {
+    assert.equal((await rawRequest(port, 'POST', '/api/mission/FRAMED', { headers: writeHeaders(SECRET), body: JSON.stringify({ title: 'Framed' }) })).status, 200);
+    for (const pathName of ['/', '/boards', '/flow', '/track/FRAMED', `/b/${boardId}`]) {
       const r = await fetch(`${base}${pathName}`);
       assert.equal(r.headers.get('x-frame-options'), 'DENY', `${pathName} must not be framable`);
       assert.equal(r.headers.get('cross-origin-opener-policy'), 'same-origin', `a page that opens ${pathName} must not keep a handle on it`);
@@ -3213,7 +3214,7 @@ async function main() {
 
   await check('a signed-in browser another page sent to a list is told to type the address, on a page with nothing to press', async () => {
     const sentFromElsewhere = [TAPS['a browser that sends no Sec-Fetch header'], TAPS['a tap on another site'], TAPS['a tap on a same-site page']];
-    const lists = { '/': '/', '/boards': '/boards', '/?q=%3Cb%3Ex': '/', '/boards?q=x': '/boards' };
+    const lists = { '/': '/', '/flow': '/flow', '/boards': '/boards', '/?q=%3Cb%3Ex': '/', '/boards?q=x': '/boards' };
     const NEW_TITLE = 'You are signed in here';
     try {
       awayOn();
@@ -3263,12 +3264,13 @@ async function main() {
     }
   });
 
-  await check('the session cookie opens every page from here and none from another site, whatever the tap cookie beside it opens', async () => {
+  await check('the session cookie opens every page (Missions, Boards, Flow, a track page, a board) from here and none from another site, whatever the tap cookie beside it opens', async () => {
+    assert.equal((await rawRequest(port, 'POST', '/api/mission/TRACKED', { headers: writeHeaders(SECRET), body: JSON.stringify({ title: 'Tracked' }) })).status, 200);
     try {
       awayOn();
       for (const origin of ORIGINS) {
         const get = (pathName, headers) => rawRequest(port, 'GET', pathName, { host: origin.host, headers: { ...BROWSER_NAV, ...headers } });
-        const pages = ['/', '/boards', `/b/${boardId}`];
+        const pages = ['/', '/boards', '/flow', '/track/TRACKED', `/b/${boardId}`];
         for (const [how, headers] of Object.entries(TAPS)) {
           const elsewhere = /cross-site|same-site/.test(headers['sec-fetch-site']);
           for (const pathName of pages) {
