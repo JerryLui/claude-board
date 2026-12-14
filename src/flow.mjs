@@ -14,13 +14,15 @@ export function flowParts(overview) {
   // route follows from the grid, with nothing measured. An arrow leaves and enters a stop at
   // its top, runs across only in a channel and up or down only in a lane, the middle of a
   // gap between two columns, the lane nearest its target that no caption on its way covers.
+  // A shared wait's dashed line runs from its row's first column, where a line's first stop
+  // sits, to the furthest lane its arrows rise in, so it reads as the line its name heads.
   var CELL = trackStops.cell;
   var GAP = trackStops.gap;
   var PITCH = CELL + GAP;
   var TOP = 24;
   var CAPTION_TOP = TOP + CELL + 3;
   var ROW = CAPTION_TOP + 21;
-  var CAPTION_HALF = 1.5 * PITCH;
+  var CAPTION_HALF = 2.5 * PITCH;
   var CHIP_ROOM = 106;
   var RADIUS = 12;
   var CURRENT_RADIUS = 17;
@@ -290,7 +292,7 @@ export function flowParts(overview) {
     rows += '<div class="flow-line flow-wait" data-wait="' + esc(w.text) + '"><div class="flow-name">'
       + '<span class="flow-title flow-wait-name">' + esc(w.text) + '</span>'
       + '<span class="flow-sub" title="' + w.steps.length + ' steps wait on it">' + w.steps.length + ' steps wait on it</span></div><div class="flow-stops"></div></div>';
-    arrows += '<line class="flow-wait-line" data-wait="' + esc(w.text) + '" x1="' + (Math.min.apply(null, xs) - GAP / 2) + '" y1="' + y
+    arrows += '<line class="flow-wait-line" data-wait="' + esc(w.text) + '" x1="0" y1="' + y
       + '" x2="' + (Math.max.apply(null, xs) + GAP / 2) + '" y2="' + y + '"/>';
     w.steps.forEach(function (t, k) {
       var s = t.m.steps[t.i];

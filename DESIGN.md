@@ -887,18 +887,26 @@ holder chip's 20px and takes its 44px touch height from an invisible hit area, a
 does. Rejected: connectors stretched to the width, which spread a wrapped row's few stops across
 it.
 
+A card's PR chips that wrap on a phone sit 24px apart so their hit areas never overlap. A PR chip
+is never wider than its box: its repo name is cut with an ellipsis, its number kept. On the track
+page a row's chips and date take at most 40% of the row (`fit-content(40%)`), so a long PR
+leaves the label its room, and a done row's side stays one line, the chip giving way to the date.
+
 **Flow's arrows run in lanes (2026-12-14).** Every line shares one grid, so a vertical at a
 stop's own x cut through the stops and captions of every line between. An arrow now leaves and
 enters a stop at its top and runs at right angles with 6px rounded corners: across only in the
 24px channel kept clear above each line's stops (the line pitch grew to 82px for it), up or down
 only in a lane, the middle of a gap between two columns, the lane nearest its target that no
-caption on its way covers; a shared wait rises from its dashed line the same way. A lane or a
-channel holds five slots 4px apart inside its clear band: arrows of one source share a slot, one
+caption on its way covers; a shared wait rises from its dashed line the same way, the line
+running from its row's first column, where a line's first stop sits, to the furthest lane it
+uses (spanning only its lanes, two waiting steps in one lane left a stub at the far right, cut
+off from its name). A lane or a channel holds five slots 4px apart inside its clear band: arrows of one source share a slot, one
 trunk that forks, and runs of two sources never share one; a full lane sends the run to the next
 lane, and a full channel, having no other, puts a sixth source's run on its least-loaded slot. A
-caption is centred under its stop, at most three pitches wide, one line with an ellipsis (where
-centring would start it left of the line, under the names, it starts at the line's edge), so the
-lanes either side of its neighbours stay free. The line's second line counts as the lists do,
+caption is centred under its stop, at most five pitches (280px) wide, one line with an ellipsis
+(where centring would start it left of the line, under the names, it starts at the line's edge),
+so the lanes either side of its neighbours stay free; three pitches, the first cap, cut most
+real step labels, of 25 to 35 characters. The line's second line counts as the lists do,
 "<n> of <N>" by the current step, "<N> of <N> done" when no step is open. Rejected: curves and
 diagonals, which cross stops at any density, and routing measured in the browser, which the
 server's first paint cannot do.

@@ -19,13 +19,21 @@ export function stepDone(m, step) {
   return factBound(step) ? stepFact(m, step)?.state === 'merged' : step.state === 'done';
 }
 
+/** When the board first saw PR fact `fact` merged, or null while it reads otherwise: its
+ * `mergedSeenAt`, else its `checkedAt`, a fact stored merged before that stamp existed being
+ * one the board saw merged when it stored it. `recordPrFacts` stamps a held fact's time with
+ * this, so a merge step's done time (`stepDoneAt`) never moves. */
+export function mergedSeenAt(fact) {
+  if (fact?.state !== 'merged') return null;
+  return fact.mergedSeenAt ?? fact.checkedAt ?? null;
+}
+
 /** When `step` was done, or null: for a merge step naming a PR, the time the board first
- * recorded its fact merged (`recordPrFacts`). */
+ * saw its fact merged (`mergedSeenAt`). */
 export function stepDoneAt(m, step) {
   if (!stepDone(m, step)) return null;
   if (!factBound(step)) return step.doneAt ?? null;
-  const fact = stepFact(m, step);
-  return fact.mergedSeenAt ?? fact.checkedAt ?? null;
+  return mergedSeenAt(stepFact(m, step));
 }
 
 /** `m` holds a step not done: open work, whatever else the record says. */

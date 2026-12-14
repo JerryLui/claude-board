@@ -1245,7 +1245,7 @@ async function main() {
 
     // The Flow tab (src/flow.mjs): one line of stops a tracked work, arrows between works,
     // what waits on the PM above them, and the trackless works counted under them.
-    const FLOW = { CELL: 34, PITCH: 56, ROW: 82, TOP: 24, RADIUS: 12, CURRENT_RADIUS: 17, CAPTION: 20, SLOT: 4 };
+    const FLOW = { CELL: 34, PITCH: 56, ROW: 82, TOP: 24, RADIUS: 12, CURRENT_RADIUS: 17, CAPTION: 20, CAPTION_W: 5 * 56, SLOT: 4 };
     const flowSteps = {
       FLOW_A: [
         step('a1', 'merge', 'agent', { label: 'Merge the copy', state: 'done' }),
@@ -1373,9 +1373,9 @@ async function main() {
         });
         const label = line.querySelector('span.flow-label');
         if (!label) return;
-        const x0 = Math.max(0, captionAt(label) - 1.5 * FLOW.PITCH);
+        const x0 = Math.max(0, captionAt(label) - FLOW.CAPTION_W / 2);
         const top = r * FLOW.ROW + FLOW.TOP + FLOW.CELL + 3;
-        captions.push({ name: `${line.getAttribute('data-key')} caption`, x0, x1: x0 + 3 * FLOW.PITCH + (label.querySelector('span.track-chip') ? 106 : 0), y0: top, y1: top + FLOW.CAPTION });
+        captions.push({ name: `${line.getAttribute('data-key')} caption`, x0, x1: x0 + FLOW.CAPTION_W + (label.querySelector('span.track-chip') ? 106 : 0), y0: top, y1: top + FLOW.CAPTION });
       });
       return { stops, captions };
     };
@@ -1509,15 +1509,17 @@ async function main() {
     });
 
     // Works drawn straight through flowParts, the renderer the page and the server share:
-    // `waiters` works whose one step waits on a step of the work in row 0.
+    // `waiters` works whose one step waits on a step of the work in row 0. Several sources sit
+    // right of the two free lanes past the waiters' captions, so their runs to either overlap.
     const flowDoc = (sources, waiters) => {
       const view = (key, steps) => ({ key, title: `Work ${key}`, view: 'working', phase: 'direct',
         track: { count: steps.length, done: 0, current: steps[0] }, steps });
-      const hubSteps = Array.from({ length: sources + 5 }, (_, i) => ({ n: i + 1, id: `h${i + 1}`, label: `Hub step ${i + 1}`, kind: 'script',
+      const first = Math.ceil(FLOW.CAPTION_W / FLOW.PITCH) + 2;
+      const hubSteps = Array.from({ length: sources + first }, (_, i) => ({ n: i + 1, id: `h${i + 1}`, label: `Hub step ${i + 1}`, kind: 'script',
         holder: 'agent', reads: i ? 'to-come' : 'agent' }));
       const works = [view('HUB', hubSteps)];
       for (let w = 0; w < waiters; w++) {
-        const at = sources === 1 ? 0 : 5 + (w % sources);
+        const at = sources === 1 ? 0 : first + (w % sources);
         works.push(view(`W${w}`, [{ n: 1, id: 'w1', label: `Waits on the hub ${w}`, kind: 'deploy', holder: 'other', reads: 'held',
           waitsOn: `step:HUB/h${at + 1}`, link: { key: 'HUB', id: `h${at + 1}`, n: at + 1, label: `Hub step ${at + 1}`, title: 'Work HUB' } }]));
       }
@@ -1545,8 +1547,8 @@ async function main() {
       assert.match(over[0], / on y 12 and 12$/, 'in the channel above row 0, on its middle slot');
     });
 
-    await check('a current stop\'s caption is centred under it, at most three pitches wide, one line cut with an ellipsis, and never starts left of its line: near the line\'s start it starts at the line\'s edge', async () => {
-      const CAP = 3 * FLOW.PITCH;
+    await check('a current stop\'s caption is centred under it, at most five pitches wide, one line cut with an ellipsis, and never starts left of its line: near the line\'s start it starts at the line\'s edge', async () => {
+      const CAP = FLOW.CAPTION_W;
       await bothFlowPaints(doc => {
         const read = (el, prop) => resolveComputedProperty(styles, el, false, prop);
         const wrong = [];
@@ -1558,7 +1560,7 @@ async function main() {
         }
         assert.deepEqual(wrong, []);
         const label = doc.querySelector('span.flow-label');
-        assert.deepEqual(['max-width', 'box-sizing', 'white-space'].map(p => read(label, p)), ['calc(3 * (var(--track-cell) + var(--track-gap)))', 'border-box', 'nowrap']);
+        assert.deepEqual(['max-width', 'box-sizing', 'white-space'].map(p => read(label, p)), ['calc(5 * (var(--track-cell) + var(--track-gap)))', 'border-box', 'nowrap']);
         assert.deepEqual(['overflow', 'text-overflow'].map(p => read(label.querySelector('span.flow-label-text'), p)), ['hidden', 'ellipsis']);
       });
       const long = 'A label long enough to fill the caption to its cap and past it';
@@ -1567,9 +1569,9 @@ async function main() {
           .concat([{ n: done + 1, id: 'now', label: long, kind: 'script', holder: 'agent', reads: 'agent' }]);
         return { key, title: key, view: 'working', phase: 'direct', track: { count: steps.length, done, current: steps[done] }, steps };
       };
-      const doc = parseHTML(flowParts({ now: new Date().toISOString(), missions: [work('AT_ZERO', 0), work('AT_ONE', 1), work('AT_TWO', 2)] }).html);
-      assert.deepEqual(['AT_ZERO', 'AT_ONE', 'AT_TWO'].map(k => captionLeft(flowLine(doc, k).querySelector('span.flow-label'), CAP)), [0, 0, 129 - 84],
-        'at the cap, the captions of the first two stops start at the line\'s edge, the third\'s is centred');
+      const doc = parseHTML(flowParts({ now: new Date().toISOString(), missions: [work('AT_ZERO', 0), work('AT_ONE', 1), work('AT_TWO', 2), work('AT_THREE', 3)] }).html);
+      assert.deepEqual(['AT_ZERO', 'AT_ONE', 'AT_TWO', 'AT_THREE'].map(k => captionLeft(flowLine(doc, k).querySelector('span.flow-label'), CAP)), [0, 0, 0, 185 - 140],
+        'at the cap, the captions of the first three stops start at the line\'s edge, the fourth\'s is centred');
     });
 
     await check('each Flow line\'s second line counts as the lists do: the current step\'s number of the total and the phase, a work with every step done "<N> of <N> done"', async () => {
@@ -1688,6 +1690,19 @@ async function main() {
         assert.ok(!flowLines(doc).some(l => /only this step/i.test(l.getAttribute('data-wait') || '')), 'a text one step holds has no line');
         assert.ok(!doc.querySelectorAll('svg.flow-arrows [data-wait]').some(el => /only this step/i.test(el.getAttribute('data-wait'))));
       });
+    });
+
+    await check('a shared wait\'s dashed line starts at the line\'s first column and runs to the furthest lane its arrows rise in, both waiting steps in one lane included', () => {
+      const work = key => {
+        const steps = Array.from({ length: 6 }, (_, i) => ({ n: i + 1, id: `s${i + 1}`, label: `Step ${i + 1}`, kind: 'script', holder: 'agent', reads: i ? 'to-come' : 'agent' }));
+        steps[5] = { ...steps[5], kind: 'deploy', holder: 'other', waitsOn: 'A shared outage window' };
+        return { key, title: `Work ${key}`, view: 'working', phase: 'direct', track: { count: 6, done: 0, current: steps[0] }, steps };
+      };
+      const doc = parseHTML(flowParts({ now: new Date().toISOString(), missions: [work('ONE_LANE_A'), work('ONE_LANE_B')] }).html);
+      const starts = doc.querySelectorAll('svg.flow-arrows g.flow-arrow').map(g => pathEnds(g)[0]);
+      assert.equal(new Set(starts).size, 1, `setup: both arrows rise in one lane: ${starts.join(', ')}`);
+      const line = doc.querySelector('svg.flow-arrows line.flow-wait-line');
+      assert.deepEqual(['x1', 'x2'].map(a => Number(line.getAttribute(a))), [0, starts[0] + (FLOW.PITCH - FLOW.CELL) / 2]);
     });
 
     await check('under the lines, one line counts the works with no track and opens the Missions tab; it is absent when every work has a track', async () => {

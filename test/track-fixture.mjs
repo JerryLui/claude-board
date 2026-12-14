@@ -2,7 +2,7 @@
 // Flow tab), seeded through the daemon's own routes: every stop reading on every view, a wait on
 // another work's step, a done step that waited on one, a wait on a released work's step, a
 // broken link, a free-text wait two works share, a work all done, a trackless work in Needs
-// you, a hand-started work parked with
+// you, PR chips naming repos too long for a card or a done step's row, a hand-started work parked with
 // a wait and no reason on its current step, a track long enough that the card's
 // folded bar drops stops into its "+N", and the timer on. Test support for
 // test/browser-check-missions.mjs, not a check.
@@ -24,6 +24,10 @@ export const TRACK_KEYS = {
 
 // The free text two works wait on, spelled differently by each.
 export const SHARED_WAIT = 'The database move';
+
+// Repo names of 30 characters and more, whose PR chips are wider than a card.
+export const LONG_REPO = 'sample-region-move-infrastructure';
+const LONG_TRACKLESS_REPO = 'sample-mail-template-rendering-kit';
 
 const K = TRACK_KEYS;
 const DAY = 24 * 60 * 60 * 1000;
@@ -82,14 +86,17 @@ export async function seedTrackFixture(post) {
   await post(`/api/mission/${K.released}/track`, { steps: [done('o1', 'Index frozen', 'script', 14), st('o2', 'Reindex the archive', 'script', 'agent')] });
   await post(`/api/mission/${K.released}`, { state: 'released' });
 
-  await post(`/api/mission/${K.held}`, { title: 'Everything moves to the new region', state: 'working', phase: 'direct' });
+  await post(`/api/mission/${K.held}`, { title: 'Everything moves to the new region', state: 'working', phase: 'direct',
+    prs: [11, 12].map(number => ({ repo: LONG_REPO, number, url: `https://github.com/o/${LONG_REPO}/pull/${number}` })) });
   await post(`/api/mission/${K.held}/track`, { steps: [
-    done('h1', 'Region decision merged', 'merge', 12), done('h2', 'Buckets copied', 'script', 11), done('h3', 'Checks green', 'check', 10),
+    { ...done('h1', 'Region decision merged', 'merge', 12), pr: `${LONG_REPO}#11` }, done('h2', 'Buckets copied', 'script', 11), done('h3', 'Checks green', 'check', 10),
     done('h4', 'Deployed to test', 'deploy', 9), { ...done('h5', 'Files moved', 'script', 8), waitsOn: `step:${K.agent}/a1` },
-    st('search', 'Search index moves to the new cloud region with its replicas', 'deploy', 'other', { waitsOn: `step:${K.agent}/ledger` }),
+    st('search', 'Search index moves to the new cloud region with its replicas', 'deploy', 'other', { waitsOn: `step:${K.agent}/ledger`, pr: `${LONG_REPO}#12` }),
     st('stage2', 'Stage two of the move', 'deploy', 'agent', { waitsOn: `step:${K.released}/o2` }),
     st('close', 'Close the old region', 'check', 'you'),
   ] });
+  // Its done merge step reads done by its PR's fact.
+  await post(`/api/mission/${K.held}/facts`, { prs: [{ repo: LONG_REPO, number: 11, state: 'merged', head: 'abc', checkedAt: new Date(Date.now() - 12 * DAY).toISOString() }] });
 
   await post(`/api/mission/${K.clock}`, { title: 'Old test instance cleanup', state: 'waiting', phase: 'landing' });
   await post(`/api/mission/${K.clock}/track`, { steps: [
@@ -120,7 +127,8 @@ export async function seedTrackFixture(post) {
 
   await post(`/api/mission/${K.trackless}`, { title: 'Mail templates', state: 'working', phase: 'grill',
     waitingOn: 'round 2 of the grill', next: 'write the footer copy', summary: 'Grilling the template copy.',
-    prs: [{ repo: 'client', number: 7, url: 'https://github.com/o/client/pull/7' }] });
+    prs: [{ repo: 'client', number: 7, url: 'https://github.com/o/client/pull/7' },
+      { repo: LONG_TRACKLESS_REPO, number: 8, url: `https://github.com/o/${LONG_TRACKLESS_REPO}/pull/8` }] });
   await post('/api/board', { title: 'Mail templates: grill', mission: K.trackless, blocks: [
     { kind: 'question', prompt: 'B. Keep the footer?', widget: 'single', options: [{ label: 'Keep' }, { label: 'Drop' }] },
   ] });

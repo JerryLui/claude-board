@@ -36,7 +36,7 @@ import { randomBytes } from 'node:crypto';
 import { readBoard, boardSummary, boardSummaries, boardExists, boardHome, readMission, writeMission, listMissions, assertMissionKey, SAFE_MISSION_KEY, MISSION_RETENTION_MS } from './store.mjs';
 import { questionBlocks } from './badge.mjs';
 import { processStartUtc } from './proc-start.mjs';
-import { prKey, factBound, stepDone, stepDoneAt, hasOpenStep } from './step-done.mjs';
+import { prKey, factBound, stepDone, stepDoneAt, mergedSeenAt, hasOpenStep } from './step-done.mjs';
 
 export { SAFE_MISSION_KEY, assertMissionKey, MISSION_RETENTION_MS };
 
@@ -966,12 +966,21 @@ function releasedLongAgo(m, now) {
 /** View `v` is on the list, `all` or not: a retired mission with no open work never is; with
  * `all` every other is; else a released mission only until `RELEASED_VISIBLE_MS` after it
  * was released, unless a step of its track is not done, and a hand-started work that reads
- * released (`handStartedState`) not at all. */
+ * released (`handStartedState`, its last step done and no round of its waiting on the PM)
+ * not at all. */
 function onList(v, now, all) {
   if (v.retired && !hasOpenWork(v)) return false;
   if (all) return true;
   if (v.handStarted === true && v.view === 'released') return false;
   return !releasedLongAgo(v, now) || openTrack(v);
+}
+
+/** Hand-started work `m` is on the Missions list (`onList`): while it is, its session shows
+ * as that one card, never as a tab card beside it (src/sessions.mjs `deriveTabs`). `records`
+ * are every stored record, the ones a step's link reads. */
+export function handStartedListed(m, { home = boardHome(), now = Date.now(), records = null } = {}) {
+  if (m.handStarted !== true) return false;
+  return onList(missionView(m, { home, now, lookup: recordLookup(home, records) }), now, false);
 }
 
 /** `GET /api/missions`: the views on the list (`onList`), newest change first, with
@@ -1043,8 +1052,8 @@ export function upsertMission(key, patch, { home = boardHome(), now = Date.now()
  * GitHub, `{ prs: [{ repo, number, state, head, checkedAt }] }`. Each fact replaces the one
  * held for its repo and number; a fact for a PR the mission does not list is dropped, and
  * so is a held one for a PR it no longer lists. A merged fact carries `mergedSeenAt`, the
- * time the board first recorded that PR merged, kept from the held fact once set: a merge
- * step's done time (`stepDoneAt`). `updatedAt` stays: a reading is not a change the mission
+ * time the board first saw that PR merged, the held fact's (`mergedSeenAt`) once it reads
+ * merged: a merge step's done time (`stepDoneAt`). `updatedAt` stays: a reading is not a change the mission
  * made. Answers the stored record. */
 export function recordPrFacts(key, body, { home = boardHome(), now = Date.now() } = {}) {
   assertMissionKey(key);
@@ -1060,7 +1069,7 @@ export function recordPrFacts(key, body, { home = boardHome(), now = Date.now() 
   for (const f of given) {
     if (!listed.has(prKey(f))) continue;
     const held = facts.get(prKey(f));
-    if (f.state === 'merged') f.mergedSeenAt = held?.mergedSeenAt ?? iso(now);
+    if (f.state === 'merged') f.mergedSeenAt = mergedSeenAt(held) ?? iso(now);
     facts.set(prKey(f), f);
   }
   m.prFacts = [...facts.values()];
@@ -1088,8 +1097,8 @@ function listedCaller(session, listed) {
 }
 
 /** `m` is a hand-started work with no step left (`hasOpenStep`), one stored with no track
- * included: it reads released (`handStartedState`), and its session, the PM's own tab, is a
- * tab again (src/sessions.mjs `deriveTabs`) that may go on to start another work. */
+ * included: it reads released (`handStartedState`) once no round of its waits on the PM, and
+ * its session, the PM's own tab, binds to it no longer and may go on to start another work. */
 export function handStartedDone(m) {
   return m.handStarted === true && !hasOpenStep(m);
 }

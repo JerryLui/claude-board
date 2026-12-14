@@ -2042,6 +2042,8 @@ body.home-page .mode-toggle:disabled { opacity: 0.5; cursor: default; }
 .mission-tag, .mission-pr { display: inline-flex; align-items: center; gap: 4px; height: 20px; box-sizing: border-box; padding: 0 7px;
   border-radius: var(--r-pill); border: 1px solid var(--hairline-2); font-size: 11.5px; line-height: 1; white-space: nowrap;
   color: var(--ink-2); text-decoration: none; }
+.mission-pr { min-width: 0; max-width: 100%; }
+.mission-pr > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .mission-pr:hover { border-color: var(--accent); color: var(--ink); }
 .mission-pr i { font-style: normal; font-weight: 700; color: var(--muted); }
 .mission-pr[data-state="green"] i { color: var(--good); }
@@ -2207,7 +2209,7 @@ a.flow-title:hover { text-decoration: underline; }
   grid-auto-columns: var(--track-cell) var(--track-gap); height: var(--track-cell); }
 .flow-label { position: absolute; z-index: 2; top: calc(var(--flow-top) + var(--track-cell) + 3px); left: var(--flow-at);
   transform: translateX(max(-50%, calc(-1 * var(--flow-at)))); box-sizing: border-box;
-  max-width: calc(3 * (var(--track-cell) + var(--track-gap))); padding: 0 4px; border-radius: var(--r-sm); background: var(--panel);
+  max-width: calc(5 * (var(--track-cell) + var(--track-gap))); padding: 0 4px; border-radius: var(--r-sm); background: var(--panel);
   white-space: nowrap; font-size: 11.5px; font-weight: 600; line-height: 20px; color: var(--ink); }
 .flow-label-text { display: block; overflow: hidden; text-overflow: ellipsis; }
 .flow-label > .track-chip { position: absolute; top: 0; left: calc(100% + 6px); }
@@ -3030,6 +3032,7 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
   .mission-more { margin-top: 0; }
   .mission-more > summary { display: inline-flex; align-items: center; min-height: 44px; }
   .mission-foot { gap: var(--space-2); }
+  .mission-foot:has(> .mission-pr) { row-gap: 24px; }
   .mission-btn { min-height: 44px; min-width: 44px; padding-left: 14px; padding-right: 14px; justify-content: center; }
   .mission-pr { position: relative; }
   .mission-pr::before { content: ""; position: absolute; z-index: 1; inset: -12px 0; }
@@ -3062,7 +3065,7 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
 .track-counts b { font-weight: 600; color: var(--ink); }
 .track-page .track-bar { margin-bottom: var(--space-4); }
 .track-steps { margin: 0; padding: 6px 14px; list-style: none; background: var(--panel); border: 1px solid var(--hairline); border-radius: var(--r-card); }
-.track-step { --track-pad: 0px; position: relative; display: grid; grid-template-columns: 22px 34px minmax(0, 1fr) auto;
+.track-step { --track-pad: 0px; position: relative; display: grid; grid-template-columns: 22px 34px minmax(0, 1fr) fit-content(40%);
   column-gap: 10px; align-items: center; padding: 7px var(--track-pad); scroll-margin-top: var(--head-clear); }
 .track-step::before { content: ""; position: absolute; top: 0; bottom: 0; left: calc(var(--track-pad) + 48px); width: 2px; background: var(--hairline-2); }
 .track-step:first-child::before { top: 50%; }
@@ -3086,7 +3089,8 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
 .track-step-wait { margin: 2px 0 0; font-size: 12px; line-height: 17px; }
 .track-step-wait:not(.mission-error) { color: var(--ink-2); }
 .track-step-wait .track-ic { margin-right: 5px; vertical-align: -2px; }
-.track-step-side { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
+.track-step-side { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; }
+.track-step.is-done .track-step-side { flex-wrap: nowrap; }
 .track-step-date { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
 .track-facts { display: grid; gap: var(--space-3); margin: var(--space-5) 0 0; }
 .track-fact { display: grid; grid-template-columns: 120px minmax(0, 1fr); column-gap: var(--space-4); }
@@ -3102,7 +3106,7 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
   .track-step:last-child::before { bottom: calc(100% - 18px); }
   .track-step-n { line-height: 18px; }
   .track-step-side { grid-column: 3; justify-content: flex-start; margin-top: 6px; padding-left: 18px; }
-  .track-step.is-done { grid-template-columns: 22px 34px minmax(0, 1fr) auto; }
+  .track-step.is-done { grid-template-columns: 22px 34px minmax(0, 1fr) fit-content(40%); }
   .track-step.is-done .track-step-text { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .track-step.is-done .track-step-side { grid-column: 4; min-height: 18px; margin-top: 0; padding-left: 0; }
   .track-fact { grid-template-columns: minmax(0, 1fr); row-gap: 2px; }

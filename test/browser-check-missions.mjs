@@ -33,7 +33,8 @@
 // dated done rows, a link to another work's step, a trackless work's fields, its labels on one
 // edge, its open rows stacked and its done rows one line on a phone; the home bar on the same pixels on `/`, `/flow` and the track page; Flow's lines,
 // lists of one item shape, arrows ending on their stops' tops and touching no other stop or
-// caption, captions centred and at most three pitches, labels over the arrows on the panel's
+// caption, captions centred and at most five pitches, a shared wait's line from the first
+// column, a long PR chip cut inside its card or row, labels over the arrows on the panel's
 // background, a 1480px column from 1600px, the map scrolling in its own box on a phone; the round's bar between the header and the round,
 // gone on a full-page round, the header and pager as without it; one pitch for every full bar
 // (56px, 44px on the round's page and the track page at 560px and under, 34px rows); chips
@@ -58,7 +59,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { sessionToken } from '../src/secret.mjs';
 import { deadPid, runMain, skipFile, sleep } from './support.mjs';
-import { seedTrackFixture, SHARED_WAIT, TRACK_KEYS } from './track-fixture.mjs';
+import { LONG_REPO, seedTrackFixture, SHARED_WAIT, TRACK_KEYS } from './track-fixture.mjs';
 import {
   assertPhone, CHROME, clickAt, FIXED_TOP_EXPR, getJson, guardRun, hitBox, measureTab, openPhone, openTab, phoneFaults, postJson, pressKey, row,
   startScratchDaemon, withChrome,
@@ -1431,6 +1432,21 @@ const PAGE_KIT = `
     scrollTo(0, 0);
     return out;
   }
+  function prChips(within) {
+    return [].slice.call(document.querySelectorAll('.mission-pr')).filter(shown).map(function (c) {
+      var box = c.closest(within), bs = getComputedStyle(box), b = box.getBoundingClientRect(), r = c.getBoundingClientRect();
+      var repo = c.querySelector('span'), number = document.createRange();
+      number.selectNodeContents(c.lastChild);
+      var n = number.getBoundingClientRect();
+      var inner = b.width - parseFloat(bs.borderLeftWidth) - parseFloat(bs.paddingLeft) - parseFloat(bs.borderRightWidth) - parseFloat(bs.paddingRight);
+      var row = c.closest('li.track-step'), what = row && row.querySelector('.track-step-what');
+      return { name: c.textContent.slice(1), title: c.getAttribute('title'), done: !!row && row.classList.contains('is-done'),
+        share: r.width / inner, label: what ? what.getBoundingClientRect().width / inner : null,
+        over: Math.max(b.left + parseFloat(bs.borderLeftWidth) + parseFloat(bs.paddingLeft) - r.left, r.right - (b.right - parseFloat(bs.borderRightWidth) - parseFloat(bs.paddingRight))),
+        cut: repo.scrollWidth > repo.clientWidth, ellipsis: getComputedStyle(repo).textOverflow,
+        numberWhole: n.width > 0 && n.left >= repo.getBoundingClientRect().right - 0.5 && n.right <= r.right + 0.5 };
+    });
+  }
   function linkedStops() {
     var out = [].slice.call(document.querySelectorAll('.track-bar[data-form="full"] a.track-stop')).filter(shown).map(function (s) {
       s.scrollIntoView({ block: 'center', inline: 'center' });
@@ -1477,7 +1493,7 @@ const CARDS_EXPR = `(function () { ${PAGE_KIT}
     return out;
   });
   scrollTo(0, 0);
-  return { faults: faults, head: head(), cards: cards, chips: chips() };
+  return { faults: faults, head: head(), cards: cards, chips: chips(), prs: prChips('article.mission-card') };
 })()`;
 
 /** A track page: the every-view faults, the home bar, its head, bar and rows, its facts. */
@@ -1506,7 +1522,7 @@ const TRACK_EXPR = `(function () { ${PAGE_KIT}
   return { faults: viewFaults('.track-counts'), head: head(), title: text('.track-title'), ident: text('.track-ident'), counts: text('.track-counts'),
     bar: bar ? { form: bar.getAttribute('data-form'), stops: bar.querySelectorAll('.track-stop').length } : null, pitch: pitch(bar), rows: rows,
     facts: [].slice.call(page.querySelectorAll('.track-fact')).map(function (f) { return [f.querySelector('dt').textContent, f.querySelector('dd').textContent]; }),
-    chips: chips(), linked: linkedStops() };
+    chips: chips(), linked: linkedStops(), prs: prChips('li.track-step, .track-fact dd') };
 })()`;
 
 /** The Flow tab: the every-view faults, the home bar, its lines and arrows, labels, lists. */
@@ -1562,7 +1578,7 @@ const FLOW_EXPR = `(function () { ${PAGE_KIT}
       return { key: l.getAttribute('data-key'), sub: l.querySelector('.flow-sub').textContent, pitch: pitch(l.querySelector('.track-bar')),
         current: !!l.querySelector('.track-current') }; }),
     waitRows: [].slice.call(document.querySelectorAll('.flow-line.flow-wait')).map(function (l) { return l.getAttribute('data-wait'); }),
-    arrows: arrows, waitLines: waitLines,
+    arrows: arrows, waitLines: waitLines, firstColumn: document.querySelector('.flow-line[data-key] .track-bar .track-row').getBoundingClientRect().left,
     labels: [].slice.call(document.querySelectorAll('.flow-label')).map(function (l) {
       var t = l.querySelector('.flow-label-text'), cs = getComputedStyle(l);
       return { text: t.textContent, title: l.getAttribute('title'), cut: t.scrollWidth > t.clientWidth, z: cs.zIndex, bg: cs.backgroundColor }; }),
@@ -1725,6 +1741,16 @@ async function trackViews() {
           assert.deepEqual(list.filter(c => c.fold !== c.cut).map(c => `${c.key}: fold ${c.fold}, cut ${c.cut}`), []);
         });
 
+        const chipFaults = list => list.filter(c => c.over > 0.5 || !c.numberWhole || c.ellipsis !== 'ellipsis' || !c.title.startsWith(`${c.name}: `))
+          .map(c => `${c.name}: ${px(c.over)} out, number ${c.numberWhole ? 'whole' : 'cut'}, ${c.ellipsis}, title ${c.title}`);
+        await row(`card's PR chips, ${at}: a long PR chip stays inside its card, its repo name cut with an ellipsis, its number whole and its full name in its title`, note => {
+          const long = v.missions.prs.filter(c => c.name.length >= 30);
+          note(long.map(c => `${c.name}: ${c.cut ? 'cut' : 'whole'}, ${px(c.over)}`).join('; '));
+          assert.deepEqual(long.map(c => c.name).sort(), ['sample-mail-template-rendering-kit #8', `${LONG_REPO} #12`], 'setup: a long chip on a tracked card and on a trackless one');
+          if (cell.width === 1440) assert.deepEqual(long.filter(c => !c.cut).map(c => c.name), [], 'setup: each long chip is cut');
+          assert.deepEqual(chipFaults(v.missions.prs), []);
+        });
+
         await row(`home bar, ${at}: reads Missions, Flow, Boards, its tabs and controls on the same pixels on /, /flow and /track/<key>`, note => {
           note(v.missions.head.boxes.join('; '));
           assert.deepEqual(v.missions.head.tabs, ['Missions', 'Flow', 'Boards']);
@@ -1767,6 +1793,15 @@ async function trackViews() {
           else assert.ok(r.side.x >= r.what.r - 0.5 && r.side.y < r.what.b, 'beside the text');
         });
 
+        await row(`track page, ${at}: a long PR chip stays inside its step's row, a done row's and an open row's, and its PRs fact, its number whole and its full name in its title; on a done row it takes at most 40% of the row, its label keeping 30% or more`, note => {
+          const long = v.held.prs.filter(c => c.name.startsWith(`${LONG_REPO} #`));
+          note(long.map(c => `${c.name}${c.done ? ' (done row)' : ''}: ${c.cut ? 'cut' : 'whole'}, ${px(c.over)} out, ${Math.round(c.share * 100)}% of its box${c.label === null ? '' : `, label ${Math.round(c.label * 100)}%`}`).join('; '));
+          assert.deepEqual(long.map(c => [c.name, c.done]).sort(), [[`${LONG_REPO} #11`, false], [`${LONG_REPO} #11`, true], [`${LONG_REPO} #12`, false], [`${LONG_REPO} #12`, false]],
+            'setup: the long chips on a done row, an open row and in the PRs fact');
+          assert.deepEqual(chipFaults(v.held.prs), []);
+          assert.deepEqual(long.filter(c => c.done && (c.share > 0.4 + 0.005 || c.label < 0.3)).map(c => `${c.name}: ${Math.round(c.share * 100)}%, label ${Math.round(c.label * 100)}%`), []);
+        });
+
         await row(`Flow, ${at}: one line a tracked open work, the shared wait's line, On you now and Moving without you, the trackless count linking to /`, note => {
           const f = v.flow;
           note(`lines ${f.lines.map(l => l.key).join(', ')}; waits ${f.waitRows.join(', ')}`);
@@ -1790,6 +1825,15 @@ async function trackViews() {
             if (a.wait && !(line && Math.abs(a.start.y - line.a.y) <= 2 && a.start.x >= line.a.x - 2 && a.start.x <= line.b.x + 2)) wrong.push(`${a.to}: starts off its wait's line`);
           }
           assert.deepEqual(wrong, []);
+        });
+
+        await row(`Flow, ${at}: a shared wait's dashed line starts at the line's first column, where every line's first stop sits, and runs to its arrows`, note => {
+          const f = v.flow;
+          const line = f.waitLines.find(l => l.wait === SHARED_WAIT);
+          const starts = f.arrows.filter(a => a.wait === SHARED_WAIT).map(a => a.start.x);
+          note(`from ${px(line.a.x)} to ${px(line.b.x)}; the lines' first column at ${px(f.firstColumn)}; arrows rise at ${starts.map(px).join(', ')}`);
+          assert.ok(Math.abs(line.a.x - f.firstColumn) <= 1, `starts at ${px(line.a.x)}, the first column at ${px(f.firstColumn)}`);
+          assert.ok(starts.length === 2 && starts.every(x => x > line.a.x && x < line.b.x), 'each arrow rises from the line');
         });
 
         await row(`Flow, ${at}: a current stop's label paints above the arrows (2 over 1, the names 3) on the panel's own background, and a cut label keeps the step's whole label in its title`, note => {
@@ -1829,20 +1873,21 @@ async function trackViews() {
           assert.deepEqual(wrong, []);
         });
 
-        await row(`Flow, ${at}: a current stop's caption is centred under it, never left of its line (near the line's start it starts at the line's edge), one line, at most three pitches wide, clear of its stop`, note => {
+        await row(`Flow, ${at}: a current stop's caption is centred under it, never left of its line (near the line's start it starts at the line's edge), one line, at most five pitches wide, clear of its stop`, note => {
           const f = v.flow;
           const wrong = f.captions.flatMap(c => {
             const out = [];
             const mid = c.box.x + c.box.w / 2;
             const want = Math.max(c.lineLeft, c.stop.x - c.box.w / 2);
             if (Math.abs(c.box.x - want) > 1) out.push(`${c.key}: from ${px(c.box.x)} (centre ${px(mid)}), not ${px(want)}, its stop at ${px(c.stop.x)}, its line from ${px(c.lineLeft)}`);
-            if (c.box.w > 3 * PITCH + 0.5) out.push(`${c.key}: ${px(c.box.w)} wide`);
+            if (c.box.w > 5 * PITCH + 0.5) out.push(`${c.key}: ${px(c.box.w)} wide`);
             if (c.box.h > c.lineH + 0.5) out.push(`${c.key}: ${px(c.box.h)} tall`);
             if (c.box.y < c.stopBox.b) out.push(`${c.key}: overlaps its stop`);
             return out;
           });
           note(f.captions.map(c => `${c.key} ${px(c.box.w)}`).join(', '));
           assert.ok(f.captions.length >= 5, 'setup: the captions');
+          assert.ok(f.captions.some(c => c.box.w > 3 * PITCH + 0.5), 'setup: a caption wider than three pitches');
           assert.deepEqual(wrong, []);
         });
 

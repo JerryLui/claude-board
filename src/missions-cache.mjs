@@ -86,7 +86,7 @@ export function createMissionsCache({ home = boardHome(), now = Date.now, sessio
       if (!read || read.print !== print || t - read.at >= boundMs) {
         const records = listMissions(home);
         const entries = sessions ? sessions.entries() : [];
-        const tabs = entries.length === 0 ? [] : deriveTabs({ sessions: entries, missions: records, boards: boards.map(boardLink).filter(Boolean), now: t });
+        const tabs = entries.length === 0 ? [] : deriveTabs({ sessions: entries, missions: records, boards: boards.map(boardLink).filter(Boolean), now: t, home });
         read = { print, at: t, records, tabs, answers: new Map() };
       }
       const asked = `${all}:${steps}`;

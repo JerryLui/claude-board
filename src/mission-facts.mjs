@@ -30,7 +30,7 @@ export function makeMissionFacts(outcomes, esc) {
     var tag = /^https?:\/\//i.test(String(pr.url)) ? 'a' : 'span';
     return '<' + tag + ' class="mission-pr" data-state="' + esc(pr.state) + '"' + (tag === 'a' ? ' href="' + esc(pr.url) + '"' : '')
       + ' title="' + esc(name + ': ' + pr.state) + '">'
-      + '<i aria-hidden="true">' + (PR_MARKS[pr.state] || '○') + '</i>' + esc(name) + '</' + tag + '>';
+      + '<i aria-hidden="true">' + (PR_MARKS[pr.state] || '○') + '</i><span>' + esc(pr.repo) + '</span> #' + esc(pr.number) + '</' + tag + '>';
   }
 
   function stepPrChip(key, prs) {

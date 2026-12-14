@@ -1954,6 +1954,24 @@ async function main() {
     assert.deepEqual([view.steps[0].reads, view.steps[0].doneAt, view.track.done], ['you', null, 0], 'a merge step stored done reads its PR\'s fact, still open');
   });
 
+  await check('a merge step whose PR fact was stored merged before any first-seen time keeps one done time across facts rounds: the time it was stored at', () => {
+    const dir = scratchHome('track-merge-seen-before');
+    const storedAt = '2026-12-01T09:30:00.000Z';
+    seed(dir, 'MERGED_BEFORE', {
+      prs: [{ repo: 'sample-app', number: 7, url: 'https://github.com/o/sample-app/pull/7' }],
+      prFacts: [{ repo: 'sample-app', number: 7, state: 'merged', head: 'abc', checkedAt: storedAt }],
+      steps: [{ id: 'merge', label: 'Merge', kind: 'merge', holder: 'you', state: 'to-come', pr: 'sample-app#7' }],
+    });
+    const doneAt = () => getMissionView('MERGED_BEFORE', { home: dir, steps: true }).steps[0].doneAt;
+    const round = at => recordPrFacts('MERGED_BEFORE', { prs: [{ repo: 'sample-app', number: 7, state: 'merged', head: 'abc', checkedAt: at }] }, { home: dir, now: Date.parse(at) });
+    const read = [doneAt()];
+    round('2026-12-14T10:00:00.000Z');
+    read.push(doneAt());
+    round('2026-12-14T10:02:00.000Z');
+    read.push(doneAt());
+    assert.deepEqual(read, [storedAt, storedAt, storedAt]);
+  });
+
   await check('a step waiting on another work\'s step reads held until that step is done, then as it would without the wait; one waiting on a date reads clock until that date begins, then to come', async () => {
     await post('/api/mission/TRACK_UP', { title: 'Up' });
     await post('/api/mission/TRACK_DOWN', { title: 'Down' });
@@ -2305,6 +2323,35 @@ async function main() {
       assert.equal((await post('/api/mission/HAND_REOPEN_NEXT/track', { steps: [step('b'), step('c')], session })).status, 200);
       assert.deepEqual(await post('/api/mission/HAND_REOPEN/track', { steps: [step('a'), step('land')], session }),
         { status: 409, body: { error: 'this session is bound to mission HAND_REOPEN_NEXT: it sets no other work\'s track', mission: 'HAND_REOPEN_NEXT' } });
+    } finally {
+      await listSessions([]);
+      await endProcess(tab);
+    }
+  });
+
+  await check('a hand-started work still listed (a round owed after its last step) has no tab card beside it: its session is that one card until the round closes, then the work leaves the list and the session is a tab card again', async () => {
+    const tab = liveProcess();
+    const start = '2026-12-14T10:45:00Z';
+    const session = { id: 'owed-tab', under: [{ pid: tab.pid, procStart: start }] };
+    const ask = { blocks: [{ kind: 'question', prompt: 'Ship it?', widget: 'single', options: [{ label: 'Yes' }] }], session: { pid: tab.pid, procStart: start } };
+    const page = async () => {
+      const { missions, tabs } = (await getJson('/api/missions')).body;
+      const card = missions.find(v => v.key === 'HAND_OWED');
+      return [card ? card.view : null, tabs.filter(t => t.id === 'owed-tab').length];
+    };
+    try {
+      assert.equal((await listSessions([listedEntry('owed-tab', tab.pid, start)])).status, 200);
+      const posted = await post('/api/board', { title: 'A round the work owes', ...ask });
+      assert.equal(posted.status, 200, JSON.stringify(posted.body));
+      assert.equal((await post('/api/mission/HAND_OWED/track', { steps: [step('a')], session })).status, 200);
+      await moveTo('HAND_OWED', 'a', { state: 'done' });
+      assert.deepEqual(await page(), ['needs-you', 0]);
+      const qid = readBoard(posted.body.boardId, home).blocks[0].id;
+      const sent = await post(`/api/board/${posted.body.boardId}/submit`, {
+        round: 1, action: 'send', answers: [{ id: qid, status: 'answered', choice: 'Yes', note: '' }], comments: [],
+      });
+      assert.equal(sent.status, 200, JSON.stringify(sent.body));
+      assert.deepEqual(await page(), [null, 1]);
     } finally {
       await listSessions([]);
       await endProcess(tab);

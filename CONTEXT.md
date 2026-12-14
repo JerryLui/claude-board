@@ -430,7 +430,7 @@ with the answer, rather than by a Send on the page. _Avoid_: forwarded, proxied,
 person started by hand or a background job, reported by the Session watcher and held only in the
 daemon's memory: its name shows while it runs and is never stored, save a session that sets a
 Track: from that write it holds a Hand-started work, and a session a Hand-started work holds is
-that work's Mission card, never a Tab card, until no Step of that work is left. Ended, under Released with no
+that work's Mission card, never a Tab card, while that work is on the Missions view. Ended, under Released with no
 Stop, when it is a background job with no process, tied to no Mission and blocked on nothing the
 person clears (a usage limit, a browser sign-in or a question it still holds for the person), leaving 24 hours after its last activity;
 else in Needs you while a round it posted waits on the person or it is blocked, else Working
@@ -444,8 +444,9 @@ whose every Mission is Released or held by another session is no card. _Avoid_: 
 on a key with no record, while the Session watcher lists that session: the record takes the key
 the write names, a hand-started mark, that session bound as a Mission's is, and the boards it
 posted that no Mission holds, which hold it from then. Its Track is never empty. Parked, never
-Stalled; once its last Step is done it is released and off the Missions view, and its session,
-bound to it no longer, is a Tab card again and may start another work; a Step reopened or added
+Stalled; once its last Step is done its session is bound to it no longer and may start another
+work, and once no round of its waits on the person either it is released and off the Missions
+view, its session a Tab card again; a Step reopened or added
 binds that session back, until the session sets another work's Track or joins a Mission, when the
 work gives it up as a leave does and a Step reopened later parks it; its record deleted 30
 days after that last Step (see Retired). Its session holds no launch slot and its card takes no Order. A launch on its key
