@@ -381,13 +381,13 @@ function stepOpen(value, holder, what) {
 }
 
 /** One step of a track write, checked and answered as it is stored, or a 400 naming the step
- * and the field. `reads`, `n`, `link` and a `doneAt` beside a state other than done, which a
- * full read carries (`trackOf`), are taken and dropped, so a list read writes back as read. */
+ * and the field. `reads`, `n`, `link`, `opens` and a `doneAt` beside a state other than done,
+ * which a full read carries (`trackOf`), are taken and dropped, so a list read writes back as read. */
 function validateStep(step, i) {
   assertObject(step, `steps[${i}]`);
   if (typeof step.id !== 'string' || !SAFE_STEP_ID.test(step.id)) throw refuse(`steps[${i}].id must be 1 to 40 of A-Z, a-z, 0-9, _ and -`);
   const what = `steps[${i}] (${step.id})`;
-  assertOnly(step, ['id', 'label', 'kind', 'holder', 'state', 'pr', 'reason', 'waitsOn', 'open', 'doneAt', 'reads', 'n', 'link'], what);
+  assertOnly(step, ['id', 'label', 'kind', 'holder', 'state', 'pr', 'reason', 'waitsOn', 'open', 'doneAt', 'reads', 'n', 'link', 'opens'], what);
   str(step.label, `${what}.label`, MAX_STEP_LABEL_CHARS);
   if (!step.label.trim()) throw refuse(`${what}.label must not be empty`);
   const out = {

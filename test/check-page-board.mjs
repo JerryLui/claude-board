@@ -36,7 +36,6 @@ import {
 // The daemon's own push builders, so a push here is byte for byte what it broadcasts.
 import { buildRoundPushPayload, buildSubmittedPushPayload, startServer } from '../src/server.mjs';
 import { SECRET_HEADER } from '../src/secret.mjs';
-import { readMission, writeMission } from '../src/store.mjs';
 import { styles } from '../src/styles.mjs';
 import { PAGE_SEND_EXPIRED_LABEL, PAGE_SEND_EXPIRED_TITLE, PILL_READONLY_TITLE } from '../src/badge.mjs';
 import { parseHTML, StandInEvent, withFrameClock } from './dom-stand-in.mjs';
@@ -2024,10 +2023,8 @@ await checkAsync('the expired Send label survives the flush it announces (ablati
 
   try {
     const tracked = await postBoard(port, SECRET, { title: 'Tracked board', mission: 'ROUND_TRACK', blocks: [NOTE] });
-    await post('/api/mission/ROUND_TRACK/track', { steps: STEPS });
-    // The link a session gives the step it marks waiting on the PM (`open`): with no round asking yet, it is what the step waits on.
-    const work = readMission('ROUND_TRACK', home);
-    writeMission({ ...work, steps: work.steps.map(st => (st.id === 'merge-fix' ? { ...st, open: 'https://github.com/o/service/pull/31' } : st)) }, home);
+    // With no round asking yet, the step's link is what makes it the PM's.
+    await post('/api/mission/ROUND_TRACK/track', { steps: STEPS.map(st => (st.id === 'merge-fix' ? { ...st, open: 'https://github.com/o/service/pull/31' } : st)) });
 
     await check('a board linked to a work with a track draws the track bar under the header in the page\'s first HTML: every step a stop, the done one ticked, the current one larger, its holder, the one line and the link to the track page (ablation: drop roundTrackMarkup from renderBoardPage and no bar is drawn)', async () => {
       assert.deepEqual(trackOf(parseHTML(await served(tracked.boardId))), FIRST);

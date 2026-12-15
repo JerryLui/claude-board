@@ -736,11 +736,6 @@ async function main() {
       assert.equal(r.status, 200, `setup: the track of ${key}: ${JSON.stringify(r.body)}`);
     };
     const step = (id, kind, holder, more = {}) => ({ id, label: `Step ${id}`, kind, holder, ...more });
-    // The link a session gives a step it marks waiting on the PM (`open`), written to the record.
-    const linkSteps = (key, links) => {
-      const m = readMission(key, home);
-      writeMission({ ...m, steps: m.steps.map(s => (s.id in links ? { ...s, open: links[s.id] } : s)) }, home);
-    };
     const GLYPH = {
       merge: 'M4 5.2v5.6M4 6c0 3 3 3 6.3 3',
       apply: 'M2 5l6-3 6 3-6 3zM2 8l6 3 6-3M2 11l6 3 6-3',
@@ -1013,16 +1008,15 @@ async function main() {
     await setTrack('TRACK_PAGE', [
       step('decide', 'script', 'agent', { label: 'Workspace decision merged', state: 'done', doneAt: doneThisYear }),
       step('moved', 'deploy', 'you', { label: 'Test database moved', state: 'done', doneAt: doneLastYear }),
-      step('merge', 'merge', 'you', { label: 'Merge the sweep fix', pr: 'https://github.com/o/service/pull/41', state: 'waiting', reason: 'pick the review depth' }),
+      step('merge', 'merge', 'you', { label: 'Merge the sweep fix', pr: 'https://github.com/o/service/pull/41', state: 'waiting', reason: 'pick the review depth', open: 'https://github.com/o/service/pull/41' }),
       step('slowlog', 'apply', 'you', { label: 'Slow-query log on production', waitsOn: 'step:merge' }),
       step('ledger', 'script', 'other', { label: 'Usage ledger rerun', waitsOn: 'step:OTHER_WORK/ship' }),
       step('cleanup', 'check', 'clock', { label: 'Delete the old instance', waitsOn: 'date:2099-01-05' }),
-      step('windows', 'click', 'you', { label: 'Script path on production', state: 'waiting', waitsOn: 'two access windows' }),
+      step('windows', 'click', 'you', { label: 'Script path on production', state: 'waiting', waitsOn: 'two access windows', open: 'https://console.example.com/access-windows' }),
       step('broken', 'script', 'other', { label: 'Sweep the ledger', waitsOn: 'step:OTHER_WORK/nope' }),
       step('rerun', 'script', 'other', { label: 'Rerun the old ship', waitsOn: 'step:OLD_WORK/ship' }),
       step('close', 'check', 'agent', { label: 'Close the spec', state: 'now' }),
     ]);
-    linkSteps('TRACK_PAGE', { merge: 'https://github.com/o/service/pull/41', windows: 'https://console.example.com/access-windows' });
     assert.equal((await post('/api/mission/TRACK_LESS', { title: 'No track here', state: 'parked', phase: 'direct',
       summary: 'Spun down for the night', waitingOn: 'the spin-down', next: 'pick up wave 3',
       prs: [{ repo: 'client', number: 7, url: 'https://github.com/o/client/pull/7' }],
@@ -1258,12 +1252,12 @@ async function main() {
         step('a2', 'check', 'clock', { label: 'Location check', waitsOn: 'date:2099-01-01' }),
         step('a3', 'deploy', 'other', { label: 'Deploy the move', waitsOn: 'step:FLOW_B/b2' }),
         step('a4', 'script', 'agent', { label: 'Move the files', waitsOn: 'The database move' }),
-        step('a5', 'click', 'you', { label: 'Open the window', state: 'waiting', reason: 'pick a window' }),
+        step('a5', 'click', 'you', { label: 'Open the window', state: 'waiting', reason: 'pick a window', open: 'https://console.example.com/windows' }),
       ],
       FLOW_B: [
-        step('b1', 'merge', 'you', { label: 'Merge the previews', state: 'waiting', reason: 'pick the review depth' }),
+        step('b1', 'merge', 'you', { label: 'Merge the previews', state: 'waiting', reason: 'pick the review depth', open: 'https://github.com/o/service/pull/50' }),
         step('b2', 'apply', 'agent', { label: 'Apply the gate' }),
-        step('b3', 'click', 'you', { label: 'Slow log on', state: 'waiting', reason: 'yes on the slow-query log' }),
+        step('b3', 'click', 'you', { label: 'Slow log on', state: 'waiting', reason: 'yes on the slow-query log', open: 'https://console.example.com/slow-log' }),
         step('b4', 'script', 'agent', { label: 'Search moves', waitsOn: '  the database move ' }),
         step('b5', 'check', 'agent', { label: 'Check the gate', waitsOn: 'step:b2' }),
         step('b6', 'check', 'agent', { label: 'Rerun the ledger', waitsOn: 'step:FLOW_A/nope' }),
@@ -1286,8 +1280,6 @@ async function main() {
       assert.equal((await post(`/api/mission/${key}`, { title: flowTitles[key], state: 'working', phase: 'direct' })).status, 200);
       await setTrack(key, flowSteps[key]);
     }
-    linkSteps('FLOW_A', { a5: 'https://console.example.com/windows' });
-    linkSteps('FLOW_B', { b1: 'https://github.com/o/service/pull/50', b3: 'https://console.example.com/slow-log' });
     assert.equal((await post('/api/mission/FLOW_REL', { state: 'released' })).status, 200);
     const askBoard = await postBoard(port, SECRET, { title: 'Flow roles board', mission: 'FLOW_ASK',
       blocks: [{ kind: 'question', prompt: 'Land it?', widget: 'single', options: [{ label: 'Yes' }] }] });

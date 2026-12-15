@@ -1902,7 +1902,7 @@ async function main() {
     assert.equal(readMission('TRACK_RESET', home).steps.length, 3);
   });
 
-  await check('a step of yours set waiting with an https link stores it as open, which a full read returns as stored; setting the track again keeps it while the step stays waiting and held by you when the write gives none, takes a new one, and drops it from a step not waiting', async () => {
+  await check('a step of yours set waiting with an https link stores it as open, which a full read returns as stored and, its opens included, writes back unchanged; setting the track again keeps it while the step stays waiting and held by you when the write gives none, takes a new one, and drops it from a step not waiting', async () => {
     await post('/api/mission/TRACK_OPEN', { title: 'Open' });
     const pr = 'https://github.com/a/b/pull/1';
     const atCap = `https://x.se/${long(487)}`;
@@ -1916,8 +1916,10 @@ async function main() {
     assert.deepEqual(await openOf(), { click: pr, cap: atCap, later: undefined, handed: pr }, 'a step not waiting keeps no link');
     const read = (await getJson('/api/mission/TRACK_OPEN?steps=1')).body.steps;
     assert.deepEqual(read.map(s => [s.id, s.open]), [['click', pr], ['cap', atCap], ['later', undefined], ['handed', pr]], 'a full read returns open as stored');
+    assert.deepEqual(read[0].opens, [{ kind: 'link', href: pr, label: 'GitHub', host: 'github.com' }], 'setup: the read carries what the step opens');
+    const stored = readMission('TRACK_OPEN', home).steps;
     assert.equal((await setSteps('TRACK_OPEN', read)).status, 200, 'a full read writes back as read');
-    assert.deepEqual(await openOf(), { click: pr, cap: atCap, later: undefined, handed: pr });
+    assert.deepEqual(readMission('TRACK_OPEN', home).steps, stored, 'its opens taken and dropped, the steps stored unchanged');
     const other = 'https://deploy.example.se/run/7';
     assert.equal((await setSteps('TRACK_OPEN', [
       step('click', { kind: 'click', holder: 'you', label: 'Renamed' }),

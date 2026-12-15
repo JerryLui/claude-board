@@ -12,7 +12,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createMissionWatch } from '../src/mission-watch.mjs';
-import { upsertMission, launchMission, bindSession, linkBoard, getMissionView, STALL_SILENCE_MS } from '../src/missions.mjs';
+import { upsertMission, setTrack, launchMission, bindSession, linkBoard, getMissionView, STALL_SILENCE_MS } from '../src/missions.mjs';
 import { notifyMissions } from '../src/notify.mjs';
 import { writeDoc, defaultDoc } from '../src/pomodoro.mjs';
 import { readMission, writeMission } from '../src/store.mjs';
@@ -225,9 +225,13 @@ async function main() {
     r.set('SHIPPED', { state: 'released' });
     r.set('RETIRED', { state: 'working', retiredAt: new Date(T0).toISOString() });
     const step = { id: 'approve', label: 'Approve the PR', kind: 'click', holder: 'you', state: 'waiting', reason: 'your approval', open: 'https://github.com/o/service/pull/7' };
-    const linkStep = key => writeMission({ ...readMission(key, r.home), steps: [step], updatedAt: new Date(r.clock.t).toISOString() }, r.home);
+    // A released or retired work's track is closed to writes, so its step goes straight to the record.
+    const linkStored = key => writeMission({ ...readMission(key, r.home), steps: [step], updatedAt: new Date(r.clock.t).toISOString() }, r.home);
     r.at(0);
-    r.at(10 * SECOND, () => ['LINKED', 'SHIPPED', 'RETIRED'].forEach(linkStep));
+    r.at(10 * SECOND, () => {
+      setTrack('LINKED', { steps: [step] }, { home: r.home, now: r.clock.t });
+      ['SHIPPED', 'RETIRED'].forEach(linkStored);
+    });
     r.at(71 * SECOND);
     r.at(200 * SECOND);
     assert.deepEqual(r.posted, ['LINKED needs you']);
