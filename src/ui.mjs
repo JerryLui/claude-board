@@ -9290,7 +9290,7 @@ export const ui = `
     // a work changed, so the bar is read again when it may be this board's.
     es.addEventListener('missions', function (ev) {
       var data = null;
-      try { data = JSON.parse(ev.data); } catch (e) { /* unreadable: read the bar anyway */ }
+      try { data = JSON.parse(ev.data); } catch (e) { /* unreadable: no key, so a board linked to a work reads its bar again and an unlinked one does not */ }
       if (touchesRoundTrack(data)) refreshRoundTrack();
     });
     // A push that cannot be read or throws partway never breaks the page: the board as

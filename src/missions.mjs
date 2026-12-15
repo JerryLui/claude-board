@@ -1288,7 +1288,8 @@ function handStartedRecord(key, session, caller, { home, now, isAlive, listed, b
  * hand-started work, starting or stored, is a 400: the prune deletes its record only once a
  * last step is done (src/store.mjs's `missionEndedAt`), so with none it would stay. A step id
  * the stored track holds keeps its stored `state` and `doneAt`, and its `reason` when the
- * write gives none and the state kept is waiting, its `open` too while it is held by you. An
+ * write gives none and the state kept is waiting, its `open` too while it is held by you,
+ * stored as the URL it names (`httpsUrl`) and dropped when it names none. An
  * `open` given on a step that is not waiting once its state is settled is a 400 naming the
  * step and the field. A merge step's PR joins the work's PR list
  * (`joinStepPrs`). No track write sets or clears `handStarted`. A writer the work binds is
@@ -1318,7 +1319,8 @@ export function setTrack(key, body, { home = boardHome(), now = Date.now(), isAl
       if (before.doneAt) step.doneAt = before.doneAt;
       else delete step.doneAt;
       if (step.reason === undefined && before.state === 'waiting' && before.reason !== undefined) step.reason = before.reason;
-      if (step.open === undefined && before.state === 'waiting' && before.open !== undefined && step.holder === 'you') step.open = before.open;
+      const kept = step.open === undefined && before.state === 'waiting' && step.holder === 'you' ? httpsUrl(before.open) : null;
+      if (kept) step.open = kept;
     }
     if (step.open !== undefined && step.state !== 'waiting') throw refuse(`steps[${i}] (${step.id}).open goes only on a waiting step, and it stays ${step.state}`);
   });
