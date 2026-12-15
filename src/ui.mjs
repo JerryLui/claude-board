@@ -9153,10 +9153,11 @@ export const ui = `
 
   /** Reads the linked work's track bar alone (src/server.mjs's handleGetPage, \`?track\`)
    * and draws it (applyRoundTrack): on each \`missions\` event for this board's work or the
-   * session watcher, and on a connect that reads no catch-up, so a send, a step that moves
-   * and a session that starts or stops working each redraw it without a reload. One read at
-   * a time; an event while one is out reads once more after it. */
+   * session watcher, so a send, a step that moves and a session that starts or stops working
+   * each redraw it without a reload. One read at a time; an event while one is out reads
+   * once more after it. */
   function refreshRoundTrack() {
+    if (readonly) return;
     if (trackInFlight) { trackPending = true; return; }
     trackInFlight = true;
     var stamp = ++trackReads;
@@ -9277,10 +9278,8 @@ export const ui = `
       var joined = null;
       try { joined = JSON.parse(ev.data); } catch (e) { /* malformed: catch up; the next reconnect reports */ }
       if (joined) { attendedWatcherId = joined.id; reportAttended(); }
-      if (!drawnBoard && joined && typeof joined.version === 'string' && joined.version === boardVersion(JSON.stringify(board))) {
-        fillHeldStages();
-        refreshRoundTrack();
-      } else resync();
+      if (!drawnBoard && joined && typeof joined.version === 'string' && joined.version === boardVersion(JSON.stringify(board))) fillHeldStages();
+      else resync();
     });
     // A daemon-wide event a board tab hears (src/stream-worker.mjs's BOARD_TAB_DAEMON_EVENTS):
     // a work changed, so the bar is read again when it may be this board's.

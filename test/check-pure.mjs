@@ -4054,7 +4054,7 @@ function namedFunctionBody(src, name) {
 
 check('mode detection is synchronous, from the document\'s own protocol -- never a network probe to the daemon', () => {
   assert.ok(/var readonly\s*=\s*\(location\.protocol === 'file:'\)/.test(ui));
-  // Exactly seven fetches, all accounted for: the ordinary send bar's submit,
+  // Exactly eight fetches, all accounted for: the ordinary send bar's submit,
   // the resync that catches this client up on anything broadcast while it was
   // disconnected, submitPageRound's own submit -- a second POST to the same
   // route, since an awaited page round's Send control names its OWN round
@@ -4067,18 +4067,19 @@ check('mode detection is synchronous, from the document\'s own protocol -- never
   // downloadMock's read of the board's own diagram library beside the page,
   // under the name the mock's stage carries (src/round-export.mjs's
   // stageOwnSource takes no name of any other shape), written into a saved
-  // mock that draws a diagram. Any eighth is a
+  // mock that draws a diagram, and refreshRoundTrack's read of the linked work's
+  // track bar alone, on each missions event. Any ninth is a
   // network call nobody has justified -- in particular, mode detection must
   // never become a probe to the daemon.
   const fetchCalls = [...ui.matchAll(/fetch\(([^)]*)/g)].map(m => m[1]);
-  assert.equal(fetchCalls.length, 7, `expected exactly the two submit fetches, the two reads of the board, the attended report, the activity report and the diagram library's read, found ${fetchCalls.length}`);
+  assert.equal(fetchCalls.length, 8, `expected exactly the two submit fetches, the three reads of the board, the attended report, the activity report and the diagram library's read, found ${fetchCalls.length}`);
   const submitCalls = fetchCalls.filter(c => c.includes('/submit'));
   assert.equal(submitCalls.length, 2, 'both submitBoard and submitPageRound must post to /submit');
-  assert.equal(fetchCalls.filter(c => c.includes("'/b/'")).length, 2, 'two fetches must read the board page: the resync and the held-stage fill');
+  assert.equal(fetchCalls.filter(c => c.includes("'/b/'")).length, 3, 'three fetches must read the board page: the resync, the held-stage fill and the track bar');
   assert.ok(fetchCalls.some(c => c.includes('/attended')), 'one fetch must be the attended report');
   assert.ok(fetchCalls.some(c => c.includes('/activity')), 'one fetch must be the activity report');
   assert.ok(fetchCalls.some(c => c === 'own.engine'), 'one fetch must read the diagram library, by the name the mock\'s stage carries');
-  // All seven live behind a readonly guard: the standalone file:// archive is
+  // All eight live behind a readonly guard: the standalone file:// archive is
   // network-free, period.
   assert.match(namedFunctionBody(ui, 'resync'), /if \(readonly\) return;/);
   assert.match(namedFunctionBody(ui, 'fillHeldStages'), /^\s*if \(readonly\) return /);
@@ -4086,6 +4087,7 @@ check('mode detection is synchronous, from the document\'s own protocol -- never
   assert.match(namedFunctionBody(ui, 'reportAttended'), /if \(readonly \|\| !attendedWatcherId\) return;/);
   assert.match(namedFunctionBody(ui, 'reportActivity'), /^\s*if \(readonly\) return;/);
   assert.match(namedFunctionBody(ui, 'downloadMock'), /^\s*if \(readonly\) return;/);
+  assert.match(namedFunctionBody(ui, 'refreshRoundTrack'), /^\s*if \(readonly\) return;/);
 });
 
 check('every ui.mjs listener that mutates answer/comment state or submits guards on readonly', () => {
