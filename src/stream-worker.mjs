@@ -167,7 +167,8 @@ export function openSharedStream(opts) {
 
 /** The worker: one EventSource on `/api/stream` for every tab connected to it. Each frame
  * on that stream is `{ to, event, data }`: `to` null for a daemon-wide event, handed to
- * every tab with no board; else the Watcher id it is for, handed to that Watcher's tab.
+ * every tab with no board, and to every board tab too when it is one of `config.boardEvents`
+ * (`BOARD_TAB_DAEMON_EVENTS`); else the Watcher id it is for, handed to that Watcher's tab.
  * The stream's first frame names it (`stream`), and every board tab is then registered
  * (`POST /api/stream/<id>/watch`); a reconnect is a new stream and registers them all
  * again, each tab hearing 'open' and its new 'watcher' as a reconnected EventSource did.
@@ -248,7 +249,8 @@ function streamWorker(config) {
       return;
     }
     if (m.to == null) {
-      for (key in tabs) if (!tabs[key].board) send(tabs[key], m.event, m.data);
+      var everyTab = config.boardEvents.indexOf(m.event) !== -1;
+      for (key in tabs) if (everyTab || !tabs[key].board) send(tabs[key], m.event, m.data);
       return;
     }
     if (m.event === 'watcher') {
@@ -340,7 +342,12 @@ function streamWorker(config) {
 
 export const STREAM_WORKER_BEAT_MS = 5000;
 
-export const STREAM_WORKER_SOURCE = `(${streamWorker.toString()})(${JSON.stringify({ beatMs: STREAM_WORKER_BEAT_MS, tabSilenceMs: 75000 })});\n`;
+/** The daemon-wide events a board tab hears beside its board's own, through the worker or on
+ * its own stream (src/server.mjs's handleEvents): `missions`, on which a round's page repaints
+ * its track bar (src/ui.mjs's refreshRoundTrack). */
+export const BOARD_TAB_DAEMON_EVENTS = ['missions'];
+
+export const STREAM_WORKER_SOURCE = `(${streamWorker.toString()})(${JSON.stringify({ beatMs: STREAM_WORKER_BEAT_MS, tabSilenceMs: 75000, boardEvents: BOARD_TAB_DAEMON_EVENTS })});\n`;
 
 /** Named by its own bytes, so a daemon update hands new tabs a new worker while tabs still
  * on the old page keep the old one. */
