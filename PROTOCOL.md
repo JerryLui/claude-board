@@ -28,7 +28,7 @@ packet's `resolved`, redundant beside `lost`) is the shape of that exception.
 | `src/resolve.mjs` | content-by-reference resolution and sha snapshotting |
 | `src/render.mjs` | board JSON -> complete HTML page (pure function) |
 | `src/indexpage.mjs` | the three home views under one top bar: Missions at `/`, its columns and card buttons, Flow at `/flow`, and the Boards view at `/boards`, the list of Threads and its session filter |
-| `src/flow.mjs` | Flow's markup, drawn alike by the server and the page script: a line of stops a tracked work, the arrows between works on a fixed grid, "On you now" and "Moving without you" |
+| `src/flow.mjs` | Flow's markup, drawn alike by the server and the page script: a line of stops a tracked work, the arrows between works on a fixed grid, the folds, "On you now" with its buttons and Done, "Moving without you" and "Nobody on it" |
 | `src/missions.mjs` | the missions ledger: the writable fields and their caps, the track and its steps' readings, the derived view (`view`, `live`, `actions`, `track`), the launch check and its caps, sessions, orders, board links |
 | `src/mission-watch.mjs` | the daemon's 30-second read of every mission: publishes the derived changes no write made, and speaks one batched notification a minute (ADR 128) |
 | `src/server.mjs` | the `node:http` daemon: routes, SSE, the four gates below |
@@ -1907,7 +1907,8 @@ fields derived on each read and never stored. `view` is the column the mission s
 `released` while stored released; else `waiting` while it is retired (its `retiredAt` parses,
 ADR 147), whatever its rounds, its session or its `waitingOn`; else `needs-you` when a linked
 board's newest round is open and asks a question or was minted awaited (a lapsed wait still counts; an older round left open does
-not, ADR 134, unless a hand-over reopened it, ADR 155), whatever its session is doing (ADR 140); else `parked` while stored parked (a
+not, ADR 134, unless a hand-over reopened it, ADR 155), or a step waits by its link (`reads` `you`
+by its `open`, "The track" below, ADR 168), whatever its session is doing (ADR 140); else `parked` while stored parked (a
 mission stopped at a spin-down, its session ended on purpose); else `stalled` when its session is gone (a
 bound `pid` that no longer exists, or a reservation no `pid` or `id` bound within 5 minutes) or it
 is stored `working` and has not been heard from for 15 minutes; else the stored `state`. A session
@@ -1918,7 +1919,7 @@ stalls by silence while Claude Code lists it. With no snapshot held (the watcher
 the daemon started) heartbeats alone count. A bound `pid` that no longer exists while the snapshot
 lists the session's `id` in another live process is not gone: the session runs on there (a resume
 no launch made). `asking` is whether `view` is `needs-you` by a session's newest round that no hand-over reopened, that session
-waiting on the PM; it is `false` where only a reopened round holds the mission there, behind a
+waiting on the PM, or by a step waiting by its link, so that work holds no working slot; it is `false` where only a reopened round holds the mission there, behind a
 later round or still its session's newest, its session working on (ADR 155). `waiting` is the
 round the card opens, `{ board, round, postedAt }` by board id, round number and posting time, the
 newest round that holds the mission at needs you, else `null`. `listedAt` is that snapshot's time while it lists the bound session, else `null`.
@@ -1940,8 +1941,8 @@ holds the mission (ADR 129): bound or reserved, not gone, and the mission has no
 (stored `released`, or phase `grill` with `fire` set); silence frees only a session with no `pid`.
 `track` is `{ count, done, current }` for a work with a track, else `null`: its step count, how many
 read done, and `current`, the first step not done, as `{ n, id, label, kind, holder, reads, reason,
-pr, waitsOn }` (absent fields `null`) with its `link` when it waits on a step, or `null` once
-every step is done. The stored `steps` come back only with `?steps=1` ("The track" below). `actions` lists the card's buttons (ADR 125):
+pr, waitsOn }` (absent fields `null`) with its `open`, `opens` and `link` when it carries them, or
+`null` once every step is done. The stored `steps` come back only with `?steps=1` ("The track" below). `actions` lists the card's buttons (ADR 125):
 
 ```js
 actions: [ { kind, board, round, question, choice } ]   // kind: 'fire' | 'merge'
@@ -2234,19 +2235,42 @@ it keeps a retired work, or one released over a day ago, on the list, and a prun
 whatever its `retiredAt`.
 
 `?steps=1` on `GET /api/mission/:key` and `GET /api/missions` gives each view `steps`, `[]` for a
-work with none: every stored step with `n`, its place from 1, `doneAt` as read, and `reads`,
-derived on every read and never stored, the first rule that holds:
+work with none: every stored step with `n`, its place from 1, `doneAt` as read, `open` only when
+it is https, and `reads`, derived on every read and never stored, the first rule that holds
+(ADR 168):
 
 - `done`: stored done; a merge step naming a PR when its latest fact reads `merged`, whatever its
   stored state, its `doneAt` then the fact's `mergedSeenAt`, the time the board first recorded
   it merged, kept by every later fact.
 - `broken`: a `step:` link to a work or step not stored, or a chain of links over steps not done
   that comes back to this one.
+- `you`, by its link: holder `you`, stored waiting with an https `open`, wherever it sits, the
+  work not retired.
 - `agent`: stored now (never on a merge step naming a PR).
+- `you`, by a round: the current step, holder `you`, while a round of the work waits on the PM
+  (the round `waiting` names), the work not retired.
 - `held`: a link to another work's step not done.
 - `clock`: a date not yet begun, local time; or holder `clock` and no date to wait on.
-- `you`: holder `you`, and the current step or stored waiting.
-- `to-come`: anything else, a link to a done step and a date begun included.
+- the current step, holder `you`, asking nothing: `nobody` on a retired work; else `preparing`
+  while a session holds the work and the session watcher's snapshot lists it `busy` (with the
+  watcher down, heard from inside the 15-minute silence limit); else `queued` while its launch is
+  queued; else `idle` while a session holds it, neither parked nor stalled; else `nobody` (no
+  session, ended, parked or stalled).
+- `to-come`: anything else, every later step whoever holds it, a link to a done step and a date
+  begun included.
+
+A step reading `you` also carries `opens`, what a click on it opens, link first:
+
+```
+opens = [ { kind: 'link', href, label: 'GitHub' | 'Link', host },   // its `open`; GitHub only
+                                                                     // on the host github.com
+          { kind: 'board', href: '/b/<board>#round:<n>', label: 'Board' } ]   // while a round is owed
+```
+
+A step reading `you` by its link puts its work at `needs-you` on Missions and in the missions
+notification, as an owed round does, and Done (`POST /api/mission/:key/step/:id/done`, above)
+ticks it, the browser's one write to a track. The PM's current step stored waiting with no `open`
+and no round owed reads as its session does, its `reason` kept for the view to show.
 
 A step whose `waitsOn` is a `step:` form also carries `link`, resolved by the server so no reader
 parses the wait again; one waiting on a date, on free text or on nothing carries no `link` field:
