@@ -1857,6 +1857,10 @@ async function main() {
       ['a step link off its form', [step('a', { waitsOn: 'step:a b' })], `steps[0] (a).waitsOn ${pattern}`],
       ['a PR off both forms', [step('a', { pr: 'the infra PR' })], 'steps[0] (a).pr must be <repo>#<number> or a GitHub pull request URL'],
       ['a merge step naming by repo and number a PR the work does not list', [step('m', { kind: 'merge', pr: 'service#77' })], 'steps[0] (m).pr service#77 is not on the work\'s PR list: name it by its URL'],
+      ['a link that is not https', [step('a', { holder: 'you', state: 'waiting', open: 'http://github.com/a/b/pull/1' })], 'steps[0] (a).open must be an https link'],
+      ['a link that is no URL', [step('a', { holder: 'you', state: 'waiting', open: 'github.com/a/b/pull/1' })], 'steps[0] (a).open must be an https link'],
+      ['a link over 500 characters', [step('a', { holder: 'you', state: 'waiting', open: `https://x.se/${long(488)}` })], 'steps[0] (a).open is over 500 characters'],
+      ['a link on a step the person does not hold', [step('a', { holder: 'agent', state: 'waiting', open: 'https://github.com/a/b/pull/1' })], 'steps[0] (a).open goes only on a step held by you'],
     ]) {
       const r = await setSteps('TRACK_REFUSED', steps);
       assert.deepEqual([r.status, r.body.error], [400, error], what);
@@ -1896,6 +1900,35 @@ async function main() {
     const plain = await post('/api/mission/TRACK_RESET', { steps: [] });
     assert.deepEqual([plain.status, plain.body.error], [400, 'the body has an unknown field: steps']);
     assert.equal(readMission('TRACK_RESET', home).steps.length, 3);
+  });
+
+  await check('a step of yours set waiting with an https link stores it as open, which a full read returns as stored; setting the track again keeps it while the step stays waiting and held by you when the write gives none, takes a new one, and drops it from a step not waiting', async () => {
+    await post('/api/mission/TRACK_OPEN', { title: 'Open' });
+    const pr = 'https://github.com/a/b/pull/1';
+    const atCap = `https://x.se/${long(487)}`;
+    assert.equal((await setSteps('TRACK_OPEN', [
+      step('click', { kind: 'click', holder: 'you', state: 'waiting', reason: 'approve it', open: pr }),
+      step('cap', { kind: 'click', holder: 'you', state: 'waiting', reason: 'r', open: atCap }),
+      step('later', { kind: 'click', holder: 'you', open: pr }),
+      step('handed', { kind: 'click', holder: 'you', state: 'waiting', reason: 'r', open: pr }),
+    ])).status, 200);
+    const openOf = async () => Object.fromEntries(readMission('TRACK_OPEN', home).steps.map(s => [s.id, s.open]));
+    assert.deepEqual(await openOf(), { click: pr, cap: atCap, later: undefined, handed: pr }, 'a step not waiting keeps no link');
+    const read = (await getJson('/api/mission/TRACK_OPEN?steps=1')).body.steps;
+    assert.deepEqual(read.map(s => [s.id, s.open]), [['click', pr], ['cap', atCap], ['later', undefined], ['handed', pr]], 'a full read returns open as stored');
+    assert.equal((await setSteps('TRACK_OPEN', read)).status, 200, 'a full read writes back as read');
+    assert.deepEqual(await openOf(), { click: pr, cap: atCap, later: undefined, handed: pr });
+    const other = 'https://deploy.example.se/run/7';
+    assert.equal((await setSteps('TRACK_OPEN', [
+      step('click', { kind: 'click', holder: 'you', label: 'Renamed' }),
+      step('cap', { kind: 'click', holder: 'you', open: other }),
+      step('later', { kind: 'click', holder: 'you' }),
+      step('handed', { kind: 'click', holder: 'agent' }),
+    ])).status, 200);
+    assert.deepEqual(await openOf(), { click: pr, cap: other, later: undefined, handed: undefined }, 'kept, replaced, and dropped once the person holds it no more');
+    await moveTo('TRACK_OPEN', 'click', { state: 'done' });
+    assert.equal((await setSteps('TRACK_OPEN', [step('click', { kind: 'click', holder: 'you', open: pr })])).status, 200);
+    assert.deepEqual(await openOf(), { click: undefined }, 'a link given on a step stored done is dropped');
   });
 
   await check('a step moves to now, to waiting with its reason, or to done with one call naming the work and the step, answering { key, track }; done is stamped once, and leaving done drops its time', async () => {
@@ -2235,6 +2268,29 @@ async function main() {
       assert.equal((await run(args)).code, 64, `usage: ${args.join(' ')}`);
     }
     assert.equal((await run(['set', 'TRACK_CLI', '-'], { input: 'not json' })).code, 64, 'a steps file that does not read as JSON');
+    const pr = 'https://github.com/a/b/pull/1';
+    const linked = await run(['step', 'TRACK_CLI', 'a', 'waiting', '--open', pr, 'approve', 'it']);
+    assert.equal(linked.code, 0, linked.stderr);
+    assert.deepEqual([readMission('TRACK_CLI', home).steps[0].open, readMission('TRACK_CLI', home).steps[0].reason], [pr, 'approve it']);
+    const linkedRecord = JSON.stringify(readMission('TRACK_CLI', home));
+    for (const [args, error] of [
+      [['step', 'TRACK_CLI', 'a', 'waiting', '--open', 'http://github.com/a/b/pull/1', 'r'], 'open must be an https link'],
+      [['step', 'TRACK_CLI', 'a', 'waiting', '--open', `https://x.se/${long(488)}`, 'r'], 'open is over 500 characters'],
+      [['step', 'TRACK_CLI', 'b', 'waiting', '--open', pr, 'r'], 'open goes only on a step held by you'],
+      [['step', 'TRACK_CLI', 'a', 'done', '--open', pr], 'open goes only with a waiting move'],
+    ]) {
+      const r = await run(args);
+      assert.deepEqual([r.code, r.stdout, r.stderr], [2, '', `track: refused (400): ${error}\n`], args.join(' '));
+      assert.equal(JSON.stringify(readMission('TRACK_CLI', home)), linkedRecord, `${args.join(' ')}: nothing is stored`);
+    }
+    for (const move of [['waiting', 'still', 'waiting'], ['now'], ['done']]) {
+      assert.equal((await run(['step', 'TRACK_CLI', 'a', 'waiting', '--open', pr, 'r'])).code, 0);
+      assert.equal((await run(['step', 'TRACK_CLI', 'a', ...move])).code, 0);
+      assert.equal(readMission('TRACK_CLI', home).steps[0].open, undefined, `a move to ${move[0]} without --open drops the link`);
+    }
+    for (const args of [['step', 'TRACK_CLI', 'a', 'waiting', '--open'], ['step', 'TRACK_CLI', 'a', 'waiting', 'r', '--open', pr]]) {
+      assert.equal((await run(args)).code, 64, `usage: ${args.join(' ')}`);
+    }
     const down = await run(['show', 'TRACK_CLI'], { atPort: await freePort() });
     assert.deepEqual([down.code, down.stdout], [3, 'board down\n']);
   });
@@ -2835,6 +2891,7 @@ async function main() {
       ['POST', '/api/mission/COOKIE/facts', { prs: [] }],
       ['POST', '/api/mission/COOKIE/track', { steps: [{ id: 'a', label: 'Forged', kind: 'check', holder: 'you' }] }],
       ['POST', '/api/mission/COOKIE/step/a', { state: 'done' }],
+      ['POST', `/api/mission/COOKIE/order/${orderId}/done`, {}],
       ['GET', '/api/mission/COOKIE', null],
       ['GET', '/api/binding?id=forged', null],
     ]) {
@@ -2850,6 +2907,49 @@ async function main() {
       assert.equal((await rawRequest(port, 'GET', route)).status, 401, `${route} with no credential is refused`);
     }
     assert.equal((await rawRequest(port, 'POST', '/api/mission/COOKIE/order', { headers: { 'content-type': 'application/json' }, body: '{"kind":"stop"}' })).status, 401);
+  });
+
+  await check('the browser\'s Done, by the cookie, ticks a step of yours waiting by its link done now, dropping link and reason, and publishes missions; a step without a link, an agent\'s, a done one and a retired work are a 409, an unknown step a 404, and no credential or another site\'s page a 401 or 403, each writing nothing', async () => {
+    const pr = 'https://github.com/a/b/pull/1';
+    for (const key of ['DONE_LINK', 'DONE_RETIRED']) {
+      await post(`/api/mission/${key}`, { title: key });
+      assert.equal((await setSteps(key, [
+        step('click', { kind: 'click', holder: 'you', state: 'waiting', reason: 'approve it', open: pr }),
+        step('plain', { kind: 'click', holder: 'you', state: 'waiting', reason: 'the PM\'s word' }),
+        step('agents', { state: 'waiting', reason: 'CI' }),
+      ])).status, 200);
+    }
+    await post('/api/mission/DONE_RETIRED', { retiredAt: '2026-12-01T00:00:00Z' });
+    const cookie = sessionCookieHeader(SECRET);
+    const done = (key, id, headers = { 'content-type': 'application/json', cookie }) => post(`/api/mission/${key}/step/${id}/done`, {}, headers);
+    const stored = JSON.stringify(readMission('DONE_LINK', home));
+    const retired = JSON.stringify(readMission('DONE_RETIRED', home));
+    for (const [what, r, status, error] of [
+      ['no credential', await done('DONE_LINK', 'click', { 'content-type': 'application/json' }), 401],
+      ['another site\'s page', await done('DONE_LINK', 'click', { 'content-type': 'application/json', cookie, origin: 'https://evil.example' }), 403],
+      ['a step waiting with no link', await done('DONE_LINK', 'plain'), 409, 'step plain waits on no link of yours: only such a step is done from the board'],
+      ['an agent\'s step', await done('DONE_LINK', 'agents'), 409, 'step agents waits on no link of yours: only such a step is done from the board'],
+      ['an unknown step', await done('DONE_LINK', 'nope'), 404, 'step not found: nope'],
+      ['a retired work', await done('DONE_RETIRED', 'click'), 409, 'DONE_RETIRED is retired: its track is closed'],
+    ]) {
+      assert.equal(r.status, status, `${what}: ${JSON.stringify(r.body)}`);
+      if (error) assert.deepEqual(r.body, { error }, what);
+    }
+    assert.deepEqual([JSON.stringify(readMission('DONE_LINK', home)), JSON.stringify(readMission('DONE_RETIRED', home))], [stored, retired], 'a refused Done writes nothing');
+    const stream = await missionsStream();
+    try {
+      const before = Date.now();
+      const ticked = await done('DONE_LINK', 'click');
+      assert.equal(ticked.status, 200, JSON.stringify(ticked.body));
+      assert.deepEqual([ticked.body.key, ticked.body.track.done, ticked.body.track.current.id], ['DONE_LINK', 1, 'plain']);
+      const { state, doneAt, reason, open } = readMission('DONE_LINK', home).steps[0];
+      assert.deepEqual([state, reason, open], ['done', undefined, undefined]);
+      assert.ok(before <= Date.parse(doneAt) && Date.parse(doneAt) <= Date.now(), 'stamped with the time of the click');
+      await waitFor(() => stream.saw('DONE_LINK'), { what: 'a missions event for the ticked work' });
+      assert.deepEqual([(await done('DONE_LINK', 'click')).status], [409], 'a step already done has no link left to tick');
+    } finally {
+      stream.close();
+    }
   });
 
   await check('GET /api/missions answers missions, tab cards, counts, live, slotFree, now, the session watcher and the spin-down flag', async () => {

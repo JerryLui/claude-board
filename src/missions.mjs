@@ -71,6 +71,7 @@ const MAX_STEPS = 20;
 export const SAFE_STEP_ID = /^[A-Za-z0-9_-]{1,40}$/;
 const MAX_STEP_LABEL_CHARS = 60;
 const MAX_STEP_TEXT_CHARS = 120;
+const MAX_STEP_OPEN_CHARS = 500;
 /** A step's PR: `<repo>#<number>`, as the work's PR list keys it, or the PR's GitHub URL. */
 const STEP_PR_REF = /^([A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)?)#([1-9]\d{0,9})$/;
 const STEP_PR_URL = /^https:\/\/github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)\/pull\/([1-9]\d{0,9})\/?$/;
@@ -370,6 +371,15 @@ function parseStepPr(text) {
   return null;
 }
 
+/** A step's `open`, the link its session gives for the PM to click while the step waits, or a
+ * 400 naming `what`: an https URL of at most 500 characters, on a step `holder` you. */
+function stepOpen(value, holder, what) {
+  str(value, what, MAX_STEP_OPEN_CHARS);
+  if (!URL.canParse(value) || new URL(value).protocol !== 'https:') throw refuse(`${what} must be an https link`);
+  if (holder !== 'you') throw refuse(`${what} goes only on a step held by you`);
+  return value;
+}
+
 /** One step of a track write, checked and answered as it is stored, or a 400 naming the step
  * and the field. `reads`, `n`, `link` and a `doneAt` beside a state other than done, which a
  * full read carries (`trackOf`), are taken and dropped, so a list read writes back as read. */
@@ -377,7 +387,7 @@ function validateStep(step, i) {
   assertObject(step, `steps[${i}]`);
   if (typeof step.id !== 'string' || !SAFE_STEP_ID.test(step.id)) throw refuse(`steps[${i}].id must be 1 to 40 of A-Z, a-z, 0-9, _ and -`);
   const what = `steps[${i}] (${step.id})`;
-  assertOnly(step, ['id', 'label', 'kind', 'holder', 'state', 'pr', 'reason', 'waitsOn', 'doneAt', 'reads', 'n', 'link'], what);
+  assertOnly(step, ['id', 'label', 'kind', 'holder', 'state', 'pr', 'reason', 'waitsOn', 'open', 'doneAt', 'reads', 'n', 'link'], what);
   str(step.label, `${what}.label`, MAX_STEP_LABEL_CHARS);
   if (!step.label.trim()) throw refuse(`${what}.label must not be empty`);
   const out = {
@@ -392,6 +402,7 @@ function validateStep(step, i) {
   }
   if (out.pr !== undefined && !parseStepPr(out.pr)) throw refuse(`${what}.pr must be <repo>#<number> or a GitHub pull request URL`);
   if (parseWait(out.waitsOn).kind === 'malformed') throw refuse(`${what}.waitsOn must name a step as step:<id> or step:<key>/<id>, and a date as date:YYYY-MM-DD`);
+  if (step.open != null) out.open = stepOpen(step.open, out.holder, `${what}.open`);
   if (step.doneAt != null) {
     const doneAt = timestamp(step.doneAt, `${what}.doneAt`);
     if (out.state === 'done') out.doneAt = doneAt;
@@ -1270,7 +1281,8 @@ function handStartedRecord(key, session, caller, { home, now, isAlive, listed, b
  * hand-started work, starting or stored, is a 400: the prune deletes its record only once a
  * last step is done (src/store.mjs's `missionEndedAt`), so with none it would stay. A step id
  * the stored track holds keeps its stored `state` and `doneAt`, and its `reason` when the
- * write gives none and the state kept is waiting. A merge step's PR joins the work's PR list
+ * write gives none and the state kept is waiting, its `open` too while it is held by you. A
+ * step that is not waiting once its state is settled keeps no `open`. A merge step's PR joins the work's PR list
  * (`joinStepPrs`). No track write sets or clears `handStarted`. A writer the work binds is
  * given up by any other hand-started work with no step left (`giveUpFinished`). A work that
  * reads released by `handStartedDone` alone still takes the write. Answers `{ key, track }`
@@ -1293,12 +1305,14 @@ export function setTrack(key, body, { home = boardHome(), now = Date.now(), isAl
     const before = held.get(step.id);
     if (!before) {
       if (step.state === 'done' && !step.doneAt) step.doneAt = iso(now);
-      continue;
+    } else {
+      step.state = before.state;
+      if (before.doneAt) step.doneAt = before.doneAt;
+      else delete step.doneAt;
+      if (step.reason === undefined && before.state === 'waiting' && before.reason !== undefined) step.reason = before.reason;
+      if (step.open === undefined && before.state === 'waiting' && before.open !== undefined && step.holder === 'you') step.open = before.open;
     }
-    step.state = before.state;
-    if (before.doneAt) step.doneAt = before.doneAt;
-    else delete step.doneAt;
-    if (step.reason === undefined && before.state === 'waiting' && before.reason !== undefined) step.reason = before.reason;
+    if (step.state !== 'waiting') delete step.open;
   }
   m.prs = joinStepPrs(m, steps);
   m.steps = steps;
@@ -1308,29 +1322,59 @@ export function setTrack(key, body, { home = boardHome(), now = Date.now(), isAl
 }
 
 /** `POST /api/mission/:key/step/:id`: moves one step, `{ state: 'done' | 'now' | 'waiting',
- * reason? }`, a waiting step needing its reason. Done stamps `doneAt` once, kept by a repeat;
- * leaving done drops it. A reason replaces the stored one, and a move to done or now without
- * one drops it. An unknown step is a 404; a released or retired work (`assertTrackOpen`) and
- * a merge step naming a PR, whose state is that PR's fact (`factBound`), are a 409. Answers
- * `{ key, track }` (`trackAnswer`). */
+ * reason?, open? }`, a waiting step needing its reason. Done stamps `doneAt` once, kept by a
+ * repeat; leaving done drops it. A reason replaces the stored one, and a move to done or now
+ * without one drops it. `open` (`stepOpen`) goes only with a waiting move, and a move without
+ * it drops the stored one. An unknown step is a 404; a released or retired work
+ * (`assertTrackOpen`) and a merge step naming a PR, whose state is that PR's fact
+ * (`factBound`), are a 409. Answers `{ key, track }` (`trackAnswer`). */
 export function moveStep(key, id, body, { home = boardHome(), now = Date.now() } = {}) {
   assertMissionKey(key);
   assertObject(body, 'the body');
-  assertOnly(body, ['state', 'reason', 'session'], 'the body');
+  assertOnly(body, ['state', 'reason', 'open', 'session'], 'the body');
   validateCaller(body.session);
   const state = oneOf(body.state, STEP_MOVES, 'state');
   const reason = body.reason == null ? undefined : str(body.reason, 'reason', MAX_STEP_TEXT_CHARS);
   if (state === 'waiting' && !reason?.trim()) throw refuse('a waiting step needs its reason');
+  if (body.open != null && state !== 'waiting') throw refuse('open goes only with a waiting move');
   const m = trackRecord(key, home);
   assertTrackOpen(m);
   const step = (m.steps || []).find(s => s.id === id);
   if (!step) throw refuse(`step not found: ${id}`, 404);
+  const open = body.open == null ? undefined : stepOpen(body.open, step.holder, 'open');
   if (factBound(step)) throw conflict({ error: `step ${id} is the merge of ${step.pr}: it is done when GitHub reads that PR merged` });
   if (state === 'done') step.doneAt = step.state === 'done' && step.doneAt ? step.doneAt : iso(now);
   else delete step.doneAt;
   step.state = state;
   if (reason !== undefined) step.reason = reason;
   else delete step.reason;
+  if (open !== undefined) step.open = open;
+  else delete step.open;
+  touch(m, now);
+  writeMission(m, home);
+  return trackAnswer(m, home, now);
+}
+
+/** `POST /api/mission/:key/step/:id/done`: the browser's Done beside a step's link, its one
+ * write to a track, its body `{}`. It ticks only a step held by you, stored waiting with an
+ * https `open`, as a move to done does (`moveStep`), dropping its reason and link; any other
+ * step, and a released or retired work (`assertTrackOpen`), is a 409. An unknown step is a 404. Answers
+ * `{ key, track }` (`trackAnswer`). */
+export function tickStep(key, id, body, { home = boardHome(), now = Date.now() } = {}) {
+  assertMissionKey(key);
+  assertObject(body, 'the body');
+  assertOnly(body, [], 'the body');
+  const m = trackRecord(key, home);
+  assertTrackOpen(m);
+  const step = (m.steps || []).find(s => s.id === id);
+  if (!step) throw refuse(`step not found: ${id}`, 404);
+  const byLink = step.holder === 'you' && step.state === 'waiting' && typeof step.open === 'string' && step.open.startsWith('https://');
+  if (!byLink) throw conflict({ error: `step ${id} waits on no link of yours: only such a step is done from the board` });
+  if (factBound(step)) throw conflict({ error: `step ${id} is the merge of ${step.pr}: it is done when GitHub reads that PR merged` });
+  step.state = 'done';
+  step.doneAt = iso(now);
+  delete step.reason;
+  delete step.open;
   touch(m, now);
   writeMission(m, home);
   return trackAnswer(m, home, now);

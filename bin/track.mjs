@@ -4,7 +4,9 @@
 //
 //   node bin/track.mjs set <key> <steps.json | ->     the whole track, from a file or stdin:
 //                                                     a JSON array of steps, or { steps }
-//   node bin/track.mjs step <key> <step id> done|now|waiting [reason...]
+//   node bin/track.mjs step <key> <step id> done|now|waiting [--open <url>] [reason...]
+//                                                     `--open` the https link the PM clicks
+//                                                     while the step waits on them
 //   node bin/track.mjs show <key>                     the full list
 //
 //     0    the daemon took it: prints its answer on one line, `{ key, track }` for set and
@@ -26,7 +28,7 @@ import { SAFE_STEP_ID, STEP_MOVES } from '../src/missions.mjs';
 
 const USAGE = [
   'usage: node bin/track.mjs set <key> <steps.json | ->',
-  '       node bin/track.mjs step <key> <step id> done|now|waiting [reason...]',
+  '       node bin/track.mjs step <key> <step id> done|now|waiting [--open <url>] [reason...]',
   '       node bin/track.mjs show <key>',
 ].join('\n');
 
@@ -43,8 +45,11 @@ function parseArgs(argv) {
     const [id, state, ...words] = rest;
     if (!SAFE_STEP_ID.test(id)) throw new UsageError(`${id} is not a step id`);
     if (!STEP_MOVES.includes(state)) throw new UsageError(`a step moves to ${STEP_MOVES.join(', ')}`);
+    const open = words[0] === '--open' ? words.splice(0, 2)[1] : undefined;
+    if (rest[2] === '--open' && open === undefined) throw new UsageError('--open needs its url');
+    if (words.includes('--open')) throw new UsageError('--open comes once, right after the state');
     const reason = words.join(' ');
-    return { method: 'POST', path: `${at}/step/${id}`, body: { state, ...(reason ? { reason } : {}) } };
+    return { method: 'POST', path: `${at}/step/${id}`, body: { state, ...(open !== undefined ? { open } : {}), ...(reason ? { reason } : {}) } };
   }
   throw new UsageError(verb ? `${verb} takes other arguments` : 'no command');
 }
