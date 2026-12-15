@@ -736,6 +736,11 @@ async function main() {
       assert.equal(r.status, 200, `setup: the track of ${key}: ${JSON.stringify(r.body)}`);
     };
     const step = (id, kind, holder, more = {}) => ({ id, label: `Step ${id}`, kind, holder, ...more });
+    // The link a session gives a step it marks waiting on the PM (`open`), written to the record.
+    const linkSteps = (key, links) => {
+      const m = readMission(key, home);
+      writeMission({ ...m, steps: m.steps.map(s => (s.id in links ? { ...s, open: links[s.id] } : s)) }, home);
+    };
     const GLYPH = {
       merge: 'M4 5.2v5.6M4 6c0 3 3 3 6.3 3',
       apply: 'M2 5l6-3 6 3-6 3zM2 8l6 3 6-3M2 11l6 3 6-3',
@@ -1008,7 +1013,7 @@ async function main() {
     await setTrack('TRACK_PAGE', [
       step('decide', 'script', 'agent', { label: 'Workspace decision merged', state: 'done', doneAt: doneThisYear }),
       step('moved', 'deploy', 'you', { label: 'Test database moved', state: 'done', doneAt: doneLastYear }),
-      step('merge', 'merge', 'you', { label: 'Merge the sweep fix', pr: 'https://github.com/o/service/pull/41', reason: 'pick the review depth' }),
+      step('merge', 'merge', 'you', { label: 'Merge the sweep fix', pr: 'https://github.com/o/service/pull/41', state: 'waiting', reason: 'pick the review depth' }),
       step('slowlog', 'apply', 'you', { label: 'Slow-query log on production', waitsOn: 'step:merge' }),
       step('ledger', 'script', 'other', { label: 'Usage ledger rerun', waitsOn: 'step:OTHER_WORK/ship' }),
       step('cleanup', 'check', 'clock', { label: 'Delete the old instance', waitsOn: 'date:2099-01-05' }),
@@ -1017,6 +1022,7 @@ async function main() {
       step('rerun', 'script', 'other', { label: 'Rerun the old ship', waitsOn: 'step:OLD_WORK/ship' }),
       step('close', 'check', 'agent', { label: 'Close the spec', state: 'now' }),
     ]);
+    linkSteps('TRACK_PAGE', { merge: 'https://github.com/o/service/pull/41', windows: 'https://console.example.com/access-windows' });
     assert.equal((await post('/api/mission/TRACK_LESS', { title: 'No track here', state: 'parked', phase: 'direct',
       summary: 'Spun down for the night', waitingOn: 'the spin-down', next: 'pick up wave 3',
       prs: [{ repo: 'client', number: 7, url: 'https://github.com/o/client/pull/7' }],
@@ -1255,7 +1261,7 @@ async function main() {
         step('a5', 'click', 'you', { label: 'Open the window', state: 'waiting', reason: 'pick a window' }),
       ],
       FLOW_B: [
-        step('b1', 'merge', 'you', { label: 'Merge the previews', reason: 'pick the review depth' }),
+        step('b1', 'merge', 'you', { label: 'Merge the previews', state: 'waiting', reason: 'pick the review depth' }),
         step('b2', 'apply', 'agent', { label: 'Apply the gate' }),
         step('b3', 'click', 'you', { label: 'Slow log on', state: 'waiting', reason: 'yes on the slow-query log' }),
         step('b4', 'script', 'agent', { label: 'Search moves', waitsOn: '  the database move ' }),
@@ -1280,6 +1286,8 @@ async function main() {
       assert.equal((await post(`/api/mission/${key}`, { title: flowTitles[key], state: 'working', phase: 'direct' })).status, 200);
       await setTrack(key, flowSteps[key]);
     }
+    linkSteps('FLOW_A', { a5: 'https://console.example.com/windows' });
+    linkSteps('FLOW_B', { b1: 'https://github.com/o/service/pull/50', b3: 'https://console.example.com/slow-log' });
     assert.equal((await post('/api/mission/FLOW_REL', { state: 'released' })).status, 200);
     const askBoard = await postBoard(port, SECRET, { title: 'Flow roles board', mission: 'FLOW_ASK',
       blocks: [{ kind: 'question', prompt: 'Land it?', widget: 'single', options: [{ label: 'Yes' }] }] });
@@ -1288,7 +1296,7 @@ async function main() {
     {
       const views = Object.fromEntries((await flowViews()).map(m => [m.key, m]));
       assert.deepEqual(['FLOW_A', 'FLOW_B', 'FLOW_C', 'FLOW_D', 'FLOW_ASK', 'FLOW_REL'].map(k => views[k].view),
-        ['working', 'working', 'working', 'working', 'needs-you', 'released'], 'setup: the Flow fixtures\' states');
+        ['needs-you', 'needs-you', 'working', 'working', 'needs-you', 'released'], 'setup: the Flow fixtures\' states');
       assert.deepEqual(views.FLOW_B.steps.map(s => s.reads), ['you', 'to-come', 'you', 'to-come', 'to-come', 'broken'], 'setup: FLOW_B\'s readings');
       assert.deepEqual([views.FLOW_REL.view, views.FLOW_E.steps[0].reads, views.FLOW_E.steps[0].link.key], ['released', 'held', 'FLOW_REL'], 'setup: FLOW_E held by a released work');
     }

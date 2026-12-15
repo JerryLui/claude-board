@@ -15,7 +15,7 @@ import { createMissionWatch } from '../src/mission-watch.mjs';
 import { upsertMission, launchMission, bindSession, linkBoard, getMissionView, STALL_SILENCE_MS } from '../src/missions.mjs';
 import { notifyMissions } from '../src/notify.mjs';
 import { writeDoc, defaultDoc } from '../src/pomodoro.mjs';
-import { readMission } from '../src/store.mjs';
+import { readMission, writeMission } from '../src/store.mjs';
 import { startServer } from '../src/server.mjs';
 import { SECRET_HEADER } from '../src/secret.mjs';
 import {
@@ -217,6 +217,21 @@ async function main() {
     g.at(80 * SECOND);
     assert.deepEqual(g.posted, []);
     g.watch.close();
+  });
+
+  await check('a work whose step comes to wait on the PM by its link alone is spoken once as needing you; a released or a retired one given the same step is not', () => {
+    const r = rig();
+    r.set('LINKED', { state: 'working' });
+    r.set('SHIPPED', { state: 'released' });
+    r.set('RETIRED', { state: 'working', retiredAt: new Date(T0).toISOString() });
+    const step = { id: 'approve', label: 'Approve the PR', kind: 'click', holder: 'you', state: 'waiting', reason: 'your approval', open: 'https://github.com/o/service/pull/7' };
+    const linkStep = key => writeMission({ ...readMission(key, r.home), steps: [step], updatedAt: new Date(r.clock.t).toISOString() }, r.home);
+    r.at(0);
+    r.at(10 * SECOND, () => ['LINKED', 'SHIPPED', 'RETIRED'].forEach(linkStep));
+    r.at(71 * SECOND);
+    r.at(200 * SECOND);
+    assert.deepEqual(r.posted, ['LINKED needs you']);
+    r.watch.close();
   });
 
   await check('the batch speaks when its window timer fires, though the clock reads a hair before the window closes or the read fails', async () => {
