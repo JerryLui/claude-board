@@ -2187,6 +2187,41 @@ async function main() {
       }
     }
 
+    await check('a retired work asks nothing (ADR 147): its current step reads nobody whether the agent holds it stored now, the clock or another work, its later steps to-come even a link the PM holds, with a round owed; Flow files it under "Nobody on it", never "Moving without you", and draws nothing of it yellow', async () => {
+      const retired = {
+        RETIRED_AGENT: ['Retired, the agent\'s step', [step('ra1', 'script', 'agent', { state: 'now' }),
+          step('ra2', 'click', 'you', { state: 'waiting', reason: 'approve it', open: 'https://github.com/o/service/pull/88' }), step('ra3', 'check', 'agent')], 'agent'],
+        RETIRED_CLOCK: ['Retired, the clock\'s step', [step('rc1', 'check', 'clock', { waitsOn: 'date:2099-01-01' }), step('rc2', 'click', 'you')], 'clock'],
+        RETIRED_HELD: ['Retired, another work\'s step', [step('rh1', 'deploy', 'other', { waitsOn: 'step:OTHER_WORK/ship' }), step('rh2', 'click', 'you')], 'held'],
+      };
+      const readings = async () => Object.fromEntries((await flowViews()).filter(m => m.key in retired).map(m => [m.key, m.steps.map(s => [s.reads, 'opens' in s])]));
+      for (const [key, [title, steps]] of Object.entries(retired)) {
+        assert.equal((await post(`/api/mission/${key}`, { title, state: 'working', phase: 'landing' })).status, 200);
+        await setTrack(key, steps);
+        await postBoard(port, SECRET, { title: `${title} board`, mission: key, blocks: [{ kind: 'question', prompt: 'Go?', widget: 'single', options: [{ label: 'Yes' }] }] });
+      }
+      const live = await readings();
+      assert.deepEqual(Object.keys(retired).map(key => live[key][0][0]), Object.values(retired).map(([, , reads]) => reads), 'setup: each current step\'s holder reads first');
+      for (const key of Object.keys(retired)) assert.equal((await post(`/api/mission/${key}`, { retiredAt: new Date().toISOString() })).status, 200);
+      assert.deepEqual(await readings(), {
+        RETIRED_AGENT: [['nobody', false], ['to-come', false], ['to-come', false]],
+        RETIRED_CLOCK: [['nobody', false], ['to-come', false]],
+        RETIRED_HELD: [['nobody', false], ['to-come', false]],
+      });
+      await bothFlowPaints(doc => {
+        const titles = Object.values(retired).map(([title]) => title);
+        const rows = list => flowItems(doc, list).filter(([title]) => titles.includes(title)).sort(([a], [b]) => titles.indexOf(a) - titles.indexOf(b));
+        assert.deepEqual([rows('you'), rows('moving')], [[], []]);
+        assert.deepEqual(rows('nobody'), [
+          [titles[0], '1 of 3 · Step ra1', '/track/RETIRED_AGENT', 'No agent on it'],
+          [titles[1], '1 of 2 · Step rc1, after 1 Jan 2099', '/track/RETIRED_CLOCK', 'No agent on it'],
+          [titles[2], '1 of 2 · Step rh1, after Other work, step 1', '/track/RETIRED_HELD', 'No agent on it'],
+        ]);
+        assert.deepEqual(Object.keys(retired).map(key => [flowLine(doc, key).getAttribute('class'), flowLine(doc, key).querySelectorAll('.reads-you, a.flow-open').length]),
+          Object.keys(retired).map(() => ['flow-line', 0]));
+      });
+    });
+
     await check('Done beside a link ticks that step in the browser, every open view follows and the line leaves yellow; a refusal shows under its row', async () => {
       const tab = await openFlowTab();
       const wire = openWireStream();

@@ -477,27 +477,29 @@ function waitsByLink(m, step, lookup) {
 }
 
 /** What a reader sees of `step`, the `current` one or not, at `now`, `ctx` being its work's
- * `readContext`; first rule that holds: `done` (`stepDone`); `broken` (`brokenStep`); `you`
- * by its link (`waitsByLink`) on a work not retired, wherever it sits; `agent` (stored now);
- * `you` on the current step the PM holds while a round of the work is owed, the work not
- * retired; `held` (a link to another work's step not done); `clock` (a date not reached, or
- * the clock holds it and it waits on no date); on the current step the PM holds, `nobody` on
- * a retired work, else what its session reads (`sessionReading`); else `to-come`. A link to a
+ * `readContext`; first rule that holds: `done` (`stepDone`); `broken` (`brokenStep`); on a
+ * retired work, whoever holds it, `nobody` on the current step and `to-come` on any other
+ * (ADR 147: it asks nothing and no agent is expected on it); `you` by its link
+ * (`waitsByLink`), wherever it sits; `agent` (stored now); `you` on the current step the PM
+ * holds while a round of the work is owed; `held` (a link to another work's step not done);
+ * `clock` (a date not reached, or the clock holds it and it waits on no date); on the current
+ * step the PM holds, what its session reads (`sessionReading`); else `to-come`. A link to a
  * done step, or a date reached, reads as the step would without it. A merge step naming a PR
  * reads as if stored to-come until its fact reads merged. */
 function readStep(m, step, current, lookup, now, ctx) {
   if (stepDone(m, step)) return 'done';
   if (brokenStep(m, step, lookup)) return 'broken';
-  if (!ctx.retired && waitsByLink(m, step, lookup)) return 'you';
+  if (ctx.retired) return current ? 'nobody' : 'to-come';
+  if (waitsByLink(m, step, lookup)) return 'you';
   const wait = parseWait(step.waitsOn);
   const link = linkOf(m, step, lookup);
   const state = factBound(step) ? 'to-come' : step.state;
   if (state === 'now') return 'agent';
   const mine = current && step.holder === 'you';
-  if (mine && ctx.round && !ctx.retired) return 'you';
+  if (mine && ctx.round) return 'you';
   if (link && link.work !== m && !stepDone(link.work, link.step)) return 'held';
   if (wait.kind === 'date' ? now < wait.at : step.holder === 'clock') return 'clock';
-  if (mine) return ctx.retired ? 'nobody' : ctx.session;
+  if (mine) return ctx.session;
   return 'to-come';
 }
 
