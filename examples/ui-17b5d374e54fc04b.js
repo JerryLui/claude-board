@@ -9334,8 +9334,8 @@
     });
   }
 
-  /** The linked work's track bar as a read of the daemon drew it, `fresh` (null where it
-   * drew none), read when `stamp` (trackReads) was: this page's replaced by it, added above
+  /** The linked work's track bar as a read of the daemon drew it, 'fresh' (null where it
+   * drew none), read when 'stamp' (trackReads) was: this page's replaced by it, added above
    * the rounds when the work gained a track, removed when the read draws none. A read issued
    * before the bar now shown leaves it. */
   function applyRoundTrack(fresh, stamp) {
@@ -9362,10 +9362,11 @@
   var trackInFlight = false;
   var trackPending = false;
 
-  /** Reads the linked work's track bar alone (src/server.mjs's handleGetPage, `?track`)
-   * and draws it (applyRoundTrack): on each `missions` event for this board's work or the
-   * session watcher, so a send, a step that moves and a session that starts or stops working
-   * each redraw it without a reload. One read at a time; an event while one is out reads
+  /** Reads the linked work's track bar alone (src/server.mjs's handleGetPage, '?track')
+   * and draws it (applyRoundTrack): on each 'missions' event for this board's work or the
+   * session watcher, and on a connect that skips the catch-up, so a send, a step that moves
+   * and a session that starts or stops working each redraw it without a reload, missed or
+   * not. One read at a time; an event while one is out reads
    * once more after it. */
   function refreshRoundTrack() {
     if (readonly) return;
@@ -9389,12 +9390,12 @@
     });
   }
 
-  /** A `missions` event's `key` touches this page's bar: the work this board is linked
-   * to, null (the session watcher or a tab card), or any key on a board linked to none
-   * yet, which a hand-started work's first track write may link. */
+  /** A 'missions' event's 'key' touches this page's bar: on a board linked to a work, that
+   * work's key or null (the session watcher or a tab card); on a board linked to none yet,
+   * any key, which a hand-started work's first track write may link. */
   function touchesRoundTrack(data) {
     var key = data && typeof data.key === 'string' ? data.key : null;
-    return key === null || !board.mission || key === board.mission;
+    return board.mission ? key === null || key === board.mission : key !== null;
   }
 
   function resync() {
@@ -9609,12 +9610,16 @@
     // the same missed nothing: a load or a Back/Forward restore reads the board once,
     // not twice. One with no version, from a daemon before it, catches up, and so does
     // a tab a push threw partway on (drawnBoard), whose copy matches what it never drew.
+    // A board linked to a work still reads its track bar alone on a connect that skips the
+    // catch-up: the daemon replays no 'missions' event the tab missed while it was away.
     es.addEventListener('watcher', function (ev) {
       var joined = null;
       try { joined = JSON.parse(ev.data); } catch (e) { /* malformed: catch up; the next reconnect reports */ }
       if (joined) { attendedWatcherId = joined.id; reportAttended(); }
-      if (!drawnBoard && joined && typeof joined.version === 'string' && joined.version === boardVersion(JSON.stringify(board))) fillHeldStages();
-      else resync();
+      if (!drawnBoard && joined && typeof joined.version === 'string' && joined.version === boardVersion(JSON.stringify(board))) {
+        fillHeldStages();
+        if (board.mission) refreshRoundTrack();
+      } else resync();
     });
     // A daemon-wide event a board tab hears (src/stream-worker.mjs's BOARD_TAB_DAEMON_EVENTS):
     // a work changed, so the bar is read again when it may be this board's.

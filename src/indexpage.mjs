@@ -809,10 +809,12 @@ initMissions();
 // The one read of the missions behind every view of them, spliced into indexScript after the
 // Missions, Flow and track page clients: each wake fetches once and hands the answer to
 // whichever mount the page holds. One fetch at a time, one more owed for any wake while it
-// is out, as patchRows; a failed read leaves every view as drawn.
+// is out, as patchRows; a failed read leaves every view as drawn. Each read counts itself
+// (missionViewsAsked), so Flow can tell a read asked after its Done from one already out.
 const missionViewsScript = `
 var missionViewsInFlight = false;
 var missionViewsPending = false;
+var missionViewsAsked = 0;
 
 function patchMissionViews() {
   var missions = missionsMount();
@@ -821,6 +823,7 @@ function patchMissionViews() {
   if (!missions && !flow && !track) return;
   if (missionViewsInFlight) { missionViewsPending = true; return; }
   missionViewsInFlight = true;
+  var asked = ++missionViewsAsked;
   return fetch('/api/missions?steps=1', { credentials: 'same-origin' })
     .then(function (r) {
       if (!r.ok) throw new Error('missions fetch failed: ' + r.status);
@@ -829,7 +832,7 @@ function patchMissionViews() {
     .then(function (data) {
       if (!data || !Array.isArray(data.missions)) return;
       if (missions) paintMissionsData(data);
-      if (flow) paintFlow(data);
+      if (flow) paintFlow(data, asked);
       if (track) paintTrackPage(track, data);
     })
     .catch(function () {})
@@ -2198,7 +2201,7 @@ function missionsParts(overview, ui) {
     if (current && current.pr) foot += missionFacts.stepPrChip(current.pr, prs);
     // A retired mission is listed only while it has open work (ADR 147).
     foot += m.retired ? '<span class="mission-tag mission-retired" title="' + esc('Retired ' + m.retiredAt) + '">Retired</span>'
-      : m.view === 'queued' ? '<span class="mission-tag">Queued</span>' : '';
+      : m.view === 'queued' && !(current && current.reads === 'queued') ? '<span class="mission-tag">Queued</span>' : '';
     if (parked && m.view !== 'parked') foot += '<span class="mission-tag mission-parked">Parked</span>';
     if (!track) for (var p = 0; p < prs.length; p++) foot += prChip(prs[p]);
     // Check again re-derives the card now: its session's process and its PR facts.

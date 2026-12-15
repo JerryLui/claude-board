@@ -155,9 +155,9 @@ export async function seedTrackFixture(post) {
   await post(`/api/mission/${K.hand}`, { title: 'Local cleanup' });
 
   // A round owed on the agent's work, whose next step is the agent's.
-  boards.agent = (await post('/api/board', { title: 'Numbered SQL files: the production copy', mission: K.agent, blocks: [
+  await post('/api/board', { title: 'Numbered SQL files: the production copy', mission: K.agent, blocks: [
     { kind: 'question', prompt: 'C. Copy production on Thursday?', widget: 'single', options: [{ label: 'Thursday' }, { label: 'Later' }] },
-  ] })).boardId;
+  ] });
 
   // The PM's next step under a session the watcher lists busy, one it lists idle, and a launch queued.
   const mine = (id, label) => [st(id, label, 'click', 'you', { reason: 'nothing asked yet' }), st(`${id}-after`, 'Ship it', 'deploy', 'agent')];
