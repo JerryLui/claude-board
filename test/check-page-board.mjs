@@ -2023,7 +2023,8 @@ await checkAsync('the expired Send label survives the flush it announces (ablati
 
   try {
     const tracked = await postBoard(port, SECRET, { title: 'Tracked board', mission: 'ROUND_TRACK', blocks: [NOTE] });
-    await post('/api/mission/ROUND_TRACK/track', { steps: STEPS });
+    // With no round asking yet, the step's link is what makes it the PM's.
+    await post('/api/mission/ROUND_TRACK/track', { steps: STEPS.map(st => (st.id === 'merge-fix' ? { ...st, open: 'https://github.com/o/service/pull/31' } : st)) });
 
     await check('a board linked to a work with a track draws the track bar under the header in the page\'s first HTML: every step a stop, the done one ticked, the current one larger, its holder, the one line and the link to the track page (ablation: drop roundTrackMarkup from renderBoardPage and no bar is drawn)', async () => {
       assert.deepEqual(trackOf(parseHTML(await served(tracked.boardId))), FIRST);
