@@ -4,7 +4,8 @@
 // draw from one copy; its styles are the `.track-*` rules in src/styles.mjs. The full form's
 // one pitch, a CELL-wide cell for each stop and GAP between, is defined here alone: the
 // stylesheet writes it as `--track-cell` and `--track-gap`, and the Flow tab's arrows are
-// drawn from it, so a step sits at the same offset in every full bar.
+// drawn from it, so a step sits at the same offset in every full bar. Flow's full bar passes
+// `fold` and lays its columns by `plan`: the done steps' stack, the stops, then the "+N".
 
 export function makeTrackStops() {
   var KIND_GLYPHS = {
@@ -22,16 +23,18 @@ export function makeTrackStops() {
     clock: '<circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.5 1.5"/>',
     link: '<path d="M6.5 9.5l3-3M7 5.2l1.3-1.3a2.4 2.4 0 013.4 3.4L10.4 8.6M9 10.8l-1.3 1.3a2.4 2.4 0 01-3.4-3.4L5.6 7.4"/>',
     unlink: '<path d="M7 5.2l1.3-1.3a2.4 2.4 0 013.4 3.4L10.4 8.6M9 10.8l-1.3 1.3a2.4 2.4 0 01-3.4-3.4L5.6 7.4M2.5 2.5l2 2M13.5 13.5l-2-2"/>',
+    gone: '<rect x="3" y="5" width="10" height="8" rx="2"/><path d="M8 5V2.5M2 14L14 2"/>',
   };
   var READ_CLASS = {
-    done: 'reads-done', you: 'reads-you', agent: 'reads-agent', held: 'reads-held',
-    clock: 'reads-clock', broken: 'reads-broken', 'to-come': 'reads-to-come',
+    done: 'reads-done', you: 'reads-you', agent: 'reads-agent', preparing: 'reads-preparing', queued: 'reads-queued',
+    idle: 'reads-idle', nobody: 'reads-nobody', held: 'reads-held', clock: 'reads-clock', broken: 'reads-broken', 'to-come': 'reads-to-come',
   };
   var HOLDER_CLASS = { you: 'holder-you', agent: 'holder-agent', clock: 'holder-clock', other: 'holder-other' };
-  var READ_MARK = { done: 'tick', held: 'link', clock: 'clock', broken: 'unlink' };
+  var READ_MARK = { done: 'tick', preparing: 'agent', queued: 'clock', idle: 'agent', nobody: 'gone', held: 'link', clock: 'clock', broken: 'unlink' };
   var CHIPS = {
-    done: ['Done', 'tick'], you: ['Waits on you', 'you'], agent: ['Agent is on it', 'agent'], clock: ['On the clock', 'clock'],
-    held: ['Other work', 'link'], broken: ['Broken link', 'unlink'],
+    done: ['Done', 'tick'], you: ['Waits on you', 'you'], agent: ['Agent is on it', 'agent'], preparing: ['Agent preparing it', 'agent'],
+    queued: ['Queued', 'clock'], idle: ['Agent idle, nothing asked', 'agent'], nobody: ['No agent on it', 'gone'],
+    clock: ['On the clock', 'clock'], held: ['Other work', 'link'], broken: ['Broken link', 'unlink'],
   };
   var LATER_CHIPS = { you: ['You, later', 'you'], agent: ['Agent, later', 'agent'], clock: ['On the clock', 'clock'], other: ['Other work', 'link'] };
   var FOLDED_AFTER = 7;
@@ -131,11 +134,88 @@ export function makeTrackStops() {
     return '<i class="track-gap' + (done ? ' is-done' : '') + '"' + (index ? ' data-i="' + index + '"' : '') + '></i>';
   }
 
+  function stack(tag, count, attrs) {
+    return '<' + tag + ' class="track-done"' + attrs + '>' + (count > 1 ? '<i></i><i></i>' : '') + '<b>' + count + '</b></' + tag + '>';
+  }
+
+  function doneWords(count) {
+    return count + (count === 1 ? ' done step' : ' done steps');
+  }
+
+  function currentOf(steps) {
+    for (var i = 0; i < steps.length; i++) if (steps[i].reads !== 'done') return i;
+    return -1;
+  }
+
+  // Where each step of a line of at most `fold.max` columns sits: `cols`, each the done
+  // steps' stack (`done`), one step (`step`, its index `at`) or the "+N" of later steps
+  // (`later`), the two folds with the indexes they `hold`; and `colOf`, each step's column.
+  // The current step and every step that waits on the PM always show; the stack shows
+  // whenever a step is done and holds them all until `fold.open`; then the done steps
+  // nearest the current one take the room before any later step does, at most enough to keep
+  // the current step at column `fold.lead`.
+  function plan(steps, fold) {
+    var done = [];
+    var must = [];
+    var rest = [];
+    var currentAt = currentOf(steps);
+    for (var i = 0; i < steps.length; i++) {
+      if (steps[i].reads === 'done') done.push(i);
+      else if (i === currentAt || steps[i].reads === 'you') must.push(i);
+      else rest.push(i);
+    }
+    var free = fold.max - (done.length ? 1 : 0) - must.length;
+    var shownDone = 0;
+    var shownRest = rest.length <= free ? rest.length : Math.max(0, free - 1);
+    var lead = fold.lead === undefined ? done.length : Math.min(done.length, Math.max(0, fold.lead - 1));
+    if (fold.open && lead + rest.length <= free) {
+      shownDone = lead;
+      shownRest = rest.length;
+    } else if (fold.open) {
+      shownDone = Math.min(lead, Math.max(0, free - (rest.length ? 1 : 0)));
+      shownRest = Math.max(0, free - shownDone - 1);
+    }
+    var shown = {};
+    done.slice(done.length - shownDone).concat(must, rest.slice(0, shownRest)).forEach(function (k) { shown[k] = true; });
+    var cols = [];
+    var colOf = [];
+    var held = { done: [], later: [] };
+    if (done.length) cols.push({ kind: 'done', holds: held.done });
+    for (var s = 0; s < steps.length; s++) {
+      if (shown[s]) {
+        colOf[s] = cols.length;
+        cols.push({ kind: 'step', at: s });
+      } else held[steps[s].reads === 'done' ? 'done' : 'later'].push(s);
+    }
+    if (held.later.length) cols.push({ kind: 'later', holds: held.later });
+    held.done.forEach(function (k) { colOf[k] = 0; });
+    held.later.forEach(function (k) { colOf[k] = cols.length - 1; });
+    return { cols: cols, colOf: colOf, currentAt: currentAt };
+  }
+
+  function holds(steps, list) {
+    return list.map(function (k) { return steps[k].id; }).join(' ');
+  }
+
+  function doneFold(steps, col, fold) {
+    var count = steps.filter(function (s) { return s.reads === 'done'; }).length;
+    var say = (fold.open ? 'Fold the ' : 'Show the ') + doneWords(count);
+    return stack('button', count, ' type="button" data-fold="' + esc(fold.key) + '" aria-expanded="' + (fold.open ? 'true' : 'false')
+      + '" aria-label="' + esc(say) + '" title="' + esc(say) + '" data-holds="' + esc(holds(steps, col.holds)) + '"');
+  }
+
+  function later(steps, col) {
+    var names = col.holds.map(function (k) { return stopName(steps[k], steps.length); });
+    var n = col.holds.length;
+    return '<span class="track-later" role="img" aria-label="' + esc(n + (n === 1 ? ' later step: ' : ' later steps: ') + names.join('; '))
+      + '" title="' + esc(names.join('\n')) + '" data-holds="' + esc(holds(steps, col.holds)) + '">+' + n + '</span>';
+  }
+
   function folded(steps) {
     var count = steps.length;
     var done = steps.filter(function (s) { return s.reads === 'done'; }).length;
     var open = steps.filter(function (s) { return s.reads !== 'done'; });
-    var out = done ? '<span class="track-done">' + svg(MARK_GLYPHS.tick) + done + '</span>' : '';
+    var out = done ? stack('span', done, ' title="' + esc(doneWords(done)) + '"') : '';
     if (!open.length) return out;
     if (done) out += gap(true, 0);
     out += stop(open[0], count, true, 0);
@@ -149,15 +229,18 @@ export function makeTrackStops() {
     return out;
   }
 
-  function full(steps, stopHref) {
+  function full(steps, stopHref, fold) {
     var count = steps.length;
-    var currentAt = -1;
-    for (var c = 0; c < steps.length && currentAt === -1; c++) if (steps[c].reads !== 'done') currentAt = c;
+    var p = fold ? plan(steps, fold) : { cols: steps.map(function (s, i) { return { kind: 'step', at: i }; }), currentAt: currentOf(steps) };
+    var isDone = function (col) { return col.kind === 'step' && steps[col.at].reads === 'done'; };
     var out = '';
-    for (var i = 0; i < steps.length; i++) {
-      if (i) out += gap(steps[i - 1].reads === 'done' && steps[i].reads === 'done', 0);
-      out += stop(steps[i], count, i === currentAt, 0, stopHref ? stopHref(steps[i]) : '');
-    }
+    p.cols.forEach(function (col, k) {
+      var before = p.cols[k - 1];
+      if (k) out += gap(before.kind === 'done' || (isDone(before) && isDone(col)), 0);
+      if (col.kind === 'done') out += doneFold(steps, col, fold);
+      else if (col.kind === 'later') out += later(steps, col);
+      else out += stop(steps[col.at], count, col.at === p.currentAt, 0, stopHref ? stopHref(steps[col.at]) : '');
+    });
     return out;
   }
 
@@ -168,14 +251,15 @@ export function makeTrackStops() {
     var done = list.filter(function (s) { return s.reads === 'done'; }).length;
     var summary = done + ' of ' + list.length + ' steps done';
     var stopHref = form === 'full' && typeof o.stopHref === 'function' ? o.stopHref : null;
-    var row = '<span class="track-row">' + (form === 'full' ? full(list, stopHref) : folded(list)) + '</span>';
+    var fold = form === 'full' && o.fold ? o.fold : null;
+    var row = '<span class="track-row">' + (form === 'full' ? full(list, stopHref, fold) : folded(list)) + '</span>';
     if (stopHref) return '<div class="track-bar" data-form="full" role="group" aria-label="' + esc(summary) + '">' + row + '</div>';
     return '<a class="track-bar" data-form="' + form + '" href="' + esc(o.href) + '" aria-label="' + esc(summary) + '">' + row + '</a>';
   }
 
   return {
-    bar: bar, line: line, wait: wait, day: day, chip: chip, chipLabel: chipLabel, esc: esc,
-    kindIcon: kindIcon, readingIcon: readingIcon, href: href, cell: CELL, gap: GAP,
+    bar: bar, plan: plan, line: line, wait: wait, day: day, chip: chip, chipLabel: chipLabel, esc: esc,
+    kindIcon: kindIcon, readingIcon: readingIcon, doneStack: function (count) { return stack('span', count, ''); }, href: href, cell: CELL, gap: GAP,
     stop: function (step, count, current) { return stop(step, count, current, 0, ''); },
   };
 }

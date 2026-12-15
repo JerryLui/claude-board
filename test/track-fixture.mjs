@@ -3,8 +3,9 @@
 // another work's step, a done step that waited on one, a wait on a released work's step, a
 // broken link, a free-text wait two works share, a work all done, a trackless work in Needs
 // you, PR chips naming repos too long for a card or a done step's row, a hand-started work parked with
-// a wait and no reason on its current step, a track long enough that the card's
-// folded bar drops stops into its "+N", and the timer on. Test support for
+// a wait and no reason on its current step, a 14-step track long enough that the card's
+// folded bar and its Flow line drop stops into their "+N", with a wait into that fold and one
+// out of it, and the timer on. Test support for
 // test/browser-check-missions.mjs, not a check.
 
 import { deadPid } from './support.mjs';
@@ -111,7 +112,7 @@ export async function seedTrackFixture(post) {
     done('r1', 'Build', 'script', 4), done('r2', 'Review', 'check', 3),
     st('rerun', 'Rerun the ledger', 'script', 'other', { waitsOn: `step:${K.agent}/nope` }),
     st('merge', 'Merge roles', 'merge', 'agent'),
-    st('deploy', 'Deploy roles', 'deploy', 'agent'),
+    st('deploy', 'Deploy roles', 'deploy', 'agent', { waitsOn: `step:${K.long}/t12` }),
   ] });
 
   await post(`/api/mission/${K.allDone}`, { title: 'Usage ledger schema', state: 'working', phase: 'landing' });
@@ -121,9 +122,10 @@ export async function seedTrackFixture(post) {
 
   const KINDS = ['script', 'check', 'deploy', 'apply', 'merge', 'click'];
   await post(`/api/mission/${K.long}`, { title: 'Data migration, table by table', state: 'working', phase: 'direct' });
-  await post(`/api/mission/${K.long}/track`, { steps: Array.from({ length: 20 }, (_, i) => (i < 2
+  await post(`/api/mission/${K.long}/track`, { steps: Array.from({ length: 14 }, (_, i) => (i < 2
     ? done(`t${i + 1}`, `Table ${i + 1} copied`, 'script', 3 - i)
-    : st(`t${i + 1}`, `Table ${i + 1} copied`, KINDS[i % KINDS.length], i === 2 ? 'agent' : 'other', i === 2 ? { state: 'now' } : {}))) });
+    : st(`t${i + 1}`, `Table ${i + 1} copied`, KINDS[i % KINDS.length], i === 2 ? 'agent' : 'other',
+      i === 2 ? { state: 'now' } : i === 13 ? { waitsOn: `step:${K.agent}/ledger` } : {}))) });
 
   await post(`/api/mission/${K.trackless}`, { title: 'Mail templates', state: 'working', phase: 'grill',
     waitingOn: 'round 2 of the grill', next: 'write the footer copy', summary: 'Grilling the template copy.',

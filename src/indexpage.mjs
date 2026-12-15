@@ -829,7 +829,7 @@ function patchMissionViews() {
     .then(function (data) {
       if (!data || !Array.isArray(data.missions)) return;
       if (missions) paintMissionsData(data);
-      if (flow) paintFlow(flowParts(data).html);
+      if (flow) paintFlow(data);
       if (track) paintTrackPage(track, data);
     })
     .catch(function () {})

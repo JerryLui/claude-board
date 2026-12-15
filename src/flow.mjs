@@ -7,9 +7,14 @@ import { makeTrackStops } from './track-bar.mjs';
 
 const trackStops = makeTrackStops();
 
-export function flowParts(overview) {
-  // Every stop sits in a cell of CELL px, GAP px apart, so step i of any line is centred at
-  // i * PITCH + CELL / 2 across, and a line r's stops at r * ROW + TOP + CELL / 2 down, a
+export function flowParts(overview, opened) {
+  // A line is at most COLS columns, the most that fit ROOM, the px a 1000px window leaves the
+  // stops beside the names (measured in Chrome with an 11px scrollbar), its current step at
+  // most at the column whose caption still ends inside it: its
+  // done steps' stack first, then its stops, then the "+N" of the later steps past them
+  // (trackStops.plan); `opened` names the works whose done steps show. Every column is a
+  // cell of CELL px, GAP px apart, so column c is centred at c * PITCH + CELL / 2 across, a
+  // folded step at its fold's column, and a line r's stops at r * ROW + TOP + CELL / 2 down, a
   // channel of TOP px clear above them and the current stop's caption under them: an arrow's
   // route follows from the grid, with nothing measured. An arrow leaves and enters a stop at
   // its top, runs across only in a channel and up or down only in a lane, the middle of a
@@ -28,6 +33,8 @@ export function flowParts(overview) {
   var CURRENT_RADIUS = 17;
   var BEND = 6;
   var SLOT = 4;
+  var ROOM = 663;
+  var COLS = Math.floor(ROOM / PITCH);
   var ORDER = ['needs-you', 'working', 'waiting', 'parked', 'stalled'];
   var HOLDER_WORDS = { you: 'You', agent: 'Agent', clock: 'Clock', other: 'Other work' };
   var esc = trackStops.esc;
@@ -42,7 +49,18 @@ export function flowParts(overview) {
   var tracked = listed.filter(function (m) { return m.track && Array.isArray(m.steps) && m.steps.length; });
   var trackless = listed.filter(function (m) { return !m.track; });
   var rowOf = {};
-  tracked.forEach(function (m, r) { rowOf['~' + m.key] = r; });
+  var folds = [];
+  var plans = [];
+  var open = opened || {};
+  tracked.forEach(function (m, r) {
+    rowOf['~' + m.key] = r;
+    var current = m.steps[currentAt(m)];
+    var chip = current && current.reads === 'broken' ? CHIP_ROOM : 0;
+    var lead = COLS - 1;
+    while (lead > 0 && Math.max(0, across(lead) - CAPTION_HALF) + 2 * CAPTION_HALF + chip > ROOM) lead -= 1;
+    folds[r] = { key: m.key, open: Object.prototype.hasOwnProperty.call(open, m.key) && !!open[m.key], max: COLS, lead: lead };
+    plans[r] = trackStops.plan(m.steps, folds[r]);
+  });
 
   function titleOf(m) {
     return m.title || m.key;
@@ -61,12 +79,16 @@ export function flowParts(overview) {
     return r * ROW + TOP + CELL / 2;
   }
 
-  function radiusAt(m, i) {
-    return i === currentAt(m) ? CURRENT_RADIUS : RADIUS;
+  function colOf(r, i) {
+    return plans[r].colOf[i];
+  }
+
+  function folded(r, i) {
+    return plans[r].cols[colOf(r, i)].kind !== 'step';
   }
 
   function topOf(m, r, i) {
-    return { x: across(i), y: down(r) - radiusAt(m, i) };
+    return { x: across(colOf(r, i)), y: down(r) - (i === currentAt(m) && !folded(r, i) ? CURRENT_RADIUS : RADIUS) };
   }
 
   function channel(r) {
@@ -80,10 +102,10 @@ export function flowParts(overview) {
   var captions = [];
   var cols = 1;
   tracked.forEach(function (m, r) {
-    cols = Math.max(cols, m.steps.length);
+    cols = Math.max(cols, plans[r].cols.length);
     var at = currentAt(m);
     if (at === -1) return;
-    var left = Math.max(0, across(at) - CAPTION_HALF);
+    var left = Math.max(0, across(colOf(r, at)) - CAPTION_HALF);
     captions[r] = { at: at, left: left, right: left + 2 * CAPTION_HALF + (m.steps[at].reads === 'broken' ? CHIP_ROOM : 0) };
   });
 
@@ -254,7 +276,7 @@ export function flowParts(overview) {
     if (cap) {
       var c = m.steps[cap.at];
       reach = Math.max(reach, cap.right);
-      label = '<span class="flow-label" style="--flow-at:' + across(cap.at) + 'px" title="' + esc(trackStops.chipLabel(c) + ': ' + c.label) + '">'
+      label = '<span class="flow-label" style="--flow-at:' + across(colOf(r, cap.at)) + 'px" title="' + esc(trackStops.chipLabel(c) + ': ' + c.label) + '">'
         + '<span class="flow-label-text">' + esc((HOLDER_WORDS[c.holder] || HOLDER_WORDS.other) + ': ' + c.label) + '</span>'
         + (c.reads === 'broken' ? trackStops.chip(c) : '') + '</span>';
     }
@@ -263,13 +285,14 @@ export function flowParts(overview) {
     rows += '<div class="flow-line" data-key="' + esc(m.key) + '"><div class="flow-name">'
       + '<a class="flow-title" href="' + esc(trackStops.href(m.key)) + '">' + esc(titleOf(m)) + '</a>'
       + '<span class="flow-sub" title="' + esc(sub) + '">' + esc(sub) + '</span></div>'
-      + '<div class="flow-stops">' + trackStops.bar(m.steps, { form: 'full', stopHref: function (s) { return stepHref(m.key, s.id); } }) + label + '</div></div>';
+      + '<div class="flow-stops">' + trackStops.bar(m.steps, { form: 'full', fold: folds[r], stopHref: function (s) { return stepHref(m.key, s.id); } }) + label + '</div></div>';
     m.steps.forEach(function (s, i) {
       if (s.reads === 'broken') return;
       var source = heldBy(m, s);
       if (!source) return;
       var from = source.work.steps[source.at];
       var sr = rowOf['~' + source.work.key];
+      if (from.reads === 'done' && folded(sr, source.at)) return;
       var start = topOf(source.work, sr, source.at);
       var end = topOf(m, r, i);
       var owner = 'step ' + source.work.key + '/' + from.id;
@@ -312,12 +335,15 @@ export function flowParts(overview) {
       + '<div class="flow-grid" style="--flow-row:' + ROW + 'px;--flow-top:' + TOP + 'px;--flow-width:' + width + 'px">'
       + rows + '<svg class="flow-arrows" width="' + width + '" height="' + height + '" viewBox="0 0 ' + width + ' ' + height + '" role="group" aria-label="Waits between works">'
       + '<defs>' + head('flow-head', false) + head('flow-head-done', true) + '</defs>' + arrows + '</svg></div></div>';
-    var KEYS = [['done', 'check', 'agent'], ['you', 'click', 'you'], ['agent', 'script', 'agent'], ['held', 'deploy', 'other'],
+    var KEYS = [['done', 'check', 'agent'], ['you', 'click', 'you'], ['agent', 'script', 'agent'], ['preparing', 'merge', 'you'],
+      ['queued', 'merge', 'you'], ['idle', 'merge', 'you'], ['nobody', 'merge', 'you'], ['held', 'deploy', 'other'],
       ['clock', 'check', 'clock'], ['to-come', 'merge', 'agent'], ['broken', 'script', 'other']];
     html += '<div class="flow-legend" aria-label="Legend">' + KEYS.map(function (k) {
       var s = { reads: k[0], kind: k[1], holder: k[2] };
       return '<span class="flow-key"><span aria-hidden="true">' + trackStops.stop(s) + '</span>' + esc(k[0] === 'to-come' ? 'To come' : trackStops.chipLabel(s)) + '</span>';
     }).join('')
+      + '<span class="flow-key"><span aria-hidden="true">' + trackStops.doneStack(3) + '</span>Done steps, folded</span>'
+      + '<span class="flow-key"><span class="track-later" aria-hidden="true">+2</span>Later steps, folded</span>'
       + '<span class="flow-key"><svg class="flow-key-line" viewBox="0 0 28 10" aria-hidden="true"><g class="flow-arrow"><path d="M1 5h20" marker-end="url(#flow-head)"/></g></svg>Cannot start before</span>'
       + '<span class="flow-key"><svg class="flow-key-line" viewBox="0 0 28 10" aria-hidden="true"><g class="flow-arrow is-done"><path d="M1 5h20" marker-end="url(#flow-head-done)"/></g></svg>Done, holds nothing</span>'
       + '<span class="flow-key"><svg class="flow-key-line" viewBox="0 0 28 10" aria-hidden="true"><line class="flow-wait-line" x1="1" y1="5" x2="27" y2="5"/></svg>Shared wait</span></div>';
@@ -331,19 +357,46 @@ export function flowParts(overview) {
 
 export const flowScript = `
 var flowHtml = null;
+var flowData = null;
+var flowOpen = {};
 
 function flowMount() {
   return document.querySelector('section#flow');
 }
 
-function paintFlow(html) {
+function paintFlow(data) {
   var mount = flowMount();
-  if (!mount || html === flowHtml) return;
+  if (!mount) return;
+  flowData = data;
+  var html = flowParts(data, flowOpen).html;
+  if (html === flowHtml) return;
   var map = mount.querySelector('div.flow-map');
   var left = map ? map.scrollLeft : 0;
+  var held = document.activeElement;
+  var fold = held && held.getAttribute ? held.getAttribute('data-fold') : null;
   mount.innerHTML = html;
   flowHtml = html;
   var fresh = mount.querySelector('div.flow-map');
   if (fresh && left) fresh.scrollLeft = left;
+  if (fold !== null) {
+    var again = mount.querySelectorAll('button[data-fold]');
+    for (var i = 0; i < again.length; i++) if (again[i].getAttribute('data-fold') === fold) again[i].focus();
+  }
 }
+
+function onFlowFold(e) {
+  var button = e.target && e.target.closest ? e.target.closest('button[data-fold]') : null;
+  if (!button) return;
+  var key = button.getAttribute('data-fold');
+  if (flowOpen[key]) delete flowOpen[key];
+  else flowOpen[key] = true;
+  button.focus();
+  if (flowData) paintFlow(flowData);
+  else patchMissionViews();
+}
+
+(function () {
+  var mount = flowMount();
+  if (mount) mount.addEventListener('click', onFlowFold);
+})();
 `;
