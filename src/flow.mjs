@@ -1,5 +1,7 @@
 // The Flow tab (`GET /flow`): every open tracked work as one line of the track bar's stops,
-// arrows where a step waits on another work's step, and above them what waits on the PM.
+// arrows where a step waits on another work's step, the lines that wait on the PM first, and
+// above them three boxes: what waits on the PM with what it opens, what moves without them,
+// and the works nobody is on. A click on a line opens its board; on what waits, the thing.
 // flowParts is self-contained ES5, like src/track-bar.mjs's kit: the server draws the first
 // paint with it and indexScript carries its source to repaint, so the two cannot differ.
 
@@ -7,7 +9,7 @@ import { makeTrackStops } from './track-bar.mjs';
 
 const trackStops = makeTrackStops();
 
-export function flowParts(overview, opened) {
+export function flowParts(overview, opened, acts) {
   // A line is at most COLS columns, the most that fit ROOM, the px a 1000px window leaves the
   // stops beside the names (measured in Chrome with an 11px scrollbar), its current step at
   // most at the column whose caption still ends inside it: its
@@ -46,12 +48,22 @@ export function flowParts(overview, opened) {
   ORDER.forEach(function (col) {
     missions.forEach(function (m) { if ((m.view === 'queued' ? 'waiting' : m.view) === col) listed.push(m); });
   });
-  var tracked = listed.filter(function (m) { return m.track && Array.isArray(m.steps) && m.steps.length; });
+  var withSteps = listed.filter(function (m) { return m.track && Array.isArray(m.steps) && m.steps.length; });
+  var asked = {};
+  withSteps.forEach(function (m) { asked['~' + m.key] = asksOf(m); });
+  // Every line that waits on the PM leads the map, each group in the columns' order.
+  var tracked = withSteps.filter(function (m) { return asked['~' + m.key].length; })
+    .concat(withSteps.filter(function (m) { return !asked['~' + m.key].length; }));
   var trackless = listed.filter(function (m) { return !m.track; });
   var rowOf = {};
   var folds = [];
   var plans = [];
   var open = opened || {};
+  var ui = acts || {};
+  var sending = ui.sending || {};
+  var refused = ui.refused || {};
+  var OPEN_WIDTH = { GitHub: 84, Board: 76, Link: 68 };
+  var OPEN_GAP = 6;
   tracked.forEach(function (m, r) {
     rowOf['~' + m.key] = r;
     var current = m.steps[currentAt(m)];
@@ -64,6 +76,49 @@ export function flowParts(overview, opened) {
 
   function titleOf(m) {
     return m.title || m.key;
+  }
+
+  // An open drawn only to a round of this board's own or to an https page.
+  function drawable(o) {
+    return !!o && typeof o.href === 'string' && (o.kind === 'link' ? /^https:\/\//.test(o.href) : o.kind === 'board' && /^\/b\//.test(o.href));
+  }
+
+  // What `m` asks of the PM, each `{ at, step, opens }` under the stop at index `at`: every
+  // step reading you with what it opens; the round `m` owes, while no such step opens it,
+  // from its current stop, whoever holds that. A retired work asks nothing.
+  function asksOf(m) {
+    if (m.retired) return [];
+    var out = [];
+    m.steps.forEach(function (s, i) {
+      if (s.reads === 'you') out.push({ at: i, step: s, opens: (Array.isArray(s.opens) ? s.opens : []).filter(drawable) });
+    });
+    var carried = out.some(function (a) { return a.opens.some(function (o) { return o.kind === 'board'; }); });
+    var at = currentAt(m);
+    if (m.waiting && !carried && at !== -1) {
+      var round = { kind: 'board', href: '/b/' + m.waiting.board + '#round:' + m.waiting.round, label: 'Board' };
+      var own = out.filter(function (a) { return a.at === at; })[0];
+      if (own) own.opens.push(round);
+      else out.unshift({ at: at, step: m.steps[at], opens: [round] });
+    }
+    return out;
+  }
+
+  // Where a click on `m`'s line goes: its board at the newest round, else its track page.
+  function lineHref(m) {
+    return boardHref(m) || trackStops.href(m.key);
+  }
+
+  function opensWidth(opens) {
+    return opens.reduce(function (w, o, i) { return w + (i ? OPEN_GAP : 0) + (OPEN_WIDTH[o.label] || OPEN_WIDTH.GitHub); }, 0);
+  }
+
+  function openButton(o, s) {
+    var link = o.kind === 'link';
+    var round = /#round:(\d+)$/.exec(o.href);
+    return '<a class="flow-open" href="' + esc(o.href) + '"' + (link ? ' target="_blank" rel="noopener noreferrer"' : '')
+      + ' title="' + esc(link ? o.host : 'Round ' + (round ? round[1] : '') + ' of its board') + '"'
+      + ' aria-label="' + esc(o.label + ': ' + s.label + (link ? ', ' + o.host : '')) + '">' + esc(o.label)
+      + '<svg class="flow-open-ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5h6.5V10M12.5 3.5L4 12"/></svg></a>';
   }
 
   function currentAt(m) {
@@ -99,20 +154,37 @@ export function flowParts(overview, opened) {
     return k * PITCH + CELL + GAP / 2;
   }
 
+  // Under a line's stops, the current stop's caption, or on a line that asks the PM, what each
+  // asking stop opens in its place: each a box a lane keeps clear of.
   var captions = [];
+  var groups = [];
+  var under = [];
   var cols = 1;
   tracked.forEach(function (m, r) {
     cols = Math.max(cols, plans[r].cols.length);
+    under[r] = [];
+    var asks = asked['~' + m.key];
+    if (asks.length) {
+      groups[r] = asks.filter(function (a) { return a.opens.length; }).map(function (a) {
+        var x = across(colOf(r, a.at));
+        var w = opensWidth(a.opens);
+        var left = Math.max(0, x - w / 2);
+        under[r].push({ left: left, right: left + w });
+        return { x: x, ask: a };
+      });
+      return;
+    }
     var at = currentAt(m);
     if (at === -1) return;
     var left = Math.max(0, across(colOf(r, at)) - CAPTION_HALF);
     captions[r] = { at: at, left: left, right: left + 2 * CAPTION_HALF + (m.steps[at].reads === 'broken' ? CHIP_ROOM : 0) };
+    under[r].push(captions[r]);
   });
 
   function laneFree(x, from, to) {
     for (var r = Math.min(from, to); r <= Math.max(from, to); r++) {
-      var c = captions[r];
-      if (c && x > c.left - 2 * SLOT && x < c.right + 2 * SLOT) return false;
+      var covered = (under[r] || []).some(function (c) { return x > c.left - 2 * SLOT && x < c.right + 2 * SLOT; });
+      if (covered) return false;
     }
     return true;
   }
@@ -193,10 +265,6 @@ export function flowParts(overview, opened) {
     return [{ x: x, y: y }, { x: x, y: cy }, { x: end.x, y: cy }, end];
   }
 
-  function stepHref(key, id) {
-    return trackStops.href(key) + '#step-' + encodeURIComponent(id);
-  }
-
   function boardHref(m) {
     var boards = Array.isArray(m.boards) ? m.boards : [];
     if (m.waiting) return '/b/' + m.waiting.board + '#round:' + m.waiting.round;
@@ -233,22 +301,41 @@ export function flowParts(overview, opened) {
       + (items.length ? '<ol class="flow-items">' + items.join('') + '</ol>' : '<p class="flow-none">' + esc(none) + '</p>') + '</section>';
   }
 
+  // A row of "On you now": what the step asks, its row opening the first of them, and Done
+  // beside a link of a step stored waiting by it.
+  function askItem(m, a) {
+    var s = a.step;
+    var ref = m.key + '/' + s.id;
+    var first = a.opens[0];
+    var line = trackStops.line({ count: m.steps.length, current: s }, m.key, nowMs);
+    var done = s.state === 'waiting' && a.opens.some(function (o) { return o.kind === 'link'; })
+      ? '<button type="button" class="flow-done" data-done="' + esc(m.key) + '" data-done-id="' + esc(s.id) + '" aria-label="' + esc('Done: ' + s.label) + '"'
+        + (sending[ref] ? ' disabled aria-busy="true"' : '') + '>Done</button>' : '';
+    var href = first ? first.href : lineHref(m);
+    return '<li class="flow-item"><div class="flow-item-link" data-href="' + esc(href) + '"' + (first && first.kind === 'link' ? ' data-blank=""' : '') + '>'
+      + '<b class="flow-item-work" title="' + esc(titleOf(m)) + '">' + esc(titleOf(m)) + '</b>'
+      + '<span class="flow-item-opens">' + a.opens.map(function (o) { return openButton(o, s); }).join('') + done + '</span>'
+      + '<span class="flow-item-line" title="' + esc(plain(line)) + '">' + line + '</span></div>'
+      + (refused[ref] ? '<p class="flow-refusal" role="alert">' + esc(refused[ref]) + '</p>' : '') + '</li>';
+  }
+
   var onYou = [];
   var moving = [];
+  var nobody = [];
   tracked.forEach(function (m) {
-    var mine = m.steps.filter(function (s) { return s.reads === 'you'; });
-    mine.forEach(function (s) {
-      onYou.push(item(m, trackStops.line({ count: m.steps.length, current: s }, m.key, nowMs), stepHref(m.key, s.id), ''));
-    });
-    if (!mine.length && m.track.current) {
-      moving.push(item(m, trackStops.line(m.track, m.key, nowMs), stepHref(m.key, m.track.current.id), trackStops.chip(m.track.current)));
-    }
+    var asks = asked['~' + m.key];
+    asks.forEach(function (a) { onYou.push(askItem(m, a)); });
+    var current = m.track.current;
+    if (asks.length || !current) return;
+    var row = item(m, trackStops.line(m.track, m.key, nowMs), current.reads === 'idle' || current.reads === 'nobody' ? trackStops.href(m.key) : lineHref(m), trackStops.chip(current));
+    (current.reads === 'idle' || current.reads === 'nobody' ? nobody : moving).push(row);
   });
   trackless.forEach(function (m) {
     if (m.view === 'needs-you') onYou.push(item(m, esc(m.waitingOn || m.next || ''), boardHref(m), ''));
   });
   var html = '<div class="flow-lists">' + list('you', 'needs-you', 'On you now', onYou, 'Nothing waits on you.')
-    + list('moving', 'working', 'Moving without you', moving, 'Nothing is moving without you.') + '</div>';
+    + list('moving', 'working', 'Moving without you', moving, 'Nothing is moving without you.')
+    + (nobody.length ? list('nobody', 'waiting', 'Nobody on it', nobody, '') : '') + '</div>';
 
   var waits = {};
   var waitOrder = [];
@@ -280,12 +367,22 @@ export function flowParts(overview, opened) {
         + '<span class="flow-label-text">' + esc((HOLDER_WORDS[c.holder] || HOLDER_WORDS.other) + ': ' + c.label) + '</span>'
         + (c.reads === 'broken' ? trackStops.chip(c) : '') + '</span>';
     }
+    (groups[r] || []).forEach(function (g, k) {
+      reach = Math.max(reach, under[r][k].right);
+      label += '<span class="flow-opens" data-stop="' + esc(g.ask.step.id) + '" style="--flow-at:' + g.x + 'px">' + g.ask.opens.map(function (o) { return openButton(o, g.ask.step); }).join('') + '</span>';
+    });
     var cur = m.track.current;
     var sub = (cur ? cur.n + ' of ' + m.track.count : m.track.count + ' of ' + m.track.count + ' done') + (m.phase ? ' · ' + m.phase : '');
-    rows += '<div class="flow-line" data-key="' + esc(m.key) + '"><div class="flow-name">'
-      + '<a class="flow-title" href="' + esc(trackStops.href(m.key)) + '">' + esc(titleOf(m)) + '</a>'
-      + '<span class="flow-sub" title="' + esc(sub) + '">' + esc(sub) + '</span></div>'
-      + '<div class="flow-stops">' + trackStops.bar(m.steps, { form: 'full', fold: folds[r], stopHref: function (s) { return stepHref(m.key, s.id); } }) + label + '</div></div>';
+    var href = lineHref(m);
+    var firstOpen = {};
+    asked['~' + m.key].forEach(function (a) { if (a.step.reads === 'you' && a.opens.length) firstOpen['~' + a.step.id] = a.opens[0]; });
+    rows += '<div class="flow-line' + (asked['~' + m.key].length ? ' flow-on-you' : '') + '" data-key="' + esc(m.key) + '" data-href="' + esc(href) + '"><div class="flow-name">'
+      + '<a class="flow-title" href="' + esc(href) + '">' + esc(titleOf(m)) + '</a>'
+      + '<a class="flow-sub" href="' + esc(trackStops.href(m.key)) + '" title="' + esc(sub) + '">' + esc(sub) + '</a></div>'
+      + '<div class="flow-stops">' + trackStops.bar(m.steps, { form: 'full', fold: folds[r], stopHref: function (s) {
+        var o = firstOpen['~' + s.id];
+        return o ? { href: o.href, blank: o.kind === 'link' } : href;
+      } }) + label + '</div></div>';
     m.steps.forEach(function (s, i) {
       if (s.reads === 'broken') return;
       var source = heldBy(m, s);
@@ -359,16 +456,26 @@ export const flowScript = `
 var flowHtml = null;
 var flowData = null;
 var flowOpen = {};
+var flowActs = { sending: {}, refused: {} };
 
 function flowMount() {
   return document.querySelector('section#flow');
 }
 
+function flowStillAsks(data, ref) {
+  return (data.missions || []).some(function (m) {
+    return (m.steps || []).some(function (s) { return m.key + '/' + s.id === ref && s.reads === 'you'; });
+  });
+}
+
 function paintFlow(data) {
   var mount = flowMount();
   if (!mount) return;
+  if (data !== flowData) {
+    Object.keys(flowActs.refused).forEach(function (ref) { if (!flowStillAsks(data, ref)) delete flowActs.refused[ref]; });
+  }
   flowData = data;
-  var html = flowParts(data, flowOpen).html;
+  var html = flowParts(data, flowOpen, flowActs).html;
   if (html === flowHtml) return;
   var map = mount.querySelector('div.flow-map');
   var left = map ? map.scrollLeft : 0;
@@ -384,19 +491,62 @@ function paintFlow(data) {
   }
 }
 
-function onFlowFold(e) {
-  var button = e.target && e.target.closest ? e.target.closest('button[data-fold]') : null;
-  if (!button) return;
-  var key = button.getAttribute('data-fold');
-  if (flowOpen[key]) delete flowOpen[key];
-  else flowOpen[key] = true;
-  button.focus();
+function flowRepaint() {
   if (flowData) paintFlow(flowData);
   else patchMissionViews();
 }
 
+// The browser's one write to a track: Done on a step waiting by its link. A refusal shows
+// under its row until the step stops asking.
+function flowDone(key, id) {
+  var ref = key + '/' + id;
+  if (flowActs.sending[ref]) return;
+  flowActs.sending[ref] = true;
+  delete flowActs.refused[ref];
+  flowRepaint();
+  var said = function (status) { return 'Done was refused (' + status + ').'; };
+  postMissionJson('/api/mission/' + encodeURIComponent(key) + '/step/' + encodeURIComponent(id) + '/done', {})
+    .then(function (r) {
+      if (r.ok) return null;
+      return r.json().then(function (b) { return b && b.error ? b.error : said(r.status); }, function () { return said(r.status); });
+    }, function () { return 'Done did not reach the board.'; })
+    .then(function (refusal) {
+      delete flowActs.sending[ref];
+      if (refusal) {
+        flowActs.refused[ref] = refusal;
+        flowRepaint();
+      }
+      patchMissionViews();
+    });
+}
+
+function onFlowClick(e) {
+  var t = e.target && e.target.closest ? e.target : null;
+  if (!t) return;
+  var fold = t.closest('button[data-fold]');
+  if (fold) {
+    var key = fold.getAttribute('data-fold');
+    if (flowOpen[key]) delete flowOpen[key];
+    else flowOpen[key] = true;
+    fold.focus();
+    flowRepaint();
+    return;
+  }
+  var done = t.closest('button[data-done]');
+  if (done) {
+    flowDone(done.getAttribute('data-done'), done.getAttribute('data-done-id'));
+    return;
+  }
+  if (t.closest('a') || t.closest('button')) return;
+  var row = t.closest('[data-href]');
+  if (!row) return;
+  var href = row.getAttribute('data-href');
+  if (row.hasAttribute('data-blank') || e.metaKey || e.ctrlKey) window.open(href, '_blank', 'noopener,noreferrer');
+  else location.href = href;
+}
+
 (function () {
   var mount = flowMount();
-  if (mount) mount.addEventListener('click', onFlowFold);
+  if (mount) mount.addEventListener('click', onFlowClick);
 })();
 `;
