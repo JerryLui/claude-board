@@ -2400,7 +2400,7 @@ a.flow-sub:hover { color: var(--ink-2); }
 .flow-label-text { display: block; overflow: hidden; text-overflow: ellipsis; }
 .flow-opens { position: absolute; z-index: 2; top: calc(var(--flow-top) + var(--track-cell) + 3px); left: var(--flow-at);
   transform: translateX(max(-50%, calc(-1 * var(--flow-at)))); display: flex; gap: 6px; }
-.flow-open, .flow-done { position: relative; display: inline-flex; align-items: center; gap: 5px; box-sizing: border-box; height: 21px; padding: 0 9px;
+.flow-open, .flow-done { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 5px; box-sizing: border-box; height: 21px; padding: 0 9px;
   border: 1.5px solid var(--warning); border-radius: var(--r-pill); background: none; color: var(--warning); font: inherit; font-size: 11.5px; font-weight: 600;
   line-height: 1; white-space: nowrap; text-decoration: none; cursor: pointer; transition: background var(--dur) var(--ease); }
 @media (pointer: coarse) {
@@ -2410,7 +2410,8 @@ a.flow-sub:hover { color: var(--ink-2); }
 .flow-open-ic { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .flow-done { border-color: var(--hairline-2); color: var(--ink-2); }
 .flow-done:hover:not(:disabled) { border-color: var(--ink-2); color: var(--ink); }
-.flow-done:disabled { opacity: 0.6; cursor: progress; }
+.flow-done:disabled { opacity: 0.6; cursor: default; }
+.flow-done[aria-busy="true"] { cursor: progress; }
 .flow-label > .track-chip { position: absolute; top: 0; left: calc(100% + 6px); }
 .flow-arrows { position: absolute; top: 0; left: var(--flow-name); z-index: 1; overflow: visible; pointer-events: none; }
 .flow-arrow path { fill: none; stroke: var(--accent); stroke-width: 1.6; stroke-dasharray: 5 4; }

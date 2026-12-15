@@ -66,7 +66,7 @@ export function flowParts(overview, opened, acts) {
   var OPEN_GAP = 6;
   tracked.forEach(function (m, r) {
     rowOf['~' + m.key] = r;
-    var current = m.steps[currentAt(m)];
+    var current = m.steps[trackStops.currentOf(m.steps)];
     var chip = current && current.reads === 'broken' ? CHIP_ROOM : 0;
     var lead = COLS - 1;
     while (lead > 0 && Math.max(0, across(lead) - CAPTION_HALF) + 2 * CAPTION_HALF + chip > ROOM) lead -= 1;
@@ -85,7 +85,8 @@ export function flowParts(overview, opened, acts) {
 
   // What `m` asks of the PM, each `{ at, step, opens }` under the stop at index `at`: every
   // step reading you with what it opens; the round `m` owes, while no such step opens it,
-  // from its current stop, whoever holds that. A retired work asks nothing.
+  // from its current stop, whoever holds that, or its last when every step is done. A
+  // retired work asks nothing.
   function asksOf(m) {
     if (m.retired) return [];
     var out = [];
@@ -93,8 +94,9 @@ export function flowParts(overview, opened, acts) {
       if (s.reads === 'you') out.push({ at: i, step: s, opens: (Array.isArray(s.opens) ? s.opens : []).filter(drawable) });
     });
     var carried = out.some(function (a) { return a.opens.some(function (o) { return o.kind === 'board'; }); });
-    var at = currentAt(m);
-    if (m.waiting && !carried && at !== -1) {
+    var at = trackStops.currentOf(m.steps);
+    if (at === -1) at = m.steps.length - 1;
+    if (m.waiting && !carried) {
       var round = { kind: 'board', href: '/b/' + m.waiting.board + '#round:' + m.waiting.round, label: 'Board' };
       var own = out.filter(function (a) { return a.at === at; })[0];
       if (own) own.opens.push(round);
@@ -116,14 +118,9 @@ export function flowParts(overview, opened, acts) {
     var link = o.kind === 'link';
     var round = /#round:(\d+)$/.exec(o.href);
     return '<a class="flow-open" href="' + esc(o.href) + '"' + (link ? ' target="_blank" rel="noopener noreferrer"' : '')
-      + ' title="' + esc(link ? o.host : 'Round ' + (round ? round[1] : '') + ' of its board') + '"'
+      + ' style="width:' + (OPEN_WIDTH[o.label] || OPEN_WIDTH.GitHub) + 'px" title="' + esc(link ? o.host : 'Round ' + (round ? round[1] : '') + ' of its board') + '"'
       + ' aria-label="' + esc(o.label + ': ' + s.label + (link ? ', ' + o.host : '')) + '">' + esc(o.label)
       + '<svg class="flow-open-ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5h6.5V10M12.5 3.5L4 12"/></svg></a>';
-  }
-
-  function currentAt(m) {
-    for (var i = 0; i < m.steps.length; i++) if (m.steps[i].reads !== 'done') return i;
-    return -1;
   }
 
   function across(i) {
@@ -143,7 +140,7 @@ export function flowParts(overview, opened, acts) {
   }
 
   function topOf(m, r, i) {
-    return { x: across(colOf(r, i)), y: down(r) - (i === currentAt(m) && !folded(r, i) ? CURRENT_RADIUS : RADIUS) };
+    return { x: across(colOf(r, i)), y: down(r) - (i === trackStops.currentOf(m.steps) && !folded(r, i) ? CURRENT_RADIUS : RADIUS) };
   }
 
   function channel(r) {
@@ -155,7 +152,9 @@ export function flowParts(overview, opened, acts) {
   }
 
   // Under a line's stops, the current stop's caption, or on a line that asks the PM, what each
-  // asking stop opens in its place: each a box a lane keeps clear of.
+  // asking stop opens in its place, a round owed by a work with every step done under its
+  // stack: each a box a lane keeps clear of. An asking step folded into the "+N" leaves its
+  // buttons to "On you now".
   var captions = [];
   var groups = [];
   var under = [];
@@ -165,7 +164,7 @@ export function flowParts(overview, opened, acts) {
     under[r] = [];
     var asks = asked['~' + m.key];
     if (asks.length) {
-      groups[r] = asks.filter(function (a) { return a.opens.length; }).map(function (a) {
+      groups[r] = asks.filter(function (a) { return a.opens.length && (!folded(r, a.at) || a.step.reads === 'done'); }).map(function (a) {
         var x = across(colOf(r, a.at));
         var w = opensWidth(a.opens);
         var left = Math.max(0, x - w / 2);
@@ -174,7 +173,7 @@ export function flowParts(overview, opened, acts) {
       });
       return;
     }
-    var at = currentAt(m);
+    var at = trackStops.currentOf(m.steps);
     if (at === -1) return;
     var left = Math.max(0, across(colOf(r, at)) - CAPTION_HALF);
     captions[r] = { at: at, left: left, right: left + 2 * CAPTION_HALF + (m.steps[at].reads === 'broken' ? CHIP_ROOM : 0) };
@@ -302,15 +301,18 @@ export function flowParts(overview, opened, acts) {
   }
 
   // A row of "On you now": what the step asks, its row opening the first of them, and Done
-  // beside a link of a step stored waiting by it.
+  // beside a link of a step stored waiting by it, save a merge step naming a PR, which its
+  // PR's fact alone moves (src/step-done.mjs's factBound). Done is busy while it posts and
+  // stays disabled once ticked (`sending` a number) until a read asked after it repaints.
   function askItem(m, a) {
     var s = a.step;
     var ref = m.key + '/' + s.id;
     var first = a.opens[0];
-    var line = trackStops.line({ count: m.steps.length, current: s }, m.key, nowMs);
-    var done = s.state === 'waiting' && a.opens.some(function (o) { return o.kind === 'link'; })
+    var line = trackStops.line(s.reads === 'done' ? m.track : { count: m.steps.length, current: s }, m.key, nowMs);
+    var tickable = s.state === 'waiting' && !(s.kind === 'merge' && typeof s.pr === 'string') && a.opens.some(function (o) { return o.kind === 'link'; });
+    var done = tickable
       ? '<button type="button" class="flow-done" data-done="' + esc(m.key) + '" data-done-id="' + esc(s.id) + '" aria-label="' + esc('Done: ' + s.label) + '"'
-        + (sending[ref] ? ' disabled aria-busy="true"' : '') + '>Done</button>' : '';
+        + (sending[ref] === true ? ' disabled aria-busy="true"' : sending[ref] !== undefined ? ' disabled' : '') + '>Done</button>' : '';
     var href = first ? first.href : lineHref(m);
     return '<li class="flow-item"><div class="flow-item-link" data-href="' + esc(href) + '"' + (first && first.kind === 'link' ? ' data-blank=""' : '') + '>'
       + '<b class="flow-item-work" title="' + esc(titleOf(m)) + '">' + esc(titleOf(m)) + '</b>'
@@ -468,11 +470,17 @@ function flowStillAsks(data, ref) {
   });
 }
 
-function paintFlow(data) {
+// A Done in flight, by its step: 'sending' true while it posts, then, once ticked, the count
+// of missions reads asked by then; a read asked later ('asked' above it) ends it.
+function paintFlow(data, asked) {
   var mount = flowMount();
   if (!mount) return;
   if (data !== flowData) {
     Object.keys(flowActs.refused).forEach(function (ref) { if (!flowStillAsks(data, ref)) delete flowActs.refused[ref]; });
+    Object.keys(flowActs.sending).forEach(function (ref) {
+      var at = flowActs.sending[ref];
+      if (typeof at === 'number' && asked > at) delete flowActs.sending[ref];
+    });
   }
   flowData = data;
   var html = flowParts(data, flowOpen, flowActs).html;
@@ -500,7 +508,7 @@ function flowRepaint() {
 // under its row until the step stops asking.
 function flowDone(key, id) {
   var ref = key + '/' + id;
-  if (flowActs.sending[ref]) return;
+  if (flowActs.sending[ref] !== undefined) return;
   flowActs.sending[ref] = true;
   delete flowActs.refused[ref];
   flowRepaint();
@@ -511,11 +519,11 @@ function flowDone(key, id) {
       return r.json().then(function (b) { return b && b.error ? b.error : said(r.status); }, function () { return said(r.status); });
     }, function () { return 'Done did not reach the board.'; })
     .then(function (refusal) {
-      delete flowActs.sending[ref];
       if (refusal) {
+        delete flowActs.sending[ref];
         flowActs.refused[ref] = refusal;
-        flowRepaint();
-      }
+      } else flowActs.sending[ref] = missionViewsAsked;
+      flowRepaint();
       patchMissionViews();
     });
 }

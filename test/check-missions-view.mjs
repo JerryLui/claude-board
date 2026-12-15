@@ -30,7 +30,8 @@ import { holderChip } from '../src/track-bar.mjs';
 import { missionsOverview } from '../src/missions.mjs';
 import { styles } from '../src/styles.mjs';
 import { StandInEvent, fetchSettler, parseHTML, resolveComputedProperty } from './dom-stand-in.mjs';
-import { check, deadPid, openSseClient, runMain, secretHome, sessionCookieHeader, waitFor, writeStub, rawRequest, writeHeaders, pageHarness, postBoard } from './support.mjs';
+import { check, connectStream, deadPid, flush, openSseClient, runMain, secretHome, sessionCookieHeader, waitFor, writeStub, rawRequest, writeHeaders, pageHarness, postBoard } from './support.mjs';
+import { boardVersionOf } from '../src/browser-stream.mjs';
 
 const { loadBoardWithEventSource, loadIndexAgainstDaemon } = await pageHarness();
 
@@ -783,6 +784,8 @@ async function main() {
     assert.equal((await post('/api/mission/TRACK_GONE', { title: 'Gone', state: 'working', phase: 'landing' })).status, 200);
     assert.equal((await post('/api/mission/TRACK_GONE/session', { pid: await deadPid() })).status, 200);
     await setTrack('TRACK_GONE', [step('deploy', 'deploy', 'you')]);
+    assert.equal((await post('/api/mission/TRACK_QUEUED', { title: 'Queued with a track', state: 'queued', phase: 'direct' })).status, 200);
+    await setTrack('TRACK_QUEUED', [step('brief', 'click', 'you')]);
     // A current step with a wait and no reason, one work a form of wait.
     const thisYear = new Date().getFullYear();
     for (const [key, steps] of [
@@ -911,7 +914,7 @@ async function main() {
       }
     });
 
-    await check('a tracked card\'s foot: who moves the current step, that step\'s PR alone, then its Merge; a card with no open step has no holder', async () => {
+    await check('a tracked card\'s foot: who moves the current step, that step\'s PR alone, then its Merge; a card with no open step has no holder; a queued work whose current step reads Queued says it once', async () => {
       await bothPaints(doc => {
         const foot = cardFor(doc, 'TRACK_CARD').querySelector('div.mission-foot');
         assert.deepEqual(foot.children.map(c => [c.tagName, c.getAttribute('class'), c.textContent]), [
@@ -922,6 +925,8 @@ async function main() {
         assert.equal(foot.querySelector('a.mission-pr').getAttribute('href'), 'https://github.com/o/service/pull/31');
         const chip = key => cardFor(doc, key).querySelectorAll('span.track-chip').map(c => c.textContent);
         assert.deepEqual([chip('TRACK_NOREASON'), chip('TRACK_BROKEN'), chip('TRACK_ALLDONE')], [['Agent is on it'], ['Broken link'], []]);
+        assert.deepEqual(cardFor(doc, 'TRACK_QUEUED').querySelector('div.mission-foot').children.map(c => [c.getAttribute('class'), c.textContent]),
+          [['track-chip reads-queued holder-you', 'Queued']]);
       });
     });
 
@@ -1719,7 +1724,7 @@ async function main() {
       });
     });
 
-    await check('"Moving without you" lists the current step of each tracked work that asks nothing of the PM, with its holder, opening its board or, with none, its track page; a work that asks is not there', async () => {
+    await check('"Moving without you" lists the current step of each tracked work that asks nothing of the PM, with its holder, a work with no board opening its track page; a work that asks is not there', async () => {
       await bothFlowPaints(doc => {
         const items = mine(flowItems(doc, 'moving'));
         assert.deepEqual(items.slice().sort(), [
@@ -1749,7 +1754,7 @@ async function main() {
     const colsOf = (doc, key) => flowCols(flowLine(doc, key)).map(c => c.getAttribute('class') === 'track-done' ? `stack ${c.querySelector('b').textContent}`
       : c.getAttribute('class') === 'track-later' ? `${c.textContent} ${c.getAttribute('data-holds')}` : c.getAttribute('data-stop'));
 
-    await check('every line that waits on the PM is yellow and above every line that does not: a step of theirs waiting by its link, a later one too, or a round its work owes whoever holds its next step', async () => {
+    await check('every line that waits on the PM is yellow and above every line that does not: a step of theirs waiting by its link, a later one too, or a round its work owes whoever holds its next step, its Board under the done stack when every step is done', async () => {
       const read = (el, prop) => resolveComputedProperty(styles, el, false, prop);
       await bothFlowPaints(doc => {
         const lines = flowLines(doc).filter(l => l.getAttribute('data-key'));
@@ -1768,6 +1773,12 @@ async function main() {
       const order = drawn([longWork('WORKING_FIRST', 3), { ...parkedAsks, view: 'parked' }]);
       assert.deepEqual(flowLines(order).map(l => [l.getAttribute('data-key'), l.getAttribute('class')]),
         [['PARKED_ASKS', 'flow-line flow-on-you'], ['WORKING_FIRST', 'flow-line']], 'a waiting line from a later column first');
+      const finished = longWork('ALL_DONE', 3, { done: 3 });
+      const owed = drawn([longWork('WORKING_FIRST', 3), { ...finished, track: { count: 3, done: 3, current: null }, waiting: { board: 'b_done', round: 2 } }]);
+      assert.deepEqual([flowLines(owed).map(l => [l.getAttribute('data-key'), l.getAttribute('class')]), flowItems(owed, 'you').map(([title, line, href]) => [title, line, href]),
+        flowLine(owed, 'ALL_DONE').querySelectorAll('span.flow-opens a.flow-open').map(b => [b.textContent, b.getAttribute('href')])],
+      [[['ALL_DONE', 'flow-line flow-on-you'], ['WORKING_FIRST', 'flow-line']], [['Work ALL_DONE', '3 of 3 · all steps done', '/b/b_done#round:2']], [['Board', '/b/b_done#round:2']]],
+      'a work with every step done that owes a round');
     });
 
     await check('on the map an unfilled button sits under each stop that waits on the PM, centred on it, in place of its step\'s text, which its stop\'s hover text keeps; the stop opens what the button opens; an owed round on an agent\'s next step hangs its Board under that blue stop; Done is never on the map', async () => {
@@ -1806,6 +1817,20 @@ async function main() {
         'a link that is not https is drawn nowhere');
     });
 
+    await check('Done sits beside the link of a step stored waiting by it, and never beside a merge step naming a PR, which only that PR\'s merge moves', () => {
+      const link = { kind: 'link', href: 'https://github.com/o/service/pull/9', label: 'GitHub', host: 'github.com' };
+      const waitingBy = (key, more) => {
+        const w = longWork(key, 2, { done: 0, current: 'you' });
+        w.steps[0] = { ...w.steps[0], kind: 'merge', holder: 'you', state: 'waiting', opens: [link], ...more };
+        return w;
+      };
+      const doc = drawn([waitingBy('BY_LINK', {}), waitingBy('BY_PR', { pr: 'https://github.com/o/service/pull/9' })]);
+      const row = title => doc.querySelector('section.flow-list[data-list="you"]').querySelectorAll('li.flow-item')
+        .find(li => li.querySelector('b.flow-item-work').textContent === title);
+      assert.deepEqual(['Work BY_LINK', 'Work BY_PR'].map(t => row(t).querySelector('span.flow-item-opens').children.map(b => b.textContent)),
+        [['GitHub', 'Done'], ['GitHub']]);
+    });
+
     await check('the three boxes: an agent preparing the PM\'s next step and a work queued for launch move without the PM, in blue; an idle session and none at all are "Nobody on it", grey, each row opening the track page, and so is a retired work, never yellow even with a round owed; with no such work the box is not drawn', async () => {
       const work = (key, current, extra = {}) => {
         const w = longWork(key, 3, { done: 0, current });
@@ -1824,6 +1849,8 @@ async function main() {
         ['Nobody on it', [], 0]);
       assert.deepEqual(doc.querySelectorAll('section.flow-list[data-list="moving"] span.track-chip').map(c => c.getAttribute('class')),
         ['track-chip reads-preparing holder-you', 'track-chip reads-queued holder-you']);
+      assert.deepEqual(doc.querySelectorAll('section.flow-list[data-list="nobody"] span.track-chip').map(c => c.getAttribute('class')),
+        ['track-chip reads-idle holder-you', 'track-chip reads-nobody holder-you', 'track-chip reads-nobody holder-you']);
       assert.equal(drawn([work('PREPARING', 'preparing')]).querySelector('section.flow-list[data-list="nobody"]'), null);
     });
 
@@ -1900,7 +1927,7 @@ async function main() {
       assert.deepEqual(['x1', 'x2'].map(a => Number(line.getAttribute(a))), [0, starts[0] + (FLOW.PITCH - FLOW.CELL) / 2]);
     });
 
-    await check('a line folds its later steps past eleven columns into one "+N" at its end, every step it holds in its title with its holder; a step that waits on the PM never folds; opening the done steps folds more of the later ones', () => {
+    await check('a line folds its later steps past eleven columns into one "+N" at its end, every step it holds in its title with its holder; a step that waits on the PM folds only when such steps leave no column for the "+N", the furthest first, its button then in "On you now" alone; opening the done steps folds more of the later ones', () => {
       const work = longWork('LONG', 14, { you: [12] });
       const closed = drawn([work]);
       assert.deepEqual(colsOf(closed, 'LONG'), ['stack 2', 's3', 's4', 's5', 's6', 's7', 's8', 's9', 's10', 's13', '+3 s11 s12 s14']);
@@ -1913,6 +1940,13 @@ async function main() {
       const yellow = longWork('YELLOW', 20, { done: 0, you: [4, 9, 14, 19] });
       const shown = colsOf(drawn([yellow]), 'YELLOW');
       assert.deepEqual([shown.length, ['s5', 's10', 's15', 's20'].filter(id => shown.includes(id))], [11, ['s5', 's10', 's15', 's20']], 'every step on the PM shows, the last ones too');
+      const packed = longWork('PACKED', 12, { done: 1, you: [2, 3, 4, 5, 6, 7, 8, 9, 10] });
+      packed.steps.forEach(s => { if (s.reads === 'you') s.opens = [{ kind: 'link', href: `https://example.com/${s.id}`, label: 'Link', host: 'example.com' }]; });
+      const full = drawn([packed]);
+      assert.deepEqual([colsOf(full, 'PACKED'), Number(/--flow-width:(\d+)px/.exec(full.querySelector('div.flow-grid').getAttribute('style'))[1]) <= 663,
+        flowLine(full, 'PACKED').querySelectorAll('span.flow-opens').map(g => g.getAttribute('data-stop')), flowItems(full, 'you').length],
+      [['stack 1', 's2', 's3', 's4', 's5', 's6', 's7', 's8', 's9', 's10', '+2 s11 s12'], true, ['s3', 's4', 's5', 's6', 's7', 's8', 's9', 's10'], 9],
+      'nine steps on the PM after the current one: the ninth folds with the later step');
       const short = longWork('SHORT', 11, { done: 1 });
       assert.deepEqual(colsOf(drawn([short]), 'SHORT'), ['stack 1', 's2', 's3', 's4', 's5', 's6', 's7', 's8', 's9', 's10', 's11'], 'a line that fits folds nothing past its stack');
     });
@@ -2182,6 +2216,97 @@ async function main() {
             wire.req.destroy();
           }
         });
+
+        const getPage = async route => (await rawRequest(port, 'GET', route, { headers: { [SECRET_HEADER]: SECRET } })).body;
+        /** A board's page with the page script running, its fetches reaching the daemon under the cookie. */
+        const openRoundPage = async boardId => {
+          const html = await getPage(`/b/${boardId}`);
+          const realFetch = globalThis.fetch;
+          const cookie = sessionCookieHeader(SECRET);
+          const reads = [];
+          globalThis.fetch = (url, opts) => {
+            reads.push(url);
+            return settler.track(realFetch(`http://127.0.0.1:${port}${url}`, { ...opts, headers: { ...(opts && opts.headers), cookie } }));
+          };
+          const { document, es } = loadBoardWithEventSource(html);
+          return { document, es, reads, boardReads: () => reads.filter(u => u.startsWith('/b/')), restore: () => { globalThis.fetch = realFetch; } };
+        };
+
+        await check('a round\'s page linked to a work reads its track bar alone on a connect that skips the catch-up, so a step moved while its stream was down shows (ablation: drop that read and the bar stays as loaded)', async () => {
+          const key = 'C5_NOBODY';
+          const page = await openRoundPage(boards[key]);
+          try {
+            assert.deepEqual(readingsOf(roundBar(page.document)), { 1: 'nobody', 2: 'to-come' }, 'setup: the bar as loaded');
+            assert.equal((await post(`/api/mission/${key}/step/n1`, { state: 'done' })).status, 200);
+            page.reads.length = 0;
+            connectStream(page.es, boardVersionOf(readBoard(boards[key], home)));
+            await settler.settle();
+            assert.deepEqual([page.boardReads(), readingsOf(roundBar(page.document)), roundBar(page.document).querySelector('.round-track-line').textContent],
+              [[`/b/${boards[key]}?track`], { 2: 'to-come' }, '2 of 2 · Step n2']);
+          } finally {
+            page.restore();
+          }
+        });
+
+        await check('a board linked to no work reads its bar on a missions event naming a work, which may link it, and never on one naming none; a linked board reads it on one naming none or its own work, never another\'s', async () => {
+          const unlinked = (await postBoard(port, SECRET, { title: 'Linked to no work', blocks: [NOTE] })).boardId;
+          const counts = {};
+          for (const [name, boardId, keys] of [['unlinked', unlinked, [null, 'C5_IDLE']], ['linked', boards.C5_LINK, [null, 'C5_LINK', 'C5_IDLE']]]) {
+            const page = await openRoundPage(boardId);
+            try {
+              counts[name] = [];
+              for (const key of keys) {
+                page.reads.length = 0;
+                page.es.dispatch('missions', JSON.stringify({ key, now: Date.now() }));
+                await settler.settle();
+                counts[name].push(page.boardReads().length);
+              }
+            } finally {
+              page.restore();
+            }
+          }
+          assert.deepEqual(counts, { unlinked: [0, 1], linked: [1, 1, 0] });
+        });
+
+        await check('a round\'s page reads its bar one read at a time, the events while one is out reading once more after it, and a bar read before the one shown never replaces it (ablation: drop the in-flight guard, or the stamp check in applyRoundTrack)', async () => {
+          const key = 'C5_BUSY';
+          const boardId = boards[key];
+          const html = await getPage(`/b/${boardId}`);
+          const before = await getPage(`/b/${boardId}?track`);
+          assert.equal((await post(`/api/mission/${key}/step/p1`, { state: 'done' })).status, 200);
+          const afterPage = await getPage(`/b/${boardId}?stages=held`);
+          const realFetch = globalThis.fetch;
+          const realParser = globalThis.DOMParser;
+          const out = [];
+          globalThis.fetch = url => new Promise(resolve => out.push({ url, answer: text => resolve({ ok: true, status: 200, text: async () => text }) }));
+          globalThis.DOMParser = class { parseFromString(text) { return parseHTML(text); } };
+          try {
+            const { document, es } = loadBoardWithEventSource(html);
+            const reads = () => out.filter(r => r.url.startsWith('/b/'));
+            const event = () => es.dispatch('missions', JSON.stringify({ key, now: Date.now() }));
+            event();
+            event();
+            event();
+            await flush();
+            assert.deepEqual(reads().map(r => r.url), [`/b/${boardId}?track`], 'one read while one is out');
+            reads()[0].answer(before);
+            await flush();
+            assert.deepEqual(reads().map(r => r.url), [`/b/${boardId}?track`, `/b/${boardId}?track`], 'the events while it was out read once more, after it');
+            connectStream(es);
+            await flush();
+            const [, older, catchUp] = reads();
+            assert.equal(catchUp && catchUp.url, `/b/${boardId}?stages=held`, 'setup: a connect naming no version catches up');
+            catchUp.answer(afterPage);
+            await flush();
+            assert.deepEqual(readingsOf(roundBar(document)), { 2: 'to-come' }, 'the catch-up, read later, draws the moved step');
+            older.answer(before);
+            await flush();
+            assert.deepEqual(readingsOf(roundBar(document)), { 2: 'to-come' }, 'the read issued before it, answering after, leaves its bar');
+          } finally {
+            globalThis.fetch = realFetch;
+            globalThis.DOMParser = realParser;
+          }
+        });
       } finally {
         assert.equal((await post('/api/sessions', { intervalMs: 600_000, sessions: [] })).status, 200);
       }
@@ -2222,18 +2347,23 @@ async function main() {
       });
     });
 
-    await check('Done beside a link ticks that step in the browser, every open view follows and the line leaves yellow; a refusal shows under its row', async () => {
+    await check('Done beside a link ticks that step in the browser; on the stream\'s event the Flow tab and a Missions tab beside it follow, the line leaving yellow and the card Needs you; a refusal shows under its row', async () => {
+      const cards = await openMissionsTab();
       const tab = await openFlowTab();
       const wire = openWireStream();
       const row = (doc, title) => doc.querySelector('section.flow-list[data-list="you"]').querySelectorAll('li.flow-item')
         .find(li => li.querySelector('b.flow-item-work').textContent === title) || null;
+      const card = () => [columns(cards.document)['needs-you'].includes('FLOW_A'), cardFor(cards.document, 'FLOW_A').querySelectorAll('.track-stop.reads-you').length];
       try {
         await wire.connected();
+        assert.deepEqual(card(), [true, 1], 'setup: the card asks');
         await tab.click(row(tab.document, 'Flow region move').querySelector('button.flow-done'));
         const stored = (await flowViews()).find(m => m.key === 'FLOW_A').steps.find(s => s.id === 'a5');
         assert.deepEqual([stored.state, stored.reads, typeof stored.open], ['done', 'done', 'undefined']);
-        await tab.push('missions', (await wire.next('missions')).data);
-        assert.deepEqual([row(tab.document, 'Flow region move'), flowLine(tab.document, 'FLOW_A').getAttribute('class')], [null, 'flow-line']);
+        const event = (await wire.next('missions')).data;
+        await tab.push('missions', event);
+        await cards.push('missions', event);
+        assert.deepEqual([row(tab.document, 'Flow region move'), flowLine(tab.document, 'FLOW_A').getAttribute('class'), card()], [null, 'flow-line', [false, 0]]);
 
         assert.equal((await post('/api/mission/FLOW_PAIR/step/p1', { state: 'waiting', reason: 'your merge yes' })).status, 200);
         await tab.click(row(tab.document, 'Flow pair').querySelector('button.flow-done'));
@@ -2244,8 +2374,69 @@ async function main() {
       } finally {
         wire.close();
         tab.restoreFetch();
+        cards.restoreFetch();
       }
     });
+
+    {
+      // A Done in flight on a Flow tab whose reads of the missions this check answers by hand.
+      const TICKS = { FLOW_TICK_STALE: 'Flow tick, stale read', FLOW_TICK_FAILED: 'Flow tick, failed read' };
+      for (const [key, title] of Object.entries(TICKS)) {
+        assert.equal((await post(`/api/mission/${key}`, { title, state: 'working', phase: 'landing' })).status, 200);
+        await setTrack(key, [step('t1', 'click', 'you', { state: 'waiting', reason: 'open the console', open: 'https://console.example.com/tick' }), step('t2', 'check', 'agent')]);
+      }
+      const doneOf = (doc, title) => {
+        const li = doc.querySelector('section.flow-list[data-list="you"]').querySelectorAll('li.flow-item').find(i => i.querySelector('b.flow-item-work').textContent === title);
+        const b = li && li.querySelector('button.flow-done');
+        return b ? [b.hasAttribute('disabled'), b.getAttribute('aria-busy')] : null;
+      };
+      const handReads = async () => {
+        const tab = await openFlowTab();
+        const viaDaemon = globalThis.fetch;
+        const held = [];
+        globalThis.fetch = (url, opts) => (url.startsWith('/api/missions') ? new Promise(resolve => held.push(resolve)) : viaDaemon(url, opts));
+        return { tab, held, restore: () => { globalThis.fetch = viaDaemon; tab.restoreFetch(); } };
+      };
+      const answer = body => ({ ok: true, status: 200, json: async () => body });
+
+      await check('a missions read already out when Done is ticked, answering after it, leaves Done disabled; the read asked after the tick ends it', async () => {
+        const title = TICKS.FLOW_TICK_STALE;
+        const stale = await flowOverview();
+        const { tab, held, restore } = await handReads();
+        try {
+          await tab.push('missions', { key: null, now: Date.now() });
+          assert.equal(held.length, 1, 'setup: a read out before the click');
+          await tab.click(tab.document.querySelector(`button.flow-done[data-done="FLOW_TICK_STALE"]`));
+          held[0](answer(stale));
+          await flush();
+          assert.deepEqual(doneOf(tab.document, title), [true, null], 'the stale read still asks, and Done stays disabled');
+          assert.equal(held.length, 2, 'the tick owed one more read');
+          held[1](answer(await flowOverview()));
+          await flush();
+          assert.equal(doneOf(tab.document, title), null, 'the read after the tick has no row');
+        } finally {
+          restore();
+        }
+      });
+
+      await check('Done ticked is busy only while it posts: after a 200 it stays disabled, not busy, even when the read after it fails, until a read answers', async () => {
+        const title = TICKS.FLOW_TICK_FAILED;
+        const { tab, held, restore } = await handReads();
+        try {
+          await tab.click(tab.document.querySelector(`button.flow-done[data-done="FLOW_TICK_FAILED"]`));
+          assert.equal(held.length, 1, 'setup: the tick asked a read');
+          held[0]({ ok: false, status: 500, json: async () => ({}) });
+          await flush();
+          assert.deepEqual(doneOf(tab.document, title), [true, null]);
+          await tab.push('missions', { key: null, now: Date.now() });
+          held[1](answer(await flowOverview()));
+          await flush();
+          assert.equal(doneOf(tab.document, title), null, 'the next read has no row');
+        } finally {
+          restore();
+        }
+      });
+    }
   } finally {
     server.close();
     server.closeIdleConnections?.();

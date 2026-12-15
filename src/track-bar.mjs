@@ -154,10 +154,11 @@ export function makeTrackStops() {
   // Where each step of a line of at most `fold.max` columns sits: `cols`, each the done
   // steps' stack (`done`), one step (`step`, its index `at`) or the "+N" of later steps
   // (`later`), the two folds with the indexes they `hold`; and `colOf`, each step's column.
-  // The current step and every step that waits on the PM always show; the stack shows
-  // whenever a step is done and holds them all until `fold.open`; then the done steps
-  // nearest the current one take the room before any later step does, at most enough to keep
-  // the current step at column `fold.lead`.
+  // The current step and every step that waits on the PM show while they and the "+N" fit;
+  // past that, the ones furthest from the current step fold with the later steps, so the
+  // line never outgrows `fold.max`. The stack shows whenever a step is done and holds them
+  // all until `fold.open`; then the done steps nearest the current one take the room before
+  // any later step does, at most enough to keep the current step at column `fold.lead`.
   function plan(steps, fold) {
     var done = [];
     var must = [];
@@ -168,7 +169,11 @@ export function makeTrackStops() {
       else if (i === currentAt || steps[i].reads === 'you') must.push(i);
       else rest.push(i);
     }
-    var free = fold.max - (done.length ? 1 : 0) - must.length;
+    var room = fold.max - (done.length ? 1 : 0);
+    if (must.length + (rest.length ? 1 : 0) > room) {
+      rest = rest.concat(must.splice(Math.max(1, room - 1))).sort(function (a, b) { return a - b; });
+    }
+    var free = room - must.length;
     var shownDone = 0;
     var shownRest = rest.length <= free ? rest.length : Math.max(0, free - 1);
     var lead = fold.lead === undefined ? done.length : Math.min(done.length, Math.max(0, fold.lead - 1));
@@ -262,7 +267,7 @@ export function makeTrackStops() {
   }
 
   return {
-    bar: bar, plan: plan, line: line, wait: wait, day: day, chip: chip, chipLabel: chipLabel, esc: esc,
+    bar: bar, plan: plan, currentOf: currentOf, line: line, wait: wait, day: day, chip: chip, chipLabel: chipLabel, esc: esc,
     kindIcon: kindIcon, readingIcon: readingIcon, doneStack: function (count) { return stack('span', count, ''); }, href: href, cell: CELL, gap: GAP,
     stop: function (step, count, current) { return stop(step, count, current, 0, ''); },
   };

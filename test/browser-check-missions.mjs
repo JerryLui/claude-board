@@ -1294,6 +1294,8 @@ async function main() {
 // and the dark theme, a row a view and a cell.
 
 const T = TRACK_KEYS;
+// The width of each button under a stop that the Flow map's arrow lanes keep clear of (src/flow.mjs).
+const OPEN_WIDTHS = { GitHub: 84, Board: 76, Link: 68 };
 const CELLS = [1440, 2560, 390].flatMap(width => THEMES.map(theme => ({ width, theme, name: `${width} ${theme}` })));
 const CELL = 34; // a full bar's stop cell
 const PITCH = 56; // a cell and the 22px gap after it
@@ -1588,7 +1590,7 @@ const FLOW_EXPR = `(function () { ${PAGE_KIT}
   var opens = [].slice.call(document.querySelectorAll('.flow-opens')).map(function (g) {
     var line = g.closest('.flow-line'), stop = line.querySelector('.track-stop[data-stop="' + g.getAttribute('data-stop') + '"]'), lr = line.getBoundingClientRect();
     return { key: line.getAttribute('data-key'), box: rect(g), stop: centre(stop), stopBox: rect(stop), lineLeft: line.querySelector('.track-bar').getBoundingClientRect().left, lineBottom: lr.bottom,
-      buttons: [].slice.call(g.querySelectorAll('.flow-open')).map(function (b) { var cs = getComputedStyle(b); return [b.textContent, cs.backgroundColor, cs.borderTopColor, cs.color === warning]; }) };
+      buttons: [].slice.call(g.querySelectorAll('.flow-open')).map(function (b) { var cs = getComputedStyle(b); return [b.textContent, cs.backgroundColor, cs.borderTopColor, cs.color === warning, b.getBoundingClientRect().width]; }) };
   });
   var rowOpens = [].slice.call(document.querySelectorAll('section.flow-list[data-list="you"] .flow-item-opens')).map(function (o) {
     var li = o.closest('.flow-item');
@@ -1956,7 +1958,7 @@ async function trackViews() {
           if (!phone) assert.ok(Math.abs(f.you.box.h - f.moving.box.h) <= 0.5 && Math.abs(f.you.box.h - f.nobody.box.h) <= 0.5, 'the three boxes one height');
         });
 
-        await row(`Flow, ${at}: the lines that wait on the PM yellow and above the rest; under each stop that waits an unfilled button, centred on it (from the line's edge near its start) inside its line; in On you now the buttons at the title line's right end inside the row`, note => {
+        await row(`Flow, ${at}: the lines that wait on the PM yellow and above the rest; under each stop that waits an unfilled button as wide as the arrows' lanes keep clear of, centred on it (from the line's edge near its start) inside its line; in On you now the buttons at the title line's right end inside the row`, note => {
           const f = v.flow;
           const yellow = f.order.filter(o => o[1]).map(o => o[0]);
           note(`yellow ${yellow.join(', ')}; ${f.opens.length} button groups; rows ${f.rowOpens.map(r => `${r.name}: ${r.buttons.join(' ')}`).join('; ')}`);
@@ -1970,10 +1972,11 @@ async function trackViews() {
             if (Math.abs(g.box.x - want) > 1) out.push(`${g.key}: from ${px(g.box.x)}, not ${px(want)}, its stop at ${px(g.stop.x)}`);
             if (g.box.y < g.stopBox.b || g.box.b > g.lineBottom + 0.5) out.push(`${g.key}: ${px(g.box.y)} to ${px(g.box.b)}, its stop to ${px(g.stopBox.b)}, its line to ${px(g.lineBottom)}`);
             g.buttons.forEach(b => { if (b[1] !== 'rgba(0, 0, 0, 0)' || b[2] !== f.warning || !b[3]) out.push(`${g.key} ${b[0]}: fill ${b[1]}, edge ${b[2]}`); });
+            g.buttons.forEach(b => { if (Math.abs(b[4] - OPEN_WIDTHS[b[0]]) > 0.5) out.push(`${g.key} ${b[0]}: ${px(b[4])} wide, not the ${OPEN_WIDTHS[b[0]]}px its lanes keep clear`); });
             return out;
           });
           assert.deepEqual(wrong, []);
-          assert.deepEqual(f.rowOpens.map(r => r.buttons).sort(), [['Board'], ['Link', 'Done'], ['GitHub', 'Board', 'Done']].sort());
+          assert.deepEqual(f.rowOpens.map(r => r.buttons).sort(), [['Board'], ['Link', 'Done'], ['GitHub', 'Board']].sort(), 'no Done beside the merge step naming a PR, which its merge alone moves');
           assert.deepEqual(f.rowOpens.filter(r => r.box.r > r.row.r + 0.5 || r.box.x < r.work.r - 0.5 || Math.abs((r.box.y + r.box.h / 2) - (r.work.y + r.work.h / 2)) > 1)
             .map(r => `${r.name}: ${px(r.box.x)} to ${px(r.box.r)} in ${px(r.row.x)} to ${px(r.row.r)}`), []);
         });
