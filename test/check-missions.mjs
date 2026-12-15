@@ -2943,7 +2943,7 @@ async function main() {
     assert.equal((await rawRequest(port, 'POST', '/api/mission/COOKIE/order', { headers: { 'content-type': 'application/json' }, body: '{"kind":"stop"}' })).status, 401);
   });
 
-  await check('the browser\'s Done, by the cookie, ticks a step of yours waiting by its link done now, dropping link and reason, and publishes missions; a step without a link, an agent\'s, a done one and a retired work are a 409, an unknown step a 404, and no credential or another site\'s page a 401 or 403, each writing nothing', async () => {
+  await check('the browser\'s Done, by the cookie, ticks a step of yours waiting by its link done now, dropping link and reason, and publishes missions; a step without a link, an agent\'s, one whose wait names a step not stored, a done one and a retired work are a 409, an unknown step a 404, and no credential or another site\'s page a 401 or 403, each writing nothing', async () => {
     const pr = 'https://github.com/a/b/pull/1';
     for (const key of ['DONE_LINK', 'DONE_RETIRED']) {
       await post(`/api/mission/${key}`, { title: key });
