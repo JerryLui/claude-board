@@ -26,6 +26,7 @@ import { startServer } from '../src/server.mjs';
 import { readBoard, readMission, writeMission } from '../src/store.mjs';
 import { renderFlowPage, renderMissionsPage } from '../src/indexpage.mjs';
 import { flowParts } from '../src/flow.mjs';
+import { holderChip } from '../src/track-bar.mjs';
 import { missionsOverview } from '../src/missions.mjs';
 import { styles } from '../src/styles.mjs';
 import { StandInEvent, fetchSettler, parseHTML, resolveComputedProperty } from './dom-stand-in.mjs';
@@ -814,13 +815,14 @@ async function main() {
       }
     }
 
-    await check('the folded bar: a tracked card counts its done steps in one tick, then a larger stop for the current step and one for each of the seven open steps after it, each reading by its class and icon, then +N for the rest; the whole bar one link to the work\'s track page', async () => {
+    await check('the folded bar: a tracked card folds its done steps to one stack of green circles carrying their number, then a larger stop for the current step and one for each of the seven open steps after it, each reading by its class and icon, then +N for the rest; the whole bar one link to the work\'s track page', async () => {
       await bothPaints(doc => {
         const bar = cardFor(doc, 'TRACK_CARD').querySelector('a.track-bar');
         assert.deepEqual([bar.getAttribute('href'), bar.getAttribute('aria-label'), bar.getAttribute('data-form')],
           ['/track/TRACK_CARD', '3 of 13 steps done', 'folded']);
-        const pill = bar.querySelector('span.track-done');
-        assert.deepEqual([pill.textContent, glyphOf(pill)], ['3', GLYPH.tick], 'every done step, the one after the current step too, is one count');
+        const stack = bar.querySelector('span.track-done');
+        assert.deepEqual([stack.querySelector('b').textContent, stack.querySelectorAll('i').length, stack.getAttribute('title')], ['3', 2, '3 done steps'],
+          'every done step, the one after the current step too, is one stack carrying their number');
         assert.deepEqual(bar.querySelectorAll('span.track-stop.reads-done'), [], 'no done step is a stop');
         assert.deepEqual(stopsOf(bar), [
           ['track-stop reads-you holder-you track-current', GLYPH.merge, null],
@@ -845,7 +847,7 @@ async function main() {
         assert.equal(cardFor(doc, 'TRACK_CARD').querySelector('b.mission-title a.mission-link').getAttribute('href'), `/b/${trackMerge.boardId}#round:${trackMerge.round}`,
           'the title still opens the board');
         const done = cardFor(doc, 'TRACK_ALLDONE').querySelector('a.track-bar');
-        assert.deepEqual([done.querySelector('span.track-done').textContent, done.querySelectorAll('span.track-stop').length, done.querySelectorAll('span.track-more').length], ['2', 0, 0]);
+        assert.deepEqual([done.querySelector('span.track-done b').textContent, done.querySelectorAll('span.track-stop').length, done.querySelectorAll('span.track-more').length], ['2', 0, 0]);
       });
     });
 
@@ -1324,7 +1326,12 @@ async function main() {
     const flowLines = doc => doc.querySelectorAll('div.flow-line');
     const flowLine = (doc, key) => flowLines(doc).find(l => l.getAttribute('data-key') === key) || null;
     const rowIndex = (doc, attr, value) => flowLines(doc).findIndex(l => l.getAttribute(attr) === value);
-    const stopIndex = (key, id) => flowSteps[key].findIndex(s => s.id === id);
+    /** A Flow line's columns in order: each stop, its done steps' stack and its "+N", the gaps left out. */
+    const flowCols = line => line.querySelector('span.track-row').children.filter(c => !c.getAttribute('class').startsWith('track-gap'));
+    /** The column step `id` of work `key` sits at on `doc`'s map: its stop's, else the fold's holding it. */
+    const colAt = (doc, key, id) => flowCols(flowLine(doc, key)).findIndex(c => c.getAttribute('href') === `/track/${key}#step-${id}`
+      || (c.getAttribute('data-holds') || '').split(' ').includes(id));
+    const flowOverview = async () => JSON.parse((await rawRequest(port, 'GET', '/api/missions?steps=1', { headers: { [SECRET_HEADER]: SECRET } })).body);
     const pathEnds = g => {
       const nums = g.querySelector('path').getAttribute('d').match(/-?\d+(\.\d+)?/g).map(Number);
       return [nums[0], nums[1], nums[nums.length - 2], nums[nums.length - 1]];
@@ -1366,10 +1373,13 @@ async function main() {
       const captions = [];
       flowLines(doc).forEach((line, r) => {
         const y = r * FLOW.ROW + FLOW.TOP + FLOW.CELL / 2;
-        line.querySelectorAll('.flow-stops .track-stop').forEach((s, i) => {
-          const half = (s.getAttribute('class').includes('track-current') ? FLOW.CELL : 24) / 2;
+        if (!line.querySelector('span.track-row')) return;
+        flowCols(line).forEach((s, i) => {
+          const cls = s.getAttribute('class');
+          const half = (cls.includes('track-current') ? FLOW.CELL : 24) / 2;
+          const wide = cls === 'track-later' ? FLOW.CELL / 2 : half;
           const x = i * FLOW.PITCH + FLOW.CELL / 2;
-          stops.push({ name: `${line.getAttribute('data-key')} stop ${i + 1}`, x0: x - half, x1: x + half, y0: y - half, y1: y + half });
+          stops.push({ name: `${line.getAttribute('data-key')} column ${i + 1}`, x0: x - wide, x1: x + wide, y0: y - half, y1: y + half });
         });
         const label = line.querySelector('span.flow-label');
         if (!label) return;
@@ -1400,7 +1410,7 @@ async function main() {
       }
     });
 
-    await check('Flow draws one line for each work with a track that is not released, none for a released or a trackless one: its title linking its track page, the current step\'s number of the total and the phase, and every step a stop linking its row there', async () => {
+    await check('Flow draws one line for each work with a track that is not released, none for a released or a trackless one: its title linking its track page, the current step\'s number of the total and the phase, its done steps one stack before its first open stop, and every other step a stop linking its row there', async () => {
       const expected = (await flowViews()).filter(m => m.track && m.view !== 'released').map(m => m.key).sort();
       await bothFlowPaints(doc => {
         const keys = flowLines(doc).map(l => l.getAttribute('data-key')).filter(Boolean);
@@ -1410,17 +1420,18 @@ async function main() {
         const line = flowLine(doc, 'FLOW_A');
         assert.deepEqual([line.querySelector('a.flow-title').getAttribute('href'), line.querySelector('a.flow-title').textContent, line.querySelector('span.flow-sub').textContent],
           ['/track/FLOW_A', 'Flow region move', '2 of 5 · direct']);
-        const stops = line.querySelectorAll('a.track-stop');
-        assert.deepEqual(stops.map(s => s.getAttribute('href')), flowSteps.FLOW_A.map(s => `/track/FLOW_A#step-${s.id}`));
-        assert.deepEqual(stops.map(s => s.getAttribute('class')), [
-          'track-stop reads-done holder-agent', 'track-stop reads-clock holder-clock track-current', 'track-stop reads-held holder-other',
-          'track-stop reads-to-come holder-agent', 'track-stop reads-you holder-you',
+        assert.deepEqual(flowCols(line).map(c => [c.tagName.toLowerCase(), c.getAttribute('class'), c.getAttribute('href') || c.getAttribute('data-holds')]), [
+          ['button', 'track-done', 'a1'],
+          ['a', 'track-stop reads-clock holder-clock track-current', '/track/FLOW_A#step-a2'],
+          ['a', 'track-stop reads-held holder-other', '/track/FLOW_A#step-a3'],
+          ['a', 'track-stop reads-to-come holder-agent', '/track/FLOW_A#step-a4'],
+          ['a', 'track-stop reads-you holder-you', '/track/FLOW_A#step-a5'],
         ]);
-        const card = flowLine(doc, 'TRACK_CARD').querySelectorAll('a.track-stop');
-        assert.deepEqual(card.map((s, i) => (s.getAttribute('class').includes('reads-done') ? i : null)).filter(i => i !== null), [0, 1, 12],
-          'a done step after the current one is ticked in its place');
+        const card = flowCols(flowLine(doc, 'TRACK_CARD'));
+        assert.deepEqual([card[0].getAttribute('data-holds'), card[0].querySelector('b').textContent, card.filter(c => c.getAttribute('class').includes('reads-done')).length],
+          ['build review late', '3', 0], 'a done step after the current one folds into the stack too');
         assert.deepEqual(card.map((s, i) => (s.getAttribute('class').includes('track-current') ? [i, s.getAttribute('aria-label')] : null)).filter(Boolean),
-          [[2, 'Step 3 of 13: Merge the sweep fix, waits on you']], 'the current stop is the first not done, and only it');
+          [[1, 'Step 3 of 13: Merge the sweep fix, waits on you']], 'the current stop is the first not done, and only it');
       });
     });
 
@@ -1437,22 +1448,26 @@ async function main() {
       });
     });
 
-    await check('Flow draws an arrow from a step to each step of another work that waits on it, each end on its stop\'s top edge straight above its centre, a done source drawn done; none for a wait on the same work or a broken link', async () => {
+    const arrowsTo = doc => Object.fromEntries(doc.querySelectorAll('svg.flow-arrows g.flow-arrow')
+      .filter(g => g.getAttribute('data-from') && g.getAttribute('data-to').startsWith('FLOW_')).map(g => [g.getAttribute('data-to'), g]));
+    await check('Flow draws an arrow from a step to each step of another work that waits on it, each end on its stop\'s top edge straight above its centre; none from a done step folded in its stack, one drawn done once the stack is open; none for a wait on the same work or a broken link', async () => {
+      const x = (doc, key, id) => colAt(doc, key, id) * FLOW.PITCH + FLOW.CELL / 2;
+      const top = (doc, key) => rowIndex(doc, 'data-key', key) * FLOW.ROW + FLOW.TOP + FLOW.CELL / 2 - FLOW.RADIUS;
       await bothFlowPaints(doc => {
-        const arrows = doc.querySelectorAll('svg.flow-arrows g.flow-arrow').filter(g => g.getAttribute('data-from') && g.getAttribute('data-to').startsWith('FLOW_'));
-        const byTo = Object.fromEntries(arrows.map(g => [g.getAttribute('data-to'), g]));
-        assert.deepEqual(Object.keys(byTo).sort(), ['FLOW_A/a3', 'FLOW_C/c3'], 'no arrow to b5 (its own work), b6 and d1 (broken links) or e1 (its work released, with no line)');
+        const byTo = arrowsTo(doc);
+        assert.deepEqual(Object.keys(byTo).sort(), ['FLOW_A/a3'], 'no arrow to c3 (a1 is done, in its stack), b5 (its own work), b6 and d1 (broken links) or e1 (its work released, with no line)');
         assert.equal(flowLine(doc, 'FLOW_E').querySelector('a.track-stop').getAttribute('aria-label'), 'Step 1 of 1: Reindex search, other work, after Flow released, step 2',
           'a step held by a work with no line says what holds it');
         assert.deepEqual([byTo['FLOW_A/a3'].getAttribute('data-from'), byTo['FLOW_A/a3'].getAttribute('class'), byTo['FLOW_A/a3'].getAttribute('aria-label')],
           ['FLOW_B/b2', 'flow-arrow', 'Flow region move: Deploy the move cannot start before Flow preview copies: Apply the gate']);
-        assert.deepEqual([byTo['FLOW_C/c3'].getAttribute('data-from'), byTo['FLOW_C/c3'].getAttribute('class'), byTo['FLOW_C/c3'].getAttribute('aria-label')],
-          ['FLOW_A/a1', 'flow-arrow is-done', 'Flow schema procedure: Deploy the schema cannot start before Flow region move: Merge the copy']);
-        const x = (key, id) => stopIndex(key, id) * FLOW.PITCH + FLOW.CELL / 2;
-        const top = key => rowIndex(doc, 'data-key', key) * FLOW.ROW + FLOW.TOP + FLOW.CELL / 2 - FLOW.RADIUS;
-        assert.deepEqual(pathEnds(byTo['FLOW_A/a3']), [x('FLOW_B', 'b2'), top('FLOW_B'), x('FLOW_A', 'a3'), top('FLOW_A')]);
-        assert.deepEqual(pathEnds(byTo['FLOW_C/c3']), [x('FLOW_A', 'a1'), top('FLOW_A'), x('FLOW_C', 'c3'), top('FLOW_C')]);
+        assert.deepEqual(pathEnds(byTo['FLOW_A/a3']), [x(doc, 'FLOW_B', 'b2'), top(doc, 'FLOW_B'), x(doc, 'FLOW_A', 'a3'), top(doc, 'FLOW_A')]);
       });
+      const doc = parseHTML(flowParts(await flowOverview(), { FLOW_A: true }).html);
+      const open = arrowsTo(doc)['FLOW_C/c3'];
+      assert.deepEqual([open.getAttribute('data-from'), open.getAttribute('class'), open.getAttribute('aria-label')],
+        ['FLOW_A/a1', 'flow-arrow is-done', 'Flow schema procedure: Deploy the schema cannot start before Flow region move: Merge the copy']);
+      assert.equal(colAt(doc, 'FLOW_A', 'a1'), 1, 'setup: a1 shows beside its open stack');
+      assert.deepEqual(pathEnds(open), [x(doc, 'FLOW_A', 'a1'), top(doc, 'FLOW_A'), x(doc, 'FLOW_C', 'c3'), top(doc, 'FLOW_C')]);
     });
 
     /** Each leg of each arrow on `doc`'s map that crosses a stop or a caption, leaves a right
@@ -1554,7 +1569,7 @@ async function main() {
         const wrong = [];
         for (const line of flowLines(doc).filter(l => l.querySelector('span.flow-label'))) {
           const label = line.querySelector('span.flow-label');
-          const at = line.querySelectorAll('.flow-stops .track-stop').findIndex(s => s.getAttribute('class').includes('track-current'));
+          const at = flowCols(line).findIndex(s => s.getAttribute('class').includes('track-current'));
           const x = at * FLOW.PITCH + FLOW.CELL / 2;
           if (captionAt(label) !== x || captionLeft(label, CAP) !== Math.max(0, x - CAP / 2)) wrong.push(`${line.getAttribute('data-key')}: at ${captionAt(label)}, left ${captionLeft(label, CAP)}`);
         }
@@ -1569,9 +1584,12 @@ async function main() {
           .concat([{ n: done + 1, id: 'now', label: long, kind: 'script', holder: 'agent', reads: 'agent' }]);
         return { key, title: key, view: 'working', phase: 'direct', track: { count: steps.length, done, current: steps[done] }, steps };
       };
-      const doc = parseHTML(flowParts({ now: new Date().toISOString(), missions: [work('AT_ZERO', 0), work('AT_ONE', 1), work('AT_TWO', 2), work('AT_THREE', 3)] }).html);
+      const doc = parseHTML(flowParts({ now: new Date().toISOString(), missions: [work('AT_ZERO', 0), work('AT_ONE', 1), work('AT_TWO', 1), work('AT_THREE', 2)] },
+        { AT_TWO: true, AT_THREE: true }).html);
+      assert.deepEqual(['AT_ZERO', 'AT_ONE', 'AT_TWO', 'AT_THREE'].map(k => flowCols(flowLine(doc, k)).findIndex(c => c.getAttribute('class').includes('track-current'))), [0, 1, 2, 3],
+        'setup: the current stop in the first four columns, after a stack and its open done steps');
       assert.deepEqual(['AT_ZERO', 'AT_ONE', 'AT_TWO', 'AT_THREE'].map(k => captionLeft(flowLine(doc, k).querySelector('span.flow-label'), CAP)), [0, 0, 0, 185 - 140],
-        'at the cap, the captions of the first three stops start at the line\'s edge, the fourth\'s is centred');
+        'at the cap, the captions of the first three columns start at the line\'s edge, the fourth\'s is centred');
     });
 
     await check('each Flow line\'s second line counts as the lists do: the current step\'s number of the total and the phase, a work with every step done "<N> of <N> done"', async () => {
@@ -1682,7 +1700,7 @@ async function main() {
         const [x1, x2] = ['x1', 'x2'].map(a => Number(line[0].getAttribute(a)));
         for (const g of arrows) {
           const [key, id] = g.getAttribute('data-to').split('/');
-          const x = stopIndex(key, id) * FLOW.PITCH + FLOW.CELL / 2;
+          const x = colAt(doc, key, id) * FLOW.PITCH + FLOW.CELL / 2;
           const [sx, sy, ex, ey] = pathEnds(g);
           assert.ok(sy === at && sx > x1 && sx < x2, `${key}/${id} starts on the dashed line: ${sx},${sy}`);
           assert.deepEqual([ex, ey], [x, rowIndex(doc, 'data-key', key) * FLOW.ROW + FLOW.TOP + FLOW.CELL / 2 - FLOW.RADIUS], `${key}/${id} ends on its stop's top`);
@@ -1703,6 +1721,123 @@ async function main() {
       assert.equal(new Set(starts).size, 1, `setup: both arrows rise in one lane: ${starts.join(', ')}`);
       const line = doc.querySelector('svg.flow-arrows line.flow-wait-line');
       assert.deepEqual(['x1', 'x2'].map(a => Number(line.getAttribute(a))), [0, starts[0] + (FLOW.PITCH - FLOW.CELL) / 2]);
+    });
+
+    // Long works drawn straight through flowParts: `n` steps, the first `done` done, the next one
+    // the current step reading `current`, `you` the indexes of later steps that wait on the PM,
+    // every other step to-come, its holders taking turns; `waits` maps an index to a link.
+    const longWork = (key, n, { done = 2, current = 'agent', you = [], waits = {} } = {}) => {
+      const holders = ['you', 'agent', 'other', 'clock'];
+      const steps = Array.from({ length: n }, (_, i) => {
+        const id = `s${i + 1}`;
+        const reads = i < done ? 'done' : i === done ? current : you.includes(i) ? 'you' : waits[i] ? 'held' : 'to-come';
+        const link = waits[i] && { key: waits[i][0], id: waits[i][1], n: Number(waits[i][1].slice(1)), label: `Step ${waits[i][1]}`, title: `Work ${waits[i][0]}` };
+        return { n: i + 1, id, label: `Step ${id}`, kind: 'script', holder: you.includes(i) ? 'you' : holders[i % 4], reads,
+          ...(link ? { waitsOn: `step:${link.key}/${link.id}`, link } : {}) };
+      });
+      return { key, title: `Work ${key}`, view: 'working', phase: 'direct', track: { count: n, done, current: steps[done] }, steps };
+    };
+    const drawn = (works, opened) => parseHTML(flowParts({ now: new Date().toISOString(), missions: works }, opened).html);
+    const colsOf = (doc, key) => flowCols(flowLine(doc, key)).map(c => c.getAttribute('class') === 'track-done' ? `stack ${c.querySelector('b').textContent}`
+      : c.getAttribute('class') === 'track-later' ? `${c.textContent} ${c.getAttribute('data-holds')}` : c.getAttribute('href').split('#step-')[1]);
+
+    await check('a line folds its later steps past eleven columns into one "+N" at its end, every step it holds in its title with its holder; a step that waits on the PM never folds; opening the done steps folds more of the later ones', () => {
+      const work = longWork('LONG', 14, { you: [12] });
+      const closed = drawn([work]);
+      assert.deepEqual(colsOf(closed, 'LONG'), ['stack 2', 's3', 's4', 's5', 's6', 's7', 's8', 's9', 's10', 's13', '+3 s11 s12 s14']);
+      const more = flowLine(closed, 'LONG').querySelector('span.track-later');
+      assert.deepEqual([more.getAttribute('role'), more.getAttribute('title').split('\n')],
+        ['img', ['Step 11 of 14: Step s11, other work', 'Step 12 of 14: Step s12, on the clock', 'Step 14 of 14: Step s14, agent, later']]);
+      assert.equal(more.getAttribute('aria-label'), `3 later steps: ${more.getAttribute('title').split('\n').join('; ')}`);
+      const open = drawn([work], { LONG: true });
+      assert.deepEqual(colsOf(open, 'LONG'), ['stack 2', 's1', 's2', 's3', 's4', 's5', 's6', 's7', 's8', 's13', '+5 s9 s10 s11 s12 s14']);
+      const yellow = longWork('YELLOW', 20, { done: 0, you: [4, 9, 14, 19] });
+      const shown = colsOf(drawn([yellow]), 'YELLOW');
+      assert.deepEqual([shown.length, ['s5', 's10', 's15', 's20'].filter(id => shown.includes(id))], [11, ['s5', 's10', 's15', 's20']], 'every step on the PM shows, the last ones too');
+      const short = longWork('SHORT', 11, { done: 1 });
+      assert.deepEqual(colsOf(drawn([short]), 'SHORT'), ['stack 1', 's2', 's3', 's4', 's5', 's6', 's7', 's8', 's9', 's10', 's11'], 'a line that fits folds nothing past its stack');
+    });
+
+    await check('an open stack shows no more done steps than keep the current step\'s caption inside the 1000px room: the current stop at most in column 9, in column 7 beside a broken link\'s chip, the map 663px wide at most', () => {
+      const width = doc => Number(/--flow-width:(\d+)px/.exec(doc.querySelector('div.flow-grid').getAttribute('style'))[1]);
+      const current = (doc, key) => flowCols(flowLine(doc, key)).findIndex(c => c.getAttribute('class').includes('track-current'));
+      const plain = longWork('MANY_DONE', 13, { done: 12 });
+      const broken = longWork('BROKEN_DONE', 14, { done: 12, current: 'broken' });
+      for (const [work, at] of [[plain, 9], [broken, 7]]) {
+        const doc = drawn([work], { [work.key]: true });
+        assert.deepEqual([current(doc, work.key), colsOf(doc, work.key)[0], width(doc) <= 663], [at, 'stack 12', true], work.key);
+      }
+    });
+
+    await check('an arrow to or from a step folded into a "+N" or a stack ends on that fold\'s top, over its centre; none leaves a done step in its stack, and one leaves it drawn done once the stack is open', () => {
+      const hub = longWork('HUB', 14);
+      const works = [hub,
+        longWork('FROM_FOLD', 1, { done: 0, current: 'held', waits: { 0: ['HUB', 's13'] } }),
+        longWork('TO_FOLD', 14, { waits: { 12: ['HUB', 's4'] } }),
+        longWork('FROM_DONE', 1, { done: 0, current: 'held', waits: { 0: ['HUB', 's1'] } })];
+      const ends = (doc, to) => pathEnds(doc.querySelectorAll('svg.flow-arrows g.flow-arrow').find(g => g.getAttribute('data-to') === to));
+      const topOf = (doc, key, col, radius = FLOW.RADIUS) => [col * FLOW.PITCH + FLOW.CELL / 2, rowIndex(doc, 'data-key', key) * FLOW.ROW + FLOW.TOP + FLOW.CELL / 2 - radius];
+      const doc = drawn(works);
+      assert.deepEqual(doc.querySelectorAll('svg.flow-arrows g.flow-arrow').map(g => g.getAttribute('data-to')).sort(), ['FROM_FOLD/s1', 'TO_FOLD/s13'], 'none from HUB/s1, done in its stack');
+      assert.deepEqual([colAt(doc, 'HUB', 's13'), colAt(doc, 'TO_FOLD', 's13')], [10, 10], 'setup: HUB/s13 and TO_FOLD/s13 in their lines\' "+N"');
+      assert.deepEqual(ends(doc, 'FROM_FOLD/s1').slice(0, 2), topOf(doc, 'HUB', 10), 'leaves HUB\'s "+N"');
+      assert.deepEqual(ends(doc, 'TO_FOLD/s13'), [...topOf(doc, 'HUB', colAt(doc, 'HUB', 's4')), ...topOf(doc, 'TO_FOLD', 10)], 'ends on TO_FOLD\'s "+N"');
+      const open = drawn(works, { HUB: true });
+      const g = open.querySelectorAll('svg.flow-arrows g.flow-arrow').find(a => a.getAttribute('data-to') === 'FROM_DONE/s1');
+      assert.deepEqual([g.getAttribute('class'), ends(open, 'FROM_DONE/s1').slice(0, 2)], ['flow-arrow is-done', topOf(open, 'HUB', 1)]);
+      const into = longWork('INTO_STACK', 3, { done: 2, waits: {} });
+      into.steps[1] = { ...into.steps[1], waitsOn: 'step:HUB/s3', link: { key: 'HUB', id: 's3', n: 3, label: 'Step s3', title: 'Work HUB' } };
+      const stacked = drawn([hub, into]);
+      assert.deepEqual(ends(stacked, 'INTO_STACK/s2').slice(2), topOf(stacked, 'INTO_STACK', 0), 'a done step waiting on another ends on its stack');
+    });
+
+    await check('each reading draws its class and words on a stop, a chip and the legend: Agent preparing it, Queued, Agent idle, nothing asked and No agent on it; a later step reads to-come whoever holds it, its holder in its title and accessible name', () => {
+      const works = [['preparing', 'Agent preparing it'], ['queued', 'Queued'], ['idle', 'Agent idle, nothing asked'], ['nobody', 'No agent on it']]
+        .map(([reads]) => longWork(reads.toUpperCase(), 3, { done: 0, current: reads }));
+      works.forEach(w => { w.steps[0].holder = 'you'; });
+      const doc = drawn(works);
+      const said = { PREPARING: 'agent preparing it', QUEUED: 'queued', IDLE: 'agent idle, nothing asked', NOBODY: 'no agent on it' };
+      for (const [key, words] of Object.entries(said)) {
+        const [now, later] = flowLine(doc, key).querySelectorAll('a.track-stop');
+        assert.deepEqual([now.getAttribute('class'), now.getAttribute('aria-label')], [`track-stop reads-${key.toLowerCase()} holder-you track-current`, `Step 1 of 3: Step s1, ${words}`]);
+        assert.deepEqual([later.getAttribute('class'), later.getAttribute('title'), later.getAttribute('aria-label')],
+          ['track-stop reads-to-come holder-agent', 'Step 2 of 3: Step s2, agent, later', 'Step 2 of 3: Step s2, agent, later']);
+        const chip = parseHTML(holderChip(works.find(w => w.key === key).steps[0])).querySelector('span.track-chip');
+        assert.deepEqual([chip.getAttribute('class'), chip.textContent], [`track-chip reads-${key.toLowerCase()} holder-you`, words.charAt(0).toUpperCase() + words.slice(1)]);
+      }
+      const youLater = flowLine(drawn([longWork('LATER', 5, { done: 0 })]), 'LATER').querySelectorAll('a.track-stop')[4];
+      assert.deepEqual([youLater.getAttribute('class'), youLater.getAttribute('title'), youLater.getAttribute('aria-label')],
+        ['track-stop reads-to-come holder-you', 'Step 5 of 5: Step s5, you, later', 'Step 5 of 5: Step s5, you, later']);
+      assert.deepEqual(doc.querySelectorAll('.flow-legend span.flow-key').map(k => k.textContent), ['Done', 'Waits on you', 'Agent is on it', 'Agent preparing it', 'Queued',
+        'Agent idle, nothing asked', 'No agent on it', 'Other work', 'On the clock', 'To come', 'Broken link', '3Done steps, folded', '+2Later steps, folded',
+        'Cannot start before', 'Done, holds nothing', 'Shared wait']);
+    });
+
+    await check('a line\'s stack is a button: a click opens its done steps in place and keeps the focus on it, a repaint from the stream keeps them open, and a second click folds them again', async () => {
+      const tab = await openFlowTab();
+      const wire = openWireStream();
+      const fold = () => flowLine(tab.document, 'TRACK_CARD').querySelector('button.track-done');
+      const read = () => [fold().getAttribute('aria-expanded'), fold().getAttribute('aria-label'), colsOf(tab.document, 'TRACK_CARD').join(' ')];
+      const folded = ['false', 'Show the 3 done steps', 'stack 3 merge apply deploy evening switch sweep ledger tidy close archive'];
+      const opened = ['true', 'Fold the 3 done steps', 'stack 3 build review merge apply deploy evening switch sweep late +4 ledger tidy close archive'];
+      try {
+        await wire.connected();
+        assert.deepEqual(read(), folded);
+        fold().dispatchEvent(new StandInEvent('click'));
+        await settler.settle();
+        assert.deepEqual([...read(), tab.document.activeElement === fold()], [...opened, true]);
+        assert.equal((await post('/api/mission/FLOW_C/step/c2', { state: 'done' })).status, 200);
+        await tab.push('missions', (await wire.next('missions')).data);
+        assert.equal(flowLine(tab.document, 'FLOW_C').querySelector('span.flow-sub').textContent, '3 of 4 · direct', 'setup: the map repainted');
+        assert.deepEqual([...read(), tab.document.activeElement === fold()], [...opened, true]);
+        fold().dispatchEvent(new StandInEvent('click'));
+        await settler.settle();
+        assert.deepEqual(read(), folded);
+      } finally {
+        wire.close();
+        tab.restoreFetch();
+        assert.equal((await post('/api/mission/FLOW_C/step/c2', { state: 'now' })).status, 200);
+      }
     });
 
     await check('under the lines, one line counts the works with no track and opens the Missions tab; it is absent when every work has a track', async () => {

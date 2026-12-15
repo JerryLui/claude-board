@@ -39,7 +39,10 @@
 // gone on a full-page round, the header and pager as without it; one pitch for every full bar
 // (56px, 44px on the round's page and the track page at 560px and under, 34px rows); chips
 // 20px tall with a 44px hit area; and a step moved through the daemon redrawing the card, the
-// track page and Flow live. Layout and a real press, which the DOM stand-in has none of
+// track page and Flow live. At 1000px, light and dark: Flow scrolls sideways nowhere, its long
+// line folding later steps into "+N", its readings' colours as the legend's, and Enter and a
+// click on a line's stack opening and folding its done steps, a live repaint keeping them
+// open. Layout and a real press, which the DOM stand-in has none of
 // (QUIRKS.md "The DOM stand-in's ceilings"): test/check-missions-view.mjs holds the markup and
 // the requests.
 //
@@ -1300,12 +1303,12 @@ const LINES = {
   [T.clock]: '2 of 4 · Location check, after 18:00 today',
   [T.broken]: '3 of 5 · Rerun the ledger, broken link',
   [T.allDone]: '3 of 3 · all steps done',
-  [T.long]: '3 of 20 · Table 3 copied',
+  [T.long]: '3 of 14 · Table 3 copied',
   [T.hand]: '2 of 2 · Prune the branches, the release window',
   [T.trackless]: 'round 2 of the grill',
 };
 // How many steps of each tracked work are not done.
-const OPEN = { [T.you]: 5, [T.agent]: 3, [T.held]: 3, [T.clock]: 3, [T.broken]: 3, [T.allDone]: 0, [T.long]: 18, [T.hand]: 1 };
+const OPEN = { [T.you]: 5, [T.agent]: 3, [T.held]: 3, [T.clock]: 3, [T.broken]: 3, [T.allDone]: 0, [T.long]: 12, [T.hand]: 1 };
 const TITLES = { [T.you]: 'Preview copies and the capacity plan', [T.hand]: 'Local cleanup', [T.trackless]: 'Mail templates',
   [T.agent]: 'Numbered SQL files before each deploy', [T.held]: 'Everything moves to the new region', [T.broken]: 'Roles and permissions',
   [T.long]: 'Data migration, table by table', [T.clock]: 'Old test instance cleanup' };
@@ -1365,7 +1368,7 @@ const PAGE_KIT = `
     if (!shown(bar)) return null;
     var b = bar.getBoundingClientRect();
     return { rows: getComputedStyle(bar.querySelector('.track-row')).gridTemplateRows,
-      stops: [].slice.call(bar.querySelectorAll('.track-stop')).map(function (s) { var c = centre(s); return [c.x - b.left, c.y - b.top]; }) };
+      stops: [].slice.call(bar.querySelectorAll('.track-row > :not(.track-gap)')).map(function (s) { var c = centre(s); return [c.x - b.left, c.y - b.top]; }) };
   }
   function scroller(el) {
     for (var p = el.parentElement; p && p !== document.body; p = p.parentElement) {
@@ -1531,7 +1534,8 @@ const FLOW_EXPR = `(function () { ${PAGE_KIT}
   var map = document.querySelector('.flow-map');
   function at(el, x, y) { var p = new DOMPoint(x, y).matrixTransform(el.getScreenCTM()); return { x: p.x, y: p.y }; }
   function stopAt(ref) {
-    var k = ref.split('/'), a = document.querySelector('.flow-line[data-key="' + k[0] + '"] a.track-stop[href="/track/' + k[0] + '#step-' + k[1] + '"]');
+    var k = ref.split('/'), line = '.flow-line[data-key="' + k[0] + '"] ';
+    var a = document.querySelector(line + 'a.track-stop[href="/track/' + k[0] + '#step-' + k[1] + '"]') || document.querySelector(line + '[data-holds~="' + k[1] + '"]');
     return a ? centre(a) : null;
   }
   var arrows = [].slice.call(document.querySelectorAll('svg.flow-arrows g.flow-arrow')).map(function (g) {
@@ -1558,7 +1562,7 @@ const FLOW_EXPR = `(function () { ${PAGE_KIT}
     for (var d = 0; d <= len; d += 2) { var q = p.getPointAtLength(Math.min(d, len)); pts.push(at(p, q.x, q.y)); }
     return { to: g.getAttribute('data-to'), points: pts };
   });
-  var boxes = [].slice.call(document.querySelectorAll('.flow-line .track-stop, .flow-label, .flow-label .track-chip')).map(function (el) {
+  var boxes = [].slice.call(document.querySelectorAll('.flow-line .track-stop, .flow-line .track-done, .flow-line .track-later, .flow-label, .flow-label .track-chip')).map(function (el) {
     return { name: named(el), r: rect(el) };
   });
   var captions = [].slice.call(document.querySelectorAll('.flow-label')).map(function (l) {
@@ -1586,6 +1590,27 @@ const FLOW_EXPR = `(function () { ${PAGE_KIT}
     mapBg: getComputedStyle(map).backgroundColor, map: { scrollW: map.scrollWidth, clientW: map.clientWidth, scrolled: scrolled },
     you: list('you'), moving: list('moving'), trackless: trackless ? [trackless.getAttribute('href'), trackless.textContent] : null,
     chips: chips(), linked: linkedStops() };
+})()`;
+
+/** Flow at 1000px: the page's and the map's widths, each line's columns and "+N", and the
+ * colours the legend's stops, the map's later stops and the theme's tokens compute to. */
+const FLOW_NARROW_EXPR = `(function () { ${PAGE_KIT}
+  var map = document.querySelector('.flow-map');
+  function token(v) { var d = document.createElement('i'); d.style.color = 'var(' + v + ')'; document.body.appendChild(d); var c = getComputedStyle(d).color; d.remove(); return c; }
+  var legend = {};
+  [].slice.call(document.querySelectorAll('.flow-legend .track-stop')).forEach(function (s) { var cs = getComputedStyle(s); legend[reading(s)] = { edge: cs.borderTopColor, ink: cs.color }; });
+  var later = {};
+  [].slice.call(document.querySelectorAll('.flow-line .track-stop.reads-to-come')).forEach(function (s) {
+    var holder = / holder-([a-z]+)/.exec(s.className)[1];
+    later[holder + ' ' + getComputedStyle(s).borderTopColor + ' ' + getComputedStyle(s).color] = true;
+  });
+  return { page: { scrollW: document.documentElement.scrollWidth, clientW: document.documentElement.clientWidth }, map: { scrollW: map.scrollWidth, clientW: map.clientWidth },
+    lines: [].slice.call(document.querySelectorAll('.flow-line[data-key]')).map(function (l) {
+      var more = l.querySelector('.track-later');
+      return { key: l.getAttribute('data-key'), cols: l.querySelectorAll('.track-row > :not(.track-gap)').length, later: more ? [more.textContent, more.getAttribute('data-holds')] : null };
+    }),
+    tokens: { warning: token('--warning'), accent: token('--accent'), muted: token('--muted'), hairline: token('--hairline-2') },
+    legend: legend, later: Object.keys(later) };
 })()`;
 
 /** A round's page as it stands: the round on screen, the header, the pager dock, the bar and
@@ -1686,7 +1711,7 @@ async function trackViews() {
         }
 
         await row(`setup ${at}: every reading is on screen, on the track page, Flow and the card`, () => {
-          assert.deepEqual(v.flow.faults.readings, ['agent', 'broken', 'clock', 'done', 'held', 'to-come', 'you']);
+          assert.deepEqual(v.flow.faults.readings, ['agent', 'broken', 'clock', 'done', 'held', 'idle', 'nobody', 'preparing', 'queued', 'to-come', 'you'], 'the map\'s and the legend\'s');
           assert.deepEqual(v.track.faults.readings, ['clock', 'done', 'to-come', 'you']);
           assert.deepEqual(v.missions.faults.readings, ['agent', 'broken', 'clock', 'held', 'to-come', 'you']);
         });
@@ -1704,7 +1729,7 @@ async function trackViews() {
             if (counted !== open) wrong.push(`${key}: ${counted} stops and counted, ${open} open`);
             if (open && !(b.current > Math.max(0, ...b.others))) wrong.push(`${key}: the current stop ${b.current}px is not the largest`);
           }
-          assert.ok(cards[T.long]?.bar?.more.length > 0, 'setup: the 20-step work drops stops into its "+N"');
+          assert.ok(cards[T.long]?.bar?.more.length > 0, 'setup: the 14-step work drops stops into its "+N"');
           assert.deepEqual(wrong, []);
         });
 
@@ -1812,10 +1837,11 @@ async function trackViews() {
           assert.deepEqual(f.trackless, ['/', '1 work has no track']);
         });
 
-        await row(`Flow, ${at}: every arrow's two ends land on its two stops' top edges, a shared wait's start on its line, within 2px; a step held by a released work draws none`, note => {
+        await row(`Flow, ${at}: every arrow's two ends land on its two stops' top edges, or a folded step's fold's, a shared wait's start on its line, within 2px; a step held by a released work or by a done step in its stack draws none`, note => {
           const f = v.flow;
           assert.deepEqual(f.arrows.map(a => [a.from || a.wait, a.to]).sort(),
-            [[`${T.agent}/a1`, `${T.held}/h5`], [`${T.agent}/ledger`, `${T.held}/search`], [SHARED_WAIT, `${T.you}/wave`], [SHARED_WAIT, `${T.clock}/drop`]].sort());
+            [[`${T.agent}/ledger`, `${T.held}/search`], [`${T.agent}/ledger`, `${T.long}/t14`], [`${T.long}/t12`, `${T.broken}/deploy`],
+              [SHARED_WAIT, `${T.you}/wave`], [SHARED_WAIT, `${T.clock}/drop`]].sort());
           const wrong = [];
           for (const a of f.arrows) {
             note(`${a.from || a.wait} to ${a.to}: ${px(a.start.x)},${px(a.start.y)} to ${px(a.end.x)},${px(a.end.y)}`);
@@ -2056,6 +2082,53 @@ async function trackViews() {
         });
       }
 
+      for (const theme of THEMES) {
+        const narrow = { width: 1000, theme };
+        await row(`Flow at 1000px ${theme}: neither the page nor the map scrolls sideways; every line at most eleven columns, the 14-step line folding its later steps into "+3"; an agent's readings blue, a later step grey whoever holds it, yellow only for a step on the PM`, async note => {
+          const m = await measure('/flow', narrow, FLOW_NARROW_EXPR);
+          note(`page ${m.page.scrollW}px in ${m.page.clientW}px; map ${m.map.scrollW}px in ${m.map.clientW}px; columns ${m.lines.map(l => `${l.key} ${l.cols}`).join(', ')}`);
+          assert.ok(m.page.scrollW <= m.page.clientW, 'the page scrolls sideways');
+          assert.ok(m.map.scrollW <= m.map.clientW, 'the map scrolls sideways');
+          assert.deepEqual(m.lines.filter(l => l.cols > 11).map(l => `${l.key}: ${l.cols}`), []);
+          assert.deepEqual(m.lines.find(l => l.key === T.long).later, ['+3', 't12 t13 t14']);
+          const { warning, accent, muted, hairline } = m.tokens;
+          const want = { you: [warning, null], agent: [accent, accent], preparing: [accent, accent], queued: [accent, accent], idle: [muted, muted], nobody: [muted, muted], 'to-come': [hairline, muted] };
+          assert.deepEqual(Object.fromEntries(Object.keys(want).map(k => [k, m.legend[k] && [m.legend[k].edge, want[k][1] === null ? null : m.legend[k].ink]])), want);
+          assert.deepEqual(Object.entries(m.legend).filter(([k, c]) => k !== 'you' && (c.edge === warning || c.ink === warning)).map(([k]) => k), [], 'yellow on no other reading');
+          note(`later stops: ${m.later.join('; ')}`);
+          assert.ok(new Set(m.later.map(l => l.split(' ')[0])).size > 1, 'setup: later stops of more than one holder');
+          assert.deepEqual(m.later.filter(l => !l.endsWith(` ${hairline} ${muted}`)), [], 'every later stop one grey edge and ink, whoever holds it');
+        });
+
+        await row(`Flow at 1000px ${theme}: Enter on a line's stack opens its done steps in place, its "+N" holding more and the map still not scrolling; a live repaint keeps them open with the focus on the stack; a click folds them again`, async note => {
+          const tab = await open('/flow', narrow, '1');
+          const line = `.flow-line[data-key="${T.long}"]`;
+          const read = `(function () {
+            var l = document.querySelector('${line}'), b = l.querySelector('button.track-done'), more = l.querySelector('.track-later'), map = document.querySelector('.flow-map');
+            return { open: b.getAttribute('aria-expanded'), done: l.querySelectorAll('.track-stop.reads-done').length, later: more ? more.textContent : null, focus: document.activeElement === b,
+              map: map.scrollWidth - map.clientWidth, page: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+          })()`;
+          const when = (test, what) => tab.until(`(function () { var v = ${read}; return ${test} ? v : null; })()`, what);
+          try {
+            await tab.evalPage(`document.querySelector('${line} button.track-done').focus()`);
+            await pressKey(tab, 'Enter');
+            const opened = await when(`v.open === 'true'`, 'Enter opening the stack');
+            note(`opened: ${opened.done} done stops, ${opened.later}, map over by ${opened.map}px`);
+            assert.deepEqual([opened.done, opened.later, opened.focus, opened.map <= 0, opened.page <= 0], [2, '+5', true, true, true]);
+            await post(`/api/mission/${T.long}/step/t3`, { state: 'done' });
+            const repainted = await when('v.done === 3', 'the repaint after a step moved');
+            assert.deepEqual([repainted.open, repainted.focus, repainted.map <= 0], ['true', true, true], 'still open, the focus on the stack');
+            await post(`/api/mission/${T.long}/step/t3`, { state: 'now' });
+            await when('v.done === 2', 'the repaint after the step moved back');
+            await press(tab, `${line} button.track-done`);
+            const folded = await when(`v.open === 'false'`, 'a click folding the stack');
+            assert.deepEqual([folded.done, folded.later], [0, '+3']);
+          } finally {
+            await tab.close();
+          }
+        });
+      }
+
       const live = { width: 1440, theme: 'light' };
       const moved = async (path, id, until, what) => {
         const tab = await open(path, live, '1');
@@ -2069,7 +2142,7 @@ async function trackViews() {
           await tab.close();
         }
       };
-      await row('live: a step moved through the daemon\'s route redraws the card\'s bar and one line, the track page and the Flow line, with no reload', async note => {
+      await row('live: a step moved through the daemon\'s route redraws the card\'s bar and one line, the track page and the Flow line, its arrows leaving with it into the stack, with no reload', async note => {
         const card = `article.mission-card[data-mission-key="${T.agent}"]`;
         const onCard = await moved('/', 'memory', `(function () {
           var line = document.querySelector('${card} a.mission-line'), done = document.querySelector('${card} .track-done');
@@ -2083,9 +2156,9 @@ async function trackViews() {
         note(`track page: "${onPage}"`);
         const onFlow = await moved('/flow', 'ledger', `(function () {
           var line = document.querySelector('.flow-line[data-key="${T.agent}"]'), arrow = document.querySelector('g.flow-arrow[data-from="${T.agent}/ledger"]');
-          return line && !line.querySelector('.track-current') && arrow && arrow.classList.contains('is-done') ? line.querySelector('.flow-sub').textContent : null;
+          return line && !line.querySelector('.track-current') && !arrow ? line.querySelector('.flow-sub').textContent : null;
         })()`, 'the Flow line\'s repaint');
-        note(`Flow: "${onFlow}", its arrow done`);
+        note(`Flow: "${onFlow}", its arrows gone with the step into its stack`);
         assert.equal(onPage, '10 of 11 done');
         assert.equal(onFlow, '11 of 11 done · landing');
       });
