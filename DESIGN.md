@@ -918,8 +918,9 @@ of its work waits on the PM, on the PM's current step, or while it waits by a li
 stored on it (`open`), wherever it sits; the PM's current step with neither reads its session:
 blue "Agent preparing it" while the watcher reads the session busy, "Queued", else grey, "Agent
 idle, nothing asked" while the session is open and "No agent on it" once it ended, parked or went
-silent, in a third box, "Nobody on it", drawn only when it has rows. A retired work asks nothing.
-Every later step is grey whoever holds it, its holder kept in its hover text and accessible name.
+silent, in a third box, "Nobody on it", drawn only when it has rows. A retired work asks nothing:
+its current step reads "No agent on it" in that box whoever holds it, an agent, the clock or other
+work, and its later steps grey, so it never sits under "Moving without you". Every later step is grey whoever holds it, its holder kept in its hover text and accessible name.
 A yellow stop, its button and its row in "On you now" open the thing itself, the round or the
 link; a row carrying both shows both buttons, the link first. A button says only Board, GitHub
 (the host exactly github.com) or Link, the link's host in its hover text, and on the map it sits
@@ -948,6 +949,21 @@ An idle stop shows the agent icon, so it differs from a later stop by more than 
 Rejected, against the recommendation: a fold only where the line does not fit, since the long
 green line no longer shows progress; the cards' soft green pill, which the cards gave up for the
 stack.
+
+**Flow as built, against the render (2026-12-15).** A line waiting on the PM drops its current
+stop's caption for the button, the step's words kept in "On you now" and the hover text. The
+yellow of a waiting line is `--warning-soft`. A button's 44px tap area is drawn on touch screens
+only. A row with two buttons reads GitHub or Link, then Board, then Done. "+N" opens nothing. A
+dashed shared wait takes its name from the first of its lines in map order. Every linked stop of a
+full bar names its step in `data-stop`, and a link off the board opens in a new tab.
+
+**A round's bar is live (2026-12-15, ADR 168).** The bar on a round's page reads the session
+watcher's snapshot, as the card, the track page and Flow do, so a step reads the same in all four.
+It repaints on the `missions` event, which a board tab now hears on its own stream as well as
+through the shared worker, by reading the bar alone (`GET /b/<id>?track`, an empty body when the
+board draws none); a send and a step move redraw it without a reload. A saved copy stays as saved.
+A reconnect to a board that did not change reads nothing, the bar included (ADR 164), so a step
+that moved while the tab was away shows at the next event or a reload.
 
 **Why columns.** Three layouts were mocked. A needs-you-first list puts the one urgent thing on
 top and buries the rest in one undifferentiated scroll, so "what is working" has no place to be

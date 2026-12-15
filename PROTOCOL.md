@@ -810,6 +810,9 @@ GET  /b/:boardId?stages=held        the same page with every stage frame empty a
                                     "SSE events"
 GET  /b/:boardId?stages=<sha>,...   the frames of the stages named alone, no page
                                     around them: a tab's fill of its held frames
+GET  /b/:boardId?track              the page's track bar alone, read off the session
+                                    watcher's snapshot (ADR 168); an empty body when the
+                                    page draws none: a tab's re-read on `missions`
 GET  /b/<asset>                     the shared script or stylesheet a page names, by
                                     content-addressed filename (ADR.md entry 70); the
                                     daemon's shared-asset route. Disjoint from the line
@@ -2244,14 +2247,15 @@ it is https, and `reads`, derived on every read and never stored, the first rule
   it merged, kept by every later fact.
 - `broken`: a `step:` link to a work or step not stored, or a chain of links over steps not done
   that comes back to this one.
-- `you`, by its link: holder `you`, stored waiting with an https `open`, wherever it sits, the
-  work not retired.
+- a retired work (its `retiredAt` parses), whoever holds the step and whatever it waits on:
+  `nobody` on the current step, `to-come` on every later one. It asks nothing (ADR 147).
+- `you`, by its link: holder `you`, stored waiting with an https `open`, wherever it sits.
 - `agent`: stored now (never on a merge step naming a PR).
 - `you`, by a round: the current step, holder `you`, while a round of the work waits on the PM
-  (the round `waiting` names), the work not retired.
+  (the round `waiting` names).
 - `held`: a link to another work's step not done.
 - `clock`: a date not yet begun, local time; or holder `clock` and no date to wait on.
-- the current step, holder `you`, asking nothing: `nobody` on a retired work; else `preparing`
+- the current step, holder `you`, asking nothing: `preparing`
   while a session holds the work and the session watcher's snapshot lists it `busy` (with the
   watcher down, heard from inside the 15-minute silence limit); else `queued` while its launch is
   queued; else `idle` while a session holds it, neither parked nor stalled; else `nobody` (no
@@ -2435,7 +2439,7 @@ away origin once the away name is not the one it was opened on, and any stream w
 cookie or the secret header, does not hold under the secret as it is now. A missing or empty secret
 ends it at the second heartbeat that finds it so.
 
-Five named events. `round` and `submitted` carry the page's own copy of the board, the same bytes a served
+Six named events. `round` and `submitted` carry the page's own copy of the board, the same bytes a served
 page inlines as `#board-data` (ADR 122), so a client can diff against its own last-known copy, plus
 enough to apply the push without a reload. That copy is the stored board less `cwd`, the daemon-only
 fields, and every html block's `html`, wherever the block sits; the block keeps its `sha`, which is
@@ -2447,7 +2451,14 @@ event: round          data: { round, mode: 'new-round' | 'amend', blockIds, html
 event: submitted      data: { round, board, html }
 event: awaitExpired   data: { round }
 event: deadline       data: { round, awaitDeadline, reopened? }
+event: missions       data: { key, now }      // the daemon-wide one, relayed as is
 ```
+
+`missions` is the daemon-wide stream's ("The daemon-wide stream"), relayed so a tab on a stream of
+its own hears it as one on the shared worker does: a page drawing a track bar re-reads it alone
+(`GET /b/:boardId?track`) when `key` is its board's work or null. A connect reads no bar, so a
+step that moved while the tab was away shows at the next `missions` or a reload; a saved copy
+never re-reads.
 
 `watcher` is the first thing the stream sends, ahead of any of the others, on every open and
 every reconnect alike: a server-minted id naming this one connection (CONTEXT.md "Watcher"), which
@@ -2590,6 +2601,8 @@ data: { to: null, event: '<name>', data }                  // a daemon-wide even
 data: { to: '<watcher>', event: 'watcher', data: { id, tab, version } }  // a tab's Watcher, ahead of its pushes
 data: { to: '<watcher>', event: '<name>', data }           // that Watcher's board event, as on /events
 ```
+
+The worker hands every board tab the daemon-wide `missions` too, as its own `/events` relays it.
 
 The worker registers each board tab with `POST /api/stream/:id/watch { tab, board, held }`; the
 daemon subscribes a Watcher on that board, writes its `watcher` frame down the stream and answers

@@ -472,12 +472,14 @@ link and is never refused. A Step reads on the person, yellow, only while there 
 open: a round of its Mission waiting on the person while it is the person's current Step, or its
 link, wherever it sits; a retired Mission's never. The person's current Step with neither reads
 the session: Agent preparing it while busy, Queued, Agent idle while open, else No agent on it.
-Every later Step is grey whoever holds it. _Avoid_: stage, task, phase (grill, direct or landing),
+A retired Mission's current Step reads No agent on it whoever holds it. Every later Step is grey
+whoever holds it. _Avoid_: stage, task, phase (grill, direct or landing),
 milestone.
 
 **Track bar**: a Track drawn as stops, each its kind's icon, the current one larger, its holder
 and state told apart by icon, fill and a dashed edge, never by colour alone; one vocabulary on a
-Mission card, a round's page, the Track page and Flow, each reading a Step the same. Done Steps
+Mission card, a round's page, the Track page and Flow, each reading a Step the same off the
+Session watcher's snapshot; a round's page redraws its bar as the Track moves, a saved copy never. Done Steps
 fold to a stack of green circles carrying their count on a card and on Flow, where a click or the
 keyboard opens them in place. Folded on a card (the done stack, the current stop and up to seven
 after it, then a count of the rest), full on a round's page and the Track page. It opens the Track
@@ -497,7 +499,7 @@ waits. Above the lines, "On you now" lists each such Mission, with its buttons a
 link's, then every Mission without a Track in needs you; "Moving without you" the current Step of
 each other tracked Mission that an agent, the clock or other work moves, or the person's while an
 agent prepares it or its launch is Queued; "Nobody on it", drawn only with rows, the person's
-current Steps that no agent works on. A yellow stop, button or row opens its round or its link;
+current Steps that no agent works on and every retired Mission's current Step. A yellow stop, button or row opens its round or its link;
 any other click on a line opens its Mission's board at the newest round, and a row of "Nobody on
 it", a Mission with no board or "<n> of <N>" the Track page. Later Steps past eleven columns fold
 into "+N", a yellow Step never. Missions with no Track are counted under the lines. _Avoid_: graph, dependency map, gantt, overview.

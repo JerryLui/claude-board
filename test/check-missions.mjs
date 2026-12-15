@@ -2130,13 +2130,13 @@ async function main() {
       assert.deepEqual([reasoned.reads, reasoned.reason], ['nobody', 'a yes'], 'a step waiting with no link and no round keeps its reason');
     });
 
-    await check('a step the PM holds stored waiting with its https link reads you wherever it sits, an agent\'s earlier step keeping its own reading, and a round owed yellows only the current step', () => {
+    await check('a step the PM holds stored waiting with its https link reads you wherever it sits, an agent\'s earlier step keeping its own reading, and a round owed yellows only the current step; on a retired work nothing reads you and the agent\'s current step reads nobody', () => {
       const steps = [step('ship', { state: 'now' }), step('later-link', { holder: 'you', state: 'waiting', reason: 'approve it', open: github }),
         step('later-plain', { holder: 'you', state: 'waiting', reason: 'a yes' }), step('later-you', { holder: 'you' }), step('later-agent')];
       for (const boards of [[], [owed]]) {
         assert.deepEqual(viewOf({ boards }, { steps }).steps.map(s => s.reads), ['agent', 'you', 'to-come', 'to-come', 'to-come'], `${boards.length} rounds owed`);
       }
-      assert.deepEqual(viewOf({ retiredAt: iso(now - minutes(5)) }, { steps }).steps.map(s => s.reads), ['agent', 'to-come', 'to-come', 'to-come', 'to-come'], 'retired');
+      assert.deepEqual(viewOf({ retiredAt: iso(now - minutes(5)) }, { steps }).steps.map(s => s.reads), ['nobody', 'to-come', 'to-come', 'to-come', 'to-come'], 'retired: its agent\'s current step reads nobody, the link to-come');
     });
 
     await check('a step reading you carries opens, its link first, labelled GitHub only on the host github.com, then the owed round as its board\'s page; the current step carries them and its link too; no other step carries opens', () => {
