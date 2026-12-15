@@ -26,12 +26,15 @@ EOF
 - `state`: `done`, `now` (an agent is on it), `waiting` or `to-come`, the last when left out.
 - `pr`, `reason` and `waitsOn`: optional, at most 120 characters each. A merge step's `pr` is its pull request's URL.
 - `waitsOn`: `step:<id>` for a step of this work, `step:<key>/<id>` for another work's, `date:YYYY-MM-DD`, or free text.
+- `open`: optional, on a `you` step stored `waiting`: the https link where the person does it, at most 500 characters.
 
 **Move a step when it moves**, without sending the list again; `waiting` takes its reason:
 
 ```sh
-@TRACK@ step <key> <step id> done|now|waiting [reason...]
+@TRACK@ step <key> <step id> done|now|waiting [--open <url>] [reason...]
 ```
+
+**Give a link when a click outside the board is all the person has left to do** on their step (a PR to approve, a deploy to start): mark it `waiting --open <url>`, so the board turns it yellow and opens that page. Never give a link carrying a token or signature. A move without `--open` drops the link.
 
 A merge step naming a PR ticks itself once its PR merges: it takes no write, and a `step` on it is refused.
 

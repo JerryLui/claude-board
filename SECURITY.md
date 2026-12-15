@@ -462,16 +462,17 @@ design](#not-defended-by-design).
 
 The tap cookie (ADR 159) writes nothing. The secret authorizes every write, on this Mac; the session
 cookie authorizes a strictly smaller, closed
-set, the same on this Mac and away, enumerated in `PROTOCOL.md` "The browser session cookie". Six
+set, the same on this Mac and away, enumerated in `PROTOCOL.md` "The browser session cookie". Seven
 named lists carry it — `BOARD_COOKIE_ACTIONS`, `POMODORO_COOKIE_ACTIONS`, `STORE_COOKIE_ACTIONS`,
 `MISSION_COOKIE_ACTIONS` and `SESSION_COOKIE_ACTIONS` (a card's order, which an agent carries or
-does not) and `STREAM_COOKIE_ACTIONS` (a tab registered or beaten for on its browser's shared
+does not), `STEP_COOKIE_ACTIONS` (Done on a step of the PM's that waits on a link, the one track
+write a browser makes) and `STREAM_COOKIE_ACTIONS` (a tab registered or beaten for on its browser's shared
 stream, which reaches what holding a board's stream already does), all in `src/server.mjs` — and that they are named lists rather than an `/api/<thing>/*` prefix match is
 what keeps a route added later secret-only until someone widens it deliberately. The set reaches
 further than the name suggests: a browser holding only the cookie drives the whole pomodoro clock
 — every duration along with the notify toggle, the round-banner level, and the Master switch (`enabled`) — reports a
 board Attended or not, reports the reviewer's activity on a round (which moves a waiting round's deadline later, ADR 145,
-and answers nothing), and prunes the store.
+and answers nothing), ticks a step of the PM's that waits on a link, and prunes the store.
 
 The `attended` report and the round-banner level are why each of them has to be authenticated at
 all, and they are not the same
