@@ -65,13 +65,13 @@ import { readBoard, readBoardBlocks, readMission, writeBoard, writePage, readAss
 import { decodeSubmitImages, boardImageNames, imageContentType, IMAGE_NAME } from './images.mjs';
 import { ASSET_NAME, MERMAID_ASSET_NAME, SHARED_ASSETS, assetContentType } from './assets.mjs';
 import { createBrowserStreams, boardVersionOf } from './browser-stream.mjs';
-import { STREAM_WORKER_FILE, STREAM_WORKER_SOURCE } from './stream-worker.mjs';
+import { STREAM_WORKER_FILE, STREAM_WORKER_SOURCE, BOARD_TAB_DAEMON_EVENTS } from './stream-worker.mjs';
 import { readSecret, secretPath, secretMatches, sessionToken, sessionCookieMatches, tapCookieMatches, signInCookies, SECRET_HEADER } from './secret.mjs';
 import { readAway, isAwayHost } from './away.mjs';
 import { createHandoffStore, handoffTarget, recoveryCommand, awayCommand, HANDOFF_TOKEN_RE, HANDOFF_ORIGIN, AWAY_LINK_TTL_MS, DEFAULT_PORT, DEFAULT_WAIT_TIMEOUT_MS, waitCeilingMs } from './handoff.mjs';
 import { createSigninStore, signinRefusal, startSignin, SIGNIN_STARTED_PAGE, SIGNIN_SPENT_PAGE } from './signin-link.mjs';
 import { createBoard, addRound, amendRound, abandonOpenRounds, roundOwnedBy, roundFolder, folderOfRound, handOverRounds, applySubmit, buildPacket, roundAnswers, dropResolved, resolveComments, questionBlocks, SUPPRESSED, ANSWERS_DELIVERED, roundContentDrifted } from './board.mjs';
-import { renderBoardPage, renderRoundSection, renderBlock, groupCommentsByBlock, renderRefusalPage, renderListFromElsewherePage, renderSignInPage, boardForClient, holdStages, holdAllStages, holdRoundsOffScreen, renderStageFrames, stageShas, CSP, INDEX_CSP, SIGN_IN_CSP } from './render.mjs';
+import { renderBoardPage, roundTrackMarkup, renderRoundSection, renderBlock, groupCommentsByBlock, renderRefusalPage, renderListFromElsewherePage, renderSignInPage, boardForClient, holdStages, holdAllStages, holdRoundsOffScreen, renderStageFrames, stageShas, CSP, INDEX_CSP, SIGN_IN_CSP } from './render.mjs';
 import { buildThreadIndex, renderFlowPage, renderIndexPage, renderMissionsPage, renderTrackPage, renderThreadRows, folderName } from './indexpage.mjs';
 // The one shape rule for "is this round a full-viewport page" (ADR.md entry 33),
 // imported rather than restated so the push path and the page path can never
@@ -1712,12 +1712,14 @@ async function handlePostBoard(req, res, home, sse, stranded, stream, waiting, s
 }
 
 /** The track bar a board's page draws (src/render.mjs's renderBoardPage `track`): its linked
- * work's track (src/missions.mjs's workTrack), read only for a board linked to a work, so a
- * board with none reads nothing. A record that fails to read draws no bar and leaves the page. */
-function pageTrack(board, home) {
+ * work's track (src/missions.mjs's workTrack), read off the session watcher's snapshot
+ * `listed` as the Missions cards, the track page and Flow read it, so a step reads the same
+ * in all four. Read only for a board linked to a work, so a board with none reads nothing. A
+ * record that fails to read draws no bar and leaves the page. */
+function pageTrack(board, home, listed) {
   if (!board.mission) return null;
   try {
-    return workTrack(board.mission, { home });
+    return workTrack(board.mission, { home, listed });
   } catch (err) {
     console.error(`claude-board: mission ${board.mission} could not be read for board ${board.id}'s track bar: ${(err && err.message) || err}`);
     return null;
@@ -1731,7 +1733,9 @@ function pageTrack(board, home) {
  * (`pageTrack`), and the page openable from disk with no daemon and no credential at all.
  *
  * Every page answered here carries the track bar, the catch-up's included, so a tab's resync
- * redraws it (src/ui.mjs's applyRoundTrack); the archived file never does.
+ * redraws it (src/ui.mjs's applyRoundTrack); the archived file never does. `?track` answers
+ * the bar alone (src/render.mjs's roundTrackMarkup), empty for a board that draws none: a
+ * tab's repaint on each `missions` event (src/ui.mjs's refreshRoundTrack).
  *
  * The page as navigated holds every stage outside the round it opens on
  * (src/render.mjs's holdRoundsOffScreen, ADR 164): each such frame empty and marked
@@ -1762,7 +1766,7 @@ function pageTrack(board, home) {
  * stage that did not change. A browser that sends no `Sec-Fetch-Dest` gets the page as
  * navigated, and such a tab reloads each stage on screen once and shows the rounds off
  * screen empty until it is reloaded. */
-function handleGetPage(req, res, id, home, url) {
+function handleGetPage(req, res, id, home, url, sessions) {
   const stages = url.searchParams.get('stages');
   if (stages !== null && stages !== 'held') {
     const blocks = readBoardBlocks(id, home);
@@ -1771,7 +1775,8 @@ function handleGetPage(req, res, id, home, url) {
   }
   const board = readBoard(id, home);
   if (!board) return sendText(res, 404, 'board not found');
-  const track = pageTrack(board, home);
+  const track = pageTrack(board, home, sessions.listed());
+  if (url.searchParams.has('track')) return sendHtml(res, 200, track ? roundTrackMarkup(track) : '');
   if (stages === 'held') return sendHtml(res, 200, renderBoardPage(holdAllStages(board), { track }));
   const oldScript = req.headers['sec-fetch-dest'] === 'empty';
   const page = oldScript ? renderBoardPage(board, { stageHtml: true, track }) : renderBoardPage(holdRoundsOffScreen(board), { track });
@@ -3096,8 +3101,11 @@ function startHeartbeat(req, res, currentSecret) {
  * ADR 122), so its pushes hold each stage the tab already holds. A stream that declares
  * nothing is a tab opened before that script, still running it, and its pushes carry
  * every stage whole (buildRoundPushPayload's `wholeStages`): a held frame would leave
- * its stage blank until a reload. */
-function handleEvents(req, res, id, home, sse, stranded, url, currentSecret) {
+ * its stage blank until a reload.
+ *
+ * The daemon-wide `stream`'s `BOARD_TAB_DAEMON_EVENTS` ride along, as the browser's shared
+ * worker hands them to a board tab, so a tab on a stream of its own hears them too. */
+function handleEvents(req, res, id, home, sse, stranded, url, currentSecret, stream) {
   const board = readBoard(id, home);
   if (!board) return sendJson(res, 404, { error: 'board not found' });
   // Captured while the socket is unambiguously alive, because the cleanup below runs
@@ -3120,6 +3128,9 @@ function handleEvents(req, res, id, home, sse, stranded, url, currentSecret) {
   // `version` is the board's as this Watcher joins, read in the same turn it
   // subscribed: the page reads the board only when its own copy hashes otherwise.
   res.write(`event: watcher\ndata: ${JSON.stringify({ id: watcherId, version: boardVersionOf(board) })}\n\n`);
+  const daemonSub = stream.subscribe(res, (eventName, json) => {
+    if (BOARD_TAB_DAEMON_EVENTS.includes(eventName)) res.write(`event: ${eventName}\ndata: ${json}\n\n`);
+  });
   // A tab arriving holds any banner back at once, which is what makes "a tab that drops
   // and reconnects inside the grace window raises no banner" and "restarting the daemon
   // under an open board is silent" (criterion 4) true without a reconnect ever being a
@@ -3134,6 +3145,7 @@ function handleEvents(req, res, id, home, sse, stranded, url, currentSecret) {
   const cleanup = () => {
     clearInterval(heartbeat);
     sse.unsubscribe(id, watcherId);
+    stream.unsubscribe(daemonSub);
     // The disconnect hook: this Watcher is gone, so ask again whether anything is still
     // looking at this board. The last tab on a board with a round still awaited is
     // criterion 2, and the grace is what keeps a mere reconnect from being one. Fires on
@@ -3647,8 +3659,8 @@ async function handleMission(req, res, parts, home, stream, cache, heldSecret, l
       answer = setTrack(key, body, { home, listed, boardUrl: id => boardUrl(req, id) });
       holdLinkedBoards(key, home);
     }
-    else if (route === 'step') answer = moveStep(key, tail[1], body, { home });
-    else if (route === 'done') answer = tickStep(key, tail[1], body, { home });
+    else if (route === 'step') answer = moveStep(key, tail[1], body, { home, listed });
+    else if (route === 'done') answer = tickStep(key, tail[1], body, { home, listed });
     else if (route === 'seen') answer = { order: seenOrder(key, tail[1], body, { home }) };
     else if (route === 'resent') answer = { order: resentOrder(key, tail[1], { home }) };
     else answer = { order: ackOrder(key, tail[1], { home }) };
@@ -4208,7 +4220,7 @@ export function createRequestHandler({ home = boardHome(), secret: pinnedSecret,
         // Ahead of the board route, and disjoint from it by construction — see
         // handleGetAsset on why the two share a prefix at all.
         if (ASSET_NAME.test(parts[1])) return handleGetAsset(res, parts[1], home);
-        return handleGetPage(req, res, parts[1], home, url);
+        return handleGetPage(req, res, parts[1], home, url, sessions);
       }
 
       if (parts[0] === 'api' && parts[1] === 'board' && parts.length === 4) {
@@ -4257,7 +4269,7 @@ export function createRequestHandler({ home = boardHome(), secret: pinnedSecret,
           return await handleCollect(req, res, boardId, home, sessions);
         }
         if (req.method === 'GET' && action === 'events') {
-          return handleEvents(req, res, boardId, home, sse, stranded, url, currentSecret);
+          return handleEvents(req, res, boardId, home, sse, stranded, url, currentSecret, streamHub);
         }
         if (req.method === 'POST' && action === 'submit') {
           return await handleSubmit(req, res, boardId, home, sse, stranded, streamHub, waitingCache);

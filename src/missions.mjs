@@ -1129,9 +1129,9 @@ export function workTrack(key, { home = boardHome(), now = Date.now(), isAlive =
 }
 
 /** What a track write or a step move answers: `{ key, track }`, `track` as a view reads it
- * (`missionView`), never the list. */
-function trackAnswer(m, home, now) {
-  return { key: m.key, track: trackSummary(trackRead(m, home, now)) };
+ * (`missionView`) off the same `isAlive` and snapshot `listed`, never the list. */
+function trackAnswer(m, home, now, isAlive, listed) {
+  return { key: m.key, track: trackSummary(trackRead(m, home, now, isAlive, listed)) };
 }
 
 // --- writes ---------------------------------------------------------------------------
@@ -1318,7 +1318,7 @@ export function setTrack(key, body, { home = boardHome(), now = Date.now(), isAl
   m.steps = steps;
   touch(m, now);
   writeBinding(m, refs, { home, now });
-  return trackAnswer(m, home, now);
+  return trackAnswer(m, home, now, isAlive, listed);
 }
 
 /** `POST /api/mission/:key/step/:id`: moves one step, `{ state: 'done' | 'now' | 'waiting',
@@ -1328,7 +1328,7 @@ export function setTrack(key, body, { home = boardHome(), now = Date.now(), isAl
  * it drops the stored one. An unknown step is a 404; a released or retired work
  * (`assertTrackOpen`) and a merge step naming a PR, whose state is that PR's fact
  * (`factBound`), are a 409. Answers `{ key, track }` (`trackAnswer`). */
-export function moveStep(key, id, body, { home = boardHome(), now = Date.now() } = {}) {
+export function moveStep(key, id, body, { home = boardHome(), now = Date.now(), isAlive = pidAlive, listed = null } = {}) {
   assertMissionKey(key);
   assertObject(body, 'the body');
   assertOnly(body, ['state', 'reason', 'open', 'session'], 'the body');
@@ -1352,7 +1352,7 @@ export function moveStep(key, id, body, { home = boardHome(), now = Date.now() }
   else delete step.open;
   touch(m, now);
   writeMission(m, home);
-  return trackAnswer(m, home, now);
+  return trackAnswer(m, home, now, isAlive, listed);
 }
 
 /** `POST /api/mission/:key/step/:id/done`: the browser's Done beside a step's link, its one
@@ -1360,7 +1360,7 @@ export function moveStep(key, id, body, { home = boardHome(), now = Date.now() }
  * https `open`, as a move to done does (`moveStep`), dropping its reason and link; any other
  * step, and a released or retired work (`assertTrackOpen`), is a 409. An unknown step is a 404. Answers
  * `{ key, track }` (`trackAnswer`). */
-export function tickStep(key, id, body, { home = boardHome(), now = Date.now() } = {}) {
+export function tickStep(key, id, body, { home = boardHome(), now = Date.now(), isAlive = pidAlive, listed = null } = {}) {
   assertMissionKey(key);
   assertObject(body, 'the body');
   assertOnly(body, [], 'the body');
@@ -1377,7 +1377,7 @@ export function tickStep(key, id, body, { home = boardHome(), now = Date.now() }
   delete step.open;
   touch(m, now);
   writeMission(m, home);
-  return trackAnswer(m, home, now);
+  return trackAnswer(m, home, now, isAlive, listed);
 }
 
 /** `POST /api/mission/:key/launch`: the one check that keeps a mission to one live session.

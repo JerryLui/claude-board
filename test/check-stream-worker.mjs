@@ -280,6 +280,26 @@ await check('a tab registering again on a fresh port to the same worker, its fir
   assert.deepEqual(b.started[0].posts, ['watch', 'watch', 'unwatch'], 'the first registration\'s Watcher stayed on the daemon');
 });
 
+await check('a daemon-wide missions event reaches a board tab beside the tabs with no board, so a round\'s page repaints its track bar; every other daemon-wide event reaches only the tabs with no board', async () => {
+  const b = browser();
+  const heard = { board: [], index: [] };
+  for (const [name, board] of [['board', 'b_board'], ['index', null]]) {
+    const port = new b.SharedWorker(STREAM_WORKER_URL, { name: 'claude-board-stream' }).port;
+    port.onmessage = ev => { if (ev.data.type === 'event' && ev.data.event !== 'open' && ev.data.event !== 'watcher') heard[name].push([ev.data.event, ev.data.data]); };
+    port.postMessage({ type: 'hello', tab: `tab-${name}`, board, held: !!board, lock: null });
+  }
+  b.started[0].openStream('stream-1');
+  await settle();
+  for (const [event, data] of [['missions', { key: 'WORK', now: 1 }], ['waiting', { total: 2, now: 1 }], ['pomodoro', { now: 1 }]]) {
+    b.started[0].sources.at(-1).onmessage({ data: JSON.stringify({ to: null, event, data }) });
+  }
+  await settle();
+  assert.deepEqual(heard, {
+    board: [['missions', '{"key":"WORK","now":1}']],
+    index: [['missions', '{"key":"WORK","now":1}'], ['waiting', '{"total":2,"now":1}'], ['pomodoro', '{"now":1}']],
+  });
+});
+
 // A board tab's catch-up on each connect of its stream: the real page script in the DOM
 // stand-in, on the same stand-in worker, its pages served by a real daemon, and each read
 // it makes of the board counted.
