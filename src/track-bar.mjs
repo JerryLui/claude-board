@@ -6,6 +6,7 @@
 // stylesheet writes it as `--track-cell` and `--track-gap`, and the Flow tab's arrows are
 // drawn from it, so a step sits at the same offset in every full bar. Flow's full bar passes
 // `fold` and lays its columns by `plan`: the done steps' stack, the stops, then the "+N".
+// A linked stop names its step in `data-stop`.
 
 export function makeTrackStops() {
   var KIND_GLYPHS = {
@@ -122,11 +123,14 @@ export function makeTrackStops() {
       + (reason ? '<span class="track-reason">, ' + esc(reason) + '</span>' : '');
   }
 
+  // `link` is the stop's href, or `{ href, blank }`, blank opening it in a new tab.
   function stop(step, count, current, index, link) {
-    var tag = link ? 'a' : 'span';
+    var to = typeof link === 'string' ? { href: link } : link || { href: '' };
+    var tag = to.href ? 'a' : 'span';
     return '<' + tag + ' class="track-stop ' + (READ_CLASS[step.reads] || READ_CLASS['to-come']) + ' ' + (HOLDER_CLASS[step.holder] || HOLDER_CLASS.other)
       + (current ? ' track-current' : '') + '"' + (index ? ' data-i="' + index + '"' : '')
-      + (link ? ' href="' + esc(link) + '" aria-label="' + esc(stopName(step, count)) + '"' : '')
+      + (to.href ? ' href="' + esc(to.href) + '"' + (to.blank ? ' target="_blank" rel="noopener noreferrer"' : '')
+        + ' data-stop="' + esc(step.id) + '" aria-label="' + esc(stopName(step, count)) + '"' : '')
       + (count ? ' title="' + esc(stopName(step, count)) + '"' : '') + '>' + readingIcon(step) + '</' + tag + '>';
   }
 
