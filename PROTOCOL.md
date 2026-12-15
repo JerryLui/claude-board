@@ -947,7 +947,10 @@ POST /api/mission/:key/order        { kind: 'stop'|'comment', text? }: a card's 
 POST /api/mission/:key/order/:id/ack
                                     {}: the order was relayed
 POST /api/mission/:key/track        { steps }: set the work's track whole. Secret only
-POST /api/mission/:key/step/:id     { state, reason? }: move one step. Secret only
+POST /api/mission/:key/step/:id     { state, reason?, open? }: move one step. Secret only
+POST /api/mission/:key/step/:id/done
+                                    {}: the browser's Done on a step waiting by its link;
+                                    the cookie may post it
 POST /api/sessions                  { intervalMs, sessions }: the session watcher's full
                                     snapshot, held in memory -> see "The session routes".
                                     Secret only
@@ -1099,6 +1102,7 @@ Every write it reaches, on both origins, as the closed sets in `src/server.mjs` 
 |---|---|
 | `/api/board/:id/` | `submit`, `attended`, `activity` |
 | `/api/mission/:key/` | `order` (a `pm` order wants the secret), `recheck` |
+| `/api/mission/:key/step/:id/` | `done` |
 | `/api/session/:id/` | `order` |
 | `/api/stream/:id/` | `watch`, `unwatch`, `beat` |
 | `/api/pomodoro/` | `ensure`, `pause`, `resume`, `reset`, `settings`, `preview`, `notifyTest`, `forward`, `restart` |
@@ -2143,12 +2147,13 @@ either.
 ### The track
 
 A work's track is its landing's steps, in order, stored on its record as `steps` and written by
-these two routes alone: `steps` on `POST /api/mission/:key` is a 400, so a plain write never drops
+these three routes alone: `steps` on `POST /api/mission/:key` is a 400, so a plain write never drops
 or rewrites the list. `bin/track.mjs` is the command a session writes them through.
 
 ```
 POST /api/mission/:key/track        { steps: [Step], session? } -> { key, track }
-POST /api/mission/:key/step/:id     { state: 'done' | 'now' | 'waiting', reason?, session? } -> { key, track }
+POST /api/mission/:key/step/:id     { state: 'done' | 'now' | 'waiting', reason?, open?, session? } -> { key, track }
+POST /api/mission/:key/step/:id/done {} -> { key, track }
 
 Step = { id,                         // ^[A-Za-z0-9_-]{1,40}$, unique in the list
          label,                      // at most 60 characters, not blank
@@ -2157,13 +2162,17 @@ Step = { id,                         // ^[A-Za-z0-9_-]{1,40}$, unique in the lis
          state?,                     // 'done' | 'now' | 'waiting' | 'to-come', to-come when absent
          pr?,                        // '<repo>#<number>' or a GitHub pull request URL
          reason?, waitsOn?,          // pr, reason and waitsOn at most 120 characters each
+         open?,                      // an https link, at most 500 characters, on a step held by
+                                     // 'you' and stored waiting: where the PM does the step
          doneAt? }                   // an ISO time, kept on a done step only
 ```
 
 `track` sets the whole list, at most 20 steps; a malformed one is a 400 naming its first fault (the
 step's index and id, then the field) and writes nothing. A step id the stored list holds keeps its
 stored `state` and `doneAt`, and its `reason` when the write gives none and the state kept is
-waiting; a new step set done without `doneAt` is stamped now. `waitsOn` reads `step:<id>` as a step
+waiting, its `open` too while the step is held by `you`; a step whose state, given or kept, is not
+waiting keeps no `open`, and an `open` that is not https, is over 500 characters or sits on a step
+another holder holds is a 400 naming it. A new step set done without `doneAt` is stamped now. `waitsOn` reads `step:<id>` as a step
 of the same work, `step:<key>/<id>` as another work's, `date:YYYY-MM-DD` as a date, and anything
 else as free text; a `step:` or `date:` off its form is a 400, a link to a step not stored is not.
 A merge step's PR joins the work's `prs` when absent, as `{ repo, number, url }` with the repo name
@@ -2178,12 +2187,19 @@ name the write gives, so a merge step read done stays done at its first time. `n
 dropped, so a list read writes back as read.
 
 `step` moves one step: `waiting` needs its `reason`; a move to `done` or `now` without one drops the
-stored reason. `done` stamps `doneAt` once, a repeat keeping it; leaving done drops it. An unknown
+stored reason. `open` goes only with a `waiting` move, under the checks `track` makes, and a move
+without it drops the stored link. `done` stamps `doneAt` once, a repeat keeping it; leaving done drops it. An unknown
 step is a 404, a bad state a 400. A merge step naming a PR is a 409 on `step`: its state is its PR's.
 
-Both are a 409 on a work stored released, or retired, writing nothing, and `step` a 404 on a work
-not stored. A hand-started work that reads `released` only for having no step left takes both: its
-session can add the step it missed. Both answer `{ key, track }`, `track` as a view carries it, never the list. `session`,
+`done` is the browser's one write to a track: the Done beside a step's link in Flow's "On you
+now", by the cookie or the secret. It ticks a step held by `you`, stored waiting with an https
+`open`, as a move to `done` does, dropping its reason and link; any other step is a 409, an unknown
+one a 404. Like every mission write it publishes `missions` on the daemon-wide stream, so every
+open view follows.
+
+All three are a 409 on a work stored released, or retired, writing nothing, and `step` and `done` a
+404 on a work not stored. A hand-started work that reads `released` only for having no step left takes `track` and `step`: its
+session can add the step it missed. All three answer `{ key, track }`, `track` as a view carries it, never the list. `session`,
 `{ id?, under? }` with `under` at most 8 `{ pid, procStart }`, names the caller: on `track`, the
 session the watcher's snapshot lists as the nearest process in `under`, by pid and start, else
 under `id`.
