@@ -1,4 +1,5 @@
-// skills/claude-board/SKILL.md check: this repo ships the one copy of the mechanism —
+// skills/claude-board/SKILL.md check, and skills/track/SKILL.md's at the end of this file:
+// this repo ships the one copy of the mechanism —
 // the manual for the `ask` tool (ADR.md entries 11 and 102) — so for the first time since
 // entry 5 the suite has a real subject for src/prose-check.mjs rather than only a fixture.
 //
@@ -18,8 +19,12 @@
 // drift silently.
 
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { STEP_MOVES, setTrack, upsertMission } from '../src/missions.mjs';
 import { checkProseFile, formatFailures, parseBlockShapes, parsePacketStatuses } from '../src/prose-check.mjs';
 import { check, configure, finish } from './support.mjs';
 
@@ -404,6 +409,130 @@ check('the disclosure checks fail on a README that lost the menu-bar paragraph',
   const stripped = readme.replace(/### The menu bar item and the timer[\s\S]*?survives logout and reinstall\.\n/, '');
   fails(disclosesMenuBar, stripped);
   fails(namesMenuBarOptOut, stripped);
+});
+
+// --- the track skill (ADR 166) ----------------------------------------------------------
+// skills/track/SKILL.md is the one place a session learns bin/track.mjs, so it is bound to
+// the live command and the live step vocabulary the way the manual is bound to the shim. It
+// also rides in every session's skill list, so its cost is capped: one description line, a
+// body under 40 lines. And it is read where the config repo's doc check scans every installed
+// skill for the words that name the session launcher, so it carries none of them.
+const TRACK_PATH = fileURLToPath(new URL('../skills/track/SKILL.md', import.meta.url));
+const TRACK_BIN = fileURLToPath(new URL('../bin/track.mjs', import.meta.url));
+const trackSkill = readFileSync(TRACK_PATH, 'utf8');
+const TRACK_CMD = '@TRACK@';
+
+const costsOneLine = text => {
+  const parts = text.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/);
+  assert.ok(parts, 'the skill opens on a frontmatter block');
+  const head = parts[1].split('\n');
+  assert.deepEqual(head.map(l => l.slice(0, l.indexOf(':'))), ['name', 'description'], 'the frontmatter is the name and one description line');
+  assert.equal(head[0], 'name: track');
+  const body = parts[2].replace(/\n$/, '').split('\n').length;
+  assert.ok(body < 40, `the body runs ${body} lines, over the cap of 39`);
+};
+const LAUNCHER_WORDS = /\bmissions?\b|\bmaster[ -]chief\b|\bCLAUDE_MISSION\b/i;
+const namesNoLauncher = text => {
+  assert.doesNotMatch(text, LAUNCHER_WORDS, 'the track skill names the session launcher');
+  assert.doesNotMatch(text, /~\/\.claude\/|references\//, 'the track skill names a config path no install creates');
+};
+check('the track skill costs one description line and a body under 40 lines', () => costsOneLine(trackSkill));
+check('the track skill names no launcher word and no config path', () => namesNoLauncher(trackSkill));
+
+const usage = spawnSync(process.execPath, [TRACK_BIN], { encoding: 'utf8' });
+const trackForms = usage.stderr.split('\n')
+  .map(l => l.match(/node bin\/track\.mjs (\w+ <key>.*)$/)?.[1])
+  .filter(Boolean);
+const documentsEveryForm = text => {
+  const missing = trackForms
+    .map(form => `${TRACK_CMD} ${form.startsWith('step ') ? form : form.match(/^\w+ <key>/)[0]}`)
+    .filter(form => !text.includes(form));
+  assert.deepEqual(missing, [], `the track skill lacks the command's forms: ${missing.join(', ')}`);
+};
+check('bin/track.mjs answers its usage, three forms, exit 64', () => {
+  assert.equal(usage.status, 64);
+  assert.equal(trackForms.length, 3, usage.stderr);
+});
+check('the track skill shows every form bin/track.mjs takes, the step move in full', () => documentsEveryForm(trackSkill));
+// The board's own vocabulary, read from what it refuses: a track write names the values a
+// field takes, and the step cap, in its refusal.
+const trackRefusal = steps => {
+  const home = mkdtempSync(path.join(tmpdir(), 'claude-board-skill-refusal-'));
+  try {
+    upsertMission('REFUSED', {}, { home });
+    setTrack('REFUSED', { steps }, { home });
+  } catch (err) {
+    return err.message;
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+  return assert.fail(`setup: the board took ${JSON.stringify(steps).slice(0, 80)}`);
+};
+const SOUND_STEP = { id: 'x', label: 'X', kind: 'merge', holder: 'you' };
+const valuesOf = field => trackRefusal([{ ...SOUND_STEP, [field]: '?' }]).split(' must be one of ')[1].split(', ');
+const documentsTrackVocabulary = text => {
+  const named = values => values.filter(v => !text.includes(`\`${v}\``));
+  for (const [what, values] of [['kinds', valuesOf('kind')], ['holders', valuesOf('holder')], ['states', valuesOf('state')], ['moves', STEP_MOVES]]) {
+    assert.ok(values.length > 1, `setup: the board's step ${what}`);
+    assert.deepEqual(named(values), [], `undocumented step ${what}`);
+  }
+  const cap = Number(/over (\d+) entries/.exec(trackRefusal(Array(1000).fill(SOUND_STEP)))[1]);
+  assert.ok(norm(text).includes(`At most ${cap} steps`), `the cap of ${cap} steps`);
+  for (const form of ['`step:<id>`', '`step:<key>/<id>`', '`date:YYYY-MM-DD`']) assert.ok(text.includes(form), `the waitsOn form ${form}`);
+};
+check('the track skill names every step kind, holder, state and move, the step cap and the three waitsOn forms', () => documentsTrackVocabulary(trackSkill));
+const TRACK_RULES = {
+  'a track is set at a grill\'s close from a Runbook of two or more landing steps': {
+    patterns: [/set the track at a grill's close\*\* when the spec's Runbook has two or more landing steps/i],
+    lost: ['the when rule', /at a grill's close/g],
+  },
+  'a step is moved when it moves': {
+    patterns: [/move a step when it moves/i],
+    lost: ['the move rule', /Move a step when it moves/g],
+  },
+  'a merge step naming a PR ticks itself and takes no write': {
+    patterns: [/a merge step naming a PR ticks itself once its PR merges: it takes no write/i],
+    lost: ['the merge rule', /ticks itself/g],
+  },
+  'a refusal is exit 2 with its fault on stderr': {
+    patterns: [/exit 2 is a refusal: the fault, naming the step and the field, is on stderr/i],
+    lost: ['the refusal', /Exit 2/g],
+  },
+  'the whole list is read only when needed': {
+    patterns: [/read the whole list, only when you need it/i],
+    lost: ['the read rule', /only when you need it/g],
+  },
+};
+for (const [rule, { patterns }] of Object.entries(TRACK_RULES)) {
+  check(`the track skill states that ${rule}`, () => statesAll(patterns)(trackSkill));
+}
+const exampleTrack = text => JSON.parse(text.match(/<<'EOF'\n([\s\S]*?)\nEOF/)[1]);
+const boardTakes = steps => {
+  const home = mkdtempSync(path.join(tmpdir(), 'claude-board-skill-track-'));
+  try {
+    upsertMission('EXAMPLE', {}, { home });
+    return setTrack('EXAMPLE', { steps }, { home }).track;
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+};
+check('the track skill\'s example list is one the board stores', () => {
+  assert.equal(boardTakes(exampleTrack(trackSkill)).count, exampleTrack(trackSkill).length);
+});
+
+check('the track skill checks fail on a skill that drifted', () => {
+  fails(costsOneLine, trackSkill.replace(/^(description: .*)$/m, '$1\nwhen_to_use: always'));
+  const bodyLines = trackSkill.split('\n---\n')[1].replace(/\n$/, '').split('\n').length;
+  fails(costsOneLine, trackSkill.replace(/\n$/, `${'\nmore.'.repeat(40 - bodyLines)}\n`), /40/);
+  fails(namesNoLauncher, trackSkill.replace('the work\'s key', 'the mission\'s key'));
+  fails(namesNoLauncher, `${trackSkill}\nSee ~/.claude/references/tickets.md.\n`);
+  fails(documentsEveryForm, trackSkill.replace(/done\|now\|waiting \[reason\.\.\.\]/, 'done|now [reason...]'));
+  fails(documentsTrackVocabulary, trackSkill.replace(/`click`/g, '`tap`'));
+  fails(documentsTrackVocabulary, trackSkill.replace('`date:YYYY-MM-DD`', '`a date`'));
+  for (const { patterns, lost: [, pattern] } of Object.values(TRACK_RULES)) {
+    fails(statesAll(patterns), trackSkill.replace(pattern, ''));
+  }
+  assert.throws(() => boardTakes(exampleTrack(trackSkill.replace('"kind": "deploy"', '"kind": "ship"'))), /kind/);
 });
 
 await finish(null, { failText: n => `${n} failure(s)` });

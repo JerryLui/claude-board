@@ -1,14 +1,14 @@
 # Installing by hand
 
 A first board to try once `install.sh` has run, then four pieces it cannot do on its own: the
-board manual it writes only when it runs, the skills already on this machine that could route
+board manual and the track skill it writes only when it runs, the skills already on this machine that could route
 their questions to the board, the optional session-start hook it never writes, and answering one
 Mac's boards from another.
 
 ## Your first board
 
 Three steps, from the clone. None changes what `install.sh` installs, which stays the manual
-alone.
+and the track skill.
 
 1. **Run the demo.** `npm run demo` posts the sample board to your daemon and opens it: the
    daemon, the secret and the browser hop work if it opens.
@@ -31,22 +31,34 @@ alone.
    A new session then has `/grill-example`. It is yours to edit; a plugin install copies it
    from its own checkout ([README](README.md), "An example skill").
 
-## Refreshing the board manual
+## Refreshing the board manual and the track skill
 
 `skills/claude-board/SKILL.md`, the manual for the `ask` tool, is copied to
 `~/.claude/skills/claude-board/SKILL.md` by step 6 of `install.sh`, and to
-`~/.agents/skills/claude-board/SKILL.md` when Codex is installed. The copies are what the
-agent reads (Claude Code and OpenCode the first, Codex the second), so editing the clone
-changes nothing on a machine that already installed. Re-run `install.sh`, or copy the one
-file:
+`~/.agents/skills/claude-board/SKILL.md` when Codex is installed. The same step writes
+`skills/track/SKILL.md`, the skill for `bin/track.mjs`, to `~/.claude/skills/track/SKILL.md`
+and `~/.agents/skills/track/SKILL.md`, with every `@TRACK@` replaced by the command as this
+Mac runs it: the node the install pinned and this clone's `bin/track.mjs`. The copies are
+what the agent reads (Claude Code and OpenCode the first, Codex the second), so editing the
+clone changes nothing on a machine that already installed. Re-run `install.sh`, or copy the
+manual by hand:
 
 ```sh
 cp skills/claude-board/SKILL.md ~/.claude/skills/claude-board/SKILL.md
 cp skills/claude-board/SKILL.md ~/.agents/skills/claude-board/SKILL.md   # Codex
 ```
 
+The track skill takes `install.sh`: a plain copy keeps `@TRACK@`, which runs nothing.
+
 Make the edit in the clone: a reinstall overwrites the installed copy rather than
-preserving it, and `test/check-install.mjs` asserts the two are byte-identical.
+preserving it. `test/check-install.mjs` asserts the manual's copy is byte-identical, and the
+track skill's the clone's with only its command written in.
+
+Which copy is the install's is read off the marker line each file opens with (`<!-- Copied
+by install.sh from the clone's skills/<name>/SKILL.md`). A `SKILL.md` at either path
+without it is a personal skill of the same name: `install.sh` leaves it byte for byte and
+warns, and `uninstall.sh` leaves it too. To install the board's skill there, move yours away
+and run `install.sh` again.
 
 ## Routing existing skills to the board — optional, ask first
 
@@ -65,8 +77,9 @@ prose describing an interview, a review round, or a set of options.
 
 Four exclusions, each of which makes an edit worse than no edit:
 
-- `~/.claude/skills/claude-board/` — `install.sh` overwrites it on every run. Edits there
-  are lost without a word. The clone is where that file changes.
+- `~/.claude/skills/claude-board/` and `~/.claude/skills/track/` — `install.sh` overwrites
+  the copies it wrote on every run. Edits there are lost without a word. The clone is where those files
+  change.
 - Anything under `~/.claude/plugins/` — a plugin update overwrites the edit the same way,
   and the reader did not author the file.
 - A caller that runs unattended (a cron line, `claude -p`, CI). The board refuses a headless

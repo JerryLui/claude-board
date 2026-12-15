@@ -91,10 +91,10 @@ start a new one.
 ### Codex and OpenCode
 
 The same install, no extra step. With `codex` on your `PATH`, `install.sh` runs
-`codex mcp add` and copies the manual to `~/.agents/skills/claude-board/`, where Codex
-looks for skills. With `opencode` on your `PATH`, it adds a `claude-board` entry to
+`codex mcp add` and copies the manual and the track skill to `~/.agents/skills/`, where
+Codex looks for skills. With `opencode` on your `PATH`, it adds a `claude-board` entry to
 `~/.config/opencode/opencode.json` (OpenCode merges that file with any `opencode.jsonc`
-beside it, which is never touched), and OpenCode reads the manual straight from
+beside it, which is never touched), and OpenCode reads both skills straight from
 `~/.claude/skills/`. Both registrations carry `CLAUDE_BOARD_CLIENT`, the declaration
 the board needs from a client that, unlike Claude Code, exports nothing an MCP server
 can read to tell an interactive session from a scripted one.
@@ -132,17 +132,19 @@ time from the board's own assets, never a CDN.
 
 ### What it touches
 
-About seven places, all under your home directory:
+About eight places, all under your home directory:
 `~/Applications/claude-board.app` (the launcher), `~/Library/LaunchAgents/claude-board.plist`
 (the launchd job), `~/Library/Application Support/claude-board/` (the board store, your
 review history), `~/.config/claude-board/secret` (the local auth secret),
 `~/.claude/skills/claude-board/` (the manual Claude Code and OpenCode read),
+`~/.claude/skills/track/` (the track skill, naming this clone's `bin/track.mjs`),
 `~/Library/Logs/claude-board/` (logs), and each client's own MCP registration
 (`claude mcp add`, `codex mcp add`, one key in `~/.config/opencode/opencode.json`). With
-Codex found, one more: `~/.agents/skills/claude-board/`, its copy of the manual. No sudo,
+Codex found, two more: `~/.agents/skills/claude-board/` and `~/.agents/skills/track/`, its
+copies of the two skills. No sudo,
 no network beyond the loopback checks of the daemon it started.
 
-A plugin install adds an eighth: `~/Library/Application Support/claude-board-checkout`,
+A plugin install adds a ninth: `~/Library/Application Support/claude-board-checkout`,
 a code copy `install.sh` makes and re-runs from. Claude Code sweeps old plugin versions
 from its cache, so nothing durable may point into it. The plugin itself registers no
 MCP server and no manual: a plugin-registered server would rename the `ask` tool, so
@@ -389,7 +391,8 @@ bash uninstall.sh
 
 Removes the launchd job, its plist, the MCP registrations (Claude Code, Codex, and the
 one key in OpenCode's config), the launcher bundle with its LaunchServices record, and
-every installed copy of the manual. It names what it deliberately leaves: the store, the
+every copy of the manual and the track skill it installed, leaving a personal skill of the
+same name. It names what it deliberately leaves: the store, the
 secret, the away setting (turn away off first), the logs. Safe to run twice, and on a machine that never had it.
 
 From a plugin install with no clone around:

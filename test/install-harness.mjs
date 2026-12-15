@@ -312,15 +312,17 @@ if (!await waitForHealthy(healthPort, 5000)) {
 // ever broke, rotate) the REAL ~/.config/claude-board/secret on this machine.
 export const secretFile = path.join(workDir, 'config', 'claude-board', 'secret');
 
-// install.sh step 6 copies the board's manual into a personal skills directory. Seamed
-// for the same reason the secret above is: without it, every run of this suite would
-// write into the real ~/.claude/skills on the developer's machine.
+// install.sh step 6 copies the board's manual and the track skill into a personal skills
+// directory. Seamed for the same reason the secret above is: without it, every run of this
+// suite would write into the real ~/.claude/skills on the developer's machine.
 export const skillsDir = path.join(workDir, 'skills');
 export const installedSkill = path.join(skillsDir, 'claude-board', 'SKILL.md');
+export const installedTrackSkill = path.join(skillsDir, 'track', 'SKILL.md');
 // The two other client surfaces step 5 and step 6 write, seamed for the same reason:
-// the Codex copy of the manual (~/.agents/skills) and OpenCode's global config file.
+// the Codex copies of the skills (~/.agents/skills) and OpenCode's global config file.
 const agentsSkillsDir = path.join(workDir, 'agents-skills');
 export const installedAgentsSkill = path.join(agentsSkillsDir, 'claude-board', 'SKILL.md');
+export const installedAgentsTrackSkill = path.join(agentsSkillsDir, 'track', 'SKILL.md');
 const opencodeDir = path.join(workDir, 'opencode');
 export const opencodeConfig = path.join(opencodeDir, 'opencode.json');
 
@@ -428,6 +430,7 @@ const REAL_PATHS = [
   // fell back to ~/.claude/skills. Exactly the APP_DIR incident of 2026-08-01, one seam
   // later. A new seam belongs on this list the moment it exists, not after it bites.
   path.join(process.env.HOME || '/nonexistent', '.claude', 'skills', 'claude-board', 'SKILL.md'),
+  path.join(process.env.HOME || '/nonexistent', '.claude', 'skills', 'track', 'SKILL.md'),
 ];
 const realPathsBefore = REAL_PATHS.map(p => existsSync(p));
 

@@ -1993,18 +1993,20 @@ body.home-page .mode-toggle:disabled { opacity: 0.5; cursor: default; }
 .mission-badge[data-col="stalled"] { color: var(--critical); background: var(--critical-soft); border-color: var(--critical-border); }
 .mission-badge[data-col="released"] { color: var(--good); background: var(--panel); }
 /* A mission card is as tall as its text, in a list's density: a grey line with its key
-   and phase and its age at the right, the title (13px medium), then the summary, waiting
-   on and next. The title, summary and waiting on stop at two lines, next at one, each
-   ending in an ellipsis, and one fold per card ('.mission-more') shows every field whole;
-   it takes no room while nothing is cut. The foot holds small chips (queued, tab, your
-   turn, PRs) and any Fire or Merge button. The whole card opens its board, so it carries
+   and phase and its age at the right, the title (13px medium), the folded track bar when
+   its work has a track, then one line ('.mission-line'), like the bar a link to the work's
+   track page lifted over the card's own link. The title and the line stop at
+   two lines, each ending in an ellipsis, and one fold per card ('.mission-more') shows
+   them whole; it takes no room while nothing is cut. The foot holds small chips (the
+   current step's holder and PR, queued, tab, your turn, PRs) and any Fire or Merge
+   button. The whole card opens its board, so it carries
    no Open board button: the title is a real link ('.mission-link') whose box stretches over
    the card, and the chips, buttons, fold and forms sit above it. Stop sits where the age
    does and shows only on the card's hover or focus, while its question is open, right
    after Keep or Escape hands it the focus, and always on a screen with no hover; the age
    hides under it. */
-.mission-card { --mc-pad: 10px; --mc-title-lh: 18px; --mc-mono-lh: 16px; --mc-text-lh: 17px; --mc-label-lh: 17px;
-  --mc-fact-lh: 17px; --mc-chip: 20px; --mc-btn: 24px;
+.mission-card { --mc-pad: 10px; --mc-title-lh: 18px; --mc-mono-lh: 16px; --mc-text-lh: 17px;
+  --mc-fact-lh: 17px; --mc-btn: 24px;
   position: relative; background: var(--panel); border: 1px solid var(--hairline); border-radius: 8px;
   padding: var(--mc-pad) 12px; min-width: 0; overflow-wrap: anywhere;
   transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease); }
@@ -2024,13 +2026,10 @@ body.home-page .mode-toggle:disabled { opacity: 0.5; cursor: default; }
 .mission-title { font-size: 13px; line-height: var(--mc-title-lh); font-weight: 500; color: var(--ink); }
 .mission-summary { margin: 4px 0 0; color: var(--ink-2); font-size: 12px; line-height: var(--mc-text-lh); }
 .mission-fact { margin: 5px 0 0; color: var(--ink-2); font-size: 12px; line-height: var(--mc-fact-lh); }
-.mission-label { color: var(--muted); margin-right: 5px; line-height: var(--mc-label-lh); }
-.mission-title, .mission-summary, .mission-waiting, .mission-next { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
-.mission-title, .mission-summary, .mission-waiting { -webkit-line-clamp: 2; }
-.mission-next { -webkit-line-clamp: 1; }
-.mission-text:has(> .mission-more[open]) :is(.mission-title, .mission-summary, .mission-waiting, .mission-next) { display: block; -webkit-line-clamp: none; overflow: visible; }
-/* A merge's digest shows whole: the card's Merge opens the brief it sums up. */
-.mission-summary[data-digest] { display: block; -webkit-line-clamp: none; overflow: visible; }
+.mission-line { display: block; position: relative; margin: 5px 0 0; color: var(--ink); font-size: 12px; line-height: var(--mc-text-lh); text-decoration: none; border-radius: var(--r-sm); }
+.mission-title, .mission-summary, .mission-line-text { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; -webkit-line-clamp: 2; }
+.mission-text:has(> .mission-more[open]) :is(.mission-title, .mission-summary, .mission-line-text) { display: block; -webkit-line-clamp: none; overflow: visible; }
+.mission-card .track-bar { position: relative; margin-top: 7px; }
 .mission-more { margin-top: 5px; font-size: 11.5px; line-height: var(--mc-mono-lh); }
 .mission-more > summary { display: inline-block; cursor: pointer; color: var(--muted); list-style: none; border-radius: var(--r-sm); }
 .mission-more > summary::-webkit-details-marker { display: none; }
@@ -2040,9 +2039,11 @@ body.home-page .mode-toggle:disabled { opacity: 0.5; cursor: default; }
 .mission-more > summary:focus-visible { outline: none; box-shadow: var(--ring); }
 .mission-more[data-fits] { display: none; }
 .mission-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 8px; }
-.mission-tag, .mission-pr { display: inline-flex; align-items: center; gap: 4px; height: var(--mc-chip); box-sizing: border-box; padding: 0 7px;
+.mission-tag, .mission-pr { display: inline-flex; align-items: center; gap: 4px; height: 20px; box-sizing: border-box; padding: 0 7px;
   border-radius: var(--r-pill); border: 1px solid var(--hairline-2); font-size: 11.5px; line-height: 1; white-space: nowrap;
   color: var(--ink-2); text-decoration: none; }
+.mission-pr { min-width: 0; max-width: 100%; }
+.mission-pr > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .mission-pr:hover { border-color: var(--accent); color: var(--ink); }
 .mission-pr i { font-style: normal; font-weight: 700; color: var(--muted); }
 .mission-pr[data-state="green"] i { color: var(--good); }
@@ -2103,8 +2104,149 @@ body.home-page .mode-toggle:disabled { opacity: 0.5; cursor: default; }
   background: var(--warning-soft); border: 1px solid var(--warning-border); border-radius: var(--r-sm); }
 .missions-notice b { color: var(--warning); }
 /* comment mode: a card is the thing a note lands on */
-body.comment-mode .mission-card { cursor: pointer; }
-body.comment-mode .mission-card:hover { border-color: var(--accent); }
+body.comment-mode .mission-card:not([data-no-orders]) { cursor: pointer; }
+body.comment-mode .mission-card:not([data-no-orders]):hover { border-color: var(--accent); }
+
+/* The track bar (src/track-bar.mjs), one vocabulary in every view. A stop's reading is told
+   without colour: done and waits-on-you are filled, an agent's is outlined on a soft fill,
+   held, clock and broken have a dashed edge and their own icon, to-come a thin edge; the
+   current stop is larger. The folded form drops the stops after the current one into its
+   "+N" as its width runs out: each width below shows one stop fewer and the "+N" counting
+   the rest, sized for a pill of two digits, a 30px current stop and 22px stops 4px apart.
+   Everywhere else a stop is 24px and the current one a cell wide. The full form puts every stop in a --track-cell column with a --track-gap column after it
+   (src/track-bar.mjs's one pitch, which the Flow tab's arrows read too), packed from the
+   left and wrapping onto rows a cell tall and the gap apart, the pitch down as across, so a step sits at the same offset on a round's
+   page, the track page and a Flow line, and a connector is never stretched. On a phone the
+   bars outside Flow close the gap to 10px, fitting seven stops to a round's row; Flow keeps
+   22px, its arrows drawn from it and its map scrolling in its own box. */
+.track-bar[data-form="full"], .flow-grid { --track-cell: 34px; --track-gap: 22px; }
+@media (width <= 560px) {
+  .track-bar[data-form="full"]:not(.flow-stops > *) { --track-gap: 10px; }
+}
+.track-bar { display: block; color: inherit; text-decoration: none; border-radius: var(--r-sm); }
+a.track-bar:focus-visible, a.mission-line:focus-visible, .track-bar[data-form="full"] a.track-stop:focus-visible, .flow-item-link:focus-visible,
+.flow-map:focus-visible, a.flow-title:focus-visible, .round-track-open:focus-visible, .track-back:focus-visible { outline: none; box-shadow: var(--ring); }
+.track-bar[data-form="folded"] { container: track-fold / inline-size; }
+.track-row { display: flex; align-items: center; min-height: 30px; }
+.track-bar[data-form="full"] .track-row { display: grid; grid-template-columns: repeat(auto-fill, var(--track-cell) var(--track-gap));
+  grid-auto-rows: var(--track-cell); justify-content: start; align-items: center; justify-items: center; row-gap: var(--track-gap); min-height: 0; }
+.track-ic { flex: none; width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.track-gap { flex: 1 1 0; min-width: 4px; height: 2px; background: var(--hairline-2); }
+.track-bar[data-form="full"] .track-gap { justify-self: stretch; min-width: 0; margin-inline: calc((24px - var(--track-cell)) / 2); }
+.track-gap.is-done { background: var(--good); }
+.track-done { flex: none; display: inline-flex; align-items: center; gap: 3px; height: 20px; padding: 0 7px; border-radius: var(--r-pill);
+  color: var(--good); background: var(--good-soft); font-size: 11.5px; font-weight: 600; }
+.track-done .track-ic { width: 10px; height: 10px; stroke-width: 2; }
+.track-stop { flex: none; display: inline-grid; place-items: center; box-sizing: border-box; width: 24px; height: 24px; border-radius: 50%;
+  border: 1px solid var(--hairline-2); color: var(--muted); background: var(--panel); }
+.track-stop.track-current { width: 34px; height: 34px; border-width: 2px; }
+.track-stop.track-current .track-ic { width: 17px; height: 17px; }
+.track-bar[data-form="folded"] .track-stop { width: 22px; height: 22px; }
+.track-bar[data-form="folded"] .track-stop.track-current { width: 30px; height: 30px; }
+.track-bar[data-form="folded"] .track-stop.track-current .track-ic { width: 15px; height: 15px; }
+.track-bar[data-form="full"] .track-stop { position: relative; z-index: 1; }
+.track-bar[data-form="full"] a.track-stop { text-decoration: none; }
+.track-bar[data-form="full"] a.track-stop::before { content: ""; position: absolute; inset: -10px; }
+.track-stop.reads-done { border-color: var(--good); background: var(--good); color: var(--panel); }
+.track-stop.reads-you { border-color: var(--warning); background: var(--warning); color: var(--panel); }
+.track-stop.reads-agent { border: 1.5px solid var(--accent); background: var(--accent-soft); color: var(--accent); }
+.track-stop:is(.reads-held, .reads-clock) { border: 1.5px dashed var(--muted); }
+.track-stop.reads-broken { border: 1.5px dashed var(--critical); color: var(--critical); }
+.track-stop.reads-to-come.holder-you { border-color: var(--warning-border-strong); }
+.track-stop.reads-to-come.holder-agent { border-color: var(--accent-underline); }
+.track-stop.track-current:is(.reads-agent, .reads-held, .reads-clock, .reads-broken) { border-width: 2px; }
+@media (prefers-reduced-motion: no-preference) {
+  .track-stop.reads-agent { animation: track-pulse 2.4s ease-in-out infinite; }
+}
+@keyframes track-pulse { 50% { opacity: 0.55; } }
+.track-more { display: none; flex: none; margin-left: 6px; color: var(--muted); font-size: 11.5px; font-weight: 600; }
+.track-more.track-rest { display: inline; }
+@container track-fold (max-width: 291.9px) { .track-row > [data-i="7"], .track-more[data-cut="7"] { display: none; } .track-more[data-cut="6"] { display: inline; } }
+@container track-fold (max-width: 265.9px) { .track-row > [data-i="6"], .track-more[data-cut="6"] { display: none; } .track-more[data-cut="5"] { display: inline; } }
+@container track-fold (max-width: 239.9px) { .track-row > [data-i="5"], .track-more[data-cut="5"] { display: none; } .track-more[data-cut="4"] { display: inline; } }
+@container track-fold (max-width: 213.9px) { .track-row > [data-i="4"], .track-more[data-cut="4"] { display: none; } .track-more[data-cut="3"] { display: inline; } }
+@container track-fold (max-width: 187.9px) { .track-row > [data-i="3"], .track-more[data-cut="3"] { display: none; } .track-more[data-cut="2"] { display: inline; } }
+@container track-fold (max-width: 161.9px) { .track-row > [data-i="2"], .track-more[data-cut="2"] { display: none; } .track-more[data-cut="1"] { display: inline; } }
+@container track-fold (max-width: 135.9px) { .track-row > [data-i="1"], .track-more[data-cut="1"] { display: none; } .track-more[data-cut="0"] { display: inline; } }
+.track-count { font-weight: 600; }
+.track-reason { color: var(--muted); }
+.track-chip { display: inline-flex; align-items: center; gap: 4px; height: 20px; box-sizing: border-box; padding: 0 7px; border-radius: var(--r-pill);
+  border: 1px solid transparent; font-size: 11.5px; font-weight: 600; line-height: 1; white-space: nowrap; color: var(--ink-2); background: var(--panel-3); }
+.track-chip.reads-done { color: var(--good); background: var(--good-soft); }
+.track-chip.reads-you { color: var(--warning); background: var(--warning-soft); }
+.track-chip.reads-agent { color: var(--accent); background: var(--accent-soft); }
+.track-chip:is(.reads-held, .reads-broken) { border: 1px dashed var(--muted); background: none; }
+.track-chip.reads-broken { border-color: var(--critical); color: var(--critical); background: var(--critical-soft); }
+.track-chip.reads-to-come { border-color: var(--hairline-2); background: none; }
+
+/* flow: the Flow tab (src/flow.mjs). Two list boxes in the Missions columns' own head
+   style over the map; one line a work, its stops on the fixed pitch src/flow.mjs draws its
+   arrows from, the names held at the map's left edge while the map scrolls sideways in its
+   own box. */
+.flow-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; align-items: stretch; margin-bottom: var(--space-4); }
+@media (min-width: 1600px) {
+  section#flow { max-width: 1480px; margin-inline: auto; }
+}
+.flow-items { display: grid; gap: 10px; margin: 0; padding: 0 4px; list-style: none; }
+.flow-item { min-width: 0; font-size: 12px; line-height: 17px; }
+.flow-item-link { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 1px 8px; min-width: 0; color: var(--ink); text-decoration: none; border-radius: var(--r-sm); }
+.flow-item-link:hover .flow-item-work { text-decoration: underline; }
+.flow-item-work { grid-column: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; line-height: 20px; }
+.flow-item-link > .track-chip { grid-column: 2; grid-row: 1; }
+.flow-item-line { grid-column: 1 / -1; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.flow-none { margin: 0; padding: 2px 4px; color: var(--muted); font-size: 12.5px; }
+.flow-map { overflow-x: auto; padding: 8px 0; background: var(--panel); border: 1px solid var(--hairline); border-radius: var(--r-md); }
+.flow-grid { --flow-name: clamp(150px, 34vw, 260px); position: relative; width: max-content; min-width: 100%; }
+.flow-line { display: flex; height: var(--flow-row); }
+.flow-name { position: sticky; left: 0; z-index: 3; flex: none; display: flex; flex-direction: column; box-sizing: border-box;
+  width: var(--flow-name); padding: var(--flow-top) 12px 0; background: var(--panel); }
+.flow-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; line-height: 18px; color: var(--ink); text-decoration: none; border-radius: var(--r-sm); }
+a.flow-title:hover { text-decoration: underline; }
+.flow-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 16px; color: var(--muted); }
+.flow-wait-name { font-style: italic; font-weight: 500; color: var(--muted); }
+.flow-stops { position: relative; flex: none; width: var(--flow-width); padding: var(--flow-top) 16px 0 0; }
+.flow-stops .track-bar[data-form="full"] .track-row { grid-template-columns: none; grid-auto-flow: column;
+  grid-auto-columns: var(--track-cell) var(--track-gap); height: var(--track-cell); }
+.flow-label { position: absolute; z-index: 2; top: calc(var(--flow-top) + var(--track-cell) + 3px); left: var(--flow-at);
+  transform: translateX(max(-50%, calc(-1 * var(--flow-at)))); box-sizing: border-box;
+  max-width: calc(5 * (var(--track-cell) + var(--track-gap))); padding: 0 4px; border-radius: var(--r-sm); background: var(--panel);
+  white-space: nowrap; font-size: 11.5px; font-weight: 600; line-height: 20px; color: var(--ink); }
+.flow-label-text { display: block; overflow: hidden; text-overflow: ellipsis; }
+.flow-label > .track-chip { position: absolute; top: 0; left: calc(100% + 6px); }
+.flow-arrows { position: absolute; top: 0; left: var(--flow-name); z-index: 1; overflow: visible; pointer-events: none; }
+.flow-arrow path { fill: none; stroke: var(--accent); stroke-width: 1.6; stroke-dasharray: 5 4; }
+.flow-arrow.is-done path { stroke: var(--good); stroke-dasharray: none; }
+.flow-head path { fill: none; stroke: var(--accent); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.flow-head.is-done path { stroke: var(--good); }
+.flow-wait-line { stroke: var(--muted); stroke-width: 2; stroke-dasharray: 4 4; }
+.flow-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 10px; font-size: 12px; color: var(--muted); }
+.flow-key { display: inline-flex; align-items: center; gap: 6px; }
+.flow-key-line { width: 28px; height: 10px; overflow: visible; }
+.flow-trackless { margin: 12px 0 0; font-size: 12.5px; }
+.flow-trackless a { font-weight: 600; color: var(--accent); text-decoration: none; }
+.flow-trackless a:hover { text-decoration: underline; }
+
+/* --- round track bar ----------------------------------------------------------
+   The linked work's track under a board page's header (src/render.mjs's
+   roundTrackMarkup): a card holding the full bar, then a row of the current
+   step's holder, the one line and the link to the track page, which wraps. It
+   sits in the page's flow and scrolls away with the rounds, outside the sticky
+   header and its condense. A round drawn full page has no flow to sit in, its
+   header floating over a stage the size of the window, so the bar leaves it
+   there and comes back on a flip to an ordinary round. */
+.round-track { margin: 0 0 var(--space-5); padding: 14px var(--space-4); background: var(--panel);
+  border: 1px solid var(--hairline); border-radius: var(--r-card); box-shadow: var(--shadow-1); }
+.round-track-row { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--space-2); row-gap: 6px; margin-top: 6px; font-size: 12px; }
+.round-track-line { flex: 1 1 12em; min-width: 0; overflow-wrap: anywhere; }
+.round-track-open { margin-left: auto; border-radius: var(--r-sm); color: var(--accent); font-weight: 600; text-decoration: none; white-space: nowrap; }
+.round-track-open:hover { text-decoration: underline; }
+body.page-board .round-track { display: none; }
+@media (min-width: 1440px) {
+  body:not(.page-board) .round-track { max-width: var(--round-column); margin-inline: auto; }
+}
+@media (width <= 560px) {
+  .round-track-open { display: inline-flex; align-items: center; min-height: 44px; }
+}
 
 /* --- the page board: one rendered artifact, filling the viewport -------------
    A board whose blocks are one html block and nothing else (src/render.mjs's
@@ -2890,8 +3032,13 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
   .mission-more { margin-top: 0; }
   .mission-more > summary { display: inline-flex; align-items: center; min-height: 44px; }
   .mission-foot { gap: var(--space-2); }
-  .mission-pr, .mission-btn { min-height: 44px; min-width: 44px; padding-left: 14px; padding-right: 14px; justify-content: center; }
+  .mission-foot:has(> .mission-pr) { row-gap: 24px; }
+  .mission-btn { min-height: 44px; min-width: 44px; padding-left: 14px; padding-right: 14px; justify-content: center; }
+  .mission-pr { position: relative; }
+  .mission-pr::before { content: ""; position: absolute; z-index: 1; inset: -12px 0; }
   .mission-foot .mission-btn { padding: 0 16px; }
+  .mission-card .track-row { min-height: 44px; }
+  .mission-line::before { content: ""; position: absolute; inset: 0 0 -27px; }
   .mission-confirm .mission-btns { flex-wrap: wrap; }
   /* The condense is suppressed below this breakpoint: '--pill-half' is measured
      as one single-row header (src/ui.mjs's measurePillHalf), and here the header
@@ -2901,6 +3048,68 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
      pinning the one variable switches all of them off. 'body', not
      'body:not(.page-board)': a page board's pill is the same arithmetic. */
   body { --stage-p: 0 !important; }
+}
+
+/* --- the track page (src/trackpage.mjs): a page of the Missions view, in the round page's
+   column from 1440px. Its stops, chips and PRs are the kit's and the card's; these rules lay
+   out the head, the timeline's rows and the fields the card left. --- */
+#track-view { max-width: var(--round-column, none); margin-inline: auto; }
+.track-back { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; color: var(--ink-2);
+  font-size: 13px; font-weight: 600; text-decoration: none; border-radius: var(--r-sm); }
+.track-back::before { content: "\2039"; font-size: 18px; line-height: 1; }
+.track-back:hover { color: var(--ink); }
+.track-head { margin: var(--space-2) 0 var(--space-4); min-width: 0; }
+.track-title { margin: 0; font-size: 20px; font-weight: 600; line-height: 1.3; color: var(--ink); overflow-wrap: anywhere; }
+.track-ident { margin: 4px 0 0; font: 12px/16px ui-monospace, "SF Mono", Menlo, monospace; color: var(--muted); overflow-wrap: anywhere; }
+.track-counts { margin: 6px 0 0; font-size: 13px; line-height: 18px; color: var(--ink-2); }
+.track-counts b { font-weight: 600; color: var(--ink); }
+.track-page .track-bar { margin-bottom: var(--space-4); }
+.track-steps { margin: 0; padding: 6px 14px; list-style: none; background: var(--panel); border: 1px solid var(--hairline); border-radius: var(--r-card); }
+.track-step { --track-pad: 0px; position: relative; display: grid; grid-template-columns: 22px 34px minmax(0, 1fr) fit-content(40%);
+  column-gap: 10px; align-items: center; padding: 7px var(--track-pad); scroll-margin-top: var(--head-clear); }
+.track-step::before { content: ""; position: absolute; top: 0; bottom: 0; left: calc(var(--track-pad) + 48px); width: 2px; background: var(--hairline-2); }
+.track-step:first-child::before { top: 50%; }
+.track-step:last-child::before { bottom: 50%; }
+.track-step:only-child::before { display: none; }
+.track-step.is-done::before { background: var(--good); }
+.track-step > .track-stop { position: relative; z-index: 1; justify-self: center; }
+.track-step.is-current { --track-pad: 8px; margin-inline: -8px; padding-block: 10px; border-radius: var(--r-sm);
+  background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--hairline-2); }
+.track-step.is-current[data-reads="you"] { background: var(--warning-soft); box-shadow: inset 0 0 0 1px var(--warning-border); }
+.track-step.is-current[data-reads="agent"] { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-underline); }
+.track-step-n { font-size: 11.5px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+.track-step-what { min-width: 0; padding-left: 18px; font-size: 13px; line-height: 18px; color: var(--ink); overflow-wrap: anywhere; }
+.track-step-line { position: relative; display: block; }
+.track-step.is-done .track-step-what { color: var(--muted); }
+.track-here { display: block; font-size: 10.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-2); }
+.track-step[data-reads="you"] .track-here { color: var(--warning); }
+.track-step[data-reads="agent"] .track-here { color: var(--accent); }
+.track-step-kind { position: absolute; top: 3px; left: -18px; display: flex; color: var(--muted); }
+.track-step-label { font-weight: 600; }
+.track-step-wait { margin: 2px 0 0; font-size: 12px; line-height: 17px; }
+.track-step-wait:not(.mission-error) { color: var(--ink-2); }
+.track-step-wait .track-ic { margin-right: 5px; vertical-align: -2px; }
+.track-step-side { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; }
+.track-step.is-done .track-step-side { flex-wrap: nowrap; }
+.track-step-date { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+.track-facts { display: grid; gap: var(--space-3); margin: var(--space-5) 0 0; }
+.track-fact { display: grid; grid-template-columns: 120px minmax(0, 1fr); column-gap: var(--space-4); }
+.track-fact dt { font-size: 12px; font-weight: 600; line-height: 18px; color: var(--muted); }
+.track-fact dd { margin: 0; min-width: 0; font-size: 13px; line-height: 18px; color: var(--ink); overflow-wrap: anywhere; }
+.track-fact-prs { display: flex; flex-wrap: wrap; gap: 6px; }
+.track-hangs { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+@media (max-width: 560px) {
+  .track-back { min-height: 44px; }
+  .track-step { grid-template-columns: 22px 34px minmax(0, 1fr); align-items: start; }
+  .track-step > .track-stop { margin-top: -3px; }
+  .track-step:first-child::before { top: 18px; }
+  .track-step:last-child::before { bottom: calc(100% - 18px); }
+  .track-step-n { line-height: 18px; }
+  .track-step-side { grid-column: 3; justify-content: flex-start; margin-top: 6px; padding-left: 18px; }
+  .track-step.is-done { grid-template-columns: 22px 34px minmax(0, 1fr) fit-content(40%); }
+  .track-step.is-done .track-step-text { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .track-step.is-done .track-step-side { grid-column: 4; min-height: 18px; margin-top: 0; padding-left: 0; }
+  .track-fact { grid-template-columns: minmax(0, 1fr); row-gap: 2px; }
 }
 
 /* --- the phone header (ADR.md entries 40, 59, 124, 152): at 560px and under
@@ -2975,7 +3184,7 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
   body.home-page .board-head h1 { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
   body.home-page .board-head-ident { flex: none; }
   .view-tabs { flex: 1; margin-left: 0; }
-  .view-tab { flex: 1; justify-content: center; min-height: 44px; }
+  .view-tab { flex: 1; justify-content: center; min-height: 44px; padding-inline: 8px; }
   body.home-page .pomodoro-settings[open] .pomodoro-settings-form {
     position: fixed; z-index: 41; top: 60px; left: 8px; right: 8px; margin: env(safe-area-inset-top, 0px) 0 0;
     max-height: calc(100dvh - 68px - env(safe-area-inset-top, 0px)); overflow-y: auto; overscroll-behavior: contain;

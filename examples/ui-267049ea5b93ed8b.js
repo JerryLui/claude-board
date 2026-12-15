@@ -27,9 +27,10 @@
   // The Home mark goes to the overview this browser last opened (HOME_STORAGE_KEY in
   // src/ui.mjs), Missions when none is remembered or storage is off.
   try {
-    if (window.localStorage.getItem('cb-home') === '/boards') {
+    var home = window.localStorage.getItem('cb-home');
+    if (home === '/boards' || home === '/flow') {
       var homeLink = document.querySelector('a.back-to-index');
-      if (homeLink) homeLink.setAttribute('href', '/boards');
+      if (homeLink) homeLink.setAttribute('href', home);
     }
   } catch (e) { /* storage off: the mark keeps '/' */ }
 
@@ -9333,6 +9334,24 @@
     });
   }
 
+  /** The linked work's track bar as the page a catch-up read draws it (src/server.mjs's
+   * handleGetPage): this page's replaced by it, added above the rounds when the work gained
+   * a track, removed when the page read draws none. */
+  function applyRoundTrack(doc) {
+    var fresh = doc.querySelector('div.round-track');
+    var shown = document.querySelector('div.round-track');
+    if (!fresh) {
+      if (shown) shown.replaceWith();
+      return;
+    }
+    var copy = fresh.cloneNode(true);
+    if (shown) shown.replaceWith(copy);
+    else {
+      var rounds = document.querySelector('div#blocks');
+      if (rounds) rounds.parentElement.insertBefore(copy, rounds);
+    }
+  }
+
   function resync() {
     if (readonly) return;
     // The snapshot about to be fetched describes the board as it is NOW; by the
@@ -9380,6 +9399,7 @@
       var node = doc.querySelector('script#board-data[type="application/json"]');
       if (!node) return;
       var fresh = JSON.parse(node.textContent);
+      applyRoundTrack(doc);
       if (drawnBoard) board = drawnBoard;
       applyResync(fresh, doc);
       drawnBoard = null;

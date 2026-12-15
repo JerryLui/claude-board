@@ -5,7 +5,7 @@
 
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { readdirSync, mkdirSync, writeFileSync, readFileSync, rmSync, chmodSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { startServer } from '../src/server.mjs';
@@ -14,12 +14,12 @@ import { readBoard, readMission, writeBoard, writeMission, pruneStore, listMissi
 import { createBoard } from '../src/board.mjs';
 import { createSessionList, ENDED_TAB_MS } from '../src/sessions.mjs';
 import {
-  missionsOverview, missionView, getMissionView, launchMission, bindSession, joinMission, leaveMission, leaverHandedOver, upsertMission, bindingFor, deriveState, pidAlive, MAX_WORKING, MAX_ALIVE, STALL_SILENCE_MS, UNBOUND_GRACE_MS, RELEASED_VISIBLE_MS,
+  missionsOverview, missionView, getMissionView, setTrack, moveStep, addOrder, recordPrFacts, launchMission, bindSession, joinMission, leaveMission, leaverHandedOver, upsertMission, bindingFor, deriveState, pidAlive, MAX_WORKING, MAX_ALIVE, STALL_SILENCE_MS, UNBOUND_GRACE_MS, RELEASED_VISIBLE_MS,
 } from '../src/missions.mjs';
 import { createMissionsCache, MISSIONS_CACHE_MS } from '../src/missions-cache.mjs';
 import { createBindingIndex } from '../src/bindings.mjs';
 import { processStartUtc } from '../src/proc-start.mjs';
-import { check, deadPid, openSseClient, pageHarness, rawRequest, runMain, secretFetch, secretHome, sessionCookieHeader, waitFor, writeHeaders } from './support.mjs';
+import { check, deadPid, freePort, openSseClient, pageHarness, rawRequest, repoRoot, runMain, secretFetch, secretHome, sessionCookieHeader, waitFor, writeHeaders } from './support.mjs';
 import { StandInEvent } from './dom-stand-in.mjs';
 
 const { home, secret: SECRET } = secretHome('claude-board-missions-');
@@ -28,6 +28,7 @@ process.env.CLAUDE_BOARD_STRANDED_GRACE_MS ??= String(24 * 60 * 60 * 1000);
 const { loadIndexAgainstDaemon } = await pageHarness();
 
 let server, port, base;
+const trackBin = path.join(repoRoot, 'bin', 'track.mjs');
 const children = new Set();
 
 /** A process that stays up until the check kills it: a session's live pid. */
@@ -1119,6 +1120,27 @@ async function main() {
     assert.equal(viewOf('WRITTEN'), 'waiting', 'a record written inside the bound is read');
   });
 
+  await check('the plain answer and the one with steps on one print are worked out by one overview: each view the same, the plain one without steps', () => {
+    const dir = scratchHome('cache-steps');
+    const t0 = Date.parse('2026-10-28T12:00:00Z');
+    seed(dir, 'STEPPED', { now: t0, steps: [{ id: 'a', label: 'A', kind: 'check', holder: 'agent', state: 'done', doneAt: iso(t0) }, { id: 'b', label: 'B', kind: 'check', holder: 'agent', state: 'to-come' }] });
+    seed(dir, 'PLAIN', { now: t0 });
+    const sessions = createSessionList();
+    let overviews = 0;
+    const counted = { entries: () => sessions.entries(), listed: () => { overviews += 1; return sessions.listed(); }, get version() { return sessions.version; } };
+    try {
+      const cache = createMissionsCache({ home: dir, now: () => t0, sessions: counted });
+      const full = cache.overview({ steps: true });
+      const plain = cache.overview();
+      assert.equal(overviews, 1);
+      assert.deepEqual(plain, { ...full, missions: full.missions.map(({ steps: _steps, ...v }) => v) });
+      assert.deepEqual(full.missions.map(v => [v.key, v.steps.length]).sort(), [['PLAIN', 0], ['STEPPED', 2]], 'setup: the full answer carries the steps');
+      assert.equal(plain.missions.some(v => 'steps' in v), false);
+    } finally {
+      sessions.close();
+    }
+  });
+
   await check(`past the ${MISSIONS_CACHE_MS / 1000} s bound, the overview re-reads only the board file and the mission record that changed`, () => {
     const dir = scratchHome('cache-changed');
     const t0 = Date.parse('2026-10-28T12:00:00Z');
@@ -1444,14 +1466,18 @@ async function main() {
     assert.equal(waitingOn('STILL_ASKING'), 'the merge yes');
   });
 
-  await check('a released mission leaves the list 24 hours after it was released, and ?all=1 keeps it', async () => {
+  await check('a released mission leaves the list 24 hours after it was released, unless a step of its track is not done, and ?all=1 keeps it', async () => {
     const dir = scratchHome('released');
     const now = Date.parse('2026-10-28T12:00:00Z');
     upsertMission('RELEASED_OLD', { state: 'released' }, { home: dir, now: now - RELEASED_VISIBLE_MS - 1000 });
     upsertMission('RELEASED_NEW', { state: 'released' }, { home: dir, now: now - RELEASED_VISIBLE_MS + 60_000 });
+    seed(dir, 'RELEASED_OLD_STEP', {
+      state: 'released', releasedAt: iso(now - RELEASED_VISIBLE_MS - 1000),
+      steps: [{ id: 'deploy', label: 'Deploy', kind: 'deploy', holder: 'you', state: 'to-come' }],
+    });
     const keys = o => o.missions.map(m => m.key).sort();
-    assert.deepEqual(keys(missionsOverview({ home: dir, now })), ['RELEASED_NEW']);
-    assert.deepEqual(keys(missionsOverview({ home: dir, now, all: true })), ['RELEASED_NEW', 'RELEASED_OLD']);
+    assert.deepEqual(keys(missionsOverview({ home: dir, now })), ['RELEASED_NEW', 'RELEASED_OLD_STEP']);
+    assert.deepEqual(keys(missionsOverview({ home: dir, now, all: true })), ['RELEASED_NEW', 'RELEASED_OLD', 'RELEASED_OLD_STEP']);
     assert.equal(readMission('RELEASED_OLD', dir).releasedAt, iso(now - RELEASED_VISIBLE_MS - 1000));
 
     // The same over the route, on the daemon's store.
@@ -1462,7 +1488,7 @@ async function main() {
     assert.ok(all.includes('ROUTE_RELEASED'));
   });
 
-  await check('a retired mission with no open work leaves the list and ?all=1, a read by key still answering it; one with a PR read neither merged nor closed or a release step waiting stays, waiting, marked retired (ADR 147)', async () => {
+  await check('a retired mission with no open work leaves the list and ?all=1, a read by key still answering it; one with a PR read neither merged nor closed, a release step waiting or a step of its track not done stays, waiting, marked retired (ADR 147)', async () => {
     const dir = scratchHome('retired');
     const now = Date.parse('2026-10-28T12:00:00Z');
     const retiredAt = iso(now - minutes(90));
@@ -1473,22 +1499,27 @@ async function main() {
     seed(dir, 'RETIRED_CLOSED', { retiredAt, prs: [pr(7)], prFacts: [fact(7, 'closed')], waitingOn: 'checks on #7' });
     seed(dir, 'RETIRED_BARE', { retiredAt, state: 'needs-you', waitingOn: 'round 3' });
     seed(dir, 'RETIRED_RELEASED', { retiredAt, state: 'released', releasedAt: iso(now - minutes(5)) });
+    const trackStep = (id, fields = {}) => ({ id, label: `Step ${id}`, kind: 'deploy', holder: 'agent', state: 'to-come', ...fields });
+    // Every step done, its merge step by its PR's fact alone.
+    seed(dir, 'RETIRED_STEPS_DONE', { retiredAt, prs: [pr(8)], prFacts: [fact(8, 'merged')], steps: [trackStep('merge', { kind: 'merge', pr: 'service#8' }), trackStep('deploy', { state: 'done' })] });
     // Open work.
     seed(dir, 'RETIRED_OPEN_PR', { retiredAt, prs: [pr(3), pr(4)], prFacts: [fact(3, 'merged'), fact(4, 'green')] });
     seed(dir, 'RETIRED_UNREAD_PR', { retiredAt, state: 'needs-you', prs: [pr(5)] });
     seed(dir, 'RETIRED_RELEASE_STEP', { retiredAt, next: 'release: reinstall the board on both Macs' });
+    seed(dir, 'RETIRED_OPEN_STEP', { retiredAt, steps: [trackStep('apply', { state: 'done' }), trackStep('deploy')] });
     seed(dir, 'NOT_RETIRED', {});
     const viewsOf = o => o.missions.map(m => [m.key, m.view, m.retired]).sort(([a], [b]) => a.localeCompare(b));
     const keptViews = [
       ['NOT_RETIRED', 'working', false],
       ['RETIRED_OPEN_PR', 'waiting', true],
+      ['RETIRED_OPEN_STEP', 'waiting', true],
       ['RETIRED_RELEASE_STEP', 'waiting', true],
       ['RETIRED_UNREAD_PR', 'waiting', true],
     ];
     const listed = missionsOverview({ home: dir, now });
     assert.deepEqual(viewsOf(listed), keptViews);
     assert.deepEqual(viewsOf(missionsOverview({ home: dir, now, all: true })), keptViews, 'the full list the mission watch reads drops it too');
-    assert.deepEqual(listed.counts, { needsYou: 0, working: 1, waiting: 3, stalled: 0, released: 0, queued: 0, parked: 0 });
+    assert.deepEqual(listed.counts, { needsYou: 0, working: 1, waiting: 4, stalled: 0, released: 0, queued: 0, parked: 0 });
     assert.deepEqual(['RETIRED_BARE', 'RETIRED_MERGED', 'RETIRED_RELEASED'].map(k => readMission(k, dir)?.key), ['RETIRED_BARE', 'RETIRED_MERGED', 'RETIRED_RELEASED'],
       'leaving the list deletes nothing: the purge alone does, 30 days on');
     assert.deepEqual([getMissionView('RETIRED_BARE', { home: dir, now }).view, getMissionView('RETIRED_BARE', { home: dir, now }).retired], ['waiting', true],
@@ -1605,17 +1636,40 @@ async function main() {
     assert.equal(JSON.parse(readFileSync(path.join(home, 'missions', 'POST_LANDED.json'), 'utf8')).state, 'released', 'stored as released on disk');
   });
 
-  await check('a prune deletes a mission record 30 days after its retiredAt, open work or not, and keeps a younger or unretired one', () => {
+  await check('a prune deletes a mission record 30 days after its retiredAt, an open PR or release step or not, and a hand-started one 30 days after its last step was done, a merge step at the time the board saw it merged; it keeps a younger or unretired one, a hand-started one with a step not done or done more recently, and one holding a step not done whatever its retiredAt', () => {
     const dir = scratchHome('prune');
     const now = Date.parse('2026-10-28T12:00:00Z');
-    seed(dir, 'RETIRED_OLD', { retiredAt: iso(now - MISSION_RETENTION_MS - 1000) });
+    const longAgo = iso(now - MISSION_RETENTION_MS - 1000);
+    seed(dir, 'RETIRED_OLD', { retiredAt: longAgo });
     seed(dir, 'RETIRED_NEW', { retiredAt: iso(now - MISSION_RETENTION_MS + 60_000) });
     // Open work keeps a retired mission's card, never its record past 30 days (ADR 147).
-    seed(dir, 'RETIRED_OLD_OPEN', { retiredAt: iso(now - MISSION_RETENTION_MS - 1000), prs: [{ repo: 'service', number: 9, url: 'https://github.com/o/service/pull/9' }], next: 'release: deploy' });
+    seed(dir, 'RETIRED_OLD_OPEN', { retiredAt: longAgo, prs: [{ repo: 'service', number: 9, url: 'https://github.com/o/service/pull/9' }], next: 'release: deploy' });
+    // A step not done keeps the record: a deploy still to come.
+    seed(dir, 'RETIRED_OLD_STEP', { retiredAt: longAgo, steps: [{ id: 'deploy', label: 'Deploy', kind: 'deploy', holder: 'you', state: 'to-come' }] });
+    // A merge step stored to-come is done once its PR's fact reads merged.
+    seed(dir, 'RETIRED_OLD_MERGED', {
+      retiredAt: longAgo, prs: [{ repo: 'service', number: 10, url: 'https://github.com/o/service/pull/10' }],
+      prFacts: [{ repo: 'service', number: 10, state: 'merged', head: 'abc', checkedAt: longAgo }],
+      steps: [{ id: 'merge', label: 'Merge', kind: 'merge', holder: 'you', state: 'to-come', pr: 'service#10' }],
+    });
     seed(dir, 'OPEN', {});
+    // Nothing retires a hand-started work: its record goes 30 days after its last step was done.
+    const doneStep = (id, doneAt) => ({ id, label: id, kind: 'deploy', holder: 'you', state: 'done', doneAt });
+    const handMerge = (mergedSeenAt) => ({
+      handStarted: true, prs: [{ repo: 'service', number: 11, url: 'https://github.com/o/service/pull/11' }],
+      prFacts: [{ repo: 'service', number: 11, state: 'merged', head: 'abc', checkedAt: iso(now), mergedSeenAt }],
+      steps: [{ id: 'merge', label: 'Merge', kind: 'merge', holder: 'you', state: 'to-come', pr: 'service#11' }, doneStep('deploy', iso(now - MISSION_RETENTION_MS - 5000))],
+    });
+    seed(dir, 'HAND_OLD', handMerge(longAgo));
+    seed(dir, 'HAND_MERGED_NEW', handMerge(iso(now - MISSION_RETENTION_MS + 60_000)));
+    seed(dir, 'HAND_DONE_NEW', { handStarted: true, steps: [doneStep('a', longAgo), doneStep('b', iso(now - MISSION_RETENTION_MS + 60_000))] });
+    seed(dir, 'HAND_OPEN', { handStarted: true, steps: [doneStep('a', longAgo), { id: 'b', label: 'b', kind: 'deploy', holder: 'you', state: 'to-come' }] });
+    seed(dir, 'LAUNCHED_DONE_OLD', { steps: [doneStep('a', longAgo)] });
     const result = pruneStore(365, dir, now);
-    assert.deepEqual(result.missions.sort(), ['RETIRED_OLD', 'RETIRED_OLD_OPEN']);
-    assert.deepEqual(readdirSync(path.join(dir, 'missions')).sort(), ['OPEN.json', 'RETIRED_NEW.json']);
+    assert.deepEqual(result.missions.sort(), ['HAND_OLD', 'RETIRED_OLD', 'RETIRED_OLD_MERGED', 'RETIRED_OLD_OPEN']);
+    assert.deepEqual(readdirSync(path.join(dir, 'missions')).sort(), [
+      'HAND_DONE_NEW.json', 'HAND_MERGED_NEW.json', 'HAND_OPEN.json', 'LAUNCHED_DONE_OLD.json', 'OPEN.json', 'RETIRED_NEW.json', 'RETIRED_OLD_STEP.json',
+    ]);
   });
 
   // --- the record -----------------------------------------------------------------
@@ -1748,6 +1802,662 @@ async function main() {
     assert.equal((await post(`/api/mission/PM_ORDERS/order/${stop.id}/resent`, {})).body.order.resentAt, resent.body.order.resentAt);
     assert.equal((await post('/api/mission/PM_ORDERS/order/o_nope/seen', { id: 'pm-sess' })).status, 404);
     assert.equal((await getJson('/api/binding')).status, 400, 'a binding names its session');
+  });
+
+  // --- the track --------------------------------------------------------------------
+
+  const step = (id, fields = {}) => ({ id, label: `Step ${id}`, kind: 'check', holder: 'agent', ...fields });
+  const setSteps = (key, steps) => post(`/api/mission/${key}/track`, { steps });
+  const moveTo = (key, id, body) => post(`/api/mission/${key}/step/${id}`, body);
+  const readsOf = async key => Object.fromEntries((await getJson(`/api/mission/${key}?steps=1`)).body.steps.map(s => [s.id, s.reads]));
+  const listedReadsOf = async key => Object.fromEntries((await getJson('/api/missions?steps=1')).body.missions.find(m => m.key === key).steps.map(s => [s.id, s.reads]));
+  const long = n => 'x'.repeat(n);
+
+  await check('a track write stores its steps in order and answers { key, track }: the step count, the done count and the current step, the first not done, never the list; now only marks an agent on it', async () => {
+    await post('/api/mission/TRACK_SET', { title: 'Track set' });
+    const before = Date.now();
+    const r = await setSteps('TRACK_SET', [
+      step('build', { state: 'done' }),
+      step('apply', { kind: 'apply', holder: 'you', reason: 'plan reviewed', pr: 'infra#12' }),
+      step('deploy', { kind: 'deploy', state: 'now' }),
+    ]);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.deepEqual(r.body, { key: 'TRACK_SET', track: { count: 3, done: 1, current: { n: 2, id: 'apply', label: 'Step apply', kind: 'apply', holder: 'you', reads: 'you', reason: 'plan reviewed', pr: 'infra#12', waitsOn: null } } });
+    const m = readMission('TRACK_SET', home);
+    assert.deepEqual(m.steps.map(s => [s.id, s.state]), [['build', 'done'], ['apply', 'to-come'], ['deploy', 'now']]);
+    const doneAt = Date.parse(m.steps[0].doneAt);
+    assert.ok(before <= doneAt && doneAt <= Date.now(), 'a step set done is stamped with the time of the write');
+    assert.deepEqual(m.prs, [], 'only a merge step\'s PR joins the work\'s PR list');
+  });
+
+  await check('a malformed track is refused whole with a 400 naming the step and the field, and stores nothing; a track at every cap is taken', async () => {
+    await post('/api/mission/TRACK_REFUSED', { title: 'Refused' });
+    const atCaps = Array.from({ length: 20 }, (_, i) => step(`s${i}`, { label: long(60), reason: long(120), waitsOn: long(120), pr: `${long(114)}#12345` }));
+    const taken = await setSteps('TRACK_REFUSED', atCaps);
+    assert.deepEqual([taken.status, taken.body.track?.count], [200, 20], JSON.stringify(taken.body));
+    const stored = JSON.stringify(readMission('TRACK_REFUSED', home));
+    const pattern = 'must name a step as step:<id> or step:<key>/<id>, and a date as date:YYYY-MM-DD';
+    for (const [what, steps, error] of [
+      ['twenty-one steps', Array.from({ length: 21 }, (_, i) => step(`s${i}`)), 'steps holds over 20 entries'],
+      ['no list', { id: 'a' }, 'steps must be an array'],
+      ['a label over 60 characters after a good step', [step('a'), step('b', { label: long(61) })], 'steps[1] (b).label is over 60 characters'],
+      ['a blank label', [step('a', { label: '  ' })], 'steps[0] (a).label must not be empty'],
+      ['a PR over 120 characters', [step('a', { pr: `${long(115)}#12345` })], 'steps[0] (a).pr is over 120 characters'],
+      ['a reason over 120 characters', [step('a', { reason: long(121) })], 'steps[0] (a).reason is over 120 characters'],
+      ['a wait over 120 characters', [step('a', { waitsOn: long(121) })], 'steps[0] (a).waitsOn is over 120 characters'],
+      ['an unknown kind', [step('a', { kind: 'ship' })], 'steps[0] (a).kind must be one of merge, apply, deploy, script, click, check'],
+      ['an unknown holder', [step('a', { holder: 'pm' })], 'steps[0] (a).holder must be one of you, agent, clock, other'],
+      ['an unknown state', [step('a', { state: 'started' })], 'steps[0] (a).state must be one of done, now, waiting, to-come'],
+      ['an id off the pattern', [step('a b')], 'steps[0].id must be 1 to 40 of A-Z, a-z, 0-9, _ and -'],
+      ['an id over 40 characters', [step(long(41))], 'steps[0].id must be 1 to 40 of A-Z, a-z, 0-9, _ and -'],
+      ['a repeated id', [step('a'), step('a')], 'steps[1] (a).id repeats an earlier step\'s'],
+      ['an unknown field', [step('a', { owner: 'x' })], 'steps[0] (a) has an unknown field: owner'],
+      ['a done time that is no time', [step('a', { state: 'done', doneAt: 'yesterday' })], 'steps[0] (a).doneAt must be an ISO-8601 timestamp'],
+      ['a date that does not exist', [step('a', { waitsOn: 'date:2026-02-30' })], `steps[0] (a).waitsOn ${pattern}`],
+      ['a step link off its form', [step('a', { waitsOn: 'step:a b' })], `steps[0] (a).waitsOn ${pattern}`],
+      ['a PR off both forms', [step('a', { pr: 'the infra PR' })], 'steps[0] (a).pr must be <repo>#<number> or a GitHub pull request URL'],
+      ['a merge step naming by repo and number a PR the work does not list', [step('m', { kind: 'merge', pr: 'service#77' })], 'steps[0] (m).pr service#77 is not on the work\'s PR list: name it by its URL'],
+    ]) {
+      const r = await setSteps('TRACK_REFUSED', steps);
+      assert.deepEqual([r.status, r.body.error], [400, error], what);
+      assert.equal(JSON.stringify(readMission('TRACK_REFUSED', home)), stored, `${what}: nothing is stored`);
+    }
+  });
+
+  await check('a track write or a step move on a released or a retired work is a 409 that writes nothing, and on a work not stored a 404', async () => {
+    for (const [key, closing, word] of [['TRACK_RELEASED', { state: 'released' }, 'released'], ['TRACK_RETIRED', { retiredAt: '2026-12-01T00:00:00Z' }, 'retired']]) {
+      await post(`/api/mission/${key}`, { title: key });
+      assert.equal((await setSteps(key, [step('a')])).status, 200);
+      await post(`/api/mission/${key}`, closing);
+      const stored = JSON.stringify(readMission(key, home));
+      const set = await setSteps(key, [step('b')]);
+      const moved = await moveTo(key, 'a', { state: 'done' });
+      assert.deepEqual([set.status, set.body.error], [409, `${key} is ${word}: its track is closed`]);
+      assert.deepEqual([moved.status, moved.body.error], [409, `${key} is ${word}: its track is closed`]);
+      assert.equal(JSON.stringify(readMission(key, home)), stored, `a ${word} work's record is left as it was`);
+    }
+    assert.equal((await setSteps('TRACK_NOT_STORED', [step('a')])).status, 404);
+    assert.equal((await moveTo('TRACK_NOT_STORED', 'a', { state: 'done' })).status, 404);
+    assert.equal(readMission('TRACK_NOT_STORED', home), null, 'a track write makes no record');
+  });
+
+  await check('setting a track again keeps the stored state and done time of each step id it repeats, a waiting step\'s reason too, in the new order; a plain mission write naming steps is a 400', async () => {
+    await post('/api/mission/TRACK_RESET', { title: 'Reset' });
+    await setSteps('TRACK_RESET', [step('a'), step('b'), step('gone')]);
+    await moveTo('TRACK_RESET', 'a', { state: 'done' });
+    await moveTo('TRACK_RESET', 'b', { state: 'waiting', reason: 'the infra lock' });
+    const { doneAt } = readMission('TRACK_RESET', home).steps[0];
+    assert.equal((await setSteps('TRACK_RESET', [step('c', { state: 'now' }), step('b', { label: 'Renamed b' }), step('a', { state: 'now' })])).status, 200);
+    assert.deepEqual(readMission('TRACK_RESET', home).steps, [
+      { id: 'c', label: 'Step c', kind: 'check', holder: 'agent', state: 'now' },
+      { id: 'b', label: 'Renamed b', kind: 'check', holder: 'agent', state: 'waiting', reason: 'the infra lock' },
+      { id: 'a', label: 'Step a', kind: 'check', holder: 'agent', state: 'done', doneAt },
+    ]);
+    const plain = await post('/api/mission/TRACK_RESET', { steps: [] });
+    assert.deepEqual([plain.status, plain.body.error], [400, 'the body has an unknown field: steps']);
+    assert.equal(readMission('TRACK_RESET', home).steps.length, 3);
+  });
+
+  await check('a step moves to now, to waiting with its reason, or to done with one call naming the work and the step, answering { key, track }; done is stamped once, and leaving done drops its time', async () => {
+    await post('/api/mission/TRACK_MOVE', { title: 'Move' });
+    await setSteps('TRACK_MOVE', [step('a', { holder: 'you' }), step('b')]);
+    const now = await moveTo('TRACK_MOVE', 'a', { state: 'now' });
+    assert.deepEqual(now.body, { key: 'TRACK_MOVE', track: { count: 2, done: 0, current: { n: 1, id: 'a', label: 'Step a', kind: 'check', holder: 'you', reads: 'agent', reason: null, pr: null, waitsOn: null } } });
+    assert.deepEqual(await moveTo('TRACK_MOVE', 'a', { state: 'waiting' }), { status: 400, body: { error: 'a waiting step needs its reason' } });
+    const waiting = await moveTo('TRACK_MOVE', 'a', { state: 'waiting', reason: 'the PM\'s yes on the plan' });
+    assert.deepEqual([waiting.body.track.current.reads, waiting.body.track.current.reason], ['you', 'the PM\'s yes on the plan']);
+    const before = Date.now();
+    const done = await moveTo('TRACK_MOVE', 'a', { state: 'done' });
+    assert.deepEqual([done.body.track.done, done.body.track.current.id], [1, 'b']);
+    const first = readMission('TRACK_MOVE', home).steps[0];
+    assert.deepEqual([first.state, first.reason], ['done', undefined], 'a move to done without a reason drops the old one');
+    assert.ok(before <= Date.parse(first.doneAt) && Date.parse(first.doneAt) <= Date.now());
+    moveStep('TRACK_MOVE', 'a', { state: 'done' }, { home, now: Date.now() + minutes(10) });
+    assert.equal(readMission('TRACK_MOVE', home).steps[0].doneAt, first.doneAt, 'a repeated done keeps the first time');
+    await moveTo('TRACK_MOVE', 'a', { state: 'now' });
+    assert.equal(readMission('TRACK_MOVE', home).steps[0].doneAt, undefined, 'leaving done drops its time');
+    assert.deepEqual(await moveTo('TRACK_MOVE', 'nope', { state: 'done' }), { status: 404, body: { error: 'step not found: nope' } });
+    assert.deepEqual(await moveTo('TRACK_MOVE', 'b', { state: 'to-come' }), { status: 400, body: { error: 'state must be one of done, now, waiting' } });
+  });
+
+  await check('a merge step naming a PR joins the work\'s PR list and reads done once the watcher\'s fact reads that PR merged, at the time the board first recorded it, set once; a stored state never decides it, and a session\'s move is a 409', async () => {
+    await post('/api/mission/TRACK_MERGE', { title: 'Merge' });
+    const url = 'https://github.com/o/service/pull/31';
+    const r = await setSteps('TRACK_MERGE', [step('merge', { kind: 'merge', holder: 'you', pr: url }), step('deploy', { kind: 'deploy' })]);
+    assert.deepEqual([r.status, r.body.track.current.reads, r.body.track.current.pr], [200, 'you', 'service#31']);
+    assert.deepEqual(readMission('TRACK_MERGE', home).prs, [{ repo: 'service', number: 31, url }]);
+    const refused = await moveTo('TRACK_MERGE', 'merge', { state: 'done' });
+    assert.deepEqual([refused.status, refused.body.error], [409, 'step merge is the merge of service#31: it is done when GitHub reads that PR merged']);
+    await post('/api/mission/TRACK_MERGE', { prs: [] });
+    assert.deepEqual(readMission('TRACK_MERGE', home).prs, [{ repo: 'service', number: 31, url }], 'a PR list written without it keeps the PR a merge step names');
+    await post('/api/mission/TRACK_MERGE/facts', { prs: [{ repo: 'service', number: 31, state: 'green', head: 'abc123' }] });
+    assert.deepEqual(await readsOf('TRACK_MERGE'), { merge: 'you', deploy: 'to-come' });
+    const before = Date.now();
+    await post('/api/mission/TRACK_MERGE/facts', { prs: [{ repo: 'service', number: 31, state: 'merged', head: 'abc123', checkedAt: '2026-01-01T00:00:00.000Z' }] });
+    const after = Date.now();
+    const full = (await getJson('/api/mission/TRACK_MERGE?steps=1')).body;
+    const merged = full.steps[0];
+    assert.deepEqual([merged.reads, merged.state, full.track.done, full.track.current.id], ['done', 'to-come', 1, 'deploy']);
+    assert.ok(before <= Date.parse(merged.doneAt) && Date.parse(merged.doneAt) <= after, 'done at the time the board recorded the fact, not the fact\'s own checkedAt');
+    recordPrFacts('TRACK_MERGE', { prs: [{ repo: 'service', number: 31, state: 'merged', head: 'abc123' }] }, { home, now: Date.now() + minutes(10) });
+    assert.equal(getMissionView('TRACK_MERGE', { home, steps: true }).steps[0].doneAt, merged.doneAt, 'a later merged fact keeps the first time');
+    assert.equal((await setSteps('TRACK_MERGE', [step('merge', { kind: 'merge', holder: 'you', pr: 'service#31' }), step('again', { kind: 'merge', pr: url })])).status, 200);
+    assert.deepEqual(readMission('TRACK_MERGE', home).steps.map(s => s.pr), ['service#31', 'service#31'], 'a listed PR named either way is held by its list key, never listed twice');
+    assert.equal(readMission('TRACK_MERGE', home).prs.length, 1);
+    const dir = scratchHome('track-merge-stored');
+    const stale = seed(dir, 'STORED_DONE', {
+      prs: [{ repo: 'service', number: 5, url: 'https://github.com/o/service/pull/5' }],
+      prFacts: [{ repo: 'service', number: 5, state: 'green', head: 'abc', checkedAt: iso(Date.now()) }],
+      steps: [{ id: 'merge', label: 'Merge', kind: 'merge', holder: 'you', state: 'done', doneAt: iso(Date.now()), pr: 'service#5' }],
+    });
+    const view = missionView(stale, { home: dir, steps: true });
+    assert.deepEqual([view.steps[0].reads, view.steps[0].doneAt, view.track.done], ['you', null, 0], 'a merge step stored done reads its PR\'s fact, still open');
+  });
+
+  await check('a merge step whose PR fact was stored merged before any first-seen time keeps one done time across facts rounds: the time it was stored at', () => {
+    const dir = scratchHome('track-merge-seen-before');
+    const storedAt = '2026-12-01T09:30:00.000Z';
+    seed(dir, 'MERGED_BEFORE', {
+      prs: [{ repo: 'sample-app', number: 7, url: 'https://github.com/o/sample-app/pull/7' }],
+      prFacts: [{ repo: 'sample-app', number: 7, state: 'merged', head: 'abc', checkedAt: storedAt }],
+      steps: [{ id: 'merge', label: 'Merge', kind: 'merge', holder: 'you', state: 'to-come', pr: 'sample-app#7' }],
+    });
+    const doneAt = () => getMissionView('MERGED_BEFORE', { home: dir, steps: true }).steps[0].doneAt;
+    const round = at => recordPrFacts('MERGED_BEFORE', { prs: [{ repo: 'sample-app', number: 7, state: 'merged', head: 'abc', checkedAt: at }] }, { home: dir, now: Date.parse(at) });
+    const read = [doneAt()];
+    round('2026-12-14T10:00:00.000Z');
+    read.push(doneAt());
+    round('2026-12-14T10:02:00.000Z');
+    read.push(doneAt());
+    assert.deepEqual(read, [storedAt, storedAt, storedAt]);
+  });
+
+  await check('a step waiting on another work\'s step reads held until that step is done, then as it would without the wait; one waiting on a date reads clock until that date begins, then to come', async () => {
+    await post('/api/mission/TRACK_UP', { title: 'Up' });
+    await post('/api/mission/TRACK_DOWN', { title: 'Down' });
+    await setSteps('TRACK_UP', [step('apply', { kind: 'apply' })]);
+    const down = [step('deploy', { kind: 'deploy', holder: 'other', waitsOn: 'step:TRACK_UP/apply' }), step('later', { holder: 'clock', waitsOn: 'date:2999-12-31' }), step('past', { holder: 'clock', waitsOn: 'date:2000-01-01' })];
+    assert.equal((await setSteps('TRACK_DOWN', down)).status, 200);
+    const held = { deploy: 'held', later: 'clock', past: 'to-come' };
+    assert.deepEqual(await readsOf('TRACK_DOWN'), held, 'read by key');
+    assert.deepEqual(await listedReadsOf('TRACK_DOWN'), held, 'read in the list');
+    await moveTo('TRACK_UP', 'apply', { state: 'done' });
+    const freed = { deploy: 'to-come', later: 'clock', past: 'to-come' };
+    assert.deepEqual(await readsOf('TRACK_DOWN'), freed, 'read by key');
+    assert.deepEqual(await listedReadsOf('TRACK_DOWN'), freed, 'read in the list');
+    const m = readMission('TRACK_DOWN', home);
+    const midnight = new Date(2999, 11, 31).getTime();
+    assert.equal(missionView(m, { home, now: midnight - 1, steps: true }).steps[1].reads, 'clock');
+    assert.equal(missionView(m, { home, now: midnight, steps: true }).steps[1].reads, 'to-come');
+  });
+
+  await check('a wait naming a work or a step not stored, or a chain of waits back to itself, is taken at write and reads broken, read by key or in the list, until the chain reaches a done step', async () => {
+    await post('/api/mission/TRACK_BROKEN_UP', { title: 'Broken up' });
+    assert.equal((await setSteps('TRACK_BROKEN_UP', [step('apply')])).status, 200, 'setup: the work a step is missing from');
+    await post('/api/mission/TRACK_BROKEN', { title: 'Broken' });
+    const broken = [
+      step('no-work', { waitsOn: 'step:TRACK_NO_SUCH_WORK/x' }),
+      step('no-step', { waitsOn: 'step:TRACK_BROKEN_UP/nope' }),
+      step('self', { waitsOn: 'step:self' }),
+      step('free', { waitsOn: 'the vendor\'s reply' }),
+    ];
+    assert.equal((await setSteps('TRACK_BROKEN', broken)).status, 200);
+    const reads = { 'no-work': 'broken', 'no-step': 'broken', self: 'broken', free: 'to-come' };
+    assert.deepEqual(await readsOf('TRACK_BROKEN'), reads);
+    assert.deepEqual(await listedReadsOf('TRACK_BROKEN'), reads);
+    await post('/api/mission/TRACK_LOOP_A', { title: 'Loop A' });
+    await post('/api/mission/TRACK_LOOP_B', { title: 'Loop B' });
+    assert.equal((await setSteps('TRACK_LOOP_A', [step('p', { waitsOn: 'step:TRACK_LOOP_B/q' })])).status, 200);
+    assert.equal((await setSteps('TRACK_LOOP_B', [step('q', { waitsOn: 'step:TRACK_LOOP_A/p' }), step('r')])).status, 200);
+    assert.deepEqual([await readsOf('TRACK_LOOP_A'), await readsOf('TRACK_LOOP_B')], [{ p: 'broken' }, { q: 'broken', r: 'to-come' }]);
+    assert.deepEqual([await listedReadsOf('TRACK_LOOP_A'), await listedReadsOf('TRACK_LOOP_B')], [{ p: 'broken' }, { q: 'broken', r: 'to-come' }]);
+    await moveTo('TRACK_LOOP_B', 'q', { state: 'done' });
+    assert.deepEqual(await readsOf('TRACK_LOOP_A'), { p: 'to-come' });
+  });
+
+  await check('a step that waits on a step carries link { key, id, n, label, title } to it, in the full list and on the current step of every read, and link null when that work or step is not stored; one waiting on a date, on text or on nothing carries none; a step waiting on an earlier open step of its own work reads to come, and holder clock with no wait reads clock for good', () => {
+    const dir = scratchHome('track-links');
+    const now = Date.parse('2026-12-14T12:00:00Z');
+    seed(dir, 'LINK_UP', { title: 'Upstream', steps: [step('apply', { kind: 'apply' }), step('verify')] });
+    seed(dir, 'LINK_RELEASED', { title: 'Released', state: 'released', steps: [step('x')] });
+    seed(dir, 'LINK_DOWN', { title: 'Downstream', steps: [
+      step('first', { holder: 'other', waitsOn: 'step:LINK_UP/verify' }),
+      step('own', { holder: 'you', waitsOn: 'step:first' }),
+      step('released', { waitsOn: 'step:LINK_RELEASED/x' }),
+      step('no-step', { waitsOn: 'step:LINK_UP/nope' }),
+      step('no-work', { waitsOn: 'step:LINK_NO_SUCH_WORK/x' }),
+      step('date', { holder: 'clock', waitsOn: 'date:2999-12-31' }),
+      step('text', { waitsOn: 'the vendor\'s reply' }),
+      step('clock', { holder: 'clock' }),
+    ] });
+    const up = { key: 'LINK_UP', id: 'verify', n: 2, label: 'Step verify', title: 'Upstream' };
+    const full = missionsOverview({ home: dir, now, steps: true }).missions.find(v => v.key === 'LINK_DOWN');
+    assert.deepEqual(full.steps.map(s => [s.id, s.reads, 'link' in s ? s.link : 'no link']), [
+      ['first', 'held', up],
+      ['own', 'to-come', { key: 'LINK_DOWN', id: 'first', n: 1, label: 'Step first', title: 'Downstream' }],
+      ['released', 'held', { key: 'LINK_RELEASED', id: 'x', n: 1, label: 'Step x', title: 'Released' }],
+      ['no-step', 'broken', null],
+      ['no-work', 'broken', null],
+      ['date', 'clock', 'no link'],
+      ['text', 'to-come', 'no link'],
+      ['clock', 'clock', 'no link'],
+    ]);
+    assert.deepEqual(full.track.current.link, up, 'the current step, in the list');
+    const m = readMission('LINK_DOWN', dir);
+    assert.deepEqual(missionView(m, { home: dir, now }).track.current.link, up, 'the current step, read by key without the list');
+    assert.equal(missionView(m, { home: dir, now: Date.parse('2999-12-31T23:00:00Z'), steps: true }).steps.find(s => s.id === 'clock').reads, 'clock', 'no date ever frees it');
+  });
+
+  await check('a doneAt given beside a state other than done is taken and dropped, as a full read writes back', async () => {
+    await post('/api/mission/TRACK_DONE_AT', { title: 'Done at' });
+    const at = '2026-12-01T10:00:00.000Z';
+    assert.equal((await setSteps('TRACK_DONE_AT', [step('a', { state: 'now', doneAt: at }), step('b', { doneAt: at }), step('c', { state: 'done', doneAt: at })])).status, 200);
+    assert.deepEqual(readMission('TRACK_DONE_AT', home).steps.map(s => [s.id, s.state, s.doneAt]), [['a', 'now', undefined], ['b', 'to-come', undefined], ['c', 'done', at]]);
+  });
+
+  await check('one PR a merge step names by its URL and the session\'s PR list as <owner>/<repo>#<number> is stored once, the step pointed at the list\'s entry and still done at the time the board first saw it merged, a fact under the list\'s name keeping it so; a step naming it <owner>/<repo>#<number> or <repo>#<number> holds that entry', async () => {
+    await post('/api/mission/TRACK_TWO_NAMES', { title: 'Two names' });
+    const url = 'https://github.com/acme/api/pull/26';
+    assert.equal((await setSteps('TRACK_TWO_NAMES', [step('merge', { kind: 'merge', holder: 'you', pr: url }), step('deploy', { kind: 'deploy' })])).status, 200);
+    await post('/api/mission/TRACK_TWO_NAMES/facts', { prs: [{ repo: 'api', number: 26, state: 'merged', head: 'abc123' }] });
+    const mergeRead = async () => {
+      const s = (await getJson('/api/mission/TRACK_TWO_NAMES?steps=1')).body.steps[0];
+      return [s.reads, s.doneAt];
+    };
+    const [, doneAt] = await mergeRead();
+    assert.ok(doneAt, 'setup: the merge step reads done');
+    assert.equal((await post('/api/mission/TRACK_TWO_NAMES', { prs: [{ repo: 'acme/api', number: 26, url }] })).status, 200);
+    const m = readMission('TRACK_TWO_NAMES', home);
+    assert.deepEqual([m.prs, m.steps[0].pr], [[{ repo: 'acme/api', number: 26, url }], 'acme/api#26']);
+    assert.deepEqual(await mergeRead(), ['done', doneAt]);
+    recordPrFacts('TRACK_TWO_NAMES', { prs: [{ repo: 'acme/api', number: 26, state: 'merged', head: 'abc123' }] }, { home, now: Date.now() + minutes(10) });
+    assert.deepEqual(await mergeRead(), ['done', doneAt], 'the watcher\'s next fact, under the list\'s name');
+    const again = [step('merge', { kind: 'merge', holder: 'you', pr: 'acme/api#26' }), step('bare', { kind: 'merge', pr: 'api#26' }), step('deploy', { kind: 'deploy', pr: 'acme/api#26' })];
+    assert.equal((await setSteps('TRACK_TWO_NAMES', again)).status, 200);
+    const after = readMission('TRACK_TWO_NAMES', home);
+    assert.deepEqual([after.steps.map(s => s.pr), after.prs.length], [['acme/api#26', 'acme/api#26', 'acme/api#26'], 1]);
+  });
+
+  await check('a merge step naming acme/api#26 by its URL and a listed other/api#26 stay two PRs, on a track write and on an upsert, the step tied to its own and reading its own fact', async () => {
+    const acme = 'https://github.com/acme/api/pull/26';
+    const other = { repo: 'other/api', number: 26, url: 'https://github.com/other/api/pull/26' };
+    await post('/api/mission/TRACK_TWO_OWNERS', { title: 'Two owners', prs: [other] });
+    assert.equal((await setSteps('TRACK_TWO_OWNERS', [step('merge', { kind: 'merge', holder: 'you', pr: acme })])).status, 200);
+    const own = { repo: 'api', number: 26, url: acme };
+    const stored = () => {
+      const m = readMission('TRACK_TWO_OWNERS', home);
+      return [m.prs, m.steps[0].pr];
+    };
+    assert.deepEqual(stored(), [[other, own], 'api#26']);
+    await post('/api/mission/TRACK_TWO_OWNERS/facts', { prs: [{ repo: 'other/api', number: 26, state: 'merged', head: 'abc123' }] });
+    assert.equal((await getJson('/api/mission/TRACK_TWO_OWNERS?steps=1')).body.steps[0].reads, 'you', 'the other owner\'s merge ticks nothing');
+    assert.equal((await post('/api/mission/TRACK_TWO_OWNERS', { prs: [other] })).status, 200);
+    assert.deepEqual(stored(), [[other, own], 'api#26']);
+  });
+
+  await check('a work\'s read and the list carry track { count, done, current } and no steps, a work with no track track null; ?steps=1 adds every step, its stored fields with n, doneAt and reads', async () => {
+    await post('/api/mission/TRACK_NONE', { title: 'None' });
+    await post('/api/mission/TRACK_READ', { title: 'Track read' });
+    assert.equal((await setSteps('TRACK_READ', [
+      step('build', { state: 'done' }),
+      step('apply', { kind: 'apply', holder: 'you', reason: 'plan reviewed', pr: 'infra#12' }),
+      step('deploy', { kind: 'deploy', state: 'now' }),
+    ])).status, 200);
+    const { doneAt } = readMission('TRACK_READ', home).steps[0];
+    const track = { count: 3, done: 1, current: { n: 2, id: 'apply', label: 'Step apply', kind: 'apply', holder: 'you', reads: 'you', reason: 'plan reviewed', pr: 'infra#12', waitsOn: null } };
+    const steps = [
+      { n: 1, id: 'build', label: 'Step build', kind: 'check', holder: 'agent', state: 'done', doneAt, reads: 'done' },
+      { n: 2, id: 'apply', label: 'Step apply', kind: 'apply', holder: 'you', state: 'to-come', reason: 'plan reviewed', pr: 'infra#12', doneAt: null, reads: 'you' },
+      { n: 3, id: 'deploy', label: 'Step deploy', kind: 'deploy', holder: 'agent', state: 'now', doneAt: null, reads: 'agent' },
+    ];
+    const one = (await getJson('/api/mission/TRACK_READ')).body;
+    assert.deepEqual([one.track, 'steps' in one], [track, false]);
+    assert.deepEqual((await getJson('/api/mission/TRACK_READ?steps=1')).body.steps, steps);
+    const listed = (await getJson('/api/missions')).body.missions;
+    const inList = listed.find(m => m.key === 'TRACK_READ');
+    assert.deepEqual([inList.track, 'steps' in inList], [track, false]);
+    assert.deepEqual([listed.find(m => m.key === 'TRACK_NONE').track, listed.some(m => 'steps' in m)], [null, false]);
+    const full = (await getJson('/api/missions?steps=1')).body.missions;
+    assert.deepEqual(full.find(m => m.key === 'TRACK_READ').steps, steps);
+    assert.deepEqual(full.find(m => m.key === 'TRACK_NONE').steps, []);
+    assert.deepEqual((await getJson('/api/mission/TRACK_NONE')).body.track, null);
+  });
+
+  await check('bin/track.mjs sets a track from stdin or a file, moves a step and shows the list through the daemon, each on one JSON line; a refusal prints the fault and exits 2, bad usage 64, no daemon 3 board down', async () => {
+    const run = (args, { input = '', atPort = port } = {}) => new Promise(resolve => {
+      const child = execFile(process.execPath, [trackBin, ...args], { env: { ...process.env, CLAUDE_BOARD_PORT: String(atPort), CLAUDE_CODE_SESSION_ID: 'cli-session' } },
+        (err, stdout, stderr) => resolve({ code: err ? err.code : 0, stdout, stderr }));
+      child.stdin.end(input);
+    });
+    await post('/api/mission/TRACK_CLI', { title: 'CLI' });
+    const set = await run(['set', 'TRACK_CLI', '-'], { input: JSON.stringify([step('a', { holder: 'you' }), step('b')]) });
+    assert.equal(set.code, 0, set.stderr);
+    assert.deepEqual(set.stdout.split('\n'), [JSON.stringify({ key: 'TRACK_CLI', track: { count: 2, done: 0, current: { n: 1, id: 'a', label: 'Step a', kind: 'check', holder: 'you', reads: 'you', reason: null, pr: null, waitsOn: null } } }), '']);
+    const file = path.join(scratchHome('track-cli'), 'steps.json');
+    writeFileSync(file, JSON.stringify({ steps: [step('a', { holder: 'you' }), step('b'), step('c')] }));
+    const fromFile = await run(['set', 'TRACK_CLI', file]);
+    assert.deepEqual([fromFile.code, JSON.parse(fromFile.stdout).track.count], [0, 3]);
+    const moved = await run(['step', 'TRACK_CLI', 'a', 'waiting', 'the', 'PM\'s', 'yes']);
+    assert.deepEqual([moved.code, JSON.parse(moved.stdout).track.current.reason], [0, 'the PM\'s yes']);
+    const shown = await run(['show', 'TRACK_CLI']);
+    const shownBody = JSON.parse(shown.stdout);
+    assert.deepEqual([shown.code, Object.keys(shownBody), shownBody.steps.map(s => [s.id, s.reads])], [0, ['key', 'track', 'steps'], [['a', 'you'], ['b', 'to-come'], ['c', 'to-come']]]);
+    const stored = JSON.stringify(readMission('TRACK_CLI', home));
+    const refused = await run(['set', 'TRACK_CLI', '-'], { input: JSON.stringify([step('a', { kind: 'ship' })]) });
+    assert.deepEqual([refused.code, refused.stdout, refused.stderr], [2, '', 'track: refused (400): steps[0] (a).kind must be one of merge, apply, deploy, script, click, check\n']);
+    assert.equal(JSON.stringify(readMission('TRACK_CLI', home)), stored, 'a refused set stores nothing');
+    for (const args of [[], ['step', 'TRACK_CLI', 'a', 'sideways'], ['show'], ['set', 'TRACK_CLI']]) {
+      assert.equal((await run(args)).code, 64, `usage: ${args.join(' ')}`);
+    }
+    assert.equal((await run(['set', 'TRACK_CLI', '-'], { input: 'not json' })).code, 64, 'a steps file that does not read as JSON');
+    const down = await run(['show', 'TRACK_CLI'], { atPort: await freePort() });
+    assert.deepEqual([down.code, down.stdout], [3, 'board down\n']);
+  });
+
+  // --- hand-started work ---------------------------------------------------------------
+
+  const listedEntry = (id, pid, procStart) => ({ id, pid, procStart, kind: 'interactive', jobId: null, cwd: '/Users/pm/work', login: null, name: null, status: 'idle', reason: null });
+  const listSessions = entries => post('/api/sessions', { intervalMs: 30_000, sessions: entries });
+
+  await check('a track write on a key with no record, from a session the watcher lists by a process it runs under or by its id, starts a hand-started work: titled by its key, marked, bound to that session, the boards it posted and no mission holds linked, so its open round is the work\'s and its next round lands there; with no session, the watcher down or no listed match a 404 naming which, writing nothing', async () => {
+    const tab = liveProcess();
+    const other = liveProcess();
+    const start = '2026-12-14T08:00:00Z';
+    const ask = { blocks: [{ kind: 'question', prompt: 'Which way?', widget: 'single', options: [{ label: 'Left' }] }], session: { pid: tab.pid, procStart: start } };
+    try {
+      assert.equal((await listSessions([listedEntry('hand-tab', tab.pid, start), listedEntry('hand-by-id', other.pid, start)])).status, 200);
+      const posted = await post('/api/board', { title: 'A hand tab round', ...ask });
+      assert.equal(posted.status, 200, JSON.stringify(posted.body));
+
+      for (const [session, missing] of [
+        [undefined, 'the write names no session to start it for'],
+        [{ id: 'nobody', under: [{ pid: tab.pid, procStart: '2026-12-14T07:00:00Z' }] }, 'no session the session watcher lists is the writer, by its id or a process it runs under'],
+      ]) {
+        const r = await post('/api/mission/HAND_START/track', { steps: [step('a')], ...(session ? { session } : {}) });
+        assert.deepEqual([r.status, r.body.error], [404, `mission not found: HAND_START, and ${missing}`]);
+      }
+      assert.throws(() => setTrack('HAND_START', { steps: [step('a')], session: { id: 'hand-tab' } }, { home, listed: null }),
+        { status: 404, message: 'mission not found: HAND_START, and the session watcher reads down, so no session it lists can start it' });
+      assert.equal(readMission('HAND_START', home), null, 'a refused write makes no record');
+
+      // Nearest first, its shell and then the session's process; the id bound is the one the watcher lists.
+      const under = [{ pid: 1, procStart: '2026-12-14T07:59:00Z' }, { pid: tab.pid, procStart: start }];
+      const r = await post('/api/mission/HAND_START/track', { steps: [step('a', { holder: 'you' }), step('b')], session: { id: 'stale-id', under } });
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      const m = readMission('HAND_START', home);
+      assert.deepEqual([m.title, m.phase, m.state, m.handStarted], ['HAND_START', 'grill', 'waiting', true]);
+      assert.deepEqual([m.session.id, m.session.pid, m.session.procStart], ['hand-tab', tab.pid, start]);
+      assert.deepEqual(m.boards.map(b => b.id), [posted.body.boardId]);
+      const view = (await getJson('/api/mission/HAND_START')).body;
+      assert.deepEqual([view.handStarted, view.view, view.waiting.board, view.track.count], [true, 'needs-you', posted.body.boardId, 2]);
+      const next = await post('/api/board', { title: 'Its next round', ...ask });
+      assert.deepEqual([next.status, next.body.boardId], [200, posted.body.boardId], 'its next round lands on the board it was on');
+
+      assert.equal((await post('/api/mission/HAND_START/track', { steps: [step('a', { holder: 'you' })], session: { id: 'hand-tab', under } })).status, 200, 'its own work it sets again');
+      assert.equal(readMission('HAND_START', home).handStarted, true, 'a track write keeps the mark');
+      assert.deepEqual(await post('/api/mission/HAND_START', { handStarted: false }), { status: 400, body: { error: 'the body has an unknown field: handStarted' } });
+
+      const byId = await post('/api/mission/HAND_BY_ID/track', { steps: [step('a')], session: { id: 'hand-by-id', under: [] } });
+      assert.equal(byId.status, 200, JSON.stringify(byId.body));
+      assert.deepEqual([readMission('HAND_BY_ID', home).session.pid, readMission('HAND_BY_ID', home).boards], [other.pid, []]);
+      assert.equal('handStarted' in (await getJson('/api/mission/TRACK_SET')).body, false, 'a mission\'s view carries no mark');
+    } finally {
+      await listSessions([]);
+      await endProcess(tab);
+      await endProcess(other);
+    }
+  });
+
+  await check('a session bound to a mission that sets a track on another key, stored or not, is a 409 naming that mission and writes nothing, named by its id or by a process it runs under; on its own mission it writes', async () => {
+    const tab = liveProcess();
+    const start = '2026-12-14T09:00:00Z';
+    try {
+      assert.equal((await listSessions([listedEntry('bound-tab', tab.pid, start)])).status, 200);
+      assert.equal((await post('/api/mission/BOUND_TRACK/join', { id: 'bound-tab', pid: tab.pid, procStart: start })).status, 200);
+      const stored = JSON.stringify(readMission('TRACK_SET', home));
+      for (const key of ['TRACK_SET', 'BOUND_TRACK_OTHER']) {
+        for (const session of [{ id: 'bound-tab' }, { under: [{ pid: tab.pid, procStart: start }] }]) {
+          const r = await post(`/api/mission/${key}/track`, { steps: [step('a')], session });
+          assert.deepEqual(r, { status: 409, body: { error: 'this session is bound to mission BOUND_TRACK: it sets no other work\'s track', mission: 'BOUND_TRACK' } }, `${key} ${JSON.stringify(session)}`);
+        }
+      }
+      assert.deepEqual([JSON.stringify(readMission('TRACK_SET', home)), readMission('BOUND_TRACK_OTHER', home)], [stored, null]);
+      assert.equal((await post('/api/mission/BOUND_TRACK/track', { steps: [step('a')], session: { id: 'bound-tab' } })).status, 200);
+      assert.equal(readMission('BOUND_TRACK', home).handStarted, undefined, 'a mission\'s own track write marks nothing');
+    } finally {
+      await listSessions([]);
+      await endProcess(tab);
+    }
+  });
+
+  await check('a hand-started work\'s tab sets a second work\'s track once the first\'s steps are done, and joins a mission once the second\'s are, its binding moving each time and each finished work giving the session up as a leave records it; while a step is open each is a 409 naming the work that holds it', async () => {
+    const tab = liveProcess();
+    const start = '2026-12-14T10:00:00Z';
+    const session = { id: 'two-works', under: [{ pid: tab.pid, procStart: start }] };
+    const join = { id: 'two-works', pid: tab.pid, procStart: start };
+    const bindingKey = async () => (await getJson('/api/binding?id=two-works')).body.key;
+    try {
+      assert.equal((await listSessions([listedEntry('two-works', tab.pid, start)])).status, 200);
+      assert.equal((await post('/api/mission/HAND_FIRST/track', { steps: [step('a', { holder: 'you' })], session })).status, 200);
+      assert.deepEqual(await post('/api/mission/HAND_SECOND/track', { steps: [step('b')], session }),
+        { status: 409, body: { error: 'this session is bound to mission HAND_FIRST: it sets no other work\'s track', mission: 'HAND_FIRST' } });
+      assert.deepEqual([(await post('/api/mission/HAND_JOINED/join', join)).body.mission, await bindingKey()], ['HAND_FIRST', 'HAND_FIRST']);
+
+      await moveTo('HAND_FIRST', 'a', { state: 'done' });
+      assert.equal(await bindingKey(), null, 'a hand-started work with no step left binds no one');
+      const second = await post('/api/mission/HAND_SECOND/track', { steps: [step('b')], session });
+      assert.equal(second.status, 200, JSON.stringify(second.body));
+      assert.deepEqual([readMission('HAND_SECOND', home).handStarted, readMission('HAND_SECOND', home).session.id, await bindingKey()], [true, 'two-works', 'HAND_SECOND']);
+      const leftShape = key => {
+        const s = readMission(key, home).session;
+        return [Object.keys(s).sort(), s.ended];
+      };
+      const gaveUp = [['ended', 'leftAt'], { pid: tab.pid, procStart: start, id: 'two-works' }];
+      assert.deepEqual(leftShape('HAND_FIRST'), gaveUp, 'the first work gives the session up');
+      assert.deepEqual((await post('/api/mission/HAND_JOINED/join', join)).body.mission, 'HAND_SECOND');
+
+      await moveTo('HAND_SECOND', 'b', { state: 'done' });
+      assert.equal((await post('/api/mission/HAND_JOINED/join', join)).status, 200);
+      assert.equal(await bindingKey(), 'HAND_JOINED');
+      assert.deepEqual(leftShape('HAND_SECOND'), gaveUp, 'a join has the second give it up');
+    } finally {
+      await listSessions([]);
+      await endProcess(tab);
+    }
+  });
+
+  await check('a tab that takes a mission over once its hand-started work is finished is given up by that work when the mission\'s session leaves and binds it; a step of the work reopened later parks it and leaves the tab\'s writes on the mission taken', async () => {
+    const tab = liveProcess();
+    const owner = liveProcess();
+    const start = '2026-12-14T10:45:00Z';
+    const session = { id: 'take-tab', under: [{ pid: tab.pid, procStart: start }] };
+    const ownerRef = { id: 'take-owner', pid: owner.pid, procStart: start };
+    try {
+      assert.equal((await listSessions([listedEntry('take-tab', tab.pid, start), listedEntry('take-owner', owner.pid, start)])).status, 200);
+      assert.equal((await post('/api/mission/HAND_TAKE/track', { steps: [step('a')], session })).status, 200);
+      await moveTo('HAND_TAKE', 'a', { state: 'done' });
+      assert.equal((await post('/api/mission/TAKE_OVER/join', ownerRef)).status, 200);
+      assert.equal((await post('/api/mission/TAKE_OVER/join', { id: 'take-tab', pid: tab.pid, procStart: start, takeover: true })).status, 202);
+      assert.equal((await post('/api/mission/TAKE_OVER/leave', ownerRef)).status, 200);
+      const given = readMission('HAND_TAKE', home).session;
+      assert.deepEqual([Object.keys(given).sort(), given.ended], [['ended', 'leftAt'], { pid: tab.pid, procStart: start, id: 'take-tab' }]);
+      assert.equal((await moveTo('HAND_TAKE', 'a', { state: 'now' })).status, 200);
+      assert.deepEqual([(await getJson('/api/mission/HAND_TAKE')).body.view, (await getJson('/api/binding?id=take-tab')).body.key], ['parked', 'TAKE_OVER']);
+      assert.equal((await post('/api/mission/TAKE_OVER/track', { steps: [step('b')], session })).status, 200);
+    } finally {
+      await listSessions([]);
+      await endProcess(tab);
+      await endProcess(owner);
+    }
+  });
+
+  await check('a hand-started work whose last step is done reads released and leaves the list while its session still runs, that session a tab\'s card again; a step reopened by a move or added by a track write before the tab moves on lists the work at its stored state and binds the tab again, its card again; reopened after the tab set another work\'s track it reads parked, listed, binding no one, the tab the other work\'s and its writes there taken', async () => {
+    const tab = liveProcess();
+    const start = '2026-12-14T10:30:00Z';
+    const session = { id: 'reopen-tab', under: [{ pid: tab.pid, procStart: start }] };
+    const bindingKey = async () => (await getJson('/api/binding?id=reopen-tab')).body.key;
+    const page = async () => {
+      const { missions, tabs } = (await getJson('/api/missions')).body;
+      const card = missions.find(v => v.key === 'HAND_REOPEN');
+      return [card ? card.view : null, tabs.some(t => t.id === 'reopen-tab')];
+    };
+    try {
+      assert.equal((await listSessions([listedEntry('reopen-tab', tab.pid, start)])).status, 200);
+      assert.equal((await post('/api/mission/HAND_REOPEN/track', { steps: [step('a')], session })).status, 200);
+      assert.deepEqual([await page(), await bindingKey()], [['waiting', false], 'HAND_REOPEN']);
+
+      await moveTo('HAND_REOPEN', 'a', { state: 'done' });
+      assert.deepEqual([await page(), await bindingKey(), (await getJson('/api/mission/HAND_REOPEN')).body.view], [[null, true], null, 'released']);
+      assert.equal((await moveTo('HAND_REOPEN', 'a', { state: 'now' })).status, 200, 'a move reopens it');
+      assert.deepEqual([await page(), await bindingKey()], [['waiting', false], 'HAND_REOPEN']);
+
+      await moveTo('HAND_REOPEN', 'a', { state: 'done' });
+      const added = await post('/api/mission/HAND_REOPEN/track', { steps: [step('a'), step('land')], session });
+      assert.equal(added.status, 200, 'a track write adds the step it missed');
+      assert.deepEqual([await page(), await bindingKey()], [['waiting', false], 'HAND_REOPEN']);
+
+      await moveTo('HAND_REOPEN', 'land', { state: 'done' });
+      assert.equal((await post('/api/mission/HAND_REOPEN_NEXT/track', { steps: [step('b')], session })).status, 200);
+      assert.equal((await moveTo('HAND_REOPEN', 'land', { state: 'now' })).status, 200);
+      assert.deepEqual([await page(), await bindingKey()], [['parked', false], 'HAND_REOPEN_NEXT']);
+      assert.equal((await post('/api/mission/HAND_REOPEN_NEXT/track', { steps: [step('b'), step('c')], session })).status, 200);
+      assert.deepEqual(await post('/api/mission/HAND_REOPEN/track', { steps: [step('a'), step('land')], session }),
+        { status: 409, body: { error: 'this session is bound to mission HAND_REOPEN_NEXT: it sets no other work\'s track', mission: 'HAND_REOPEN_NEXT' } });
+    } finally {
+      await listSessions([]);
+      await endProcess(tab);
+    }
+  });
+
+  await check('a hand-started work still listed (a round owed after its last step) has no tab card beside it: its session is that one card until the round closes, then the work leaves the list and the session is a tab card again', async () => {
+    const tab = liveProcess();
+    const start = '2026-12-14T10:45:00Z';
+    const session = { id: 'owed-tab', under: [{ pid: tab.pid, procStart: start }] };
+    const ask = { blocks: [{ kind: 'question', prompt: 'Ship it?', widget: 'single', options: [{ label: 'Yes' }] }], session: { pid: tab.pid, procStart: start } };
+    const page = async () => {
+      const { missions, tabs } = (await getJson('/api/missions')).body;
+      const card = missions.find(v => v.key === 'HAND_OWED');
+      return [card ? card.view : null, tabs.filter(t => t.id === 'owed-tab').length];
+    };
+    try {
+      assert.equal((await listSessions([listedEntry('owed-tab', tab.pid, start)])).status, 200);
+      const posted = await post('/api/board', { title: 'A round the work owes', ...ask });
+      assert.equal(posted.status, 200, JSON.stringify(posted.body));
+      assert.equal((await post('/api/mission/HAND_OWED/track', { steps: [step('a')], session })).status, 200);
+      await moveTo('HAND_OWED', 'a', { state: 'done' });
+      assert.deepEqual(await page(), ['needs-you', 0]);
+      const qid = readBoard(posted.body.boardId, home).blocks[0].id;
+      const sent = await post(`/api/board/${posted.body.boardId}/submit`, {
+        round: 1, action: 'send', answers: [{ id: qid, status: 'answered', choice: 'Yes', note: '' }], comments: [],
+      });
+      assert.equal(sent.status, 200, JSON.stringify(sent.body));
+      assert.deepEqual(await page(), [null, 1]);
+    } finally {
+      await listSessions([]);
+      await endProcess(tab);
+    }
+  });
+
+  await check('an empty track on a hand-started work, the write that would start it or a later one, is a 400 that writes nothing; a mission\'s empty track is taken', async () => {
+    const tab = liveProcess();
+    const start = '2026-12-14T11:00:00Z';
+    const session = { id: 'empty-tab', under: [{ pid: tab.pid, procStart: start }] };
+    const refused = { status: 400, body: { error: 'a hand-started work\'s track holds at least one step' } };
+    try {
+      assert.equal((await listSessions([listedEntry('empty-tab', tab.pid, start)])).status, 200);
+      assert.deepEqual(await post('/api/mission/HAND_EMPTY/track', { steps: [], session }), refused);
+      assert.equal(readMission('HAND_EMPTY', home), null, 'no record is started');
+      assert.equal((await post('/api/mission/HAND_EMPTY/track', { steps: [step('a')], session })).status, 200);
+      const stored = JSON.stringify(readMission('HAND_EMPTY', home));
+      assert.deepEqual(await post('/api/mission/HAND_EMPTY/track', { steps: [], session }), refused);
+      assert.equal(JSON.stringify(readMission('HAND_EMPTY', home)), stored);
+      assert.equal((await setSteps('TRACK_SET_EMPTY', [])).status, 404, 'naming no session, the 404 still comes first');
+      await post('/api/mission/TRACK_SET_EMPTY', { title: 'Empty' });
+      assert.equal((await setSteps('TRACK_SET_EMPTY', [])).status, 200);
+    } finally {
+      await listSessions([]);
+      await endProcess(tab);
+    }
+  });
+
+  const handSession = (pid, at) => ({ id: `s-${pid}`, pid, procStart: '2026-12-14T08:00:00Z', startedAt: at, seenAt: at });
+
+  await check('a hand-started work never reads stalled: a step not done and its session gone, left or silent, it reads parked with its track and no gone line, where a mission reads stalled; a round of its own waiting on the PM still needs you, and its session alive it reads its stored state', () => {
+    const dir = scratchHome('hand-parked');
+    const now = Date.parse('2026-12-14T12:00:00Z');
+    const at = iso(now - minutes(20));
+    const open = [step('build', { state: 'done' }), step('deploy', { kind: 'deploy', holder: 'you', waitsOn: 'the release window' })];
+    const hand = { handStarted: true, state: 'waiting', steps: open };
+    seed(dir, 'HAND_GONE', { ...hand, session: handSession(5001, at) });
+    seed(dir, 'MISSION_GONE', { state: 'waiting', steps: open, session: handSession(5002, at) });
+    seed(dir, 'HAND_LEFT', { ...hand, session: { ended: { id: 's-5003', pid: 5003 }, leftAt: at } });
+    seed(dir, 'HAND_SILENT', { ...hand, state: 'working', session: handSession(5004, at) });
+    seed(dir, 'MISSION_SILENT', { state: 'working', steps: open, session: handSession(5005, at) });
+    seed(dir, 'HAND_ALIVE', { ...hand, session: handSession(5006, at) });
+    seed(dir, 'HAND_ASKS', { ...hand, session: handSession(5007, at), boards: [seedBoard(dir, 'b_hand_asks', now, [{}])] });
+    const alive = new Set([5004, 5005, 5006]);
+    const overview = missionsOverview({ home: dir, now, isAlive: pid => alive.has(pid) });
+    assert.deepEqual(Object.fromEntries(overview.missions.map(v => [v.key, [v.view, v.gone]])), {
+      HAND_GONE: ['parked', null],
+      MISSION_GONE: ['stalled', { lastSeenAt: at }],
+      HAND_LEFT: ['parked', null],
+      HAND_SILENT: ['parked', null],
+      MISSION_SILENT: ['stalled', null],
+      HAND_ALIVE: ['waiting', null],
+      HAND_ASKS: ['needs-you', null],
+    });
+    const parked = overview.missions.find(v => v.key === 'HAND_GONE');
+    assert.deepEqual([parked.track.count, parked.track.done, parked.track.current.id, parked.track.current.waitsOn], [2, 1, 'deploy', 'the release window']);
+  });
+
+  await check('a hand-started work whose last step is done, a merge step by its PR\'s fact alone, or one stored with no track, reads released and leaves the list whether its session has ended or still runs, ?all=1 keeping it, and a round of its own waiting on the PM still needs you and keeps it listed; its live session holds no launch slot, a card\'s order on it is a 409, and a launch clears its mark', () => {
+    const dir = scratchHome('hand-done');
+    const now = Date.parse('2026-12-14T12:00:00Z');
+    const at = iso(now);
+    const hand = { handStarted: true, state: 'waiting' };
+    seed(dir, 'HAND_DONE_GONE', { ...hand, steps: [step('build', { state: 'done' })], session: handSession(5101, at) });
+    seed(dir, 'HAND_MERGED_GONE', {
+      ...hand, session: handSession(5102, at),
+      prs: [{ repo: 'service', number: 12, url: 'https://github.com/o/service/pull/12' }],
+      prFacts: [{ repo: 'service', number: 12, state: 'merged', head: 'abc', checkedAt: at }],
+      steps: [step('merge', { kind: 'merge', holder: 'you', pr: 'service#12' })],
+    });
+    seed(dir, 'HAND_DONE_ALIVE', { ...hand, steps: [step('build', { state: 'done' })], session: handSession(5103, at) });
+    seed(dir, 'HAND_WORKING', { ...hand, state: 'working', steps: [step('deploy')], session: handSession(5104, at) });
+    seed(dir, 'MISSION_WORKING', { state: 'working', session: handSession(5105, at) });
+    seed(dir, 'HAND_NO_TRACK', { ...hand, session: handSession(5106, at) });
+    seed(dir, 'HAND_DONE_ASKS', { ...hand, steps: [step('build', { state: 'done' })], session: handSession(5107, at), boards: [seedBoard(dir, 'b_hand_done_asks', now, [{}])] });
+    const alive = new Set([5103, 5104, 5105, 5106, 5107]);
+    const isAlive = pid => alive.has(pid);
+    const viewsOf = o => o.missions.map(v => [v.key, v.view]).sort(([a], [b]) => a.localeCompare(b));
+    const overview = missionsOverview({ home: dir, now, isAlive });
+    assert.deepEqual(viewsOf(overview), [['HAND_DONE_ASKS', 'needs-you'], ['HAND_WORKING', 'working'], ['MISSION_WORKING', 'working']]);
+    assert.deepEqual(viewsOf(missionsOverview({ home: dir, now, isAlive, all: true })), [
+      ['HAND_DONE_ALIVE', 'released'], ['HAND_DONE_ASKS', 'needs-you'], ['HAND_DONE_GONE', 'released'], ['HAND_MERGED_GONE', 'released'], ['HAND_NO_TRACK', 'released'], ['HAND_WORKING', 'working'], ['MISSION_WORKING', 'working'],
+    ]);
+    assert.deepEqual(overview.live, { working: 1, alive: 1 }, 'the mission\'s session alone holds a slot');
+    for (const body of [{ kind: 'stop' }, { kind: 'comment', text: 'Hold the deploy' }]) {
+      assert.throws(() => addOrder('HAND_WORKING', body, { home: dir, now }),
+        { status: 409, message: 'HAND_WORKING is hand-started: its session is your own tab, and nothing carries a card\'s order to it' });
+    }
+    assert.equal(readMission('HAND_WORKING', dir).orders.length, 0);
+    assert.deepEqual(launchMission('HAND_DONE_GONE', { phase: 'direct' }, { home: dir, now, isAlive }), { launch: true });
+    assert.equal(readMission('HAND_DONE_GONE', dir).handStarted, undefined);
+  });
+
+  await check('the default list leaves a hand-started work out only when its view reads released: one with every step done stored parked reads parked and is listed, one retired with every step done and a PR still open is listed, and one stored released with a step open is off it, ?all=1 keeping it', () => {
+    const dir = scratchHome('hand-listed');
+    const now = Date.parse('2026-12-14T12:00:00Z');
+    const at = iso(now);
+    const hand = { handStarted: true, state: 'waiting', session: handSession(5201, at) };
+    const done = [step('build', { state: 'done' })];
+    seed(dir, 'HAND_PARKED_DONE', { ...hand, state: 'parked', steps: done });
+    seed(dir, 'HAND_RETIRED_OPEN_PR', { ...hand, retiredAt: at, steps: done, prs: [{ repo: 'service', number: 31, url: 'https://github.com/o/service/pull/31' }] });
+    seed(dir, 'HAND_RELEASED_OPEN', { ...hand, state: 'released', steps: [step('deploy')] });
+    const viewsOf = o => o.missions.map(v => [v.key, v.view]).sort(([a], [b]) => a.localeCompare(b));
+    const isAlive = pid => pid === 5201;
+    assert.deepEqual(viewsOf(missionsOverview({ home: dir, now, isAlive })), [['HAND_PARKED_DONE', 'parked'], ['HAND_RETIRED_OPEN_PR', 'waiting']]);
+    assert.deepEqual(viewsOf(missionsOverview({ home: dir, now, isAlive, all: true })), [['HAND_PARKED_DONE', 'parked'], ['HAND_RELEASED_OPEN', 'released'], ['HAND_RETIRED_OPEN_PR', 'waiting']]);
   });
 
   // --- boards -----------------------------------------------------------------------
@@ -2017,7 +2727,7 @@ async function main() {
 
   // --- the gates --------------------------------------------------------------------
 
-  await check('the cookie may read the list and post a card\'s order, and may not write, launch, join, leave, bind, post a pm order, ack, mark seen or resent, post PR facts, or read one mission or a binding', async () => {
+  await check('the cookie may read the list and post a card\'s order, and may not write, set a track or move a step, launch, join, leave, bind, post a pm order, ack, mark seen or resent, post PR facts, or read one mission or a binding', async () => {
     await post('/api/mission/COOKIE', { title: 'Cookie' });
     const cookie = sessionCookieHeader(SECRET);
     const asCookie = { 'content-type': 'application/json', cookie };
@@ -2038,6 +2748,8 @@ async function main() {
       ['POST', `/api/mission/COOKIE/order/${orderId}/seen`, { id: 'forged' }],
       ['POST', `/api/mission/COOKIE/order/${orderId}/resent`, {}],
       ['POST', '/api/mission/COOKIE/facts', { prs: [] }],
+      ['POST', '/api/mission/COOKIE/track', { steps: [{ id: 'a', label: 'Forged', kind: 'check', holder: 'you' }] }],
+      ['POST', '/api/mission/COOKIE/step/a', { state: 'done' }],
       ['GET', '/api/mission/COOKIE', null],
       ['GET', '/api/binding?id=forged', null],
     ]) {
@@ -2046,6 +2758,7 @@ async function main() {
     }
     const cookieRecord = readMission('COOKIE', home);
     assert.equal(cookieRecord.summary, undefined);
+    assert.equal(cookieRecord.steps, undefined, 'no track was stored');
     assert.equal(cookieRecord.session, null);
     assert.deepEqual(cookieRecord.orders.map(o => o.kind), ['comment'], 'no pm order was stored');
     for (const route of ['/api/missions', '/api/mission/COOKIE']) {

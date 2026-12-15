@@ -45,6 +45,7 @@ import { ROUND_DOWNLOAD_BUTTON, HEAD_DOWNLOAD_BUTTON, MENU_DOWNLOAD_BUTTON, STAG
 import { MAX_IMAGE_BYTES, megabytes } from './post-limit.mjs';
 import { IMAGE_NAME } from './images.mjs';
 import { themeBootScript, themeToggle } from './theme.mjs';
+import { trackBar, trackLine, holderChip, trackHref } from './track-bar.mjs';
 import { resolveComments, stripDaemonOnly } from './board.mjs';
 import { buildSteps, stepsToPath, pathToSteps, resolveSteps, videoIdentity, videoSecond } from './anchor.mjs';
 import { grammarFor, Prism } from './vendor/prism/index.mjs';
@@ -3724,6 +3725,19 @@ function roundPagerMarkup(board, currentN) {
   </div>`;
 }
 
+/** The track bar under the header of every round's page: the linked work's full bar, then
+ * its current step's holder, the one line and the link to its track page. One per board,
+ * outside every round, so a round's download never holds it. `track` is src/missions.mjs's
+ * workTrack. */
+function roundTrackMarkup(track) {
+  const href = trackHref(track.key);
+  return `  <div class="round-track">
+    ${trackBar(track.steps, { form: 'full', href })}
+    <div class="round-track-row">${track.current ? holderChip(track.current) : ''}<span class="round-track-line">${trackLine(track, track.key)}</span><a class="round-track-open" href="${escAttr(href)}">Open the track ›</a></div>
+  </div>
+`;
+}
+
 /** Render a complete, self-contained HTML page for `board`. Pure function of the
  * board JSON: same input, same output, every time. Blocks are grouped by round
  * (renderRoundSection) rather than flattened, and each round is a PAGE of this
@@ -3778,8 +3792,13 @@ function roundPagerMarkup(board, currentN) {
  *
  * `stageHtml` inlines the board with each stage's html (boardForClient), for a page
  * script from before ADR 122 (src/server.mjs's handleGetPage); the page as served,
- * pushed and archived never carries it. */
-export function renderBoardPage(board, { stageHtml = false } = {}) {
+ * pushed and archived never carries it.
+ *
+ * `track` (src/missions.mjs's workTrack) draws the linked work's track bar under the header
+ * (roundTrackMarkup). Only the page as served passes it (src/server.mjs's handleGetPage): a
+ * track is live state, so the archived file, a push and a board with no tracked work render
+ * without it, byte for byte as before it. */
+export function renderBoardPage(board, { stageHtml = false, track = null } = {}) {
   const resolvedComments = resolveComments(board, board.comments);
   const commentsByBlock = groupCommentsByBlock(resolvedComments, board.id);
   // The page-board layout (ADR.md entries 32 and 33) is carried two ways: down
@@ -3915,7 +3934,7 @@ ${faviconLink}
       cornerItem({ label: 'Thread', copy: board.thread }),
     ])}
   </header>
-  <div class="blocks" id="blocks">
+${track ? roundTrackMarkup(track) : ''}  <div class="blocks" id="blocks">
     ${roundsHtml}
   </div>
   <button type="button" class="back-to-top" id="back-to-top" aria-label="Back to top" title="Back to top">Back to top</button>

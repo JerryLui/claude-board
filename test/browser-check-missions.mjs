@@ -2,7 +2,7 @@
 // pixels on `/` (cards in every column, Comment on offer) as on `/boards`; the columns
 // lay out in one row across the bar's whole content width, at 1440 and 2560 wide, light
 // and dark, with nothing scrolling sideways; every mission card at rest, a tab card's too,
-// is as tall as its own text, in a list's density, its long fields cut short with an
+// is as tall as its own text, in a list's density, its title and one line cut short with an
 // ellipsis under one fold that shows them whole; the card's title is a real link whose box
 // covers the card under its chips and controls, so a click anywhere else on it or Enter on
 // the link opens its board, while in comment mode both open its note instead; its Stop
@@ -13,14 +13,35 @@
 // "Earlier", the whole line a link (test/check-pure.mjs owns the filter); and Stop, pressed
 // with a real mouse, plain or with Ctrl, Shift or Alt held, asks once and then sends its
 // order, its Stop and Keep on one line, while a Cmd double-press sends one order with no
-// question; a waiting merge's summary, the brief's digest, shows whole, and its Merge opens
-// the brief scrolled to its merge question with the round left waiting; and on a 390px touch screen
-// both views are one column with nothing scrolling sideways and every control at least 44px,
-// the Stop question, a card's note and the settings panel too, under a top bar that scrolls
-// away (ADR 124): the Missions and Boards switch page text, the mark and ⋯ floating in the
-// top corners, ⋯ holding Comment, the theme control, the timer's switch and Settings, whose
-// panel opens under ⋯ with the focus; at 1280 the bar is as before. Layout and a real press, which the DOM stand-in has none of (QUIRKS.md "The DOM
-// stand-in's ceilings"): test/check-missions-view.mjs holds the markup and the requests.
+// question; a waiting merge's card reads what it waits on, its brief's digest whole on its
+// track page, and its Merge opens the brief scrolled to its merge question with the round left
+// waiting; and on a 390px touch screen both views are one column with nothing scrolling
+// sideways and every control at least 44px, the Stop question, a card's note and the settings
+// panel too, under a top bar that scrolls away (ADR 124): the Missions, Flow and Boards switch
+// page text, the mark and ⋯ floating in the top corners, ⋯ holding Comment, the theme control,
+// the timer's switch and Settings, whose panel opens under ⋯ with the focus; at 1280 the bar
+// is as before.
+//
+// Then the track views, on a store of their own (test/track-fixture.mjs), at 1440, 2560 and
+// 390 in the light and the dark theme, a row a view and a cell: on Missions, Flow, the track
+// page and a round's page nothing scrolls sideways, every stop, chip and one line is drawn
+// inside the window, stops and chips clear 4.5:1 on their own computed background, and no two
+// readings differ by colour alone; the card's folded bar stays in its card, dropping stops into
+// its "+N", the current stop the largest, its one line "<n> of <N> · <label>, <reason>", its bar
+// a link to the track page and its title to the board, a hand-started card parked with no
+// Stop, its fold shown exactly where text is cut; the track page's head, rows, "You are here",
+// dated done rows, a link to another work's step, a trackless work's fields, its labels on one
+// edge, its open rows stacked and its done rows one line on a phone; the home bar on the same pixels on `/`, `/flow` and the track page; Flow's lines,
+// lists of one item shape, arrows ending on their stops' tops and touching no other stop or
+// caption, captions centred and at most five pitches, a shared wait's line from the first
+// column, a long PR chip cut inside its card or row, labels over the arrows on the panel's
+// background, a 1480px column from 1600px, the map scrolling in its own box on a phone; the round's bar between the header and the round,
+// gone on a full-page round, the header and pager as without it; one pitch for every full bar
+// (56px, 44px on the round's page and the track page at 560px and under, 34px rows); chips
+// 20px tall with a 44px hit area; and a step moved through the daemon redrawing the card, the
+// track page and Flow live. Layout and a real press, which the DOM stand-in has none of
+// (QUIRKS.md "The DOM stand-in's ceilings"): test/check-missions-view.mjs holds the markup and
+// the requests.
 //
 // NOT wired into test/run.mjs's `checks` array, on purpose: that suite has to pass on a
 // machine with no Chrome installed. Run this one by hand:
@@ -38,8 +59,9 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { sessionToken } from '../src/secret.mjs';
 import { deadPid, runMain, skipFile, sleep } from './support.mjs';
+import { LONG_REPO, seedTrackFixture, SHARED_WAIT, TRACK_KEYS } from './track-fixture.mjs';
 import {
-  assertPhone, CHROME, clickAt, FIXED_TOP_EXPR, getJson, guardRun, measureTab, openPhone, openTab, phoneFaults, postJson, pressKey, row,
+  assertPhone, CHROME, clickAt, FIXED_TOP_EXPR, getJson, guardRun, hitBox, measureTab, openPhone, openTab, phoneFaults, postJson, pressKey, row,
   startScratchDaemon, withChrome,
 } from './browser-support.mjs';
 
@@ -54,8 +76,9 @@ const NARROW = 1280; // the Boards view is measured here too, so it is checked a
 const LINE = 38; // a board's line on the Boards view
 const LONG = 'LONG_CARD'; // every field at the store's longest
 const LONG_TAB = 'tab:tab-long'; // a tab card with its name and blocked reason at their longest (ADR 131)
-// The lines each long field stops at, and the class that draws it.
-const CUTS = { title: ['b.mission-title', 2], summary: ['p.mission-summary', 2], 'waiting on': ['p.mission-waiting', 2], next: ['p.mission-next', 1] };
+// The lines each long field stops at, and the class that draws it: a card shows its title and
+// one line, what it waits on, else what is next.
+const CUTS = { title: ['b.mission-title', 2], 'one line': ['span.mission-line-text', 2] };
 const TITLE_ONLY = 'TITLE_ONLY'; // a title and its key line, nothing else
 const ASKING_TAB = 'tab:tab-asking'; // a tab card with a round waiting, so a link over its key line
 const RETIRED = 'RETIRED_BATCH'; // retired with open work: under Waiting, tagged Retired (ADR 147)
@@ -68,7 +91,7 @@ const DIGEST = ('Adds the vendor column to the Models page and its dashboard. Cr
   + 'checks green on both heads, the dashboard read live at 1440 and 1920. The merge asks you to merge service #1874 and then admin #312, '
   + 'with no release steps.').slice(0, 280);
 
-guardRun('browser-check-missions', { deadlineMs: 240000 });
+guardRun('browser-check-missions', { deadlineMs: 540000 });
 
 const px = n => `${Math.round(n * 100) / 100}px`;
 
@@ -136,7 +159,8 @@ const MEASURE_EXPR = `(function () {
       col: t.closest('section.mission-col').getAttribute('data-col'), height: t.getBoundingClientRect().height,
       color: ts.color, border: ts.borderTopColor };
   });
-  var digest = document.querySelector('article.mission-card[data-mission-key="MODEL_MAP"] p.mission-summary');
+  var merge = document.querySelector('article.mission-card[data-mission-key="MODEL_MAP"]');
+  var mergeLine = merge && merge.querySelector('a.mission-line');
   var long = document.querySelector('article.mission-card[data-mission-key=${JSON.stringify(LONG)}]');
   var longTab = document.querySelector('article.mission-card[data-mission-key=${JSON.stringify(LONG_TAB)}]');
   var tabCuts = {};
@@ -160,7 +184,8 @@ const MEASURE_EXPR = `(function () {
     cards: cards,
     tags: tags,
     cuts: cuts,
-    digest: digest ? { text: digest.textContent, lineHeight: parseFloat(getComputedStyle(digest).lineHeight), client: digest.clientHeight, scroll: digest.scrollHeight } : null,
+    merge: merge ? { line: mergeLine && mergeLine.textContent, summaries: merge.querySelectorAll('p.mission-summary').length,
+      text: merge.textContent } : null,
     longFolds: long ? long.querySelectorAll('details.mission-more').length : 0,
     tabCuts: tabCuts,
     longTabFolds: longTab ? longTab.querySelectorAll('details.mission-more').length : 0,
@@ -189,18 +214,24 @@ const MEASURE_EXPR = `(function () {
   };
 })()`;
 
+/** A track page's Summary: its text and whether any of it is cut. */
+const DIGEST_EXPR = `(function () {
+  var dd = document.querySelector('section#track-page .track-fact[data-fact="summary"] dd');
+  return { digest: dd ? { text: dd.textContent, client: dd.clientHeight, scroll: dd.scrollHeight } : null };
+})()`;
+
 /** A tab at `width` x HEIGHT under `theme`, held still on MEASURE_EXPR (openTab's options). */
 const tabAt = (width, theme) => ({ width, height: HEIGHT, theme, expr: MEASURE_EXPR });
 
-/** Presses the element `selector` names with a real mouse, at its centre, with the
- * DevTools `modifiers` bitmask held (1 Alt, 2 Ctrl, 4 Cmd, 8 Shift), `times` presses in
- * a row on the same spot as a double-click lands them. */
+/** Presses the element `selector` names with a real mouse, at the centre of its first box (a
+ * link that wraps draws one a line), with the DevTools `modifiers` bitmask held (1 Alt, 2 Ctrl,
+ * 4 Cmd, 8 Shift), `times` presses in a row on the same spot as a double-click lands them. */
 async function press(tab, selector, modifiers = 0, times = 1) {
   const at = await tab.evalPage(`(function () {
     var el = document.querySelector(${JSON.stringify(selector)});
     if (!el) return null;
     el.scrollIntoView({ block: 'center' });
-    var r = el.getBoundingClientRect();
+    var r = el.getClientRects()[0];
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   })()`);
   assert.ok(at, `nothing to press at ${selector}`);
@@ -212,12 +243,12 @@ async function press(tab, selector, modifiers = 0, times = 1) {
   }
 }
 
-/** The path and fragment the tab's top frame has gone to once it leaves the Missions page (`/`), or
- * '/' when it has not left within five seconds. A read that lands mid-swap ("Not attached
- * to an active page") is read again. */
-async function landedAt(tab) {
-  let path = '/';
-  for (let i = 0; i < 100 && path === '/'; i++) {
+/** The path and fragment the tab's top frame has gone to once it leaves `from` (the Missions
+ * page, `/`, unless named), or `from` when it has not left within five seconds. A read that
+ * lands mid-swap ("Not attached to an active page") is read again. */
+async function landedAt(tab, from = '/') {
+  let path = from;
+  for (let i = 0; i < 100 && path === from; i++) {
     try {
       const { currentIndex, entries } = await tab.sp('Page.getNavigationHistory');
       const { pathname, hash } = new URL(entries[currentIndex].url);
@@ -225,7 +256,7 @@ async function landedAt(tab) {
     } catch (err) {
       if (!/Not attached to an active page/.test(err.message)) throw err;
     }
-    if (path === '/') await new Promise(r => setTimeout(r, 50));
+    if (path === from) await new Promise(r => setTimeout(r, 50));
   }
   return path;
 }
@@ -252,7 +283,7 @@ async function ordersSent(tab, key) {
   return tab.evalPage(`window.__cbNet.requests.filter(function (r) { return r === 'POST /api/mission/${key}/order'; }).length`);
 }
 
-/** A home view's top: its bar, the Missions and Boards switch, the corner buttons, whether
+/** A home view's top: its bar, the Missions, Flow and Boards switch, the corner buttons, whether
  * the bar's own timer, Comment and theme controls are drawn, and every fixed element in
  * its first 60px. */
 const HOME_TOP_EXPR = `(function () {
@@ -408,6 +439,7 @@ async function main() {
             at[`${width} ${theme}`] = {
               missions: await measureTab(send, onEvent, `${origin}/`, cookie, tabAt(width, theme)),
               boards: await measureTab(send, onEvent, `${origin}/boards`, cookie, tabAt(width, theme)),
+              track: await measureTab(send, onEvent, `${origin}/track/MODEL_MAP`, cookie, { width, height: HEIGHT, theme, expr: DIGEST_EXPR }),
             };
           }
         }
@@ -524,7 +556,7 @@ async function main() {
             assert.deepEqual(clear.filter(c => c.keyClear < 0).map(c => `${c.key} ${px(c.keyClear)}`), []);
           });
 
-          await row(`${mode}, at ${key}: the long card cuts its title, summary and waiting on at two lines and next at one, with an ellipsis, under one fold`, note => {
+          await row(`${mode}, at ${key}: the long card cuts its title and its one line at two lines, with an ellipsis, under one fold`, note => {
             const { cuts, longFolds, cards } = m.missions;
             for (const [field, [, lines]] of Object.entries(CUTS)) {
               const c = cuts[field];
@@ -536,18 +568,23 @@ async function main() {
             }
             assert.equal(longFolds, 1, 'one fold on the card');
             assert.equal(cards.find(c => c.key === LONG).fold, 'block', 'the fold shows while text is cut');
-            const short = cards.find(c => c.key === 'BANK_EXPORT');
-            assert.equal(short.fold, 'none', 'a card whose text all fits shows no fold, and keeps no room for it');
+            const short = cards.find(c => c.key === 'SCHEDULED');
+            assert.equal(short.fold, 'none', 'a card whose title and one line fit shows no fold, and keeps no room for it');
+            assert.equal(cards.find(c => c.key === 'BANK_EXPORT').fold, null, 'a card with a short title and nothing for its line but Open the track has none');
           });
 
-          await row(`${mode}, at ${key}: a waiting merge's card shows its summary, the brief's digest, whole, with no fold`, note => {
-            const { digest, cards } = m.missions;
-            assert.ok(digest, 'setup: the merge card shows its summary');
-            note(`digest: ${px(digest.client)} shown of ${px(digest.scroll)}, ${Math.round(digest.client / digest.lineHeight)} lines`);
-            assert.equal(digest.text, DIGEST);
-            assert.ok(digest.client > 2 * digest.lineHeight + 1, 'setup: the digest runs past the two lines a summary is cut at');
-            assert.ok(digest.scroll <= digest.client + 1, 'nothing of it is cut');
+          await row(`${mode}, at ${key}: a waiting merge's card shows its one line, what it waits on, and none of the brief's digest, with no fold; its track page holds the digest whole as its Summary`, note => {
+            const { merge, cards } = m.missions;
+            const { digest } = m.track;
+            assert.ok(merge, 'setup: the merge card is on the page');
+            assert.ok(digest, 'setup: the track page shows its Summary');
+            note(`card line "${merge.line}"; track page Summary ${px(digest.client)} shown of ${px(digest.scroll)}`);
+            assert.equal(merge.line, 'your merge yes');
+            assert.equal(merge.summaries, 0);
+            assert.equal(merge.text.includes(DIGEST.slice(0, 60)), false, 'the digest is off the card');
             assert.equal(cards.find(c => c.key === 'MODEL_MAP').fold, 'none', 'nothing cut, so no fold');
+            assert.equal(digest.text, DIGEST);
+            assert.ok(digest.scroll <= digest.client + 1, 'nothing of it is cut');
           });
 
           await row(`${mode}, at ${key}: the long tab card cuts its name and blocked reason at two lines, with an ellipsis, under one fold`, note => {
@@ -686,7 +723,7 @@ async function main() {
         }
       }
 
-      await row('after Keep and after Escape on the Stop question, the focus is on a visible Stop, which hides again once the focus leaves; the Tab after a card\'s link reaches Stop', async note => {
+      await row('after Keep and after Escape on the Stop question, the focus is on a visible Stop, which hides again once the focus leaves; the Tab after a card\'s one line, its last link, reaches Stop', async note => {
         const tab = await openTab(send, onEvent, `${origin}/`, cookie, tabAt(1440, 'light'));
         const card = 'article.mission-card[data-mission-key="FILETYPE_FOLLOWUP"]';
         const away = () => tab.sp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 2, y: HEIGHT - 2, button: 'none', modifiers: 0, clickCount: 0 });
@@ -712,28 +749,28 @@ async function main() {
             await tab.evalPage('document.activeElement.blur()');
             assert.equal((await tab.evalPage(focusOnStop)).seen, 'hidden', `${how}: Stop hides once the focus leaves`);
           }
-          await tab.evalPage(`document.querySelector('${card} a.mission-link').focus()`);
+          await tab.evalPage(`document.querySelector('${card} a.mission-line').focus()`);
           await pressKey(tab, 'Tab');
           const next = await tab.evalPage(focusOnStop);
-          note(`Tab after the link: focus on Stop ${next.on}, Stop ${next.seen}`);
+          note(`Tab after the one line: focus on Stop ${next.on}, Stop ${next.seen}`);
           assert.deepEqual([next.on, next.seen], [true, 'visible']);
         } finally {
           await tab.close();
         }
       });
 
-      await row('a repaint that replaces a card keeps the focus on its link, or on its Stop, still visible', async note => {
+      await row('a repaint that replaces a card keeps the focus on its link, its one line, or its Stop, still visible', async note => {
         const tab = await openTab(send, onEvent, `${origin}/`, cookie, tabAt(1440, 'light'));
         const card = 'article.mission-card[data-mission-key="FILETYPE_FOLLOWUP"]';
         try {
-          for (const [what, sel, n] of [['link', 'a.mission-link', 1], ['Stop', 'button.mission-stop', 2]]) {
-            await tab.evalPage(`document.querySelector('${card} a.mission-link').focus()`);
+          for (const [what, sel, n] of [['link', 'a.mission-link', 1], ['one line', 'a.mission-line', 2], ['Stop', 'button.mission-stop', 3]]) {
+            await tab.evalPage(`document.querySelector('${card} ${sel === 'button.mission-stop' ? 'a.mission-line' : sel}').focus()`);
             if (sel === 'button.mission-stop') await pressKey(tab, 'Tab');
             const was = await tab.evalPage(`document.activeElement === document.querySelector('${card} ${sel}')`);
             assert.equal(was, true, `setup: the focus is on the card's ${what} before the repaint`);
-            const summary = `Wave 2 of 3, 4 owners, repaint ${n}`;
-            await post('/api/mission/FILETYPE_FOLLOWUP', { phase: 'direct', state: 'working', summary });
-            await tab.until(`(document.querySelector('${card} p.mission-summary') || {}).textContent === ${JSON.stringify(summary)}`, `the repaint (${what})`);
+            const waitingOn = `checks on service #1866, repaint ${n}`;
+            await post('/api/mission/FILETYPE_FOLLOWUP', { phase: 'direct', state: 'working', waitingOn });
+            await tab.until(`(document.querySelector('${card} a.mission-line') || {}).textContent === ${JSON.stringify(waitingOn)}`, `the repaint (${what})`);
             const after = await tab.evalPage(`(function () {
               var el = document.querySelector('${card} ${sel}');
               return { on: document.activeElement === el, seen: getComputedStyle(el).visibility };
@@ -848,7 +885,7 @@ async function main() {
           await tab.until(`document.body.classList.contains('comment-mode')`, 'Comment on');
           const before = await boardTabs();
           const at = await tab.evalPage(`(function () {
-            var el = document.querySelector('${card} p.mission-summary') || document.querySelector('${card} p.mission-waiting');
+            var el = document.querySelector('${card} span.mission-key');
             el.scrollIntoView({ block: 'center' });
             var r = el.getBoundingClientRect();
             var hit = document.elementFromPoint(r.left + 4, r.top + r.height / 2);
@@ -948,11 +985,11 @@ async function main() {
 
       for (const width of WIDTHS) {
         for (const theme of THEMES) {
-          await row(`a click on a card's body, off its title, opens its latest board, at ${width}px ${theme}`, async note => {
+          await row(`a click on a card's body, off its title and its one line, opens its latest board, at ${width}px ${theme}`, async note => {
             const tab = await openTab(send, onEvent, `${origin}/`, cookie, tabAt(width, theme));
             try {
               // The release that clicks may answer from a page already navigating away.
-              await press(tab, 'article.mission-card[data-mission-key="FILETYPE_FOLLOWUP"] p.mission-summary').catch(err => {
+              await press(tab, 'article.mission-card[data-mission-key="FILETYPE_FOLLOWUP"] span.mission-key').catch(err => {
                 if (!/Not attached to an active page/.test(err.message)) throw err;
               });
               const landed = await landedAt(tab);
@@ -1009,7 +1046,7 @@ async function main() {
         }
       }
 
-      await row('Show the rest opens the long card\'s every field whole, grows only that card, and stays open across a repaint', async note => {
+      await row('Show the rest opens the long card\'s title and one line whole, grows only that card, and stays open across a repaint', async note => {
         const tab = await openTab(send, onEvent, `${origin}/`, cookie, tabAt(1440, 'light'));
         try {
           const card = `article.mission-card[data-mission-key="${LONG}"]`;
@@ -1041,9 +1078,9 @@ async function main() {
           assert.ok(after[LONG] > before[LONG], 'the open card grows');
           assert.deepEqual(Object.keys(after).filter(k => k !== LONG && Math.abs(after[k] - before[k]) > 0.5), [], 'no other card moves its height');
 
-          const next = longText(280, 'later');
-          await post(`/api/mission/${LONG}`, { phase: 'direct', state: 'waiting', next });
-          await tab.until(`(document.querySelector('${card} p.mission-next') || {}).textContent === ${JSON.stringify('Next' + next)}`, 'the repaint');
+          const waitingOn = longText(280, 'later');
+          await post(`/api/mission/${LONG}`, { phase: 'direct', state: 'waiting', waitingOn });
+          await tab.until(`(document.querySelector('${card} a.mission-line') || {}).textContent === ${JSON.stringify(waitingOn)}`, 'the repaint');
           assert.equal(await tab.evalPage(`!!document.querySelector('${card} details.mission-more[open]')`), true, 'still open after the repaint');
         } finally {
           await tab.close();
@@ -1098,7 +1135,7 @@ async function main() {
           const lefts = await tab.evalPage(`[].slice.call(document.querySelectorAll('section.mission-col')).map(function (c) { return c.getBoundingClientRect().left; })`);
           assert.equal(lefts.length, COLUMNS.length, 'setup: every column');
           assert.equal(new Set(lefts).size, 1, 'one column');
-          await hold(tab, note, 'Missions', [...BAR, '.mission-link', '.mission-stop', '.mission-pr', '.mission-foot .mission-btn', '.mission-more > summary']);
+          await hold(tab, note, 'Missions', [...BAR, '.mission-link', '.mission-line', '.mission-stop', '.mission-pr', '.mission-foot .mission-btn', '.mission-more > summary']);
         }));
         await row(`on a ${theme} phone Boards scrolls nothing sideways, each line and control at least 44px and each title on its own line`, note => onPhone('/boards', theme, async tab => {
           await hold(tab, note, 'Boards', [...BAR, '.search-input', '.search-btn', '.thread-item']);
@@ -1121,13 +1158,13 @@ async function main() {
       }));
 
       for (const [view, path] of [['Missions', '/'], ['Boards', '/boards']]) {
-        await row(`at 390 by 844 ${view}' top bar scrolls away: the Missions and Boards switch is page text between home and ⋯, which float in the top corners`, note => onPhone(path, 'dark', async tab => {
+        await row(`at 390 by 844 ${view}' top bar scrolls away: the Missions, Flow and Boards switch is page text between home and ⋯, which float in the top corners`, note => onPhone(path, 'dark', async tab => {
           await tab.evalPage(`document.body.style.paddingBottom = '2000px'`);
           const rest = await tab.evalPage(HOME_TOP_EXPR);
           note(`at rest: header ${rest.head.position} to ${rest.head.b}px; tabs ${rest.tabs.map(t => `${t.x}-${t.r} at ${t.y}`).join(', ')}; home ${rest.home.w}x${rest.home.h} at ${rest.home.x},${rest.home.y}; ⋯ ${rest.more.w}x${rest.more.h} at ${rest.more.x},${rest.more.y}; fixed at the top: ${rest.fixedTop.join(', ')}`);
           assert.equal(rest.head.position, 'static', 'the bar is page text');
           assert.deepEqual(rest.fixedTop.sort(), ['back-to-index', 'corner-more-btn'], 'nothing else is fixed at the top');
-          assert.deepEqual(rest.tabs.map(t => [t.text, t.position, t.shown]), [['Missions', 'static', true], ['Boards', 'static', true]], 'the switch shows, in the page');
+          assert.deepEqual(rest.tabs.map(t => [t.text, t.position, t.shown]), [['Missions', 'static', true], ['Flow', 'static', true], ['Boards', 'static', true]], 'the switch shows, in the page');
           assert.ok(rest.tabs.every(t => t.x >= rest.home.r + 8 && t.r <= rest.more.x - 8 && t.h >= 44), 'the switch sits between the corner buttons, 8px clear of each');
           assert.deepEqual(rest.barControls, [false, false, false], 'the bar\'s own timer, Comment and theme controls are not drawn');
           for (const [name, b] of [['home', rest.home], ['⋯', rest.more]]) {
@@ -1245,5 +1282,821 @@ async function main() {
   }
 }
 
-await runMain(null, main, { failText: n => `${n} row(s) FAILED` });
+// ---------------------------------------------------------------------------
+// The track views, on a store of their own (test/track-fixture.mjs): the card's folded bar,
+// the track page, the Flow tab and the round's bar, each at 1440, 2560 and 390 in the light
+// and the dark theme, a row a view and a cell.
+
+const T = TRACK_KEYS;
+const CELLS = [1440, 2560, 390].flatMap(width => THEMES.map(theme => ({ width, theme, name: `${width} ${theme}` })));
+const CELL = 34; // a full bar's stop cell
+const PITCH = 56; // a cell and the 22px gap after it
+const PHONE_PITCH = 44; // the 10px gap the bars outside Flow close to at 560px and under
+// Each work's one line, the card's, the round's page's and the Flow lists'.
+const LINES = {
+  [T.you]: '9 of 13 · Merge the sweep fix, pick the review depth',
+  [T.agent]: '9 of 11 · Memory fix for the production copy, building it on a copy of the production database, then it waits for your access window on Thursday',
+  [T.held]: '6 of 8 · Search index moves to the new cloud region with its replicas, after Numbered SQL files before each deploy, step 11',
+  [T.clock]: '2 of 4 · Location check, after 18:00 today',
+  [T.broken]: '3 of 5 · Rerun the ledger, broken link',
+  [T.allDone]: '3 of 3 · all steps done',
+  [T.long]: '3 of 20 · Table 3 copied',
+  [T.hand]: '2 of 2 · Prune the branches, the release window',
+  [T.trackless]: 'round 2 of the grill',
+};
+// How many steps of each tracked work are not done.
+const OPEN = { [T.you]: 5, [T.agent]: 3, [T.held]: 3, [T.clock]: 3, [T.broken]: 3, [T.allDone]: 0, [T.long]: 18, [T.hand]: 1 };
+const TITLES = { [T.you]: 'Preview copies and the capacity plan', [T.hand]: 'Local cleanup', [T.trackless]: 'Mail templates',
+  [T.agent]: 'Numbered SQL files before each deploy', [T.held]: 'Everything moves to the new region', [T.broken]: 'Roles and permissions',
+  [T.long]: 'Data migration, table by table', [T.clock]: 'Old test instance cleanup' };
+
+// Functions every track view's page expression opens with. A colour is read as the page
+// computes it; a box's background is its own over each ancestor's until an opaque one, as
+// test/check-contrast.mjs composites an alpha surface. A stop's fill is none (transparent
+// or the panel's own), soft (an alpha tint) or solid.
+const PAGE_KIT = `
+  document.documentElement.style.scrollBehavior = 'auto';
+  function shown(el) { return !!el && el.getClientRects().length > 0 && el.checkVisibility({ checkVisibilityCSS: true }); }
+  function rect(el) { var r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height, r: r.right, b: r.bottom }; }
+  function centre(el) { var r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, h: r.height }; }
+  function named(el) {
+    var cls = typeof el.className === 'string' ? el.className.trim().split(' ').filter(Boolean).join('.') : '';
+    var at = el.closest('[data-mission-key], .flow-line[data-key], li.track-step, .round-track, .flow-legend, .flow-list');
+    var where = !at ? '' : at.getAttribute('data-mission-key') || at.getAttribute('data-key') || at.id || at.className.split(' ')[0];
+    return el.tagName.toLowerCase() + '.' + cls + (where ? ' in ' + where : '') + ' "' + (el.getAttribute('title') || el.textContent || '').trim().slice(0, 40) + '"';
+  }
+  function rgba(c) {
+    var parts = c.slice(c.indexOf('(') + 1, c.lastIndexOf(')')).replace(/[,\\/]/g, ' ').split(' ').filter(Boolean);
+    if (c.indexOf('color(') === 0) return { r: parts[1] * 255, g: parts[2] * 255, b: parts[3] * 255, a: parts.length > 4 ? Number(parts[4]) : 1 };
+    return { r: Number(parts[0]), g: Number(parts[1]), b: Number(parts[2]), a: parts.length > 3 ? Number(parts[3]) : 1 };
+  }
+  function over(f, b) { return f.a >= 1 ? f : { r: f.r * f.a + b.r * (1 - f.a), g: f.g * f.a + b.g * (1 - f.a), b: f.b * f.a + b.b * (1 - f.a), a: 1 }; }
+  function surface(el) {
+    var layers = [];
+    for (var p = el; p; p = p.parentElement) {
+      var c = rgba(getComputedStyle(p).backgroundColor);
+      if (c.a > 0) layers.push(c);
+      if (c.a >= 1) break;
+    }
+    var out = { r: 255, g: 255, b: 255, a: 1 };
+    for (var i = layers.length - 1; i >= 0; i--) out = over(layers[i], out);
+    return out;
+  }
+  function lum(c) {
+    function lin(v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }
+    return 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b);
+  }
+  function contrast(el) {
+    var bg = surface(el), fg = over(rgba(getComputedStyle(el).color), bg), a = lum(fg), b = lum(bg);
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  }
+  var PANEL = (function () {
+    var d = document.createElement('div');
+    d.style.background = 'var(--panel)';
+    document.body.appendChild(d);
+    var c = getComputedStyle(d).backgroundColor;
+    d.remove();
+    return c;
+  })();
+  function fill(el) { var bg = getComputedStyle(el).backgroundColor, c = rgba(bg); return c.a === 0 || bg === PANEL ? 'none' : c.a < 1 ? 'soft' : 'solid'; }
+  function reading(el) { var m = / reads-([a-z-]+) /.exec(' ' + el.className + ' '); return m ? m[1] : null; }
+  ${hitBox.toString()}
+  function pitch(bar) {
+    if (!shown(bar)) return null;
+    var b = bar.getBoundingClientRect();
+    return { rows: getComputedStyle(bar.querySelector('.track-row')).gridTemplateRows,
+      stops: [].slice.call(bar.querySelectorAll('.track-stop')).map(function (s) { var c = centre(s); return [c.x - b.left, c.y - b.top]; }) };
+  }
+  function scroller(el) {
+    for (var p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+      var o = getComputedStyle(p).overflowX;
+      if (o === 'auto' || o === 'scroll') return p;
+    }
+    return null;
+  }
+  function viewFaults(lineSel) {
+    var W = document.documentElement.clientWidth;
+    var out = { scrollW: document.documentElement.scrollWidth, clientW: W, count: { stops: 0, chips: 0, lines: 0 },
+      hidden: [], outside: [], contrast: [], colourOnly: [], minRatio: null, readings: [] };
+    function inside(el) {
+      var r = el.getBoundingClientRect(), sc = scroller(el);
+      if (!sc) return r.left >= -0.5 && r.right <= W + 0.5;
+      var s = sc.getBoundingClientRect(), x = r.left - s.left + sc.scrollLeft;
+      return x >= -0.5 && x + r.width <= sc.scrollWidth + 0.5 && s.left >= -0.5 && s.right <= W + 0.5;
+    }
+    var sigs = [];
+    [['stops', '.track-stop'], ['chips', '.track-chip, .mission-pr, .track-done'], ['lines', lineSel]].forEach(function (set) {
+      [].slice.call(document.querySelectorAll(set[1])).forEach(function (el) {
+        if (el.closest('.track-bar[data-form="folded"]') && getComputedStyle(el).display === 'none') return;
+        out.count[set[0]] += 1;
+        var r = el.getBoundingClientRect();
+        if (!shown(el) || r.width < 1 || r.height < 1) { out.hidden.push(named(el)); return; }
+        if (!inside(el)) out.outside.push(named(el) + ' ' + Math.round(r.left) + ' to ' + Math.round(r.right));
+        if (set[0] === 'lines') return;
+        var q = contrast(el);
+        if (out.minRatio === null || q < out.minRatio) out.minRatio = q;
+        if (q < 4.5) out.contrast.push(named(el) + ' ' + q.toFixed(2) + ':1');
+        if (set[0] === 'stops') {
+          var cs = getComputedStyle(el);
+          sigs.push({ name: named(el), reads: reading(el), sig: [fill(el), cs.borderTopStyle, el.querySelector('svg').innerHTML, Math.round(r.width)].join(' | ') });
+        }
+      });
+    });
+    var seen = {};
+    sigs.forEach(function (a) {
+      if (out.readings.indexOf(a.reads) === -1) out.readings.push(a.reads);
+      sigs.forEach(function (b) {
+        var pair = a.reads + ' and ' + b.reads + ': ' + a.sig.split(' | ').filter(function (v, i) { return i !== 2; }).join(', ');
+        if (a.reads < b.reads && a.sig === b.sig && !seen[pair]) { seen[pair] = true; out.colourOnly.push(pair + ' (' + a.name + ', ' + b.name + ')'); }
+      });
+    });
+    out.readings.sort();
+    return out;
+  }
+  function head() {
+    return {
+      tabs: [].slice.call(document.querySelectorAll('header.board-head .view-tab')).map(function (t) { return t.firstChild.textContent.trim(); }),
+      boxes: [].slice.call(document.querySelectorAll('header.board-head .view-tab, header.board-head .board-head-actions > *')).map(function (el) {
+        var r = el.getBoundingClientRect();
+        return (el.id || (el.matches('.view-tab') ? 'tab ' + el.firstChild.textContent.trim() : el.tagName.toLowerCase() + '.' + el.classList[0])) + ' ' + [r.left, r.top, r.width, r.height].map(function (n) { return Math.round(n * 100) / 100; }).join(',');
+      }),
+    };
+  }
+  function chips() {
+    var out = [].slice.call(document.querySelectorAll('.mission-pr, .track-chip')).filter(shown).map(function (c) {
+      c.scrollIntoView({ block: 'center', inline: 'nearest' });
+      var r = c.getBoundingClientRect(), x = r.left + r.width / 2;
+      var lands = function (y) { var hit = document.elementFromPoint(x, y); return !!hit && hit.closest('.mission-pr, .track-chip') === c; };
+      return { name: named(c), pr: c.matches('.mission-pr'), h: r.height, above: lands(r.top - 10), below: lands(r.bottom + 10) };
+    });
+    scrollTo(0, 0);
+    return out;
+  }
+  function prChips(within) {
+    return [].slice.call(document.querySelectorAll('.mission-pr')).filter(shown).map(function (c) {
+      var box = c.closest(within), bs = getComputedStyle(box), b = box.getBoundingClientRect(), r = c.getBoundingClientRect();
+      var repo = c.querySelector('span'), number = document.createRange();
+      number.selectNodeContents(c.lastChild);
+      var n = number.getBoundingClientRect();
+      var inner = b.width - parseFloat(bs.borderLeftWidth) - parseFloat(bs.paddingLeft) - parseFloat(bs.borderRightWidth) - parseFloat(bs.paddingRight);
+      var row = c.closest('li.track-step'), what = row && row.querySelector('.track-step-what');
+      return { name: c.textContent.slice(1), title: c.getAttribute('title'), done: !!row && row.classList.contains('is-done'),
+        share: r.width / inner, label: what ? what.getBoundingClientRect().width / inner : null,
+        over: Math.max(b.left + parseFloat(bs.borderLeftWidth) + parseFloat(bs.paddingLeft) - r.left, r.right - (b.right - parseFloat(bs.borderRightWidth) - parseFloat(bs.paddingRight))),
+        cut: repo.scrollWidth > repo.clientWidth, ellipsis: getComputedStyle(repo).textOverflow,
+        numberWhole: n.width > 0 && n.left >= repo.getBoundingClientRect().right - 0.5 && n.right <= r.right + 0.5 };
+    });
+  }
+  function linkedStops() {
+    var out = [].slice.call(document.querySelectorAll('.track-bar[data-form="full"] a.track-stop')).filter(shown).map(function (s) {
+      s.scrollIntoView({ block: 'center', inline: 'center' });
+      var hb = hitBox(s), c = centre(s), hit = document.elementFromPoint(c.x, c.y);
+      return { name: named(s), w: hb.width, h: hb.height, centre: !!hit && hit.closest('a.track-stop') === s };
+    });
+    [].slice.call(document.querySelectorAll('.flow-map')).forEach(function (m) { m.scrollLeft = 0; });
+    scrollTo(0, 0);
+    return out;
+  }
+`;
+
+/** The Missions page: the every-view faults, the home bar, each card as the track rows read it. */
+const CARDS_EXPR = `(function () { ${PAGE_KIT}
+  var faults = viewFaults('a.mission-line');
+  var cards = [].slice.call(document.querySelectorAll('article.mission-card')).map(function (c) {
+    c.scrollIntoView({ block: 'center' });
+    var cs = getComputedStyle(c), cr = c.getBoundingClientRect();
+    var innerRight = cr.right - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingRight);
+    var title = c.querySelector('.mission-title'), line = c.querySelector('a.mission-line'), fold = c.querySelector('details.mission-more');
+    var link = c.querySelector('a.mission-link');
+    function cut(el) { return !!el && el.scrollHeight > el.clientHeight + 1; }
+    function hitAt(el, dx) {
+      var r = el.getBoundingClientRect(), hit = document.elementFromPoint(r.left + (dx == null ? r.width / 2 : dx), r.top + r.height / 2), a = hit && hit.closest('a');
+      return a ? a.className + ' ' + a.getAttribute('href') : null;
+    }
+    var out = { key: c.getAttribute('data-mission-key'), col: c.closest('section.mission-col').getAttribute('data-col'),
+      noOrders: c.hasAttribute('data-no-orders'), stop: !!c.querySelector('button.mission-stop'),
+      line: line ? line.textContent : null, cut: cut(title) || cut(line && line.querySelector('span.mission-line-text')), fold: shown(fold),
+      link: link ? link.getAttribute('href') : null, titleHit: link ? hitAt(title, Math.min(20, title.getBoundingClientRect().width / 2)) : null,
+      lineHit: line ? hitAt(line, Math.min(20, line.getBoundingClientRect().width / 2)) : null };
+    var bar = c.querySelector('.track-bar');
+    if (bar) {
+      var cur = bar.querySelector('.track-current');
+      var stops = [].slice.call(bar.querySelectorAll('.track-stop')).filter(shown);
+      var right = Math.max.apply(null, [].slice.call(bar.querySelectorAll('.track-row > *')).filter(shown).map(function (k) { return k.getBoundingClientRect().right; }));
+      out.bar = { tag: bar.tagName.toLowerCase(), form: bar.getAttribute('data-form'), href: bar.getAttribute('href'), stops: stops.length,
+        more: [].slice.call(bar.querySelectorAll('.track-more')).filter(shown).map(function (m) { return Number(m.textContent.slice(1)); }),
+        overflow: right - innerRight, barOver: bar.getBoundingClientRect().right - innerRight,
+        current: cur ? cur.getBoundingClientRect().width : null,
+        others: stops.filter(function (s) { return s !== cur; }).map(function (s) { return s.getBoundingClientRect().width; }),
+        hit: cur ? hitAt(cur) : null };
+    }
+    return out;
+  });
+  scrollTo(0, 0);
+  return { faults: faults, head: head(), cards: cards, chips: chips(), prs: prChips('article.mission-card') };
+})()`;
+
+/** A track page: the every-view faults, the home bar, its head, bar and rows, its facts. */
+const TRACK_EXPR = `(function () { ${PAGE_KIT}
+  var page = document.querySelector('section#track-page');
+  var bar = page.querySelector('.track-bar');
+  function text(sel) { var el = page.querySelector(sel); return el ? el.textContent : null; }
+  var rows = [].slice.call(page.querySelectorAll('li.track-step')).map(function (li) {
+    scrollTo(0, 0);
+    var what = li.querySelector('.track-step-what'), date = li.querySelector('time.track-step-date'), link = li.querySelector('a.track-step-link');
+    return { id: li.id, current: li.classList.contains('is-current'), done: li.classList.contains('is-done'), here: li.querySelectorAll('.track-here').length,
+      date: date ? date.textContent : null, chips: li.querySelectorAll('.track-chip').length,
+      edges: [].slice.call(li.querySelectorAll('.track-here, .track-step-label, .track-step-wait')).filter(shown).map(function (el) { return Math.round(el.getBoundingClientRect().left * 100) / 100; }),
+      waitBox: (function (w) { return w && shown(w) ? rect(w) : null; })(li.querySelector('.track-step-wait')),
+      chipsAt: (function (c) { return c ? Math.round(c.getBoundingClientRect().left * 100) / 100 : null; })(li.querySelector('.track-step-side > *')),
+      label: rect(li.querySelector('.track-step-label')), dateBox: date ? rect(date) : null, lh: parseFloat(getComputedStyle(what).lineHeight),
+      whatColour: getComputedStyle(what).color, nColour: getComputedStyle(li.querySelector('.track-step-n')).color,
+      what: rect(what), side: rect(li.querySelector('.track-step-side')), link: link ? [link.getAttribute('href'), link.textContent] : null,
+      linkHit: link ? (function () {
+        link.scrollIntoView({ block: 'center' });
+        var r = link.getBoundingClientRect(), hit = document.elementFromPoint(r.left + Math.min(10, r.width / 2), r.top + r.height / 2);
+        return !!hit && hit.closest('a') === link;
+      })() : null };
+  });
+  scrollTo(0, 0);
+  return { faults: viewFaults('.track-counts'), head: head(), title: text('.track-title'), ident: text('.track-ident'), counts: text('.track-counts'),
+    bar: bar ? { form: bar.getAttribute('data-form'), stops: bar.querySelectorAll('.track-stop').length } : null, pitch: pitch(bar), rows: rows,
+    facts: [].slice.call(page.querySelectorAll('.track-fact')).map(function (f) { return [f.querySelector('dt').textContent, f.querySelector('dd').textContent]; }),
+    chips: chips(), linked: linkedStops(), prs: prChips('li.track-step, .track-fact dd') };
+})()`;
+
+/** The Flow tab: the every-view faults, the home bar, its lines and arrows, labels, lists. */
+const FLOW_EXPR = `(function () { ${PAGE_KIT}
+  var faults = viewFaults('.flow-item-line');
+  var map = document.querySelector('.flow-map');
+  function at(el, x, y) { var p = new DOMPoint(x, y).matrixTransform(el.getScreenCTM()); return { x: p.x, y: p.y }; }
+  function stopAt(ref) {
+    var k = ref.split('/'), a = document.querySelector('.flow-line[data-key="' + k[0] + '"] a.track-stop[href="/track/' + k[0] + '#step-' + k[1] + '"]');
+    return a ? centre(a) : null;
+  }
+  var arrows = [].slice.call(document.querySelectorAll('svg.flow-arrows g.flow-arrow')).map(function (g) {
+    var p = g.querySelector('path'), a = p.getPointAtLength(0), z = p.getPointAtLength(p.getTotalLength());
+    var from = g.getAttribute('data-from'), to = g.getAttribute('data-to');
+    return { from: from, to: to, wait: g.getAttribute('data-wait'), done: g.classList.contains('is-done'),
+      start: at(p, a.x, a.y), end: at(p, z.x, z.y), fromStop: from ? stopAt(from) : null, toStop: stopAt(to) };
+  });
+  var waitLines = [].slice.call(document.querySelectorAll('svg.flow-arrows line.flow-wait-line')).map(function (l) {
+    return { wait: l.getAttribute('data-wait'), a: at(l, l.x1.baseVal.value, l.y1.baseVal.value), b: at(l, l.x2.baseVal.value, l.y2.baseVal.value) };
+  });
+  function list(kind) {
+    var s = document.querySelector('section.flow-list[data-list="' + kind + '"]');
+    return { box: rect(s), items: [].slice.call(s.querySelectorAll('.flow-item')).map(function (i) {
+      return [i.querySelector('.flow-item-work').textContent, i.querySelector('.flow-item-line').textContent]; }) };
+  }
+  var name = document.querySelector('.flow-name'), nameAt = name.getBoundingClientRect().left;
+  map.scrollLeft = 200;
+  var scrolled = { by: map.scrollLeft, nameMoved: name.getBoundingClientRect().left - nameAt };
+  map.scrollLeft = 0;
+  var trackless = document.querySelector('.flow-trackless a');
+  var routes = [].slice.call(document.querySelectorAll('svg.flow-arrows g.flow-arrow')).map(function (g) {
+    var p = g.querySelector('path'), len = p.getTotalLength(), pts = [];
+    for (var d = 0; d <= len; d += 2) { var q = p.getPointAtLength(Math.min(d, len)); pts.push(at(p, q.x, q.y)); }
+    return { to: g.getAttribute('data-to'), points: pts };
+  });
+  var boxes = [].slice.call(document.querySelectorAll('.flow-line .track-stop, .flow-label, .flow-label .track-chip')).map(function (el) {
+    return { name: named(el), r: rect(el) };
+  });
+  var captions = [].slice.call(document.querySelectorAll('.flow-label')).map(function (l) {
+    var line = l.closest('.flow-line'), cur = line.querySelector('.track-current');
+    return { key: line.getAttribute('data-key'), lineLeft: line.querySelector('.track-bar').getBoundingClientRect().left, box: rect(l), stop: centre(cur), stopBox: rect(cur),
+      lineH: parseFloat(getComputedStyle(l).lineHeight) };
+  });
+  var items = [].slice.call(document.querySelectorAll('.flow-item')).map(function (li) {
+    var link = li.querySelector('.flow-item-link'), work = li.querySelector('.flow-item-work'), chip = li.querySelector('.track-chip'), line = li.querySelector('.flow-item-line');
+    return { name: work.textContent, link: rect(link), work: rect(work), chip: chip ? rect(chip) : null, line: rect(line),
+      workLh: parseFloat(getComputedStyle(work).lineHeight), lineLh: parseFloat(getComputedStyle(line).lineHeight) };
+  });
+  var column = rect(document.querySelector('section#flow'));
+  return { faults: faults, head: head(), routes: routes, boxes: boxes, captions: captions, items: items, column: column, viewW: document.documentElement.clientWidth,
+    mapBox: rect(map),
+    lines: [].slice.call(document.querySelectorAll('.flow-line[data-key]')).map(function (l) {
+      return { key: l.getAttribute('data-key'), sub: l.querySelector('.flow-sub').textContent, pitch: pitch(l.querySelector('.track-bar')),
+        current: !!l.querySelector('.track-current') }; }),
+    waitRows: [].slice.call(document.querySelectorAll('.flow-line.flow-wait')).map(function (l) { return l.getAttribute('data-wait'); }),
+    arrows: arrows, waitLines: waitLines, firstColumn: document.querySelector('.flow-line[data-key] .track-bar .track-row').getBoundingClientRect().left,
+    labels: [].slice.call(document.querySelectorAll('.flow-label')).map(function (l) {
+      var t = l.querySelector('.flow-label-text'), cs = getComputedStyle(l);
+      return { text: t.textContent, title: l.getAttribute('title'), cut: t.scrollWidth > t.clientWidth, z: cs.zIndex, bg: cs.backgroundColor }; }),
+    arrowsZ: getComputedStyle(document.querySelector('svg.flow-arrows')).zIndex, nameZ: getComputedStyle(name).zIndex,
+    mapBg: getComputedStyle(map).backgroundColor, map: { scrollW: map.scrollWidth, clientW: map.clientWidth, scrolled: scrolled },
+    you: list('you'), moving: list('moving'), trackless: trackless ? [trackless.getAttribute('href'), trackless.textContent] : null,
+    chips: chips(), linked: linkedStops() };
+})()`;
+
+/** A round's page as it stands: the round on screen, the header, the pager dock, the bar and
+ * the round's box; with `full`, the every-view faults and the chips too. */
+const roundRead = full => `(function () { ${PAGE_KIT}
+  scrollTo(0, 0);
+  function size(el) { if (!shown(el)) return null; var r = el.getBoundingClientRect(); return { w: r.width, h: r.height, top: r.top, bottom: r.bottom }; }
+  var cur = document.querySelector('section.round.round-current'), track = document.querySelector('.round-track');
+  var bar = track && track.querySelector('.track-bar');
+  var out = { round: cur ? cur.getAttribute('data-round') : null, page: document.body.classList.contains('page-board'),
+    head: size(document.querySelector('header.board-head')), dock: size(document.querySelector('.round-pager-dock')),
+    track: size(track), content: size(cur), bar: bar ? [bar.tagName.toLowerCase(), bar.getAttribute('href')] : null,
+    line: track ? track.querySelector('.round-track-line').textContent : null, pitch: pitch(bar) };
+  ${full ? "out.faults = viewFaults('.round-track-line'); out.chips = chips();" : ''}
+  return out;
+})()`;
+
+/** Each stop of `p` (pitch()'s answer) off the place a full bar at `step` px a stop puts it,
+ * packed from the left and wrapping onto rows `step` apart, and any grid row not one cell tall. */
+function pitchFaults(p, step) {
+  const perRow = p.stops.filter(([, y]) => Math.abs(y - p.stops[0][1]) < 1).length;
+  const wrong = p.stops.flatMap(([x, y], i) => {
+    const ex = step * (i % perRow) + CELL / 2;
+    const ey = step * Math.floor(i / perRow) + CELL / 2;
+    return Math.abs(x - ex) > 0.5 || Math.abs(y - ey) > 0.5 ? [`stop ${i + 1} at ${px(x)},${px(y)}, not ${ex},${ey}`] : [];
+  });
+  const rows = p.rows.split(' ');
+  if (rows.some(r => r !== `${CELL}px`)) wrong.push(`grid rows ${p.rows}`);
+  return { wrong, perRow, rows: rows.length };
+}
+
+/** An arrow end `end` lands on the stop `stop` (its centre and height): on its top edge,
+ * straight above its centre, within 2px. */
+const onStop = (end, stop) => !!stop && Math.abs(end.x - stop.x) <= 2 && Math.abs(stop.y - stop.h / 2 - end.y) <= 2;
+
+async function trackViews() {
+  const daemon = await startScratchDaemon('cb-track');
+  try {
+    const port = await daemon.port();
+    const origin = `http://127.0.0.1:${port}`;
+    const post = (route, body) => postJson(`${origin}${route}`, body, daemon.secret);
+    const boards = await seedTrackFixture(post);
+    const cookie = sessionToken(daemon.secret);
+
+    await withChrome({ tag: 'cb-track', classicScrollbars: true }, async ({ send, onEvent }) => {
+      const open = (path, cell, expr) => (cell.width === 390
+        ? openPhone(send, onEvent, `${origin}${path}`, cookie, { theme: cell.theme, expr })
+        : openTab(send, onEvent, `${origin}${path}`, cookie, { width: cell.width, height: HEIGHT, theme: cell.theme, expr }));
+      const measure = async (path, cell, expr) => {
+        const tab = await open(path, cell, expr);
+        await tab.close();
+        return tab.measured;
+      };
+      const flipTo = async (tab, n) => {
+        await tab.evalPage(`document.querySelector('.round-page[data-round="${n}"]').click()`);
+        await tab.until(`document.querySelector('section.round[data-round="${n}"]').classList.contains('round-current')`, `the flip to round ${n}`);
+        await tab.quiet();
+      };
+      // Rounds 3 (asking), 1 (ordinary), 2 (full page) and 3 again.
+      const rounds = async (boardId, cell) => {
+        const tab = await open(`/b/${boardId}`, cell, roundRead(true));
+        try {
+          const seen = [tab.measured];
+          for (const n of [1, 2, 3]) {
+            await flipTo(tab, n);
+            seen.push(await tab.evalPage(roundRead(false)));
+          }
+          return seen;
+        } finally {
+          await tab.close();
+        }
+      };
+
+      for (const cell of CELLS) {
+        const v = {
+          missions: await measure('/', cell, CARDS_EXPR),
+          track: await measure(`/track/${T.you}`, cell, TRACK_EXPR),
+          held: await measure(`/track/${T.held}`, cell, TRACK_EXPR),
+          trackless: await measure(`/track/${T.trackless}`, cell, TRACK_EXPR),
+          flow: await measure('/flow', cell, FLOW_EXPR),
+          round: await rounds(boards.tracked, cell),
+          plain: await rounds(boards.untracked, cell),
+        };
+        const at = `at ${cell.name}`;
+        const phone = cell.width === 390;
+        const views = [['Missions', v.missions.faults], ['the track page', v.track.faults], ['a held work\'s track page', v.held.faults],
+          ['a trackless work\'s track page', v.trackless.faults], ['Flow', v.flow.faults], ['the round\'s page', v.round[0].faults]];
+
+        for (const [view, f] of views) {
+          await row(`${view}, ${at}: nothing scrolls sideways; every stop, chip and one line is drawn inside the window; stops and chips clear 4.5:1 on their own background; no two readings differ by colour alone`, note => {
+            note(`${f.count.stops} stops, ${f.count.chips} chips, ${f.count.lines} lines; readings ${f.readings.join(', ') || 'none'}; lowest contrast ${f.minRatio === null ? '-' : f.minRatio.toFixed(2)}:1; ${f.scrollW}px in ${f.clientW}px`);
+            assert.ok(f.scrollW <= f.clientW, `the page scrolls sideways: ${f.scrollW}px in ${f.clientW}px`);
+            assert.deepEqual(f.hidden, [], 'drawn with no box');
+            assert.deepEqual(f.outside, [], 'past the window, in no scroller of its own');
+            assert.deepEqual(f.contrast, [], 'under 4.5:1');
+            assert.deepEqual(f.colourOnly, [], 'two readings told apart by colour alone (fill, edge, size)');
+          });
+        }
+
+        await row(`setup ${at}: every reading is on screen, on the track page, Flow and the card`, () => {
+          assert.deepEqual(v.flow.faults.readings, ['agent', 'broken', 'clock', 'done', 'held', 'to-come', 'you']);
+          assert.deepEqual(v.track.faults.readings, ['clock', 'done', 'to-come', 'you']);
+          assert.deepEqual(v.missions.faults.readings, ['agent', 'broken', 'clock', 'held', 'to-come', 'you']);
+        });
+
+        const cards = Object.fromEntries(v.missions.cards.map(c => [c.key, c]));
+        await row(`card's bar, ${at}: the folded bar never leaves its card, the stops past its room counted in its "+N", every open step a stop or counted, the current stop the largest`, note => {
+          const wrong = [];
+          for (const [key, open] of Object.entries(OPEN)) {
+            const b = cards[key]?.bar;
+            if (!b) { wrong.push(`${key}: no bar`); continue; }
+            const counted = b.stops + b.more.reduce((s, n) => s + n, 0);
+            note(`${key}: ${b.stops} stops + ${b.more.join('+') || '0'} of ${open} open; overflow ${px(b.overflow)}; current ${b.current === null ? '-' : px(b.current)}, others to ${b.others.length ? px(Math.max(...b.others)) : '-'}`);
+            if (b.form !== 'folded') wrong.push(`${key}: form ${b.form}`);
+            if (b.overflow > 0.5 || b.barOver > 0.5) wrong.push(`${key}: past the card by ${px(Math.max(b.overflow, b.barOver))}`);
+            if (counted !== open) wrong.push(`${key}: ${counted} stops and counted, ${open} open`);
+            if (open && !(b.current > Math.max(0, ...b.others))) wrong.push(`${key}: the current stop ${b.current}px is not the largest`);
+          }
+          assert.ok(cards[T.long]?.bar?.more.length > 0, 'setup: the 20-step work drops stops into its "+N"');
+          assert.deepEqual(wrong, []);
+        });
+
+        await row(`card's one line, ${at}: "<n> of <N> · <label>, <reason>" on a tracked card, what it waits on on a trackless one, which draws no bar`, () => {
+          assert.deepEqual(Object.fromEntries(Object.keys(LINES).map(k => [k, cards[k]?.line])), LINES);
+          assert.equal(cards[T.trackless].bar, undefined);
+        });
+
+        await row(`card's links, ${at}: a press on the bar's current stop is the bar's link to /track/<key>, and on every card's one line, a trackless card's too, the line's link there; a press on the title is the board's link`, () => {
+          const works = v.missions.cards.filter(c => !c.key.startsWith('tab:'));
+          assert.ok(works.some(c => !c.bar) && works.some(c => c.bar), 'setup: tracked and trackless cards');
+          assert.deepEqual(works.map(c => [c.key, c.lineHit]), works.map(c => [c.key, `mission-line /track/${c.key}`]));
+          const wrong = [];
+          for (const [key, open] of Object.entries(OPEN)) {
+            const b = cards[key].bar;
+            if (b.tag !== 'a' || b.href !== `/track/${key}`) wrong.push(`${key}: ${b.tag} ${b.href}`);
+            if (open && b.hit !== `track-bar /track/${key}`) wrong.push(`${key}: a press on the current stop lands on ${b.hit}`);
+          }
+          assert.deepEqual(wrong, []);
+          assert.equal(cards[T.you].link, `/b/${boards.tracked}#round:3`);
+          assert.deepEqual(v.missions.cards.filter(c => c.link).map(c => [c.key, c.titleHit]),
+            v.missions.cards.filter(c => c.link).map(c => [c.key, `mission-link ${c.link}`]));
+        });
+
+        await row(`card's bar, ${at}: the hand-started card shows its bar, carries no orders and no Stop, and reads Parked`, () => {
+          const c = cards[T.hand];
+          assert.deepEqual([!!c.bar, c.noOrders, c.stop, c.col], [true, true, false, 'parked']);
+        });
+
+        await row(`card's fold, ${at}: Show the rest shows exactly where the title or the one line is cut`, note => {
+          const list = v.missions.cards;
+          note(`cut: ${list.filter(c => c.cut).map(c => c.key).join(', ') || 'none'}`);
+          assert.ok(list.some(c => c.cut) && list.some(c => !c.cut), 'setup: a card cut and a card whole');
+          assert.deepEqual(list.filter(c => c.fold !== c.cut).map(c => `${c.key}: fold ${c.fold}, cut ${c.cut}`), []);
+        });
+
+        const chipFaults = list => list.filter(c => c.over > 0.5 || !c.numberWhole || c.ellipsis !== 'ellipsis' || !c.title.startsWith(`${c.name}: `))
+          .map(c => `${c.name}: ${px(c.over)} out, number ${c.numberWhole ? 'whole' : 'cut'}, ${c.ellipsis}, title ${c.title}`);
+        await row(`card's PR chips, ${at}: a long PR chip stays inside its card, its repo name cut with an ellipsis, its number whole and its full name in its title`, note => {
+          const long = v.missions.prs.filter(c => c.name.length >= 30);
+          note(long.map(c => `${c.name}: ${c.cut ? 'cut' : 'whole'}, ${px(c.over)}`).join('; '));
+          assert.deepEqual(long.map(c => c.name).sort(), ['sample-mail-template-rendering-kit #8', `${LONG_REPO} #12`], 'setup: a long chip on a tracked card and on a trackless one');
+          if (cell.width === 1440) assert.deepEqual(long.filter(c => !c.cut).map(c => c.name), [], 'setup: each long chip is cut');
+          assert.deepEqual(chipFaults(v.missions.prs), []);
+        });
+
+        await row(`home bar, ${at}: reads Missions, Flow, Boards, its tabs and controls on the same pixels on /, /flow and /track/<key>`, note => {
+          note(v.missions.head.boxes.join('; '));
+          assert.deepEqual(v.missions.head.tabs, ['Missions', 'Flow', 'Boards']);
+          assert.ok(v.missions.head.boxes.length >= 3, 'setup: the bar has its tabs');
+          assert.deepEqual(v.flow.head, v.missions.head, 'Flow');
+          assert.deepEqual(v.track.head, v.missions.head, 'the track page');
+        });
+
+        await row(`track page, ${at}: its head, counts line, full bar and one row a step in order; "You are here" on the current row alone; done rows dimmed and dated with no chip`, note => {
+          const p = v.track;
+          note(`${p.counts}; ${p.rows.length} rows, current ${p.rows.filter(r => r.current).map(r => r.id)}`);
+          assert.deepEqual([p.title, p.ident, p.counts], [TITLES[T.you], `${T.you} · landing`, '8 of 13 done · 1 waits on you · 1 on the clock']);
+          assert.deepEqual(p.bar, { form: 'full', stops: 13 });
+          assert.deepEqual(p.rows.map(r => r.id), ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'sweep', 'slowlog', 'script', 'wave', 'cleanup'].map(id => `step-${id}`));
+          assert.deepEqual(p.rows.filter(r => r.here).map(r => [r.id, r.here, r.current]), [['step-sweep', 1, true]]);
+          const current = p.rows.find(r => r.current);
+          const done = p.rows.filter(r => r.done);
+          assert.equal(done.length, 8);
+          assert.deepEqual(done.filter(r => !r.date || r.chips || r.whatColour !== r.nColour || r.whatColour === current.whatColour)
+            .map(r => `${r.id}: date ${r.date}, ${r.chips} chips, ${r.whatColour}`), []);
+        });
+
+        await row(`track page, ${at}: a wait on another work's step is a link, its title, number and label, to that work's track page at the step, a released work's too`, () => {
+          assert.deepEqual(v.held.rows.filter(r => r.link).map(r => [r.id, r.link]),
+            [['step-h5', [`/track/${T.agent}#step-a1`, 'Numbered SQL files before each deploy, step 1: Numbering rule merged']],
+              ['step-search', [`/track/${T.agent}#step-ledger`, 'Numbered SQL files before each deploy, step 11: Ledger copy']],
+              ['step-stage2', [`/track/${T.released}#step-o2`, 'Old search index, step 2: Reindex the archive']]], 'a released work\'s step too');
+        });
+
+        await row(`track page, ${at}: a work with no track holds its Summary, Waiting on and Next, and no bar`, () => {
+          const p = v.trackless;
+          assert.deepEqual([p.counts, p.bar, p.rows.length], ['No track', null, 0]);
+          assert.deepEqual(p.facts.slice(0, 3), [['Summary', 'Grilling the template copy.'], ['Waiting on', 'round 2 of the grill'], ['Next', 'write the footer copy']]);
+        });
+
+        await row(`track page, ${at}: a step's row ${phone ? 'stacks its chips under its text' : 'holds its chips beside its text'}`, note => {
+          const r = v.track.rows.find(x => x.current);
+          note(`text ${px(r.what.x)} to ${px(r.what.r)}, ${px(r.what.y)} to ${px(r.what.b)}; chips ${px(r.side.x)} to ${px(r.side.r)}, ${px(r.side.y)} to ${px(r.side.b)}`);
+          if (phone) assert.ok(r.side.y >= r.what.b - 0.5 && Math.abs(r.side.x - r.what.x) <= 0.5, 'under the text, at its left');
+          else assert.ok(r.side.x >= r.what.r - 0.5 && r.side.y < r.what.b, 'beside the text');
+        });
+
+        await row(`track page, ${at}: a long PR chip stays inside its step's row, a done row's and an open row's, and its PRs fact, its number whole and its full name in its title; on a done row it takes at most 40% of the row, its label keeping 30% or more`, note => {
+          const long = v.held.prs.filter(c => c.name.startsWith(`${LONG_REPO} #`));
+          note(long.map(c => `${c.name}${c.done ? ' (done row)' : ''}: ${c.cut ? 'cut' : 'whole'}, ${px(c.over)} out, ${Math.round(c.share * 100)}% of its box${c.label === null ? '' : `, label ${Math.round(c.label * 100)}%`}`).join('; '));
+          assert.deepEqual(long.map(c => [c.name, c.done]).sort(), [[`${LONG_REPO} #11`, false], [`${LONG_REPO} #11`, true], [`${LONG_REPO} #12`, false], [`${LONG_REPO} #12`, false]],
+            'setup: the long chips on a done row, an open row and in the PRs fact');
+          assert.deepEqual(chipFaults(v.held.prs), []);
+          assert.deepEqual(long.filter(c => c.done && (c.share > 0.4 + 0.005 || c.label < 0.3)).map(c => `${c.name}: ${Math.round(c.share * 100)}%, label ${Math.round(c.label * 100)}%`), []);
+        });
+
+        await row(`Flow, ${at}: one line a tracked open work, the shared wait's line, On you now and Moving without you, the trackless count linking to /`, note => {
+          const f = v.flow;
+          note(`lines ${f.lines.map(l => l.key).join(', ')}; waits ${f.waitRows.join(', ')}`);
+          assert.deepEqual(f.lines.map(l => l.key).sort(), Object.keys(OPEN).sort());
+          assert.deepEqual(f.waitRows, [SHARED_WAIT]);
+          assert.deepEqual(f.you.items, [[TITLES[T.you], LINES[T.you]], [TITLES[T.hand], LINES[T.hand]], [TITLES[T.trackless], LINES[T.trackless]]]);
+          assert.deepEqual(f.moving.items.sort(), [T.agent, T.held, T.broken, T.long, T.clock].map(k => [TITLES[k], LINES[k]]).sort());
+          assert.deepEqual(f.trackless, ['/', '1 work has no track']);
+        });
+
+        await row(`Flow, ${at}: every arrow's two ends land on its two stops' top edges, a shared wait's start on its line, within 2px; a step held by a released work draws none`, note => {
+          const f = v.flow;
+          assert.deepEqual(f.arrows.map(a => [a.from || a.wait, a.to]).sort(),
+            [[`${T.agent}/a1`, `${T.held}/h5`], [`${T.agent}/ledger`, `${T.held}/search`], [SHARED_WAIT, `${T.you}/wave`], [SHARED_WAIT, `${T.clock}/drop`]].sort());
+          const wrong = [];
+          for (const a of f.arrows) {
+            note(`${a.from || a.wait} to ${a.to}: ${px(a.start.x)},${px(a.start.y)} to ${px(a.end.x)},${px(a.end.y)}`);
+            if (!onStop(a.end, a.toStop)) wrong.push(`${a.to}: ends at ${px(a.end.x)},${px(a.end.y)}, its stop at ${a.toStop && `${px(a.toStop.x)},${px(a.toStop.y)}`}`);
+            if (a.from && !onStop(a.start, a.fromStop)) wrong.push(`${a.from}: starts at ${px(a.start.x)},${px(a.start.y)}, its stop at ${a.fromStop && `${px(a.fromStop.x)},${px(a.fromStop.y)}`}`);
+            const line = a.wait && f.waitLines.find(l => l.wait === a.wait);
+            if (a.wait && !(line && Math.abs(a.start.y - line.a.y) <= 2 && a.start.x >= line.a.x - 2 && a.start.x <= line.b.x + 2)) wrong.push(`${a.to}: starts off its wait's line`);
+          }
+          assert.deepEqual(wrong, []);
+        });
+
+        await row(`Flow, ${at}: a shared wait's dashed line starts at the line's first column, where every line's first stop sits, and runs to its arrows`, note => {
+          const f = v.flow;
+          const line = f.waitLines.find(l => l.wait === SHARED_WAIT);
+          const starts = f.arrows.filter(a => a.wait === SHARED_WAIT).map(a => a.start.x);
+          note(`from ${px(line.a.x)} to ${px(line.b.x)}; the lines' first column at ${px(f.firstColumn)}; arrows rise at ${starts.map(px).join(', ')}`);
+          assert.ok(Math.abs(line.a.x - f.firstColumn) <= 1, `starts at ${px(line.a.x)}, the first column at ${px(f.firstColumn)}`);
+          assert.ok(starts.length === 2 && starts.every(x => x > line.a.x && x < line.b.x), 'each arrow rises from the line');
+        });
+
+        await row(`Flow, ${at}: a current stop's label paints above the arrows (2 over 1, the names 3) on the panel's own background, and a cut label keeps the step's whole label in its title`, note => {
+          const f = v.flow;
+          const cut = f.labels.filter(l => l.cut);
+          note(`labels z ${[...new Set(f.labels.map(l => l.z))]}, arrows z ${f.arrowsZ}, names z ${f.nameZ}; ${cut.length} cut; panel ${f.mapBg}`);
+          assert.deepEqual([[...new Set(f.labels.map(l => l.z))], f.arrowsZ, f.nameZ], [['2'], '1', '3']);
+          assert.deepEqual(f.labels.filter(l => l.bg !== f.mapBg).map(l => `${l.text}: ${l.bg}`), []);
+          assert.ok(cut.length > 0, 'setup: a label is cut');
+          const tail = s => s.slice(s.indexOf(': ') + 2);
+          assert.deepEqual(cut.filter(l => tail(l.title) !== tail(l.text)).map(l => `${l.text} / ${l.title}`), []);
+        });
+
+        await row(`Flow, ${at}: ${phone ? 'the map scrolls in its own box with the names pinned, the two lists stacked' : 'the two lists side by side over the map'}`, note => {
+          const f = v.flow;
+          note(`map ${f.map.scrollW}px in ${f.map.clientW}px, scrolled ${f.map.scrolled.by}px, names moved ${px(f.map.scrolled.nameMoved)}; lists at ${px(f.you.box.y)} and ${px(f.moving.box.y)}`);
+          if (phone) {
+            assert.ok(f.map.scrollW > f.map.clientW && f.map.scrolled.by > 0, 'the map scrolls sideways');
+            assert.ok(Math.abs(f.map.scrolled.nameMoved) <= 0.5, 'the names stay put');
+            assert.ok(f.moving.box.y >= f.you.box.b - 0.5, 'Moving without you under On you now');
+          } else {
+            assert.ok(Math.abs(f.moving.box.y - f.you.box.y) <= 0.5 && f.moving.box.x >= f.you.box.r, 'side by side');
+          }
+        });
+
+        await row(`Flow, ${at}: no arrow touches a stop that is not one of its ends, a caption or a caption's chip, measured along its drawn path every 2px`, note => {
+          const f = v.flow;
+          const wrong = [];
+          for (const route of f.routes) {
+            for (const b of f.boxes) {
+              const hit = route.points.find(p => p.x > b.r.x + 1 && p.x < b.r.r - 1 && p.y > b.r.y + 1 && p.y < b.r.b - 1);
+              if (hit) wrong.push(`${route.to} at ${px(hit.x)},${px(hit.y)}: ${b.name}`);
+            }
+          }
+          note(`${f.routes.length} arrows, ${f.routes.reduce((s, r) => s + r.points.length, 0)} points, ${f.boxes.length} boxes`);
+          assert.ok(f.routes.length >= 3, 'setup: the arrows');
+          assert.deepEqual(wrong, []);
+        });
+
+        await row(`Flow, ${at}: a current stop's caption is centred under it, never left of its line (near the line's start it starts at the line's edge), one line, at most five pitches wide, clear of its stop`, note => {
+          const f = v.flow;
+          const wrong = f.captions.flatMap(c => {
+            const out = [];
+            const mid = c.box.x + c.box.w / 2;
+            const want = Math.max(c.lineLeft, c.stop.x - c.box.w / 2);
+            if (Math.abs(c.box.x - want) > 1) out.push(`${c.key}: from ${px(c.box.x)} (centre ${px(mid)}), not ${px(want)}, its stop at ${px(c.stop.x)}, its line from ${px(c.lineLeft)}`);
+            if (c.box.w > 5 * PITCH + 0.5) out.push(`${c.key}: ${px(c.box.w)} wide`);
+            if (c.box.h > c.lineH + 0.5) out.push(`${c.key}: ${px(c.box.h)} tall`);
+            if (c.box.y < c.stopBox.b) out.push(`${c.key}: overlaps its stop`);
+            return out;
+          });
+          note(f.captions.map(c => `${c.key} ${px(c.box.w)}`).join(', '));
+          assert.ok(f.captions.length >= 5, 'setup: the captions');
+          assert.ok(f.captions.some(c => c.box.w > 3 * PITCH + 0.5), 'setup: a caption wider than three pitches');
+          assert.deepEqual(wrong, []);
+        });
+
+        await row(`Flow, ${at}: every list item one shape: the title one line with its chip at that line's right end, the one line under it at most two lines${phone ? '' : '; the two lists one height'}`, note => {
+          const f = v.flow;
+          const wrong = f.items.flatMap(i => {
+            const out = [];
+            if (i.work.h > i.workLh + 0.5) out.push(`${i.name}: title ${px(i.work.h)} tall`);
+            if (i.chip && (Math.abs(i.chip.r - i.link.r) > 0.5 || Math.abs((i.chip.y + i.chip.h / 2) - (i.work.y + i.work.h / 2)) > 1)) out.push(`${i.name}: chip off the title line's right end`);
+            if (i.line.y < i.work.b - 0.5 || (i.chip && i.line.y < i.chip.b - 0.5)) out.push(`${i.name}: the one line not under the title`);
+            if (i.line.h > 2 * i.lineLh + 0.5) out.push(`${i.name}: the one line ${px(i.line.h)} tall`);
+            return out;
+          });
+          note(`${f.items.length} items, ${f.items.filter(i => i.chip).length} chips; lists ${px(f.you.box.h)} and ${px(f.moving.box.h)} tall`);
+          assert.ok(f.items.some(i => i.line.h > 1.5 * i.lineLh), 'setup: an item whose one line wraps');
+          assert.deepEqual(wrong, []);
+          if (!phone) assert.ok(Math.abs(f.you.box.h - f.moving.box.h) <= 0.5, 'the two lists one height');
+        });
+
+        await row(`Flow, ${at}: ${cell.width >= 1600 ? 'the content one centred column 1480px wide, the map as wide' : 'the content as wide as the page, the map as wide'}`, note => {
+          const f = v.flow;
+          note(`column ${px(f.column.x)} to ${px(f.column.r)} in ${f.viewW}px; map ${px(f.mapBox.w)}`);
+          if (cell.width >= 1600) {
+            assert.ok(Math.abs(f.column.w - 1480) <= 0.5 && Math.abs(f.column.x - (f.viewW - f.column.r)) <= 1, 'centred, 1480px');
+          }
+          assert.ok(Math.abs(f.mapBox.w - f.column.w) <= 0.5, 'the map spans the column');
+        });
+
+        await row(`track page, ${at}: every row's label, "You are here" and what it waits on${phone ? ', and an open row\'s chips row under them,' : ''} start on one edge`, note => {
+          const rows = [...v.track.rows, ...v.held.rows];
+          const edges = rows.flatMap(r => (phone && !r.done && r.chipsAt !== null ? [...r.edges, r.chipsAt] : r.edges));
+          if (phone) assert.ok(rows.filter(r => !r.done && r.chipsAt !== null).length > 3, 'setup: open rows with chips under their text');
+          note(`edges ${[...new Set(edges.map(px))].join(', ')}`);
+          assert.ok(edges.length > v.track.rows.length, 'setup: rows with more than a label');
+          assert.ok(Math.max(...edges) - Math.min(...edges) <= 0.5, `edges from ${px(Math.min(...edges))} to ${px(Math.max(...edges))}`);
+        });
+
+        await row(`track page, ${at}: a done row is one line, its label and its date at the right end on that line; one that waited on a step shows that wait under its label, its link pressable${phone ? ', the date on the label\'s line' : ''}`, note => {
+          const done = [...v.track.rows, ...v.held.rows].filter(r => r.done);
+          const waited = done.filter(r => r.waitBox);
+          const wrong = done.flatMap(r => {
+            const out = [];
+            const dateMid = r.dateBox && r.dateBox.y + r.dateBox.h / 2;
+            const band = phone ? r.label : r.what;
+            if (!r.dateBox || r.dateBox.x < r.what.r - 0.5 || dateMid < band.y || dateMid > band.b) out.push(`${r.id}: date ${r.dateBox ? `at ${px(r.dateBox.x)},${px(r.dateBox.y)}` : 'missing'}, not at the ${phone ? 'label line' : 'text'}'s right end`);
+            if (!r.waitBox && r.what.h > r.lh + 0.5) out.push(`${r.id}: ${px(r.what.h)} tall`);
+            if (r.waitBox && (r.label.h > r.lh + 0.5 || r.waitBox.y < r.label.b - 0.5 || !r.link || !r.linkHit)) out.push(`${r.id}: wait at ${px(r.waitBox.y)} under a label to ${px(r.label.b)}, link ${r.link ? (r.linkHit ? 'pressable' : 'covered') : 'missing'}`);
+            return out;
+          });
+          note(`${done.length} done rows, ${waited.length} with a wait; text ${[...new Set(done.map(r => px(r.what.h)))].join(', ')} tall`);
+          assert.equal(done.length, 13);
+          assert.deepEqual(waited.map(r => r.id), ['step-h5'], 'the done row that waited on another work\'s step shows its wait');
+          assert.deepEqual(wrong, []);
+        });
+
+        const [r3, r1, r2, back] = v.round;
+        await row(`round's page, ${at}: the bar sits between the header and the round on rounds 3 and 1, opens the track page and reads the one line; it leaves the full-page round 2 and is back on round 3`, note => {
+          note(`round 3: header to ${px(r3.head.bottom)}, bar ${px(r3.track.top)} to ${px(r3.track.bottom)}, round from ${px(r3.content.top)}`);
+          assert.deepEqual([r3.round, r1.round, r2.round, back.round], ['3', '1', '2', '3']);
+          for (const r of [r3, r1, back]) {
+            assert.ok(r.track, `round ${r.round}: the bar shows`);
+            assert.ok(r.head.bottom <= r.track.top + 0.5 && r.track.bottom <= r.content.top + 0.5, `round ${r.round}: between the header and the round`);
+          }
+          assert.deepEqual([r2.page, r2.track], [true, null], 'round 2 is drawn full page, with no bar');
+          assert.deepEqual(r3.bar, ['a', `/track/${T.you}`]);
+          assert.equal(r3.line, LINES[T.you]);
+        });
+
+        await row(`round's page, ${at}: the header and the pager dock measure as on the same board linked to no work, which draws no bar`, note => {
+          const plain = v.plain;
+          assert.deepEqual(plain.map(r => r.track), [null, null, null, null]);
+          const wrong = [];
+          v.round.forEach((r, i) => {
+            for (const part of ['head', 'dock']) {
+              const a = r[part], b = plain[i][part];
+              if (!a || !b || Math.abs(a.w - b.w) > 0.5 || Math.abs(a.h - b.h) > 0.5) wrong.push(`round ${r.round} ${part}: ${a && `${px(a.w)}x${px(a.h)}`} with the bar, ${b && `${px(b.w)}x${px(b.h)}`} without`);
+            }
+          });
+          note(`header ${px(r3.head.w)}x${px(r3.head.h)}, dock ${r3.dock && `${px(r3.dock.w)}x${px(r3.dock.h)}`}`);
+          assert.deepEqual(wrong, []);
+        });
+
+        const step = phone ? PHONE_PITCH : PITCH;
+        for (const [view, p] of [['the round\'s page', r3.pitch], ['the track page', v.track.pitch]]) {
+          await row(`one pitch, ${view}, ${at}: stop i of the full bar centred ${step}·i + 17px from its left, rows ${step}px apart and one cell tall`, note => {
+            const got = pitchFaults(p, step);
+            note(`${p.stops.length} stops, ${got.perRow} a row, ${got.rows} row(s)`);
+            if (phone) assert.ok(got.rows > 1, 'setup: the bar wraps');
+            assert.deepEqual(got.wrong, []);
+          });
+        }
+        await row(`one pitch, Flow, ${at}: stop i of every line centred 56·i + 17px from its left, one row a cell tall`, note => {
+          const wrong = v.flow.lines.flatMap(l => pitchFaults(l.pitch, PITCH).wrong.map(w => `${l.key}: ${w}`));
+          note(`${v.flow.lines.length} lines, ${v.flow.lines.reduce((s, l) => s + l.pitch.stops.length, 0)} stops`);
+          assert.deepEqual(wrong, []);
+        });
+
+        await row(`chips and tap areas, ${at}: every PR chip and holder chip 20px tall on every view; every linked full-bar stop a hit area of 44px or more${phone ? '; 10px above and below a PR chip is still the chip' : ''}`, note => {
+          const all = [['Missions', v.missions.chips], ['the track page', v.track.chips], ['a trackless track page', v.trackless.chips], ['Flow', v.flow.chips], ['the round\'s page', r3.chips]]
+            .flatMap(([view, list]) => list.map(c => ({ ...c, view })));
+          const linked = [...v.track.linked, ...v.flow.linked];
+          note(`${all.filter(c => c.pr).length} PR chips, ${all.filter(c => !c.pr).length} holder chips, ${linked.length} linked stops, smallest hit ${linked.length ? `${px(Math.min(...linked.map(s => s.w)))}x${px(Math.min(...linked.map(s => s.h)))}` : '-'}`);
+          assert.ok(all.some(c => c.pr) && all.some(c => !c.pr) && linked.length > 0, 'setup: chips of both kinds and linked stops');
+          assert.deepEqual(all.filter(c => Math.abs(c.h - 20) > 0.5).map(c => `${c.view}: ${c.name} ${px(c.h)}`), []);
+          assert.deepEqual(linked.filter(s => s.w < 43.95 || s.h < 43.95 || !s.centre).map(s => `${s.name} ${px(s.w)}x${px(s.h)}${s.centre ? '' : ', its centre not its own'}`), []);
+          if (phone) assert.deepEqual(all.filter(c => c.pr && !(c.above && c.below)).map(c => `${c.view}: ${c.name} above ${c.above}, below ${c.below}`), []);
+        });
+      }
+
+      for (const theme of THEMES) {
+        await row(`on a ${theme} phone, tracked cards: every card's bar, one line, PR chip and link a press area of 44px or more, nothing sideways`, async note => {
+          const tab = await openPhone(send, onEvent, `${origin}/`, cookie, { theme });
+          try {
+            const expected = ['.track-bar', '.mission-line', '.mission-pr', '.mission-link'];
+            const faults = await phoneFaults(tab, expected);
+            note(`Missions: ${faults.count} controls`);
+            assertPhone(faults, expected);
+          } finally {
+            await tab.close();
+          }
+        });
+      }
+
+      for (const width of [1440, 2560, 390]) {
+        const cell = { width, theme: 'light' };
+        const go = async (path, selector, what) => {
+          const tab = await open(path, cell, 'location.pathname + location.hash');
+          try {
+            await press(tab, selector).catch(err => {
+              if (!/Not attached to an active page/.test(err.message)) throw err;
+            });
+            const landed = await landedAt(tab, tab.measured);
+            return { landed, what: what ? await readUntil(tab, what) : null };
+          } finally {
+            await tab.close();
+          }
+        };
+        await row(`a press at ${width}px on a card's bar opens its track page, and on its title its board`, async note => {
+          const bar = await go('/', `article.mission-card[data-mission-key="${T.you}"] .track-current`);
+          const title = await go('/', `article.mission-card[data-mission-key="${T.you}"] .mission-link`);
+          note(`bar to ${bar.landed}, title to ${title.landed}`);
+          assert.deepEqual([bar.landed, title.landed], [`/track/${T.you}`, `/b/${boards.tracked}#round:3`]);
+        });
+        await row(`a press at ${width}px on a card's one line opens its track page, a trackless card's too`, async note => {
+          const tracked = await go('/', `article.mission-card[data-mission-key="${T.you}"] span.mission-line-text`);
+          const trackless = await go('/', `article.mission-card[data-mission-key="${T.trackless}"] span.mission-line-text`);
+          note(`tracked to ${tracked.landed}, trackless to ${trackless.landed}`);
+          assert.deepEqual([tracked.landed, trackless.landed], [`/track/${T.you}`, `/track/${T.trackless}`]);
+        });
+        await row(`a press at ${width}px on a held step's wait opens the other work's track page at that step, on screen`, async note => {
+          const got = await go(`/track/${T.held}`, 'li#step-search a.track-step-link', `(function () {
+            var li = document.querySelector('li#step-ledger');
+            if (!li || location.pathname !== '/track/${T.agent}') return null;
+            var r = li.getBoundingClientRect();
+            return r.top >= 0 && r.bottom <= innerHeight ? Math.round(r.top) : null;
+          })()`);
+          note(`to ${got.landed}, the step's row at ${got.what}px`);
+          assert.equal(got.landed, `/track/${T.agent}#step-ledger`);
+          assert.notEqual(got.what, null, 'the step\'s row is on screen');
+        });
+        await row(`a press at ${width}px on the round's bar opens the track page, and on Flow's trackless count the Missions tab`, async note => {
+          const bar = await go(`/b/${boards.tracked}`, '.round-track .track-current');
+          const count = await go('/flow', '.flow-trackless a');
+          note(`bar to ${bar.landed}, count to ${count.landed}`);
+          assert.deepEqual([bar.landed, count.landed], [`/track/${T.you}`, '/']);
+        });
+      }
+
+      const live = { width: 1440, theme: 'light' };
+      const moved = async (path, id, until, what) => {
+        const tab = await open(path, live, '1');
+        try {
+          await tab.evalPage('window.__mark = 1');
+          await post(`/api/mission/${T.agent}/step/${id}`, { state: 'done' });
+          const seen = await tab.until(until, what);
+          assert.equal(await tab.evalPage('window.__mark'), 1, `${what}: the page did not reload`);
+          return seen;
+        } finally {
+          await tab.close();
+        }
+      };
+      await row('live: a step moved through the daemon\'s route redraws the card\'s bar and one line, the track page and the Flow line, with no reload', async note => {
+        const card = `article.mission-card[data-mission-key="${T.agent}"]`;
+        const onCard = await moved('/', 'memory', `(function () {
+          var line = document.querySelector('${card} a.mission-line'), done = document.querySelector('${card} .track-done');
+          return line && line.textContent === '10 of 11 · Access window' && done && done.textContent === '9' ? line.textContent : null;
+        })()`, 'the card\'s repaint');
+        note(`card: "${onCard}"`);
+        const onPage = await moved(`/track/${T.agent}`, 'access', `(function () {
+          var done = document.querySelector('li#step-access.is-done'), now = document.querySelector('li#step-ledger.is-current');
+          return done && now ? document.querySelector('.track-counts').textContent : null;
+        })()`, 'the track page\'s repaint');
+        note(`track page: "${onPage}"`);
+        const onFlow = await moved('/flow', 'ledger', `(function () {
+          var line = document.querySelector('.flow-line[data-key="${T.agent}"]'), arrow = document.querySelector('g.flow-arrow[data-from="${T.agent}/ledger"]');
+          return line && !line.querySelector('.track-current') && arrow && arrow.classList.contains('is-done') ? line.querySelector('.flow-sub').textContent : null;
+        })()`, 'the Flow line\'s repaint');
+        note(`Flow: "${onFlow}", its arrow done`);
+        assert.equal(onPage, '10 of 11 done');
+        assert.equal(onFlow, '11 of 11 done · landing');
+      });
+    });
+  } finally {
+    await daemon.stop();
+  }
+}
+
+await runMain(null, async () => {
+  await main();
+  await trackViews();
+}, { failText: n => `${n} row(s) FAILED` });
 console.log('\nall rows ok');

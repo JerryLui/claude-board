@@ -24,17 +24,13 @@
 // names the time this watch started: a round reopened since is the conversation's that
 // joined after it (a /clear keeps the process), and answers this watch `abandoned` too.
 
-import { execFileSync } from 'node:child_process';
-import http from 'node:http';
-import { readSecret, daemonPort, SECRET_HEADER } from '../src/secret.mjs';
+import { daemonPort } from '../src/secret.mjs';
+import { daemonRequest } from '../src/daemon-request.mjs';
 import { SAFE_BOARD_ID, WAIT_CEILING_MS, WATCH_INTERVAL_MS } from '../src/handoff.mjs';
-import { processStartUtc } from '../src/proc-start.mjs';
+import { runningUnder } from '../src/proc-start.mjs';
 
 const MAX_HOURS = WAIT_CEILING_MS / 3_600_000;
 const INTERVAL_MS = Number(process.env.CLAUDE_BOARD_WATCH_INTERVAL_MS) || WATCH_INTERVAL_MS;
-const REQUEST_TIMEOUT_MS = 10_000;
-// How far up its process tree the watch names itself: a session sits a shell or two above it.
-const MAX_UNDER = 8;
 const USAGE = 'usage: node bin/watch.mjs --board <id> --round <n> [--hours <h>]';
 
 function parseArgs(argv) {
@@ -56,61 +52,6 @@ function parseArgs(argv) {
   return { board: opts.board, round, hours: Math.min(hours, MAX_HOURS) };
 }
 
-/** The processes this watch runs under, nearest first, as `[{ pid, procStart }]`: its shell,
- * then the session that started it, and on up. Read once; a process that cannot be read
- * ends the list. */
-function runningUnder() {
-  const under = [];
-  let pid = process.ppid;
-  while (pid > 1 && under.length < MAX_UNDER) {
-    const procStart = processStartUtc(pid);
-    if (!procStart) break;
-    under.push({ pid, procStart });
-    try {
-      pid = Number(execFileSync('ps', ['-o', 'ppid=', '-p', String(pid)], { encoding: 'utf8', timeout: 2_000, stdio: ['ignore', 'pipe', 'ignore'] }).trim());
-    } catch {
-      break;
-    }
-  }
-  return under;
-}
-
-/** One collect call, naming `session`, the processes this watch runs under, and `startedAt`,
- * when it started. Resolves `{ status, json }` for any HTTP answer; rejects when the daemon
- * cannot be reached or does not answer in time. */
-function collect(port, board, round, session, startedAt) {
-  return new Promise((resolve, reject) => {
-    const secret = readSecret();
-    const body = JSON.stringify({ round, session, startedAt });
-    const req = http.request({
-      host: '127.0.0.1',
-      port,
-      path: `/api/board/${board}/collect`,
-      method: 'POST',
-      agent: false,
-      timeout: REQUEST_TIMEOUT_MS,
-      headers: {
-        host: `127.0.0.1:${port}`,
-        'content-type': 'application/json',
-        'content-length': Buffer.byteLength(body),
-        ...(secret ? { [SECRET_HEADER]: secret } : {}),
-      },
-    }, res => {
-      const chunks = [];
-      res.on('data', c => chunks.push(c));
-      res.on('end', () => {
-        let json = null;
-        try { json = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { /* not JSON */ }
-        resolve({ status: res.statusCode, json });
-      });
-      res.on('error', reject);
-    });
-    req.on('timeout', () => req.destroy(new Error(`no answer within ${REQUEST_TIMEOUT_MS}ms`)));
-    req.on('error', reject);
-    req.end(body);
-  });
-}
-
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function watch({ board, round, hours }) {
@@ -125,7 +66,7 @@ async function watch({ board, round, hours }) {
     let answer = null;
     let why;
     try {
-      answer = await collect(port, board, round, session, startedAt);
+      answer = await daemonRequest(port, { method: 'POST', path: `/api/board/${board}/collect`, body: { round, session, startedAt } });
       if (answer.status === 200 && typeof answer.json?.status !== 'string') why = 'the daemon answered no round status';
       else if (answer.status !== 200 && answer.status !== 404) why = `the daemon answered ${answer.status}${answer.json?.error ? `: ${answer.json.error}` : ''}`;
     } catch (err) {

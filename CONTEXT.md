@@ -341,7 +341,7 @@ the board. Unlike an Unattended session, which must not post at all. _Avoid_: he
 the refusal), detached, bot.
 
 **Missions view**: the board's home page (`/`), every Mission in the column of its Mission state,
-each a card with its summary, PRs and buttons that opens its board. _Avoid_: dashboard, overview, index
+each a card with its Track bar or one line, PRs and buttons that opens its board. _Avoid_: dashboard, overview, index
 (the old name of the page now at `/boards`).
 
 **Boards view**: the list of Threads with its filter, at `/boards`; the home page until the
@@ -349,16 +349,20 @@ Missions view took `/`. One line per board, grouped "Waiting on you" (its Waitin
 "Earlier" (every other), each group with its count and left out while empty; the whole line opens
 the board. _Avoid_: index, index page.
 
-**Top bar**: the board page's own header, shared by the Missions and Boards views with one tab
-for each; switching tabs moves nothing in it. On a phone it is a Phone header. _Avoid_: nav bar, header (unqualified: a board
+**Top bar**: the board page's own header, shared by the Missions view, Flow and the Boards view
+with one tab for each; switching tabs moves nothing in it. On a phone it is a Phone header. _Avoid_: nav bar, header (unqualified: a board
 page has its own).
 
-**Mission card**: a Mission on the Missions view, as tall as its text: its long fields clamp to a
-line or two, whole behind one Show the rest fold, save a waiting merge's summary, the landing
-brief's digest, shown whole. The whole card is the link to its board (its
-title's link covers it), the round waiting on the person or else the latest; its Stop shows on
-hover, keyboard focus or while its question is open, and always on a screen with no hover, while
-a Fire or Merge it offers stays shown. _Avoid_: tile, row.
+**Mission card**: a Mission on the Missions view, its stops and one line: its name line, its
+title, the folded Track bar, "<n> of <N> · <the current Step's label>, <its reason>", who moves
+that Step, its PR and its Merge or Fire button. A Mission with no Track is slimmed the same way,
+its one line what it waits on, else what is next. The summary, Next (a parked Mission's Resume
+line with it), Waiting on and the Hung calls an agent recovered are on its Track page instead;
+its tags, its gone-session line, a Hung call left for the person, its orders and its Stop stay
+on the card. The whole card is the link to its board (its title's link covers it), the round
+waiting on the person or else the latest; its Stop shows on hover, keyboard focus or while its
+question is open, and always on a screen with no hover, while a Fire or Merge it offers stays
+shown. _Avoid_: tile, row.
 
 **Mission state**: the column a Mission shows in, derived on every read: needs you, working,
 waiting, parked, stalled or released. Between merge and Released a Mission is working, or needs you
@@ -366,8 +370,13 @@ while a release step waits on the person. Needs you is any linked board whose ne
 still open and asks the person a question or was posted Awaited, a Lapsed one included, or holding such a round a hand-over reopened, behind a later round or not; waiting is the Mission waiting on
 something else (a check, another PR, a Queued launch). A parked Mission, its session ended on purpose
 while its work waits (a spin-down, the person's hold, a date, another PR), parked as that
-session's last act, shows in its own column with what it waits for and the line that resumes
-it, or under needs you tagged Parked while a round it left waits on the person; it never reads stalled.
+session's last act, shows in its own column with what it waits for, or under needs you tagged
+Parked while a round it left waits on the person; it never reads stalled. A Step not done is open
+work: the Master Chief retires no Mission holding one, and the board lists and keeps one a person
+retired. A Hand-started work reads needs you while a round of its waits on the person, else its
+stored state while its session runs; parked, never stalled, once that session has ended or, working,
+gone silent with a Step left; released, and off the page, once no Step is left, whatever its
+session does.
 _Avoid_: status (collides with the Packet's), phase (grill, direct or landing), column, landed
 (the name before Released).
 
@@ -378,19 +387,24 @@ production or proves it there. A Mission with none is Released at its merge. _Av
 
 **Retired**: of a Mission, that it carries a retired time: it asks nothing, never needs you or
 Stalled, and waits under its Retired tag while a PR on it is open (neither merged nor closed) or
-a release step waits, else it is on no list; its record is deleted 30 days after. Nothing in the
-board retires a Mission. _Avoid_: archived, closed, done (Released is the end of its work).
+a release step waits or a Step is not done, else it is on no list; its record is deleted 30 days
+after, unless a Step is not done, which keeps it past them. Nothing in the board retires a Mission,
+and nothing retires a Hand-started work: its record is deleted 30 days after its last Step was done
+(a merge Step's when the board first saw the merge), once every Step is, whether its session still
+runs or not. _Avoid_: archived, closed, done (Released is the end of its work).
 
 **Live**: of a Mission's session, that it holds the Mission: bound or reserved, its Mission has
 not recorded its end, and its process is not gone. Only one session is Live per Mission, and only
-a Live one has a Stop. _Avoid_: alive, running, active, open.
+a Live one has a Stop. A Hand-started work's Live session holds no launch slot. _Avoid_: alive,
+running, active, open.
 
 **Stalled**: of a Mission, that its session's process is gone, no process bound its launch
 within five minutes, or it has been working and silent fifteen minutes: no heartbeat, and no session
 watcher snapshot listing it. A silent session whose process lives is Stalled and still Live. _Avoid_: dead, hung (a Hung call is one call), crashed, stale.
 
 **Hung call**: one tool call of a session's background agent left open past its bound, which
-the session's agent watch recovered and wrote to its Mission's `hangs`; the card reads it as a
+the session's agent watch wrote to its Mission's `hangs`, recovered or left for the person. A
+recovered one shows on the Mission's Track page; one left for the person stays on its card as a
 `Hung:` line. Defined in claude-config's glossary (`~/.claude/CONTEXT.md`). _Avoid_: stall, stuck call.
 
 **Queued**: of a Mission, that its launch waits for a slot, past ten sessions working or fourteen
@@ -405,15 +419,18 @@ in a round whose answers carry a note or which holds a comment: its session answ
 and records the Fire itself. _Avoid_: shortcut, quick answer, command.
 
 **Order**: a Stop or a comment sent from a Mission's card, for the Master Chief to carry to the
-Live session and mark relayed. A request, never a signal: the board ends no process. _Avoid_:
-command, signal, message, kill.
+Live session and mark relayed. A request, never a signal: the board ends no process. A
+Hand-started work's card takes none: its session is the person's own tab, which the Master Chief
+passes by, so both are refused. _Avoid_: command, signal, message, kill.
 
 **Relayed**: of a round, answered by the Master Chief on the person's own words, carried verbatim
 with the answer, rather than by a Send on the page. _Avoid_: forwarded, proxied, approved.
 
 **Tab card**: a card on the Missions view for an agent session no Mission launched, a tab the
 person started by hand or a background job, reported by the Session watcher and held only in the
-daemon's memory: its name shows while it runs and is never stored. Ended, under Released with no
+daemon's memory: its name shows while it runs and is never stored, save a session that sets a
+Track: from that write it holds a Hand-started work, and a session a Hand-started work holds is
+that work's Mission card, never a Tab card, while that work is on the Missions view. Ended, under Released with no
 Stop, when it is a background job with no process, tied to no Mission and blocked on nothing the
 person clears (a usage limit, a browser sign-in or a question it still holds for the person), leaving 24 hours after its last activity;
 else in Needs you while a round it posted waits on the person or it is blocked, else Working
@@ -422,6 +439,54 @@ under the same fold; while rounds it posted wait on the person, the whole card o
 holds is that Mission's card, never a Tab card, and a blocked background job left by a session
 whose every Mission is Released or held by another session is no card. _Avoid_: session card, tab
 (unqualified: a browser tab), orphan, hand mission.
+
+**Hand-started work**: a Mission a session no Mission launched stored with its first Track write,
+on a key with no record, while the Session watcher lists that session: the record takes the key
+the write names, a hand-started mark, that session bound as a Mission's is, and the boards it
+posted that no Mission holds, which hold it from then. Its Track is never empty. Parked, never
+Stalled; once its last Step is done its session is bound to it no longer and may start another
+work, and once no round of its waits on the person either it is released and off the Missions
+view, its session a Tab card again; a Step reopened or added
+binds that session back, until the session sets another work's Track or joins a Mission, when the
+work gives it up as a leave does and a Step reopened later parks it; its record deleted 30
+days after that last Step (see Retired). Its session holds no launch slot and its card takes no Order. A launch on its key
+clears the mark and makes it the Master Chief's. _Avoid_: hand mission, adopted mission, tab
+mission.
+
+**Track**: a Mission's landing steps, in order: at most 20 Steps on its record, set and moved by
+any session through the track skill's command (`bin/track.mjs`), which shows it too; the browser
+only reads it.
+Its current Step is the first not done. Set at a grill's close from the spec's Runbook when that
+holds two or more landing steps; the build's own stages are not Steps. _Avoid_: stage (a
+rendered mock), strip (the screenshot viewer), runbook (the spec's section it is set from),
+pipeline, plan.
+
+**Step**: one landing step of a Track: its kind (merge, apply, deploy, script, click or check),
+its holder, who moves it (the person, an agent, the clock or other work), its state (done, now,
+waiting or to come; now only marks that an agent is on it), and optionally a PR, a reason and
+what it waits on: a Step of this or another Mission, a date, or free text. A merge Step naming a
+PR reads done once the Session watcher's facts show the PR merged, whatever a session writes. A
+wait naming a Step that does not exist, or one that loops back to itself, reads broken link and is
+never refused. _Avoid_: stage, task, phase (grill, direct or landing), milestone.
+
+**Track bar**: a Track drawn as stops, each its kind's icon, the current one larger, its holder
+and state told apart by icon, fill and a dashed edge, never by colour alone; one vocabulary on a
+Mission card, a round's page, the Track page and Flow. Folded on a card (done Steps a count, the
+current stop and up to seven after it, then a count of the rest), full elsewhere. It opens the
+Track page. _Avoid_: progress bar, stepper, strip, segment bar.
+
+**Track page**: one Mission's page of its Track: done of the total, and how many Steps wait on
+the person, on other work and on the clock; the full Track bar; then every Step in order, done
+ones dimmed, "You are here" on the current one, a wait on another Mission's Step linking to that
+Mission's Track page. It holds what the slim Mission card dropped, so a Mission with no Track has
+one too. _Avoid_: timeline page, detail page, mission page.
+
+**Flow**: the tab of the Top bar drawing each unreleased Mission with a Track as one line of
+stops, with an arrow from a Step to each Step of another Mission that waits on it and one dashed
+line for Steps waiting on the same free text. Above the lines, "On you now" lists every Step
+waiting on the person, then every Mission without a Track in needs you; "Moving without you"
+lists the current Step of each other tracked Mission. Missions with no Track are counted under
+the lines. _Avoid_: graph, dependency map, gantt, overview.
 
 **Session watcher**: the process outside the board that posts the running sessions to the daemon
 every interval; the board reads no agent's folder itself. Two missed intervals read it down, and

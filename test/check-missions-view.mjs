@@ -3,7 +3,8 @@
 // mission's own board still asks for that answer, a click on Fire answering that round
 // with option 0 and Merge a link to the round's merge question that answers nothing, Stop asked once and then posted as an order (a Cmd-click posts it at
 // once), a note on a card posted as a comment order, and the columns re-read when the
-// daemon-wide stream says a mission changed. Plus the question `action` field those buttons read, accepted and refused at
+// daemon-wide stream says a mission changed, a card's track bar and one line (or a trackless
+// card's one line) with the fields the track page holds left off. Plus the question `action` field those buttons read, accepted and refused at
 // post time.
 //
 // One layer: a real daemon on a temporary store and ephemeral port, the page it serves
@@ -22,11 +23,13 @@ import { mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { SECRET_HEADER } from '../src/secret.mjs';
 import { startServer } from '../src/server.mjs';
-import { readBoard, readMission } from '../src/store.mjs';
-import { renderMissionsPage } from '../src/indexpage.mjs';
+import { readBoard, readMission, writeMission } from '../src/store.mjs';
+import { renderFlowPage, renderMissionsPage } from '../src/indexpage.mjs';
+import { flowParts } from '../src/flow.mjs';
 import { missionsOverview } from '../src/missions.mjs';
-import { StandInEvent, fetchSettler, parseHTML } from './dom-stand-in.mjs';
-import { check, deadPid, runMain, secretHome, writeStub, rawRequest, writeHeaders, pageHarness, postBoard } from './support.mjs';
+import { styles } from '../src/styles.mjs';
+import { StandInEvent, fetchSettler, parseHTML, resolveComputedProperty } from './dom-stand-in.mjs';
+import { check, deadPid, runMain, secretHome, sessionCookieHeader, writeStub, rawRequest, writeHeaders, pageHarness, postBoard } from './support.mjs';
 
 const { loadIndexAgainstDaemon } = await pageHarness();
 
@@ -210,7 +213,7 @@ async function main() {
     const parkedBoard = await postBoard(port, SECRET, { title: 'Parked board', mission: 'PARKED_ONE', blocks: [{ kind: 'markdown', text: 'Shown.' }] });
     assert.equal((await post('/api/mission/PARKED_ONE', { title: 'Parked one', state: 'working', phase: 'direct' })).status, 200);
     assert.equal((await post('/api/mission/PARKED_ONE/session', { pid: await deadPid() })).status, 200);
-    assert.equal((await post('/api/mission/PARKED_ONE', { state: 'parked', waitingOn: 'PostgreSQL lands', next: 'start PARKED_ONE' })).status, 200);
+    assert.equal((await post('/api/mission/PARKED_ONE', { state: 'parked', waitingOn: 'the database move lands', next: 'start PARKED_ONE' })).status, 200);
     const needsBoard = await postBoard(port, SECRET, { title: 'Needs board', mission: 'NEEDS_ONE',
       blocks: [{ kind: 'question', prompt: 'Which?', widget: 'single', options: [{ label: 'A' }, { label: 'B' }] }] });
     // Retired (ADR 147), each with a round still asking and its session gone: one with a PR
@@ -234,15 +237,15 @@ async function main() {
       released: ['RELEASED_ONE'],
     };
 
-    await check('each mission shows in its derived state\'s column, queued and retired with open work under waiting, parked in its own column with what it waits for and its resume line, retired with none nowhere, on first paint and once live', async () => {
+    await check('each mission shows in its derived state\'s column, queued and retired with open work under waiting, parked in its own column with what it waits for as its one line, retired with none nowhere, on first paint and once live', async () => {
       const page = await rawRequest(port, 'GET', '/', { headers: { [SECRET_HEADER]: SECRET } });
       const served = parseHTML(page.body);
       assert.deepEqual(columns(served), expected);
       assert.deepEqual(served.querySelectorAll('h2.mission-col-head span.mission-badge').map(n => n.textContent),
         ['Needs you', 'Working', 'Waiting', 'Parked', 'Stalled', 'Released'], 'the last column reads Released (ADR 130)');
       const parked = cardFor(served, 'PARKED_ONE');
-      assert.deepEqual(parked.querySelectorAll('p.mission-fact').map(n => [n.querySelector('span.mission-label').textContent, n.textContent]),
-        [['Waiting on', 'Waiting onPostgreSQL lands'], ['Resume', 'Resumestart PARKED_ONE']], 'its session gone on purpose, never said to have gone');
+      assert.deepEqual(parked.querySelectorAll('.mission-line').map(n => n.textContent), ['the database move lands'], 'what it waits for, its Resume line the track page\'s');
+      assert.deepEqual(parked.querySelectorAll('p.mission-fact'), [], 'its session gone on purpose, never said to have gone');
       assert.equal(parked.querySelector('span.mission-tag'), null, 'its column says Parked, so no tag repeats it');
       assert.equal(parked.querySelector('a.mission-link').getAttribute('href'), `/b/${parkedBoard.boardId}`);
       assert.equal(cardFor(served, 'QUEUED_ONE').querySelector('span.mission-tag').textContent, 'Queued');
@@ -259,9 +262,8 @@ async function main() {
         assert.equal(card.querySelector('b.mission-title').textContent, 'WORKING_TWO');
         assert.equal(card.querySelector('span.mission-key').textContent, 'direct', 'a title that is the key is not said twice');
         assert.equal(cardFor(tab.document, 'WAITING_ONE').querySelector('span.mission-key').textContent, 'WAITING_ONE / landing');
-        assert.equal(card.querySelector('p.mission-summary').textContent, 'Wave 2 of 3');
-        assert.deepEqual(card.querySelectorAll('p.mission-fact').map(n => [n.querySelector('span.mission-label').textContent, n.textContent]),
-          [['Waiting on', 'Waiting onchecks on #12'], ['Next', 'Nextmerge']]);
+        assert.deepEqual(card.querySelectorAll('.mission-line').map(n => n.textContent), ['checks on #12'], 'a trackless card\'s one line: what it waits on, over what is next');
+        assert.equal(card.querySelector('a.track-bar'), null, 'no track, no bar');
         const prs = card.querySelectorAll('a.mission-pr');
         assert.equal(prs[0].getAttribute('href'), 'https://github.com/o/service/pull/12');
         assert.deepEqual(prs.map(p => [p.textContent, p.getAttribute('data-state'), p.getAttribute('title')]), [
@@ -350,7 +352,7 @@ async function main() {
       globalThis.fetch = (url, opts) => { sent.push([(opts && opts.method) || 'GET', url]); return pageFetch(url, opts); };
       try {
         await tab.click(cardFor(tab.document, 'STALLED_ONE').querySelector('button[data-recheck]'));
-        assert.deepEqual(sent, [['POST', '/api/mission/STALLED_ONE/recheck'], ['GET', '/api/missions']]);
+        assert.deepEqual(sent, [['POST', '/api/mission/STALLED_ONE/recheck'], ['GET', '/api/missions?steps=1']]);
         const card = cardFor(tab.document, 'STALLED_ONE');
         assert.equal(card.querySelector('p.mission-error'), null, 'the daemon took the recheck from the page');
         assert.ok(card.querySelector('p[data-gone]'), 'still gone, so still said');
@@ -674,22 +676,23 @@ async function main() {
       }
     });
 
-    await check('each of a card\'s newest three recovered hangs is a line naming the agent, how long ago and the outcome, the whole time in its tooltip, the older ones one count; a mission with none shows no such line', async () => {
+    await check('each of a card\'s newest three hangs left for the PM is a line naming the agent, how long ago and the outcome, the whole time in its tooltip, the older ones one count; a hang an agent recovered is off the card; a mission with none shows no such line', async () => {
       const ago = ms => new Date(Date.now() - ms).toISOString();
       const minute = 60 * 1000;
       const hour = 60 * minute;
       const hangs = [
-        { agent: 'Build the card', at: ago(4 * 24 * hour + 30 * minute), outcome: 'resumed' },
-        { agent: 'Build the card', at: ago(2 * 24 * hour + 12 * hour), outcome: 'replaced' },
-        { agent: 'Build the card', at: ago(3 * hour + 30 * minute), outcome: 'resumed' },
-        { agent: 'Build the card', at: ago(5 * minute + 30 * 1000), outcome: 'replaced' },
+        { agent: 'Build the card', at: ago(4 * 24 * hour + 30 * minute), outcome: 'reported' },
+        { agent: 'Recovered agent', at: ago(2 * 24 * hour + 12 * hour), outcome: 'resumed' },
+        { agent: 'Build the card', at: ago(3 * hour + 30 * minute), outcome: 'reported' },
+        { agent: 'Recovered agent', at: ago(5 * minute + 30 * 1000), outcome: 'replaced' },
+        { agent: 'Build the card', at: ago(2 * minute + 30 * 1000), outcome: 'reported' },
         { agent: '<b>Fresh</b> card', at: ago(10 * 1000), outcome: 'reported' },
       ];
       assert.equal((await post('/api/mission/HUNG_ONE', { title: 'Hung one', state: 'waiting', hangs })).status, 200);
       assert.equal((await post('/api/mission/HUNG_NONE', { title: 'Quiet one', state: 'waiting' })).status, 200);
       const expectedLines = [
-        'Hung: Build the card, 3 h ago, resumed',
-        'Hung: Build the card, 5 min ago, replaced by a fresh agent',
+        'Hung: Build the card, 3 h ago, left for the PM',
+        'Hung: Build the card, 2 min ago, left for the PM',
         'Hung: <b>Fresh</b> card, just now, left for the PM',
       ];
       const page = await rawRequest(port, 'GET', '/', { headers: { [SECRET_HEADER]: SECRET } });
@@ -699,11 +702,12 @@ async function main() {
         for (const doc of [served, tab.document]) {
           const card = cardFor(doc, 'HUNG_ONE');
           const lines = card.querySelectorAll('p.mission-fact[data-hang]');
-          assert.deepEqual(lines.map(l => l.textContent), expectedLines, 'the newest three, the agent named as text');
-          assert.deepEqual(lines.map(l => l.getAttribute('title')), hangs.slice(2).map(h => `Hung at ${h.at}`));
+          assert.deepEqual(lines.map(l => l.textContent), expectedLines, 'the newest three left for the PM, the agent named as text');
+          assert.deepEqual(lines.map(l => l.getAttribute('title')), [hangs[2], hangs[4], hangs[5]].map(h => `Hung at ${h.at}`));
           const older = card.querySelectorAll('p.mission-fact[data-hang-older]');
-          assert.deepEqual(older.map(l => l.textContent), ['2 earlier hangs']);
-          assert.equal(older[0].getAttribute('title'), 'Hung: Build the card, 4 d ago, resumed\nHung: Build the card, 2 d ago, replaced by a fresh agent');
+          assert.deepEqual(older.map(l => l.textContent), ['1 earlier hang']);
+          assert.equal(older[0].getAttribute('title'), 'Hung: Build the card, 4 d ago, left for the PM');
+          assert.ok(!card.outerHTML.includes('Recovered agent'), 'a recovered hang is nowhere on the card, its tooltips included');
           const none = cardFor(doc, 'HUNG_NONE');
           assert.equal(none.querySelector('p[data-hang]'), null, 'no hangs, no line');
           assert.equal(none.querySelector('p[data-hang-older]'), null);
@@ -715,14 +719,492 @@ async function main() {
     });
 
     await check('a stored hang that is not well formed is left off its card, and every card still renders', async () => {
-      const good = { agent: 'Build the card', at: new Date(Date.now() - 5 * 60 * 1000 - 30 * 1000).toISOString(), outcome: 'resumed' };
+      const good = { agent: 'Build the card', at: new Date(Date.now() - 5 * 60 * 1000 - 30 * 1000).toISOString(), outcome: 'reported' };
       assert.equal((await post('/api/mission/HUNG_BAD', { title: 'Hung bad', state: 'waiting', hangs: [good] })).status, 200);
       assert.equal((await post('/api/mission/HUNG_BESIDE', { title: 'Beside it', state: 'waiting' })).status, 200);
       const stored = { ...readMission('HUNG_BAD', home), hangs: [null, 'Build the card', { ...good, outcome: 'retried' }, { ...good, at: '2026-02-30T10:00:00Z' }, good] };
       const doc = parseHTML(renderMissionsPage({ overview: missionsOverview({ home, records: [stored, readMission('HUNG_BESIDE', home)] }) }));
-      assert.deepEqual(cardFor(doc, 'HUNG_BAD').querySelectorAll('p[data-hang]').map(l => l.textContent), ['Hung: Build the card, 5 min ago, resumed']);
+      assert.deepEqual(cardFor(doc, 'HUNG_BAD').querySelectorAll('p[data-hang]').map(l => l.textContent), ['Hung: Build the card, 5 min ago, left for the PM']);
       assert.equal(cardFor(doc, 'HUNG_BAD').querySelector('p[data-hang-older]'), null, 'the malformed entries are not counted either');
       assert.ok(cardFor(doc, 'HUNG_BESIDE'), 'the card beside it renders');
+    });
+
+    // A work's track on its card (src/track-bar.mjs's folded stops), drawn alike on the first
+    // paint and on the page script's repaint.
+    const setTrack = async (key, steps) => {
+      const r = await post(`/api/mission/${key}/track`, { steps });
+      assert.equal(r.status, 200, `setup: the track of ${key}: ${JSON.stringify(r.body)}`);
+    };
+    const step = (id, kind, holder, more = {}) => ({ id, label: `Step ${id}`, kind, holder, ...more });
+    const GLYPH = {
+      merge: 'M4 5.2v5.6M4 6c0 3 3 3 6.3 3',
+      apply: 'M2 5l6-3 6 3-6 3zM2 8l6 3 6-3M2 11l6 3 6-3',
+      script: 'M2 3h12v10H2zM4.5 6.5l2 1.5-2 1.5M8.5 10h2.5',
+      click: 'M3 14c0-3 2.2-4.5 5-4.5s5 1.5 5 4.5',
+      check: 'M5.5 8.2l1.8 1.8 3.2-3.5',
+      tick: 'M3.5 8.5l3 3 6-7',
+      link: 'M6.5 9.5l3-3M7 5.2l1.3-1.3a2.4 2.4 0 013.4 3.4L10.4 8.6M9 10.8l-1.3 1.3a2.4 2.4 0 01-3.4-3.4L5.6 7.4',
+      clock: 'M8 4.5V8l2.5 1.5',
+      unlink: 'M7 5.2l1.3-1.3a2.4 2.4 0 013.4 3.4L10.4 8.6M9 10.8l-1.3 1.3a2.4 2.4 0 01-3.4-3.4L5.6 7.4M2.5 2.5l2 2M13.5 13.5l-2-2',
+    };
+    const glyphOf = el => el.querySelectorAll('path').map(p => p.getAttribute('d')).pop();
+    const stopsOf = bar => bar.querySelectorAll('span.track-stop').map(s => [s.getAttribute('class'), glyphOf(s), s.getAttribute('data-i')]);
+
+    assert.equal((await post('/api/mission/OTHER_WORK', { title: 'Other work', state: 'working', phase: 'landing' })).status, 200);
+    await setTrack('OTHER_WORK', [step('ship', 'deploy', 'agent')]);
+    await liveMission('TRACK_CARD', { title: 'Preview copies', summary: 'The core landing is merged', waitingOn: 'the review depth on #31', next: 'merge #31, then the apply',
+      prs: [{ repo: 'service', number: 30, url: 'https://github.com/o/service/pull/30' }],
+      hangs: [{ agent: 'Verify F7', at: new Date(Date.now() - 10_000).toISOString(), outcome: 'reported' },
+        { agent: 'Recovered agent', at: new Date(Date.now() - 20_000).toISOString(), outcome: 'resumed' }] });
+    await setTrack('TRACK_CARD', [
+      step('build', 'script', 'agent', { state: 'done' }),
+      step('review', 'click', 'you', { state: 'done' }),
+      step('merge', 'merge', 'you', { label: 'Merge the sweep fix', pr: 'https://github.com/o/service/pull/31', reason: 'pick the review depth' }),
+      step('apply', 'apply', 'agent', { state: 'now' }),
+      step('deploy', 'deploy', 'other', { waitsOn: 'step:OTHER_WORK/ship' }),
+      step('evening', 'check', 'clock', { waitsOn: 'date:2099-01-01' }),
+      step('switch', 'click', 'you'),
+      step('sweep', 'script', 'agent'),
+      step('ledger', 'script', 'other', { waitsOn: 'step:no-such-step' }),
+      step('tidy', 'check', 'agent'),
+      step('close', 'check', 'agent'),
+      step('archive', 'check', 'agent'),
+      step('late', 'check', 'you', { state: 'done' }),
+    ]);
+    const trackMerge = await actionRound('TRACK_CARD', 'merge', ['Merge', 'Hold']);
+    assert.equal((await post('/api/mission/TRACK_CARD/order', { kind: 'pm', text: 'Wait for the review.' })).status, 200);
+    await liveMission('TRACK_NOREASON', { title: 'No reason' });
+    await setTrack('TRACK_NOREASON', [step('build', 'script', 'agent', { state: 'done' }), step('ship', 'deploy', 'agent', { label: 'Ship the service', state: 'now' })]);
+    assert.equal((await post('/api/mission/TRACK_ALLDONE', { title: 'All done', state: 'working', phase: 'landing' })).status, 200);
+    await setTrack('TRACK_ALLDONE', [step('a', 'script', 'agent', { state: 'done' }), step('b', 'check', 'you', { state: 'done' })]);
+    assert.equal((await post('/api/mission/TRACK_BROKEN', { title: 'Broken', state: 'working', phase: 'landing' })).status, 200);
+    await setTrack('TRACK_BROKEN', [step('rerun', 'script', 'agent', { label: 'Rerun the ledger', waitsOn: 'step:OTHER_WORK/nope' })]);
+    assert.equal((await post('/api/mission/TRACK_GONE', { title: 'Gone', state: 'working', phase: 'landing' })).status, 200);
+    assert.equal((await post('/api/mission/TRACK_GONE/session', { pid: await deadPid() })).status, 200);
+    await setTrack('TRACK_GONE', [step('deploy', 'deploy', 'you')]);
+    // A current step with a wait and no reason, one work a form of wait.
+    const thisYear = new Date().getFullYear();
+    for (const [key, steps] of [
+      ['WAIT_OTHER', [step('copy', 'deploy', 'other', { label: 'Copy the ledger', waitsOn: 'step:OTHER_WORK/ship' })]],
+      ['WAIT_OWN', [step('check', 'check', 'agent', { label: 'Check the copy', waitsOn: 'step:copy' }), step('copy', 'script', 'agent')]],
+      ['WAIT_DATE', [step('drop', 'script', 'clock', { label: 'Drop the instance', waitsOn: `date:${thisYear}-12-31` })]],
+      ['WAIT_YEAR', [step('drop', 'script', 'clock', { label: 'Drop the old instance', waitsOn: 'date:2099-01-05' })]],
+    ]) {
+      assert.equal((await post(`/api/mission/${key}`, { title: key, state: 'working', phase: 'landing' })).status, 200);
+      await setTrack(key, steps);
+    }
+    // A hand-started work whose session ended with its current step waiting and no reason.
+    const handTab = { id: 'hand-gone-tab', pid: await deadPid(), procStart: '2026-12-14T08:00:00Z', kind: 'interactive', jobId: null,
+      cwd: '/Users/pm/work', login: null, name: null, status: 'idle', reason: null };
+    assert.equal((await post('/api/sessions', { intervalMs: 600_000, sessions: [handTab] })).status, 200);
+    assert.equal((await post('/api/mission/HAND_GONE/track', { session: { id: handTab.id }, steps: [
+      step('worktrees', 'script', 'agent', { state: 'done' }),
+      step('prune', 'script', 'you', { label: 'Prune the branches', state: 'waiting', waitsOn: 'the release window' }),
+    ] })).status, 200);
+    assert.equal((await post('/api/sessions', { intervalMs: 600_000, sessions: [] })).status, 200);
+
+    /** The served Missions page and the live one, each card drawn by the server and by the page script. */
+    async function bothPaints(assertions) {
+      const page = await rawRequest(port, 'GET', '/', { headers: { [SECRET_HEADER]: SECRET } });
+      const tab = await openMissionsTab();
+      try {
+        for (const doc of [parseHTML(page.body), tab.document]) await assertions(doc);
+      } finally {
+        tab.restoreFetch();
+      }
+    }
+
+    await check('the folded bar: a tracked card counts its done steps in one tick, then a larger stop for the current step and one for each of the seven open steps after it, each reading by its class and icon, then +N for the rest; the whole bar one link to the work\'s track page', async () => {
+      await bothPaints(doc => {
+        const bar = cardFor(doc, 'TRACK_CARD').querySelector('a.track-bar');
+        assert.deepEqual([bar.getAttribute('href'), bar.getAttribute('aria-label'), bar.getAttribute('data-form')],
+          ['/track/TRACK_CARD', '3 of 13 steps done', 'folded']);
+        const pill = bar.querySelector('span.track-done');
+        assert.deepEqual([pill.textContent, glyphOf(pill)], ['3', GLYPH.tick], 'every done step, the one after the current step too, is one count');
+        assert.deepEqual(bar.querySelectorAll('span.track-stop.reads-done'), [], 'no done step is a stop');
+        assert.deepEqual(stopsOf(bar), [
+          ['track-stop reads-you holder-you track-current', GLYPH.merge, null],
+          ['track-stop reads-agent holder-agent', GLYPH.apply, '1'],
+          ['track-stop reads-held holder-other', GLYPH.link, '2'],
+          ['track-stop reads-clock holder-clock', GLYPH.clock, '3'],
+          ['track-stop reads-to-come holder-you', GLYPH.click, '4'],
+          ['track-stop reads-to-come holder-agent', GLYPH.script, '5'],
+          ['track-stop reads-broken holder-other', GLYPH.unlink, '6'],
+          ['track-stop reads-to-come holder-agent', GLYPH.check, '7'],
+        ]);
+        assert.deepEqual(bar.querySelectorAll('span.track-stop').map(s => s.getAttribute('title')).slice(0, 4), [
+          'Step 3 of 13: Merge the sweep fix, waits on you',
+          'Step 4 of 13: Step apply, agent is on it',
+          'Step 5 of 13: Step deploy, other work, after Other work, step 1',
+          'Step 6 of 13: Step evening, on the clock',
+        ]);
+        assert.deepEqual(bar.querySelectorAll('span.track-more').map(m => [m.getAttribute('data-cut'), m.getAttribute('class'), m.textContent]), [
+          ['0', 'track-more', '+9'], ['1', 'track-more', '+8'], ['2', 'track-more', '+7'], ['3', 'track-more', '+6'],
+          ['4', 'track-more', '+5'], ['5', 'track-more', '+4'], ['6', 'track-more', '+3'], ['7', 'track-more track-rest', '+2'],
+        ], 'the two steps past the seventh are the shown count; a narrower card drops stops from the end into a larger one');
+        assert.equal(cardFor(doc, 'TRACK_CARD').querySelector('b.mission-title a.mission-link').getAttribute('href'), `/b/${trackMerge.boardId}#round:${trackMerge.round}`,
+          'the title still opens the board');
+        const done = cardFor(doc, 'TRACK_ALLDONE').querySelector('a.track-bar');
+        assert.deepEqual([done.querySelector('span.track-done').textContent, done.querySelectorAll('span.track-stop').length, done.querySelectorAll('span.track-more').length], ['2', 0, 0]);
+      });
+    });
+
+    await check('the one line: a tracked card reads n of N, the current step\'s label and its reason, with no trailing comma when it has none, all steps done when none is open, and broken link on a broken wait', async () => {
+      await bothPaints(doc => {
+        const line = key => cardFor(doc, key).querySelectorAll('.mission-line').map(p => p.textContent);
+        assert.deepEqual(line('TRACK_CARD'), ['3 of 13 · Merge the sweep fix, pick the review depth']);
+        assert.deepEqual(line('TRACK_NOREASON'), ['2 of 2 · Ship the service']);
+        assert.deepEqual(line('TRACK_ALLDONE'), ['2 of 2 · all steps done']);
+        assert.deepEqual(line('TRACK_BROKEN'), ['1 of 1 · Rerun the ledger, broken link']);
+      });
+    });
+
+    await check('the one line falls back to what the current step waits on when it has no reason: another work\'s step by its title and number, this work\'s step by number, a date (the year when it is not this one), free text as written', async () => {
+      await bothPaints(doc => {
+        const line = key => cardFor(doc, key).querySelectorAll('.mission-line').map(p => p.textContent);
+        assert.deepEqual(['WAIT_OTHER', 'WAIT_OWN', 'WAIT_DATE', 'WAIT_YEAR'].map(line), [
+          ['1 of 1 · Copy the ledger, after Other work, step 1'],
+          ['1 of 2 · Check the copy, after step 2'],
+          ['1 of 1 · Drop the instance, after 31 Dec'],
+          ['1 of 1 · Drop the old instance, after 5 Jan 2099'],
+        ]);
+      });
+    });
+
+    await check('a hand-started work whose session ended reads Parked with its bar and, its current step giving no reason, what that step waits on as its one line', async () => {
+      await bothPaints(doc => {
+        assert.ok(columns(doc).parked.includes('HAND_GONE'), 'in the Parked column');
+        const card = cardFor(doc, 'HAND_GONE');
+        assert.ok(card.querySelector('a.track-bar span.track-stop.track-current'), 'its bar, its current stop on it');
+        assert.deepEqual(card.querySelectorAll('.mission-line').map(p => p.textContent), ['2 of 2 · Prune the branches, the release window']);
+      });
+    });
+
+    await check('a card\'s one line opens its track page, a trackless card\'s too, and a card with nothing to say reads Open the track ›; the title still opens its board', async () => {
+      await bothPaints(doc => {
+        const line = key => {
+          const a = cardFor(doc, key).querySelector('a.mission-line');
+          return a && [a.getAttribute('href'), a.textContent];
+        };
+        assert.deepEqual(['TRACK_CARD', 'PARKED_ONE', 'WORKING_TWO', 'WORKING_ONE'].map(line), [
+          ['/track/TRACK_CARD', '3 of 13 · Merge the sweep fix, pick the review depth'],
+          ['/track/PARKED_ONE', 'the database move lands'],
+          ['/track/WORKING_TWO', 'checks on #12'],
+          ['/track/WORKING_ONE', 'Open the track ›'],
+        ]);
+        assert.ok(cardFor(doc, 'PARKED_ONE').querySelector('a.mission-link').getAttribute('href').startsWith('/b/'), 'the title is the board\'s link');
+      });
+    });
+
+    await check('with Comment on, a press on a card\'s one line follows it to the track page, as a press on its bar does, and opens no note', async () => {
+      const tab = await openMissionsTab();
+      try {
+        await tab.click(tab.document.querySelector('button#comment-mode-toggle'));
+        const press = new StandInEvent('click');
+        cardFor(tab.document, 'WORKING_ONE').querySelector('a.mission-line').dispatchEvent(press);
+        await settler.settle();
+        assert.deepEqual([cardFor(tab.document, 'WORKING_ONE').querySelector('textarea'), press.defaultPrevented], [null, false]);
+      } finally {
+        tab.restoreFetch();
+      }
+    });
+
+    await check('a tracked card\'s foot: who moves the current step, that step\'s PR alone, then its Merge; a card with no open step has no holder', async () => {
+      await bothPaints(doc => {
+        const foot = cardFor(doc, 'TRACK_CARD').querySelector('div.mission-foot');
+        assert.deepEqual(foot.children.map(c => [c.tagName, c.getAttribute('class'), c.textContent]), [
+          ['SPAN', 'track-chip reads-you holder-you', 'Waits on you'],
+          ['A', 'mission-pr', '○service #31'],
+          ['A', 'mission-btn mission-act', 'Merge'],
+        ], 'service #30, on the work\'s list but no step\'s, is the track page\'s');
+        assert.equal(foot.querySelector('a.mission-pr').getAttribute('href'), 'https://github.com/o/service/pull/31');
+        const chip = key => cardFor(doc, key).querySelectorAll('span.track-chip').map(c => c.textContent);
+        assert.deepEqual([chip('TRACK_NOREASON'), chip('TRACK_BROKEN'), chip('TRACK_ALLDONE')], [['Agent is on it'], ['Broken link'], []]);
+      });
+    });
+
+    await check('the fields off the card: no card shows its summary, Next or Resume, Waiting on as a labelled line, or a hang an agent recovered; its Stop, order lines, a hang left for the PM, and a gone session with Check again stay', async () => {
+      await bothPaints(doc => {
+        for (const card of doc.querySelectorAll('article.mission-card')) {
+          assert.deepEqual([card.querySelector('p.mission-summary:not(.tab-reason)'), card.querySelector('span.mission-label')], [null, null],
+            `${card.getAttribute('data-mission-key')}: no summary, no labelled field`);
+        }
+        const card = cardFor(doc, 'TRACK_CARD');
+        for (const gone of ['The core landing is merged', 'the review depth on #31', 'merge #31, then the apply', 'Recovered agent']) {
+          assert.ok(!card.outerHTML.includes(gone), `"${gone}" is the track page's`);
+        }
+        assert.ok(card.querySelector('button.mission-stop'), 'Stop stays');
+        assert.deepEqual(card.querySelectorAll('p.mission-order').map(p => p.textContent), ['PM’s order sent, not seen yet']);
+        assert.deepEqual(card.querySelectorAll('p[data-hang]').map(p => p.textContent), ['Hung: Verify F7, just now, left for the PM']);
+        const gone = cardFor(doc, 'TRACK_GONE');
+        assert.deepEqual([!!gone.querySelector('a.track-bar'), gone.querySelector('p[data-gone]').textContent, gone.querySelector('button[data-recheck]').textContent],
+          [true, 'Session gone, last seen just now', 'Check again']);
+      });
+    });
+
+    await check('a step that moves redraws its card\'s bar and one line from the page script, on the stream\'s missions event', async () => {
+      const tab = await openMissionsTab();
+      const wire = openWireStream();
+      try {
+        await wire.connected();
+        assert.equal((await post('/api/mission/TRACK_NOREASON/step/ship', { state: 'done' })).status, 200);
+        await tab.push('missions', (await wire.next('missions')).data);
+        const card = cardFor(tab.document, 'TRACK_NOREASON');
+        assert.deepEqual([card.querySelector('.mission-line').textContent, card.querySelector('span.track-done').textContent, card.querySelectorAll('span.track-stop').length],
+          ['2 of 2 · all steps done', '2', 0]);
+      } finally {
+        wire.close();
+        tab.restoreFetch();
+        assert.equal((await post('/api/mission/TRACK_NOREASON/step/ship', { state: 'now' })).status, 200);
+      }
+    });
+
+    await check('a hand-started work\'s card draws its text, track bar, one line and foot as a mission\'s card does', async () => {
+      const overview = missionsOverview({ home, steps: true, records: [readMission('TRACK_NOREASON', home)] });
+      const draw = views => cardFor(parseHTML(renderMissionsPage({ overview: { ...overview, missions: views } })), 'TRACK_NOREASON');
+      const mission = draw(overview.missions);
+      const hand = draw(overview.missions.map(m => ({ ...m, handStarted: true })));
+      assert.ok(hand.querySelector('a.track-bar span.track-stop.track-current'), 'its bar, its current stop on it');
+      for (const part of ['div.mission-text', 'div.mission-foot']) assert.equal(hand.querySelector(part).outerHTML, mission.querySelector(part).outerHTML, part);
+    });
+
+    await check('a live hand-started work\'s card offers no Stop and, with Comment on, a press on it opens its board rather than a note: its session is the PM\'s own tab, which no order reaches', async () => {
+      await liveMission('HAND_LIVE');
+      await postBoard(port, SECRET, { title: 'Hand board', mission: 'HAND_LIVE', blocks: [{ kind: 'markdown', text: 'Shown.' }] });
+      await setTrack('HAND_LIVE', [step('deploy', 'deploy', 'you')]);
+      writeMission({ ...readMission('HAND_LIVE', home), handStarted: true }, home);
+      const page = await rawRequest(port, 'GET', '/', { headers: { [SECRET_HEADER]: SECRET } });
+      assert.equal(cardFor(parseHTML(page.body), 'HAND_LIVE').querySelector('button.mission-stop'), null, 'no Stop on the first paint');
+      const tab = await openMissionsTab();
+      try {
+        const card = cardFor(tab.document, 'HAND_LIVE');
+        assert.deepEqual([card.querySelector('button.mission-stop'), !!card.querySelector('a.track-bar')], [null, true], 'its session lives, and still no Stop');
+        await tab.click(tab.document.querySelector('button#comment-mode-toggle'));
+        const press = new StandInEvent('click');
+        cardFor(tab.document, 'HAND_LIVE').querySelector('a.mission-link').dispatchEvent(press);
+        await settler.settle();
+        assert.deepEqual([cardFor(tab.document, 'HAND_LIVE').querySelector('textarea'), press.defaultPrevented], [null, false]);
+        await tab.click(cardFor(tab.document, 'WORKING_ONE').querySelector('b.mission-title'));
+        assert.ok(cardFor(tab.document, 'WORKING_ONE').querySelector('textarea.mission-comment-text'), 'a mission\'s card beside it still takes a note');
+      } finally {
+        tab.restoreFetch();
+      }
+    });
+
+    // --- the track page (`GET /track/<key>`), drawn by the server and by the page script ---
+    const year = new Date().getFullYear();
+    const doneThisYear = new Date(year, 0, 11, 12).toISOString();
+    const doneLastYear = new Date(year - 1, 11, 11, 12).toISOString();
+    const minutesAgo = n => new Date(Date.now() - n * 60_000 - 30_000).toISOString();
+    assert.equal((await post('/api/mission/OLD_WORK', { title: 'Old work', state: 'working', phase: 'landing' })).status, 200);
+    await setTrack('OLD_WORK', [step('ship', 'deploy', 'agent', { state: 'done' })]);
+    const longAgo = new Date(Date.now() - 2 * 24 * 3600_000).toISOString();
+    writeMission({ ...readMission('OLD_WORK', home), state: 'released', releasedAt: longAgo, updatedAt: longAgo }, home);
+    assert.equal((await post('/api/mission/TRACK_PAGE', { title: 'Preview copies and the capacity plan', state: 'working', phase: 'landing',
+      summary: 'The core landing is merged', waitingOn: 'the review depth on #41', next: 'merge #41, then the apply',
+      prs: [{ repo: 'service', number: 40, url: 'https://github.com/o/service/pull/40' }],
+      hangs: [{ agent: 'Verify F7', at: minutesAgo(120), outcome: 'reported' }, { agent: 'Walk the page', at: minutesAgo(5), outcome: 'replaced' },
+        { agent: 'Build the card', at: minutesAgo(30), outcome: 'resumed' }] })).status, 200);
+    await setTrack('TRACK_PAGE', [
+      step('decide', 'script', 'agent', { label: 'Workspace decision merged', state: 'done', doneAt: doneThisYear }),
+      step('moved', 'deploy', 'you', { label: 'Test database moved', state: 'done', doneAt: doneLastYear }),
+      step('merge', 'merge', 'you', { label: 'Merge the sweep fix', pr: 'https://github.com/o/service/pull/41', reason: 'pick the review depth' }),
+      step('slowlog', 'apply', 'you', { label: 'Slow-query log on production', waitsOn: 'step:merge' }),
+      step('ledger', 'script', 'other', { label: 'Usage ledger rerun', waitsOn: 'step:OTHER_WORK/ship' }),
+      step('cleanup', 'check', 'clock', { label: 'Delete the old instance', waitsOn: 'date:2099-01-05' }),
+      step('windows', 'click', 'you', { label: 'Script path on production', state: 'waiting', waitsOn: 'two access windows' }),
+      step('broken', 'script', 'other', { label: 'Sweep the ledger', waitsOn: 'step:OTHER_WORK/nope' }),
+      step('rerun', 'script', 'other', { label: 'Rerun the old ship', waitsOn: 'step:OLD_WORK/ship' }),
+      step('close', 'check', 'agent', { label: 'Close the spec', state: 'now' }),
+    ]);
+    assert.equal((await post('/api/mission/TRACK_LESS', { title: 'No track here', state: 'parked', phase: 'direct',
+      summary: 'Spun down for the night', waitingOn: 'the spin-down', next: 'pick up wave 3',
+      prs: [{ repo: 'client', number: 7, url: 'https://github.com/o/client/pull/7' }],
+      hangs: [{ agent: 'Verify F2', at: minutesAgo(5), outcome: 'resumed' }] })).status, 200);
+
+    const trackGet = (key, headers = { [SECRET_HEADER]: SECRET }) => rawRequest(port, 'GET', `/track/${key}`, { headers });
+    async function openTrackTab(key) {
+      const page = await trackGet(key);
+      assert.equal(page.status, 200, `setup: the track page of ${key}`);
+      const tab = loadIndexAgainstDaemon(port, { secret: SECRET, html: page.body, stream: true, settler });
+      await settler.settle();
+      return tab;
+    }
+    /** The served track page of `key` and the page script's redraw of it after a missions event. */
+    async function bothTrackPaints(key, assertions) {
+      const page = await trackGet(key);
+      const tab = await openTrackTab(key);
+      try {
+        tab.stream.dispatch('missions', JSON.stringify({ key, now: Date.now() }));
+        await settler.settle();
+        for (const doc of [parseHTML(page.body), tab.document]) await assertions(doc);
+      } finally {
+        tab.restoreFetch();
+      }
+    }
+    const rowOf = (doc, id) => doc.querySelector(`li#step-${id}`);
+    const textOf = el => (el ? el.textContent : null);
+    const factsOf = doc => doc.querySelectorAll('div.track-fact').map(f => [textOf(f.querySelector('dt')), textOf(f.querySelector('dd'))]);
+
+    await check('the track page: 200 under the browser\'s cookie on the Missions tab, the credential refusal without it, a 404 for a key no work holds, and a page for a work the missions list has let go', async () => {
+      const cookie = { accept: 'text/html', cookie: sessionCookieHeader(SECRET) };
+      const page = await trackGet('TRACK_PAGE', cookie);
+      assert.deepEqual([page.status, page.headers['x-frame-options']], [200, 'DENY']);
+      const doc = parseHTML(page.body);
+      assert.deepEqual([textOf(doc.querySelector('a.view-tab[aria-current="page"]')), doc.querySelector('a.track-back').getAttribute('href'),
+        doc.querySelector('section#track-page').getAttribute('data-key')], ['Missions', '/', 'TRACK_PAGE']);
+      const refused = await trackGet('TRACK_PAGE', { accept: 'text/html' });
+      assert.equal(refused.status, 401);
+      assert.ok(!refused.body.includes('Preview copies'), 'the refusal names nothing of the work');
+      for (const key of ['NO_SUCH_WORK', 'bad%20key']) assert.deepEqual([(await trackGet(key, cookie)).status, (await trackGet(key, cookie)).body], [404, 'mission not found'], key);
+      const old = parseHTML((await trackGet('OLD_WORK', cookie)).body);
+      assert.equal(textOf(old.querySelector('h2.track-title')), 'Old work');
+    });
+
+    await check('the track page\'s head: the work\'s title, its key and phase, and the counts line by reading: done of the total, waits on you, on other work, on the clock, broken links', async () => {
+      await bothTrackPaints('TRACK_PAGE', doc => {
+        assert.deepEqual(['h2.track-title', 'p.track-ident', 'p.track-counts'].map(s => textOf(doc.querySelector(s))), [
+          'Preview copies and the capacity plan', 'TRACK_PAGE · landing',
+          '2 of 10 done · 2 wait on you · 1 on other work · 1 on the clock · 1 broken link',
+        ]);
+      });
+      const one = parseHTML((await trackGet('TRACK_NOREASON')).body);
+      assert.equal(textOf(one.querySelector('p.track-counts')), '1 of 2 done', 'a zero part is left out');
+    });
+
+    await check('the track page\'s full bar: every step a stop in order, each a link to its row named as the kit names it', async () => {
+      await bothTrackPaints('TRACK_PAGE', doc => {
+        const bar = doc.querySelector('div.track-bar');
+        assert.deepEqual([bar.getAttribute('data-form'), bar.getAttribute('role'), bar.getAttribute('aria-label')], ['full', 'group', '2 of 10 steps done']);
+        const stops = bar.querySelectorAll('a.track-stop');
+        assert.deepEqual(stops.map(s => s.getAttribute('href')), ['decide', 'moved', 'merge', 'slowlog', 'ledger', 'cleanup', 'windows', 'broken', 'rerun', 'close'].map(id => `#step-${id}`));
+        assert.deepEqual([stops[0].getAttribute('aria-label'), stops[2].getAttribute('aria-label'), stops[2].getAttribute('class')],
+          ['Step 1 of 10: Workspace decision merged, done', 'Step 3 of 10: Merge the sweep fix, waits on you', 'track-stop reads-you holder-you track-current']);
+        assert.deepEqual(stops.filter(s => s.getAttribute('class').includes('reads-done')).map(s => glyphOf(s)), [GLYPH.tick, GLYPH.tick]);
+      });
+    });
+
+    await check('the track page\'s timeline: an ordered list of every step, each row its number, its stop, its label, its reason, its PR, its holder and on a done row the done date', async () => {
+      await bothTrackPaints('TRACK_PAGE', doc => {
+        assert.deepEqual(doc.querySelectorAll('ol.track-steps li.track-step').map(r => textOf(r.querySelector('span.track-step-n'))),
+          ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']);
+        const merge = rowOf(doc, 'merge');
+        assert.deepEqual([merge.querySelector('span.track-stop').getAttribute('class'), glyphOf(merge.querySelector('span.track-stop')),
+          textOf(merge.querySelector('b.track-step-label')), textOf(merge.querySelector('span.track-reason'))],
+        ['track-stop reads-you holder-you track-current', GLYPH.merge, 'Merge the sweep fix', ' · pick the review depth']);
+        assert.deepEqual(merge.querySelector('div.track-step-side').children.map(c => [c.tagName, c.getAttribute('class'), c.textContent]), [
+          ['A', 'mission-pr', '○service #41'], ['SPAN', 'track-chip reads-you holder-you', 'Waits on you'],
+        ]);
+        assert.equal(merge.querySelector('a.mission-pr').getAttribute('href'), 'https://github.com/o/service/pull/41');
+        assert.deepEqual(['ledger', 'cleanup', 'windows', 'close', 'rerun'].map(id => textOf(rowOf(doc, id).querySelector('span.track-chip'))),
+          ['Other work', 'On the clock', 'Waits on you', 'Agent is on it', 'Other work']);
+        const kind = rowOf(doc, 'ledger').querySelector('span.track-step-kind');
+        assert.deepEqual([kind.getAttribute('aria-label'), glyphOf(kind), rowOf(doc, 'slowlog').querySelector('span.track-step-kind')], ['Script', GLYPH.script, null],
+          'a stop showing a mark names its kind beside the label; one showing its kind does not twice');
+      });
+    });
+
+    await check('every row of the track page starts its label on one edge: the kind icon sits in a slot of its own out of the text\'s flow, drawn or empty, and "You are here", the label and what it waits on follow in that order', async () => {
+      await bothTrackPaints('TRACK_PAGE', doc => {
+        const read = (el, prop) => resolveComputedProperty(styles, el, false, prop);
+        const rows = doc.querySelectorAll('li.track-step');
+        const kinds = rows.map(r => r.querySelector('span.track-step-kind')).filter(Boolean);
+        assert.ok(kinds.length > 0 && kinds.length < rows.length, 'setup: rows with and without a kind icon');
+        assert.deepEqual([...new Set(kinds.map(k => `${read(k, 'position')} ${read(k, 'left')}`))], ['absolute -18px']);
+        assert.deepEqual([read(rows[0].querySelector('div.track-step-what'), 'padding-left'), read(rows[0].querySelector('span.track-step-line'), 'position')], ['18px', 'relative']);
+        const wrong = rows.flatMap(r => {
+          const what = r.querySelector('div.track-step-what');
+          const order = what.children.map(c => c.getAttribute('class').split(' ')[0]);
+          const line = what.querySelector('span.track-step-line').children.map(c => c.getAttribute('class').split(' ')[0]);
+          const ok = /^(track-here,)?track-step-line(,track-step-wait)?$/.test(order.join(',')) && /^(track-step-kind,)?track-step-text$/.test(line.join(','));
+          return ok ? [] : [`${r.getAttribute('id')}: ${order.join(' ')} / ${line.join(' ')}`];
+        });
+        assert.deepEqual(wrong, []);
+      });
+    });
+
+    await check('the track page\'s done rows are dimmed and dated with no holder chip, the year added when it is not this one and the whole time in the title', async () => {
+      await bothTrackPaints('TRACK_PAGE', doc => {
+        assert.deepEqual(doc.querySelectorAll('li.track-step.is-done').map(r => r.getAttribute('id')), ['step-decide', 'step-moved']);
+        assert.deepEqual(['decide', 'moved'].map(id => rowOf(doc, id).querySelector('div.track-step-side').children.map(c => c.tagName)), [['TIME'], ['TIME']],
+          'the tick, the dimming and the date say done: no "Done" chip beside them');
+        assert.deepEqual(['decide', 'moved'].map(id => {
+          const t = rowOf(doc, id).querySelector('time.track-step-date');
+          return [t.textContent, t.getAttribute('title')];
+        }), [['11 Jan', `Done ${doneThisYear}`], [`11 Dec ${year - 1}`, `Done ${doneLastYear}`]]);
+        assert.equal(doc.querySelectorAll('time.track-step-date').length, 2, 'no open row is dated');
+        assert.equal(rowOf(doc, 'decide').querySelector('span.track-step-kind').getAttribute('aria-label'), 'Script', 'a done row, its stop a tick, still names its kind');
+      });
+    });
+
+    await check('the track page marks the current step\'s row alone "You are here", as the current step', async () => {
+      await bothTrackPaints('TRACK_PAGE', doc => {
+        const merge = rowOf(doc, 'merge');
+        assert.deepEqual([textOf(merge.querySelector('span.track-here')), merge.getAttribute('aria-current'), merge.getAttribute('class')],
+          ['You are here', 'step', 'track-step is-current']);
+        assert.deepEqual([doc.querySelectorAll('span.track-here').length, doc.querySelectorAll('li[aria-current]').length], [1, 1]);
+      });
+    });
+
+    await check('the track page says what each waiting step waits on: another work\'s step by its title, number and label as a link to its track page, this work\'s step by number and label, a date, free text as written, and a broken link in the critical tone', async () => {
+      await bothTrackPaints('TRACK_PAGE', doc => {
+        const wait = id => textOf(rowOf(doc, id).querySelector('p.track-step-wait'));
+        assert.deepEqual(['slowlog', 'ledger', 'cleanup', 'windows', 'broken', 'rerun', 'merge'].map(wait), [
+          'after step 3: Merge the sweep fix', 'after Other work, step 1: Step ship', 'after 5 Jan 2099', 'two access windows',
+          'broken link: step:OTHER_WORK/nope', 'after Old work, step 1: Step ship', null,
+        ]);
+        assert.deepEqual(['ledger', 'rerun'].map(id => rowOf(doc, id).querySelector('a.track-step-link').getAttribute('href')),
+          ['/track/OTHER_WORK#step-ship', '/track/OLD_WORK#step-ship']);
+        assert.equal(textOf(rowOf(doc, 'ledger').querySelector('a.track-step-link')), 'Other work, step 1: Step ship', 'the link covers the label');
+        assert.deepEqual([rowOf(doc, 'ledger').querySelector('span.track-stop').getAttribute('title'), doc.querySelector('div.track-bar a.track-stop[href="#step-ledger"]').getAttribute('aria-label')],
+          Array(2).fill('Step 5 of 10: Usage ledger rerun, other work, after Other work, step 1'), 'a held stop is named with what holds it');
+        const broken = rowOf(doc, 'broken').querySelector('p.track-step-wait');
+        assert.deepEqual([broken.getAttribute('class'), glyphOf(broken), broken.querySelector('a')], ['track-step-wait mission-error', GLYPH.unlink, null]);
+      });
+    });
+
+    await check('a work with no track has a page: its head reads No track, and it holds the summary, Waiting on, Resume for a parked work, its PRs and every hung call, newest first', async () => {
+      await bothTrackPaints('TRACK_LESS', doc => {
+        assert.deepEqual([textOf(doc.querySelector('p.track-counts')), doc.querySelector('div.track-bar'), doc.querySelector('ol.track-steps')], ['No track', null, null]);
+        assert.deepEqual(factsOf(doc), [
+          ['Summary', 'Spun down for the night'], ['Waiting on', 'the spin-down'], ['Resume', 'pick up wave 3'], ['PRs', '○client #7'],
+          ['Hung calls', 'Hung: Verify F2, 5 min ago, resumed'],
+        ]);
+      });
+    });
+
+    await check('a tracked work\'s page holds what left its card too: the summary, Waiting on, Next, every PR on the work and its hung calls newest first, recovered and left for the PM alike', async () => {
+      await bothTrackPaints('TRACK_PAGE', doc => {
+        assert.deepEqual(factsOf(doc), [
+          ['Summary', 'The core landing is merged'], ['Waiting on', 'the review depth on #41'], ['Next', 'merge #41, then the apply'],
+          ['PRs', '○service #40○service #41'],
+          ['Hung calls', 'Hung: Walk the page, 5 min ago, replaced by a fresh agentHung: Build the card, 30 min ago, resumedHung: Verify F7, 2 h ago, left for the PM'],
+        ]);
+        assert.deepEqual(doc.querySelectorAll('ul.track-hangs li').map(l => l.getAttribute('title').slice(0, 8)), ['Hung at ', 'Hung at ', 'Hung at ']);
+      });
+    });
+
+    await check('a step that moves redraws the track page on the stream\'s missions event; a work the list has let go keeps the page as drawn', async () => {
+      const tab = await openTrackTab('TRACK_PAGE');
+      const old = await openTrackTab('OLD_WORK');
+      const wire = openWireStream();
+      try {
+        await wire.connected();
+        assert.equal((await post('/api/mission/TRACK_PAGE/step/windows', { state: 'done' })).status, 200);
+        const event = (await wire.next('missions')).data;
+        for (const t of [tab, old]) {
+          t.stream.dispatch('missions', JSON.stringify(event));
+          await settler.settle();
+        }
+        assert.deepEqual([textOf(tab.document.querySelector('p.track-counts')), rowOf(tab.document, 'windows').getAttribute('class')],
+          ['3 of 10 done · 1 waits on you · 1 on other work · 1 on the clock · 1 broken link', 'track-step is-done']);
+        assert.equal(textOf(old.document.querySelector('h2.track-title')), 'Old work');
+      } finally {
+        wire.close();
+        tab.restoreFetch();
+        old.restoreFetch();
+        assert.equal((await post('/api/mission/TRACK_PAGE/step/windows', { state: 'waiting', reason: 'two access windows' })).status, 200);
+      }
     });
 
     await check('a tab whose blocked job ended reads ended under Released with when it leaves and no Stop, never needs you; one quiet 24 hours is gone; one blocked on a usage limit, a browser sign-in or a question needs you; the counts follow the columns', async () => {
@@ -758,6 +1240,539 @@ async function main() {
       } finally {
         tab.restoreFetch();
         await post('/api/sessions', { intervalMs: 600_000, sessions: [] });
+      }
+    });
+
+    // The Flow tab (src/flow.mjs): one line of stops a tracked work, arrows between works,
+    // what waits on the PM above them, and the trackless works counted under them.
+    const FLOW = { CELL: 34, PITCH: 56, ROW: 82, TOP: 24, RADIUS: 12, CURRENT_RADIUS: 17, CAPTION: 20, CAPTION_W: 5 * 56, SLOT: 4 };
+    const flowSteps = {
+      FLOW_A: [
+        step('a1', 'merge', 'agent', { label: 'Merge the copy', state: 'done' }),
+        step('a2', 'check', 'clock', { label: 'Location check', waitsOn: 'date:2099-01-01' }),
+        step('a3', 'deploy', 'other', { label: 'Deploy the move', waitsOn: 'step:FLOW_B/b2' }),
+        step('a4', 'script', 'agent', { label: 'Move the files', waitsOn: 'The database move' }),
+        step('a5', 'click', 'you', { label: 'Open the window', state: 'waiting', reason: 'pick a window' }),
+      ],
+      FLOW_B: [
+        step('b1', 'merge', 'you', { label: 'Merge the previews', reason: 'pick the review depth' }),
+        step('b2', 'apply', 'agent', { label: 'Apply the gate' }),
+        step('b3', 'click', 'you', { label: 'Slow log on', state: 'waiting', reason: 'yes on the slow-query log' }),
+        step('b4', 'script', 'agent', { label: 'Search moves', waitsOn: '  the database move ' }),
+        step('b5', 'check', 'agent', { label: 'Check the gate', waitsOn: 'step:b2' }),
+        step('b6', 'check', 'agent', { label: 'Rerun the ledger', waitsOn: 'step:FLOW_A/nope' }),
+      ],
+      FLOW_C: [
+        step('c1', 'script', 'agent', { label: 'Build', state: 'done' }),
+        step('c2', 'script', 'agent', { label: 'Memory fix', state: 'now', reason: 'then the access window' }),
+        step('c3', 'deploy', 'other', { label: 'Deploy the schema', waitsOn: 'step:FLOW_A/a1' }),
+        step('c4', 'check', 'agent', { label: 'Lone wait', waitsOn: 'only this step waits on it' }),
+      ],
+      FLOW_D: [step('d1', 'script', 'agent', { label: 'Rerun the copy', waitsOn: 'step:FLOW_C/missing' })],
+      FLOW_E: [step('e1', 'script', 'other', { label: 'Reindex search', waitsOn: 'step:FLOW_REL/r2' })],
+    };
+    const flowTitles = { FLOW_A: 'Flow region move', FLOW_B: 'Flow preview copies', FLOW_C: 'Flow schema procedure', FLOW_D: 'Flow broken copy', FLOW_E: 'Flow search reindex',
+      FLOW_ASK: 'Flow roles', FLOW_REL: 'Flow released' };
+    // Released with its second step still open: a step of another work waits on it.
+    assert.equal((await post('/api/mission/FLOW_REL', { title: flowTitles.FLOW_REL, state: 'working', phase: 'landing' })).status, 200);
+    await setTrack('FLOW_REL', [step('r1', 'deploy', 'you', { state: 'done' }), step('r2', 'apply', 'agent', { label: 'Apply the index' })]);
+    for (const key of Object.keys(flowSteps)) {
+      assert.equal((await post(`/api/mission/${key}`, { title: flowTitles[key], state: 'working', phase: 'direct' })).status, 200);
+      await setTrack(key, flowSteps[key]);
+    }
+    assert.equal((await post('/api/mission/FLOW_REL', { state: 'released' })).status, 200);
+    const askBoard = await postBoard(port, SECRET, { title: 'Flow roles board', mission: 'FLOW_ASK',
+      blocks: [{ kind: 'question', prompt: 'Land it?', widget: 'single', options: [{ label: 'Yes' }] }] });
+    assert.equal((await post('/api/mission/FLOW_ASK', { title: flowTitles.FLOW_ASK, waitingOn: 'the landing brief', next: 'land' })).status, 200);
+    const flowViews = async () => JSON.parse((await rawRequest(port, 'GET', '/api/missions?steps=1', { headers: { [SECRET_HEADER]: SECRET } })).body).missions;
+    {
+      const views = Object.fromEntries((await flowViews()).map(m => [m.key, m]));
+      assert.deepEqual(['FLOW_A', 'FLOW_B', 'FLOW_C', 'FLOW_D', 'FLOW_ASK', 'FLOW_REL'].map(k => views[k].view),
+        ['working', 'working', 'working', 'working', 'needs-you', 'released'], 'setup: the Flow fixtures\' states');
+      assert.deepEqual(views.FLOW_B.steps.map(s => s.reads), ['you', 'to-come', 'you', 'to-come', 'to-come', 'broken'], 'setup: FLOW_B\'s readings');
+      assert.deepEqual([views.FLOW_REL.view, views.FLOW_E.steps[0].reads, views.FLOW_E.steps[0].link.key], ['released', 'held', 'FLOW_REL'], 'setup: FLOW_E held by a released work');
+    }
+
+    /** The served Flow page with the real indexScript running in it. */
+    async function openFlowTab() {
+      const page = await rawRequest(port, 'GET', '/flow', { headers: { [SECRET_HEADER]: SECRET } });
+      assert.equal(page.status, 200);
+      const tab = loadIndexAgainstDaemon(port, { secret: SECRET, html: page.body, stream: true, settler });
+      await settler.settle();
+      return {
+        document: tab.document,
+        async push(name, data) {
+          const listeners = tab.stream && tab.stream.listeners.get(name);
+          assert.ok(listeners && listeners.length, `the Flow page must listen for '${name}' on the daemon-wide stream`);
+          tab.stream.dispatch(name, JSON.stringify(data));
+          await settler.settle();
+        },
+        restoreFetch: tab.restoreFetch,
+      };
+    }
+
+    async function bothFlowPaints(assertions) {
+      const page = await rawRequest(port, 'GET', '/flow', { headers: { [SECRET_HEADER]: SECRET } });
+      const tab = await openFlowTab();
+      try {
+        for (const doc of [parseHTML(page.body), tab.document]) await assertions(doc);
+      } finally {
+        tab.restoreFetch();
+      }
+    }
+
+    const flowLines = doc => doc.querySelectorAll('div.flow-line');
+    const flowLine = (doc, key) => flowLines(doc).find(l => l.getAttribute('data-key') === key) || null;
+    const rowIndex = (doc, attr, value) => flowLines(doc).findIndex(l => l.getAttribute(attr) === value);
+    const stopIndex = (key, id) => flowSteps[key].findIndex(s => s.id === id);
+    const pathEnds = g => {
+      const nums = g.querySelector('path').getAttribute('d').match(/-?\d+(\.\d+)?/g).map(Number);
+      return [nums[0], nums[1], nums[nums.length - 2], nums[nums.length - 1]];
+    };
+    /** An arrow's route as its corners: the path's start, each rounded corner's vertex (a Q
+     * command's control point) and its end; any command but M, L and Q is refused. */
+    const routeOf = g => {
+      const d = g.querySelector('path').getAttribute('d');
+      const parts = d.match(/[A-Za-z]|-?\d+(\.\d+)?/g);
+      const points = [];
+      for (let i = 0; i < parts.length;) {
+        const cmd = parts[i];
+        const n = { M: 2, L: 2, Q: 4 }[cmd];
+        assert.ok(n, `the arrow's path holds only M, L and Q commands: ${d}`);
+        const v = parts.slice(i + 1, i + 1 + n).map(Number);
+        if (cmd === 'M') points.push({ x: v[0], y: v[1] });
+        if (cmd === 'Q') points.push({ x: v[0], y: v[1] });
+        i += 1 + n;
+      }
+      const nums = d.match(/-?\d+(\.\d+)?/g).map(Number);
+      points.push({ x: nums[nums.length - 2], y: nums[nums.length - 1] });
+      return points;
+    };
+    const captionAt = label => Number(/--flow-at:(-?[\d.]+)px/.exec(label.getAttribute('style'))[1]);
+    /** The left edge, from its line's left, of caption `label` drawn `width` px wide where the
+     * stylesheet places it. */
+    const captionLeft = (label, width) => {
+      const read = prop => resolveComputedProperty(styles, label, false, prop);
+      const at = captionAt(label);
+      const shift = { 'translateX(max(-50%, calc(-1 * var(--flow-at))))': Math.max(-width / 2, -at), 'translateX(-50%)': -width / 2, none: 0 }[read('transform')];
+      assert.ok(shift !== undefined && read('left') === 'var(--flow-at)', `a caption placed at --flow-at: left ${read('left')}, transform ${read('transform')}`);
+      return at + shift;
+    };
+    /** The map's stops and captions as boxes, from the served markup on the grid: a stop on
+     * its cell's centre, the current one a cell wide; a caption a line under the cells, its
+     * Broken link chip beside it. */
+    const flowBoxes = doc => {
+      const stops = [];
+      const captions = [];
+      flowLines(doc).forEach((line, r) => {
+        const y = r * FLOW.ROW + FLOW.TOP + FLOW.CELL / 2;
+        line.querySelectorAll('.flow-stops .track-stop').forEach((s, i) => {
+          const half = (s.getAttribute('class').includes('track-current') ? FLOW.CELL : 24) / 2;
+          const x = i * FLOW.PITCH + FLOW.CELL / 2;
+          stops.push({ name: `${line.getAttribute('data-key')} stop ${i + 1}`, x0: x - half, x1: x + half, y0: y - half, y1: y + half });
+        });
+        const label = line.querySelector('span.flow-label');
+        if (!label) return;
+        const x0 = Math.max(0, captionAt(label) - FLOW.CAPTION_W / 2);
+        const top = r * FLOW.ROW + FLOW.TOP + FLOW.CELL + 3;
+        captions.push({ name: `${line.getAttribute('data-key')} caption`, x0, x1: x0 + FLOW.CAPTION_W + (label.querySelector('span.track-chip') ? 106 : 0), y0: top, y1: top + FLOW.CAPTION });
+      });
+      return { stops, captions };
+    };
+    const crosses = (a, b, box) => {
+      const [x0, x1, y0, y1] = [Math.min(a.x, b.x), Math.max(a.x, b.x), Math.min(a.y, b.y), Math.max(a.y, b.y)];
+      return x0 < box.x1 - 0.5 && x1 > box.x0 + 0.5 && y0 < box.y1 - 0.5 && y1 > box.y0 + 0.5;
+    };
+    const flowItems = (doc, list) => doc.querySelector(`section.flow-list[data-list="${list}"]`).querySelectorAll('li.flow-item').map(li => [
+      li.querySelector('b.flow-item-work').textContent, li.querySelector('span.flow-item-line').textContent,
+      li.querySelector('.flow-item-link').getAttribute('href'), li.querySelectorAll('span.track-chip').map(c => c.textContent).join(''),
+    ]);
+    const mine = items => items.filter(i => i[0].startsWith('Flow '));
+
+    await check('Flow is served at /flow to a signed-in browser and to the secret, and refused with no credential', async () => {
+      const bare = await rawRequest(port, 'GET', '/flow', { headers: {} });
+      assert.equal(bare.status, 401);
+      assert.equal(parseHTML(bare.body).querySelector('section#flow'), null, 'nothing of the view leaks into the refusal');
+      for (const headers of [{ cookie: sessionCookieHeader(SECRET) }, { [SECRET_HEADER]: SECRET }]) {
+        const page = await rawRequest(port, 'GET', '/flow', { headers });
+        assert.equal(page.status, 200);
+        assert.ok(parseHTML(page.body).querySelector('main#flow-view section#flow div.flow-map'), 'the map in the Flow view');
+      }
+    });
+
+    await check('Flow draws one line for each work with a track that is not released, none for a released or a trackless one: its title linking its track page, the current step\'s number of the total and the phase, and every step a stop linking its row there', async () => {
+      const expected = (await flowViews()).filter(m => m.track && m.view !== 'released').map(m => m.key).sort();
+      await bothFlowPaints(doc => {
+        const keys = flowLines(doc).map(l => l.getAttribute('data-key')).filter(Boolean);
+        assert.deepEqual([...keys].sort(), expected, 'one line a tracked open work, each once');
+        for (const key of ['FLOW_A', 'FLOW_B', 'FLOW_C', 'FLOW_D', 'TRACK_CARD']) assert.ok(keys.includes(key), key);
+        for (const key of ['FLOW_REL', 'FLOW_ASK', 'WORKING_ONE']) assert.ok(!keys.includes(key), `${key} has no line`);
+        const line = flowLine(doc, 'FLOW_A');
+        assert.deepEqual([line.querySelector('a.flow-title').getAttribute('href'), line.querySelector('a.flow-title').textContent, line.querySelector('span.flow-sub').textContent],
+          ['/track/FLOW_A', 'Flow region move', '2 of 5 · direct']);
+        const stops = line.querySelectorAll('a.track-stop');
+        assert.deepEqual(stops.map(s => s.getAttribute('href')), flowSteps.FLOW_A.map(s => `/track/FLOW_A#step-${s.id}`));
+        assert.deepEqual(stops.map(s => s.getAttribute('class')), [
+          'track-stop reads-done holder-agent', 'track-stop reads-clock holder-clock track-current', 'track-stop reads-held holder-other',
+          'track-stop reads-to-come holder-agent', 'track-stop reads-you holder-you',
+        ]);
+        const card = flowLine(doc, 'TRACK_CARD').querySelectorAll('a.track-stop');
+        assert.deepEqual(card.map((s, i) => (s.getAttribute('class').includes('reads-done') ? i : null)).filter(i => i !== null), [0, 1, 12],
+          'a done step after the current one is ticked in its place');
+        assert.deepEqual(card.map((s, i) => (s.getAttribute('class').includes('track-current') ? [i, s.getAttribute('aria-label')] : null)).filter(Boolean),
+          [[2, 'Step 3 of 13: Merge the sweep fix, waits on you']], 'the current stop is the first not done, and only it');
+      });
+    });
+
+    await check('Flow labels each line\'s current stop with its holder and label, the long form in its tooltip, and a broken current step carries broken link beside it', async () => {
+      await bothFlowPaints(doc => {
+        const label = key => {
+          const l = flowLine(doc, key).querySelector('span.flow-label');
+          return [l.querySelector('span.flow-label-text').textContent, l.getAttribute('title'), l.querySelectorAll('span.track-chip').map(c => c.textContent)];
+        };
+        assert.deepEqual(label('FLOW_A'), ['Clock: Location check', 'On the clock: Location check', []]);
+        assert.deepEqual(label('FLOW_B'), ['You: Merge the previews', 'Waits on you: Merge the previews', []]);
+        assert.deepEqual(label('FLOW_C'), ['Agent: Memory fix', 'Agent is on it: Memory fix', []]);
+        assert.deepEqual(label('FLOW_D'), ['Agent: Rerun the copy', 'Broken link: Rerun the copy', ['Broken link']]);
+      });
+    });
+
+    await check('Flow draws an arrow from a step to each step of another work that waits on it, each end on its stop\'s top edge straight above its centre, a done source drawn done; none for a wait on the same work or a broken link', async () => {
+      await bothFlowPaints(doc => {
+        const arrows = doc.querySelectorAll('svg.flow-arrows g.flow-arrow').filter(g => g.getAttribute('data-from') && g.getAttribute('data-to').startsWith('FLOW_'));
+        const byTo = Object.fromEntries(arrows.map(g => [g.getAttribute('data-to'), g]));
+        assert.deepEqual(Object.keys(byTo).sort(), ['FLOW_A/a3', 'FLOW_C/c3'], 'no arrow to b5 (its own work), b6 and d1 (broken links) or e1 (its work released, with no line)');
+        assert.equal(flowLine(doc, 'FLOW_E').querySelector('a.track-stop').getAttribute('aria-label'), 'Step 1 of 1: Reindex search, other work, after Flow released, step 2',
+          'a step held by a work with no line says what holds it');
+        assert.deepEqual([byTo['FLOW_A/a3'].getAttribute('data-from'), byTo['FLOW_A/a3'].getAttribute('class'), byTo['FLOW_A/a3'].getAttribute('aria-label')],
+          ['FLOW_B/b2', 'flow-arrow', 'Flow region move: Deploy the move cannot start before Flow preview copies: Apply the gate']);
+        assert.deepEqual([byTo['FLOW_C/c3'].getAttribute('data-from'), byTo['FLOW_C/c3'].getAttribute('class'), byTo['FLOW_C/c3'].getAttribute('aria-label')],
+          ['FLOW_A/a1', 'flow-arrow is-done', 'Flow schema procedure: Deploy the schema cannot start before Flow region move: Merge the copy']);
+        const x = (key, id) => stopIndex(key, id) * FLOW.PITCH + FLOW.CELL / 2;
+        const top = key => rowIndex(doc, 'data-key', key) * FLOW.ROW + FLOW.TOP + FLOW.CELL / 2 - FLOW.RADIUS;
+        assert.deepEqual(pathEnds(byTo['FLOW_A/a3']), [x('FLOW_B', 'b2'), top('FLOW_B'), x('FLOW_A', 'a3'), top('FLOW_A')]);
+        assert.deepEqual(pathEnds(byTo['FLOW_C/c3']), [x('FLOW_A', 'a1'), top('FLOW_A'), x('FLOW_C', 'c3'), top('FLOW_C')]);
+      });
+    });
+
+    /** Each leg of each arrow on `doc`'s map that crosses a stop or a caption, leaves a right
+     * angle, runs across outside a channel's clear band or up or down outside a lane's gap. */
+    const routeFaults = doc => {
+      const { stops, captions } = flowBoxes(doc);
+      const inChannel = y => { const at = ((y % FLOW.ROW) + FLOW.ROW) % FLOW.ROW; return at > 0 && at < FLOW.TOP; };
+      const inLane = x => { const off = ((x - FLOW.CELL - (FLOW.PITCH - FLOW.CELL) / 2) % FLOW.PITCH + FLOW.PITCH) % FLOW.PITCH; return Math.min(off, FLOW.PITCH - off) <= 2 * FLOW.SLOT; };
+      const wrong = [];
+      for (const g of doc.querySelectorAll('svg.flow-arrows g.flow-arrow')) {
+        const route = routeOf(g);
+        route.slice(1).forEach((b, k) => {
+          const a = route[k];
+          const leg = `${g.getAttribute('data-to')} leg ${k + 1} ${a.x},${a.y} to ${b.x},${b.y}`;
+          const first = k === 0;
+          const last = k === route.length - 2;
+          if (a.x !== b.x && a.y !== b.y) wrong.push(`${leg}: not at a right angle`);
+          for (const box of [...stops, ...captions]) if (crosses(a, b, box)) wrong.push(`${leg}: crosses ${box.name}`);
+          if (a.y === b.y && !inChannel(a.y)) wrong.push(`${leg}: across outside a channel`);
+          if (a.x === b.x && !inLane(a.x) && !first && !last) wrong.push(`${leg}: up or down outside a lane`);
+          if (a.x === b.x && (first || last) && !inLane(a.x) && !(Math.abs(a.y - b.y) < FLOW.TOP + FLOW.CELL / 2)) wrong.push(`${leg}: a stop's own leg runs past its channel`);
+        });
+      }
+      return wrong;
+    };
+    /** Each pair of overlapping runs in one lane or channel, less than 4px apart, from two
+     * sources (a step, or a shared wait's line): runs of one source share their trunk. */
+    const runsOnTop = doc => {
+      const owner = g => g.getAttribute('data-from') || `wait ${g.getAttribute('data-wait')}`;
+      const legs = doc.querySelectorAll('svg.flow-arrows g.flow-arrow').flatMap(g => {
+        const route = routeOf(g);
+        return route.slice(1).map((b, k) => ({ g, a: route[k], b, k, n: route.length - 1 }));
+      }).filter(l => l.k > 0 && l.k < l.n - 1);
+      const flat = l => (l.a.y === l.b.y ? ['y', l.a.y, Math.min(l.a.x, l.b.x), Math.max(l.a.x, l.b.x)] : ['x', l.a.x, Math.min(l.a.y, l.b.y), Math.max(l.a.y, l.b.y)]);
+      const wrong = [];
+      legs.forEach((p, i) => legs.slice(i + 1).forEach(q => {
+        if (owner(p.g) === owner(q.g)) return;
+        const [pa, pv, p0, p1] = flat(p);
+        const [qa, qv, q0, q1] = flat(q);
+        if (pa === qa && Math.abs(pv - qv) < FLOW.SLOT && p0 < q1 && q0 < p1) wrong.push(`${p.g.getAttribute('data-to')} and ${q.g.getAttribute('data-to')} on ${pa} ${pv} and ${qv}`);
+      }));
+      return wrong;
+    };
+
+    await check('no arrow of the Flow map crosses a stop or a caption: each runs at right angles, across only in the clear channel above a line\'s stops and up or down only in a lane midway between two columns, leaving and entering its stops at their tops', async () => {
+      await bothFlowPaints(doc => {
+        assert.ok(doc.querySelectorAll('svg.flow-arrows g.flow-arrow').length >= 4 && flowBoxes(doc).captions.length > 3, 'setup: arrows and captions on the map');
+        assert.deepEqual(routeFaults(doc), []);
+      });
+    });
+
+    await check('two arrows never draw on top of each other: runs of two sources sharing a lane or a channel sit 4px apart', async () => {
+      await bothFlowPaints(doc => assert.deepEqual(runsOnTop(doc), []));
+    });
+
+    // Works drawn straight through flowParts, the renderer the page and the server share:
+    // `waiters` works whose one step waits on a step of the work in row 0. Several sources sit
+    // right of the two free lanes past the waiters' captions, so their runs to either overlap.
+    const flowDoc = (sources, waiters) => {
+      const view = (key, steps) => ({ key, title: `Work ${key}`, view: 'working', phase: 'direct',
+        track: { count: steps.length, done: 0, current: steps[0] }, steps });
+      const first = Math.ceil(FLOW.CAPTION_W / FLOW.PITCH) + 2;
+      const hubSteps = Array.from({ length: sources + first }, (_, i) => ({ n: i + 1, id: `h${i + 1}`, label: `Hub step ${i + 1}`, kind: 'script',
+        holder: 'agent', reads: i ? 'to-come' : 'agent' }));
+      const works = [view('HUB', hubSteps)];
+      for (let w = 0; w < waiters; w++) {
+        const at = sources === 1 ? 0 : first + (w % sources);
+        works.push(view(`W${w}`, [{ n: 1, id: 'w1', label: `Waits on the hub ${w}`, kind: 'deploy', holder: 'other', reads: 'held',
+          waitsOn: `step:HUB/h${at + 1}`, link: { key: 'HUB', id: `h${at + 1}`, n: at + 1, label: `Hub step ${at + 1}`, title: 'Work HUB' } }]));
+      }
+      return parseHTML(flowParts({ now: new Date().toISOString(), missions: works }).html);
+    };
+
+    await check('ten works waiting on one step: their arrows share one trunk that forks, every run inside its lane\'s gap and its channel\'s clear band, none over a run of another source', () => {
+      const doc = flowDoc(1, 10);
+      assert.equal(doc.querySelectorAll('svg.flow-arrows g.flow-arrow').length, 10, 'setup: ten arrows');
+      assert.deepEqual(routeFaults(doc), []);
+      assert.deepEqual(runsOnTop(doc), []);
+    });
+
+    await check('a lane holds five overlapping runs of different steps and a sixth takes the next lane; a channel holds five, and a sixth shares its least-loaded slot, the one overlap the map allows', () => {
+      const doc = flowDoc(6, 6);
+      const arrows = doc.querySelectorAll('svg.flow-arrows g.flow-arrow');
+      assert.equal(new Set(arrows.map(g => g.getAttribute('data-from'))).size, 6, 'setup: six sources');
+      assert.deepEqual(routeFaults(doc), []);
+      const lanes = arrows.map(g => routeOf(g)[2].x);
+      const laneOf = x => Math.round((x - 45) / FLOW.PITCH);
+      const byLane = lanes.reduce((n, x) => ({ ...n, [laneOf(x)]: (n[laneOf(x)] || 0) + 1 }), {});
+      assert.deepEqual(Object.values(byLane).sort(), [1, 5], `five runs in one lane, the sixth in the next: ${lanes.join(', ')}`);
+      const over = runsOnTop(doc);
+      assert.equal(over.length, 1, over.join('; '));
+      assert.match(over[0], / on y 12 and 12$/, 'in the channel above row 0, on its middle slot');
+    });
+
+    await check('a current stop\'s caption is centred under it, at most five pitches wide, one line cut with an ellipsis, and never starts left of its line: near the line\'s start it starts at the line\'s edge', async () => {
+      const CAP = FLOW.CAPTION_W;
+      await bothFlowPaints(doc => {
+        const read = (el, prop) => resolveComputedProperty(styles, el, false, prop);
+        const wrong = [];
+        for (const line of flowLines(doc).filter(l => l.querySelector('span.flow-label'))) {
+          const label = line.querySelector('span.flow-label');
+          const at = line.querySelectorAll('.flow-stops .track-stop').findIndex(s => s.getAttribute('class').includes('track-current'));
+          const x = at * FLOW.PITCH + FLOW.CELL / 2;
+          if (captionAt(label) !== x || captionLeft(label, CAP) !== Math.max(0, x - CAP / 2)) wrong.push(`${line.getAttribute('data-key')}: at ${captionAt(label)}, left ${captionLeft(label, CAP)}`);
+        }
+        assert.deepEqual(wrong, []);
+        const label = doc.querySelector('span.flow-label');
+        assert.deepEqual(['max-width', 'box-sizing', 'white-space'].map(p => read(label, p)), ['calc(5 * (var(--track-cell) + var(--track-gap)))', 'border-box', 'nowrap']);
+        assert.deepEqual(['overflow', 'text-overflow'].map(p => read(label.querySelector('span.flow-label-text'), p)), ['hidden', 'ellipsis']);
+      });
+      const long = 'A label long enough to fill the caption to its cap and past it';
+      const work = (key, done) => {
+        const steps = [...Array(done)].map((_, i) => ({ n: i + 1, id: `d${i}`, label: 'Done', kind: 'check', holder: 'agent', reads: 'done' }))
+          .concat([{ n: done + 1, id: 'now', label: long, kind: 'script', holder: 'agent', reads: 'agent' }]);
+        return { key, title: key, view: 'working', phase: 'direct', track: { count: steps.length, done, current: steps[done] }, steps };
+      };
+      const doc = parseHTML(flowParts({ now: new Date().toISOString(), missions: [work('AT_ZERO', 0), work('AT_ONE', 1), work('AT_TWO', 2), work('AT_THREE', 3)] }).html);
+      assert.deepEqual(['AT_ZERO', 'AT_ONE', 'AT_TWO', 'AT_THREE'].map(k => captionLeft(flowLine(doc, k).querySelector('span.flow-label'), CAP)), [0, 0, 0, 185 - 140],
+        'at the cap, the captions of the first three stops start at the line\'s edge, the fourth\'s is centred');
+    });
+
+    await check('each Flow line\'s second line counts as the lists do: the current step\'s number of the total and the phase, a work with every step done "<N> of <N> done"', async () => {
+      await bothFlowPaints(doc => {
+        const moving = flowItems(doc, 'moving');
+        assert.ok(moving.length > 2, 'setup: works moving without you');
+        const wrong = moving.flatMap(([, line, href]) => {
+          const key = decodeURIComponent(href.slice('/track/'.length, href.indexOf('#')));
+          const sub = flowLine(doc, key).querySelector('span.flow-sub').textContent;
+          return sub.split(' · ')[0] === line.split(' · ')[0] ? [] : [`${key}: "${sub}" by "${line}"`];
+        });
+        assert.deepEqual(wrong, []);
+        assert.equal(flowLine(doc, 'TRACK_ALLDONE').querySelector('span.flow-sub').textContent.split(' · ')[0], '2 of 2 done');
+      });
+    });
+
+    await check('a Flow line\'s name and its second line are each one line cut with an ellipsis inside the name column, the second line\'s whole text in its title', async () => {
+      await bothFlowPaints(doc => {
+        const read = (el, prop) => resolveComputedProperty(styles, el, false, prop);
+        const subs = doc.querySelectorAll('div.flow-name span.flow-sub');
+        assert.ok(subs.length > 5, 'setup: the lines');
+        assert.deepEqual(subs.filter(s => s.getAttribute('title') !== s.textContent).map(s => s.textContent), []);
+        for (const el of [subs[0], doc.querySelector('div.flow-name .flow-title')]) {
+          assert.deepEqual(['overflow', 'text-overflow', 'white-space'].map(p => read(el, p)), ['hidden', 'ellipsis', 'nowrap'], el.getAttribute('class'));
+        }
+      });
+    });
+
+    await check('every Flow list item has one shape: the work\'s title, then its holder chip on "Moving without you" alone, then the one line, its whole text in its title', async () => {
+      await bothFlowPaints(doc => {
+        const wrong = [];
+        for (const list of ['you', 'moving']) {
+          for (const li of doc.querySelector(`section.flow-list[data-list="${list}"]`).querySelectorAll('li.flow-item')) {
+            const link = li.children[0];
+            const shape = [li.children.length, ...link.children.map(c => `${c.tagName.toLowerCase()}.${c.getAttribute('class').split(' ')[0]}`)];
+            const want = [1, 'b.flow-item-work', ...(list === 'moving' ? ['span.track-chip'] : []), 'span.flow-item-line'];
+            const line = link.querySelector('span.flow-item-line');
+            if (JSON.stringify(shape) !== JSON.stringify(want) || line.getAttribute('title') !== line.textContent) wrong.push(`${list}: ${shape.join(' ')}, title "${line.getAttribute('title')}"`);
+          }
+        }
+        assert.deepEqual(wrong, []);
+        const read = (sel, prop) => resolveComputedProperty(styles, doc.querySelector(sel), false, prop);
+        assert.deepEqual([read('span.flow-item-line', '-webkit-line-clamp'), read('b.flow-item-work', 'white-space'), read('div.flow-lists', 'align-items')],
+          ['2', 'nowrap', 'stretch'], 'the one line two lines at most, the title one, the two lists one height');
+      });
+    });
+
+    await check('one pitch: the full bar on a round\'s page, on the track page and on a Flow line lays its stops in one cell and gap, the pitch Flow\'s arrows are drawn on, packed in a grid whose connectors never stretch', async () => {
+      const pitchBoard = await postBoard(port, SECRET, { title: 'Flow pitch board', mission: 'FLOW_B', blocks: [{ kind: 'markdown', text: 'Shown.' }] });
+      const served = async route => parseHTML((await rawRequest(port, 'GET', route, { headers: { [SECRET_HEADER]: SECRET } })).body);
+      const bars = {
+        round: (await served(`/b/${pitchBoard.boardId}`)).querySelector('div.round-track .track-bar'),
+        track: (await served('/track/FLOW_B')).querySelector('section#track-page .track-bar'),
+        flow: flowLine(await served('/flow'), 'FLOW_B').querySelector('.track-bar'),
+      };
+      const read = (el, prop) => resolveComputedProperty(styles, el, false, prop);
+      for (const [view, bar] of Object.entries(bars)) {
+        const row = bar.querySelector('span.track-row');
+        assert.deepEqual([bar.getAttribute('data-form'), read(bar, '--track-cell'), read(bar, '--track-gap'), read(row, 'display'), read(row, 'grid-auto-rows'), read(row, 'row-gap')],
+          ['full', `${FLOW.CELL}px`, `${FLOW.PITCH - FLOW.CELL}px`, 'grid', 'var(--track-cell)', 'var(--track-gap)'], view);
+      }
+      assert.deepEqual(['round', 'track'].map(view => read(bars[view].querySelector('span.track-row'), 'grid-template-columns')),
+        ['repeat(auto-fill, var(--track-cell) var(--track-gap))', 'repeat(auto-fill, var(--track-cell) var(--track-gap))'], 'left-packed, wrapping on the pitch');
+      assert.deepEqual(['grid-template-columns', 'grid-auto-flow', 'grid-auto-columns'].map(p => read(bars.flow.querySelector('span.track-row'), p)),
+        ['none', 'column', 'var(--track-cell) var(--track-gap)'], 'a Flow line keeps one row on the same pitch');
+    });
+
+    await check('"On you now" lists every step that waits on the PM, a work twice when two of its steps do and with no round asking, then each trackless work in needs you by what it waits on; its heading counts them', async () => {
+      await bothFlowPaints(doc => {
+        const items = flowItems(doc, 'you');
+        assert.deepEqual(mine(items).slice().sort(), [
+          ['Flow preview copies', '1 of 6 · Merge the previews, pick the review depth', '/track/FLOW_B#step-b1', ''],
+          ['Flow preview copies', '3 of 6 · Slow log on, yes on the slow-query log', '/track/FLOW_B#step-b3', ''],
+          ['Flow region move', '5 of 5 · Open the window, pick a window', '/track/FLOW_A#step-a5', ''],
+          ['Flow roles', 'the landing brief', `/b/${askBoard.boardId}#round:1`, ''],
+        ]);
+        const firstTrackless = items.findIndex(i => !i[2].startsWith('/track/'));
+        assert.ok(firstTrackless > 0 && items.slice(firstTrackless).every(i => !i[2].startsWith('/track/')), 'the steps first, then the trackless works');
+        assert.equal(doc.querySelector('section.flow-list[data-list="you"] span.mission-col-count').textContent, String(items.length));
+        assert.equal(doc.querySelector('section.flow-list[data-list="you"] span.mission-badge').textContent, 'On you now');
+      });
+    });
+
+    await check('"Moving without you" lists the current step of each tracked work with no step on the PM, with its holder; a work with a step on the PM is not there', async () => {
+      await bothFlowPaints(doc => {
+        const items = mine(flowItems(doc, 'moving'));
+        assert.deepEqual(items.slice().sort(), [
+          ['Flow broken copy', '1 of 1 · Rerun the copy, broken link', '/track/FLOW_D#step-d1', 'Broken link'],
+          ['Flow schema procedure', '2 of 4 · Memory fix, then the access window', '/track/FLOW_C#step-c2', 'Agent is on it'],
+          ['Flow search reindex', '1 of 1 · Reindex search, after Flow released, step 2', '/track/FLOW_E#step-e1', 'Other work'],
+        ]);
+        assert.equal(doc.querySelector('section.flow-list[data-list="moving"] span.mission-badge').textContent, 'Moving without you');
+      });
+    });
+
+    await check('steps of different works waiting on the same free text, spelled apart only by case and spaces, share one dashed line named by it with an arrow to each; a text one step waits on draws none', async () => {
+      await bothFlowPaints(doc => {
+        const rows = flowLines(doc).filter(l => l.getAttribute('class') === 'flow-line flow-wait');
+        assert.deepEqual(rows.map(r => r.getAttribute('data-wait').toLowerCase()), ['the database move']);
+        const name = rows[0].getAttribute('data-wait');
+        assert.deepEqual([rows[0].querySelector('span.flow-wait-name').textContent, rows[0].querySelector('span.flow-sub').textContent], [name, '2 steps wait on it']);
+        const line = doc.querySelectorAll('svg.flow-arrows line.flow-wait-line').filter(l => l.getAttribute('data-wait') === name);
+        assert.equal(line.length, 1, 'one dashed line');
+        const at = rowIndex(doc, 'data-wait', name) * FLOW.ROW + FLOW.TOP + FLOW.CELL / 2;
+        assert.equal(Number(line[0].getAttribute('y1')), at);
+        const arrows = doc.querySelectorAll('svg.flow-arrows g.flow-arrow').filter(g => g.getAttribute('data-wait') === name);
+        assert.deepEqual(arrows.map(g => g.getAttribute('data-to')).sort(), ['FLOW_A/a4', 'FLOW_B/b4']);
+        const [x1, x2] = ['x1', 'x2'].map(a => Number(line[0].getAttribute(a)));
+        for (const g of arrows) {
+          const [key, id] = g.getAttribute('data-to').split('/');
+          const x = stopIndex(key, id) * FLOW.PITCH + FLOW.CELL / 2;
+          const [sx, sy, ex, ey] = pathEnds(g);
+          assert.ok(sy === at && sx > x1 && sx < x2, `${key}/${id} starts on the dashed line: ${sx},${sy}`);
+          assert.deepEqual([ex, ey], [x, rowIndex(doc, 'data-key', key) * FLOW.ROW + FLOW.TOP + FLOW.CELL / 2 - FLOW.RADIUS], `${key}/${id} ends on its stop's top`);
+        }
+        assert.ok(!flowLines(doc).some(l => /only this step/i.test(l.getAttribute('data-wait') || '')), 'a text one step holds has no line');
+        assert.ok(!doc.querySelectorAll('svg.flow-arrows [data-wait]').some(el => /only this step/i.test(el.getAttribute('data-wait'))));
+      });
+    });
+
+    await check('a shared wait\'s dashed line starts at the line\'s first column and runs to the furthest lane its arrows rise in, both waiting steps in one lane included', () => {
+      const work = key => {
+        const steps = Array.from({ length: 6 }, (_, i) => ({ n: i + 1, id: `s${i + 1}`, label: `Step ${i + 1}`, kind: 'script', holder: 'agent', reads: i ? 'to-come' : 'agent' }));
+        steps[5] = { ...steps[5], kind: 'deploy', holder: 'other', waitsOn: 'A shared outage window' };
+        return { key, title: `Work ${key}`, view: 'working', phase: 'direct', track: { count: 6, done: 0, current: steps[0] }, steps };
+      };
+      const doc = parseHTML(flowParts({ now: new Date().toISOString(), missions: [work('ONE_LANE_A'), work('ONE_LANE_B')] }).html);
+      const starts = doc.querySelectorAll('svg.flow-arrows g.flow-arrow').map(g => pathEnds(g)[0]);
+      assert.equal(new Set(starts).size, 1, `setup: both arrows rise in one lane: ${starts.join(', ')}`);
+      const line = doc.querySelector('svg.flow-arrows line.flow-wait-line');
+      assert.deepEqual(['x1', 'x2'].map(a => Number(line.getAttribute(a))), [0, starts[0] + (FLOW.PITCH - FLOW.CELL) / 2]);
+    });
+
+    await check('under the lines, one line counts the works with no track and opens the Missions tab; it is absent when every work has a track', async () => {
+      const trackless = (await flowViews()).filter(m => !m.track && m.view !== 'released').length;
+      assert.ok(trackless > 1, 'setup: several trackless works');
+      await bothFlowPaints(doc => {
+        const link = doc.querySelector('p.flow-trackless a');
+        assert.deepEqual([link.getAttribute('href'), link.textContent], ['/', `${trackless} works have no track`]);
+      });
+      const draw = keys => parseHTML(renderFlowPage({ overview: missionsOverview({ home, steps: true, records: keys.map(k => readMission(k, home)) }) }));
+      assert.equal(draw(['FLOW_A', 'FLOW_C']).querySelector('p.flow-trackless'), null);
+      const one = draw(['FLOW_A', 'FLOW_ASK']);
+      assert.equal(one.querySelector('p.flow-trackless a').textContent, '1 work has no track');
+      const none = draw(['FLOW_ASK']);
+      assert.deepEqual([none.querySelector('div.flow-map'), none.querySelector('p.empty-state').textContent, none.querySelector('p.flow-trackless a').textContent],
+        [null, 'No work has a track yet. A session sets one when its grill closes.', '1 work has no track']);
+    });
+
+    await check('a step that moves redraws Flow from the page script on the stream\'s missions event', async () => {
+      const tab = await openFlowTab();
+      const wire = openWireStream();
+      try {
+        await wire.connected();
+        assert.equal((await post('/api/mission/FLOW_C/step/c2', { state: 'done' })).status, 200);
+        await tab.push('missions', (await wire.next('missions')).data);
+        const line = flowLine(tab.document, 'FLOW_C');
+        assert.deepEqual([line.querySelector('span.flow-sub').textContent, line.querySelector('span.flow-label-text').textContent],
+          ['3 of 4 · direct', 'Other work: Deploy the schema']);
+      } finally {
+        wire.close();
+        tab.restoreFetch();
+        assert.equal((await post('/api/mission/FLOW_C/step/c2', { state: 'now' })).status, 200);
+      }
+    });
+
+    await check('one fetch feeds the Missions, Flow and track page mounts: each of the stream\'s missions, waiting and open events and the tick reads the missions once and repaints the view the page holds', async () => {
+      assert.equal((await post('/api/mission/WAKE_WORK', { title: 'Wake work', state: 'working', phase: 'direct' })).status, 200);
+      await setTrack('WAKE_WORK', [step('first', 'script', 'agent', { state: 'now' }), step('second', 'check', 'agent')]);
+      const views = {
+        '/': doc => cardFor(doc, 'WAKE_WORK').querySelector('.mission-line').textContent.split(' · ')[0],
+        '/flow': doc => flowLine(doc, 'WAKE_WORK').querySelector('span.flow-sub').textContent.split(' · ')[0],
+        '/track/WAKE_WORK': doc => doc.querySelector('p.track-counts').textContent,
+      };
+      const reads = { '/': ['1 of 2', '2 of 2'], '/flow': ['1 of 2', '2 of 2'], '/track/WAKE_WORK': ['0 of 2 done', '1 of 2 done'] };
+      for (const [route, read] of Object.entries(views)) {
+        const page = await rawRequest(port, 'GET', route, { headers: { [SECRET_HEADER]: SECRET } });
+        const tab = loadIndexAgainstDaemon(port, { secret: SECRET, html: page.body, stream: true, settler });
+        await settler.settle();
+        const harnessFetch = globalThis.fetch;
+        let missionReads = 0;
+        globalThis.fetch = (url, opts) => {
+          if (String(url).startsWith('/api/missions')) missionReads += 1;
+          return harnessFetch(url, opts);
+        };
+        const ticks = tab.intervals.filter(i => i.ms === 15000);
+        try {
+          let done = false;
+          for (const [wake, fire] of [['missions', () => tab.stream.dispatch('missions', '{}')], ['waiting', () => tab.stream.dispatch('waiting', '{"total":0}')],
+            ['open', () => tab.stream.dispatch('open', '')], ['tick', () => ticks.forEach(t => t.fn())]]) {
+            done = !done;
+            assert.equal((await post('/api/mission/WAKE_WORK/step/first', { state: done ? 'done' : 'now' })).status, 200);
+            missionReads = 0;
+            fire();
+            await settler.settle();
+            assert.deepEqual([read(tab.document), missionReads], [reads[route][done ? 1 : 0], 1], `${route}, on ${wake}`);
+          }
+        } finally {
+          globalThis.fetch = harnessFetch;
+          tab.restoreFetch();
+        }
       }
     });
   } finally {

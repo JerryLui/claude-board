@@ -160,6 +160,10 @@ const TEXT_SITES = [
   ['--critical', '--panel-2'],
   // `.mission-retired`, a mission card's Retired tag: no fill, on the card's --panel.
   ['--retired', '--panel'],
+  // A filled track stop's icon (src/track-bar.mjs): `.track-stop.reads-you` on --warning,
+  // `.track-stop.reads-done` on --good.
+  ['--panel', '--warning'],
+  ['--panel', '--good'],
 ];
 
 for (const [themeName, palette] of Object.entries(palettes)) {

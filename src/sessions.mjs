@@ -28,7 +28,7 @@
 // start time, so it never inherits a round or revives a card.
 
 import { randomBytes } from 'node:crypto';
-import { CARD_ORDER_KINDS, isUtcIso, roundWantsAnswer, sameStart, sessionsMovedOn } from './missions.mjs';
+import { CARD_ORDER_KINDS, handStartedListed, isUtcIso, roundWantsAnswer, sameStart, sessionsMovedOn } from './missions.mjs';
 import { questionBlocks } from './badge.mjs';
 import { folderName } from './indexpage.mjs';
 
@@ -365,8 +365,9 @@ export function createSessionList({ now = Date.now, onChange = () => {} } = {}) 
  * its last launch ended. A session a mission launched is that mission's card, never a tab,
  * even once the mission has moved on while its process lingers; the pid covers it under a
  * new id before its next beat binds that (a `/clear`). A session that left its mission
- * (`session: { ended, leftAt }`, src/missions.mjs `leaveMission`) is a tab again (ADR 141). */
-function missionSessions(missions) {
+ * (`session: { ended, leftAt }`, src/missions.mjs `leaveMission`) is a tab again (ADR 141),
+ * and so is a hand-started work's once the work is off the list (`handStartedListed`). */
+function missionSessions(missions, { home, now }) {
   const ids = new Set();
   const pids = new Set();
   const add = s => {
@@ -375,7 +376,7 @@ function missionSessions(missions) {
   };
   for (const m of missions) {
     const s = m && m.session;
-    if (!isObject(s)) continue;
+    if (!isObject(s) || (m.handStarted === true && !handStartedListed(m, { home, now, records: missions }))) continue;
     add(s);
     if (isObject(s.ended) && !s.leftAt) add(s.ended);
   }
@@ -432,7 +433,7 @@ export function commandOf(name) {
  * released, or another session holds it), tied by its id or its job id as above, its
  * session having left that mission or not: a job left behind asks for nothing (ADR 147). `missions` are the stored
  * records, every one, retired or not; `boards` are `boardLink`s of every board in the
- * store. A card reads:
+ * store; `home` is the store a hand-started work's rounds are read from. A card reads:
  *
  *  - needs-you: a round still waiting on the PM sits on a board this session posted that
  *    belongs to no mission (a mission's round is its own card's), or the session is a
@@ -444,10 +445,10 @@ export function commandOf(name) {
  * id no listed session has (resumed in place under a new one), to the one with its pid and
  * process start together. `rounds` are `{ board, round }`; the caller adds each one's
  * `url`, which takes the request's host. */
-export function deriveTabs({ sessions, missions = [], boards = [], now = Date.now() }) {
+export function deriveTabs({ sessions, missions = [], boards = [], now = Date.now(), home }) {
   const links = boards.filter(Boolean);
   const ownerOf = bs => (bs.id != null && sessions.find(s => s.id === bs.id)) || sessions.find(s => sameProcess(s, bs)) || null;
-  const held = missionSessions(missions);
+  const held = missionSessions(missions, { home, now });
   const reserved = new Set(missions
     .filter(m => m && isObject(m.session) && m.session.startedAt && m.session.pid == null && m.session.id == null)
     .map(m => m.key));
