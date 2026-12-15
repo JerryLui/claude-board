@@ -371,13 +371,23 @@ function parseStepPr(text) {
   return null;
 }
 
-/** A step's `open`, the link its session gives for the PM to click while the step waits, or a
- * 400 naming `what`: an https URL of at most 500 characters, on a step `holder` you. */
+/** A step's `open`, the link its session gives for the PM to click while the step waits, as
+ * stored (`httpsUrl`), or a 400 naming `what`: an https URL of at most 500 characters, on a
+ * step `holder` you. */
 function stepOpen(value, holder, what) {
   str(value, what, MAX_STEP_OPEN_CHARS);
-  if (!URL.canParse(value) || new URL(value).protocol !== 'https:') throw refuse(`${what} must be an https link`);
+  const href = httpsUrl(value);
+  if (!href) throw refuse(`${what} must be an https link`);
   if (holder !== 'you') throw refuse(`${what} goes only on a step held by you`);
-  return value;
+  return str(href, what, MAX_STEP_OPEN_CHARS);
+}
+
+/** `value` as the href of the https URL it names, or null: a link in any case or with spaces
+ * around it is the one URL it names, as a browser opens it. */
+function httpsUrl(value) {
+  if (typeof value !== 'string' || !URL.canParse(value)) return null;
+  const url = new URL(value);
+  return url.protocol === 'https:' ? url.href : null;
 }
 
 /** One step of a track write, checked and answered as it is stored, or a 400 naming the step
@@ -452,15 +462,10 @@ function loopsBack(m, step, lookup) {
   }
 }
 
-/** `step`'s link to open, its stored `open` when that is an https URL, else null: a record
- * stored before links, or written around their check, draws none. */
+/** `step`'s link to open, its stored `open` read by `httpsUrl`: a record stored before links,
+ * or written around their check, draws none. */
 function openOf(step) {
-  if (typeof step.open !== 'string' || !step.open.startsWith('https://')) return null;
-  try {
-    return new URL(step.open).protocol === 'https:' ? step.open : null;
-  } catch {
-    return null;
-  }
+  return httpsUrl(step.open);
 }
 
 /** `step` of `m` waits on a `step:` link to a work or step not stored, or on a chain of
@@ -538,13 +543,14 @@ function stepView(m, s, i, current, lookup, now, ctx) {
   return { n: i + 1, ...fields, ...(open ? { open } : {}), doneAt: stepDoneAt(m, s), reads, ...(reads === 'you' ? { opens: opensOf(s, ctx) } : {}), ...linkField(m, s, lookup) };
 }
 
-/** The track of `m` as a reader gets it, `ctx` its `readContext`, or null when it has no
- * steps: `count`, `done`, `current` (the first step not done, as `{ n, id, label, kind,
+/** The track of `m` as a reader gets it, `context` building its `readContext` only when it
+ * has steps, or null when it has none: `count`, `done`, `current` (the first step not done, as `{ n, id, label, kind,
  * holder, reads, reason, pr, waitsOn }` with its `open`, `opens` and `link` when it carries
  * them, else null) and `steps`, each stored step as `stepView` reads it. */
-function trackOf(m, lookup, now, ctx) {
+function trackOf(m, lookup, now, context) {
   const stored = Array.isArray(m.steps) ? m.steps : [];
   if (!stored.length) return null;
+  const ctx = context();
   const doneFlags = stored.map(s => stepDone(m, s));
   const currentAt = doneFlags.indexOf(false);
   const steps = stored.map((s, i) => stepView(m, s, i, i === currentAt, lookup, now, ctx));
@@ -885,10 +891,9 @@ function sessionReading(m, now, isAlive, listed) {
 }
 
 /** What `readStep` reads off `m` beyond the step: `retired` (`isRetired`), `round`, the
- * round its card opens while one is owed (`waitingOf`) as `{ board, n }`, else null, and
- * `session` (`sessionReading`). */
-function readContext(m, linked, now, isAlive, listed) {
-  const waiting = waitingOf(linked);
+ * round its card opens while one is owed (`waiting`, `waitingOf`'s answer) as `{ board, n }`,
+ * else null, and `session` (`sessionReading`). */
+function readContext(m, waiting, now, isAlive, listed) {
   return {
     retired: isRetired(m),
     round: waiting && { board: waiting.entry.board.id, n: waiting.round.n },
@@ -1018,7 +1023,7 @@ export function missionView(m, { home = boardHome(), now = Date.now(), isAlive =
   const view = viewState(m, () => linked, now, alive, listed, () => byLink);
   const waiting = waitingOf(linked);
   const { steps: _stored, ...record } = m;
-  const track = trackOf(m, lookup, now, readContext(m, linked, now, alive, listed));
+  const track = trackOf(m, lookup, now, () => readContext(m, waiting, now, alive, listed));
   return {
     ...record,
     track: trackSummary(track),
@@ -1118,7 +1123,7 @@ export function getMissionView(key, { home = boardHome(), now = Date.now(), isAl
  * snapshot `listed`, null reading as the watcher down (`sessionBusy`). */
 function trackRead(m, home, now, isAlive = pidAlive, listed = null) {
   const alive = aliveOnce(isAlive);
-  return trackOf(m, recordLookup(home), now, readContext(m, linkedBoards(m, home), now, alive, listed));
+  return trackOf(m, recordLookup(home), now, () => readContext(m, waitingOf(linkedBoards(m, home)), now, alive, listed));
 }
 
 /** The track of the work stored under `key` as a round's page draws it: `trackOf`'s
@@ -1283,8 +1288,9 @@ function handStartedRecord(key, session, caller, { home, now, isAlive, listed, b
  * hand-started work, starting or stored, is a 400: the prune deletes its record only once a
  * last step is done (src/store.mjs's `missionEndedAt`), so with none it would stay. A step id
  * the stored track holds keeps its stored `state` and `doneAt`, and its `reason` when the
- * write gives none and the state kept is waiting, its `open` too while it is held by you. A
- * step that is not waiting once its state is settled keeps no `open`. A merge step's PR joins the work's PR list
+ * write gives none and the state kept is waiting, its `open` too while it is held by you. An
+ * `open` given on a step that is not waiting once its state is settled is a 400 naming the
+ * step and the field. A merge step's PR joins the work's PR list
  * (`joinStepPrs`). No track write sets or clears `handStarted`. A writer the work binds is
  * given up by any other hand-started work with no step left (`giveUpFinished`). A work that
  * reads released by `handStartedDone` alone still takes the write. Answers `{ key, track }`
@@ -1303,7 +1309,7 @@ export function setTrack(key, body, { home = boardHome(), now = Date.now(), isAl
   assertTrackOpen(m);
   if (m.handStarted === true && !steps.length) throw refuse('a hand-started work\'s track holds at least one step');
   const held = new Map((m.steps || []).map(s => [s.id, s]));
-  for (const step of steps) {
+  steps.forEach((step, i) => {
     const before = held.get(step.id);
     if (!before) {
       if (step.state === 'done' && !step.doneAt) step.doneAt = iso(now);
@@ -1314,8 +1320,8 @@ export function setTrack(key, body, { home = boardHome(), now = Date.now(), isAl
       if (step.reason === undefined && before.state === 'waiting' && before.reason !== undefined) step.reason = before.reason;
       if (step.open === undefined && before.state === 'waiting' && before.open !== undefined && step.holder === 'you') step.open = before.open;
     }
-    if (step.state !== 'waiting') delete step.open;
-  }
+    if (step.open !== undefined && step.state !== 'waiting') throw refuse(`steps[${i}] (${step.id}).open goes only on a waiting step, and it stays ${step.state}`);
+  });
   m.prs = joinStepPrs(m, steps);
   m.steps = steps;
   touch(m, now);
@@ -1358,11 +1364,12 @@ export function moveStep(key, id, body, { home = boardHome(), now = Date.now(), 
 }
 
 /** `POST /api/mission/:key/step/:id/done`: the browser's Done beside a step's link, its one
- * write to a track, its body `{}`. It ticks only a step held by you, stored waiting with an
- * https `open`, as a move to done does (`moveStep`), dropping its reason and link; any other
- * step, and a released or retired work (`assertTrackOpen`), is a 409. An unknown step is a 404. Answers
- * `{ key, track }` (`trackAnswer`). */
-export function tickStep(key, id, body, { home = boardHome(), now = Date.now(), isAlive = pidAlive, listed = null } = {}) {
+ * write to a track, its body `{}`. It ticks only a step that asks by its link (`waitsByLink`),
+ * as a move to done does (`moveStep`), dropping its reason and link; any other step, a broken
+ * one included, and a released or retired work (`assertTrackOpen`), is a 409. An unknown step
+ * is a 404. Answers `{ key, track }` (`trackAnswer`). */
+export function tickStep(key, id, body, opts = {}) {
+  const { home = boardHome() } = opts;
   assertMissionKey(key);
   assertObject(body, 'the body');
   assertOnly(body, [], 'the body');
@@ -1370,16 +1377,8 @@ export function tickStep(key, id, body, { home = boardHome(), now = Date.now(), 
   assertTrackOpen(m);
   const step = (m.steps || []).find(s => s.id === id);
   if (!step) throw refuse(`step not found: ${id}`, 404);
-  const byLink = step.holder === 'you' && step.state === 'waiting' && typeof step.open === 'string' && step.open.startsWith('https://');
-  if (!byLink) throw conflict({ error: `step ${id} waits on no link of yours: only such a step is done from the board` });
-  if (factBound(step)) throw conflict({ error: `step ${id} is the merge of ${step.pr}: it is done when GitHub reads that PR merged` });
-  step.state = 'done';
-  step.doneAt = iso(now);
-  delete step.reason;
-  delete step.open;
-  touch(m, now);
-  writeMission(m, home);
-  return trackAnswer(m, home, now, isAlive, listed);
+  if (!waitsByLink(m, step, recordLookup(home))) throw conflict({ error: `step ${id} waits on no link of yours: only such a step is done from the board` });
+  return moveStep(key, id, { state: 'done' }, opts);
 }
 
 /** `POST /api/mission/:key/launch`: the one check that keeps a mission to one live session.

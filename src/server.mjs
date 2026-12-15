@@ -1735,7 +1735,9 @@ function pageTrack(board, home, listed) {
  * Every page answered here carries the track bar, the catch-up's included, so a tab's resync
  * redraws it (src/ui.mjs's applyRoundTrack); the archived file never does. `?track` answers
  * the bar alone (src/render.mjs's roundTrackMarkup), empty for a board that draws none: a
- * tab's repaint on each `missions` event (src/ui.mjs's refreshRoundTrack).
+ * tab's repaint on each `missions` event (src/ui.mjs's refreshRoundTrack). It reads the
+ * board's summary (src/store.mjs's boardSummary), parsed once per file change, for the work
+ * it links, never the whole board.
  *
  * The page as navigated holds every stage outside the round it opens on
  * (src/render.mjs's holdRoundsOffScreen, ADR 164): each such frame empty and marked
@@ -1773,10 +1775,15 @@ function handleGetPage(req, res, id, home, url, sessions) {
     if (!blocks) return sendText(res, 404, 'board not found');
     return sendHtml(res, 200, renderStageFrames(blocks, new Set(stages.split(','))));
   }
+  if (url.searchParams.has('track')) {
+    const summary = boardSummary(id, home);
+    if (!summary) return sendText(res, 404, 'board not found');
+    const track = pageTrack(summary, home, sessions.listed());
+    return sendHtml(res, 200, track ? roundTrackMarkup(track) : '');
+  }
   const board = readBoard(id, home);
   if (!board) return sendText(res, 404, 'board not found');
   const track = pageTrack(board, home, sessions.listed());
-  if (url.searchParams.has('track')) return sendHtml(res, 200, track ? roundTrackMarkup(track) : '');
   if (stages === 'held') return sendHtml(res, 200, renderBoardPage(holdAllStages(board), { track }));
   const oldScript = req.headers['sec-fetch-dest'] === 'empty';
   const page = oldScript ? renderBoardPage(board, { stageHtml: true, track }) : renderBoardPage(holdRoundsOffScreen(board), { track });

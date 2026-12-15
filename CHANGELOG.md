@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **Flow turns yellow only when you can act, and a click opens the thing to do (ADR 168)**: a
+  step reads as on you only while there is something to open, a round of its work's boards
+  waiting on your answer or a link its session gave with the step (`track step <key> <id>
+  waiting --open <url> [reason...]`, and `open` in a `track set`). Each yellow stop, its button
+  and its row in "On you now" open that round or that link, labelled Board, GitHub or Link; a
+  link's row carries Done, which ticks the step and every open view follows. A tracked work with
+  a round waiting on you is in "On you now" whoever holds its next step. Waiting works lead the
+  map on a yellow line, and every other click on a line opens the work's board. Blue means an
+  agent is really working; an idle, ended, parked or silent one reads grey in a box of its own,
+  "Nobody on it", whose rows open the track page. Done steps fold to a stack of green circles,
+  opened in place, and later steps past the window's room fold into "+N", so the map no longer
+  scrolls sideways at 1000px. A work whose step waits by its link alone is in Needs you on
+  Missions and notifies as an open round does. A round's page redraws its track bar after a send
+  and after a step moves, without a reload. Run `./install.sh` for the `track` skill's link
+  rules, and restart the daemon to take it.
 - **A work's landing steps, on its card, its round's page, a track page and a Flow tab (ADR 165,
   166, 167)**: a session sets a work's track, its landing steps in order, at its grill's close and
   moves each step as it moves, through the new `track` skill and its command, `bin/track.mjs`,
