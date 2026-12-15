@@ -47,7 +47,6 @@ function parseArgs(argv) {
     if (!STEP_MOVES.includes(state)) throw new UsageError(`a step moves to ${STEP_MOVES.join(', ')}`);
     const open = words[0] === '--open' ? words.splice(0, 2)[1] : undefined;
     if (rest[2] === '--open' && open === undefined) throw new UsageError('--open needs its url');
-    if (words.includes('--open')) throw new UsageError('--open comes once, right after the state');
     const reason = words.join(' ');
     return { method: 'POST', path: `${at}/step/${id}`, body: { state, ...(open !== undefined ? { open } : {}), ...(reason ? { reason } : {}) } };
   }

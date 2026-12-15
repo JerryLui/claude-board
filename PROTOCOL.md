@@ -812,7 +812,8 @@ GET  /b/:boardId?stages=<sha>,...   the frames of the stages named alone, no pag
                                     around them: a tab's fill of its held frames
 GET  /b/:boardId?track              the page's track bar alone, read off the session
                                     watcher's snapshot (ADR 168); an empty body when the
-                                    page draws none: a tab's re-read on `missions`
+                                    page draws none: a tab's re-read on `missions`. Reads
+                                    the board's summary, not the whole board
 GET  /b/<asset>                     the shared script or stylesheet a page names, by
                                     content-addressed filename (ADR.md entry 70); the
                                     daemon's shared-asset route. Disjoint from the line
@@ -2167,16 +2168,18 @@ Step = { id,                         // ^[A-Za-z0-9_-]{1,40}$, unique in the lis
          pr?,                        // '<repo>#<number>' or a GitHub pull request URL
          reason?, waitsOn?,          // pr, reason and waitsOn at most 120 characters each
          open?,                      // an https link, at most 500 characters, on a step held by
-                                     // 'you' and stored waiting: where the PM does the step
+                                     // 'you' and stored waiting: where the PM does the step,
+                                     // stored as the URL it names (any case, spaces around it)
          doneAt? }                   // an ISO time, kept on a done step only
 ```
 
 `track` sets the whole list, at most 20 steps; a malformed one is a 400 naming its first fault (the
 step's index and id, then the field) and writes nothing. A step id the stored list holds keeps its
 stored `state` and `doneAt`, and its `reason` when the write gives none and the state kept is
-waiting, its `open` too while the step is held by `you`; a step whose state, given or kept, is not
-waiting keeps no `open`, and an `open` that is not https, is over 500 characters or sits on a step
-another holder holds is a 400 naming it. A new step set done without `doneAt` is stamped now. `waitsOn` reads `step:<id>` as a step
+waiting, its `open` too while the step is held by `you`. An `open` on a step whose state, given or
+kept, is not waiting, one that is not https or is over 500 characters, or one on a step another
+holder holds is a 400 naming the step and the field; a full read carries `open` only on a waiting
+step, so it still writes back. A new step set done without `doneAt` is stamped now. `waitsOn` reads `step:<id>` as a step
 of the same work, `step:<key>/<id>` as another work's, `date:YYYY-MM-DD` as a date, and anything
 else as free text; a `step:` or `date:` off its form is a 400, a link to a step not stored is not.
 A merge step's PR joins the work's `prs` when absent, as `{ repo, number, url }` with the repo name
@@ -2196,9 +2199,10 @@ without it drops the stored link. `done` stamps `doneAt` once, a repeat keeping 
 step is a 404, a bad state a 400. A merge step naming a PR is a 409 on `step`: its state is its PR's.
 
 `done` is the browser's one write to a track: the Done beside a step's link in Flow's "On you
-now", by the cookie or the secret. It ticks a step held by `you`, stored waiting with an https
-`open`, as a move to `done` does, dropping its reason and link; any other step is a 409, an unknown
-one a 404. Like every mission write it publishes `missions` on the daemon-wide stream, so every
+now", by the cookie or the secret. It ticks a step that reads `you` by its link (held by `you`,
+stored waiting with an https `open`, not done, its `waitsOn` naming no step not stored and no loop),
+as a move to `done` does, dropping its reason and link; any other step is a 409, an unknown one a
+404. Like every mission write it publishes `missions` on the daemon-wide stream, so every
 open view follows.
 
 All three are a 409 on a work stored released, or retired, writing nothing, and `step` and `done` a

@@ -2090,6 +2090,20 @@ await checkAsync('the expired Send label survives the flush it announces (ablati
       assert.equal((await served(unlinked.boardId)).includes('round-track'), false, 'no bar markup at all on an unlinked board');
     });
 
+    await check('GET /b/<id>?track answers the bar alone for a board linked to a work with a track, an empty body for a board linked to no work, to a work with no track or to a key with no stored record, and a 404 for a board not stored', async () => {
+      const bar = parseHTML(await served(tracked.boardId, '?track'));
+      assert.deepEqual([bar.querySelectorAll('.round-track').length, bar.querySelector('.round-track-line').textContent], [1, FIRST.line]);
+      const unlinked = await postBoard(port, SECRET, { title: 'Unlinked bar board', blocks: [NOTE, QUESTION] });
+      const trackless = await postBoard(port, SECRET, { title: 'Trackless bar board', mission: 'ROUND_BAR_TRACKLESS', blocks: [NOTE, QUESTION] });
+      const gone = await postBoard(port, SECRET, { title: 'Gone bar board', mission: 'ROUND_BAR_GONE', blocks: [NOTE, QUESTION] });
+      rmSync(path.join(home, 'missions', 'ROUND_BAR_GONE.json'));
+      for (const [what, id] of [['no work', unlinked.boardId], ['no track', trackless.boardId], ['no stored record', gone.boardId]]) {
+        assert.equal(await served(id, '?track'), '', what);
+      }
+      const missing = await rawRequest(port, 'GET', '/b/b_not_stored?track', { headers: { [SECRET_HEADER]: SECRET } });
+      assert.deepEqual([missing.status, missing.body], [404, 'board not found']);
+    });
+
     await check('the archived file and a downloaded round hold no bar: a track is live state', async () => {
       const archived = readFileSync(path.join(home, 'pages', `${tracked.boardId}.html`), 'utf8');
       assert.equal(parseHTML(archived).querySelector('.round-track'), null, 'the archive, written at the last post, after the track was set');
