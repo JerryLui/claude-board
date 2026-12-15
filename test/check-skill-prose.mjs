@@ -498,6 +498,14 @@ const TRACK_RULES = {
     patterns: [/exit 2 is a refusal: the fault, naming the step and the field, is on stderr/i],
     lost: ['the refusal', /Exit 2/g],
   },
+  'a link is given when a click outside the board is all the person has left on their step': {
+    patterns: [/give a link when a click outside the board is all the person has left to do\*\* on their step/i, /waiting --open <url>/],
+    lost: ['the link rule', /Give a link when/g],
+  },
+  'a link never carries a token or signature': {
+    patterns: [/never give a link carrying a token or signature/i],
+    lost: ['the token rule', /Never give a link carrying a token or signature\./g],
+  },
   'the whole list is read only when needed': {
     patterns: [/read the whole list, only when you need it/i],
     lost: ['the read rule', /only when you need it/g],
@@ -526,7 +534,7 @@ check('the track skill checks fail on a skill that drifted', () => {
   fails(costsOneLine, trackSkill.replace(/\n$/, `${'\nmore.'.repeat(40 - bodyLines)}\n`), /40/);
   fails(namesNoLauncher, trackSkill.replace('the work\'s key', 'the mission\'s key'));
   fails(namesNoLauncher, `${trackSkill}\nSee ~/.claude/references/tickets.md.\n`);
-  fails(documentsEveryForm, trackSkill.replace(/done\|now\|waiting \[reason\.\.\.\]/, 'done|now [reason...]'));
+  fails(documentsEveryForm, trackSkill.replace(/done\|now\|waiting \[--open <url>\] \[reason\.\.\.\]/, 'done|now|waiting [reason...]'));
   fails(documentsTrackVocabulary, trackSkill.replace(/`click`/g, '`tap`'));
   fails(documentsTrackVocabulary, trackSkill.replace('`date:YYYY-MM-DD`', '`a date`'));
   for (const { patterns, lost: [, pattern] } of Object.values(TRACK_RULES)) {

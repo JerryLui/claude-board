@@ -86,7 +86,7 @@ import { createMissionWatch } from './mission-watch.mjs';
 import { createMissionsCache } from './missions-cache.mjs';
 import { MAX_POST_BYTES, MAX_DRAINED_BYTES, MAX_SUBMIT_BYTES, postTooLargeMessage } from './post-limit.mjs';
 import { activityMinMs } from './activity.mjs';
-import { getMissionView, missionView, workTrack, upsertMission, setTrack, moveStep, launchMission, bindSession, joinMission, leaveMission, leaverHandedOver, recordReopened, sessionMatches, sameStart, addOrder, ackOrder, seenOrder, resentOrder, linkBoard, missionBoardId, recordFire, recordPrFacts, assertMissionKey, SAFE_MISSION_KEY } from './missions.mjs';
+import { getMissionView, missionView, workTrack, upsertMission, setTrack, moveStep, tickStep, launchMission, bindSession, joinMission, leaveMission, leaverHandedOver, recordReopened, sessionMatches, sameStart, addOrder, ackOrder, seenOrder, resentOrder, linkBoard, missionBoardId, recordFire, recordPrFacts, assertMissionKey, SAFE_MISSION_KEY } from './missions.mjs';
 import { createBindingIndex } from './bindings.mjs';
 import { readSpinDown, setSpinDown, spinDownBrief } from './spin-down.mjs';
 import { createSessionList, validateSessionRef, bindBoardSession } from './sessions.mjs';
@@ -770,6 +770,13 @@ const STORE_COOKIE_ACTIONS = new Set(['prune']);
  * watcher's or the Master Chief's, and wants the secret. */
 const MISSION_COOKIE_ACTIONS = new Set(['order', 'recheck']);
 
+/** The track writes a cookie-holding browser may perform, under `/api/mission/:key/step/:id/`:
+ * `done`, the Done beside a step's link in Flow's "On you now", and nothing else. It ticks
+ * only a step of the PM's that waits on a link its session gave for the PM to click
+ * (`tickStep`), the step the PM has just done in that page; every other track write is a
+ * session's and wants the secret. */
+const STEP_COOKIE_ACTIONS = new Set(['done']);
+
 /** The session writes a cookie-holding browser may perform: a tab card's `order`, on the
  * footing `MISSION_COOKIE_ACTIONS` gives a mission card's (ADR 131). The snapshot itself
  * (`POST /api/sessions`) is the watcher's and an order's ack the Master Chief's, and both
@@ -783,21 +790,25 @@ const SESSION_COOKIE_ACTIONS = new Set(['order']);
  * reach: a Watcher on a board the cookie can read, kept or dropped. */
 const STREAM_COOKIE_ACTIONS = new Set(['watch', 'unwatch', 'beat']);
 
-/** Every write a cookie-holding browser may perform, one row per route family: the route's
- * second segment, its length, and the segment holding the action, which must be on that
- * family's named set above. A write matching no row wants the secret. */
-const COOKIE_WRITES = new Map([
+/** Every write a cookie-holding browser may perform, one row per route shape: the route's
+ * second segment, its length, the segment holding the action, which must be on that row's
+ * named set above, and any segment the row fixes (`fixed`, index to word). A write matching
+ * no row wants the secret. */
+const COOKIE_WRITES = [
   ['board', { length: 4, at: 3, actions: BOARD_COOKIE_ACTIONS }],
   ['pomodoro', { length: 3, at: 2, actions: POMODORO_COOKIE_ACTIONS }],
   ['store', { length: 3, at: 2, actions: STORE_COOKIE_ACTIONS }],
   ['mission', { length: 4, at: 3, actions: MISSION_COOKIE_ACTIONS }],
+  ['mission', { length: 6, at: 5, actions: STEP_COOKIE_ACTIONS, fixed: { 3: 'step' } }],
   ['session', { length: 4, at: 3, actions: SESSION_COOKIE_ACTIONS }],
   ['stream', { length: 4, at: 3, actions: STREAM_COOKIE_ACTIONS }],
-]);
+];
 
 function isCookieWrite(parts) {
-  const row = parts[0] === 'api' ? COOKIE_WRITES.get(parts[1]) : undefined;
-  return !!row && parts.length === row.length && row.actions.has(parts[row.at]);
+  return parts[0] === 'api' && COOKIE_WRITES.some(([family, row]) => parts[1] === family
+    && parts.length === row.length
+    && row.actions.has(parts[row.at])
+    && Object.entries(row.fixed ?? {}).every(([at, word]) => parts[at] === word));
 }
 
 /** True iff this write may proceed. Two ways to hold a credential, and they are not
@@ -831,7 +842,7 @@ function isCookieWrite(parts) {
  * Every non-GET but `isAwaySignIn`'s goes through here, rather than an enumerated list of
  * write routes: a route added later is then gated by default instead of by remembering to
  * add it. The exceptions are `COOKIE_WRITES` above: `BOARD_COOKIE_ACTIONS`, `POMODORO_COOKIE_ACTIONS`,
- * `STORE_COOKIE_ACTIONS`, `MISSION_COOKIE_ACTIONS` and `SESSION_COOKIE_ACTIONS`. */
+ * `STORE_COOKIE_ACTIONS`, `MISSION_COOKIE_ACTIONS`, `STEP_COOKIE_ACTIONS` and `SESSION_COOKIE_ACTIONS`. */
 function isAuthorizedWrite(req, parts, secret) {
   if (!secret) return false; // no secret on disk: refuse writes rather than fall open
   if (holdsSecret(req, secret)) return true;
@@ -3548,7 +3559,8 @@ async function handlePrune(req, res, home) {
  *   POST /api/mission/:key/recheck          drops the missions cache, answers the fresh view
  *   POST /api/mission/:key/track            { steps, session? } sets the track whole, answers { key, track } | 400 | 404 | 409 closed or bound elsewhere;
  *                                           on a key with no record, from a listed session, starts a hand-started work
- *   POST /api/mission/:key/step/:id         { state, reason? } moves one step, answers { key, track } | 400 | 404 | 409
+ *   POST /api/mission/:key/step/:id         { state, reason?, open? } moves one step, answers { key, track } | 400 | 404 | 409
+ *   POST /api/mission/:key/step/:id/done    {} the browser's Done: ticks a step of yours waiting by its link, answers { key, track } | 404 | 409
  *
  * `?steps=1` on the GET answers the view with its full track, `steps`.
  * A refusal is `{ error }` with its status, and a 409 also carries the bound `session`, plus
@@ -3574,6 +3586,7 @@ async function handleMission(req, res, parts, home, stream, cache, heldSecret, l
     const route = tail.length === 0 ? 'upsert'
       : tail.length === 1 && ['launch', 'join', 'leave', 'session', 'order', 'track'].includes(tail[0]) ? tail[0]
         : tail.length === 2 && tail[0] === 'step' ? 'step'
+          : tail.length === 3 && tail[0] === 'step' && tail[2] === 'done' ? 'done'
           : tail.length === 3 && tail[0] === 'order' && ['ack', 'seen', 'resent'].includes(tail[2]) ? tail[2]
             : null;
     if (!route) return sendText(res, 404, 'not found');
@@ -3635,6 +3648,7 @@ async function handleMission(req, res, parts, home, stream, cache, heldSecret, l
       holdLinkedBoards(key, home);
     }
     else if (route === 'step') answer = moveStep(key, tail[1], body, { home });
+    else if (route === 'done') answer = tickStep(key, tail[1], body, { home });
     else if (route === 'seen') answer = { order: seenOrder(key, tail[1], body, { home }) };
     else if (route === 'resent') answer = { order: resentOrder(key, tail[1], { home }) };
     else answer = { order: ackOrder(key, tail[1], { home }) };
