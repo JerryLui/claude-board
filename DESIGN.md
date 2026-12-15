@@ -871,9 +871,9 @@ then one line a tracked open work: its title and "<n> of <N> · <phase>" pinned 
 its steps as the full track bar's stops on a fixed 56px pitch, the current one labelled with
 its holder. The arrows between works and the dashed line of a shared free-text wait are one SVG
 layer drawn from that grid's arithmetic, so nothing is measured and a line's nth stop is in the
-same column on every line; the map scrolls sideways in its own box. Works with no track are
-counted in one line under the map, linking Missions. Rejected: the render's plain dots, for the
-kit's stops.
+same column on every line; the map scrolls sideways in its own box (amended 2026-12-15: at
+1000px or wider it never does, below). Works with no track are counted in one line under the map,
+linking Missions. Rejected: the render's plain dots, for the kit's stops.
 
 **One pitch for every full bar (2026-12-14).** The bar on a round's page and on the track page
 takes Flow's pitch, defined once in `src/track-bar.mjs` (a 34px cell, a 22px gap): its stops
@@ -910,6 +910,44 @@ real step labels, of 25 to 35 characters. The line's second line counts as the l
 "<n> of <N>" by the current step, "<N> of <N> done" when no step is open. Rejected: curves and
 diagonals, which cross stops at any density, and routing measured in the browser, which the
 server's first paint cannot do.
+
+**Yellow only with something to open (2026-12-15, ADR 168).** "On you now" had listed steps
+that were next and held by the PM with nothing to do: a merge whose PR did not exist yet, a round
+answered long ago, a GitHub approval with no link to it. A step now reads yellow only while a round
+of its work waits on the PM, on the PM's current step, or while it waits by a link its session
+stored on it (`open`), wherever it sits; the PM's current step with neither reads its session:
+blue "Agent preparing it" while the watcher reads the session busy, "Queued", else grey, "Agent
+idle, nothing asked" while the session is open and "No agent on it" once it ended, parked or went
+silent, in a third box, "Nobody on it", drawn only when it has rows. A retired work asks nothing.
+Every later step is grey whoever holds it, its holder kept in its hover text and accessible name.
+A yellow stop, its button and its row in "On you now" open the thing itself, the round or the
+link; a row carrying both shows both buttons, the link first. A button says only Board, GitHub
+(the host exactly github.com) or Link, the link's host in its hover text, and on the map it sits
+unfilled under its stop, centred, in place of the step's text. Done sits beside a link's button
+in "On you now" alone: the browser's one write to a track, so a line no longer stays yellow
+after the session that would tick it died. Waiting lines are yellow and lead the map. Every other
+click on a line, or a "Moving without you" row, opens the work's board at its newest round, a
+boardless work its track page; "<n> of <N>" and a "Nobody on it" row open the track page.
+Rejected: yellow on a green PR too; renaming the box; thin yellow rings or a dashed yellow "not
+ready" stop; blue while the session is merely open, at the cost that an agent waiting only on its
+own background command reads idle; the track page with an Open button; a yellow "Resume it" or
+leaving stopped work to Missions; a button alone with the lines kept in place; the stop turned
+into a filled button, a button beside the name or after the step's text; every outside click
+through a board round; the round before the step's own link; yellow only on the next step; only
+agents ticking a step; Done under the circle on the map too; a link counting on the Missions
+column alone or on Flow alone.
+
+**Done steps fold to a stack (2026-12-15, ADR 168).** Done steps always fold, on Flow and on the
+Missions card, to a stack of green circles carrying their number, so both tabs keep one mark. On
+Flow a click or the keyboard opens them in place, and the opened stack stays, hollow, as the
+button that folds them again; a live repaint keeps it open. Later steps past eleven columns (a
+939px map in a 1000px window) fold into "+N" at the line's end, and opening the done steps folds
+more of them, so at 1000px or wider the map never scrolls sideways; a yellow step never folds.
+An arrow to or from a folded step ends on its fold, and one from a done, folded step is not drawn.
+An idle stop shows the agent icon, so it differs from a later stop by more than colour.
+Rejected, against the recommendation: a fold only where the line does not fit, since the long
+green line no longer shows progress; the cards' soft green pill, which the cards gave up for the
+stack.
 
 **Why columns.** Three layouts were mocked. A needs-you-first list puts the one urgent thing on
 top and buries the rest in one undifferentiated scroll, so "what is working" has no place to be
