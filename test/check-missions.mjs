@@ -1948,7 +1948,7 @@ async function main() {
     }
   });
 
-  await check('a link given in capitals or with spaces around it is stored as the https URL it names, by a track write and by a step move', async () => {
+  await check('a link given in capitals or with spaces around it is stored as the https URL it names, by a track write and by a step move; a link a record stored raw, before links were stored as URLs, is stored as the URL it names when a track write keeps it, and dropped when it names no https URL', async () => {
     await post('/api/mission/TRACK_OPEN_CASE', { title: 'Open case' });
     assert.equal((await setSteps('TRACK_OPEN_CASE', [
       step('set', { kind: 'click', holder: 'you', state: 'waiting', reason: 'r', open: ' HTTPS://GitHub.com/a/b/pull/1 ' }),
@@ -1956,6 +1956,14 @@ async function main() {
     ])).status, 200);
     assert.equal((await moveTo('TRACK_OPEN_CASE', 'moved', { state: 'waiting', reason: 'r', open: 'Https://Deploy.example.se/run/7' })).status, 200);
     assert.deepEqual(readMission('TRACK_OPEN_CASE', home).steps.map(s => s.open), ['https://github.com/a/b/pull/1', 'https://deploy.example.se/run/7']);
+    const record = readMission('TRACK_OPEN_CASE', home);
+    const raw = { set: ' HTTPS://GitHub.com/o/r/pull/1', moved: 'http://deploy.example.se/run/7' };
+    writeMission({ ...record, steps: record.steps.map(s => ({ ...s, open: raw[s.id] })) }, home);
+    assert.equal((await setSteps('TRACK_OPEN_CASE', [
+      step('set', { kind: 'click', holder: 'you' }),
+      step('moved', { kind: 'click', holder: 'you' }),
+    ])).status, 200);
+    assert.deepEqual(readMission('TRACK_OPEN_CASE', home).steps.map(s => [s.state, s.open]), [['waiting', 'https://github.com/o/r/pull/1'], ['waiting', undefined]]);
   });
 
   await check('a step moves to now, to waiting with its reason, or to done with one call naming the work and the step, answering { key, track }; done is stamped once, and leaving done drops its time', async () => {
