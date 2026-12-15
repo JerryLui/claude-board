@@ -28,7 +28,7 @@ packet's `resolved`, redundant beside `lost`) is the shape of that exception.
 | `src/resolve.mjs` | content-by-reference resolution and sha snapshotting |
 | `src/render.mjs` | board JSON -> complete HTML page (pure function) |
 | `src/indexpage.mjs` | the three home views under one top bar: Missions at `/`, its columns and card buttons, Flow at `/flow`, and the Boards view at `/boards`, the list of Threads and its session filter |
-| `src/flow.mjs` | Flow's markup, drawn alike by the server and the page script: a line of stops a tracked work, the arrows between works on a fixed grid, "On you now" and "Moving without you" |
+| `src/flow.mjs` | Flow's markup, drawn alike by the server and the page script: a line of stops a tracked work, the arrows between works on a fixed grid, the folds, "On you now" with its buttons and Done, "Moving without you" and "Nobody on it" |
 | `src/missions.mjs` | the missions ledger: the writable fields and their caps, the track and its steps' readings, the derived view (`view`, `live`, `actions`, `track`), the launch check and its caps, sessions, orders, board links |
 | `src/mission-watch.mjs` | the daemon's 30-second read of every mission: publishes the derived changes no write made, and speaks one batched notification a minute (ADR 128) |
 | `src/server.mjs` | the `node:http` daemon: routes, SSE, the four gates below |
@@ -810,6 +810,10 @@ GET  /b/:boardId?stages=held        the same page with every stage frame empty a
                                     "SSE events"
 GET  /b/:boardId?stages=<sha>,...   the frames of the stages named alone, no page
                                     around them: a tab's fill of its held frames
+GET  /b/:boardId?track              the page's track bar alone, read off the session
+                                    watcher's snapshot (ADR 168); an empty body when the
+                                    page draws none: a tab's re-read on `missions`. Reads
+                                    the board's summary, not the whole board
 GET  /b/<asset>                     the shared script or stylesheet a page names, by
                                     content-addressed filename (ADR.md entry 70); the
                                     daemon's shared-asset route. Disjoint from the line
@@ -947,7 +951,10 @@ POST /api/mission/:key/order        { kind: 'stop'|'comment', text? }: a card's 
 POST /api/mission/:key/order/:id/ack
                                     {}: the order was relayed
 POST /api/mission/:key/track        { steps }: set the work's track whole. Secret only
-POST /api/mission/:key/step/:id     { state, reason? }: move one step. Secret only
+POST /api/mission/:key/step/:id     { state, reason?, open? }: move one step. Secret only
+POST /api/mission/:key/step/:id/done
+                                    {}: the browser's Done on a step waiting by its link;
+                                    the cookie may post it
 POST /api/sessions                  { intervalMs, sessions }: the session watcher's full
                                     snapshot, held in memory -> see "The session routes".
                                     Secret only
@@ -1099,6 +1106,7 @@ Every write it reaches, on both origins, as the closed sets in `src/server.mjs` 
 |---|---|
 | `/api/board/:id/` | `submit`, `attended`, `activity` |
 | `/api/mission/:key/` | `order` (a `pm` order wants the secret), `recheck` |
+| `/api/mission/:key/step/:id/` | `done` |
 | `/api/session/:id/` | `order` |
 | `/api/stream/:id/` | `watch`, `unwatch`, `beat` |
 | `/api/pomodoro/` | `ensure`, `pause`, `resume`, `reset`, `settings`, `preview`, `notifyTest`, `forward`, `restart` |
@@ -1903,7 +1911,8 @@ fields derived on each read and never stored. `view` is the column the mission s
 `released` while stored released; else `waiting` while it is retired (its `retiredAt` parses,
 ADR 147), whatever its rounds, its session or its `waitingOn`; else `needs-you` when a linked
 board's newest round is open and asks a question or was minted awaited (a lapsed wait still counts; an older round left open does
-not, ADR 134, unless a hand-over reopened it, ADR 155), whatever its session is doing (ADR 140); else `parked` while stored parked (a
+not, ADR 134, unless a hand-over reopened it, ADR 155), or a step waits by its link (`reads` `you`
+by its `open`, "The track" below, ADR 168), whatever its session is doing (ADR 140); else `parked` while stored parked (a
 mission stopped at a spin-down, its session ended on purpose); else `stalled` when its session is gone (a
 bound `pid` that no longer exists, or a reservation no `pid` or `id` bound within 5 minutes) or it
 is stored `working` and has not been heard from for 15 minutes; else the stored `state`. A session
@@ -1914,7 +1923,7 @@ stalls by silence while Claude Code lists it. With no snapshot held (the watcher
 the daemon started) heartbeats alone count. A bound `pid` that no longer exists while the snapshot
 lists the session's `id` in another live process is not gone: the session runs on there (a resume
 no launch made). `asking` is whether `view` is `needs-you` by a session's newest round that no hand-over reopened, that session
-waiting on the PM; it is `false` where only a reopened round holds the mission there, behind a
+waiting on the PM, or by a step waiting by its link, so that work holds no working slot; it is `false` where only a reopened round holds the mission there, behind a
 later round or still its session's newest, its session working on (ADR 155). `waiting` is the
 round the card opens, `{ board, round, postedAt }` by board id, round number and posting time, the
 newest round that holds the mission at needs you, else `null`. `listedAt` is that snapshot's time while it lists the bound session, else `null`.
@@ -1936,8 +1945,8 @@ holds the mission (ADR 129): bound or reserved, not gone, and the mission has no
 (stored `released`, or phase `grill` with `fire` set); silence frees only a session with no `pid`.
 `track` is `{ count, done, current }` for a work with a track, else `null`: its step count, how many
 read done, and `current`, the first step not done, as `{ n, id, label, kind, holder, reads, reason,
-pr, waitsOn }` (absent fields `null`) with its `link` when it waits on a step, or `null` once
-every step is done. The stored `steps` come back only with `?steps=1` ("The track" below). `actions` lists the card's buttons (ADR 125):
+pr, waitsOn }` (absent fields `null`) with its `open`, `opens` and `link` when it carries them, or
+`null` once every step is done. The stored `steps` come back only with `?steps=1` ("The track" below). `actions` lists the card's buttons (ADR 125):
 
 ```js
 actions: [ { kind, board, round, question, choice } ]   // kind: 'fire' | 'merge'
@@ -2143,12 +2152,13 @@ either.
 ### The track
 
 A work's track is its landing's steps, in order, stored on its record as `steps` and written by
-these two routes alone: `steps` on `POST /api/mission/:key` is a 400, so a plain write never drops
+these three routes alone: `steps` on `POST /api/mission/:key` is a 400, so a plain write never drops
 or rewrites the list. `bin/track.mjs` is the command a session writes them through.
 
 ```
 POST /api/mission/:key/track        { steps: [Step], session? } -> { key, track }
-POST /api/mission/:key/step/:id     { state: 'done' | 'now' | 'waiting', reason?, session? } -> { key, track }
+POST /api/mission/:key/step/:id     { state: 'done' | 'now' | 'waiting', reason?, open?, session? } -> { key, track }
+POST /api/mission/:key/step/:id/done {} -> { key, track }
 
 Step = { id,                         // ^[A-Za-z0-9_-]{1,40}$, unique in the list
          label,                      // at most 60 characters, not blank
@@ -2157,13 +2167,19 @@ Step = { id,                         // ^[A-Za-z0-9_-]{1,40}$, unique in the lis
          state?,                     // 'done' | 'now' | 'waiting' | 'to-come', to-come when absent
          pr?,                        // '<repo>#<number>' or a GitHub pull request URL
          reason?, waitsOn?,          // pr, reason and waitsOn at most 120 characters each
+         open?,                      // an https link, at most 500 characters, on a step held by
+                                     // 'you' and stored waiting: where the PM does the step,
+                                     // stored as the URL it names (any case, spaces around it)
          doneAt? }                   // an ISO time, kept on a done step only
 ```
 
 `track` sets the whole list, at most 20 steps; a malformed one is a 400 naming its first fault (the
 step's index and id, then the field) and writes nothing. A step id the stored list holds keeps its
 stored `state` and `doneAt`, and its `reason` when the write gives none and the state kept is
-waiting; a new step set done without `doneAt` is stamped now. `waitsOn` reads `step:<id>` as a step
+waiting, its `open` too while the step is held by `you`. An `open` on a step whose state, given or
+kept, is not waiting, one that is not https or is over 500 characters, or one on a step another
+holder holds is a 400 naming the step and the field; a full read carries `open` only on a waiting
+step, so it still writes back. A new step set done without `doneAt` is stamped now. `waitsOn` reads `step:<id>` as a step
 of the same work, `step:<key>/<id>` as another work's, `date:YYYY-MM-DD` as a date, and anything
 else as free text; a `step:` or `date:` off its form is a 400, a link to a step not stored is not.
 A merge step's PR joins the work's `prs` when absent, as `{ repo, number, url }` with the repo name
@@ -2178,12 +2194,20 @@ name the write gives, so a merge step read done stays done at its first time. `n
 dropped, so a list read writes back as read.
 
 `step` moves one step: `waiting` needs its `reason`; a move to `done` or `now` without one drops the
-stored reason. `done` stamps `doneAt` once, a repeat keeping it; leaving done drops it. An unknown
+stored reason. `open` goes only with a `waiting` move, under the checks `track` makes, and a move
+without it drops the stored link. `done` stamps `doneAt` once, a repeat keeping it; leaving done drops it. An unknown
 step is a 404, a bad state a 400. A merge step naming a PR is a 409 on `step`: its state is its PR's.
 
-Both are a 409 on a work stored released, or retired, writing nothing, and `step` a 404 on a work
-not stored. A hand-started work that reads `released` only for having no step left takes both: its
-session can add the step it missed. Both answer `{ key, track }`, `track` as a view carries it, never the list. `session`,
+`done` is the browser's one write to a track: the Done beside a step's link in Flow's "On you
+now", by the cookie or the secret. It ticks a step that reads `you` by its link (held by `you`,
+stored waiting with an https `open`, not done, its `waitsOn` naming no step not stored and no loop),
+as a move to `done` does, dropping its reason and link; any other step is a 409, an unknown one a
+404. Like every mission write it publishes `missions` on the daemon-wide stream, so every
+open view follows.
+
+All three are a 409 on a work stored released, or retired, writing nothing, and `step` and `done` a
+404 on a work not stored. A hand-started work that reads `released` only for having no step left takes `track` and `step`: its
+session can add the step it missed. All three answer `{ key, track }`, `track` as a view carries it, never the list. `session`,
 `{ id?, under? }` with `under` at most 8 `{ pid, procStart }`, names the caller: on `track`, the
 session the watcher's snapshot lists as the nearest process in `under`, by pid and start, else
 under `id`.
@@ -2218,19 +2242,43 @@ it keeps a retired work, or one released over a day ago, on the list, and a prun
 whatever its `retiredAt`.
 
 `?steps=1` on `GET /api/mission/:key` and `GET /api/missions` gives each view `steps`, `[]` for a
-work with none: every stored step with `n`, its place from 1, `doneAt` as read, and `reads`,
-derived on every read and never stored, the first rule that holds:
+work with none: every stored step with `n`, its place from 1, `doneAt` as read, `open` only when
+it is https, and `reads`, derived on every read and never stored, the first rule that holds
+(ADR 168):
 
 - `done`: stored done; a merge step naming a PR when its latest fact reads `merged`, whatever its
   stored state, its `doneAt` then the fact's `mergedSeenAt`, the time the board first recorded
   it merged, kept by every later fact.
 - `broken`: a `step:` link to a work or step not stored, or a chain of links over steps not done
   that comes back to this one.
+- a retired work (its `retiredAt` parses), whoever holds the step and whatever it waits on:
+  `nobody` on the current step, `to-come` on every later one. It asks nothing (ADR 147).
+- `you`, by its link: holder `you`, stored waiting with an https `open`, wherever it sits.
 - `agent`: stored now (never on a merge step naming a PR).
+- `you`, by a round: the current step, holder `you`, while a round of the work waits on the PM
+  (the round `waiting` names).
 - `held`: a link to another work's step not done.
 - `clock`: a date not yet begun, local time; or holder `clock` and no date to wait on.
-- `you`: holder `you`, and the current step or stored waiting.
-- `to-come`: anything else, a link to a done step and a date begun included.
+- the current step, holder `you`, asking nothing: `preparing`
+  while a session holds the work and the session watcher's snapshot lists it `busy` (with the
+  watcher down, heard from inside the 15-minute silence limit); else `queued` while its launch is
+  queued; else `idle` while a session holds it, neither parked nor stalled; else `nobody` (no
+  session, ended, parked or stalled).
+- `to-come`: anything else, every later step whoever holds it, a link to a done step and a date
+  begun included.
+
+A step reading `you` also carries `opens`, what a click on it opens, link first:
+
+```
+opens = [ { kind: 'link', href, label: 'GitHub' | 'Link', host },   // its `open`; GitHub only
+                                                                     // on the host github.com
+          { kind: 'board', href: '/b/<board>#round:<n>', label: 'Board' } ]   // while a round is owed
+```
+
+A step reading `you` by its link puts its work at `needs-you` on Missions and in the missions
+notification, as an owed round does, and Done (`POST /api/mission/:key/step/:id/done`, above)
+ticks it, the browser's one write to a track. The PM's current step stored waiting with no `open`
+and no round owed reads as its session does, its `reason` kept for the view to show.
 
 A step whose `waitsOn` is a `step:` form also carries `link`, resolved by the server so no reader
 parses the wait again; one waiting on a date, on free text or on nothing carries no `link` field:
@@ -2395,7 +2443,7 @@ away origin once the away name is not the one it was opened on, and any stream w
 cookie or the secret header, does not hold under the secret as it is now. A missing or empty secret
 ends it at the second heartbeat that finds it so.
 
-Five named events. `round` and `submitted` carry the page's own copy of the board, the same bytes a served
+Six named events. `round` and `submitted` carry the page's own copy of the board, the same bytes a served
 page inlines as `#board-data` (ADR 122), so a client can diff against its own last-known copy, plus
 enough to apply the push without a reload. That copy is the stored board less `cwd`, the daemon-only
 fields, and every html block's `html`, wherever the block sits; the block keeps its `sha`, which is
@@ -2407,7 +2455,14 @@ event: round          data: { round, mode: 'new-round' | 'amend', blockIds, html
 event: submitted      data: { round, board, html }
 event: awaitExpired   data: { round }
 event: deadline       data: { round, awaitDeadline, reopened? }
+event: missions       data: { key, now }      // the daemon-wide one, relayed as is
 ```
+
+`missions` is the daemon-wide stream's ("The daemon-wide stream"), relayed so a tab on a stream of
+its own hears it as one on the shared worker does: a page drawing a track bar re-reads it alone
+(`GET /b/:boardId?track`) when `key` is its board's work or null. A connect reads no bar, so a
+step that moved while the tab was away shows at the next `missions` or a reload; a saved copy
+never re-reads.
 
 `watcher` is the first thing the stream sends, ahead of any of the others, on every open and
 every reconnect alike: a server-minted id naming this one connection (CONTEXT.md "Watcher"), which
@@ -2550,6 +2605,8 @@ data: { to: null, event: '<name>', data }                  // a daemon-wide even
 data: { to: '<watcher>', event: 'watcher', data: { id, tab, version } }  // a tab's Watcher, ahead of its pushes
 data: { to: '<watcher>', event: '<name>', data }           // that Watcher's board event, as on /events
 ```
+
+The worker hands every board tab the daemon-wide `missions` too, as its own `/events` relays it.
 
 The worker registers each board tab with `POST /api/stream/:id/watch { tab, board, held }`; the
 daemon subscribes a Watcher on that board, writes its `watcher` frame down the stream and answers

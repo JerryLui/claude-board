@@ -3,8 +3,11 @@
 // another work's step, a done step that waited on one, a wait on a released work's step, a
 // broken link, a free-text wait two works share, a work all done, a trackless work in Needs
 // you, PR chips naming repos too long for a card or a done step's row, a hand-started work parked with
-// a wait and no reason on its current step, a track long enough that the card's
-// folded bar drops stops into its "+N", and the timer on. Test support for
+// a wait and no reason on its current step, a 14-step track long enough that the card's
+// folded bar and its Flow line drop stops into their "+N", with a wait into that fold and one
+// out of it, a step waiting by its GitHub link while its round is owed, a later step waiting by a
+// link elsewhere, an agent's step on a work owing a round, the PM's next step under a busy
+// session, an idle one and a launch queued, and the timer on. Test support for
 // test/browser-check-missions.mjs, not a check.
 
 import { deadPid } from './support.mjs';
@@ -20,7 +23,13 @@ export const TRACK_KEYS = {
   hand: 'LOCAL_CLEANUP',
   long: 'DATA_MIGRATION',
   released: 'OLD_SEARCH',
+  preparing: 'SEARCH_TUNING',
+  idle: 'PDF_EXPORT',
+  queued: 'AUDIT_LOG',
 };
+
+// The links the PM's waiting steps give, one on GitHub and one elsewhere.
+const STEP_LINKS = { github: 'https://github.com/o/service/pull/90', other: 'https://console.example.com/billing' };
 
 // The free text two works wait on, spelled differently by each.
 export const SHARED_WAIT = 'The database move';
@@ -43,8 +52,9 @@ const ROUNDS = [
 ];
 
 /** Fills a scratch daemon's empty store; `post(route, body)` posts with its secret. Answers
- * `{ tracked, untracked }`: the ids of two boards of the same three rounds (an ordinary one, a
- * full-page one, one asking), the first linked to the `you` work, the second to no work. */
+ * `{ tracked, untracked, agent }`: the ids of two boards of the same three rounds (an ordinary
+ * one, a full-page one, one asking), the first linked to the `you` work, the second to no work,
+ * and of the board asking on the `agent` work. */
 export async function seedTrackFixture(post) {
   await post('/api/pomodoro/settings', { enabled: true });
 
@@ -74,7 +84,7 @@ export async function seedTrackFixture(post) {
     done('p3', 'Infra: logins, alerts, backups', 'apply', 11), done('p4', 'Infra: query log to the new region', 'apply', 10),
     done('p5', 'Service: preview copies merged', 'merge', 9), done('p6', 'Deployed to test, then production', 'deploy', 8),
     done('p7', 'Alert channel renamed', 'click', 7), done('p8', 'One-time script path proved on test', 'script', 6),
-    st('sweep', 'Merge the sweep fix', 'merge', 'you', { state: 'waiting', reason: 'pick the review depth', pr: 'https://github.com/o/service/pull/90' }),
+    st('sweep', 'Merge the sweep fix', 'merge', 'you', { state: 'waiting', reason: 'pick the review depth', pr: 'https://github.com/o/service/pull/90', open: STEP_LINKS.github }),
     st('slowlog', 'Slow-query log on production', 'apply', 'you', { reason: 'your yes on the infra PR' }),
     st('script', 'One-time script path on production', 'script', 'agent'),
     st('wave', 'Service wave on the new database', 'deploy', 'other', { waitsOn: SHARED_WAIT }),
@@ -103,7 +113,7 @@ export async function seedTrackFixture(post) {
     done('c1', 'Instance drained', 'script', 5),
     st('wait', 'Location check', 'check', 'clock', { waitsOn: 'date:2099-01-01', reason: 'after 18:00 today' }),
     st('drop', 'Drop the instance', 'script', 'agent', { waitsOn: SHARED_WAIT.toLowerCase() }),
-    st('confirm', 'Confirm the bill', 'click', 'you'),
+    st('confirm', 'Confirm the bill', 'click', 'you', { state: 'waiting', reason: 'approve it in the console', open: STEP_LINKS.other }),
   ] });
 
   await post(`/api/mission/${K.broken}`, { title: 'Roles and permissions', state: 'working', phase: 'landing' });
@@ -111,7 +121,7 @@ export async function seedTrackFixture(post) {
     done('r1', 'Build', 'script', 4), done('r2', 'Review', 'check', 3),
     st('rerun', 'Rerun the ledger', 'script', 'other', { waitsOn: `step:${K.agent}/nope` }),
     st('merge', 'Merge roles', 'merge', 'agent'),
-    st('deploy', 'Deploy roles', 'deploy', 'agent'),
+    st('deploy', 'Deploy roles', 'deploy', 'agent', { waitsOn: `step:${K.long}/t12` }),
   ] });
 
   await post(`/api/mission/${K.allDone}`, { title: 'Usage ledger schema', state: 'working', phase: 'landing' });
@@ -121,9 +131,10 @@ export async function seedTrackFixture(post) {
 
   const KINDS = ['script', 'check', 'deploy', 'apply', 'merge', 'click'];
   await post(`/api/mission/${K.long}`, { title: 'Data migration, table by table', state: 'working', phase: 'direct' });
-  await post(`/api/mission/${K.long}/track`, { steps: Array.from({ length: 20 }, (_, i) => (i < 2
+  await post(`/api/mission/${K.long}/track`, { steps: Array.from({ length: 14 }, (_, i) => (i < 2
     ? done(`t${i + 1}`, `Table ${i + 1} copied`, 'script', 3 - i)
-    : st(`t${i + 1}`, `Table ${i + 1} copied`, KINDS[i % KINDS.length], i === 2 ? 'agent' : 'other', i === 2 ? { state: 'now' } : {}))) });
+    : st(`t${i + 1}`, `Table ${i + 1} copied`, KINDS[i % KINDS.length], i === 2 ? 'agent' : 'other',
+      i === 2 ? { state: 'now' } : i === 13 ? { waitsOn: `step:${K.agent}/ledger` } : {}))) });
 
   await post(`/api/mission/${K.trackless}`, { title: 'Mail templates', state: 'working', phase: 'grill',
     waitingOn: 'round 2 of the grill', next: 'write the footer copy', summary: 'Grilling the template copy.',
@@ -142,7 +153,24 @@ export async function seedTrackFixture(post) {
     st('x2', 'Prune the branches', 'script', 'you', { state: 'waiting', waitsOn: 'the release window' }),
   ] });
   await post(`/api/mission/${K.hand}`, { title: 'Local cleanup' });
-  await post('/api/sessions', { intervalMs: 600000, sessions: [] });
+
+  // A round owed on the agent's work, whose next step is the agent's.
+  await post('/api/board', { title: 'Numbered SQL files: the production copy', mission: K.agent, blocks: [
+    { kind: 'question', prompt: 'C. Copy production on Thursday?', widget: 'single', options: [{ label: 'Thursday' }, { label: 'Later' }] },
+  ] });
+
+  // The PM's next step under a session the watcher lists busy, one it lists idle, and a launch queued.
+  const mine = (id, label) => [st(id, label, 'click', 'you', { reason: 'nothing asked yet' }), st(`${id}-after`, 'Ship it', 'deploy', 'agent')];
+  const sessions = [];
+  for (const [key, title, status] of [[K.preparing, 'Search tuning', 'busy'], [K.idle, 'PDF export', 'idle']]) {
+    await post(`/api/mission/${key}`, { title, state: 'working', phase: 'direct' });
+    await post(`/api/mission/${key}/session`, { pid: process.pid, id: `sess-${key}` });
+    await post(`/api/mission/${key}/track`, { steps: mine('weights', `Approve the ${title.toLowerCase()}`) });
+    sessions.push({ id: `sess-${key}`, pid: process.pid, procStart: '2026-12-14T08:00:00Z', kind: 'bg', jobId: null, cwd: '/Users/pm/work', login: null, name: null, status, reason: null });
+  }
+  await post(`/api/mission/${K.queued}`, { title: 'Audit log', state: 'queued', phase: 'direct' });
+  await post(`/api/mission/${K.queued}/track`, { steps: mine('brief', 'Read the audit brief') });
+  await post('/api/sessions', { intervalMs: 600000, sessions });
 
   return boards;
 }

@@ -3016,7 +3016,7 @@ async function main() {
     ...['ensure', 'pause', 'resume', 'reset', 'settings', 'preview', 'notifyTest', 'forward', 'restart'].map(a => `POST /api/pomodoro/${a}`),
     ...['watch', 'unwatch', 'beat'].map(a => `POST /api/stream/:id/${a}`),
     ...['order', 'recheck'].map(a => `POST /api/mission/:key/${a}`),
-    'POST /api/session/:id/order', 'POST /api/store/prune',
+    'POST /api/mission/:key/step/:id/done', 'POST /api/session/:id/order', 'POST /api/store/prune',
   ]);
   const SECRET_READ_ROUTES = /^GET \/api\/(board\/:id\/(wait|read)|binding|mission\/:key)\b/;
   const OPEN_ON_LOOPBACK = /^GET \/(api\/health|signin\/)/;

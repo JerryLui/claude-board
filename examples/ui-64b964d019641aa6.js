@@ -9334,11 +9334,13 @@
     });
   }
 
-  /** The linked work's track bar as the page a catch-up read draws it (src/server.mjs's
-   * handleGetPage): this page's replaced by it, added above the rounds when the work gained
-   * a track, removed when the page read draws none. */
-  function applyRoundTrack(doc) {
-    var fresh = doc.querySelector('div.round-track');
+  /** The linked work's track bar as a read of the daemon drew it, 'fresh' (null where it
+   * drew none), read when 'stamp' (trackReads) was: this page's replaced by it, added above
+   * the rounds when the work gained a track, removed when the read draws none. A read issued
+   * before the bar now shown leaves it. */
+  function applyRoundTrack(fresh, stamp) {
+    if (stamp < trackShown) return;
+    trackShown = stamp;
     var shown = document.querySelector('div.round-track');
     if (!fresh) {
       if (shown) shown.replaceWith();
@@ -9350,6 +9352,50 @@
       var rounds = document.querySelector('div#blocks');
       if (rounds) rounds.parentElement.insertBefore(copy, rounds);
     }
+  }
+
+  // How many reads of the track bar this tab has issued, a catch-up's included, and the
+  // stamp of the one it shows: the two paths answer out of order, and a bar read earlier
+  // never replaces one read later.
+  var trackReads = 0;
+  var trackShown = 0;
+  var trackInFlight = false;
+  var trackPending = false;
+
+  /** Reads the linked work's track bar alone (src/server.mjs's handleGetPage, '?track')
+   * and draws it (applyRoundTrack): on each 'missions' event for this board's work or the
+   * session watcher, and on a connect that skips the catch-up, so a send, a step that moves
+   * and a session that starts or stops working each redraw it without a reload, missed or
+   * not. One read at a time; an event while one is out reads
+   * once more after it. */
+  function refreshRoundTrack() {
+    if (readonly) return;
+    if (trackInFlight) { trackPending = true; return; }
+    trackInFlight = true;
+    var stamp = ++trackReads;
+    fetch('/b/' + encodeURIComponent(boardId) + '?track').then(function (r) {
+      if (!r.ok) throw new Error('track read failed: ' + r.status);
+      return r.text();
+    }).then(function (text) {
+      var wrap = document.createElement('div');
+      wrap.innerHTML = text;
+      applyRoundTrack(wrap.querySelector('div.round-track'), stamp);
+    }).catch(function () {
+      // The bar stays as drawn; the next event or connect reads it again.
+    }).then(function () {
+      trackInFlight = false;
+      if (!trackPending) return;
+      trackPending = false;
+      refreshRoundTrack();
+    });
+  }
+
+  /** A 'missions' event's 'key' touches this page's bar: on a board linked to a work, that
+   * work's key or null (the session watcher or a tab card); on a board linked to none yet,
+   * any key, which a hand-started work's first track write may link. */
+  function touchesRoundTrack(data) {
+    var key = data && typeof data.key === 'string' ? data.key : null;
+    return board.mission ? key === null || key === board.mission : key !== null;
   }
 
   function resync() {
@@ -9378,6 +9424,7 @@
     // whichever happens to land second (dropping by arrival would throw away the
     // FRESHER snapshot whenever the older one answered first).
     var issued = ++resyncIssued;
+    var trackStamp = ++trackReads;
     // With every stage held (src/server.mjs's handleGetPage): this tab holds its
     // stages already, so reading them again would load the page twice. A stage the
     // catch-up brings in that this tab does not hold is filled by fillHeldStages,
@@ -9399,7 +9446,7 @@
       var node = doc.querySelector('script#board-data[type="application/json"]');
       if (!node) return;
       var fresh = JSON.parse(node.textContent);
-      applyRoundTrack(doc);
+      applyRoundTrack(doc.querySelector('div.round-track'), trackStamp);
       if (drawnBoard) board = drawnBoard;
       applyResync(fresh, doc);
       drawnBoard = null;
@@ -9534,7 +9581,7 @@
   };
 };
     var es = openSharedStream({
-      worker: "/api/stream/worker-222a408323ef43d6.js",
+      worker: "/api/stream/worker-a7812f83e6159290.js",
       fallback: '/api/board/' + boardId + '/events?stages=held',
       board: boardId,
       held: true,
@@ -9563,12 +9610,23 @@
     // the same missed nothing: a load or a Back/Forward restore reads the board once,
     // not twice. One with no version, from a daemon before it, catches up, and so does
     // a tab a push threw partway on (drawnBoard), whose copy matches what it never drew.
+    // A board linked to a work still reads its track bar alone on a connect that skips the
+    // catch-up: the daemon replays no 'missions' event the tab missed while it was away.
     es.addEventListener('watcher', function (ev) {
       var joined = null;
       try { joined = JSON.parse(ev.data); } catch (e) { /* malformed: catch up; the next reconnect reports */ }
       if (joined) { attendedWatcherId = joined.id; reportAttended(); }
-      if (!drawnBoard && joined && typeof joined.version === 'string' && joined.version === boardVersion(JSON.stringify(board))) fillHeldStages();
-      else resync();
+      if (!drawnBoard && joined && typeof joined.version === 'string' && joined.version === boardVersion(JSON.stringify(board))) {
+        fillHeldStages();
+        if (board.mission) refreshRoundTrack();
+      } else resync();
+    });
+    // A daemon-wide event a board tab hears (src/stream-worker.mjs's BOARD_TAB_DAEMON_EVENTS):
+    // a work changed, so the bar is read again when it may be this board's.
+    es.addEventListener('missions', function (ev) {
+      var data = null;
+      try { data = JSON.parse(ev.data); } catch (e) { /* unreadable: no key, so a board linked to a work reads its bar again and an unlinked one does not */ }
+      if (touchesRoundTrack(data)) refreshRoundTrack();
     });
     // A push that cannot be read or throws partway never breaks the page: the board as
     // drawn before it is kept for the next catch-up (drawnBoard), and a 'submitted' push

@@ -367,7 +367,7 @@ shown. _Avoid_: tile, row.
 **Mission state**: the column a Mission shows in, derived on every read: needs you, working,
 waiting, parked, stalled or released. Between merge and Released a Mission is working, or needs you
 while a release step waits on the person. Needs you is any linked board whose newest round is
-still open and asks the person a question or was posted Awaited, a Lapsed one included, or holding such a round a hand-over reopened, behind a later round or not; waiting is the Mission waiting on
+still open and asks the person a question or was posted Awaited, a Lapsed one included, or holding such a round a hand-over reopened, behind a later round or not, or a Step of the person's waiting by its link (see Step), which holds no launch slot; waiting is the Mission waiting on
 something else (a check, another PR, a Queued launch). A parked Mission, its session ended on purpose
 while its work waits (a spin-down, the person's hold, a date, another PR), parked as that
 session's last act, shows in its own column with what it waits for, or under needs you tagged
@@ -455,7 +455,7 @@ mission.
 
 **Track**: a Mission's landing steps, in order: at most 20 Steps on its record, set and moved by
 any session through the track skill's command (`bin/track.mjs`), which shows it too; the browser
-only reads it.
+only reads it, save Done beside a Step's link in Flow's "On you now", which ticks that Step.
 Its current Step is the first not done. Set at a grill's close from the spec's Runbook when that
 holds two or more landing steps; the build's own stages are not Steps. _Avoid_: stage (a
 rendered mock), strip (the screenshot viewer), runbook (the spec's section it is set from),
@@ -464,16 +464,26 @@ pipeline, plan.
 **Step**: one landing step of a Track: its kind (merge, apply, deploy, script, click or check),
 its holder, who moves it (the person, an agent, the clock or other work), its state (done, now,
 waiting or to come; now only marks that an agent is on it), and optionally a PR, a reason and
-what it waits on: a Step of this or another Mission, a date, or free text. A merge Step naming a
-PR reads done once the Session watcher's facts show the PR merged, whatever a session writes. A
-wait naming a Step that does not exist, or one that loops back to itself, reads broken link and is
-never refused. _Avoid_: stage, task, phase (grill, direct or landing), milestone.
+what it waits on: a Step of this or another Mission, a date, or free text; a Step the person
+holds stored waiting may carry its link (`open`), the https page where the person does it. A merge
+Step naming a PR reads done once the Session watcher's facts show the PR merged, whatever a session
+writes. A wait naming a Step that does not exist, or one that loops back to itself, reads broken
+link and is never refused. A Step reads on the person, yellow, only while there is something to
+open: a round of its Mission waiting on the person while it is the person's current Step, or its
+link, wherever it sits; a retired Mission's never. The person's current Step with neither reads
+the session: Agent preparing it while busy, Queued, Agent idle while open, else No agent on it.
+A retired Mission's current Step reads No agent on it whoever holds it. Every later Step is grey
+whoever holds it. _Avoid_: stage, task, phase (grill, direct or landing),
+milestone.
 
 **Track bar**: a Track drawn as stops, each its kind's icon, the current one larger, its holder
 and state told apart by icon, fill and a dashed edge, never by colour alone; one vocabulary on a
-Mission card, a round's page, the Track page and Flow. Folded on a card (done Steps a count, the
-current stop and up to seven after it, then a count of the rest), full elsewhere. It opens the
-Track page. _Avoid_: progress bar, stepper, strip, segment bar.
+Mission card, a round's page, the Track page and Flow, each reading a Step the same off the
+Session watcher's snapshot; a round's page redraws its bar as the Track moves, a saved copy never. Done Steps
+fold to a stack of green circles carrying their count on a card and on Flow, where a click or the
+keyboard opens them in place. Folded on a card (the done stack, the current stop and up to seven
+after it, then a count of the rest), full on a round's page and the Track page. It opens the Track
+page. _Avoid_: progress bar, stepper, strip, segment bar.
 
 **Track page**: one Mission's page of its Track: done of the total, and how many Steps wait on
 the person, on other work and on the clock; the full Track bar; then every Step in order, done
@@ -483,10 +493,16 @@ one too. _Avoid_: timeline page, detail page, mission page.
 
 **Flow**: the tab of the Top bar drawing each unreleased Mission with a Track as one line of
 stops, with an arrow from a Step to each Step of another Mission that waits on it and one dashed
-line for Steps waiting on the same free text. Above the lines, "On you now" lists every Step
-waiting on the person, then every Mission without a Track in needs you; "Moving without you"
-lists the current Step of each other tracked Mission. Missions with no Track are counted under
-the lines. _Avoid_: graph, dependency map, gantt, overview.
+line for Steps waiting on the same free text. A line that waits on the person, by a Step on the
+person or a round owed, is yellow and leads, its button (Board, GitHub or Link) under the stop that
+waits. Above the lines, "On you now" lists each such Mission, with its buttons and Done beside a
+link's, then every Mission without a Track in needs you; "Moving without you" the current Step of
+each other tracked Mission that an agent, the clock or other work moves, or the person's while an
+agent prepares it or its launch is Queued; "Nobody on it", drawn only with rows, the person's
+current Steps that no agent works on and every retired Mission's current Step. A yellow stop, button or row opens its round or its link;
+any other click on a line opens its Mission's board at the newest round, and a row of "Nobody on
+it", a Mission with no board or "<n> of <N>" the Track page. Later Steps past eleven columns fold
+into "+N", a yellow Step never. Missions with no Track are counted under the lines. _Avoid_: graph, dependency map, gantt, overview.
 
 **Session watcher**: the process outside the board that posts the running sessions to the daemon
 every interval; the board reads no agent's folder itself. Two missed intervals read it down, and

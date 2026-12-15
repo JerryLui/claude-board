@@ -299,15 +299,15 @@ export function createSessionList({ now = Date.now, onChange = () => {} } = {}) 
 
     /** The latest snapshot as the missions read a bound session's liveness from it
      * (src/missions.mjs `missionView`, ADR 36) and a PM's tab from a background session
-     * (`liveCounts`, ADR 149): `{ at, sessions: [{ id, pid, procStart, kind, since }] }`,
-     * `at` the snapshot's time and `since` when a snapshot first listed that
+     * (`liveCounts`, ADR 149) and whether it works (`sessionBusy`): `{ at, sessions: [{ id,
+     * pid, procStart, kind, status, since }] }`, `at` the snapshot's time and `since` when a snapshot first listed that
      * session in that process, both in ms; null while the watcher reads down, or before its
      * first snapshot since the daemon started. */
     listed() {
       if (!isUp() || lastAt === null) return null;
       return {
         at: lastAt,
-        sessions: sessions.map(s => ({ id: s.id, pid: s.pid, procStart: s.procStart, kind: s.kind, since: firstListed.get(listKey(s)) ?? lastAt })),
+        sessions: sessions.map(s => ({ id: s.id, pid: s.pid, procStart: s.procStart, kind: s.kind, status: s.status, since:firstListed.get(listKey(s)) ?? lastAt })),
       };
     },
 
