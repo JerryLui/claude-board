@@ -1070,6 +1070,30 @@ async function main() {
     assert.deepEqual([v.view, v.waiting], ['needs-you', { board: late.id, round: 1, postedAt: late.at }]);
   });
 
+  await check('every Merge or Fire button on a mission\'s view carries its own round\'s posting time, on a board whose round is not the one the card opens too', () => {
+    const dir = scratchHome('actions-posted-at');
+    const now = Date.now();
+    const actionBoard = (boardId, at, action) => {
+      const link = seedBoard(dir, boardId, at, [{}]);
+      const file = path.join(dir, 'boards', `${boardId}.json`);
+      const board = JSON.parse(readFileSync(file, 'utf8'));
+      board.blocks[0].action = action;
+      writeFileSync(file, JSON.stringify(board));
+      return link;
+    };
+    const merge = actionBoard('b_mergeearly', now - minutes(20), 'merge');
+    const fire = actionBoard('b_fireearly', now - minutes(10), 'fire');
+    const waiting = actionBoard('b_waitinglate', now, 'merge');
+    seed(dir, 'POSTED_AT', { boards: [merge, fire, waiting], session: { pid: 3000, startedAt: iso(now), seenAt: iso(now) } });
+    const v = missionsOverview({ home: dir, now, isAlive: () => true }).missions.find(m => m.key === 'POSTED_AT');
+    assert.deepEqual(v.waiting, { board: waiting.id, round: 1, postedAt: waiting.at });
+    assert.deepEqual(v.actions.map(a => [a.kind, a.board, a.postedAt]), [
+      ['merge', merge.id, merge.at],
+      ['fire', fire.id, fire.at],
+      ['merge', waiting.id, waiting.at],
+    ]);
+  });
+
   await check('the card\'s Fire comes only from the newest round of each session on a board, and needs you from that round or a reopened one (held in check-mission-board.mjs): an older page left asking, never reopened, holds neither, and one session is one poster by its id or its process start to the second', () => {
     const dir = scratchHome('newest-page');
     const now = Date.now();
