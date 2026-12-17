@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **A hand-edited board with a null option opens, search reads only changed board files, and
+  the Boards list's rows are built once per change**: a stored board's options that are not
+  objects are dropped where the file is read, so its page, search and a later post no longer
+  fail on it. `GET /api/search` reads the board summaries, which now carry each question's
+  prompt and answer, so a repeated search over an unchanged store reads no board file. The
+  Boards list's rows are kept per filter and built again only once a board changes or a wait
+  lapses.
 - **Flow turns yellow only when you can act, and a click opens the thing to do (ADR 168)**: a
   step reads as on you only while there is something to open, a round of its work's boards
   waiting on your answer or a link its session gave with the step (`track step <key> <id>

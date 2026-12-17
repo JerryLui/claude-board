@@ -406,7 +406,7 @@
       // already allow), so its answer has to reach applySubmit's answerable
       // set and buildPacket the same way a context/compare-nested question's
       // does.
-      (b.options || []).forEach(o => visit(o.block));
+      (b.options || []).forEach(o => visit(o && o.block));
     }
     if (b.kind === 'compare') {
       visit(b.left?.block);

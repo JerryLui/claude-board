@@ -72,7 +72,7 @@ import { createHandoffStore, handoffTarget, recoveryCommand, awayCommand, HANDOF
 import { createSigninStore, signinRefusal, startSignin, SIGNIN_STARTED_PAGE, SIGNIN_SPENT_PAGE } from './signin-link.mjs';
 import { createBoard, addRound, amendRound, abandonOpenRounds, roundOwnedBy, roundFolder, folderOfRound, handOverRounds, applySubmit, buildPacket, roundAnswers, dropResolved, resolveComments, questionBlocks, SUPPRESSED, ANSWERS_DELIVERED, roundContentDrifted } from './board.mjs';
 import { renderBoardPage, roundTrackMarkup, renderRoundSection, renderBlock, groupCommentsByBlock, renderRefusalPage, renderListFromElsewherePage, renderSignInPage, boardForClient, holdStages, holdAllStages, holdRoundsOffScreen, renderStageFrames, stageShas, CSP, INDEX_CSP, SIGN_IN_CSP } from './render.mjs';
-import { buildThreadIndex, renderFlowPage, renderIndexPage, renderMissionsPage, renderTrackPage, renderThreadRows, folderName } from './indexpage.mjs';
+import { renderFlowPage, renderIndexPage, renderMissionsPage, renderTrackPage, folderName } from './indexpage.mjs';
 // The one shape rule for "is this round a full-viewport page" (ADR.md entry 33),
 // imported rather than restated so the push path and the page path can never
 // disagree about what a page round is -- see buildRoundPushPayload below.
@@ -84,6 +84,7 @@ import { resolveRefRoots, probeFolderRead } from './resolve.mjs';
 import { createStrandedWatch } from './stranded.mjs';
 import { createMissionWatch } from './mission-watch.mjs';
 import { createMissionsCache } from './missions-cache.mjs';
+import { createIndexRows } from './index-rows.mjs';
 import { MAX_POST_BYTES, MAX_DRAINED_BYTES, MAX_SUBMIT_BYTES, postTooLargeMessage } from './post-limit.mjs';
 import { activityMinMs } from './activity.mjs';
 import { getMissionView, missionView, workTrack, upsertMission, setTrack, moveStep, tickStep, launchMission, bindSession, joinMission, leaveMission, leaverHandedOver, recordReopened, sessionMatches, sameStart, addOrder, ackOrder, seenOrder, resentOrder, linkBoard, missionBoardId, recordFire, recordPrFacts, assertMissionKey, SAFE_MISSION_KEY } from './missions.mjs';
@@ -3994,6 +3995,8 @@ export function createRequestHandler({ home = boardHome(), secret: pinnedSecret,
   // `GET /api/waiting` and the waiting count every write publishes (see
   // `createWaitingRows`), over this handler's store.
   const waitingCache = createWaitingRows(home);
+  // The Boards list's rows, per filter, for `GET /api/index/rows` and `GET /boards`.
+  const indexRows = createIndexRows({ home });
   // When each round last had an activity report accepted (`handleActivity`), keyed by board
   // and round. Per handler like the caches above; in memory only, so a restart forgets it
   // and lets one report through early, which moves a deadline once more and nothing else.
@@ -4158,11 +4161,11 @@ export function createRequestHandler({ home = boardHome(), secret: pinnedSecret,
         // them: the box on this page filters the thread list on session identity alone
         // (title, project folder, cwd, thread id), all of which buildThreadIndex has
         // extracted. `GET /api/search` remains the full-text route over board bodies.
-        const threads = buildThreadIndex(boardSummaries(home));
+        const rowsHtml = indexRows.rows(query);
         // INDEX_CSP, not the board CSP: the search box is a plain GET form back to
         // this same route, and `form-action 'none'` makes the browser refuse to
         // submit it. See render.mjs's comment on INDEX_CSP.
-        return sendHtml(res, 200, renderIndexPage({ threads, query, pomodoroEnabled, waitingCount }), {
+        return sendHtml(res, 200, renderIndexPage({ rowsHtml, query, pomodoroEnabled, waitingCount }), {
           'content-security-policy': INDEX_CSP,
         });
       }
@@ -4176,14 +4179,14 @@ export function createRequestHandler({ home = boardHome(), secret: pinnedSecret,
       // entry 77, amended by 87): the index already holds `GET /api/events`; giving these rows their own
       // live connection per open tab costs more than being at most one tick behind.
       //
-      // The same renderer `GET /boards` uses, off the same board summaries, so what a poll
-      // patches in can never disagree with what the page was served with -- and none of
-      // the page around it: no styles, no script, no board bodies. A poll against an
-      // unchanged store parses no board file, and a wait that lapsed since the last poll
-      // reads lapsed on this one: the summaries settle the clock at each read.
+      // The same rows `GET /boards` serves (src/index-rows.mjs), so what a poll patches in
+      // can never disagree with what the page was served with -- and none of the page
+      // around it: no styles, no script, no board bodies. A poll against an unchanged store
+      // parses no board file and builds no rows, and a wait that lapsed since the last poll
+      // reads lapsed on this one.
       if (req.method === 'GET' && url.pathname === '/api/index/rows') {
         const query = url.searchParams.get('q') || '';
-        return sendJson(res, 200, { html: renderThreadRows({ threads: buildThreadIndex(boardSummaries(home)), query }) });
+        return sendJson(res, 200, { html: indexRows.rows(query) });
       }
 
       // Beside `/api/search` because it is the same kind of thing: a read across the store,
