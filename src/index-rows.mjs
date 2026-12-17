@@ -6,6 +6,7 @@
 // built from and the soonest such lapse is still ahead.
 
 import { boardHome, boardSummaries } from './store.mjs';
+import { roundIsAwaitedOpen } from './badge.mjs';
 import { buildThreadIndex, renderThreadRows } from './indexpage.mjs';
 
 const HELD_FILTERS = 32;
@@ -18,7 +19,7 @@ function soonestLapse(summaries) {
   let soonest = Infinity;
   for (const s of summaries) {
     for (const r of s.rounds) {
-      if (r.awaited !== true || r.status !== 'open' || !r.awaitDeadline) continue;
+      if (!(roundIsAwaitedOpen(r) && r.awaitDeadline)) continue;
       const at = Date.parse(r.awaitDeadline);
       if (at < soonest) soonest = at;
     }
@@ -33,9 +34,10 @@ export function createIndexRows({ home = boardHome(), now = Date.now, build = bu
   let held = { print: null, until: -Infinity, byQuery: new Map() };
   return {
     rows(query = '') {
-      const summaries = boardSummaries(home);
+      const nowMs = now();
+      const summaries = boardSummaries(home, nowMs);
       const print = summaries.map(s => `${s.id}:${s.stamp}`).join('|');
-      if (held.print !== print || now() >= held.until) {
+      if (held.print !== print || nowMs >= held.until) {
         held = { print, until: soonestLapse(summaries), byQuery: new Map() };
       }
       let html = held.byQuery.get(query);

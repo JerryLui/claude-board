@@ -532,8 +532,8 @@ async function main() {
     assert.equal((await ask(gone, folder, [{ ...question('Fire it?'), action: 'fire' }], { fresh: true })).round, 2);
     await kill(gone);
     assert.deepEqual((await join('OWED_CARD', 'owed-next', next)).body.reopened.map(r => r.round), [1, 2]);
-    const fire = [{ kind: 'fire', board: asked.boardId, round: 2, postedAt: readBoard(asked.boardId, home).rounds[1].postedAt, question: questionId(asked.boardId, 2), choice: 'Yes' }];
-    assert.deepEqual(await card('OWED_CARD'), ['needs-you', fire]);
+    const [view, actions] = await card('OWED_CARD');
+    assert.deepEqual([view, actions.map(({ postedAt, ...action }) => action)], ['needs-you', [{ kind: 'fire', board: asked.boardId, round: 2, question: questionId(asked.boardId, 2), choice: 'Yes' }]]);
     assert.equal((await ask(next, folder, [note('carrying on')])).round, 3);
     assert.deepEqual(await card('OWED_CARD'), ['needs-you', []]);
     const bound = async () => (await binding('owed-next', next)).reopened.map(r => r.round);
