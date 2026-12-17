@@ -30,7 +30,7 @@ import { holderChip } from '../src/track-bar.mjs';
 import { missionsOverview } from '../src/missions.mjs';
 import { styles } from '../src/styles.mjs';
 import { StandInEvent, fetchSettler, parseHTML, resolveComputedProperty } from './dom-stand-in.mjs';
-import { check, connectStream, deadPid, flush, openSseClient, runMain, secretHome, sessionCookieHeader, waitFor, writeStub, rawRequest, writeHeaders, pageHarness, postBoard } from './support.mjs';
+import { check, connectStream, deadPid, flush, openSseClient, runMain, secretHome, sessionCookieHeader, waitFor, writeStub, rawRequest, writeHeaders, pageHarness, postBoard as postAnyBoard } from './support.mjs';
 import { boardVersionOf } from '../src/browser-stream.mjs';
 
 const { loadBoardWithEventSource, loadIndexAgainstDaemon } = await pageHarness();
@@ -50,6 +50,13 @@ const settler = fetchSettler();
 async function post(route, body) {
   const r = await rawRequest(port, 'POST', route, { headers: writeHeaders(SECRET), body: JSON.stringify(body) });
   return { status: r.status, body: r.body ? JSON.parse(r.body) : null };
+}
+
+/** `postBoard`, storing a mission the body names first when there is none: a post names
+ * only a stored mission (ADR 169). */
+async function postBoard(boardPort, secret, body) {
+  if (body.mission && !readMission(body.mission, home)) assert.equal((await post(`/api/mission/${body.mission}`, {})).status, 200);
+  return postAnyBoard(boardPort, secret, body);
 }
 
 async function mission(key) {

@@ -3722,6 +3722,7 @@ async function main() {
   });
 
   await check('every board link an answer prints is on the origin it was asked on, whatever origin the board was posted on', async () => {
+    assert.equal((await rawRequest(port, 'POST', '/api/mission/PRINTED', { headers: writeHeaders(SECRET), body: '{}' })).status, 200);
     const linked = await postBoard(port, SECRET, {
       title: 'Printed links', mission: 'PRINTED', blocks: [{ kind: 'question', prompt: 'Printedlinks?', widget: 'single', options: [{ label: 'Yes' }] }],
     });
@@ -7418,6 +7419,7 @@ if (process.env.STUB_AFPLAY_DURATION_MS === 'until-killed') {
       assert.ok(!refused.body.includes('CANARY'), `a refusal echoes no name: ${refused.body}`);
       assert.equal((await rawRequest(wantPort, 'POST', '/api/sessions', { headers: writeHeaders(canarySecret), body: JSON.stringify(snapshot) })).status, 200);
       const round = await postBoard(wantPort, canarySecret, { ...questionRound, cwd: work, session: { pid: 61001, procStart: TAB_START } });
+      assert.equal((await rawRequest(wantPort, 'POST', '/api/mission/NAMED_WORK', { headers: writeHeaders(canarySecret), body: '{}' })).status, 200);
       await postBoard(wantPort, canarySecret, { ...questionRound, mission: 'NAMED_WORK' });
       const shown = JSON.parse((await rawRequest(wantPort, 'GET', '/api/missions', { headers: { [SECRET_HEADER]: canarySecret } })).body);
       assert.deepEqual(shown.tabs.map(t => [t.id, t.state, t.name, t.reason]), [['tab-canary', 'needs-you', name, null], ['job-canary', 'needs-you', null, reason]]);

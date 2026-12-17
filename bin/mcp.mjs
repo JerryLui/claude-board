@@ -119,8 +119,15 @@ function answerWatchText({ watch }) {
 // The mission tool's key rule: the store's `SAFE_MISSION_KEY` (src/store.mjs), spelled again
 // here because importing the store pulls the page assets, the mermaid engine among them, into
 // every shim. No environment names a mission: a board post names its session (below), and
-// the daemon links the board to the mission that session joined (ADR 141).
+// the daemon links the board to the mission that session joined (ADR 141), or to the one
+// `ask` names (ADR 169).
 const MISSION_KEY_RE = /^[A-Za-z0-9_-]{1,80}$/;
+
+/** The `mission` an `ask` names, sent as given: the daemon refuses a key that is malformed,
+ * stored under no mission, or not the posting session's own, naming it (ADR 169). */
+function missionField(mission) {
+  return mission === undefined || mission === null ? {} : { mission };
+}
 
 /** The folder a post names: this process's, or none once it is gone (a worktree removed after
  * its merge, which `process.cwd()` still answers with). A post naming none reads from its
@@ -758,6 +765,15 @@ const ASK_TOOL = {
           'open on the board it walks away from. Default false. A real boolean, never a quoted ' +
           'string: "false" is refused, not obeyed.',
       },
+      mission: {
+        type: 'string',
+        description:
+          'The key of the mission this round belongs to (letters, digits, - and _), linking its board to that mission so ' +
+          'the round shows on the mission\'s card. Pass it when you post for a mission\'s work from a process that is not ' +
+          'the mission\'s own session, as a stand-in poster does. A session bound to a mission needs none: its rounds land ' +
+          'on its mission\'s board, and naming that same mission changes nothing. Refused, posting nothing, when the key is ' +
+          'malformed, names no stored mission, or names a mission other than the one this session is bound to.',
+      },
     },
     required: ['title', 'blocks'],
   },
@@ -1126,7 +1142,7 @@ function createDeadlineError() {
  * that gave up waiting still leaves the next one something to join, and a post that has
  * genuinely failed leaves the session clean for the next call to retry rather than
  * wedging the thread forever. */
-async function postThisRound(session, title, blocks, wait, fresh) {
+async function postThisRound(session, title, blocks, wait, fresh, mission) {
   // What this call IS, as the daemon keys it: title, blocks, wait — no board id, because
   // the first post has none to be scoped by. Computed once, up front: both the join below
   // and the push at the end need it.
@@ -1217,7 +1233,7 @@ async function postThisRound(session, title, blocks, wait, fresh) {
     const creating = (async () => {
       const posted = await httpJson(
         'POST', `${BASE_URL}/api/board`,
-        { title, blocks, wait: Boolean(wait), noWait, movingDeadline: true, cwd: postCwd(), thread: session.thread ?? null, requestId: createRequestId, ...(newConversation ? { fresh: true } : {}), ...sessionField() },
+        { title, blocks, wait: Boolean(wait), noWait, movingDeadline: true, cwd: postCwd(), thread: session.thread ?? null, requestId: createRequestId, ...(newConversation ? { fresh: true } : {}), ...missionField(mission), ...sessionField() },
         { timeoutMs: CREATE_TIMEOUT_MS }
       );
       session.boardId = posted.boardId;
@@ -1282,7 +1298,7 @@ async function postThisRound(session, title, blocks, wait, fresh) {
       // `cwd` on every round: a mission's board reads each round from the folder of the
       // session that posted it (ADR 150), and on a board of this conversation's own it is
       // the folder the board was bound to, which the daemon accepts as agreement.
-      { boardId: session.boardId, blocks, title, wait: Boolean(wait), noWait, movingDeadline: true, cwd: postCwd(), requestId, ...sessionField() },
+      { boardId: session.boardId, blocks, title, wait: Boolean(wait), noWait, movingDeadline: true, cwd: postCwd(), requestId, ...missionField(mission), ...sessionField() },
       { timeoutMs: POST_TIMEOUT_MS }
     );
   } catch (err) {
@@ -1304,7 +1320,7 @@ async function postThisRound(session, title, blocks, wait, fresh) {
         session.thread = null;
         session.threadAdopted = false;
       }
-      return postThisRound(session, title, blocks, wait);
+      return postThisRound(session, title, blocks, wait, false, mission);
     }
     throw err;
   }
@@ -1413,11 +1429,12 @@ async function askTool(args, session, { sendProgress, cancelled }) {
   // posted, abandoned or written.
   const wait = boolArg(args && args.wait, 'wait');
   const fresh = boolArg(args && args.fresh, 'fresh');
+  const mission = args ? args.mission : undefined;
 
   let posted;
   let isFirstBoard;
   try {
-    ({ posted, isFirstBoard } = await postThisRound(session, title, blocks, wait, fresh));
+    ({ posted, isFirstBoard } = await postThisRound(session, title, blocks, wait, fresh, mission));
   } catch (err) {
     throw toolErrorFor(err, session.url);
   }

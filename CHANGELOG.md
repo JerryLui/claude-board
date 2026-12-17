@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **A round can name its mission (ADR 169)**: `ask` takes an optional `mission`, a mission's key,
+  and links the round's board to that mission, so a brief posted by a stand-in poster, a process
+  that is not the mission's own session, shows on the mission's card, with its merge or fire
+  question, and on the PM's waiting list. A post naming a key that is malformed, that no mission
+  is stored under, or that names a mission other than the one its session is bound to is refused,
+  naming the key, and writes nothing; a post no longer makes a mission of its own. A session naming
+  the mission it is bound to posts on that mission's one board. Restart the daemon to take it, and
+  run `./install.sh` for the manual's `mission` line.
 - **Flow turns yellow only when you can act, and a click opens the thing to do (ADR 168)**: a
   step reads as on you only while there is something to open, a round of its work's boards
   waiting on your answer or a link its session gave with the step (`track step <key> <id>
