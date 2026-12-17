@@ -92,7 +92,7 @@ export const SAFE_MISSION_KEY = /^[A-Za-z0-9_-]{1,80}$/;
  * board id. */
 export function assertMissionKey(key) {
   if (typeof key !== 'string' || !SAFE_MISSION_KEY.test(key)) {
-    throw Object.assign(new Error(`unsafe mission key: ${JSON.stringify(String(key))}`), { status: 400 });
+    throw Object.assign(new Error(`mission ${JSON.stringify(key) ?? String(key)} is not a mission key: letters, digits, - and _, at most 80`), { status: 400 });
   }
   return key;
 }

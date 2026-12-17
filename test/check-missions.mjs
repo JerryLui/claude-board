@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { execFile, spawn } from 'node:child_process';
-import { readdirSync, mkdirSync, writeFileSync, readFileSync, rmSync, chmodSync, statSync } from 'node:fs';
+import { readdirSync, mkdirSync, writeFileSync, readFileSync, rmSync, chmodSync, statSync, renameSync } from 'node:fs';
 import path from 'node:path';
 import { startServer } from '../src/server.mjs';
 import { SECRET_HEADER } from '../src/secret.mjs';
@@ -2799,6 +2799,59 @@ async function main() {
       await post('/api/mission/OWN_NAMED/leave', { id: 'own-named' });
       await endProcess(tab);
     }
+  });
+
+  await check('a session bound to a mission naming that mission through ask lands on the mission\'s one board', async () => {
+    const wrapper = `const { spawn } = require('node:child_process'); const c = spawn(process.execPath, [${JSON.stringify(mcpBin)}], { stdio: 'inherit' }); c.on('exit', code => process.exit(code ?? 0));`;
+    const env = { ...process.env, CLAUDE_BOARD_HOME: home, CLAUDE_BOARD_PORT: String(port), CLAUDE_BOARD_NO_OPEN: '1', CLAUDE_CODE_ENTRYPOINT: 'cli' };
+    const tab = spawn(process.execPath, ['-e', wrapper], { env, stdio: ['pipe', 'pipe', 'pipe'] });
+    const shim = new McpClient(tab);
+    try {
+      const procStart = processStartUtc(tab.pid);
+      assert.equal((await post('/api/mission/SHIM_OWN_NAMED/join', { id: 'shim-own-named', pid: tab.pid, procStart })).status, 200);
+      const seeded = await post('/api/board', { title: 'Bound round', blocks: [{ kind: 'markdown', text: 'First.' }], session: { pid: tab.pid, procStart } });
+      assert.equal(seeded.status, 200, JSON.stringify(seeded.body));
+      const asked = await shim.request('tools/call', { name: 'ask', arguments: { title: 'Named through ask', blocks: [{ kind: 'markdown', text: 'Second.' }], mission: 'SHIM_OWN_NAMED' } });
+      assert.equal(asked.result.isError, false, JSON.stringify(asked.result));
+      assert.equal(asked.result.board, seeded.body.boardId, 'the mission\'s board, not one of its own');
+      assert.deepEqual(readMission('SHIM_OWN_NAMED', home).boards.map(b => b.id), [seeded.body.boardId], 'the mission keeps one board');
+    } finally {
+      await post('/api/mission/SHIM_OWN_NAMED/leave', { id: 'shim-own-named' });
+      shim.close();
+    }
+  });
+
+  await check('a post naming a mission whose posting session\'s binding cannot be read is refused, naming the key, and writes no board', async () => {
+    assert.equal((await post('/api/mission/BINDING_UNREAD', { title: 'Binding unread' })).status, 200);
+    const tab = liveProcess();
+    const missions = path.join(home, 'missions');
+    const aside = path.join(home, 'missions-aside');
+    const before = readdirSync(path.join(home, 'boards')).length;
+    try {
+      renameSync(missions, aside);
+      writeFileSync(missions, 'not a folder');
+      const r = await post('/api/board', { title: 'x', mission: 'BINDING_UNREAD', blocks: [{ kind: 'markdown', text: 'x' }], session: { pid: tab.pid, procStart: '2026-12-14T09:00:00Z' } });
+      assert.deepEqual([r.status, r.body.error], [503, 'mission "BINDING_UNREAD" could not be checked against the posting session\'s: its binding did not read. Try again, or name none']);
+      assert.equal(readdirSync(path.join(home, 'boards')).length, before);
+    } finally {
+      rmSync(missions, { force: true });
+      renameSync(aside, missions);
+      await endProcess(tab);
+    }
+  });
+
+  await check('a later round naming another mission than its board\'s is refused, naming the way out: an ask with fresh, which makes a board of its own for that mission', async () => {
+    for (const key of ['FOREIGN_FIRST', 'FOREIGN_SECOND']) assert.equal((await post(`/api/mission/${key}`, { title: key })).status, 200);
+    const blocks = [{ kind: 'markdown', text: 'x' }];
+    const first = await post('/api/board', { title: 'First mission', mission: 'FOREIGN_FIRST', blocks });
+    assert.equal(first.status, 200, JSON.stringify(first.body));
+    const landed = readBoard(first.body.boardId, home);
+    const refused = await post('/api/board', { boardId: first.body.boardId, mission: 'FOREIGN_SECOND', blocks, requestId: 'foreign-2' });
+    assert.deepEqual([refused.status, refused.body.error], [400, `board ${first.body.boardId} belongs to mission FOREIGN_FIRST, not FOREIGN_SECOND: ask with fresh for a board of its own`]);
+    assert.deepEqual(readBoard(first.body.boardId, home), landed, 'the refused round writes nothing');
+    const own = await post('/api/board', { title: 'Second mission', mission: 'FOREIGN_SECOND', blocks, fresh: true });
+    assert.equal(own.status, 200, JSON.stringify(own.body));
+    assert.equal(readBoard(own.body.boardId, home).mission, 'FOREIGN_SECOND');
   });
 
   await check('a round asked through a shim whose process is bound to no mission, naming a stored mission, shows its merge question in that mission\'s actions and on the missions list', async () => {
