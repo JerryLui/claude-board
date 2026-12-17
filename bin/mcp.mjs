@@ -75,6 +75,9 @@ const POST_TIMEOUT_MS = Number(process.env.CLAUDE_BOARD_POST_TIMEOUT_MS) || 10_0
 // see postThisRound. Bounded, not absent: a post nobody is waiting for still has to end.
 const CREATE_TIMEOUT_MS = Number(process.env.CLAUDE_BOARD_CREATE_TIMEOUT_MS) || POST_TIMEOUT_MS * 3;
 const NO_OPEN = process.env.CLAUDE_BOARD_NO_OPEN === '1';
+// A poster that runs this shim for one call and exits (PROTOCOL.md "MCP shim environment"):
+// its next post is a new process the daemon cannot match to this one.
+const ONE_SHOT = process.env.CLAUDE_BOARD_ONE_SHOT === '1';
 const OPEN_CMD = process.env.CLAUDE_BOARD_OPEN_CMD || 'open';
 // Overrides process.platform for canOpenTab() below ONLY -- there is no second OS on
 // this machine to exercise the non-darwin branch on for real. Checks only, never set
@@ -300,50 +303,55 @@ function httpJson(method, urlStr, body, { timeoutMs, signal } = {}) {
   });
 }
 
-/** Where a board a lost first post may have made is found. */
 function findBoardHint() {
   return `Look for it first on the board index at ${BASE_URL}/ (or in a tab that may have opened).`;
 }
 
-/** `sent` distinguishes two cases the message must not conflate. A connection that never
- * opened really did write nothing. A connection that died AFTER the request body went
- * out may have applied the whole round and lost only the response — the daemon's work is
- * synchronous once the body is read — so "nothing was posted or written" would be false
- * there. The retry itself is safe on a round pushed into an existing board (`ask` carries
- * a requestId the daemon dedupes on); the message still has to be true.
- *
- * A THREAD-CREATING post has no board to scope its requestId to, so the daemon recognises
- * a repeat of it only by session, folder and content, and only for a post naming its
- * session and starting no new conversation (src/server.mjs `firstPostRepeat`). The markers
- * postThisRound puts on the error name which case this is: the post is still running (a
- * retry joins it here), and whether a repeat after it ends gets its board
- * (`createRepeatable`) or makes a second one, so the caller looks first. */
+function oneShotText() {
+  return `This poster runs once per post, so posting again is a new process the daemon cannot match ` +
+    `to this one: if this post landed, or still lands, posting again makes a second board and tab. ${findBoardHint()}`;
+}
+
+/** `sent`: a connection that died after the body went out may have applied the whole round
+ * (the daemon is synchronous once the body is read), so "nothing was posted" would be false
+ * there. A thread-creating post has no board to scope its requestId to, so the daemon
+ * recognises a repeat of it only under src/server.mjs `firstPostRepeat`; `createRetry`
+ * (postThisRound) says what the caller's next call does: `joins` the first post's board,
+ * `may` make a second (the daemon still lands a bound session's fresh post on its mission's
+ * board), or makes one if the first landed, from a `one-shot` poster or an `unmatched` post
+ * naming no session. */
 function daemonUnreachableMessage(err, { sent = false } = {}) {
   // A post this call gave up on but did not cancel: the connection is alive (a dead one
   // would have failed, not run late), so this is a slow daemon, not an absent one — and
   // the revive command every other branch ends with would kill the very post that is still
   // going. Nothing to revive, one thing to do.
   if (err && err.createStillInFlight) {
+    const noRestart = `Do not restart the daemon: that kills the post still going.`;
     return [
       `claude-board did not answer this board post in time (${err.code || err.message}).`,
-      err.createRepeatable
+      err.createRetry === 'joins'
         ? `The post had already gone out and is STILL RUNNING here. Call ask again with the same ` +
           `arguments: it waits that post out and pushes this round into whatever board it made. Do ` +
           `not pass fresh, and do not restart the daemon — either one turns this into a second board.`
-        : `The post had already gone out and is STILL RUNNING here, so a board may already exist. ` +
-          `Calling ask again with the same arguments while it runs waits it out, but once it has ` +
-          `ended a call makes a second board and tab: ${findBoardHint()} Do not restart the daemon: ` +
-          `that kills the post still going.`,
+        : err.createRetry === 'one-shot'
+          ? `The post had already gone out and is STILL RUNNING, so a board may already exist or still appear. ${oneShotText()} ${noRestart}`
+          : `The post had already gone out and is STILL RUNNING here, so a board may already exist. ` +
+            `Calling ask again with the same arguments while it runs waits it out and pushes this round ` +
+            `into the board it made; once it has ended, a call may make a second board and tab: ${findBoardHint()} ${noRestart}`,
     ].join('\n');
   }
+  const lostCreate = {
+    joins: `The board post had already gone out, so a board may already exist. Call ask again with the same arguments: the daemon answers a repeat of this session's first post with the board it made while that board's round is open and its content unchanged, and makes a new board otherwise.`,
+    may: `The board post had already gone out, so a board may already exist, and it started a new conversation, so the daemon does not answer a repeat of it with that board: calling ask again may make a second board and tab. ${findBoardHint()}`,
+    'one-shot': `The board post had already gone out, so a board may already exist. ${oneShotText()}`,
+    unmatched: `The board post had already gone out, so a board may already exist, and it named no session, so the daemon cannot match a repeat of it to this one: if it landed, calling ask again makes a second board and tab. ${findBoardHint()}`,
+  };
   return [
     `claude-board daemon is not reachable at ${BASE_URL} (${err.code || err.message}).`,
     !sent
       ? `Nothing was posted or written.`
       : err && err.createPost
-        ? err.createRepeatable
-          ? `The board post had already gone out, so a board may already exist. Call ask again with the same arguments: the daemon answers a repeat of this session's first post with the board it made while that board's round is open and its content unchanged, and makes a new board otherwise.`
-          : `The board post had already gone out, so a board may already exist, and this post named no session or started a new conversation, so the daemon cannot recognise a repeat of it: calling ask again makes a second board and tab. ${findBoardHint()}`
+        ? lostCreate[err.createRetry]
         : `The request had already been sent, so the round may or may not have landed. Retrying this same call is safe: it carries an idempotency key and the daemon will not duplicate it. If the round asked nothing, any late answer the daemon handed the lost response is still on the board and a retry will not carry it again: read the board.`,
     `Revive it with: launchctl kickstart -k gui/$(id -u)/claude-board`,
     `If it was never installed on this machine, run ./install.sh from the claude-board repository first.`,
@@ -1273,10 +1281,9 @@ async function postThisRound(session, title, blocks, wait, fresh, mission) {
       if (err && typeof err === 'object') {
         err.createPost = true;
         if (session.creatingThread === creating) err.createStillInFlight = true;
-        // The daemon answers a repeat of a first post with the board it made only for a
-        // post naming its session and starting no new conversation (src/server.mjs
-        // `firstPostRepeat`).
-        err.createRepeatable = Boolean(sessionField().session) && !newConversation;
+        err.createRetry = ONE_SHOT ? 'one-shot'
+          : !sessionField().session ? 'unmatched'
+            : newConversation ? 'may' : 'joins';
       }
       throw err;
     }

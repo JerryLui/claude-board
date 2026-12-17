@@ -21,7 +21,7 @@ import { mdToHtml, mdToHtmlAndAnchors, slugify } from '../src/markdown.mjs';
 // still resolves") is asserted by running BOTH implementations over one corpus, not
 // by golden strings re-derived from the current source. See the fixture's header.
 import { mdToHtmlAndAnchors as legacyMdToHtmlAndAnchors } from './fixtures/markdown-pre-marked.mjs';
-import { createBoard, addRound, amendRound, applySubmit, buildPacket, resolveComment, findBlock, questionBlocks, normalizeBlock } from '../src/board.mjs';
+import { createBoard, addRound, amendRound, applySubmit, buildPacket, resolveComment, findBlock, questionBlocks, normalizeBlock, roundPostedBy, roundOwnedBy } from '../src/board.mjs';
 import { renderBoardPage, renderRoundSection, renderBlock, groupCommentsByBlock, stageAgentScript, STAGE_ACCENT_HEX, STAGE_MARGIN_RESET, isPageBoard, renderRefusalPage, COMMENT_ICON, highlightFenceHtml, FOLD_CAP, CSP, INDEX_CSP, holdAllStages, holdRoundsOffScreen } from '../src/render.mjs';
 import { sessionToken, sessionCookieMatches, SESSION_COOKIE } from '../src/secret.mjs';
 import { createHandoffStore, handoffTarget, recoveryCommand, shellQuote } from '../src/handoff.mjs';
@@ -11010,6 +11010,15 @@ check('ADR 164: holdRoundsOffScreen holds each stage outside the round on screen
   assert.deepEqual(frames(offScreen, 1), frames(all, 1), 'the round off screen is held as holdAllStages holds it');
   assert.deepEqual(frames(offScreen, 2), frames(board, 2), 'the round on screen keeps its stages as the full render has them');
   assert.ok(frames(offScreen, 2).every(f => !f.held), 'every one of them whole');
+});
+
+check('roundPostedBy refuses a round with no recorded poster for a post naming a session, where roundOwnedBy lets it through, and accepts the session a round records', () => {
+  const ref = { pid: 4242, procStart: '2026-12-14T09:00:00Z' };
+  const unposted = createBoard({ title: 'No poster', blocks: [{ kind: 'markdown', text: 'x' }] });
+  assert.equal(roundPostedBy(unposted, unposted.rounds[0], ref), false);
+  assert.equal(roundOwnedBy(unposted, unposted.rounds[0], ref), true);
+  const posted = createBoard({ title: 'Poster', blocks: [{ kind: 'markdown', text: 'x' }], session: ref });
+  assert.equal(roundPostedBy(posted, posted.rounds[0], ref), true);
 });
 
 await finish('pure');

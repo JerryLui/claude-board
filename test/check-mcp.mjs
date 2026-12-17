@@ -1609,12 +1609,14 @@ async function main() {
     title, blocks: [QUESTION], wait: false, cwd: repoRoot, requestId: `repeat-${title}`, session: repeatSession, ...extra,
   });
 
-  await check('repeat: a first post repeated over HTTP while its round is open gets the first post\'s board', async () => {
+  await check('repeat: a first post naming its thread and no folder, repeated while its round is open, gets the first post\'s board in the thread\'s folder', async () => {
+    const seed = await postFirst(repeatBody('Repeat thread seed'));
     const knownIds = listBoardIds(home);
-    const first = await postFirst(repeatBody('Repeat joins'));
-    const again = await postFirst(repeatBody('Repeat joins'));
+    const body = repeatBody('Repeat in thread', { thread: seed.thread, cwd: null });
+    const first = await postFirst(body);
+    const again = await postFirst(body);
+    assert.equal(JSON.parse(readFileSync(path.join(home, 'boards', `${first.boardId}.json`), 'utf8')).cwd, repoRoot, 'setup: the board takes the thread\'s folder');
     assert.equal(again.boardId, first.boardId);
-    assert.equal(again.round, 1);
     assert.equal(again.deduped, true);
     assert.deepEqual([...listBoardIds(home)].filter(id => !knownIds.has(id)), [first.boardId]);
   });
@@ -1681,11 +1683,44 @@ async function main() {
       assert.equal(res.result.isError, true);
       const text = res.result.content[0].text;
       assert.match(text, /a board may already exist/);
-      assert.match(text, /second board/);
+      assert.match(text, /calling ask again may make a second board and tab/, 'may: the daemon still lands a bound session\'s fresh post on its mission\'s board');
       assert.ok(text.includes(`board index at http://127.0.0.1:${slow.port}/`), `names the board index: ${text}`);
       assert.doesNotMatch(text, /Call ask again with the same arguments/, 'not told to call again: the daemon will not join this repeat');
     } finally {
       freshClient.close();
+      slow.close();
+    }
+  });
+
+  const emptyPath = tempHome('no-ps');
+  const stillRunning = { CLAUDE_BOARD_POST_TIMEOUT_MS: '200', CLAUDE_BOARD_CREATE_TIMEOUT_MS: '9000' };
+  const connectionLost = { CLAUDE_BOARD_CREATE_TIMEOUT_MS: '300', CLAUDE_BOARD_POST_TIMEOUT_MS: '5000' };
+  const oneShotText = port => 'This poster runs once per post, so posting again is a new process the daemon cannot match ' +
+    `to this one: if this post landed, or still lands, posting again makes a second board and tab. Look for it first on the board index at http://127.0.0.1:${port}/`;
+  for (const [name, env, extra, callAgain, says] of [
+    ['a one-shot poster (CLAUDE_BOARD_ONE_SHOT=1) whose post is still running gets the look-first message',
+      { ...stillRunning, CLAUDE_BOARD_ONE_SHOT: '1' }, {}, false, port => [oneShotText(port), 'STILL RUNNING']],
+    ['a one-shot poster (CLAUDE_BOARD_ONE_SHOT=1) whose connection was lost gets the look-first message',
+      { ...connectionLost, CLAUDE_BOARD_ONE_SHOT: '1' }, {}, false, port => [oneShotText(port)]],
+    ['a still-running post naming its session and no new conversation is told to call again, which waits it out',
+      stillRunning, {}, true, () => ['Call ask again with the same arguments: it waits that post out and pushes this round into whatever board it made.']],
+    ['a still-running post starting a new conversation says a call waits it out while it runs and may make a second board once it has ended',
+      stillRunning, { fresh: true }, false, port => ['Calling ask again with the same arguments while it runs waits it out and pushes this round into the board it made; once it has ended, a call may make a second board and tab: Look for it first on the board index at ' + `http://127.0.0.1:${port}/`]],
+    ['a lost post naming no session, its parent\'s start unreadable with no ps on PATH, says a call makes a second board if it landed',
+      { ...connectionLost, PATH: emptyPath }, {}, false, port => ['it named no session, so the daemon cannot match a repeat of it to this one: if it landed, calling ask again makes a second board and tab. Look for it first on the board index at ' + `http://127.0.0.1:${port}/`]],
+  ]) await check(`repeat: ${name}`, async () => {
+    const slow = await startSlowCreateDaemon({ delayMs: 3000, boardId: 'slow-msg-1' });
+    const shim = spawnShim({ ...baseEnv, CLAUDE_BOARD_PORT: String(slow.port), ...env });
+    try {
+      const res = await withTimeout(shim.request('tools/call', {
+        name: 'ask', arguments: { title: 'Lost first post', blocks: [NOTE], ...extra },
+      }), 8000, 'timed out after 8000ms: the ask must fail on its own timeout');
+      assert.equal(res.result.isError, true);
+      const text = res.result.content[0].text;
+      for (const part of says(slow.port)) assert.ok(text.includes(part), `says ${JSON.stringify(part)}: ${text}`);
+      assert.equal(/Call ask again with the same arguments/.test(text), callAgain, callAgain ? 'told to call again' : 'not told to call again: the daemon will not join this repeat');
+    } finally {
+      shim.close();
       slow.close();
     }
   });

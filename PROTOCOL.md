@@ -1235,13 +1235,16 @@ already run on the same blocks: see "Round `awaited` / `awaitDeadline`" above.
 **`mission` (a stored mission's key, either form) links the board to that mission** (ADR 123,
 169): the daemon appends `{ id, url, at }` to the mission's `boards`, `url` the one this post's
 reply carries, and stores `mission` on the board. A later round naming a mission links a board
-that had none; a board never moves from one mission to another, so naming a second is a **400**.
+that had none; a board never moves from one mission to another, so naming a second is a **400**,
+`board <id> belongs to mission <key>, not <other>: ask with fresh for a board of its own`.
 No post makes a mission (ADR 169): each of these is a **400** before anything is written, naming
 the key: a key off the pattern, `mission "<key>" is not a mission key: letters, digits, - and _,
 at most 80`; a key no mission is stored under, `mission "<key>" is not stored: name a mission the
 mission tool lists, or none` (a record stored but unreadable counts as stored); and a post whose
 `session` is bound to another mission, `mission "<key>" is not the posting session's: it is bound
-to mission "<bound>". Name that one, or none`. A post naming the mission its own session is bound
+to mission "<bound>". Name that one, or none`. A post naming a mission whose `session`'s binding
+cannot be read is a **503** before anything is written, `mission "<key>" could not be checked against the
+posting session's: its binding did not read. Try again, or name none`. A post naming the mission its own session is bound
 to is that session's post, as one naming none (ADR 150 below). **A post naming no mission links to the one
 its session is bound to** (ADR 141, "The missions routes"): the post's `session` (below), or the
 id the session watcher lists for that process, matched against each mission's bound session; a
@@ -3317,6 +3320,11 @@ CLAUDE_BOARD_CREATE_TIMEOUT_MS
                                shim cannot name; letting the post outlive the call that made it
                                is what lets the retry join it in the shim, and a repeat after it
                                ends is the daemon's first-post repeat
+CLAUDE_BOARD_ONE_SHOT=1       declares a poster that runs the shim for one call and exits
+                               (the stand-in poster): a thread-creating post it loses is not
+                               repeatable, since its next post is a new process the daemon
+                               cannot match, so the timeout message says to look for the
+                               board first instead of calling again
 CLAUDE_BOARD_RETRY_MS         reattach backoff after the daemon drops a held-open wait,
 CLAUDE_BOARD_RETRY_MAX_MS      default 250ms doubling to 2_000ms: short enough that a launchd
                                restart reattaches at once, capped so a longer outage is not a

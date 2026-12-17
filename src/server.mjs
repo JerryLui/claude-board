@@ -1233,14 +1233,16 @@ function repeatOf(board, requestId, roundSession) {
 }
 
 /** The board a first post (one naming no board) repeats: a stored board in the post's
- * folder, thread and mission whose open round the posting session posted under the same
- * request id, as `repeatOf` reads it. A hung daemon runs a first post and its repeat both
- * once it recovers, so the create path needs the repeat the per-board path has. None for a
- * post naming no session or declaring a new conversation (`fresh`): either could be handed
- * another conversation's board. */
+ * folder (the thread's, for a post naming a thread and no folder), thread and mission whose
+ * open round the posting session posted under the same request id, as `repeatOf` reads it.
+ * A hung daemon runs a first post and its repeat both once it recovers, so the create path
+ * needs the repeat the per-board path has. None for a post naming no session or declaring a
+ * new conversation (`fresh`): either could be handed another conversation's board. */
 function firstPostRepeat(body, boards, roundSession, mission, home) {
   if (!body.requestId || !roundSession || body.fresh === true) return null;
-  const folder = resolveBoardCwd(body.cwd ?? null);
+  const folder = body.thread && body.cwd == null
+    ? { path: boundCwdForThread(body.thread, boards) }
+    : resolveBoardCwd(body.cwd ?? null);
   if (folder.error) return null;
   for (const summary of boards) {
     const last = summary.rounds[summary.rounds.length - 1];
@@ -1293,10 +1295,12 @@ async function handlePostBoard(req, res, home, sse, stranded, stream, waiting, s
   // would otherwise make a mission of its own and hide the board from the one it meant. A
   // record that does not read is still stored, and its link below is warned.
   if (body.mission !== undefined && body.mission !== null) {
-    const named = JSON.stringify(body.mission);
-    if (typeof body.mission !== 'string' || !SAFE_MISSION_KEY.test(body.mission)) {
-      return sendJson(res, 400, { error: `mission ${named} is not a mission key: letters, digits, - and _, at most 80` });
+    try {
+      assertMissionKey(body.mission);
+    } catch (err) {
+      return sendJson(res, err.status || 400, { error: err.message });
     }
+    const named = JSON.stringify(body.mission);
     let stored = true;
     try {
       stored = readMission(body.mission, home) !== null;
@@ -1322,7 +1326,8 @@ async function handlePostBoard(req, res, home, sse, stranded, stream, waiting, s
   // A post naming no mission goes to the one its session is bound to (ADR 141): matched by
   // the process it names, or by the id the watcher's list holds for that process. A post
   // naming its session's own mission is that session's post too, and one naming another is
-  // refused (ADR 169). A lookup that fails links nothing, and the post goes on.
+  // refused (ADR 169). A lookup that fails links nothing, and the post goes on, unless it
+  // names a mission: that one cannot be checked against the binding, so it is refused.
   let mission = namedMission;
   // The id the watcher's list holds for the posting process, read once for every use below.
   const sessionId = sessionRef && sessions ? sessions.matchId(sessionRef.pid, sessionRef.procStart) : null;
@@ -1336,6 +1341,9 @@ async function handlePostBoard(req, res, home, sse, stranded, stream, waiting, s
       bound = bindings.binding(ref).key;
     } catch (err) {
       console.error(`claude-board: the posting session's mission could not be read: ${(err && err.message) || err}`);
+      if (namedMission) {
+        return sendJson(res, 503, { error: `mission ${JSON.stringify(namedMission)} could not be checked against the posting session's: its binding did not read. Try again, or name none` });
+      }
     }
     if (namedMission && bound && bound !== namedMission) {
       return sendJson(res, 400, { error: `mission ${JSON.stringify(namedMission)} is not the posting session's: it is bound to mission ${JSON.stringify(bound)}. Name that one, or none` });
@@ -1627,7 +1635,7 @@ async function handlePostBoard(req, res, home, sse, stranded, stream, waiting, s
   const inherited = !namedMission && !!board.mission;
   if (inherited) mission = board.mission;
   if (mission && board.mission && board.mission !== mission) {
-    return sendJson(res, 400, { error: `board ${board.id} belongs to mission ${board.mission}, not ${mission}` });
+    return sendJson(res, 400, { error: `board ${board.id} belongs to mission ${board.mission}, not ${mission}: ask with fresh for a board of its own` });
   }
   if (mission && !board.mission) board.mission = mission;
   // The session's id comes from the watcher's list, never from the post: a caller names
