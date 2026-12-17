@@ -3081,6 +3081,43 @@ async function main() {
     }
   });
 
+  // --- ask naming its mission (ADR 169) ------------------------------------------------
+
+  await check('ask sends its mission argument with the post: the board links to that stored mission', async () => {
+    assert.equal((await fetch(`${base}/api/mission/MCP_NAMED`, { method: 'POST', headers: writeHeaders(SECRET), body: JSON.stringify({ title: 'Named' }) })).status, 200);
+    const shim = spawnShim(baseEnv);
+    try {
+      const r = (await shim.request('tools/call', { name: 'ask', arguments: { title: 'Named round', blocks: [NOTE], mission: 'MCP_NAMED' } })).result;
+      assert.equal(r.isError, false, r.content[0].text);
+      assert.equal(JSON.parse(readFileSync(path.join(home, 'boards', `${r.board}.json`), 'utf8')).mission, 'MCP_NAMED');
+      const view = await (await fetch(`${base}/api/mission/MCP_NAMED`, { headers: missionHeaders })).json();
+      assert.deepEqual(view.boards.map(b => b.id), [r.board]);
+    } finally {
+      shim.close();
+    }
+  });
+
+  await check('an ask naming a malformed mission key, a key no mission is stored under, or a mission other than its session\'s bound one is refused naming the key, and writes no board', async () => {
+    const shim = spawnShim(baseEnv);
+    const refused = async (mission, message) => {
+      const before = listBoardIds(home).size;
+      const r = (await shim.request('tools/call', { name: 'ask', arguments: { title: 'Refused round', blocks: [NOTE], mission } })).result;
+      assert.equal(r.isError, true, `${mission}: ${r.content[0].text}`);
+      assert.ok(r.content[0].text.includes(message), r.content[0].text);
+      assert.equal(listBoardIds(home).size, before, `${mission}: no board written`);
+    };
+    try {
+      await refused('../etc', 'mission "../etc" is not a mission key: letters, digits, - and _, at most 80');
+      await refused('MCP_NO_SUCH', 'mission "MCP_NO_SUCH" is not stored: name a mission the mission tool lists, or none');
+      assert.equal((await fetch(`${base}/api/mission/MCP_NO_SUCH`, { headers: missionHeaders })).status, 404, 'no mission made');
+      assert.equal((await missionCall(shim, { action: 'join', key: 'MCP_OWN', session: 'named-sess' })).structuredContent?.bound, true);
+      await refused('MCP_NAMED', 'mission "MCP_NAMED" is not the posting session\'s: it is bound to mission "MCP_OWN". Name that one, or none');
+    } finally {
+      await missionCall(shim, { action: 'leave', key: 'MCP_OWN', session: 'named-sess' });
+      shim.close();
+    }
+  });
+
   // ADR 131: the shim names the session it runs under, its parent process, so the board's
   // open round reaches that session's tab card. This check process is the shim's parent, and
   // every shim above shares it, so the round is read on a daemon of its own: a tab lists

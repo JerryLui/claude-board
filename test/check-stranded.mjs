@@ -31,7 +31,7 @@ import { spawn } from 'node:child_process';
 import { SECRET_HEADER } from '../src/secret.mjs';
 import { createBoard, addRound, amendRound, abandonOpenRounds, handOverRounds } from '../src/board.mjs';
 import { readBoard, writeBoard } from '../src/store.mjs';
-import { linkBoard } from '../src/missions.mjs';
+import { linkBoard, upsertMission } from '../src/missions.mjs';
 import { STRANDED_BANNER, SUPPRESSED } from '../src/board.mjs';
 import { roundIsAwaitedOpen } from '../src/badge.mjs';
 import { CLICK_LIFETIME_MAX_MS } from '../src/notify.mjs';
@@ -2675,6 +2675,7 @@ async function layerTwo() {
       });
       assert.deepEqual(abandonOpenRounds(board, { session: ref(gone) }), [1]);
       writeBoard(board, home);
+      upsertMission('STRANDED_REOPEN', {}, { home });
       linkBoard('STRANDED_REOPEN', { id: board.id, url: `http://127.0.0.1:${port}/b/${board.id}` }, { home });
       assert.equal((await join('reopen-gone', gone)).status, 200);
       gone.kill('SIGKILL');

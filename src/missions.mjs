@@ -1995,14 +1995,13 @@ export function missionBoardId(key, { home = boardHome() } = {}) {
   return null;
 }
 
-/** A board posted with `mission: <key>`: appends `{ id, url, at }` to the mission's `boards`
- * (a board already listed moves to the end, so the last entry is the latest board), making
- * a stub mission when there is none. With `create: false`, the link of a board that only
- * carries its mission from an earlier round, a mission no longer stored (pruned) is left
- * gone and the answer is null. Answers the stored record. */
-export function linkBoard(key, { id, url }, { home = boardHome(), now = Date.now(), create = true } = {}) {
+/** A board posted for mission `key`: appends `{ id, url, at }` to the mission's `boards`
+ * (a board already listed moves to the end, so the last entry is the latest board). A
+ * mission not stored (never made, or pruned) is made by no post (ADR 169): the answer is
+ * null. Answers the stored record. */
+export function linkBoard(key, { id, url }, { home = boardHome(), now = Date.now() } = {}) {
   assertMissionKey(key);
-  const m = readMission(key, home) || (create ? newMission(key, now) : null);
+  const m = readMission(key, home);
   if (!m) return null;
   m.boards = [...(m.boards || []).filter(b => b.id !== id), { id, url, at: iso(now) }].slice(-MAX_BOARDS);
   touch(m, now);

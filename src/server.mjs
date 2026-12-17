@@ -1288,13 +1288,23 @@ async function handlePostBoard(req, res, home, sse, stranded, stream, waiting, s
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     return sendJson(res, 400, { error: 'the body must be a JSON object' });
   }
-  // `mission` names the mission this board belongs to (src/missions.mjs), refused before
-  // anything is written when it cannot be a mission's key.
+  // `mission` names a stored mission this board belongs to (ADR 169), refused before
+  // anything is written when it is no key or no mission is stored under it: a mistyped key
+  // would otherwise make a mission of its own and hide the board from the one it meant. A
+  // record that does not read is still stored, and its link below is warned.
   if (body.mission !== undefined && body.mission !== null) {
+    const named = JSON.stringify(body.mission);
+    if (typeof body.mission !== 'string' || !SAFE_MISSION_KEY.test(body.mission)) {
+      return sendJson(res, 400, { error: `mission ${named} is not a mission key: letters, digits, - and _, at most 80` });
+    }
+    let stored = true;
     try {
-      assertMissionKey(body.mission);
+      stored = readMission(body.mission, home) !== null;
     } catch (err) {
-      return sendJson(res, 400, { error: err.message });
+      console.error(`claude-board: mission ${body.mission} could not be read: ${(err && err.message) || err}`);
+    }
+    if (!stored) {
+      return sendJson(res, 400, { error: `mission ${named} is not stored: name a mission the mission tool lists, or none` });
     }
   }
   const namedMission = body.mission ?? null;
@@ -1310,20 +1320,29 @@ async function handlePostBoard(req, res, home, sse, stranded, stream, waiting, s
     }
   }
   // A post naming no mission goes to the one its session is bound to (ADR 141): matched by
-  // the process it names, or by the id the watcher's list holds for that process. A lookup
-  // that fails links nothing, and the post goes on.
+  // the process it names, or by the id the watcher's list holds for that process. A post
+  // naming its session's own mission is that session's post too, and one naming another is
+  // refused (ADR 169). A lookup that fails links nothing, and the post goes on.
   let mission = namedMission;
   // The id the watcher's list holds for the posting process, read once for every use below.
   const sessionId = sessionRef && sessions ? sessions.matchId(sessionRef.pid, sessionRef.procStart) : null;
-  // The posting session as the bindings match it, kept only when its binding was read.
+  // The posting session as the bindings match it, kept only when its binding was read and
+  // the post names no mission other than that binding's.
   let postingSession = null;
-  if (!mission && sessionRef && bindings) {
+  if (sessionRef && bindings) {
+    let bound;
+    const ref = { ...sessionRef, ...(sessionId ? { id: sessionId } : {}) };
     try {
-      const ref = { ...sessionRef, ...(sessionId ? { id: sessionId } : {}) };
-      mission = bindings.binding(ref).key;
-      postingSession = ref;
+      bound = bindings.binding(ref).key;
     } catch (err) {
       console.error(`claude-board: the posting session's mission could not be read: ${(err && err.message) || err}`);
+    }
+    if (namedMission && bound && bound !== namedMission) {
+      return sendJson(res, 400, { error: `mission ${JSON.stringify(namedMission)} is not the posting session's: it is bound to mission ${JSON.stringify(bound)}. Name that one, or none` });
+    }
+    if (bound !== undefined && (!namedMission || bound)) {
+      mission = bound || null;
+      postingSession = ref;
     }
   }
   // The posting session as a round records it (ADR 150): its process, and the id the
@@ -1333,11 +1352,11 @@ async function handlePostBoard(req, res, home, sse, stranded, stream, waiting, s
   // One board per mission (ADR 150): a session bound to a mission posts on the mission's
   // board, whatever board it names, and a mission with none yet gets one at this round. A
   // session that posted elsewhere before it joined moves here, and the rounds it left open
-  // there close (`leftBoardId`). A post naming its mission explicitly keeps the board it
-  // names: only a bound session's posts are moved.
+  // there close (`leftBoardId`). A post naming its mission from a session bound to none
+  // keeps the board it names: only a bound session's posts are moved.
   let targetId = body.boardId || null;
   let leftBoardId = null;
-  const missionPost = Boolean(!namedMission && mission && postingSession);
+  const missionPost = Boolean(mission && postingSession);
   if (missionPost) {
     let chosen = targetId;
     try {
@@ -1647,7 +1666,7 @@ async function handlePostBoard(req, res, home, sse, stranded, stream, waiting, s
     try {
       // A mission the board only carries from an earlier round may since have been pruned:
       // that link remakes nothing.
-      linkBoard(mission, { id: board.id, url: boardUrl(req, board.id) }, { home, create: !inherited });
+      linkBoard(mission, { id: board.id, url: boardUrl(req, board.id) }, { home });
     } catch (err) {
       console.error(`claude-board: board ${board.id} was not linked to mission ${mission}: ${(err && err.message) || err}`);
     }

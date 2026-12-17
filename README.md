@@ -222,13 +222,14 @@ the board is enough. Any command, skill or session can also call the tool direct
 Claude Code it is named
 
 ```js
-mcp__claude-board__ask({ title, blocks, wait, fresh })
+mcp__claude-board__ask({ title, blocks, wait, fresh, mission })
 ```
 
 and Codex and OpenCode list the same `ask` under the `claude-board` server with their own
 prefix.
 
-`title` and `blocks` are required; `wait` and `fresh` are optional booleans. `fresh`
+`title` and `blocks` are required; `wait` and `fresh` are optional booleans, and `mission`
+an optional stored mission's key that links the board to that mission. `fresh`
 starts a new board instead of adding a round to the one this conversation already has
 open; [`SKILL.md`](skills/claude-board/SKILL.md) has the exact rule for when to pass
 it. [PROTOCOL.md](PROTOCOL.md) is the wire format underneath.
