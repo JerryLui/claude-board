@@ -1968,6 +1968,12 @@ await checkAsync('the expired Send label survives the flush it announces (ablati
     assert.equal(r.status, 200, `setup: ${route} answered ${r.status}: ${r.body}`);
     return JSON.parse(r.body);
   };
+  // A post names only a stored mission (ADR 169): each board's mission is stored first.
+  const postLinked = async body => {
+    const stored = await rawRequest(port, 'GET', `/api/mission/${body.mission}`, { headers: { [SECRET_HEADER]: SECRET } });
+    if (stored.status === 404) await post(`/api/mission/${body.mission}`, {});
+    return postBoard(port, SECRET, body);
+  };
   const served = async (id, query = '') => {
     const r = await rawRequest(port, 'GET', `/b/${id}${query}`, { headers: { [SECRET_HEADER]: SECRET } });
     assert.equal(r.status, 200, `setup: GET /b/${id}${query} answered ${r.status}`);
@@ -2022,7 +2028,7 @@ await checkAsync('the expired Send label survives the flush it announces (ablati
   };
 
   try {
-    const tracked = await postBoard(port, SECRET, { title: 'Tracked board', mission: 'ROUND_TRACK', blocks: [NOTE] });
+    const tracked = await postLinked({ title: 'Tracked board', mission: 'ROUND_TRACK', blocks: [NOTE] });
     // With no round asking yet, the step's link is what makes it the PM's.
     await post('/api/mission/ROUND_TRACK/track', { steps: STEPS.map(st => (st.id === 'merge-fix' ? { ...st, open: 'https://github.com/o/service/pull/31' } : st)) });
 
@@ -2050,14 +2056,14 @@ await checkAsync('the expired Send label survives the flush it announces (ablati
     });
 
     await check('a work whose every step is done draws the bar with every stop ticked, the all-done line and no holder', async () => {
-      const finished = await postBoard(port, SECRET, { title: 'Finished board', mission: 'ROUND_TRACK_DONE', blocks: [NOTE, QUESTION] });
+      const finished = await postLinked({ title: 'Finished board', mission: 'ROUND_TRACK_DONE', blocks: [NOTE, QUESTION] });
       await post('/api/mission/ROUND_TRACK_DONE/track', { steps: STEPS.map(s => ({ ...s, state: 'done', waitsOn: undefined })) });
       const bar = trackOf(parseHTML(await served(finished.boardId)));
       assert.deepEqual([bar.done, bar.current, bar.chip, bar.line], [4, [], null, '4 of 4 · all steps done']);
     });
 
     await check('a board of several rounds draws one bar, outside every round, on each round\'s page', async () => {
-      await postBoard(port, SECRET, { boardId: tracked.boardId, mission: 'ROUND_TRACK', blocks: [{ ...QUESTION, prompt: 'And deploy?' }] });
+      await postLinked({ boardId: tracked.boardId, mission: 'ROUND_TRACK', blocks: [{ ...QUESTION, prompt: 'And deploy?' }] });
       const document = loadBoard(await served(tracked.boardId));
       assert.equal(document.querySelectorAll('.round').length, 2, 'setup: two rounds');
       assert.deepEqual(trackOf(document), FIRST);
@@ -2069,10 +2075,10 @@ await checkAsync('the expired Send label survives the flush it announces (ablati
 
     await check('a board linked to no work, to a work with no track, to a key with no stored record or to a record that does not read draws no bar, the last saying so on the daemon\'s log', async () => {
       const unlinked = await postBoard(port, SECRET, { title: 'Unlinked board', blocks: [NOTE, QUESTION] });
-      const trackless = await postBoard(port, SECRET, { title: 'Trackless board', mission: 'ROUND_TRACKLESS', blocks: [NOTE, QUESTION] });
-      const gone = await postBoard(port, SECRET, { title: 'Gone board', mission: 'ROUND_GONE', blocks: [NOTE, QUESTION] });
+      const trackless = await postLinked({ title: 'Trackless board', mission: 'ROUND_TRACKLESS', blocks: [NOTE, QUESTION] });
+      const gone = await postLinked({ title: 'Gone board', mission: 'ROUND_GONE', blocks: [NOTE, QUESTION] });
       rmSync(path.join(home, 'missions', 'ROUND_GONE.json'));
-      const corrupt = await postBoard(port, SECRET, { title: 'Corrupt board', mission: 'ROUND_CORRUPT', blocks: [NOTE, QUESTION] });
+      const corrupt = await postLinked({ title: 'Corrupt board', mission: 'ROUND_CORRUPT', blocks: [NOTE, QUESTION] });
       const corruptRecord = path.join(home, 'missions', 'ROUND_CORRUPT.json');
       writeFileSync(corruptRecord, '{');
       const logged = [];
@@ -2094,8 +2100,8 @@ await checkAsync('the expired Send label survives the flush it announces (ablati
       const bar = parseHTML(await served(tracked.boardId, '?track'));
       assert.deepEqual([bar.querySelectorAll('.round-track').length, bar.querySelector('.round-track-line').textContent], [1, FIRST.line]);
       const unlinked = await postBoard(port, SECRET, { title: 'Unlinked bar board', blocks: [NOTE, QUESTION] });
-      const trackless = await postBoard(port, SECRET, { title: 'Trackless bar board', mission: 'ROUND_BAR_TRACKLESS', blocks: [NOTE, QUESTION] });
-      const gone = await postBoard(port, SECRET, { title: 'Gone bar board', mission: 'ROUND_BAR_GONE', blocks: [NOTE, QUESTION] });
+      const trackless = await postLinked({ title: 'Trackless bar board', mission: 'ROUND_BAR_TRACKLESS', blocks: [NOTE, QUESTION] });
+      const gone = await postLinked({ title: 'Gone bar board', mission: 'ROUND_BAR_GONE', blocks: [NOTE, QUESTION] });
       rmSync(path.join(home, 'missions', 'ROUND_BAR_GONE.json'));
       for (const [what, id] of [['no work', unlinked.boardId], ['no track', trackless.boardId], ['no stored record', gone.boardId]]) {
         assert.equal(await served(id, '?track'), '', what);
@@ -2126,9 +2132,9 @@ await checkAsync('the expired Send label survives the flush it announces (ablati
     });
 
     await check('a round drawn full page leaves the bar out of its flow, and a flip to an ordinary round shows it', async () => {
-      const mixed = await postBoard(port, SECRET, { title: 'Mixed board', mission: 'ROUND_TRACK_PAGE', blocks: [{ kind: 'html', html: ARTIFACT }] });
+      const mixed = await postLinked({ title: 'Mixed board', mission: 'ROUND_TRACK_PAGE', blocks: [{ kind: 'html', html: ARTIFACT }] });
       await post('/api/mission/ROUND_TRACK_PAGE/track', { steps: STEPS });
-      await postBoard(port, SECRET, { boardId: mixed.boardId, mission: 'ROUND_TRACK_PAGE', blocks: [QUESTION] });
+      await postLinked({ boardId: mixed.boardId, mission: 'ROUND_TRACK_PAGE', blocks: [QUESTION] });
       const document = loadBoard(await served(mixed.boardId));
       assert.notEqual(computed(document.querySelector('.round-track'), 'display'), 'none', 'round 2 asks a question: the bar shows');
       document.querySelector('.round-page[data-round="1"]').dispatchEvent(new StandInEvent('click'));
@@ -2155,7 +2161,7 @@ await checkAsync('the expired Send label survives the flush it announces (ablati
         line: '3 of 4 · Apply on production',
       });
 
-      const later = await postBoard(port, SECRET, { title: 'Track set later', mission: 'ROUND_TRACK_LATER', blocks: [NOTE, QUESTION] });
+      const later = await postLinked({ title: 'Track set later', mission: 'ROUND_TRACK_LATER', blocks: [NOTE, QUESTION] });
       const gains = loadBoardWithEventSource(await served(later.boardId));
       assert.equal(trackOf(gains.document), null, 'setup: no track at load');
       await post('/api/mission/ROUND_TRACK_LATER/track', { steps: STEPS });
