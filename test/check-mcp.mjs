@@ -38,7 +38,7 @@ import { ANSWERS_DELIVERED, addRound, createBoard, handOverRounds } from '../src
 import { runCheck } from './run.mjs';
 import {
   check, runMain, repoRoot, sleep, withTimeout, withEnv, freePort, secretHome, writeHeaders, rawGet,
-  spawnShim, makeOpenRecorder,
+  spawnShim, makeOpenRecorder, waitForCount,
 } from './support.mjs';
 
 const daemonBin = path.join(repoRoot, 'bin', 'daemon.mjs');
@@ -312,6 +312,49 @@ function startSlowCreateProxy(targetPort, delayMs) {
   });
   return new Promise(resolve => {
     srv.listen(0, '127.0.0.1', () => resolve({ port: srv.address().port, close: () => srv.close() }));
+  });
+}
+
+/** A hung daemon in front of the real one: it holds every thread-creating post, the one
+ * whose caller gave up included, and once a second arrives runs them all upstream in order
+ * and answers each, as a daemon recovering from a hang runs what it held. `abandoned()`
+ * counts the held posts whose caller has gone. */
+function startHungCreateProxy(targetPort) {
+  const held = [];
+  let abandoned = 0;
+  const forward = (req, body) => new Promise(resolve => {
+    const upstream = http.request(
+      { hostname: '127.0.0.1', port: targetPort, path: req.url, method: req.method, headers: { ...req.headers, host: `127.0.0.1:${targetPort}` } },
+      up => {
+        const chunks = [];
+        up.on('data', c => chunks.push(c));
+        up.on('end', () => resolve({ status: up.statusCode, headers: up.headers, body: Buffer.concat(chunks) }));
+      }
+    );
+    upstream.on('error', () => resolve({ status: 502, headers: {}, body: Buffer.from('{}') }));
+    upstream.end(body);
+  });
+  const answer = (res, out) => {
+    if (res.destroyed || res.writableEnded) return;
+    res.writeHead(out.status, out.headers);
+    res.end(out.body);
+  };
+  const srv = http.createServer((req, res) => {
+    const chunks = [];
+    req.on('data', c => chunks.push(c));
+    req.on('end', async () => {
+      const body = Buffer.concat(chunks);
+      let parsed = {};
+      try { parsed = JSON.parse(body.toString('utf8') || '{}'); } catch { /* not JSON: not held */ }
+      if (!(req.method === 'POST' && req.url === '/api/board' && !parsed.boardId)) return answer(res, await forward(req, body));
+      res.on('close', () => { if (!res.writableEnded) abandoned += 1; });
+      held.push({ req, res, body });
+      if (held.length < 2) return;
+      for (const h of held.splice(0)) answer(h.res, await forward(h.req, h.body));
+    });
+  });
+  return new Promise(resolve => {
+    srv.listen(0, '127.0.0.1', () => resolve({ port: srv.address().port, abandoned: () => abandoned, close: () => srv.close() }));
   });
 }
 
@@ -1502,6 +1545,148 @@ async function main() {
     } finally {
       driftClient.close();
       proxy.close();
+    }
+  });
+
+  // --- a first post repeated after its own timeout ---------------------------
+  // The shim gives up on a thread-creating post after CLAUDE_BOARD_CREATE_TIMEOUT_MS and
+  // clears the guard a retry would join, while a hung daemon still holds that post and runs
+  // it and the retry both once it recovers. The daemon answers the repeat with the board the
+  // first post made, under the checks a per-board retry passes, plus a session and no `fresh`.
+
+  await check('repeat: a first post repeated after its own timeout, same session, folder, title, blocks and wait, gets the first post\'s board: one board file, one thread, one tab, the round asked once', async () => {
+    const proxy = await startHungCreateProxy(port);
+    const dir = tempHome('repeat-tab');
+    const recorder = makeOpenRecorder(dir);
+    const knownIds = listBoardIds(home);
+    const repeatClient = spawnShim({
+      ...baseEnv,
+      CLAUDE_BOARD_PORT: String(proxy.port),
+      CLAUDE_BOARD_NO_OPEN: undefined,
+      CLAUDE_BOARD_OPEN_CMD: recorder.script,
+      CLAUDE_BOARD_OPEN_LOG: recorder.log,
+      CLAUDE_BOARD_CREATE_TIMEOUT_MS: '1000',
+      CLAUDE_BOARD_POST_TIMEOUT_MS: '5000',
+    });
+    const ask = { title: 'Repeated first post', blocks: [QUESTION] };
+    try {
+      const first = await withTimeout(repeatClient.request('tools/call', { name: 'ask', arguments: ask }),
+        8000, 'timed out after 8000ms: the first ask must fail on the post\'s own timeout');
+      assert.equal(first.result.isError, true, 'setup: the hung daemon never answers the first post');
+      assert.match(first.result.content[0].text, /Call ask again with the same arguments/,
+        'a post naming its session and no new conversation is told to call again');
+      assert.doesNotMatch(first.result.content[0].text, /second board/, 'and is not warned off a repeat the daemon answers');
+      await waitForCount(() => Array(proxy.abandoned()).fill(0), 1, { timeoutMs: 5000 });
+
+      const repeated = repeatClient.request('tools/call', { name: 'ask', arguments: ask });
+      const boardId = await waitForNewBoardFile(home, knownIds);
+      await recorder.waitForOpens(1, 10_000);
+      await sleep(300);
+      assert.deepEqual([...listBoardIds(home)].filter(id => !knownIds.has(id)), [boardId], 'one board for the post and its repeat');
+      assert.equal(recorder.opened().length, 1, 'one tab');
+      const stored = JSON.parse(readFileSync(path.join(home, 'boards', `${boardId}.json`), 'utf8'));
+      assert.equal(stored.rounds.length, 1, 'the round is asked once');
+      assert.equal(stored.blocks.filter(b => b.kind === 'question').length, 1, 'with its question once');
+
+      await submitBoard(base, boardId, { answers: [{ id: stored.blocks[0].id, status: 'answered', choice: 'Yes', note: '' }] });
+      const res = await withTimeout(repeated, 8000, 'timed out after 8000ms: the repeat must wait on the first post\'s round');
+      assert.equal(res.result.isError, false, `the repeat must succeed: ${res.result.content[0].text}`);
+      assert.equal(res.result.board, boardId);
+      assert.equal(res.result.status, 'submitted', 'the answer reaches the call that repeated the post');
+    } finally {
+      repeatClient.close();
+      proxy.close();
+    }
+  });
+
+  const repeatSession = { pid: process.pid, procStart: '2026-01-01T00:00:00Z' };
+  const postFirst = async body => {
+    const res = await fetch(`${base}/api/board`, { method: 'POST', headers: writeHeaders(SECRET), body: JSON.stringify(body) });
+    assert.equal(res.status, 200, `the post must land: ${await res.clone().text()}`);
+    return res.json();
+  };
+  const repeatBody = (title, extra = {}) => ({
+    title, blocks: [QUESTION], wait: false, cwd: repoRoot, requestId: `repeat-${title}`, session: repeatSession, ...extra,
+  });
+
+  await check('repeat: a first post repeated over HTTP while its round is open gets the first post\'s board', async () => {
+    const knownIds = listBoardIds(home);
+    const first = await postFirst(repeatBody('Repeat joins'));
+    const again = await postFirst(repeatBody('Repeat joins'));
+    assert.equal(again.boardId, first.boardId);
+    assert.equal(again.round, 1);
+    assert.equal(again.deduped, true);
+    assert.deepEqual([...listBoardIds(home)].filter(id => !knownIds.has(id)), [first.boardId]);
+  });
+
+  const cwdDir = tempHome('repeat-drift');
+  const stagePath = path.join(cwdDir, 'stage.html');
+  for (const [name, body, between] of [
+    ['its round is no longer open', repeatBody('Repeat after send'), async first => {
+      const stored = JSON.parse(readFileSync(path.join(home, 'boards', `${first.boardId}.json`), 'utf8'));
+      await submitBoard(base, first.boardId, { answers: [{ id: stored.blocks[0].id, status: 'answered', choice: 'Yes', note: '' }] });
+    }],
+    ['its wait has lapsed', repeatBody('Repeat after lapse'), async first => {
+      const file = path.join(home, 'boards', `${first.boardId}.json`);
+      const stored = JSON.parse(readFileSync(file, 'utf8'));
+      stored.rounds[0].awaitDeadline = new Date(Date.now() - 1000).toISOString();
+      writeFileSync(file, JSON.stringify(stored));
+    }],
+    ['its resolved content changed', repeatBody('Repeat after regenerate', {
+      cwd: cwdDir, blocks: [{ kind: 'html', source: { path: 'stage.html' } }, QUESTION],
+    }), async () => {
+      writeFileSync(stagePath, '<!doctype html><html><body><h1>V2</h1></body></html>', 'utf8');
+    }],
+    ['the post carries no session id', { ...repeatBody('Repeat without session'), session: undefined }, async () => {}],
+    ['the post declares a new conversation (fresh)', repeatBody('Repeat fresh', { fresh: true }), async () => {}],
+  ]) await check(`repeat: a first post repeated when ${name} makes a board of its own`, async () => {
+    writeFileSync(stagePath, '<!doctype html><html><body><h1>V1</h1></body></html>', 'utf8');
+    const knownIds = listBoardIds(home);
+    const first = await postFirst(body);
+    await between(first);
+    const again = await postFirst(body);
+    assert.notEqual(again.boardId, first.boardId, 'a board of its own');
+    assert.notEqual(again.deduped, true);
+    assert.deepEqual([...listBoardIds(home)].filter(id => !knownIds.has(id)).sort(), [first.boardId, again.boardId].sort());
+  });
+
+  await check('repeat: a first post repeated naming another mission than the first board\'s makes a board of its own', async () => {
+    for (const key of ['REPEAT_MISSION_A', 'REPEAT_MISSION_B']) {
+      const made = await fetch(`${base}/api/mission/${key}`, { method: 'POST', headers: writeHeaders(SECRET), body: JSON.stringify({ title: key }) });
+      assert.equal(made.status, 200, `setup: mission ${key} is stored: ${await made.text()}`);
+    }
+    const knownIds = listBoardIds(home);
+    const first = await postFirst(repeatBody('Repeat other mission', { mission: 'REPEAT_MISSION_A' }));
+    const again = await postFirst(repeatBody('Repeat other mission', { mission: 'REPEAT_MISSION_B' }));
+    assert.notEqual(again.boardId, first.boardId, 'a board of its own');
+    assert.notEqual(again.deduped, true);
+    assert.deepEqual([...listBoardIds(home)].filter(id => !knownIds.has(id)).sort(), [first.boardId, again.boardId].sort());
+    const missionOf = id => JSON.parse(readFileSync(path.join(home, 'boards', `${id}.json`), 'utf8')).mission;
+    assert.equal(missionOf(first.boardId), 'REPEAT_MISSION_A');
+    assert.equal(missionOf(again.boardId), 'REPEAT_MISSION_B');
+  });
+
+  await check('repeat: the shim\'s timeout message for a first post that declared a new conversation says a board may already exist and where to find it', async () => {
+    const slow = await startSlowCreateDaemon({ delayMs: 3000, boardId: 'slow-fresh-1' });
+    const freshClient = spawnShim({
+      ...baseEnv,
+      CLAUDE_BOARD_PORT: String(slow.port),
+      CLAUDE_BOARD_CREATE_TIMEOUT_MS: '300',
+      CLAUDE_BOARD_POST_TIMEOUT_MS: '5000',
+    });
+    try {
+      const res = await withTimeout(freshClient.request('tools/call', {
+        name: 'ask', arguments: { title: 'Fresh lost', blocks: [NOTE], fresh: true },
+      }), 8000, 'timed out after 8000ms: the ask must fail on the post\'s own timeout');
+      assert.equal(res.result.isError, true);
+      const text = res.result.content[0].text;
+      assert.match(text, /a board may already exist/);
+      assert.match(text, /second board/);
+      assert.ok(text.includes(`board index at http://127.0.0.1:${slow.port}/`), `names the board index: ${text}`);
+      assert.doesNotMatch(text, /Call ask again with the same arguments/, 'not told to call again: the daemon will not join this repeat');
+    } finally {
+      freshClient.close();
+      slow.close();
     }
   });
 

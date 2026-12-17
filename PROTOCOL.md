@@ -1368,6 +1368,13 @@ caller is told the new one landed. On a retry the daemon re-resolves the guarded
 different request. By-value content needs no such gate: it travels in the body, so changing it
 changes `requestId`.
 
+A **first post** (no `boardId`) repeated under a `requestId` is answered the same way, with the
+board the first one made (`deduped: true`), when a stored board in the post's `cwd`, `thread` (when
+it names one) and mission holds that `requestId` on its latest round, that round passes the gates
+above, and the post's `session` posted it. A post naming no `session`, or carrying `fresh: true`,
+is never a repeat: it makes a board of its own. A hung daemon holds a first post its caller gave up
+on and runs it and the caller's repeat both once it recovers; this is what keeps those one board.
+
 A retry refused by any of those three gates **mints the next round**. It is never amended into the
 round it was refused against, even when that round is open and asks something: appending would
 leave the reviewer one round holding both snapshots and both copies of the question, and the packet
@@ -3307,9 +3314,9 @@ CLAUDE_BOARD_CREATE_TIMEOUT_MS
                                how long the THREAD-CREATING post may run, as opposed to how
                                long the call waits for it (above), default 3x that. The first
                                post carries no board id, so a lost response leaves a board the
-                               shim cannot name and the retry mints a second one; letting the
-                               post outlive the call that made it is what lets the retry join
-                               it instead
+                               shim cannot name; letting the post outlive the call that made it
+                               is what lets the retry join it in the shim, and a repeat after it
+                               ends is the daemon's first-post repeat
 CLAUDE_BOARD_RETRY_MS         reattach backoff after the daemon drops a held-open wait,
 CLAUDE_BOARD_RETRY_MAX_MS      default 250ms doubling to 2_000ms: short enough that a launchd
                                restart reattaches at once, capped so a longer outage is not a
