@@ -348,7 +348,26 @@ export function readBoard(id, home = boardHome()) {
 function parseBoard(text, nowMs) {
   const board = JSON.parse(text);
   closeLapsedAwaitedRounds(board, nowMs);
+  if (board && typeof board === 'object') dropNonObjectOptions(board.blocks);
   return board;
+}
+
+/** Drops each question option in `blocks` that is not an object. A post never stores one,
+ * and every reader takes an option for an object, so a hand-edited file's null option is
+ * dropped here, where a stored file is read. */
+function dropNonObjectOptions(blocks) {
+  if (!Array.isArray(blocks)) return;
+  for (const b of blocks) {
+    let questions;
+    try {
+      questions = questionBlocks({ blocks: [b] });
+    } catch {
+      continue;
+    }
+    for (const q of questions) {
+      if (Array.isArray(q.options)) q.options = q.options.filter(o => o !== null && typeof o === 'object');
+    }
+  }
 }
 
 /** The board files whose blocks readBoardBlocks holds, by path, least recently read
@@ -379,7 +398,11 @@ export function readBoardBlocks(id, home = boardHome()) {
     const stat = fstatSync(fd);
     const stamp = stampOf(stat);
     entry = heldBlocks.get(file);
-    if (!entry || entry.stamp !== stamp) entry = { stamp, size: stat.size, blocks: deepFreeze(JSON.parse(readFileSync(fd, 'utf8')).blocks) };
+    if (!entry || entry.stamp !== stamp) {
+      const { blocks } = JSON.parse(readFileSync(fd, 'utf8'));
+      dropNonObjectOptions(blocks);
+      entry = { stamp, size: stat.size, blocks: deepFreeze(blocks) };
+    }
   } finally {
     closeSync(fd);
   }
@@ -566,10 +589,11 @@ function memoizedDir(dir, read) {
 
 /** A board's summary: the fields the Boards list, the waiting rows and the mission views
  * read, never its stage html. Its rounds as stored; `blocks` its question blocks alone,
- * flattened, each with what an asker reads (`questionBlocks` reads them as it reads a
- * board's; a top-level block it cannot walk, one holding a null option say, adds none, so
- * the board still lists as `readBoard` reads it); `stamp` the file's. Round state that hangs on the clock is not settled here:
- * `atRead` settles it at each read. */
+ * flattened, each with what an asker reads and what search reads (`questionBlocks` reads
+ * them as it reads a board's; a top-level block it cannot walk, one whose context is not a
+ * list say, adds none, so the board still lists as `readBoard` reads it); `answers` each
+ * question's chosen values and note; `stamp` the file's. Round state that hangs on the
+ * clock is not settled here: `atRead` settles it at each read. */
 function summarize(board, stamp) {
   if (!board || typeof board !== 'object') return null;
   const questions = (Array.isArray(board.blocks) ? board.blocks : []).flatMap(b => {
@@ -579,6 +603,12 @@ function summarize(board, stamp) {
       return [];
     }
   });
+  const stored = board.answers && typeof board.answers === 'object' ? board.answers : {};
+  const answers = {};
+  for (const q of questions) {
+    const a = Object.hasOwn(stored, q.id) ? stored[q.id] : null;
+    if (a && typeof a === 'object') answers[q.id] = { choice: a.choice, note: a.note };
+  }
   return JSON.parse(JSON.stringify({
     id: board.id,
     thread: board.thread,
@@ -593,10 +623,12 @@ function summarize(board, stamp) {
       kind: 'question',
       id: q.id,
       round: q.round,
+      prompt: q.prompt,
       widget: q.widget,
       action: q.action,
       options: (Array.isArray(q.options) ? q.options : []).map(o => ({ label: o && o.label })),
     })),
+    answers,
     stamp,
   }));
 }
@@ -650,10 +682,6 @@ export function listBoards(home = boardHome()) {
     try {
       board = readBoard(id, home);
     } catch (err) {
-      // One unparseable file must not take the whole archive down with it: this is
-      // what `GET /` (the closed-tab recovery path) and `/api/search` are built on, and
-      // an unclean kill mid-write is a routine event here. Skip it, say so once per
-      // walk, and keep going — every other board is still readable.
       warnUnreadable(`boards/${f}`, err);
       continue;
     }
@@ -664,9 +692,9 @@ export function listBoards(home = boardHome()) {
 
 /** Archive search: what was asked (question prompts, option labels), what was
  * answered (chosen values and notes) and when (round timestamps), across every
- * board in the store — see PROTOCOL.md "HTTP surface". The store is the only source: this walks
- * `listBoards` fresh on every call rather than maintaining a side index that could
- * drift from the board files.
+ * board in the store — see PROTOCOL.md "HTTP surface". Read off the board summaries
+ * (`boardSummaries`), which parse only the board files that changed since the last read,
+ * so a search repeated over an unchanged store reads no board file.
  *
  * Returns one result per match (a board can contribute several), newest first:
  * `{ boardId, thread, cwd, title, kind, text, at }`, `kind` one of
@@ -674,7 +702,7 @@ export function listBoards(home = boardHome()) {
 export function searchBoards(query, home = boardHome()) {
   const q = (query || '').toLowerCase().trim();
   if (!q) return [];
-  const boards = listBoards(home);
+  const boards = boardSummaries(home);
   const results = [];
 
   const roundStamp = (board, roundN, fallback) => {
@@ -695,8 +723,7 @@ export function searchBoards(query, home = boardHome()) {
       results.push({ ...base, kind: 'title', text: board.title, at: board.createdAt });
     }
 
-    for (const blk of board.blocks || []) {
-      if (blk.kind !== 'question') continue;
+    for (const blk of board.blocks) {
       const askedAt = roundStamp(board, blk.round, board.createdAt);
 
       if (low(blk.prompt).includes(q)) {
@@ -709,7 +736,7 @@ export function searchBoards(query, home = boardHome()) {
         }
       }
 
-      const answer = board.answers ? board.answers[blk.id] : null;
+      const answer = Object.hasOwn(board.answers, blk.id) ? board.answers[blk.id] : null;
       if (!answer) continue;
       const answeredAt = roundStamp(board, blk.round, board.updatedAt);
       const choices = Array.isArray(answer.choice)

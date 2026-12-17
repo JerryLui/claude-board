@@ -2429,9 +2429,11 @@ export function renderTrackPage({ view, overview = null, waitingCount = 0, pomod
  * function stays a pure render over its arguments, no fs access of its own. It does
  * nothing but pick which of pomodoroWidget()'s two shapes renders into the bar;
  * every other pomodoro field still reaches the page the way
- * src/pomodoro-widget.mjs's own header comment describes, one fetch after load. */
-export function renderIndexPage({ threads = [], query = '', pomodoroEnabled = true, waitingCount = 0 } = {}) {
-  const threadsHtml = renderThreadRows({ threads, query });
+ * src/pomodoro-widget.mjs's own header comment describes, one fetch after load.
+ *
+ * `rowsHtml`, when given, is the list's rows as src/index-rows.mjs already holds them for
+ * `query`, so the page builds no rows of its own. */
+export function renderIndexPage({ threads = [], query = '', pomodoroEnabled = true, waitingCount = 0, rowsHtml = renderThreadRows({ threads, query }) } = {}) {
   const body = `  <form class="search-form" action="/boards" method="get">
     <input class="search-input" type="text" name="q" placeholder="Filter sessions by title, project folder or thread id…" aria-label="Filter sessions" value="${escAttr(query)}">
     <button class="search-btn" type="submit">Filter</button>
@@ -2443,7 +2445,7 @@ export function renderIndexPage({ threads = [], query = '', pomodoroEnabled = tr
        this markup (test/check-pomodoro-page.mjs, test/check-index-live.mjs) inject a
        location carrying a hash and nothing else. -->
   <div class="thread-list" data-query="${escAttr(query)}">
-    ${threadsHtml}
+    ${rowsHtml}
   </div>`;
   return renderHomePage({ active: 'boards', title: 'Boards - claude-board', body, waitingCount, pomodoroEnabled });
 }

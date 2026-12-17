@@ -973,8 +973,7 @@ export function createPomodoro({
 
   // Re-reads from disk on every call rather than trusting an in-memory copy. There is
   // exactly one daemon process today, so this is not about concurrent writers — it's
-  // that disk is the single source of truth (same call this repo already made for
-  // src/store.mjs's searchBoards, "no side index that could drift"), and it's cheap:
+  // that disk is the single source of truth, and it's cheap:
   // this file is a few hundred bytes next to a board parse.
   //
   // WRAPPED WHOLE, and that is the point of the shape rather than a decoration on it (the
