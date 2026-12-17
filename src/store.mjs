@@ -92,7 +92,7 @@ export const SAFE_MISSION_KEY = /^[A-Za-z0-9_-]{1,80}$/;
  * board id. */
 export function assertMissionKey(key) {
   if (typeof key !== 'string' || !SAFE_MISSION_KEY.test(key)) {
-    throw Object.assign(new Error(`unsafe mission key: ${JSON.stringify(String(key))}`), { status: 400 });
+    throw Object.assign(new Error(`mission ${JSON.stringify(key) ?? String(key)} is not a mission key: letters, digits, - and _, at most 80`), { status: 400 });
   }
   return key;
 }
@@ -177,7 +177,7 @@ export function writeSpinDownFile(flag, home = boardHome()) {
 }
 
 /** Calls `visit(key)` for every mission record file in the store, temp files left out. A
- * throw from `visit` skips that file with a warning, as `listBoards` skips an unreadable one. */
+ * throw from `visit` skips that file with a warning, as the board summaries skip an unreadable board file. */
 function eachMissionKey(home, visit) {
   for (const f of storeFiles(missionsDir(home)) ?? []) {
     try {
@@ -288,7 +288,7 @@ export function readBoardImage(id, name, home = boardHome()) {
  * The fsync is what makes the rename's atomicity mean anything after a hard stop: the
  * daemon runs under launchd `KeepAlive` and is SIGKILLed on reload, and a rename that
  * lands before the data it renames leaves a zero-length or truncated board file behind
- * — which is exactly the corrupt file listBoards below has to survive. Answers the written
+ * — which is exactly the corrupt file the board summaries below have to survive. Answers the written
  * file's stat, taken before the rename, so it is the stat of what was written and nothing
  * else's. */
 function atomicWrite(targetPath, contents) {
@@ -301,7 +301,7 @@ function atomicWrite(targetPath, contents) {
     // write(2) and returns the byte count -- it does not loop, and a short write
     // returns a partial count WITHOUT throwing. fsync+rename would then publish a
     // truncated file as the authoritative board: readBoard throws SyntaxError,
-    // listBoards drops the file, and the thread disappears from the index. Node's
+    // the board summaries drop the file, and the thread disappears from the index. Node's
     // own writeFileSync loops in C++ for the same reason.
     const buf = Buffer.isBuffer(contents) ? contents : Buffer.from(contents, 'utf8');
     let off = 0;
@@ -329,9 +329,8 @@ export function boardExists(id, home = boardHome()) {
 
 export function readBoard(id, home = boardHome()) {
   try {
-    // Every reader of a whole stored board comes through here (listBoards below
-    // reads its entries with this function too, and the board summaries below apply
-    // the same sweep at each read), which is why the one fact a stored board cannot
+    // Every reader of a whole stored board comes through here (the board summaries
+    // below apply the same sweep at each read), which is why the one fact a stored board cannot
     // know about itself is applied here rather than at each of the five surfaces
     // that would otherwise each need its own clock: a round whose
     // wait has already died stops being awaited. See closeLapsedAwaitedRounds
@@ -348,7 +347,30 @@ export function readBoard(id, home = boardHome()) {
 function parseBoard(text, nowMs) {
   const board = JSON.parse(text);
   closeLapsedAwaitedRounds(board, nowMs);
+  if (board && typeof board === 'object') dropNonObjectOptions(board.blocks);
   return board;
+}
+
+/** Drops each question option in `blocks` that is not an object. A post never stores one,
+ * and every reader takes an option for an object, so a hand-edited file's null option is
+ * dropped here, where a stored file is read. */
+function dropNonObjectOptions(blocks) {
+  for (const q of questionsOf(blocks)) {
+    if (Array.isArray(q.options)) q.options = q.options.filter(o => o !== null && typeof o === 'object');
+  }
+}
+
+/** The question blocks in `blocks`, walked as `questionBlocks` walks a board's, one
+ * top-level block at a time: a block it cannot walk, one whose context is not a list say,
+ * adds none. */
+function questionsOf(blocks) {
+  return (Array.isArray(blocks) ? blocks : []).flatMap(b => {
+    try {
+      return questionBlocks({ blocks: [b] });
+    } catch {
+      return [];
+    }
+  });
 }
 
 /** The board files whose blocks readBoardBlocks holds, by path, least recently read
@@ -379,7 +401,11 @@ export function readBoardBlocks(id, home = boardHome()) {
     const stat = fstatSync(fd);
     const stamp = stampOf(stat);
     entry = heldBlocks.get(file);
-    if (!entry || entry.stamp !== stamp) entry = { stamp, size: stat.size, blocks: deepFreeze(JSON.parse(readFileSync(fd, 'utf8')).blocks) };
+    if (!entry || entry.stamp !== stamp) {
+      const { blocks } = JSON.parse(readFileSync(fd, 'utf8'));
+      dropNonObjectOptions(blocks);
+      entry = { stamp, size: stat.size, blocks: deepFreeze(blocks) };
+    }
   } finally {
     closeSync(fd);
   }
@@ -566,19 +592,19 @@ function memoizedDir(dir, read) {
 
 /** A board's summary: the fields the Boards list, the waiting rows and the mission views
  * read, never its stage html. Its rounds as stored; `blocks` its question blocks alone,
- * flattened, each with what an asker reads (`questionBlocks` reads them as it reads a
- * board's; a top-level block it cannot walk, one holding a null option say, adds none, so
- * the board still lists as `readBoard` reads it); `stamp` the file's. Round state that hangs on the clock is not settled here:
- * `atRead` settles it at each read. */
+ * flattened (`questionsOf`, so a block it cannot walk still leaves the board listed as
+ * `readBoard` reads it), each with what an asker reads and what search reads; `answers` each
+ * question's chosen values and note; `stamp` the file's. Round state that hangs on the
+ * clock is not settled here: `atRead` settles it at each read. */
 function summarize(board, stamp) {
   if (!board || typeof board !== 'object') return null;
-  const questions = (Array.isArray(board.blocks) ? board.blocks : []).flatMap(b => {
-    try {
-      return questionBlocks({ blocks: [b] });
-    } catch {
-      return [];
-    }
-  });
+  const questions = questionsOf(board.blocks);
+  const stored = board.answers && typeof board.answers === 'object' ? board.answers : {};
+  const answers = {};
+  for (const q of questions) {
+    const a = Object.hasOwn(stored, q.id) ? stored[q.id] : null;
+    if (a && typeof a === 'object') answers[q.id] = { choice: a.choice, note: a.note };
+  }
   return JSON.parse(JSON.stringify({
     id: board.id,
     thread: board.thread,
@@ -593,10 +619,12 @@ function summarize(board, stamp) {
       kind: 'question',
       id: q.id,
       round: q.round,
+      prompt: q.prompt,
       widget: q.widget,
       action: q.action,
       options: (Array.isArray(q.options) ? q.options : []).map(o => ({ label: o && o.label })),
     })),
+    answers,
     stamp,
   }));
 }
@@ -617,11 +645,10 @@ function readSummary(f, stamp, home) {
     summarize(parseBoard(readFileSync(boardPath(f.slice(0, -'.json'.length), home), 'utf8'), -Infinity), stamp));
 }
 
-/** Every stored board's summary (`summarize`) as it reads now, in directory order, a file
- * that will not read left out. Parses only the board files that changed since the last
+/** Every stored board's summary (`summarize`) as it reads at `nowMs`, in directory order, a
+ * file that will not read left out. Parses only the board files that changed since the last
  * call. */
-export function boardSummaries(home = boardHome()) {
-  const nowMs = Date.now();
+export function boardSummaries(home = boardHome(), nowMs = Date.now()) {
   return memoizedDir(boardsDir(home), (f, stamp) => readSummary(f, stamp, home)).map(s => atRead(s, nowMs));
 }
 
@@ -642,31 +669,11 @@ export function boardSummary(id, home = boardHome()) {
   return summary ? atRead(summary, Date.now()) : null;
 }
 
-export function listBoards(home = boardHome()) {
-  const boards = [];
-  for (const f of storeFiles(boardsDir(home)) ?? []) {
-    const id = f.slice(0, -'.json'.length);
-    let board;
-    try {
-      board = readBoard(id, home);
-    } catch (err) {
-      // One unparseable file must not take the whole archive down with it: this is
-      // what `GET /` (the closed-tab recovery path) and `/api/search` are built on, and
-      // an unclean kill mid-write is a routine event here. Skip it, say so once per
-      // walk, and keep going — every other board is still readable.
-      warnUnreadable(`boards/${f}`, err);
-      continue;
-    }
-    if (board) boards.push(board);
-  }
-  return boards;
-}
-
 /** Archive search: what was asked (question prompts, option labels), what was
  * answered (chosen values and notes) and when (round timestamps), across every
- * board in the store — see PROTOCOL.md "HTTP surface". The store is the only source: this walks
- * `listBoards` fresh on every call rather than maintaining a side index that could
- * drift from the board files.
+ * board in the store — see PROTOCOL.md "HTTP surface". Read off the board summaries
+ * (`boardSummaries`), which parse only the board files that changed since the last read,
+ * so a search repeated over an unchanged store reads no board file.
  *
  * Returns one result per match (a board can contribute several), newest first:
  * `{ boardId, thread, cwd, title, kind, text, at }`, `kind` one of
@@ -674,7 +681,7 @@ export function listBoards(home = boardHome()) {
 export function searchBoards(query, home = boardHome()) {
   const q = (query || '').toLowerCase().trim();
   if (!q) return [];
-  const boards = listBoards(home);
+  const boards = boardSummaries(home);
   const results = [];
 
   const roundStamp = (board, roundN, fallback) => {
@@ -695,8 +702,7 @@ export function searchBoards(query, home = boardHome()) {
       results.push({ ...base, kind: 'title', text: board.title, at: board.createdAt });
     }
 
-    for (const blk of board.blocks || []) {
-      if (blk.kind !== 'question') continue;
+    for (const blk of board.blocks) {
       const askedAt = roundStamp(board, blk.round, board.createdAt);
 
       if (low(blk.prompt).includes(q)) {
@@ -709,7 +715,7 @@ export function searchBoards(query, home = boardHome()) {
         }
       }
 
-      const answer = board.answers ? board.answers[blk.id] : null;
+      const answer = Object.hasOwn(board.answers, blk.id) ? board.answers[blk.id] : null;
       if (!answer) continue;
       const answeredAt = roundStamp(board, blk.round, board.updatedAt);
       const choices = Array.isArray(answer.choice)
@@ -747,8 +753,8 @@ export function deleteBoard(id, home = boardHome()) {
  * has to put such a board somewhere, while deleting does not. "Older than the window" is
  * a claim, and a board that cannot state its age has not been shown to meet it. A
  * destructive operation removes only what it can prove. The same rule covers a file that
- * will not parse at all — `listBoards` skips it with a warning, so a prune never sees it
- * and can never delete it. */
+ * will not parse at all — `pruneStore` skips a file `readBoard` throws on, so it can never
+ * delete it. */
 function boardTimeMs(board) {
   for (const v of [board && board.updatedAt, board && board.createdAt]) {
     if (typeof v !== 'string') continue;
@@ -764,7 +770,7 @@ function boardTimeMs(board) {
  * The two namespaces in that directory are disjoint by construction (src/assets.mjs
  * `ASSET_NAME`): an asset name carries a dot before its extension and can never be a
  * board id, and a page is `<id>.html`. Both filters skip `.tmp-` files for the reason
- * `listBoards` does — one of those is an `atomicWrite` mid-flight, and deleting it races
+ * `storeFiles` does — one of those is an `atomicWrite` mid-flight, and deleting it races
  * the rename.
  *
  * `assetsNamedBy` scans a page's bytes rather than parsing it, so it over-reports rather
@@ -866,7 +872,7 @@ export function pruneStore(days, home = boardHome(), now = Date.now()) {
     throw err;
   }
   for (const f of files) {
-    // `.tmp-` skipped for the reason `listBoards` skips it, and here it matters more: one
+    // `.tmp-` skipped for the reason `storeFiles` skips it, and here it matters more: one
     // of those is an `atomicWrite` mid-flight, and unlinking it races the rename that is
     // about to publish a board.
     if (!f.endsWith('.json') || f.includes('.tmp-')) continue;

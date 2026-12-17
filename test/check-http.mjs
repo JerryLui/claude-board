@@ -34,7 +34,7 @@ import { cueNames, NO_CUE } from '../src/cues.mjs';
 import { holdRoundsOffScreen, renderBoardPage, CSP } from '../src/render.mjs';
 import { assetsNamedBy, MERMAID_ASSET, SCRIPT_ASSET, STYLE_ASSET } from '../src/assets.mjs';
 import { isPageRound, ROUND_OPEN_UNAWAITED_TITLE, PILL_READONLY_TITLE } from '../src/badge.mjs';
-import { StandInEvent } from './dom-stand-in.mjs';
+import { StandInEvent, parseHTML } from './dom-stand-in.mjs';
 import {
   boardDataOf, check, execFileAsync, freshLog, openSseClient, pageHarness, postBoard, rawRequest, renderedMarkup, runMain,
   secretFetch, secretHome, sessionCookieHeader, sleep, spawnShim, waitForCount, withEnv, withTimeout, writeHeaders,
@@ -942,6 +942,74 @@ async function main() {
       formAction && !formAction.includes("'none'"),
       `the index CSP must let its own search form submit, got: ${formAction}`,
     );
+  });
+
+  await check('a search repeated while no board file changed reads no board file, and a changed one is read on the next search', async () => {
+    const posted = await (await fetch(`${base}/api/board`, {
+      method: 'POST',
+      headers: writeHeaders(SECRET),
+      body: JSON.stringify({
+        title: 'Search memo',
+        blocks: [{ kind: 'question', prompt: 'Which kettle searchmemo?', widget: 'single', options: [{ label: 'Copper' }] }],
+      }),
+    })).json();
+    const search = async q => (await (await fetch(`${base}/api/search?q=${encodeURIComponent(q)}`)).json()).results.filter(r => r.boardId === posted.boardId);
+    const first = await search('searchmemo');
+    assert.equal(first.length, 1, 'setup: the prompt is found');
+
+    // A mode change moves no file's size, mtime or inode, and a board file read while it is
+    // shut warns and is left out, so the same answer with no warning reads no board file.
+    const dir = path.join(home, 'boards');
+    const files = readdirSync(dir).filter(f => f.endsWith('.json')).map(f => [path.join(dir, f), statSync(path.join(dir, f)).mode]);
+    const warnings = [];
+    const realWarn = console.warn;
+    console.warn = (...args) => { warnings.push(args.join(' ')); };
+    try {
+      for (const [f] of files) chmodSync(f, 0o000);
+      assert.deepEqual(await search('searchmemo'), first, 'the repeated search answers as the first');
+    } finally {
+      console.warn = realWarn;
+      for (const [f, mode] of files) chmodSync(f, mode);
+    }
+    assert.deepEqual(warnings.filter(w => w.includes('unreadable store file')), [], 'no board file is read');
+
+    const file = path.join(dir, `${posted.boardId}.json`);
+    const stored = JSON.parse(readFileSync(file, 'utf8'));
+    stored.blocks.find(b => b.kind === 'question').prompt = 'Which teapot searchmemo?';
+    writeFileSync(file, JSON.stringify(stored));
+    assert.deepEqual((await search('teapot')).map(r => r.kind), ['question'], 'a board file written by another process is read again');
+  });
+
+  await check('a board file holding a null option opens: its page answers 200 with the option it holds, search reads it, and a round posted into it lands', async () => {
+    const posted = await (await fetch(`${base}/api/board`, {
+      method: 'POST',
+      headers: writeHeaders(SECRET),
+      body: JSON.stringify({
+        title: 'Null option',
+        blocks: [{ kind: 'question', prompt: 'Which nulloption?', widget: 'single', options: [{ label: 'Kept option' }, { label: 'Edited away' }] }],
+      }),
+    })).json();
+    const file = path.join(home, 'boards', `${posted.boardId}.json`);
+    const stored = JSON.parse(readFileSync(file, 'utf8'));
+    stored.blocks.find(b => b.kind === 'question').options[1] = null;
+    writeFileSync(file, JSON.stringify(stored));
+
+    const page = await fetch(`${base}/b/${posted.boardId}`);
+    const html = await page.text();
+    assert.equal(page.status, 200, `the page opens, got ${page.status}: ${html.slice(0, 200)}`);
+    assert.deepEqual(parseHTML(renderedMarkup(html)).querySelectorAll('.opt-label').map(el => el.textContent), ['Kept option'], 'with the option it holds and no other');
+
+    const found = await fetch(`${base}/api/search?q=nulloption`);
+    assert.equal(found.status, 200, 'search reads it');
+    assert.deepEqual((await found.json()).results.filter(r => r.boardId === posted.boardId).map(r => r.kind), ['question']);
+
+    const next = await fetch(`${base}/api/board`, {
+      method: 'POST',
+      headers: writeHeaders(SECRET),
+      body: JSON.stringify({ boardId: posted.boardId, blocks: [{ kind: 'question', prompt: 'And then?', widget: 'single', options: [{ label: 'Yes' }] }] }),
+    });
+    assert.equal(next.status, 200, `a post into it lands, got ${next.status}: ${await next.clone().text()}`);
+    assert.deepEqual(readBoard(posted.boardId, home).blocks.filter(b => b.kind === 'question').map(b => b.options.length), [1, 1], 'each question counts the options it holds');
   });
 
   // Found by using this for real: a round came back
@@ -2374,9 +2442,6 @@ async function main() {
     const realWarn = console.warn;
     console.warn = (...args) => { warnings.push(args.join(' ')); };
     try {
-      // (Ablation: without the try/catch in listBoards, JSON.parse throws straight out
-      // of the handler and both of these are 500s -- the closed-tab recovery path and
-      // archive search both dead until someone deletes the file by hand.)
       const indexRes = await fetch(`${base}/boards?q=${encodeURIComponent('checkout redesign')}`);
       assert.equal(indexRes.status, 200, 'a corrupt board file must not 500 the index');
       const indexHtml = await indexRes.text();
@@ -2387,13 +2452,12 @@ async function main() {
       assert.ok((await searchRes.json()).results.length > 0);
 
       // L4: the corrupt file is logged once each time it is parsed, so the warning count
-      // is a direct count of its parses. Two here: one for the page, whose list and
-      // Boards-tab count both read the board summaries (src/store.mjs), which parse a
-      // file once per change of it, and one for the separate /api/search request, a
-      // full-text walk of every board body. A query changes nothing: the filter reads
+      // is a direct count of its parses. One here: the page's list and Boards-tab count and
+      // the separate /api/search request all read the board summaries (src/store.mjs),
+      // which parse a file once per change of it. A query changes nothing: the filter reads
       // what buildThreadIndex already extracted.
       const indexWarnings = warnings.filter(w => w.includes('b_deadbe11.json'));
-      assert.equal(indexWarnings.length, 2, `GET /boards?q= must parse the changed file once for its list and count (plus the separate /api/search request), got ${indexWarnings.length} parses`);
+      assert.equal(indexWarnings.length, 1, `GET /boards?q= and /api/search must parse the changed file once between them, got ${indexWarnings.length} parses`);
     } finally {
       console.warn = realWarn;
       unlinkSync(corruptPath);
@@ -3722,6 +3786,7 @@ async function main() {
   });
 
   await check('every board link an answer prints is on the origin it was asked on, whatever origin the board was posted on', async () => {
+    assert.equal((await rawRequest(port, 'POST', '/api/mission/PRINTED', { headers: writeHeaders(SECRET), body: '{}' })).status, 200);
     const linked = await postBoard(port, SECRET, {
       title: 'Printed links', mission: 'PRINTED', blocks: [{ kind: 'question', prompt: 'Printedlinks?', widget: 'single', options: [{ label: 'Yes' }] }],
     });
@@ -7418,6 +7483,7 @@ if (process.env.STUB_AFPLAY_DURATION_MS === 'until-killed') {
       assert.ok(!refused.body.includes('CANARY'), `a refusal echoes no name: ${refused.body}`);
       assert.equal((await rawRequest(wantPort, 'POST', '/api/sessions', { headers: writeHeaders(canarySecret), body: JSON.stringify(snapshot) })).status, 200);
       const round = await postBoard(wantPort, canarySecret, { ...questionRound, cwd: work, session: { pid: 61001, procStart: TAB_START } });
+      assert.equal((await rawRequest(wantPort, 'POST', '/api/mission/NAMED_WORK', { headers: writeHeaders(canarySecret), body: '{}' })).status, 200);
       await postBoard(wantPort, canarySecret, { ...questionRound, mission: 'NAMED_WORK' });
       const shown = JSON.parse((await rawRequest(wantPort, 'GET', '/api/missions', { headers: { [SECRET_HEADER]: canarySecret } })).body);
       assert.deepEqual(shown.tabs.map(t => [t.id, t.state, t.name, t.reason]), [['tab-canary', 'needs-you', name, null], ['job-canary', 'needs-you', null, reason]]);

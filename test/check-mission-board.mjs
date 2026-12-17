@@ -13,10 +13,17 @@ import { startServer } from '../src/server.mjs';
 import { SECRET_HEADER } from '../src/secret.mjs';
 import { WAIT_CEILING_MS } from '../src/handoff.mjs';
 import { readBoard, readMission, writeBoard } from '../src/store.mjs';
-import { linkBoard } from '../src/missions.mjs';
+import { linkBoard, upsertMission } from '../src/missions.mjs';
 import { abandonOpenRounds, addRound, createBoard, handOverRounds } from '../src/board.mjs';
 import { processStartUtc } from '../src/proc-start.mjs';
 import { McpClient, check, mcpBin, openSseClient, rawRequest, repoRoot, runMain, secretFetch, secretHome, waitFor, writeHeaders } from './support.mjs';
+
+/** Links board `entry` to mission `key`, storing the mission first: a post or a link makes
+ * no mission (ADR 169). */
+function linkStored(key, entry, opts) {
+  if (!readMission(key, opts.home)) upsertMission(key, {}, opts);
+  return linkBoard(key, entry, opts);
+}
 
 const { home, secret: SECRET } = secretHome('claude-board-mission-board-');
 const fetch = secretFetch(SECRET);
@@ -244,7 +251,7 @@ async function main() {
     addRound(board, { blocks: [question('Asked by the giver')], session: giver.ref });
     board.session = { ...giver.ref, id: null };
     writeBoard(board, home);
-    linkBoard('ORPHAN', { id: board.id, url: `${base}/b/${board.id}` }, { home });
+    linkStored('ORPHAN', { id: board.id, url: `${base}/b/${board.id}` }, { home });
     assert.equal((await join('ORPHAN', 'orphan-giver', giver)).status, 200);
     assert.equal((await join('ORPHAN', 'orphan-taker', taker, { takeover: true })).status, 202);
     assert.equal((await leave('ORPHAN', 'orphan-giver', giver)).status, 200);
@@ -365,7 +372,7 @@ async function main() {
     const newer = createBoard({ title: 'Newer', blocks: [note('the newer board')], cwd: folder, mission: 'CRASHED' });
     for (const b of [older, newer]) {
       writeBoard(b, home);
-      linkBoard('CRASHED', { id: b.id, url: `${base}/b/${b.id}` }, { home });
+      linkStored('CRASHED', { id: b.id, url: `${base}/b/${b.id}` }, { home });
     }
     assert.equal((await join('CRASHED', 'crashed-gone', gone)).status, 200);
     const asked = await ask(gone, folder, [question('Asked before the crash')]);
@@ -468,7 +475,7 @@ async function main() {
     const board = createBoard({ title: 'Earlier', blocks: [question('Asked by an earlier session')], cwd: folder, mission: 'WAITING', session: earlier.ref });
     assert.deepEqual(abandonOpenRounds(board, { session: earlier.ref }), [1]);
     writeBoard(board, home);
-    linkBoard('WAITING', { id: board.id, url: `${base}/b/${board.id}` }, { home });
+    linkStored('WAITING', { id: board.id, url: `${base}/b/${board.id}` }, { home });
     assert.equal((await join('WAITING', 'waiting-gone', gone)).status, 200);
     assert.equal((await ask(gone, folder, [question('Answered in time?')])).round, 2);
     assert.equal((await send(board.id, 2, 'Yes')).status, 200);
@@ -525,8 +532,8 @@ async function main() {
     assert.equal((await ask(gone, folder, [{ ...question('Fire it?'), action: 'fire' }], { fresh: true })).round, 2);
     await kill(gone);
     assert.deepEqual((await join('OWED_CARD', 'owed-next', next)).body.reopened.map(r => r.round), [1, 2]);
-    const fire = [{ kind: 'fire', board: asked.boardId, round: 2, question: questionId(asked.boardId, 2), choice: 'Yes' }];
-    assert.deepEqual(await card('OWED_CARD'), ['needs-you', fire]);
+    const [view, actions] = await card('OWED_CARD');
+    assert.deepEqual([view, actions.map(({ postedAt, ...action }) => action)], ['needs-you', [{ kind: 'fire', board: asked.boardId, round: 2, question: questionId(asked.boardId, 2), choice: 'Yes' }]]);
     assert.equal((await ask(next, folder, [note('carrying on')])).round, 3);
     assert.deepEqual(await card('OWED_CARD'), ['needs-you', []]);
     const bound = async () => (await binding('owed-next', next)).reopened.map(r => r.round);
@@ -628,7 +635,7 @@ async function main() {
       const newer = createBoard({ title: 'Newer', blocks: [note('the newer board')], cwd: folder, mission: key });
       for (const b of [older, newer]) {
         writeBoard(b, home);
-        linkBoard(key, { id: b.id, url: `${base}/b/${b.id}` }, { home });
+        linkStored(key, { id: b.id, url: `${base}/b/${b.id}` }, { home });
       }
       assert.equal((await join(key, `${key}-leaver`, leaver)).status, 200);
       const asked = await ask(leaver, folder, [question('Left on the newer board?')]);
@@ -1033,7 +1040,7 @@ async function main() {
     // A newer board the mission links since, as a post naming the mission makes one.
     const newer = createBoard({ title: 'Newer', blocks: [note('the newer board')], cwd: folder, mission: 'NEWER' });
     writeBoard(newer, home);
-    linkBoard('NEWER', { id: newer.id, url: `${base}/b/${newer.id}` }, { home });
+    linkStored('NEWER', { id: newer.id, url: `${base}/b/${newer.id}` }, { home });
 
     const moved = await ask(next, folder, [question('On the newer board')], { boardId: asked.boardId });
     assert.deepEqual([moved.boardId, moved.moved], [newer.id, true]);
@@ -1162,7 +1169,7 @@ async function main() {
     const newer = createBoard({ title: 'Newer', blocks: [note('newer')], cwd: folder, mission: 'SEVERAL' });
     for (const b of [older, newer]) {
       writeBoard(b, home);
-      linkBoard('SEVERAL', { id: b.id, url: `${base}/b/${b.id}` }, { home });
+      linkStored('SEVERAL', { id: b.id, url: `${base}/b/${b.id}` }, { home });
     }
     assert.equal((await join('SEVERAL', 'several', s)).status, 200);
     assert.deepEqual((await ask(s, folder, [question('Which board?')])).boardId, newer.id);
@@ -1181,7 +1188,7 @@ async function main() {
     board.rounds = Array.from({ length: 34 }, (_, i) => ({ n: i + 1, postedAt: board.createdAt, status: 'sent', sentAt: board.createdAt, title: `Round ${i + 1}`, awaited: false, awaitDeadline: null }));
     board.blocks = Array.from({ length: 418 }, (_, i) => ({ ...block, id: `d${i + 1}`, round: 1 + (i % 34) }));
     writeBoard(board, home);
-    linkBoard('LARGE', { id: board.id, url: `${base}/b/${board.id}` }, { home });
+    linkStored('LARGE', { id: board.id, url: `${base}/b/${board.id}` }, { home });
     assert.ok(statSync(path.join(home, 'boards', `${board.id}.json`)).size > 4_300_000);
     assert.equal((await join('LARGE', 'large', s)).status, 200);
     // The fastest of three posts, each a round of its own, so one stall on a loaded machine is
@@ -1205,7 +1212,7 @@ async function main() {
     // session's beside the shim's own.
     const missionBoard = createBoard({ title: 'Round', blocks: [note('the other session\'s round')], cwd: folder, mission: 'SHIM', session: other.ref });
     writeBoard(missionBoard, home);
-    linkBoard('SHIM', { id: missionBoard.id, url: `${base}/b/${missionBoard.id}` }, { home });
+    linkStored('SHIM', { id: missionBoard.id, url: `${base}/b/${missionBoard.id}` }, { home });
 
     const { child, shim, call } = await sessionShim(folder);
     try {

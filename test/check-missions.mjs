@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { execFile, spawn } from 'node:child_process';
-import { readdirSync, mkdirSync, writeFileSync, readFileSync, rmSync, chmodSync, statSync } from 'node:fs';
+import { readdirSync, mkdirSync, writeFileSync, readFileSync, rmSync, chmodSync, statSync, renameSync } from 'node:fs';
 import path from 'node:path';
 import { startServer } from '../src/server.mjs';
 import { SECRET_HEADER } from '../src/secret.mjs';
@@ -19,7 +19,7 @@ import {
 import { createMissionsCache, MISSIONS_CACHE_MS } from '../src/missions-cache.mjs';
 import { createBindingIndex } from '../src/bindings.mjs';
 import { processStartUtc } from '../src/proc-start.mjs';
-import { check, deadPid, freePort, openSseClient, pageHarness, rawRequest, repoRoot, runMain, secretFetch, secretHome, sessionCookieHeader, waitFor, writeHeaders } from './support.mjs';
+import { check, deadPid, freePort, McpClient, mcpBin, openSseClient, pageHarness, rawRequest, repoRoot, runMain, secretFetch, secretHome, sessionCookieHeader, waitFor, writeHeaders } from './support.mjs';
 import { StandInEvent } from './dom-stand-in.mjs';
 
 const { home, secret: SECRET } = secretHome('claude-board-missions-');
@@ -1068,6 +1068,30 @@ async function main() {
     seed(dir, 'TWO_BOARDS', { boards: [early, late], session: { pid: 3000, startedAt: iso(now), seenAt: iso(now) } });
     const v = missionsOverview({ home: dir, now, isAlive: () => true }).missions.find(m => m.key === 'TWO_BOARDS');
     assert.deepEqual([v.view, v.waiting], ['needs-you', { board: late.id, round: 1, postedAt: late.at }]);
+  });
+
+  await check('every Merge or Fire button on a mission\'s view carries its own round\'s posting time, on a board whose round is not the one the card opens too', () => {
+    const dir = scratchHome('actions-posted-at');
+    const now = Date.now();
+    const actionBoard = (boardId, at, action) => {
+      const link = seedBoard(dir, boardId, at, [{}]);
+      const file = path.join(dir, 'boards', `${boardId}.json`);
+      const board = JSON.parse(readFileSync(file, 'utf8'));
+      board.blocks[0].action = action;
+      writeFileSync(file, JSON.stringify(board));
+      return link;
+    };
+    const merge = actionBoard('b_mergeearly', now - minutes(20), 'merge');
+    const fire = actionBoard('b_fireearly', now - minutes(10), 'fire');
+    const waiting = actionBoard('b_waitinglate', now, 'merge');
+    seed(dir, 'POSTED_AT', { boards: [merge, fire, waiting], session: { pid: 3000, startedAt: iso(now), seenAt: iso(now) } });
+    const v = missionsOverview({ home: dir, now, isAlive: () => true }).missions.find(m => m.key === 'POSTED_AT');
+    assert.deepEqual(v.waiting, { board: waiting.id, round: 1, postedAt: waiting.at });
+    assert.deepEqual(v.actions.map(a => [a.kind, a.board, a.postedAt]), [
+      ['merge', merge.id, merge.at],
+      ['fire', fire.id, fire.at],
+      ['merge', waiting.id, waiting.at],
+    ]);
   });
 
   await check('the card\'s Fire comes only from the newest round of each session on a board, and needs you from that round or a reopened one (held in check-mission-board.mjs): an older page left asking, never reopened, holds neither, and one session is one poster by its id or its process start to the second', () => {
@@ -2646,6 +2670,7 @@ async function main() {
   // --- boards -----------------------------------------------------------------------
 
   await check('a board posted with mission: <key> is linked to that mission, which reads needs-you until the round is answered', async () => {
+    assert.equal((await post('/api/mission/LINKED', { title: 'Linked' })).status, 200);
     const posted = await post('/api/board', {
       title: 'A grill round', mission: 'LINKED',
       blocks: [{ kind: 'question', prompt: 'Fire?', widget: 'single', options: [{ label: 'Yes' }] }],
@@ -2663,17 +2688,20 @@ async function main() {
     assert.equal((await getJson('/api/mission/LINKED')).body.view, 'waiting', 'answered, it reads its stored state again');
   });
 
-  await check('a later round on a board whose mission was pruned links nothing and remakes no mission; naming the mission again makes it', async () => {
+  await check('a later round on a board whose mission was pruned links nothing and remakes no mission; naming the mission again is refused as not stored', async () => {
     const blocks = [{ kind: 'question', prompt: 'Next?', widget: 'single', options: [{ label: 'Yes' }] }];
+    assert.equal((await post('/api/mission/PRUNED_LINK', { title: 'Pruned' })).status, 200);
     const first = await post('/api/board', { title: 'Before the prune', mission: 'PRUNED_LINK', blocks });
     assert.equal(first.status, 200, JSON.stringify(first.body));
     rmSync(path.join(home, 'missions', 'PRUNED_LINK.json'));
     const later = await post('/api/board', { boardId: first.body.boardId, blocks });
     assert.equal(later.status, 200, JSON.stringify(later.body));
     assert.equal(readMission('PRUNED_LINK', home), null, 'the board\'s own mission field remakes no record');
-    const named = await post('/api/board', { boardId: first.body.boardId, mission: 'PRUNED_LINK', blocks });
-    assert.equal(named.status, 200, JSON.stringify(named.body));
-    assert.deepEqual(readMission('PRUNED_LINK', home).boards.map(b => b.id), [first.body.boardId]);
+    const landed = readBoard(first.body.boardId, home);
+    const named = await post('/api/board', { boardId: first.body.boardId, mission: 'PRUNED_LINK', blocks, requestId: 'pruned-named' });
+    assert.deepEqual([named.status, named.body.error], [400, 'mission "PRUNED_LINK" is not stored: name a mission the mission tool lists, or none']);
+    assert.equal(readMission('PRUNED_LINK', home), null);
+    assert.deepEqual(readBoard(first.body.boardId, home), landed, 'the refused round writes nothing');
   });
 
   await check('a board posted by a session bound to a mission, naming none, links to that mission; once the session leaves, its next board links to none and a later round on the first board is a 400 that writes nothing; once it joins another, that round moves to the other mission\'s board and closes its rounds on the first', async () => {
@@ -2750,6 +2778,102 @@ async function main() {
     } finally {
       sse?.res.destroy();
       rmSync(record, { force: true });
+    }
+  });
+
+  // --- a post naming its mission (ADR 169) ---------------------------------------------
+
+  await check('a post naming the mission its own session is bound to counts as that session\'s post: it lands on the mission\'s one board', async () => {
+    const tab = liveProcess();
+    const start = '2026-12-14T09:00:00Z';
+    try {
+      assert.equal((await post('/api/mission/OWN_NAMED/join', { id: 'own-named', pid: tab.pid, procStart: start })).status, 200);
+      const ask = { blocks: [{ kind: 'question', prompt: 'Ship it?', widget: 'single', options: [{ label: 'Yes' }] }], session: { pid: tab.pid, procStart: start } };
+      const unnamed = await post('/api/board', { title: 'Bound round', ...ask });
+      assert.equal(unnamed.status, 200, JSON.stringify(unnamed.body));
+      const named = await post('/api/board', { title: 'Named round', mission: 'OWN_NAMED', ...ask });
+      assert.equal(named.status, 200, JSON.stringify(named.body));
+      assert.equal(named.body.boardId, unnamed.body.boardId);
+      assert.deepEqual(readMission('OWN_NAMED', home).boards.map(b => b.id), [unnamed.body.boardId], 'the mission keeps one board');
+    } finally {
+      await post('/api/mission/OWN_NAMED/leave', { id: 'own-named' });
+      await endProcess(tab);
+    }
+  });
+
+  await check('a session bound to a mission naming that mission through ask lands on the mission\'s one board', async () => {
+    const wrapper = `const { spawn } = require('node:child_process'); const c = spawn(process.execPath, [${JSON.stringify(mcpBin)}], { stdio: 'inherit' }); c.on('exit', code => process.exit(code ?? 0));`;
+    const env = { ...process.env, CLAUDE_BOARD_HOME: home, CLAUDE_BOARD_PORT: String(port), CLAUDE_BOARD_NO_OPEN: '1', CLAUDE_CODE_ENTRYPOINT: 'cli' };
+    const tab = spawn(process.execPath, ['-e', wrapper], { env, stdio: ['pipe', 'pipe', 'pipe'] });
+    const shim = new McpClient(tab);
+    try {
+      const procStart = processStartUtc(tab.pid);
+      assert.equal((await post('/api/mission/SHIM_OWN_NAMED/join', { id: 'shim-own-named', pid: tab.pid, procStart })).status, 200);
+      const seeded = await post('/api/board', { title: 'Bound round', blocks: [{ kind: 'markdown', text: 'First.' }], session: { pid: tab.pid, procStart } });
+      assert.equal(seeded.status, 200, JSON.stringify(seeded.body));
+      const asked = await shim.request('tools/call', { name: 'ask', arguments: { title: 'Named through ask', blocks: [{ kind: 'markdown', text: 'Second.' }], mission: 'SHIM_OWN_NAMED' } });
+      assert.equal(asked.result.isError, false, JSON.stringify(asked.result));
+      assert.equal(asked.result.board, seeded.body.boardId, 'the mission\'s board, not one of its own');
+      assert.deepEqual(readMission('SHIM_OWN_NAMED', home).boards.map(b => b.id), [seeded.body.boardId], 'the mission keeps one board');
+    } finally {
+      await post('/api/mission/SHIM_OWN_NAMED/leave', { id: 'shim-own-named' });
+      shim.close();
+    }
+  });
+
+  await check('a post naming a mission whose posting session\'s binding cannot be read is refused, naming the key, and writes no board', async () => {
+    assert.equal((await post('/api/mission/BINDING_UNREAD', { title: 'Binding unread' })).status, 200);
+    const tab = liveProcess();
+    const missions = path.join(home, 'missions');
+    const aside = path.join(home, 'missions-aside');
+    const before = readdirSync(path.join(home, 'boards')).length;
+    try {
+      renameSync(missions, aside);
+      writeFileSync(missions, 'not a folder');
+      const r = await post('/api/board', { title: 'x', mission: 'BINDING_UNREAD', blocks: [{ kind: 'markdown', text: 'x' }], session: { pid: tab.pid, procStart: '2026-12-14T09:00:00Z' } });
+      assert.deepEqual([r.status, r.body.error], [503, 'mission "BINDING_UNREAD" could not be checked against the posting session\'s: its binding did not read. Try again, or name none']);
+      assert.equal(readdirSync(path.join(home, 'boards')).length, before);
+    } finally {
+      rmSync(missions, { force: true });
+      renameSync(aside, missions);
+      await endProcess(tab);
+    }
+  });
+
+  await check('a later round naming another mission than its board\'s is refused, naming the way out: an ask with fresh, which makes a board of its own for that mission', async () => {
+    for (const key of ['FOREIGN_FIRST', 'FOREIGN_SECOND']) assert.equal((await post(`/api/mission/${key}`, { title: key })).status, 200);
+    const blocks = [{ kind: 'markdown', text: 'x' }];
+    const first = await post('/api/board', { title: 'First mission', mission: 'FOREIGN_FIRST', blocks });
+    assert.equal(first.status, 200, JSON.stringify(first.body));
+    const landed = readBoard(first.body.boardId, home);
+    const refused = await post('/api/board', { boardId: first.body.boardId, mission: 'FOREIGN_SECOND', blocks, requestId: 'foreign-2' });
+    assert.deepEqual([refused.status, refused.body.error], [400, `board ${first.body.boardId} belongs to mission FOREIGN_FIRST, not FOREIGN_SECOND: ask with fresh for a board of its own`]);
+    assert.deepEqual(readBoard(first.body.boardId, home), landed, 'the refused round writes nothing');
+    const own = await post('/api/board', { title: 'Second mission', mission: 'FOREIGN_SECOND', blocks, fresh: true });
+    assert.equal(own.status, 200, JSON.stringify(own.body));
+    assert.equal(readBoard(own.body.boardId, home).mission, 'FOREIGN_SECOND');
+  });
+
+  await check('a round asked through a shim whose process is bound to no mission, naming a stored mission, shows its merge question in that mission\'s actions and on the missions list', async () => {
+    assert.equal((await post('/api/mission/STAND_IN_BRIEF', { title: 'Stand-in brief', phase: 'landing', state: 'working' })).status, 200);
+    const wrapper = `const { spawn } = require('node:child_process'); const c = spawn(process.execPath, [${JSON.stringify(mcpBin)}], { stdio: 'inherit' }); c.on('exit', code => process.exit(code ?? 0));`;
+    const env = { ...process.env, CLAUDE_BOARD_HOME: home, CLAUDE_BOARD_PORT: String(port), CLAUDE_BOARD_NO_OPEN: '1', CLAUDE_CODE_ENTRYPOINT: 'cli' };
+    const standIn = new McpClient(spawn(process.execPath, ['-e', wrapper], { env, stdio: ['pipe', 'pipe', 'pipe'] }));
+    try {
+      const merge = { kind: 'question', prompt: 'Merge PR 7?', widget: 'single', action: 'merge', options: [{ label: 'Merge' }, { label: 'Hold' }] };
+      standIn.request('tools/call', { name: 'ask', arguments: { title: 'Merge brief', blocks: [merge], mission: 'STAND_IN_BRIEF' } }).catch(() => {});
+      const view = await waitFor(async () => {
+        const v = (await getJson('/api/mission/STAND_IN_BRIEF')).body;
+        return v.actions?.length ? v : null;
+      }, { timeoutMs: 15000, what: 'the stand-in\'s merge question on the mission\'s view' });
+      const boardId = view.boards.at(-1).id;
+      assert.notEqual(readBoard(boardId, home).session?.pid, process.pid, 'posted from a process of its own, bound to no mission');
+      assert.deepEqual(view.actions.map(a => [a.kind, a.board, a.round, a.choice]), [['merge', boardId, 1, 'Merge']]);
+      assert.deepEqual([view.view, view.waiting?.board, view.waiting?.round], ['needs-you', boardId, 1]);
+      const listed = (await getJson('/api/missions')).body.missions.find(m => m.key === 'STAND_IN_BRIEF');
+      assert.deepEqual(listed.actions, view.actions, 'the missions list the waiting list reads carries it');
+    } finally {
+      standIn.close();
     }
   });
 
@@ -2901,6 +3025,7 @@ async function main() {
     try {
       await post('/api/mission/STREAMED', { summary: 'changed' });
       await waitFor(() => stream.saw('STREAMED'), { what: 'a missions event for the write' });
+      upsertMission('STREAMED_BOARD', {}, { home });
       await post('/api/board', { title: 'streamed board', mission: 'STREAMED_BOARD', blocks: [{ kind: 'markdown', text: 'x' }] });
       await waitFor(() => stream.saw('STREAMED_BOARD'), { what: 'a missions event for the board post' });
     } finally {

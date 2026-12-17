@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+- **A round can name its mission (ADR 169)**: `ask` takes an optional `mission`, a mission's key,
+  and links the round's board to that mission, so a brief posted by a stand-in poster, a process
+  that is not the mission's own session, shows on the mission's card, with its merge or fire
+  question, and on the PM's waiting list. A post naming a key that is malformed, that no mission
+  is stored under, or that names a mission other than the one its session is bound to is refused,
+  naming the key, and writes nothing, as is one naming a mission whose session's binding cannot
+  be read; a post no longer makes a mission of its own. A round naming another mission than its
+  board's is told to ask with `fresh` for a board of its own. A session naming
+  the mission it is bound to posts on that mission's one board. Restart the daemon to take it, and
+  run `./install.sh` for the manual's `mission` line.
+- **A board post repeated after its timeout gets the board the first post made**: a thread's
+  first post repeated from the same session and folder with the same title, blocks and wait is
+  answered with the first one's board while its round is open, its wait live and its content
+  unchanged, so a daemon that hung and then ran both no longer makes a second board and tab. A
+  post naming no session, or `fresh`, still makes its own. A post naming its thread and no folder
+  is matched in the thread's folder. The shim's timeout message says to call
+  again only for a post that can be repeated, and otherwise where to look for the board, saying a
+  call makes a second board only where the daemon cannot match it: a post naming no session, or
+  one from a one-shot poster (`CLAUDE_BOARD_ONE_SHOT=1`), whose next post is a new process. Restart
+  the daemon to take it.
+- **A hand-edited board with a null option opens, search reads only changed board files, and
+  the Boards list's rows are built once per change**: a stored board's options that are not
+  objects are dropped where the file is read, so its page, search and a later post no longer
+  fail on it. `GET /api/search` reads the board summaries, which now carry each question's
+  prompt and answer, so a repeated search over an unchanged store reads no board file. The
+  Boards list's rows are kept per filter and built again only once a board changes or a wait
+  lapses.
 - **Flow turns yellow only when you can act, and a click opens the thing to do (ADR 168)**: a
   step reads as on you only while there is something to open, a round of its work's boards
   waiting on your answer or a link its session gave with the step (`track step <key> <id>

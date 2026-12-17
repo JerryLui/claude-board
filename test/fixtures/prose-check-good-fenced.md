@@ -25,6 +25,7 @@ ask({
   blocks: [{ kind: 'html', html: '<the finished file, verbatim>' }],
   wait: false,                               // this call never blocks
   fresh: true,                               // nothing has been posted in this conversation yet
+  mission: 'EXAMPLE',                        // the stored mission this round belongs to
 })
 ```
 

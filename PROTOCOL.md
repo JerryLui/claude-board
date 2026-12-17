@@ -1232,12 +1232,20 @@ already stamped `awaited` when it was first minted, per the paragraph above nami
 `awaited`/`awaitDeadline`). It sets `round.awaited` together with the question-block check
 already run on the same blocks: see "Round `awaited` / `awaitDeadline`" above.
 
-**`mission` (a mission key, either form) links the board to that mission** (ADR 123): the daemon
-appends `{ id, url, at }` to the mission's `boards`, `url` the one this post's reply carries,
-making a stub mission (titled by its key, phase `grill`, state `waiting`) when there is none, and
-stores `mission` on the board. A later round naming a mission links a board that had none; a
-board never moves from one mission to another, so naming a second is a **400**, and so is a key
-off the pattern, both before anything is written. **A post naming no mission links to the one
+**`mission` (a stored mission's key, either form) links the board to that mission** (ADR 123,
+169): the daemon appends `{ id, url, at }` to the mission's `boards`, `url` the one this post's
+reply carries, and stores `mission` on the board. A later round naming a mission links a board
+that had none; a board never moves from one mission to another, so naming a second is a **400**,
+`board <id> belongs to mission <key>, not <other>: ask with fresh for a board of its own`.
+No post makes a mission (ADR 169): each of these is a **400** before anything is written, naming
+the key: a key off the pattern, `mission "<key>" is not a mission key: letters, digits, - and _,
+at most 80`; a key no mission is stored under, `mission "<key>" is not stored: name a mission the
+mission tool lists, or none` (a record stored but unreadable counts as stored); and a post whose
+`session` is bound to another mission, `mission "<key>" is not the posting session's: it is bound
+to mission "<bound>". Name that one, or none`. A post naming a mission whose `session`'s binding
+cannot be read is a **503** before anything is written, `mission "<key>" could not be checked against the
+posting session's: its binding did not read. Try again, or name none`. A post naming the mission its own session is bound
+to is that session's post, as one naming none (ADR 150 below). **A post naming no mission links to the one
 its session is bound to** (ADR 141, "The missions routes"): the post's `session` (below), or the
 id the session watcher lists for that process, matched against each mission's bound session; a
 board that already belongs to a mission stays with it. A later round naming no mission on a board
@@ -1245,7 +1253,7 @@ whose session has moved on, now bound to another mission or the session the boar
 records as `ended` (it left, was taken over, or a launch replaced it), is a **400** before anything
 is written, `board <id> belongs to mission <key>, and the posting session is bound to mission
 <other>` (or `has left it`) `: ask with fresh for a board of its own`: its round would put the
-old mission's card in Needs you. The shim names no mission itself.
+old mission's card in Needs you. The shim sends `mission` only when the `ask` call names one.
 
 **`session: { pid, procStart }` (either form) names the agent session posting** (ADR 131): the
 process id of the agent session the shim runs under, and that process's start, UTC ISO-8601 to the
@@ -1362,6 +1370,13 @@ caller is told the new one landed. On a retry the daemon re-resolves the guarded
 `source` blocks and compares each against the `sha` it snapshotted; any difference makes this a
 different request. By-value content needs no such gate: it travels in the body, so changing it
 changes `requestId`.
+
+A **first post** (no `boardId`) repeated under a `requestId` is answered the same way, with the
+board the first one made (`deduped: true`), when a stored board in the post's `cwd`, `thread` (when
+it names one) and mission holds that `requestId` on its latest round, that round passes the gates
+above, and the post's `session` posted it. A post naming no `session`, or carrying `fresh: true`,
+is never a repeat: it makes a board of its own. A hung daemon holds a first post its caller gave up
+on and runs it and the caller's repeat both once it recovers; this is what keeps those one board.
 
 A retry refused by any of those three gates **mints the next round**. It is never amended into the
 round it was refused against, even when that round is open and asks something: appending would
@@ -1949,11 +1964,12 @@ pr, waitsOn }` (absent fields `null`) with its `open`, `opens` and `link` when i
 `null` once every step is done. The stored `steps` come back only with `?steps=1` ("The track" below). `actions` lists the card's buttons (ADR 125):
 
 ```js
-actions: [ { kind, board, round, question, choice } ]   // kind: 'fire' | 'merge'
+actions: [ { kind, board, round, postedAt, question, choice } ]   // kind: 'fire' | 'merge'
 ```
 
 one per `single` question carrying an `action`, in a linked board's newest round while it still
-wants its answer as `needs-you` reads it: `board` the board id, `round` the round's number, `question` the
+wants its answer as `needs-you` reads it: `board` the board id, `round` the round's number, `postedAt` its posting time,
+whichever round the card opens, `question` the
 question block's id, and `choice` option 0's label, the one a click submits through
 `POST /api/board/:id/submit` with `action: 'send'` and `via: 'card'`.
 
@@ -3081,9 +3097,10 @@ the board's origin. A round's file is `text/html`.
 
 Three tools on the stdio shim: `ask`, which posts a board and blocks on it, `read`, which reads
 one back (ADR 115), and `mission`, the missions ledger, each with its own subsection below. `ask` arguments mirror the board document:
-`{ title, blocks, wait?, fresh? }`, where question blocks carry their questions by value and
+`{ title, blocks, wait?, fresh?, mission? }`, where question blocks carry their questions by value and
 content blocks carry a `source` ref. It posts a board and opens the tab on the thread's first
-board.
+board. `mission`, a string, rides every post of the call as the body's `mission` (ADR 169, the
+board document's refusals above); a call naming none sends none.
 
 Whether it then waits is derived from the round just posted, not purely from `wait`: a round
 carrying a question block anywhere in it (top-level, or nested in a question's `context` or a
@@ -3300,9 +3317,14 @@ CLAUDE_BOARD_CREATE_TIMEOUT_MS
                                how long the THREAD-CREATING post may run, as opposed to how
                                long the call waits for it (above), default 3x that. The first
                                post carries no board id, so a lost response leaves a board the
-                               shim cannot name and the retry mints a second one; letting the
-                               post outlive the call that made it is what lets the retry join
-                               it instead
+                               shim cannot name; letting the post outlive the call that made it
+                               is what lets the retry join it in the shim, and a repeat after it
+                               ends is the daemon's first-post repeat
+CLAUDE_BOARD_ONE_SHOT=1       declares a poster that runs the shim for one call and exits
+                               (the stand-in poster): a thread-creating post it loses is not
+                               repeatable, since its next post is a new process the daemon
+                               cannot match, so the timeout message says to look for the
+                               board first instead of calling again
 CLAUDE_BOARD_RETRY_MS         reattach backoff after the daemon drops a held-open wait,
 CLAUDE_BOARD_RETRY_MAX_MS      default 250ms doubling to 2_000ms: short enough that a launchd
                                restart reattaches at once, capped so a longer outage is not a
@@ -3444,8 +3466,9 @@ mission's `boards` that is still stored, whatever `boardId` the post names. A mi
 gets a new board at that round. When the board differs from the one the post named (or the post
 named none and the board already existed), the response carries `moved: true`; a client takes
 `boardId` and `thread` from the response as its own from then on. The rounds the posting session
-left open on the board it named are closed as by a scoped abandon (below). A post naming its
-mission explicitly keeps the board it names.
+left open on the board it named are closed as by a scoped abandon (below). A post naming the
+mission its session is bound to is chosen the same way (ADR 169); a post naming a mission from a
+session bound to none keeps the board it names.
 
 **What a round records.** A round minted by a post naming `session` carries:
 

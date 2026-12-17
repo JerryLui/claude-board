@@ -846,7 +846,7 @@ function actionsOf(linked) {
     if (!round) continue;
     for (const q of entry.questions) {
       if (q.round !== round.n || !q.action || q.widget !== 'single' || !q.options?.length) continue;
-      actions.push({ kind: q.action, board: entry.board.id, round: round.n, question: q.id, choice: q.options[0].label });
+      actions.push({ kind: q.action, board: entry.board.id, round: round.n, postedAt: round.postedAt, question: q.id, choice: q.options[0].label });
     }
   }
   return actions;
@@ -854,8 +854,8 @@ function actionsOf(linked) {
 
 /** The buttons `m`'s card offers: one per question carrying an `action` (Fire or Merge)
  * in a linked board's newest round of a session while it waits on the PM, the latest such
- * (ADR 155). A click answers `question` in `round` of `board` with option 0, whose label is
- * `choice`. A sent or abandoned round, or an older one, reopened or not, offers none. */
+ * (ADR 155). A click answers `question` in `round` of `board`, posted at `postedAt`, with
+ * option 0, whose label is `choice`. A sent or abandoned round, or an older one, reopened or not, offers none. */
 export function missionActions(m, { home = boardHome() } = {}) {
   return actionsOf(linkedBoards(m, home));
 }
@@ -1995,14 +1995,13 @@ export function missionBoardId(key, { home = boardHome() } = {}) {
   return null;
 }
 
-/** A board posted with `mission: <key>`: appends `{ id, url, at }` to the mission's `boards`
- * (a board already listed moves to the end, so the last entry is the latest board), making
- * a stub mission when there is none. With `create: false`, the link of a board that only
- * carries its mission from an earlier round, a mission no longer stored (pruned) is left
- * gone and the answer is null. Answers the stored record. */
-export function linkBoard(key, { id, url }, { home = boardHome(), now = Date.now(), create = true } = {}) {
+/** A board posted for mission `key`: appends `{ id, url, at }` to the mission's `boards`
+ * (a board already listed moves to the end, so the last entry is the latest board). A
+ * mission not stored (never made, or pruned) is made by no post (ADR 169): the answer is
+ * null. Answers the stored record. */
+export function linkBoard(key, { id, url }, { home = boardHome(), now = Date.now() } = {}) {
   assertMissionKey(key);
-  const m = readMission(key, home) || (create ? newMission(key, now) : null);
+  const m = readMission(key, home);
   if (!m) return null;
   m.boards = [...(m.boards || []).filter(b => b.id !== id), { id, url, at: iso(now) }].slice(-MAX_BOARDS);
   touch(m, now);

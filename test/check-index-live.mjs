@@ -38,9 +38,10 @@ import http from 'node:http';
 import { SECRET_HEADER } from '../src/secret.mjs';
 import { startServer } from '../src/server.mjs';
 import { renderMissionsPage, buildThreadIndex, renderThreadRows } from '../src/indexpage.mjs';
-import { listBoards, boardSummaries, boardSummary } from '../src/store.mjs';
+import { boardSummaries, boardSummary } from '../src/store.mjs';
+import { createIndexRows } from '../src/index-rows.mjs';
 import { StandInEvent, fetchSettler, parseHTML } from './dom-stand-in.mjs';
-import { check, runMain, secretHome, writeStub, rawRequest, projectFor, pageHarness, postBoard, sleep } from './support.mjs';
+import { check, runMain, secretHome, writeStub, rawRequest, projectFor, pageHarness, postBoard, sleep, listBoards } from './support.mjs';
 
 const { loadIndexAgainstDaemon } = await pageHarness();
 
@@ -331,7 +332,7 @@ async function main() {
       assert.equal(second.thread, first.thread, 'setup failure: in one thread');
 
       for (const query of ['', 'kappa']) {
-        const expected = renderThreadRows({ threads: buildThreadIndex(listBoards(home)), query });
+        const expected = renderThreadRows({ threads: buildThreadIndex(await listBoards(home)), query });
         const q = query ? `?q=${query}` : '';
         assert.equal(JSON.parse((await rawRequest(port, 'GET', `/api/index/rows${q}`, authed)).body).html, expected, `the rows endpoint, query "${query}"`);
         const page = (await rawRequest(port, 'GET', `/boards${q}`, authed)).body;
@@ -360,6 +361,55 @@ async function main() {
       await postBoard(port, SECRET, { boardId: posted.boardId, blocks: [QUESTION('Amended?')] });
       const amended = JSON.parse((await rawRequest(port, 'GET', '/api/index/rows', { headers: { [SECRET_HEADER]: SECRET } })).body);
       assert.notEqual(amended.html, added.html, 'a board rewritten in place must be picked up too');
+    });
+
+    await check('the index\'s rows are built once while no board changed, and again once a board changes or a wait lapses', async () => {
+      let builds = 0;
+      const build = (summaries, query) => {
+        builds += 1;
+        return renderThreadRows({ threads: buildThreadIndex(summaries), query });
+      };
+      let clock = Date.now();
+      const rows = createIndexRows({ home, build, now: () => clock });
+      const posted = await postBoard(port, SECRET, { title: 'Counted rows', blocks: [QUESTION('Counted?')], cwd: projectFor(workDir, 'omicron') });
+      const file = path.join(home, 'boards', `${posted.boardId}.json`);
+      const stored = JSON.parse(readFileSync(file, 'utf8'));
+      const deadline = clock + 60_000;
+      stored.rounds[0].awaitDeadline = new Date(deadline).toISOString();
+      writeFileSync(file, JSON.stringify(stored));
+
+      const first = rows.rows('');
+      assert.equal(builds, 1, 'the first load builds');
+      assert.equal(first, renderThreadRows({ threads: buildThreadIndex(boardSummaries(home, clock)), query: '' }), 'the rows an uncached build makes');
+      assert.equal(rows.rows(''), first);
+      assert.equal(builds, 1, 'a load with no board changed builds nothing');
+      rows.rows('omicron');
+      rows.rows('omicron');
+      assert.equal(builds, 2, 'each filter is built once');
+      rows.rows('');
+      assert.equal(builds, 2, 'and kept beside the others');
+
+      await postBoard(port, SECRET, { title: 'Counted rows, another', blocks: [QUESTION('Another?')], cwd: projectFor(workDir, 'omicron') });
+      assert.ok(rows.rows('').includes('Counted rows, another'), 'a board posted is listed on the next load');
+      assert.equal(builds, 3, 'built again once a board changed');
+
+      const live = rows.rows('');
+      clock = deadline - 1;
+      assert.equal(rows.rows(''), live);
+      assert.equal(builds, 3, 'kept until the wait lapses');
+      clock = deadline;
+      const lapsed = rows.rows('');
+      assert.equal(builds, 4, 'built again once a wait lapsed, with no file written');
+      assert.notEqual(lapsed, live, 'the lapsed round reads settled');
+      rows.rows('');
+      assert.equal(builds, 4, 'and kept after it');
+    });
+
+    await check('two polls of the rows endpoint with no board changed answer the same html, a filtered poll between them included', async () => {
+      const poll = async q => JSON.parse((await rawRequest(port, 'GET', `/api/index/rows${q ? `?q=${q}` : ''}`, authed)).body).html;
+      const first = await poll('');
+      assert.notEqual(await poll('omicron'), first, 'setup failure: the filter narrows the rows');
+      assert.equal(await poll(''), first);
     });
 
     const stampOf = file => { const st = statSync(file); return `${st.size}:${st.mtimeMs}:${st.ino}`; };
@@ -428,7 +478,7 @@ async function main() {
         assert.deepEqual(summarized, ['b_shape_null_option', 'b_shape_well_formed']);
         assert.deepEqual(failed.sort(), ['b_shape_null_round.json', 'b_shape_rounds_object.json'], 'each one left out is warned');
         let read;
-        await failedParses(() => { read = ofShapes(listBoards(home)); });
+        await failedParses(async () => { read = ofShapes(await listBoards(home)); });
         assert.deepEqual(summarized, read, 'as readBoard reads the same files');
         assert.equal(await rowsList('b_shape_null_option'), true, 'the Boards list lists the board with a null option');
       } finally {

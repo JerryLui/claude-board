@@ -111,10 +111,10 @@ async function main() {
     });
 
     await check('a mission parked on a question reads needs-you, its card tagged Parked beside the round it left', async () => {
+      assert.equal((await post('/api/mission/PARKED_ASKING', { title: 'Parked asking', phase: 'grill', state: 'parked', waitingOn: 'your pick' })).status, 200);
       const posted = await postBoard(port, SECRET, { title: 'Asking board', mission: 'PARKED_ASKING',
         blocks: [{ kind: 'question', prompt: 'Which?', widget: 'single', options: [{ label: 'A' }, { label: 'B' }] }] });
-      const written = await post('/api/mission/PARKED_ASKING', { title: 'Parked asking', phase: 'grill', state: 'parked', waitingOn: 'your pick' });
-      assert.deepEqual([written.status, written.body.view], [200, 'needs-you']);
+      assert.equal((await get('/api/mission/PARKED_ASKING')).view, 'needs-you');
 
       const doc = await missionsPage();
       const card = cardFor(doc, 'PARKED_ASKING');

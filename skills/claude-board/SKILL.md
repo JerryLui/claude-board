@@ -14,13 +14,14 @@ A board is a browser page carrying a round of questions with their context besid
 `ask`, on the `claude-board` MCP server (`mcp__claude-board__ask` in Claude Code; Codex and OpenCode prefix it their own way):
 
 ```js
-ask({ title, blocks, wait, fresh })
+ask({ title, blocks, wait, fresh, mission })
 ```
 
 - `title`: `<work>: <this round>`, the work named the same way every round. Round 1's title names the board for good; the pager adds `Round N` itself.
 - `blocks`: the ordered array the page shows. Each call posts one round to this conversation's board, which surfaces itself.
 - **A round carries at most 6 questions or about 4,000 characters of prompts, explainers and options**, whichever comes first. Post a branch's questions together and split a branch too big for one round across rounds; only a question whose shape depends on an answer in this round waits for the next.
 - `fresh` (default `false`) declares **you have posted no board in this conversation**. Pass it on your first `ask` whenever no board URL of yours is visible further up, and always after a `/clear`; never on later rounds, or each round gets its own board. It closes any open round on the board it leaves and names that board (`Abandoned board: <url>`) for `read`.
+- `mission`: a stored mission's key, linking this round's board to that mission so it shows on the mission's card and the PM's waiting list. Pass it when you post a mission's work from a process that is not the mission's bound session, as a stand-in poster does; a session bound to a mission needs none, and naming its own changes nothing. A key that is malformed, names no stored mission, or names a mission other than your session's is refused, naming the key, and nothing is posted.
 - `wait` (default `false`): a question round blocks until the reviewer submits, chooses Discuss, or the clock runs out: 50 minutes by default, restarted by each pick, note or comment the reviewer makes on the round. A content-only round returns once it lands. `wait: true` makes a page board round (below) block too and return its comments, possibly none, in this call's packet. It does nothing elsewhere.
 
 **Say the board's URL in chat after every round.** A `/compact` rebuilds your context from the conversation, not from tool results, and a board you forget you have is abandoned by your next `ask`.
