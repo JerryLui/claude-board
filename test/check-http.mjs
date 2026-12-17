@@ -34,7 +34,7 @@ import { cueNames, NO_CUE } from '../src/cues.mjs';
 import { holdRoundsOffScreen, renderBoardPage, CSP } from '../src/render.mjs';
 import { assetsNamedBy, MERMAID_ASSET, SCRIPT_ASSET, STYLE_ASSET } from '../src/assets.mjs';
 import { isPageRound, ROUND_OPEN_UNAWAITED_TITLE, PILL_READONLY_TITLE } from '../src/badge.mjs';
-import { StandInEvent } from './dom-stand-in.mjs';
+import { StandInEvent, parseHTML } from './dom-stand-in.mjs';
 import {
   boardDataOf, check, execFileAsync, freshLog, openSseClient, pageHarness, postBoard, rawRequest, renderedMarkup, runMain,
   secretFetch, secretHome, sessionCookieHeader, sleep, spawnShim, waitForCount, withEnv, withTimeout, writeHeaders,
@@ -997,8 +997,7 @@ async function main() {
     const page = await fetch(`${base}/b/${posted.boardId}`);
     const html = await page.text();
     assert.equal(page.status, 200, `the page opens, got ${page.status}: ${html.slice(0, 200)}`);
-    assert.ok(html.includes('Kept option'), 'with the option it holds');
-    assert.ok(!html.includes('Edited away'));
+    assert.deepEqual(parseHTML(renderedMarkup(html)).querySelectorAll('.opt-label').map(el => el.textContent), ['Kept option'], 'with the option it holds and no other');
 
     const found = await fetch(`${base}/api/search?q=nulloption`);
     assert.equal(found.status, 200, 'search reads it');

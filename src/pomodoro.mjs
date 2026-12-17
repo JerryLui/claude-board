@@ -834,7 +834,7 @@ export function normalizeDoc(parsed) {
 
 /** Never throws — a missing file (first run) and an unparseable one (a write that
  * landed mid-crash, or a hand-edit) both read as the defaults, mirroring how
- * src/store.mjs's listBoards survives a corrupt board file rather than taking the
+ * src/store.mjs's board summaries survive a corrupt board file rather than taking the
  * whole daemon down over one bad read.
  *
  * Every read is rolled (rollDay above), so a document belonging to a pomodoro day that

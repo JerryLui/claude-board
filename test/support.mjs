@@ -397,6 +397,24 @@ export async function postBoard(port, secret, body) {
   return JSON.parse(r.body);
 }
 
+/** `listBoards(home)` reads every board file in `home`'s store through `readBoard`, the
+ * uncached reader, in directory order; a file `readBoard` throws on is left out with the
+ * store's warning. src/store.mjs loads on the first call. */
+export async function listBoards(home) {
+  const { readBoard, warnUnreadable } = await import('../src/store.mjs');
+  const boards = [];
+  for (const f of readdirSync(path.join(home, 'boards'))) {
+    if (!f.endsWith('.json') || f.includes('.tmp-')) continue;
+    try {
+      const board = readBoard(f.slice(0, -'.json'.length), home);
+      if (board) boards.push(board);
+    } catch (err) {
+      warnUnreadable(`boards/${f}`, err);
+    }
+  }
+  return boards;
+}
+
 /** `openSseClient(port, boardId, opts)` opens `GET /api/board/<boardId>/events` and collects
  * its frames. opts: `secret` (sends the secret header), `headers` (sent instead of that),
  * `comments` (true: a `: heartbeat`-style comment frame is collected as `{ comment }`; false:

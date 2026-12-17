@@ -171,7 +171,7 @@ async function main() {
     writeFileSync(corrupt, '{ this is not json');
     const res = await prune({ days: 1 });
     assert.equal(res.status, 200);
-    assert.equal(existsSync(corrupt), true, 'listBoards skips it with a warning, so a prune never sees it and can never delete it');
+    assert.equal(existsSync(corrupt), true, 'a prune skips a file readBoard throws on, so it can never delete it');
     rmSync(corrupt);
   });
 
