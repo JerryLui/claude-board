@@ -1949,11 +1949,12 @@ pr, waitsOn }` (absent fields `null`) with its `open`, `opens` and `link` when i
 `null` once every step is done. The stored `steps` come back only with `?steps=1` ("The track" below). `actions` lists the card's buttons (ADR 125):
 
 ```js
-actions: [ { kind, board, round, question, choice } ]   // kind: 'fire' | 'merge'
+actions: [ { kind, board, round, postedAt, question, choice } ]   // kind: 'fire' | 'merge'
 ```
 
 one per `single` question carrying an `action`, in a linked board's newest round while it still
-wants its answer as `needs-you` reads it: `board` the board id, `round` the round's number, `question` the
+wants its answer as `needs-you` reads it: `board` the board id, `round` the round's number, `postedAt` its posting time,
+whichever round the card opens, `question` the
 question block's id, and `choice` option 0's label, the one a click submits through
 `POST /api/board/:id/submit` with `action: 'send'` and `via: 'card'`.
 
