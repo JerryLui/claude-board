@@ -293,6 +293,11 @@ function httpJson(method, urlStr, body, { timeoutMs, signal } = {}) {
   });
 }
 
+/** Where a board a lost first post may have made is found. */
+function findBoardHint() {
+  return `Look for it first on the board index at ${BASE_URL}/ (or in a tab that may have opened).`;
+}
+
 /** `sent` distinguishes two cases the message must not conflate. A connection that never
  * opened really did write nothing. A connection that died AFTER the request body went
  * out may have applied the whole round and lost only the response — the daemon's work is
@@ -300,12 +305,12 @@ function httpJson(method, urlStr, body, { timeoutMs, signal } = {}) {
  * there. The retry itself is safe on a round pushed into an existing board (`ask` carries
  * a requestId the daemon dedupes on); the message still has to be true.
  *
- * A THREAD-CREATING post is the exception, and it used to be told the same story it
- * cannot keep: there is no board to scope a requestId to yet, so the daemon has no way to
- * recognise a repeat of it, and a retry mints a second board, thread and tab. The two
- * markers postThisRound puts on the error name which case this is — the post is still
- * running (retry, and it joins that post) or it is over unconfirmed (a retry is a second
- * board, so look before leaping). */
+ * A THREAD-CREATING post has no board to scope its requestId to, so the daemon recognises
+ * a repeat of it only by session, folder and content, and only for a post naming its
+ * session and starting no new conversation (src/server.mjs `firstPostRepeat`). The markers
+ * postThisRound puts on the error name which case this is: the post is still running (a
+ * retry joins it here), and whether a repeat after it ends gets its board
+ * (`createRepeatable`) or makes a second one, so the caller looks first. */
 function daemonUnreachableMessage(err, { sent = false } = {}) {
   // A post this call gave up on but did not cancel: the connection is alive (a dead one
   // would have failed, not run late), so this is a slow daemon, not an absent one — and
@@ -314,9 +319,14 @@ function daemonUnreachableMessage(err, { sent = false } = {}) {
   if (err && err.createStillInFlight) {
     return [
       `claude-board did not answer this board post in time (${err.code || err.message}).`,
-      `The post had already gone out and is STILL RUNNING here. Call ask again with the same ` +
-      `arguments: it waits that post out and pushes this round into whatever board it made. Do ` +
-      `not pass fresh, and do not restart the daemon — either one turns this into a second board.`,
+      err.createRepeatable
+        ? `The post had already gone out and is STILL RUNNING here. Call ask again with the same ` +
+          `arguments: it waits that post out and pushes this round into whatever board it made. Do ` +
+          `not pass fresh, and do not restart the daemon — either one turns this into a second board.`
+        : `The post had already gone out and is STILL RUNNING here, so a board may already exist. ` +
+          `Calling ask again with the same arguments while it runs waits it out, but once it has ` +
+          `ended a call makes a second board and tab: ${findBoardHint()} Do not restart the daemon: ` +
+          `that kills the post still going.`,
     ].join('\n');
   }
   return [
@@ -324,7 +334,9 @@ function daemonUnreachableMessage(err, { sent = false } = {}) {
     !sent
       ? `Nothing was posted or written.`
       : err && err.createPost
-        ? `The board post had already gone out, so a board may or may not have been created. A thread's first post carries no idempotency key the daemon could recognise it by, so calling ask again may well create a SECOND board and tab: check the board index (or the tab that may have opened) first.`
+        ? err.createRepeatable
+          ? `The board post had already gone out, so a board may already exist. Call ask again with the same arguments: the daemon answers a repeat of this session's first post with the board it made while that board's round is open and its content unchanged, and makes a new board otherwise.`
+          : `The board post had already gone out, so a board may already exist, and this post named no session or started a new conversation, so the daemon cannot recognise a repeat of it: calling ask again makes a second board and tab. ${findBoardHint()}`
         : `The request had already been sent, so the round may or may not have landed. Retrying this same call is safe: it carries an idempotency key and the daemon will not duplicate it. If the round asked nothing, any late answer the daemon handed the lost response is still on the board and a retry will not carry it again: read the board.`,
     `Revive it with: launchctl kickstart -k gui/$(id -u)/claude-board`,
     `If it was never installed on this machine, run ./install.sh from the claude-board repository first.`,
@@ -1235,18 +1247,20 @@ async function postThisRound(session, title, blocks, wait, fresh) {
     creating.then(clearGuard, clearGuard);
     try {
       // The deadline is on THIS call, not on the post (see withDeadline). A thread's first
-      // post carries no board id, so there is nothing for a requestId to be scoped to and
-      // the daemon cannot recognise a repeat of it: a response lost here would leave a
-      // board this process cannot name, and the retry the error message invites would mint
-      // a second board, thread and tab while the first sat orphaned on a live awaited
-      // round. Leaving the post running instead means the retry finds it on the guard
-      // above, waits it out, and pushes its round into the board it actually made.
+      // post carries no board id, so a response lost here leaves a board this process
+      // cannot name, and the daemon recognises a repeat of it only under the checks of
+      // src/server.mjs `firstPostRepeat`. Leaving the post running means the retry finds it
+      // on the guard above, waits it out, and pushes its round into the board it made.
       return { posted: await withDeadline(creating, POST_TIMEOUT_MS, createDeadlineError), isFirstBoard: true };
     } catch (err) {
       // Which of the two unconfirmed cases this is, for the message to tell the truth.
       if (err && typeof err === 'object') {
         err.createPost = true;
         if (session.creatingThread === creating) err.createStillInFlight = true;
+        // The daemon answers a repeat of a first post with the board it made only for a
+        // post naming its session and starting no new conversation (src/server.mjs
+        // `firstPostRepeat`).
+        err.createRepeatable = Boolean(sessionField().session) && !newConversation;
       }
       throw err;
     }

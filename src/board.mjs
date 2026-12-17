@@ -974,6 +974,12 @@ export function roundOwnedBy(board, round, ref) {
   return sessionMatches(owner, ref);
 }
 
+/** Whether `round` of `board` records session `ref` as its poster: `roundOwnedBy`, with a
+ * side naming no session answering false. */
+export function roundPostedBy(board, round, ref) {
+  return sessionMatches(posterOf(board, round), ref);
+}
+
 /** The session that posted `round` of `board`, null when none is recorded. */
 const posterOf = (board, round) => (round && round.session) || (board && board.session) || null;
 

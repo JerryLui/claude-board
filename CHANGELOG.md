@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **A board post repeated after its timeout gets the board the first post made**: a thread's
+  first post repeated from the same session and folder with the same title, blocks and wait is
+  answered with the first one's board while its round is open, its wait live and its content
+  unchanged, so a daemon that hung and then ran both no longer makes a second board and tab. A
+  post naming no session, or `fresh`, still makes its own. The shim's timeout message says to call
+  again only for a post that can be repeated, and otherwise where to look for the board. Restart
+  the daemon to take it.
 - **Flow turns yellow only when you can act, and a click opens the thing to do (ADR 168)**: a
   step reads as on you only while there is something to open, a round of its work's boards
   waiting on your answer or a link its session gave with the step (`track step <key> <id>

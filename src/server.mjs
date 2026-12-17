@@ -70,7 +70,7 @@ import { readSecret, secretPath, secretMatches, sessionToken, sessionCookieMatch
 import { readAway, isAwayHost } from './away.mjs';
 import { createHandoffStore, handoffTarget, recoveryCommand, awayCommand, HANDOFF_TOKEN_RE, HANDOFF_ORIGIN, AWAY_LINK_TTL_MS, DEFAULT_PORT, DEFAULT_WAIT_TIMEOUT_MS, waitCeilingMs } from './handoff.mjs';
 import { createSigninStore, signinRefusal, startSignin, SIGNIN_STARTED_PAGE, SIGNIN_SPENT_PAGE } from './signin-link.mjs';
-import { createBoard, addRound, amendRound, abandonOpenRounds, roundOwnedBy, roundFolder, folderOfRound, handOverRounds, applySubmit, buildPacket, roundAnswers, dropResolved, resolveComments, questionBlocks, SUPPRESSED, ANSWERS_DELIVERED, roundContentDrifted } from './board.mjs';
+import { createBoard, addRound, amendRound, abandonOpenRounds, roundOwnedBy, roundPostedBy, roundFolder, folderOfRound, handOverRounds, applySubmit, buildPacket, roundAnswers, dropResolved, resolveComments, questionBlocks, SUPPRESSED, ANSWERS_DELIVERED, roundContentDrifted } from './board.mjs';
 import { renderBoardPage, roundTrackMarkup, renderRoundSection, renderBlock, groupCommentsByBlock, renderRefusalPage, renderListFromElsewherePage, renderSignInPage, boardForClient, holdStages, holdAllStages, holdRoundsOffScreen, renderStageFrames, stageShas, CSP, INDEX_CSP, SIGN_IN_CSP } from './render.mjs';
 import { buildThreadIndex, renderFlowPage, renderIndexPage, renderMissionsPage, renderTrackPage, renderThreadRows, folderName } from './indexpage.mjs';
 // The one shape rule for "is this round a full-viewport page" (ADR.md entry 33),
@@ -80,7 +80,7 @@ import { isPageRound, roundIsAwaited, roundIsAwaitedOpen, roundWaitLapsed, round
 import { createPomodoro, readDoc as readPomodoroDoc } from './pomodoro.mjs';
 import { notifyBoundary, notifyTest } from './notify.mjs';
 import { isCue, cuePath } from './cues.mjs';
-import { resolveRefRoots, probeFolderRead } from './resolve.mjs';
+import { resolveRefRoots, probeFolderRead, resolveBoardCwd } from './resolve.mjs';
 import { createStrandedWatch } from './stranded.mjs';
 import { createMissionWatch } from './mission-watch.mjs';
 import { createMissionsCache } from './missions-cache.mjs';
@@ -1218,6 +1218,64 @@ function boundCwdForThread(thread, boards) {
   return inThread.length ? inThread[0].cwd : null;
 }
 
+/** The round of `board` a post carrying `requestId` repeats, or null when the post is not
+ * a repeat or the round may no longer answer one: it is not open, its wait lapsed, its
+ * resolved content drifted (src/board.mjs `roundContentDrifted`), or another session posted
+ * it. `drifted` as read for a candidate repeat, for the amend gate in `handlePostBoard`. */
+function repeatOf(board, requestId, roundSession) {
+  const round = board.rounds[board.rounds.length - 1];
+  if (!requestId || !round || board.lastRequestId !== requestId) return { round: null, drifted: false };
+  const drifted = roundContentDrifted(board, round.n);
+  const answers = round.status === 'open' && !roundWaitLapsed(round) && !drifted
+    && roundOwnedBy(board, round, roundSession);
+  return { round: answers ? round : null, drifted };
+}
+
+/** The board a first post (one naming no board) repeats: a stored board in the post's
+ * folder, thread and mission whose open round the posting session posted under the same
+ * request id, as `repeatOf` reads it. A hung daemon runs a first post and its repeat both
+ * once it recovers, so the create path needs the repeat the per-board path has. None for a
+ * post naming no session or declaring a new conversation (`fresh`): either could be handed
+ * another conversation's board. */
+function firstPostRepeat(body, boards, roundSession, mission, home) {
+  if (!body.requestId || !roundSession || body.fresh === true) return null;
+  const folder = resolveBoardCwd(body.cwd ?? null);
+  if (folder.error) return null;
+  for (const summary of boards) {
+    const last = summary.rounds[summary.rounds.length - 1];
+    if (!last || last.status !== 'open' || summary.cwd !== folder.path) continue;
+    if ((summary.mission ?? null) !== (mission ?? null)) continue;
+    if (body.thread && summary.thread !== body.thread) continue;
+    if (!roundPostedBy(summary, last, roundSession)) continue;
+    const board = readBoard(summary.id, home);
+    const { round } = board ? repeatOf(board, body.requestId, roundSession) : { round: null };
+    if (round) return { board, round };
+  }
+  return null;
+}
+
+/** Answers a repeated post with the round it repeats. The repeat is the session waiting on
+ * that round again, whether its response was lost or the session gave up and asked the
+ * same thing: on a round whose deadline moves, the wait restarts as an amend's does (ADR
+ * 145), or the re-ask follows the first ask's deadline and can end minutes later. */
+function answerRepeat(req, res, board, round, home, sse, stranded, stream) {
+  if (restartMovingWait(round, Date.now())) publishDeadlineMove(req, board, round, home, sse, stranded, stream);
+  return sendJson(res, 200, {
+    boardId: board.id,
+    thread: board.thread,
+    round: round.n,
+    url: boardUrl(req, board.id),
+    clients: sse.clientCount(board.id),
+    deduped: true,
+    // What the post that applied this id answered, read off the round after the restart
+    // above, so a repeated post waits to the stored deadline rather than to a clock of the
+    // shim's own.
+    suppressed: board[SUPPRESSED] === true,
+    awaited: roundIsAwaited(board, round),
+    awaitDeadline: round.awaitDeadline ?? null,
+  });
+}
+
 async function handlePostBoard(req, res, home, sse, stranded, stream, waiting, sessions, bindings) {
   let body;
   try {
@@ -1345,34 +1403,11 @@ async function handlePostBoard(req, res, home, sse, stranded, stream, waiting, s
       // question. "Drifted" has to mean "not this round's business" at every gate that
       // could still put these blocks into round N, not just at the first.
       //
-      // Computed only for a candidate RETRY (`isRetry`), never on the ordinary post
+      // Computed only for a candidate RETRY (`repeatOf`), never on the ordinary post
       // path: it re-reads every referenced file, and a post that is not answering to an
       // already-applied `requestId` has nothing to compare against anyway.
-      const guarded = board.rounds[board.rounds.length - 1];
-      const isRetry = Boolean(body.requestId) && board.lastRequestId === body.requestId;
-      const drifted = isRetry && !!guarded && roundContentDrifted(board, guarded.n);
-      if (isRetry && guarded && guarded.status === 'open'
-        && !roundWaitLapsed(guarded) && !drifted && roundOwnedBy(board, guarded, roundSession)) {
-        // A retry is the session waiting on this round again, whether its response was
-        // lost or the session gave up and asked the same thing: on a round whose deadline
-        // moves, the wait restarts as an amend's does below (ADR 145). Without it the
-        // re-ask follows the deadline the first ask was given, and can end minutes later.
-        if (restartMovingWait(guarded, Date.now())) publishDeadlineMove(req, board, guarded, home, sse, stranded, stream);
-        return sendJson(res, 200, {
-          boardId: board.id,
-          thread: board.thread,
-          round: guarded.n,
-          url: boardUrl(req, board.id),
-          clients: sse.clientCount(board.id),
-          deduped: true,
-          // What the post that applied this id answered, read off the round it guarded
-          // after the restart above, so a retried post waits to the stored deadline
-          // rather than to a clock of the shim's own.
-          suppressed: board[SUPPRESSED] === true,
-          awaited: roundIsAwaited(board, guarded),
-          awaitDeadline: guarded.awaitDeadline ?? null,
-        });
-      }
+      const { round: repeated, drifted } = repeatOf(board, body.requestId, roundSession);
+      if (repeated) return answerRepeat(req, res, board, repeated, home, sse, stranded, stream);
       const latestRound = board.rounds[board.rounds.length - 1];
       // A round that ASKS SOMETHING is the only kind of open round a later post
       // may amend. The amend rule exists for one situation -- "the agent is
@@ -1475,6 +1510,8 @@ async function handlePostBoard(req, res, home, sse, stranded, stream, waiting, s
       // about the threads that already exist. A round pushed into an existing board takes
       // the branch above and reads one document.
       const boards = boardSummaries(home);
+      const repeat = firstPostRepeat(body, boards, roundSession, mission, home);
+      if (repeat) return answerRepeat(req, res, repeat.board, repeat.round, home, sse, stranded, stream);
       // A SECOND board in an EXISTING thread inherits that thread's already-bound
       // project directory and may not move it (src/board.mjs `bindBoardCwd`). Without
       // passing it, the additive `threadCwd` guard is dead code and the thread's
