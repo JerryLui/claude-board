@@ -846,7 +846,7 @@ function actionsOf(linked) {
     if (!round) continue;
     for (const q of entry.questions) {
       if (q.round !== round.n || !q.action || q.widget !== 'single' || !q.options?.length) continue;
-      actions.push({ kind: q.action, board: entry.board.id, round: round.n, question: q.id, choice: q.options[0].label });
+      actions.push({ kind: q.action, board: entry.board.id, round: round.n, postedAt: round.postedAt, question: q.id, choice: q.options[0].label });
     }
   }
   return actions;
@@ -854,8 +854,8 @@ function actionsOf(linked) {
 
 /** The buttons `m`'s card offers: one per question carrying an `action` (Fire or Merge)
  * in a linked board's newest round of a session while it waits on the PM, the latest such
- * (ADR 155). A click answers `question` in `round` of `board` with option 0, whose label is
- * `choice`. A sent or abandoned round, or an older one, reopened or not, offers none. */
+ * (ADR 155). A click answers `question` in `round` of `board`, posted at `postedAt`, with
+ * option 0, whose label is `choice`. A sent or abandoned round, or an older one, reopened or not, offers none. */
 export function missionActions(m, { home = boardHome() } = {}) {
   return actionsOf(linkedBoards(m, home));
 }
