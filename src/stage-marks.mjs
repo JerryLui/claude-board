@@ -63,8 +63,8 @@ function bodyOf(html) {
 // A stage naming nothing is told apart by a plain search, since one can run to megabytes.
 const NAMES_SOMETHING = /data-(?:part|bit)|<figure|mermaid/i;
 
-/** What a stage's parsed `body` names: `{ parts, steps, figures, graphs }`, each in document order. A part (`data-part`) and a
- * step (`data-bit`) are `{ name, own, hood }`, the flags whether it sits in a `data-own` or
+/** What a stage's parsed `body` names: `{ parts, steps, figures, graphs }`, each in document
+ * order. A part (`data-part`) and a step (`data-bit`) are `{ name, own, hood }`, the flags whether it sits in a `data-own` or
  * `data-hood` element, itself included; one with an empty name is left out, as the stage's
  * own script leaves it out of the positions. A figure and a graph are `{ ref, name }`: the
  * anchor path and name of each figure that has one, and the anchor path of each
@@ -91,8 +91,8 @@ function marksIn(body) {
   return marks;
 }
 
-/** The headings of a stage's parsed `body`, h1 to h3 and in document order: what its parts are called
- * at full size when it marks none itself. As the stage's own script counts them: one with no
+/** The headings of a stage's parsed `body`, h1 to h3 and in document order: what its parts are
+ * called at full size when it marks none itself. As the stage's own script counts them: one with no
  * words is left out, and so is what a browser keeps out of the document. */
 function headingsIn(body) {
   const names = [];
