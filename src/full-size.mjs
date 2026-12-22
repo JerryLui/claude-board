@@ -377,6 +377,7 @@ body.full-size .fs-on { visibility: visible; position: fixed; z-index: 1; inset:
 .fs-on .ask-picture[data-framed], .fs-on .ask-picture:has(> .mermaid-block) { padding: 0; }
 .fs-on .ask-picture .context-item .md-content { max-width: none; font-size: 17px; }
 .fs-on .ask-picture > [data-block-kind="markdown"]:not(:has(img)) { max-width: 900px; margin-inline: auto; }
+.fs-on .ask-picture .md-content :has(> img) { max-width: none; }
 .fs-on .ask-picture .code-block pre code { font-size: 14.5px; }
 .fs-on .ask-picture > .mermaid-block { display: flex; flex-direction: column; box-sizing: border-box; height: 100%; }
 .fs-on .ask-picture > .mermaid-block > .stage-wrap { flex: 1; min-height: 0; }

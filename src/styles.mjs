@@ -3529,6 +3529,7 @@ body.asks-page .round-asks:not(.asks-lead) > .block:not(.ask-question) { positio
 .asks-page .ask-picture[data-framed] { padding: 0; border-radius: 0; background: none; box-shadow: none; }
 .asks-page .ask-picture-name, .asks-page .ask-pane .pull-out { display: none; }
 .asks-page .ask-pane .context-item .md-content { max-width: 74ch; font-size: 15.5px; line-height: 1.6; }
+.asks-page .ask-pane .md-content img { display: block; max-width: 100%; height: auto; }
 .asks-page .ask-pane .context-item .card-title { font-size: 19px; }
 .asks-page .ask-pane .code-block pre { max-height: none; resize: none; }
 .asks-page .ask-pane .code-block pre code { font-size: 13.5px; }

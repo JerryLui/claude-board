@@ -57,7 +57,7 @@ const BLOCKS = [
     options: [{ label: 'A. Rows', block: { kind: 'html', html: PLAIN } }, { label: 'B. A wall of covers with a long name', block: { kind: 'html', html: MARKED } }, { label: 'C. Two panes', block: { kind: 'html', html: PANED } }, { label: 'D. A flow', block: { kind: 'mermaid', text: 'flowchart LR\n  a[Search] --> b[Shelf]\n  b --> c[Loan]\n  c --> d[Return]\n  d --> b' } }],
     today: { html: `${LOOK}<main><h1>Today</h1><p>${TEXT}</p></main>` } },
   { kind: 'question', prompt: 'When is a book lost?', widget: 'multi', options: [{ label: 'After 30 days' }, { label: 'The short call', preview: 'shelf.find(id)' }],
-    context: [{ kind: 'markdown', text: `# The three cases\n\n${TEXT.repeat(20)}\n\n## Late\n\n${TEXT.repeat(30)}\n\n## Lost\n\n${TEXT.repeat(30)}` }, { kind: 'code', lang: 'js', text: Array.from({ length: 90 }, (_, i) => `const day${i} = shelf.days(${i});`).join('\n') }, { kind: 'markdown', text: `![The photo](${PICTURE})` }] },
+    context: [{ kind: 'markdown', text: `# The three cases\n\n${TEXT.repeat(20)}\n\n## Late\n\n${TEXT.repeat(30)}\n\n## Lost\n\n${TEXT.repeat(30)}` }, { kind: 'code', lang: 'js', text: Array.from({ length: 90 }, (_, i) => `const day${i} = shelf.days(${i});`).join('\n') }, { kind: 'markdown', text: '![The photo](/shelf.png)' }] },
 ];
 const LANDING = [
   { kind: 'html', page: 'landing', title: 'Top', html: '<header class="hero" data-part="The result"><h1>A lost book no longer blocks the shelf</h1></header>' },
@@ -129,6 +129,8 @@ async function main() {
         await row(`at ${at}: every kind of picture fills the window under its bar, nothing cut or sideways, every text readable, and the rest of the page is off the screen`, async () => {
           const tab = await open(`${origin}/b/${boardId}`, view);
           try {
+            // A text's image is the daemon's own file; here the page is handed one.
+            await tab.evalPage(`document.querySelector('.md-content img').src = ${JSON.stringify(PICTURE)}`);
             for (const [step, count] of [[0, 5], [1, 4]]) {
               await press(tab, '.ask-step', step);
               await tab.until(step ? 'true' : `!!document.querySelector('pre.mermaid svg')`, 'the diagram drawn');
