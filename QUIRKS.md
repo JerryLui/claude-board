@@ -2763,6 +2763,11 @@ Traps that have bitten once. A second bite moves the entry up into the section i
   artifact's own `scroll-behavior`, so a smooth-scrolling one animates back, and an artifact
   scrolling in an inner pane is not reached at all. So the stage reports its height with the
   band's padding in place (`reportHeight`).
+- **A download Chrome calls completed can still stand under another name.** On a loaded machine
+  `Browser.downloadProgress` said `completed` while the folder held `downloads.html`, or the event
+  was the download before, and the check read the wrong file (2026-12-22). Match the event's `guid`
+  to `Browser.downloadWillBegin` and wait for its `suggestedFilename`
+  (`test/browser-check-download.mjs`, `waitForDownload`).
 - **A whole script tag in a string of the client script reads as a file the page names.**
   `test/check-assets.mjs` ("a page already on disk still opens correctly from Finder") lists every
   file a page names, the text of `src/ui.mjs`'s `ui` included, and so of every function it embeds

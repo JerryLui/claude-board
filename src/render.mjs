@@ -52,7 +52,7 @@ import { ringForAMoment } from './picture-link.mjs';
 import { boardPages, OUTLINE_BUTTON, outlineBootScript, outlineMarkup, outlineModel, outlineShell, namedMark } from './outline.mjs';
 import { resolveComments, stripDaemonOnly } from './board.mjs';
 import { buildSteps, stepsToPath, pathToSteps, resolveSteps, videoIdentity, videoSecond } from './anchor.mjs';
-import { kitStyle, kitClient, GRAPH_SPACING, STAGE_KEYS } from './kit.mjs';
+import { graphDrawing, kitStyle, kitClient, GRAPH_SPACING, STAGE_KEYS } from './kit.mjs';
 import { SHOW_BUTTON, SHOW_ICON } from './show.mjs';
 import { nameOfRound, PAGE_NAMES } from './round-name.mjs';
 import { stageMarks } from './stage-marks.mjs';
@@ -2961,7 +2961,7 @@ export function stageAgentScript(page = null) {
     new MutationObserver(reportModal).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] });
   }
   window.addEventListener('resize', reportModal);
-${page ? `  kit = (${kitClient.toString()})(post, marked, ${JSON.stringify(GRAPH_SPACING)});
+${page ? `  kit = (${kitClient.toString()})(post, marked, (${graphDrawing.toString()})(${JSON.stringify(GRAPH_SPACING)}));
 ` : ''}  post({ type: 'ready' });
 })();</script>`;
 }
