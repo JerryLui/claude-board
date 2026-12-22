@@ -6228,8 +6228,7 @@ export const ui = `
    * keeps the dot off a page-board round: nothing ever sends one, so it is open
    * forever and would otherwise sit there accusing the reviewer of stalling. A round
    * left 'abandoned' by a boundary declaration still owes one (ADR 114 -- it can
-   * still be answered); only a sent round is settled. Its twin is roundOwesAnswer
-   * in src/render.mjs, asked the same way. */
+   * still be answered); only a sent round is settled. */
   function roundOwesAnswer(r) {
     if (!r || r.status === 'sent') return false;
     return (board.blocks || []).some(function (b) { return b.round === r.n && b.kind === 'question'; });
