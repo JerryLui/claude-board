@@ -2507,7 +2507,7 @@ body:not(.page-board) .board-head::after { top: 0; bottom: 0;
   background: linear-gradient(to bottom, var(--bg) calc(100% - 8px), var(--bg-fade-0)); }
 body:not(.page-board) .board-head-ident { min-width: 0; overflow: hidden; max-width: 60vw; }
 body:not(.page-board) .board-head h1,
-body:not(.page-board) .board-head .meta { white-space: nowrap; }
+body:not(.page-board) .board-head .meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* the same divider the page-board rules draw between the theme control and
    the state label, once the state label is showing here too (see the base
    '.round-meta' rule above). */

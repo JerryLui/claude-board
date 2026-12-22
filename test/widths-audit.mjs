@@ -184,6 +184,7 @@ function install(CONTROLS) {
         line(el, new DOMRect(r.left + pl, r.top + pt, Math.min(text.length * parseFloat(cs.fontSize) * 0.5, r.width - 2 * pl), h), text.slice(0, 34), css);
       }
       through.disabled = true;
+      out.boxed = document.querySelectorAll('pre[data-raw][data-drawn]').length;
       return out;
     },
 
@@ -402,6 +403,7 @@ export async function auditTab(tab, follow, { keep = null, most = 14, within = n
     for (const f of kits) {
       await f.run(INSTALL);
       const at = await f.run('window.__audit.look({ first: false, last: false })');
+      if (at.boxed) faults.add('a drawn graph stands in the box of its source');
       if (at.sideways > 0) faults.add(`a stage scrolls sideways by ${at.sideways}px`);
       at.spill.forEach(s => faults.add(`past the stage: ${s}`));
       at.covered.forEach(s => faults.add(`covered in a stage: ${s}`));

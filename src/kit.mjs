@@ -537,6 +537,8 @@ export function kitClient(post, marked, how) {
       g.box = document.createElement('div');
       g.box.className = 'kit-drawn';
       added.add(g.box);
+      // A first try can fail and a later one succeed: the source's box goes with the source.
+      g.pre.removeAttribute('data-raw');
       g.pre.textContent = '';
       g.pre.appendChild(g.box);
       g.pre.setAttribute('data-drawn', '');

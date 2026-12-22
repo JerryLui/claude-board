@@ -2412,8 +2412,9 @@ export function stageAgentScript(page = null) {
     return [].filter.call(document.body.querySelectorAll('*'), function (el) {
       var box = el.getBoundingClientRect ? el.getBoundingClientRect() : { width: 0, height: 0 };
       if (/^(SCRIPT|STYLE|TEMPLATE|NOSCRIPT)$/.test(el.tagName) || box.width < 3 || box.height < 3) return false;
-      // The words of an SVG are its 'text'; one the drawing library measures in has no size.
-      if (el.tagName === 'tspan' || (el.ownerSVGElement && el.ownerSVGElement.getBoundingClientRect().width < 3)) return false;
+      // The words of an SVG are its 'text'. The drawing library measures them in a bare 'svg'
+      // of its own at the page's end, which is no part of the page.
+      if (el.tagName === 'tspan' || (el.ownerSVGElement && !el.ownerSVGElement.attributes.length)) return false;
       return /^(IMG|VIDEO|CANVAS|svg|text)$/.test(el.tagName) || [].some.call(el.childNodes, function (n) { return n.nodeType === 3 && n.data.trim(); });
     });
   });

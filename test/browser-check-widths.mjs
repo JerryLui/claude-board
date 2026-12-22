@@ -138,6 +138,16 @@ function pagesOf(at, origin) {
   }, `Show ${i + 1}`, i === 0]);
   const unshow = [async tab => { await pressKey(tab, 'Escape'); await tab.until(`!document.body.classList.contains('showing')`, 'Show left'); }, null];
   const comment = [async tab => { await tab.evalPage(`document.querySelector('#comment-mode-toggle').click()`); }, 'comment mode', true];
+  const byKey = [async (tab, view, follow) => {
+    for (const [what, run] of [['a diagram', e => tab.evalPage(e)], ...(await follow.frames()).slice(0, 1).map(f => ['a stage', f.run])]) {
+      const took = await run(`(function () { var el = [].filter.call(document.querySelectorAll('.round-current .mermaid-block svg [tabindex="0"], p[tabindex="0"]'), function (e) { return e.checkVisibility(); })[0]; if (el) el.focus(); return !!el; })()`);
+      if (!took) continue;
+      await pressKey(tab, 'Enter');
+      await tab.until(`!!document.querySelector('.comment-form.open') && document.activeElement.closest('.comment-form')`, `Enter on ${what}, and its comment form`);
+      await pressKey(tab, 'Escape');
+      await tab.evalPage(`[].forEach.call(document.querySelectorAll('.comment-form.open'), function (f) { f.classList.remove('open'); })`);
+    }
+  }, null];
   const form = [async tab => {
     if (await has(tab, '.ask-step')) await click(tab, '.ask-step', 1);
     await click(tab, '.round-current .comment-btn');
@@ -170,12 +180,12 @@ function pagesOf(at, origin) {
     page('front page, parked', `/track/${FRONT.bare}/front`),
     page('front page, by hand', `/track/${FRONT.hand}/front`),
     page('front page, no board', '/track/BINDING/front'),
-    board('go', [plain, folds, outline, shut, menu, unmenu, ...shows, unshow, comment]),
+    board('go', [plain, folds, outline, shut, menu, unmenu, ...shows, unshow, comment, byKey]),
     board('go, sent', [plain]),
     board('landing', [plain, folds, ...shows.slice(0, 7), unshow, comment]),
     board('questions', [plain, ...asks, outline, shut, ...full, form, answers]),
     board('questions, sent', [plain, asks[0], asks[1]]),
-    board('ordinary', [plain, folds, comment, comment, form]),
+    board('ordinary', [plain, folds, comment, byKey, form]),
     board('ordinary, sent', [plain]),
     board('artifact', [plain, outline, shut, comment]),
     board('artifact, alone', [plain]),
@@ -214,6 +224,14 @@ async function readPage(send, onEvent, page, view, cookie) {
       await tab.until(`[].every.call(document.querySelectorAll('.round-current iframe[data-kit]'), function (f) { return !f.checkVisibility() || f.__cbStageParts; }) && [].every.call(document.querySelectorAll('.round-current pre.mermaid'), function (p) { return !p.checkVisibility() || p.querySelector('svg'); })`, 'the page at rest');
       for (const f of (await follow.frames()).filter(x => x.box.kit)) {
         for (let i = 0; i < 40 && !(await f.run(`[].every.call(document.querySelectorAll('pre.mermaid'), function (p) { return !p.checkVisibility() || p.hasAttribute('data-drawn') || p.hasAttribute('data-raw'); }) && document.fonts.status === 'loaded'`)); i++) await sleep(100);
+      }
+      // A graph drawn anew at another width takes its size in steps.
+      let last = null;
+      for (let i = 0; i < 30; i++) {
+        const now = JSON.stringify(await Promise.all((await follow.frames()).filter(x => x.box.kit).map(f => f.run(`[document.documentElement.scrollHeight].concat([].map.call(document.querySelectorAll('.kit-drawn svg'), function (s) { return s.getBoundingClientRect().width; }))`))));
+        if (now === last) break;
+        last = now;
+        await sleep(120);
       }
       await tab.frame();
     };

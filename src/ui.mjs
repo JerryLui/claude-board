@@ -1186,10 +1186,7 @@ export const ui = `
   // a dead zone moves the boundary, it does not remove it.
   //
   // 140px is a bit over one scroll notch, so an accidental nudge barely stains
-  // the header while a deliberate read completes it. Shared, unchanged, by
-  // refreshDocumentScrollChrome: the same "one
-  // notch is a nudge, past it is a read" fact holds for a reader scrolling an
-  // ordinary board's own document, not just a page board's stage.
+  // the header while a deliberate read completes it.
   var STAGE_SCROLL_CONDENSE_PX = 140;
 
   /** Post one message to 'frame''s stage agent. Wrapped in try/catch: a frame
@@ -1905,7 +1902,7 @@ export const ui = `
   /** How far down the window the board's page is in plain sight: the top edge
    * of the highest bottom chrome drawn over it, or the window's own bottom
    * edge with none. Each box is measured where it stands, never a copied
-   * height: the sticky send bar and the questions-left pill floating above it.
+   * height: the sticky send bar, the questions-left pill in it.
    * One the page is not showing has no box and does not count (a sent round and an archive
    * hide the send bar, and the pill inside it).
    *
@@ -2126,9 +2123,8 @@ export const ui = `
     requestStagePositions(frame, blockId, layer);
   }
 
-  /** Shared by refreshStageChrome and refreshDocumentScrollChrome (below): both
-   * derive the identical 0-to-1 figure from a different offset, and this is the
-   * one place that turns it into what the stylesheet reads.
+  /** The one place that turns the condense's 0-to-1 figure into what the stylesheet
+   * reads.
    *
    * It is also the present -> absent edge of 'stage-scrolled', which is the only
    * moment reportStageBand can be trusted to re-measure the header from.

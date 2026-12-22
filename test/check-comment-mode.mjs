@@ -220,6 +220,25 @@ function loadSoloStageBoard() {
   return { document, blockId: soloBlockId };
 }
 
+check('comment mode by keyboard: what a press in a stage comments on is a stop of the Tab key while the mode is on, and Enter is the press', () => {
+  const { document, blockId } = loadSoloStageBoard();
+  const frame = document.querySelector('.html-stage');
+  frame.loadSrcdoc();
+  const button = frame.contentDocument.querySelector('button');
+  const words = frame.contentDocument.createElement('p');
+  words.textContent = 'A lost atlas';
+  words.getBoundingClientRect = () => ({ width: 90, height: 20, top: 0, left: 0, right: 90, bottom: 20 });
+  button.parentElement.appendChild(words);
+  assert.equal(words.hasAttribute('tabindex'), false, 'setup: a paragraph is no stop of its own');
+  enableCommentMode(document);
+  assert.equal(words.getAttribute('tabindex'), '0');
+  words.dispatchEvent(Object.assign(new StandInEvent('keydown', { bubbles: true }), { key: 'Enter' }));
+  const form = document.getElementById(`comment-form-${blockId}`);
+  assert.deepEqual([form.classList.contains('open'), form.getAttribute('data-anchor-kind')], [true, 'dom']);
+  document.querySelector('button#comment-mode-toggle').dispatchEvent(new StandInEvent('click'));
+  assert.equal(words.hasAttribute('tabindex'), false, 'and none once the mode is off');
+});
+
 // --- one content kind per acceptance-criterion example --------------------------
 
 const KIND_CASES = [
