@@ -50,6 +50,7 @@ import { boardPages, OUTLINE_BUTTON, outlineBootScript, outlineMarkup, outlineMo
 import { resolveComments, stripDaemonOnly } from './board.mjs';
 import { buildSteps, stepsToPath, pathToSteps, resolveSteps, videoIdentity, videoSecond } from './anchor.mjs';
 import { kitStyle, kitClient, STAGE_KEYS } from './kit.mjs';
+import { SHOW_BUTTON, SHOW_ICON } from './show.mjs';
 import { nameOfRound, PAGE_NAMES } from './round-name.mjs';
 import { stageMarks } from './stage-marks.mjs';
 import { grammarFor, Prism } from './vendor/prism/index.mjs';
@@ -2418,6 +2419,8 @@ export function stageAgentScript(page = null) {
   var heightLast = -1;
   var heightConfirmQueued = false;
   function reportHeight() {
+    // One Show step alone is not this page: the board keeps the height the page has.
+    if (document.documentElement.hasAttribute('data-kit-show')) return;
     var h = measureHeight();
     post({ type: 'height', height: h, view: window.innerHeight });
     reportParts(false);
@@ -3986,12 +3989,14 @@ ${outlineShell(initialOutline)}
     </div>
     <div class="board-head-actions">
       ${OUTLINE_BUTTON}
+      ${SHOW_BUTTON}
       ${commentModeToggle()}
       ${HEAD_DOWNLOAD_BUTTON}
       ${themeToggle()}
       <span class="round-meta" id="round-meta" title="${escAttr(roundMeta.title)}">${escHtml(roundMeta.text)}</span>
     </div>
     ${cornerMenu([
+      cornerItem({ label: 'Show', icon: SHOW_ICON, proxy: 'button#show-open' }),
       ...commentAndThemeItems(),
       MENU_DOWNLOAD_BUTTON,
       null,

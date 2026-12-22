@@ -316,7 +316,8 @@ th,td{text-align:left;vertical-align:top;padding:9px 22px 9px 0;border-bottom:1p
 th{font-weight:600;color:var(--muted);font-size:14px}
 
 html[data-kit-show]{overflow-y:auto!important}
-html[data-kit-show] body{min-height:100vh;display:grid;grid-template-columns:minmax(0,1fr);align-content:center}
+html[data-kit-show]{--zoom:1}
+html[data-kit-show] body{zoom:var(--zoom);min-height:calc(100vh / var(--zoom));display:grid;grid-template-columns:minmax(0,1fr);align-content:center}
 html[data-kit-show] .kit-in>:not(.kit-in):not(.kit-cur){display:none!important}
 html[data-kit-show] .kit-cur [data-own],html[data-kit-show]:not([data-kit-hood]) .kit-cur [data-hood]{display:none!important}
 html[data-kit-show] .kit-in{padding-top:28px;padding-bottom:28px}html[data-kit-show] body.kit-in{padding:0}
@@ -326,10 +327,16 @@ html[data-kit-show] .story .kit-cur{max-width:66ch;margin:0 auto!important}
 html[data-kit-show] .story .kit-cur h2{font-size:38px;margin-bottom:20px}
 html[data-kit-show] .story .kit-cur p{font-size:23px}
 html[data-kit-show] .story .kit-cur .decided>li{font-size:21px}
-html[data-kit-show] .hood{min-height:100vh;display:grid;grid-template-columns:minmax(0,1fr);align-content:center}
+html[data-kit-show] .hood{min-height:calc(100vh / var(--zoom));display:grid;grid-template-columns:minmax(0,1fr);align-content:center}
 html[data-kit-show] .kit-cur>h3:first-child{font-size:34px}
 html[data-kit-show] .kit-cur .cards h3{font-size:20px}
 html[data-kit-show] .kit-cur .cards p.result{font-size:17px}
+@media (min-width:720px){
+html[data-kit-show] .kit-cur .lead{font-size:23px}
+html[data-kit-show] .kit-cur :is(.sub,.sum,.picks>li,.points>li,.changes>li,.cards p:not(.proof),.turn p,.verdicts p,.sides>*){font-size:18.5px}
+}
+@media (min-width:1600px){html[data-kit-show]{--zoom:1.3}}
+@media (min-width:2300px){html[data-kit-show]{--zoom:1.7}}
 
 @media (max-width:1040px){.part,.hero{padding-left:44px;padding-right:44px}.story{padding-left:44px;padding-right:44px;gap:44px}.hood{padding-left:44px;padding-right:44px}.graph{margin-left:-20px;margin-right:-20px}.hero{grid-template-columns:minmax(0,1fr) 320px;gap:36px}.cards{gap:24px}h1{font-size:42px}}
 @media (max-width:719.98px){
@@ -512,7 +519,9 @@ export function kitClient(post, marked) {
       var size = parseFloat(getComputedStyle(t).fontSize);
       if (size > 0) least = Math.min(least, size);
     });
-    var scale = Math.min(1, room / view.width);
+    // In Show a graph fills the width, unless that makes it taller than the screen.
+    var most = root.hasAttribute('data-kit-show') ? Math.max(1, Math.min(1.5, window.innerHeight * 0.6 / view.height)) : 1;
+    var scale = Math.min(most, room / view.width);
     var fits = scale >= LEAST_TEXT / least;
     if (!fits) scale = LEAST_TEXT / least;
     svg.style.width = view.width * scale + 'px';
