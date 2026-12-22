@@ -354,27 +354,29 @@ needs an answer, because the badge's job is "take me to the thing that needs an 
 gone: an outline names every round, the ones that wait in amber (entry 173).]
 
 **A diagram zooms and pans at full size, and is commentable there.** Commenting while zoomed in is
-the point, not a bonus: a diagram big enough to need zooming is exactly the one you cannot comment on
-accurately at inline scale. It is the same comment as an inline one, so it pins on the inline diagram
-after Send. The zoom (the lens, in the code) first had a window of its own; it is now a layer over
-the diagram where that stands at full size (entry 181), a clone of its drawing. Rejected: a separate overlay recomputed on every pointer move (the
-scroll-tracking cost just avoided on code blocks) and letting pins scale with the diagram (buries
-the node under its own pin at high zoom). Two traps it inherits from `/explain`'s — a cloned
-SVG duplicating element ids, and pointer capture retargeting the click — are in `QUIRKS.md`.
+the point, not a bonus: a diagram big enough to need zooming is exactly the one you cannot comment
+on accurately at inline scale. It is the same comment as an inline one, so it pins on the inline
+diagram after Send. The zoom (the lens, in the code) first had a window of its own; it is now a
+layer over the diagram where that stands at full size (entry 181), a clone of its drawing. Rejected:
+a separate overlay recomputed on every pointer move (the scroll-tracking cost just avoided on code
+blocks) and letting pins scale with the diagram (buries the node under its own pin at high zoom).
+Two traps it inherits from `/explain`'s — a cloned SVG duplicating element ids, and pointer capture
+retargeting the click — are in `QUIRKS.md`.
 
-**A stage in a card fits its content, and folds past 600px by scrolling, not clipping** (ADR 119). It
-takes its reported height up to 600px, the rendered-variant cap it already had; past that it stays 600px tall and scrolls inside, and Show full height in a bar under
-the frame grows it in place to the whole artifact, with Show less folding it back. It replaced a
-fixed 320px box with inner scrollbars and a drag grip, through which a mock inside a question was
-judged as if through a keyhole. Rejected: always full height (a long mock pushes the options a
-screen down), keeping the box and relying on the lens alone, and clipping under a fade the way prose
-folds, which breaks in-page links, keyboard focus and fixed footers inside the mock unless each
-gets its own handling. Top-level stages fold too, one rule for every card; a variant
-option keeps its clip with no bar, since a click on its card picks it. Where there is no card there is
-no fold: a named round's stage and a strip's screen are drawn whole at any height, so the page has one
-scroll (entries 171, 163), and a mock beside its question fills the pane and scrolls inside it, the
-question staying in view (entry 174). Four rules came out of a
-red-team round, each against a mock that sizes itself from its own frame:
+**A stage in a card fits its content, and folds past 600px by scrolling, not clipping** (ADR 119).
+It takes its reported height up to 600px, the rendered-variant cap it already had; past that it
+stays 600px tall and scrolls inside, and Show full height in a bar under the frame grows it in place
+to the whole artifact, with Show less folding it back. It replaced a fixed 320px box with inner
+scrollbars and a drag grip, through which a mock inside a question was judged as if through a
+keyhole. Rejected: always full height (a long mock pushes the options a screen down), keeping the
+box and relying on the lens alone, and clipping under a fade the way prose folds, which breaks
+in-page links, keyboard focus and fixed footers inside the mock unless each gets its own handling.
+Top-level stages fold too, one rule for every card; a variant option keeps its clip with no bar,
+since a click on its card picks it. Where there is no card there is no fold: a named round's stage
+and a strip's screen are drawn whole at any height, so the page has one scroll (entries 171, 163),
+and a mock beside its question fills the pane and scrolls inside it, the question staying in view
+(entry 174). Four rules came out of a red-team round, each against a mock that sizes itself from its
+own frame:
 
 - **An open is a one-time snapshot**, capped at 30,000px. A mock sized in viewport units grows with
   the frame it is measured in, so an open that followed its reports would never stop growing.
