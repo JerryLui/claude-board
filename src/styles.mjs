@@ -2654,7 +2654,8 @@ body.has-outline .outline { display: flex; flex-direction: column; padding: 14px
 .outline a { color: inherit; text-decoration: none; }
 .outline button { font: inherit; color: inherit; background: none; border: 0; text-align: left; cursor: pointer; }
 .outline ul { margin: 0; padding: 0; list-style: none; }
-.outline-label { min-width: 0; overflow-wrap: anywhere; }
+/* a label wraps between its words alone: a word longer than its line ends in an ellipsis */
+.outline-label, .outline-head b { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .outline-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .outline small { flex: none; font-size: 12.5px; color: var(--muted); white-space: nowrap; }
 .outline-nav { display: flex; flex: 1; flex-direction: column; min-height: 0; }
@@ -2666,7 +2667,7 @@ body.has-outline .outline { display: flex; flex-direction: column; padding: 14px
   font-size: 14.5px; font-weight: 600; }
 .outline a.outline-home { color: var(--ink-2); }
 .outline-head { flex: none; padding: 8px 10px; }
-.outline-head b { display: block; font-size: 17px; line-height: 1.3; font-weight: 700; letter-spacing: -0.018em; overflow-wrap: anywhere; }
+.outline-head b { display: block; font-size: 17px; line-height: 1.3; font-weight: 700; letter-spacing: -0.018em; }
 .outline-state { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 13.5px; color: var(--ink-2); }
 .outline-state::before { content: ""; flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
 .outline-state[data-state="working"]::before { background: var(--accent); }
@@ -2676,8 +2677,10 @@ body.has-outline .outline { display: flex; flex-direction: column; padding: 14px
 .outline-state em { font-style: normal; color: var(--muted); }
 .outline-state em::before { content: "\\00b7"; margin-right: 8px; }
 .outline-row { display: grid; grid-template-columns: minmax(0, 1fr) 38px; align-items: center; border-radius: 11px; }
-.outline-item { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 10px;
-  min-height: 44px; padding: 4px 8px; border-radius: 11px; font-size: 15px; font-weight: 500; }
+/* the label keeps its longest word whole, and the note beside it wraps first */
+.outline-item { display: grid; grid-template-columns: 28px minmax(min-content, 1fr) auto; align-items: center; gap: 10px;
+  min-height: 44px; padding: 4px 0 4px 8px; border-radius: 11px; font-size: 15px; font-weight: 500; }
+.outline .outline-item small { white-space: normal; text-align: right; }
 .outline-row:has(> .is-current) { background: var(--panel-3); }
 .outline-item.is-current { font-weight: 600; }
 .outline-row:hover, .outline-home:hover, .outline-entry:hover, .outline-part:hover, .outline-shrink:hover { background: var(--panel-3); }
