@@ -18,8 +18,9 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { crc32, deflateSync } from 'node:zlib';
 import { sessionToken } from '../src/secret.mjs';
-import { png, runMain, waitFor } from './support.mjs';
+import { runMain, waitFor } from './support.mjs';
 import { clickAt, evalIn, guardRun, openPhone, openTab, postJson, pressKey, requireChrome, row, startScratchDaemon, withChrome } from './browser-support.mjs';
 
 guardRun('browser-check-full-size', { deadlineMs: 300000 });
@@ -32,7 +33,25 @@ const LOOK = '<style>*{box-sizing:border-box}body{margin:0;font:17px/1.6 system-
 const PLAIN = `${LOOK}<main><h1>Rows</h1>${sections(8, 'section')}</main>`;
 const MARKED = `${LOOK}<main><h1>Covers</h1>${['The top', 'The covers', 'The map', 'The foot'].map(n => `<div data-part="${n}"><h2>${n} of the page</h2><p>${TEXT.repeat(12)}</p></div>`).join('')}</main>`;
 const PANED = `${LOOK}<style>body{display:grid;grid-template-columns:90px minmax(0,1fr);height:100vh}main{height:100vh;overflow:auto}aside{background:#16324a}</style><aside></aside><main><h1>Panes</h1>${sections(7, 'section')}</main>`;
-const PICTURE = png(1400, 900);
+/** A PNG a browser draws, `w` by `h`, in diagonal bands. */
+function drawnPng(w, h) {
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const out = Buffer.alloc(body.length + 8);
+    out.writeUInt32BE(data.length, 0);
+    body.copy(out, 4);
+    out.writeUInt32BE(crc32(body), body.length + 4);
+    return out;
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(w, 0);
+  head.writeUInt32BE(h, 4);
+  head[8] = 8;
+  const rows = Buffer.alloc(h * (w + 1));
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) rows[y * (w + 1) + 1 + x] = (x + y) % 160 < 80 ? 90 : 190;
+  return `data:image/png;base64,${Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', head), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]).toString('base64')}`;
+}
+const PICTURE = drawnPng(1400, 900);
 const BLOCKS = [
   { kind: 'question', prompt: 'Which shelf page should the library open on?', explainer: 'A borrower lands here from the search.', widget: 'choose-between-rendered-variants',
     options: [{ label: 'A. Rows', block: { kind: 'html', html: PLAIN } }, { label: 'B. A wall of covers with a long name', block: { kind: 'html', html: MARKED } }, { label: 'C. Two panes', block: { kind: 'html', html: PANED } }, { label: 'D. A flow', block: { kind: 'mermaid', text: 'flowchart LR\n  a[Search] --> b[Shelf]\n  b --> c[Loan]\n  c --> d[Return]\n  d --> b' } }],
@@ -71,6 +90,7 @@ const READ = `(function () {
     small: controls.map(function (b) { var r = box(b); return [b.textContent.trim().slice(0, 20), Math.round(r.w), Math.round(r.h)]; }).filter(function (t) { return t[1] < 44 || t[2] < 44; }),
     out: all('.fs-bar > *').filter(function (el) { var r = box(el); var bar = box(document.querySelector('.fs-bar')); return r.x < 0 || r.r > window.innerWidth + 0.5 || r.y < bar.y || r.b > bar.b; }).map(function (el) { return el.className; }),
     under: [].slice.call(document.querySelectorAll('.board-shell, .board-shell *, .outline, .outline *')).filter(function (el) { return shown(el) && !(on && on.contains(el)); }).map(function (el) { return el.className; }),
+    image: pic && pic.querySelector('.md-content img') && pic.querySelector('.md-content img').naturalWidth ? Math.round(pic.querySelector('.md-content img').getBoundingClientRect().width) : 0,
     y: window.pageYOffset, pick: (all('.fs-pick')[0] || {}).textContent, active: document.activeElement && (document.activeElement.className || document.activeElement.tagName),
   };
 })()`;
@@ -122,6 +142,7 @@ async function main() {
                 assert.ok(m.box.w > view.width - 260 && m.box.h > view.height - 190, `${what}: ${JSON.stringify(m.box)}`);
                 assert.ok(m.box.y >= m.bar.b - 1, `${what}: the bar covers the picture`);
                 assert.deepEqual([m.sideways, m.out, m.low, m.under], [false, [], [], []], what);
+                if (m.name === 'The photo') assert.ok(m.image > (phone ? 300 : 1100), `${what}: the image is ${m.image}px wide`);
                 if (phone) assert.deepEqual(m.small, [], `${what}: a target under 44px`);
                 await key(tab, 'ArrowRight');
               }
