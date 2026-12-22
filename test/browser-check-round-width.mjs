@@ -109,7 +109,7 @@ const TABLE_MD = '| Step | Undone by |\n| --- | --- |\n| app deploy | a redeploy
 function roundBody(origin) {
   const previewImage = `${origin}${PREVIEW_IMAGE_PATH}`;
   return {
-    title: 'round width browser check',
+    title: 'round width browser check: ready to build',
     blocks: [
       { kind: 'markdown', text: `${LONG}\n\n- ${LONG}\n- A short item.\n\n##### ${LONG}\n\n###### ${LONG}` },
       { kind: 'markdown', title: SHORT_TITLE, text: 'Two short lines of prose.\n\nThat is all there is.' },
@@ -180,7 +180,7 @@ const pageBody = () => ({ title: 'page board width', blocks: [{ kind: 'html', ht
  * of two screenshots with its verdict chip, summary and folded details, and the
  * Not shown card. */
 const evidenceBody = () => ({
-  title: 'evidence width',
+  title: 'evidence width: ready to build',
   blocks: [
     { kind: 'markdown', title: 'Cited rows tint and scroll into view', text: 'client #2151, service #2691: 1 met, 3 not shown.' },
     {
@@ -343,7 +343,10 @@ const PROSE = [
 // Read in the board page. Every rendered block by what it carries, every prose
 // element by kind, each with its own font's `ch`, and every option preview by
 // the option it belongs to.
+// Measured with no outline beside it, which takes a share of its own of every width
+// (test/browser-check-outline.mjs).
 const MEASURE_EXPR = `(function () {
+  document.body.classList.remove('has-outline');
   function w(el) { return el ? el.getBoundingClientRect().width : null; }
   function frameBy(name) {
     return [].slice.call(document.querySelectorAll('.round-current iframe.html-stage'))
@@ -403,13 +406,14 @@ const MEASURE_EXPR = `(function () {
     });
   });
   var previews = {};
-  [].slice.call(document.querySelectorAll('.round-current .opt-preview')).forEach(function (p) {
-    var option = p.closest('.card-choice').getAttribute('data-choice').split(':')[0];
+  [].slice.call(document.querySelectorAll('.round-current .opt-preview, .round-current .opt-code')).forEach(function (p) {
     var image = p.tagName === 'IMG';
-    var card = p.closest('.card-choice'), cardCs = getComputedStyle(card);
+    // An image sits in its option's card, a snippet under it.
+    var card = p.closest('.card-choice') || p.previousElementSibling, cardCs = getComputedStyle(card);
+    var option = card.getAttribute('data-choice').split(':')[0];
     previews[(image ? 'preview image' : 'preview code') + ' of option "' + option + '"'] =
       { w: w(p), loaded: !image || (p.complete && p.naturalWidth > 0),
-        room: card.clientWidth - parseFloat(cardCs.paddingLeft) - parseFloat(cardCs.paddingRight) };
+        room: image ? card.clientWidth - parseFloat(cardCs.paddingLeft) - parseFloat(cardCs.paddingRight) : card.offsetWidth };
   });
   var root = document.documentElement;
   return { blocks: blocks, shared: shared, prose: prose, previews: previews, docW: root.clientWidth,
@@ -528,7 +532,7 @@ async function main() {
 // Round 15 of 19 is long and was closed unanswered, so it keeps Send and Discuss too.
 const MANY_QUESTION = { kind: 'question', prompt: 'Ship it?', widget: 'single', options: [{ label: 'Yes' }, { label: 'No' }] };
 const manyBoard = count => manyRounds(count, {
-  title: 'Many rounds', waiting: [15], roundTitle: () => 'A round title long enough to be cut short in a narrow window',
+  title: 'Many rounds', waiting: [15], roundTitle: () => 'A round title long enough to be cut short in a narrow window: ready to build',
   blocks: n => (n === 15 ? [{ kind: 'markdown', text: LONG_READ }, ...Array(8).fill(MANY_QUESTION)] : [MANY_QUESTION]),
 });
 
@@ -544,7 +548,7 @@ const WIDE_TABLE = [
 const CODE_LINE = `const line = '${'a long line of code '.repeat(12)}';`;
 
 const phoneBody = () => ({
-  title: 'A board title too long to stand on one line of a phone', wait: true,
+  title: 'A board title too long to stand on one line of a phone: ready to build', wait: true,
   blocks: [
     { kind: 'markdown', title: `Card ${UNBROKEN}`, status: { tone: 'good', label: 'Met' }, summary: LONG,
       text: `See [a link](https://example.com), https://example.com/${UNBROKEN} and \`${UNBROKEN}\`.`, details: LONG },

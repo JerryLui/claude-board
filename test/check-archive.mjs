@@ -922,7 +922,7 @@ check('archive: every reference the emitted page loads resolves inside its own f
 // =================================================================================
 
 const foldBoardDoc = createBoard({
-  title: 'Archived fold',
+  title: 'Archived fold: ready to build',
   cwd: archiveDir,
   blocks: [{
     kind: 'question',

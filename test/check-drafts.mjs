@@ -151,7 +151,7 @@ await checkAsync('picks, a note, an order, a defer, comments and pictures stand 
   for (const label of ['Right', 'Left']) click([...question(document, multi).querySelectorAll('.choice-multi')].find(el => el.textContent.trim() === label));
   type(answerBox(document, words), 'because');
   click(question(document, rank).querySelectorAll('li')[2].querySelector('.rank-move[data-move="up"]'));
-  click(question(document, look).querySelectorAll('.choice-variant')[1]);
+  click(question(document, look).querySelectorAll('.choice-single')[1]);
   deferBlock(question(document, later));
   type(openForm(document, mock), 'first remark');
   await paste(fieldOf(document, mock), GIF, 'image/gif');

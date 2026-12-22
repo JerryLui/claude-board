@@ -47,6 +47,7 @@ import { MAX_IMAGE_BYTES, megabytes } from './post-limit.mjs';
 import { IMAGE_NAME } from './images.mjs';
 import { themeBootScript, themeToggle } from './theme.mjs';
 import { withCopyButtons, COPY_SCRIPT } from './copy.mjs';
+import { ASK_STEPS, asksOnPages, LEAD_FOOT, picturesOf, questionLayout } from './question-page.mjs';
 import { boardPages, OUTLINE_BUTTON, outlineBootScript, outlineMarkup, outlineModel, outlineShell, namedMark } from './outline.mjs';
 import { resolveComments, stripDaemonOnly } from './board.mjs';
 import { buildSteps, stepsToPath, pathToSteps, resolveSteps, videoIdentity, videoSecond } from './anchor.mjs';
@@ -625,15 +626,20 @@ function renderMarkdownBlock(block, folds = true) {
 // widget sets data-question-id / data-choice (or data-answer-for) so src/ui.mjs can
 // read the current value generically without per-widget branching at Send time.
 
-/** `opt.preview` is a plain string: rendered as an <img> when it looks like an image
- * URL, otherwise as a small preformatted snippet. No markdown/code rendering here —
- * a preview is a glance, not a second content block. */
-function renderOptionPreview(preview) {
-  const image = previewImage(preview);
-  return image
-    ? `<img class="opt-preview opt-preview-img" src="${escAttr(image)}" alt="">`
-    : `<pre class="opt-preview opt-preview-code">${escHtml(preview)}</pre>`;
+/** `opt.preview` is a plain string: an image when it looks like an image URL, else a
+ * snippet beside its copy button. */
+function renderOptionImage(opt) {
+  const image = opt.preview ? previewImage(opt.preview) : null;
+  return image ? `<img class="opt-preview opt-preview-img" src="${escAttr(image)}" alt="">` : '';
 }
+
+/** An option's snippet, under the option and never in it: a copy button cannot sit inside
+ * the option's own button. */
+function renderOptionCode(opt) {
+  return opt.preview && !previewImage(opt.preview) ? `<div class="opt-code code-block">${snippet(opt.preview)}</div>` : '';
+}
+
+const snippet = text => withCopyButtons(`<pre><code>${escHtml(text)}</code></pre>`);
 
 /** The image URL a preview is, or null for a snippet. What is emitted is the string that
  * was vetted, not the raw one -- same discipline as stripUrlControls in src/markdown.mjs. */
@@ -651,11 +657,11 @@ function previewImage(preview) {
   return null;
 }
 
-function renderOptionBody(opt) {
+function renderOptionBody(opt, previews = true) {
   return `<span class="opt-main">
       <span class="opt-label">${escHtml(opt.label)}</span>
       ${opt.description ? `<span class="opt-desc">${escHtml(opt.description)}</span>` : ''}
-    </span>${opt.preview ? renderOptionPreview(opt.preview) : ''}`;
+    </span>${previews ? renderOptionImage(opt) : ''}`;
 }
 
 /** Single-choice: cards for every option, all visible at once (the whole point
@@ -665,27 +671,27 @@ function renderOptionBody(opt) {
  * level, so a sent round's blocks still carry their answer) but the control is
  * rendered `disabled` so it can never be nudged into changing a decision that was
  * already sent, nor accidentally re-included by a later Send. */
-function renderSingleChoice(block, answer, historical) {
+function renderSingleChoice(block, answer, historical, previews) {
   const selected = answer && typeof answer.choice === 'string' ? answer.choice : null;
   const cards = block.options.map(opt => {
     const isSel = selected === opt.label;
     return `<button type="button" class="card-choice choice-single${isSel ? ' selected' : ''}" data-question-id="${escAttr(block.id)}" data-choice="${escAttr(opt.label)}"${historical ? ' disabled' : ''}>
-      ${renderOptionBody(opt)}
-    </button>`;
+      ${renderOptionBody(opt, previews)}
+    </button>${previews ? renderOptionCode(opt) : ''}`;
   }).join('');
   return `<div class="options">${cards}</div>`;
 }
 
 /** Multi-select: same cards, toggled independently; choice is the array of selected
  * labels (order not meaningful — see rank for ordering). */
-function renderMultiChoice(block, answer, historical) {
+function renderMultiChoice(block, answer, historical, previews) {
   const selected = answer && Array.isArray(answer.choice) ? answer.choice : [];
   const cards = block.options.map(opt => {
     const isSel = selected.includes(opt.label);
     return `<button type="button" class="card-choice choice-multi${isSel ? ' selected' : ''}" data-question-id="${escAttr(block.id)}" data-choice="${escAttr(opt.label)}"${historical ? ' disabled' : ''}>
       <span class="opt-check" aria-hidden="true"></span>
-      ${renderOptionBody(opt)}
-    </button>`;
+      ${renderOptionBody(opt, previews)}
+    </button>${previews ? renderOptionCode(opt) : ''}`;
   }).join('');
   return `<div class="options">${cards}</div>`;
 }
@@ -706,7 +712,7 @@ function rankMoveButton(direction, label, disabled) {
  * options order. The answer is the ordered array of option labels; the moves (the
  * up and down buttons, and the drag, whose gesture no node check drives) live in
  * src/ui.mjs. */
-function renderRankWidget(block, answer, historical) {
+function renderRankWidget(block, answer, historical, previews) {
   const hasOrder = answer && Array.isArray(answer.choice) && answer.choice.length;
   const order = hasOrder ? answer.choice : block.options.map(o => o.label);
   const byLabel = new Map(block.options.map(o => [o.label, o]));
@@ -715,8 +721,8 @@ function renderRankWidget(block, answer, historical) {
     return `<li draggable="${historical ? 'false' : 'true'}" data-choice="${escAttr(label)}">
       <span class="rank-index">${i + 1}</span>
       <span class="rank-grip" aria-hidden="true"><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg></span>
-      ${renderOptionBody(opt)}
-      <span class="rank-moves">${rankMoveButton('up', label, historical || i === 0)}${rankMoveButton('down', label, historical || i === order.length - 1)}</span>
+      ${renderOptionBody(opt, previews)}
+      <span class="rank-moves">${rankMoveButton('up', label, historical || i === 0)}${rankMoveButton('down', label, historical || i === order.length - 1)}</span>${previews ? renderOptionCode(opt) : ''}
     </li>`;
   }).join('');
   return `<ul class="rank-list" data-question-id="${escAttr(block.id)}">${items}</ul>`;
@@ -808,12 +814,12 @@ function renderVariantChoice(block, answer, historical, board, commentsByBlock) 
   return `<div class="options options-variants">${cards}</div>`;
 }
 
-function renderWidget(block, answer, historical, board, commentsByBlock) {
+function renderWidget(block, answer, historical, board, commentsByBlock, previews) {
   switch (block.widget) {
-    case 'single': return renderSingleChoice(block, answer, historical);
-    case 'multi': return renderMultiChoice(block, answer, historical);
+    case 'single': return renderSingleChoice(block, answer, historical, previews);
+    case 'multi': return renderMultiChoice(block, answer, historical, previews);
     case 'text': return renderTextWidget(block, answer, historical);
-    case 'rank': return renderRankWidget(block, answer, historical);
+    case 'rank': return renderRankWidget(block, answer, historical, previews);
     case 'choose-between-rendered-variants': return renderVariantChoice(block, answer, historical, board, commentsByBlock);
     // Unreachable through createBoard/addRound/amendRound: src/board.mjs's
     // normalizeBlock rejects any `widget` not in WIDGETS before a block is ever
@@ -853,7 +859,7 @@ function holdsPicture(block) {
     case 'html': case 'mermaid': return true;
     case 'markdown': return PICTURE_IN_PROSE.test(block.html || '');
     case 'compare': return [block.left, block.right].some(side => holdsPicture(side && side.block));
-    case 'question': return (block.context || []).some(holdsPicture)
+    case 'question': return (block.context || []).some(holdsPicture) || !!block.today
       || (block.options || []).some(opt => holdsPicture(opt && opt.block) || !!previewImage(opt && opt.preview));
     default: return false;
   }
@@ -882,7 +888,7 @@ function questionCarriesStage(block) {
   const inContext = (block.context || []).some(blockCarriesStage);
   const inOptions = block.widget === 'choose-between-rendered-variants'
     && (block.options || []).some(opt => blockCarriesStage(opt && opt.block));
-  return inContext || inOptions;
+  return inContext || inOptions || !!block.today;
 }
 
 /** A context block's bare content, with none of `.block`'s card chrome --
@@ -909,7 +915,7 @@ function questionCarriesStage(block) {
  * `opened` is an html stage's stageRendersOpened answer, decided by
  * renderContextItem below, which needs the same answer for the item's own
  * class. */
-function renderContextInner(block, board, commentsByBlock, historical, fold = NO_FOLD, opened = false, body = block.html) {
+function renderContextInner(block, board, commentsByBlock, historical, fold = NO_FOLD, opened = false, body = block.html, inPane = false) {
   switch (block.kind) {
     case 'markdown':
       // The one kind that folds here (ADR.md entry 110, prose only): `fold` is
@@ -936,7 +942,7 @@ function renderContextInner(block, board, commentsByBlock, historical, fold = NO
       return block.error ? resolveErrorNote(block) : stageWrap(block.id, `<pre class="mermaid">${escHtml(block.text)}</pre>`, 'diagram');
     case 'html':
       return block.error ? resolveErrorNote(block)
-        : stageWrap(block.id, stageFrame(block), 'stage') + stageFoldBar(opened);
+        : stageWrap(block.id, stageFrame(block), 'stage') + (inPane ? '' : stageFoldBar(opened));
     case 'compare':
       return `<div class="compare-grid">${renderContextCompareSide(block.left, board, commentsByBlock, historical)}${renderContextCompareSide(block.right, board, commentsByBlock, historical)}</div>`;
     default:
@@ -990,8 +996,11 @@ function renderContextCompareSide(side, board, commentsByBlock, historical) {
  * it: a context stage or diagram carries its Pull-out in its own frame's corner
  * (stageWrap), the same place a top-level one does (ADR.md entry 120), and
  * src/ui.mjs finds it from the `.html-block`/`.mermaid-block` class the wrapper
- * already wears, so it needs no wiring of its own. */
-function renderContextItem(block, board, commentsByBlock, historical) {
+ * already wears, so it needs no wiring of its own.
+ *
+ * `inPane` is a picture beside its question (src/question-page.mjs), whose pane is as tall
+ * as the window allows and scrolls: nothing in it folds, and a stage fills it. */
+function renderContextItem(block, board, commentsByBlock, historical, inPane = false) {
   const commentable = block.kind === 'html' || block.kind === 'mermaid';
   // `code` wears `.code-block` for the same reason `html`/`mermaid` wear theirs:
   // the class, not `.block`, is what carries the gutter/scroll-box styling
@@ -1020,17 +1029,17 @@ function renderContextItem(block, board, commentsByBlock, historical) {
   // is two lines. A markdown block on a compare side reaches this same line
   // (renderContextCompareSide calls back into here), so it folds too, which is
   // the prose-only rule holding rather than a second decision.
-  const fold = block.kind === 'markdown' && !block.error ? foldParts(block.text, block.id) : NO_FOLD;
+  const fold = block.kind === 'markdown' && !block.error && !inPane ? foldParts(block.text, block.id) : NO_FOLD;
   // A stage, which is not that fold: ADR.md entry 119's Show full height, and a
   // stage holding a comment renders opened (stageRendersOpened). The class goes
   // on this item, the stage's own '.html-block'; the bar renderContextInner draws.
-  const opened = block.kind === 'html' && !block.error && stageRendersOpened(block, commentsByBlock, true);
+  const opened = block.kind === 'html' && !block.error && !inPane && stageRendersOpened(block, commentsByBlock, true);
   // The same titled head a top-level card wears, on the nested scale
   // (src/styles.mjs), and only when there is a title or a chip to show: an
   // untitled item stays bare prose in the panel.
   const { titleHtml, lifted } = titleParts(block);
   const head = cardHead(titleHtml, '', statusChip(block.status)) + cardSummary(block);
-  const inner = renderContextInner(block, board, commentsByBlock, historical, fold, opened, lifted ? lifted.rest : block.html);
+  const inner = renderContextInner(block, board, commentsByBlock, historical, fold, opened, lifted ? lifted.rest : block.html, inPane);
   return `<div class="context-item${kindClass}${opened ? ' stage-opened' : ''}${fold.itemClass}" data-block-id="${escAttr(block.id)}" data-block-kind="${escAttr(block.kind)}">${head}${inner}${fold.control}${cardDetails(block)}${affordance}</div>`;
 }
 
@@ -1073,8 +1082,13 @@ function renderQuestionBlock(block, board, commentsByBlock, historical) {
   const answer = board.answers[block.id];
   const status = answer ? answer.status : 'unanswered';
   const isDeferred = !!(answer && answer.status === 'deferred');
-  const widgetHtml = renderWidget(block, answer, historical, board, commentsByBlock);
-  const contextItems = block.context || [];
+  const asked = asksInPage(block, board);
+  // A picture beside the question is no part of the option it belongs to, so a click in it,
+  // or by it, picks nothing, and an option that is a mock is an ordinary button (ADR 78).
+  const widgetHtml = asked && block.widget === 'choose-between-rendered-variants'
+    ? renderSingleChoice(block, answer, historical, false)
+    : renderWidget(block, answer, historical, board, commentsByBlock, !asked);
+  const contextItems = [...(block.context || []), ...(block.today ? [{ ...block.today, title: 'Today' }] : [])];
   const stagey = questionCarriesStage(block);
   const items = contextItems.map(c => renderContextItem(c, board, commentsByBlock, historical)).join('');
   const proseContextHtml = stagey && contextItems.length ? `<div class="question-context-prose">${items}</div>` : '';
@@ -1100,22 +1114,12 @@ function renderQuestionBlock(block, board, commentsByBlock, historical) {
     ? `<div class="question-explainer md-content${explainerFold.bodyClass}"${explainerFold.bodyId}>${withCopyButtons(block.explainerHtml)}</div>${explainerFold.control}`
     : '';
   const picks = PICKS_LINE[block.widget] ? `<p class="question-picks">${PICKS_LINE[block.widget]}</p>` : '';
-  // From 1440px a question takes the options-and-context halves (ADR 138) unless
-  // its options are rendered variants or its context carries a stage.
-  const split = block.widget !== 'choose-between-rendered-variants' && !proseContextHtml ? ' question-split' : '';
-  return `
-<section class="block question-block${split}" data-block-id="${escAttr(block.id)}" data-block-kind="question" data-widget="${escAttr(block.widget)}"${holdsPicture(block) ? ' data-unboxed' : ''}>
-  <div class="question-head${explainerFold.itemClass}">
+  const head = `<div class="question-head${explainerFold.itemClass}">
     <div class="card-head"><p class="question-prompt card-title">${escHtml(block.prompt)}</p>${answerChip(status)}</div>
     ${picks}
     ${explainerHtml}
-  </div>
-  <div class="question-main">
-    ${proseContextHtml}
-    ${widgetHtml}
-  </div>
-  ${panelContextHtml}
-  <div class="note-field">
+  </div>`;
+  const note = `<div class="note-field">
     <div class="note-head">
       <label for="note-${escAttr(block.id)}">Note</label>
       <button type="button" class="btn-defer${isDeferred ? ' active' : ''}" data-defer-for="${escAttr(block.id)}"${historical ? ' disabled' : ''}>Defer</button>
@@ -1123,9 +1127,58 @@ function renderQuestionBlock(block, board, commentsByBlock, historical) {
     <textarea id="note-${escAttr(block.id)}" data-note-for="${escAttr(block.id)}" placeholder="Optional note"${historical ? ' disabled' : ''}>${escHtml(answer ? answer.note : '')}</textarea>
     ${sentImagesHtml(board.id, answer && answer.images)}
     ${imageTray(`note:${block.id}`, historical, true)}
+  </div>`;
+  if (asked) {
+    const pictures = picturesOf(block).map(p => ({ ...p, html: renderPicture(p, board, commentsByBlock, historical),
+      full: !!p.block && !p.block.error && (p.block.kind === 'html' || p.block.kind === 'mermaid'),
+      framed: holdsStage(p.block) || (p.block?.kind === 'question' && questionCarriesStage(p.block)) }));
+    return `
+<section class="block question-block ask-question${pictures.length ? ' has-pictures' : ''}${asked.first ? ' is-asked' : ''}${block.prompt.length > LONG_PROMPT_CHARS ? ' is-long' : ''}" data-block-id="${escAttr(block.id)}" data-block-kind="question" data-widget="${escAttr(block.widget)}">
+  ${questionLayout({ left: `${head}
+    <div class="question-main">${widgetHtml}</div>
+    ${note}
+    ${cardDetails(block)}`, pictures, choice: answer && answer.choice })}
+</section>`;
+  }
+  // From 1440px a question takes the options-and-context halves (ADR 138) unless
+  // its options are rendered variants or its context carries a stage.
+  const split = block.widget !== 'choose-between-rendered-variants' && !proseContextHtml ? ' question-split' : '';
+  return `
+<section class="block question-block${split}" data-block-id="${escAttr(block.id)}" data-block-kind="question" data-widget="${escAttr(block.widget)}"${holdsPicture(block) ? ' data-unboxed' : ''}>
+  ${head}
+  <div class="question-main">
+    ${proseContextHtml}
+    ${widgetHtml}
   </div>
+  ${panelContextHtml}
+  ${note}
   ${cardDetails(block)}
 </section>`;
+}
+
+/** Past this many characters a prompt on a page of its own is set smaller. */
+const LONG_PROMPT_CHARS = 110;
+
+/** Whether `block` is a question a round shows on a page of its own (src/question-page.mjs),
+ * as `{ first }`, `first` true for the one such a round opens on; null for any other. A
+ * question inside another block stays part of it. */
+function asksInPage(block, board) {
+  const round = board.rounds.find(r => r.n === block.round);
+  if (!asksOnPages(round, board.blocks) || !board.blocks.some(b => b.id === block.id)) return null;
+  return { first: board.blocks.find(b => b.round === round.n).id === block.id };
+}
+
+/** One of a question's pictures (src/question-page.mjs's `picturesOf`), drawn for the pane
+ * beside it. */
+function renderPicture({ block, preview, name, about }, board, commentsByBlock, historical) {
+  if (!block) {
+    const image = previewImage(preview);
+    return image
+      ? `<img class="ask-image" src="${escAttr(image)}" alt="${escAttr(name)}">`
+      : `<div class="code-block">${snippet(preview)}</div>`;
+  }
+  const compared = about ? cardSummary(about) + cardDetails(about) : '';
+  return compared + renderContextItem(block, board, commentsByBlock, historical, true);
 }
 
 /** The plain-words line under a prompt whose widget takes more than one pick.
@@ -3152,7 +3205,7 @@ function stageFrame(block, page = null) {
 }
 
 /** `blocks` with `fn` applied to every html block, wherever it sits: top level, a
- * question's context, a compare side, a rendered-variant option (the tree
+ * question's context or `today`, a compare side, a rendered-variant option (the tree
  * src/patch.mjs's flattenBlocks walks). Every block is a copy; keys keep their order,
  * so the JSON of what `fn` leaves alone is byte for byte the stored block's. */
 function mapStages(blocks, fn) {
@@ -3163,6 +3216,7 @@ function mapStages(blocks, fn) {
     if (b.left && b.left.block) out.left = { ...b.left, block: visit(b.left.block) };
     if (b.right && b.right.block) out.right = { ...b.right, block: visit(b.right.block) };
     if (Array.isArray(b.options)) out.options = b.options.map(o => (o && o.block ? { ...o, block: visit(o.block) } : o));
+    if (b.today) out.today = visit(b.today);
     if (Array.isArray(b.shots)) out.shots = b.shots.map(s => (s ? { ...s, after: visit(s.after), before: visit(s.before) } : s));
     return out;
   };
@@ -3732,11 +3786,14 @@ export function renderRoundSection(board, roundN, commentsByBlock) {
   // so here, and the header shows the mark for the round on screen (src/styles.mjs).
   const { page: read, named } = round ? nameOfRound(round, board.blocks) : {};
   const readAs = read && !named ? ` data-read="${read}"` : '';
+  const asks = asksOnPages(round, board.blocks);
+  const lead = asks && blocksForRound.some(b => b.kind !== 'question');
   const roundLabel = fullpage ? '' : `
   <div class="round-chips"><div class="round-label">${escHtml(label)}</div>${ROUND_DOWNLOAD_BUTTON}</div>`;
   return `
-<section class="round ${historical ? 'round-history' : 'round-open'}${current ? ' round-current' : ''}${page ? ' round-named' : ''}"${page ? ` data-page="${page}"` : readAs} data-round="${roundN}" data-round-status="${historical ? 'sent' : 'open'}">${roundLabel}
-  ${blocksHtml}
+<section class="round ${historical ? 'round-history' : 'round-open'}${current ? ' round-current' : ''}${page ? ' round-named' : ''}${asks ? ' round-asks' : ''}${lead ? ' asks-lead' : ''}"${page ? ` data-page="${page}"` : readAs} data-round="${roundN}" data-round-status="${historical ? 'sent' : 'open'}">${roundLabel}
+  ${blocksHtml}${asks ? `
+  ${LEAD_FOOT}` : ''}
   ${endRail}
 </section>`;
 }
@@ -3954,15 +4011,32 @@ export function renderBoardPage(board, { stageHtml = false, outline = null } = {
   // `initialRoundSent` -- unlike `pageUncommentable` -- apply to an ordinary
   // board too.
   const initialOutline = outline ?? outlineMarkup(outlineModel(null, boardPages(board), { title: board.title }), { board: board.id, round: initialRoundInView });
+  const asking = asksOnPages(initialRound, board.blocks);
+  const firstBlock = board.blocks.find(b => b.round === initialRoundInView);
+  const split = asking && firstBlock.kind === 'question' && picturesOf(firstBlock).length > 0;
+  const asked = board.blocks.filter(b => b.round === initialRoundInView && b.kind === 'question').length;
+  const sendLabel = asking && hasOpenRound(board) ? `Send ${asked - pillCount} of ${asked}` : 'Send';
+  // On a page that asks, the bar stands over the question (src/question-page.mjs), so it
+  // comes before it; src/ui.mjs moves it as the reader goes between rounds.
+  const sendBar = `  <div class="send-bar">
+    ${ASK_STEPS}
+    <button type="button" class="questions-left-pill${pillCount > 0 ? ' visible' : ''}" id="questions-left-pill"${hasOpenRound(board) ? '' : ' disabled'}>${escHtml(pillLabel)}</button>
+    <span class="round-countdown${initialRoundOpenAwaited ? ' visible' : ''}" id="round-countdown" title=""></span>
+    <span class="send-status" id="send-status">${hasOpenRound(board) ? '' : 'This round has been sent. Waiting for the next one.'}</span>
+    <button type="button" class="btn-discuss" id="discuss-btn"${hasOpenRound(board) ? '' : ' disabled'}>Discuss in chat</button>
+    <button type="button" class="btn-send" id="send-btn"${hasOpenRound(board) ? '' : ' disabled'}>${sendLabel}</button>
+  </div>`;
   const bodyClasses = [
     ...(initialOutline ? ['has-outline'] : []),
     ...(fullpage ? ['page-board'] : []),
     ...(initialRoundSent ? ['sent-page'] : []),
     ...(pageUncommentable ? ['page-uncommentable'] : []),
     ...(roundUncommentable ? ['round-uncommentable'] : []),
+    ...(asking ? ['asks-page'] : []),
+    ...(split ? ['asks-split'] : []),
   ];
   return `<!doctype html>
-<html lang="en">
+<html lang="en"${asking ? ' data-outline="slim"' : ''}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -4005,17 +4079,12 @@ ${outlineShell(initialOutline)}
       cornerItem({ label: 'Thread', copy: board.thread }),
     ])}
   </header>
+${asking ? sendBar : ''}
   <div class="blocks" id="blocks">
     ${roundsHtml}
   </div>
   <button type="button" class="back-to-top" id="back-to-top" aria-label="Back to top" title="Back to top">Back to top</button>
-  <div class="send-bar">
-    <button type="button" class="questions-left-pill${pillCount > 0 ? ' visible' : ''}" id="questions-left-pill"${hasOpenRound(board) ? '' : ' disabled'}>${escHtml(pillLabel)}</button>
-    <span class="round-countdown${initialRoundOpenAwaited ? ' visible' : ''}" id="round-countdown" title=""></span>
-    <span class="send-status" id="send-status">${hasOpenRound(board) ? '' : 'This round has been sent. Waiting for the next one.'}</span>
-    <button type="button" class="btn-discuss" id="discuss-btn"${hasOpenRound(board) ? '' : ' disabled'}>Discuss in chat</button>
-    <button type="button" class="btn-send" id="send-btn"${hasOpenRound(board) ? '' : ' disabled'}>Send</button>
-  </div>
+${asking ? '' : sendBar}
 </div>
 </div>
 <script id="board-data" type="application/json">${safeJson(clientBoard)}</script>

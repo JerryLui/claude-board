@@ -585,7 +585,7 @@ async function main() {
     // renderRoundSection derives that from the board, so a pushed fragment and a
     // fresh load say the same thing). The client re-asserts its own page on
     // arrival, so the class in the payload is a statement, not an instruction.
-    assert.ok(submittedEvent.data.html.includes('class="round round-history round-current" data-round="1" data-round-status="sent"'));
+    assert.ok(submittedEvent.data.html.includes('class="round round-history round-current round-asks" data-round="1" data-round-status="sent"'));
     assert.ok(/class="card-choice choice-single selected"[^>]*data-choice="Yes"/.test(submittedEvent.data.html));
     assert.ok(submittedEvent.data.html.includes('go')); // the note that was actually sent
     assert.ok(submittedEvent.data.html.includes('disabled'), 'the re-rendered history fragment must carry disabled controls, same as a fresh page load');
@@ -1343,7 +1343,7 @@ async function main() {
   // alone and leaves no waiter behind for the checks after it.
   // The picked label carries `&` and `"` on purpose: it crosses an HTML attribute, the
   // DOM, a JSON body and the store before the agent reads it back.
-  await check('a variant card clicked on the served page and sent with the page\'s own Send reaches the agent\'s wait as that option\'s label', async () => {
+  await check('an option drawn as a mock, picked on the served page and sent with the page\'s own Send reaches the agent\'s wait as that option\'s label', async () => {
     const picked = 'Roomy & "wide"';
     const posted = await postBoard(port, SECRET, {
       title: 'Variant pick',
@@ -1364,8 +1364,8 @@ async function main() {
     };
     try {
       const document = loadBoard(pageHtml);
-      const cards = document.querySelectorAll('.choice-variant');
-      assert.equal(cards.length, 2, 'setup failure: expected the two variant cards on the served page');
+      const cards = document.querySelectorAll('.ask-question .choice-single');
+      assert.equal(cards.length, 2, 'setup failure: expected the two options on the served page');
       cards[1].dispatchEvent(new StandInEvent('click'));
       document.getElementById('send-btn').dispatchEvent(new StandInEvent('click'));
 
@@ -5608,7 +5608,7 @@ async function main() {
     const page = await (await fetch(`${base}/b/${r.boardId}`)).text();
     assert.match(page, /<section class="round round-open/, 'the round section stays live, not history');
     assert.ok(!/class="card-choice[^>]*disabled/.test(page), 'no widget of an unsent round may render disabled');
-    assert.ok(page.includes('<button type="button" class="btn-send" id="send-btn">Send</button>'),
+    assert.ok(/<button type="button" class="btn-send" id="send-btn">Send 0 of \d+<\/button>/.test(page),
       'and the send bar is painted live -- a first paint that greys Send out is one the reviewer believes');
 
     // Read out of the ATTRIBUTE, never `page.includes(TITLE)`: every one of these

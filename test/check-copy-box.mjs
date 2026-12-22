@@ -41,7 +41,7 @@ const PICTURES = [
   ['a page in a question asked in another\'s context', asks({ context: [asks({ context: [PAGE] })] }), 1],
 ];
 
-const PICTURE = ['iframe.html-stage', 'pre.mermaid', '.md-content img', '.opt-preview-img'];
+const PICTURE = ['iframe.html-stage', 'pre.mermaid', '.md-content img', '.opt-preview-img', '.ask-image'];
 const NOTHING = /^(|0|none|transparent|inherit|unset)$/;
 
 /** The elements from the round down to the picture itself that draw a box: a border, a
@@ -80,6 +80,8 @@ const CODE = [
   ['code in a question\'s explainer and context', asks({ explainer: fenced('npm run why'), context: [code('context'), { kind: 'markdown', text: fenced('prose') }] }), ['npm run why', 'context', 'prose']],
   ['a strip\'s note', { kind: 'strip', title: 'Pictures', shots: [{ title: 'One', summary: fenced('npm run shoot'), after: PAGE }] }, ['npm run shoot']],
   ['options drawn as code', variants(code('first'), code('second')), ['first', 'second']],
+  ['an option\'s snippet', asks({ options: [{ label: 'Option 1', preview: 'npm run <first>' }, { label: 'Option 2', preview: 'second' }] }), ['npm run <first>', 'second']],
+  ['a ranked option\'s snippet', asks({ widget: 'rank', options: [{ label: 'Option 1', preview: 'first' }, { label: 'Option 2' }] }), ['first']],
 ];
 
 /** Runs `fn(copied)` with a clipboard that keeps what it is given. */
@@ -92,7 +94,11 @@ async function withClipboard(fn) {
   }
 }
 
-const boardOf = block => createBoard({ title: 'Copy and box', blocks: [block, { kind: 'markdown', text: 'Last.' }] });
+// A round that asks draws its pictures in a pane beside the question; a go page keeps its
+// questions, and theirs, in its flow.
+const TITLES = { asks: 'Copy and box', flows: 'Copy and box: ready to build' };
+const boardOf = (block, title = TITLES.asks) => createBoard({ title, blocks: [block, { kind: 'markdown', text: 'Last.' }] });
+const layoutsOf = block => (block.kind === 'question' ? Object.keys(TITLES) : ['asks']);
 
 function sent(board) {
   const question = board.blocks.find(b => b.kind === 'question');
@@ -105,7 +111,8 @@ async function main() {
 
   for (const [what, block, count] of PICTURES) {
     await check(`${what}: each picture stands in at most one drawn box, in an open round and in a sent one with its option picked`, () => {
-      for (const [state, board] of [['open', boardOf(block)], ['sent', sent(boardOf(block))]]) {
+      const states = layoutsOf(block).flatMap(layout => [[`open, ${layout}`, boardOf(block, TITLES[layout])], [`sent, ${layout}`, sent(boardOf(block, TITLES[layout]))]]);
+      for (const [state, board] of states) {
         const page = parseHTML(renderBoardPage(board));
         const pictures = PICTURE.flatMap(sel => page.querySelectorAll(`.round ${sel}`));
         assert.equal(pictures.length, count, `setup: the ${state} round draws ${count} of them`);
@@ -119,7 +126,7 @@ async function main() {
   }
 
   await check('a block that holds no picture keeps its card', () => {
-    const page = parseHTML(renderBoardPage(createBoard({ title: 'Cards', blocks: [asks({ context: [code('one')] }), { kind: 'markdown', text: 'Text.' }, compare(code('a'), code('b'))] })));
+    const page = parseHTML(renderBoardPage(createBoard({ title: 'Cards: ready to build', blocks: [asks({ context: [code('one')] }), { kind: 'markdown', text: 'Text.' }, compare(code('a'), code('b'))] })));
     for (const el of page.querySelectorAll('.round .block').filter(el => /question|markdown|compare/.test(el.getAttribute('data-block-kind')))) {
       assert.deepEqual(boxesRound(el).length, 1, el.getAttribute('data-block-kind'));
     }
@@ -127,7 +134,9 @@ async function main() {
 
   for (const [what, block, texts] of CODE) {
     await check(`${what}: each has a named button in its corner, which copies its exact text, open, sent and in a file opened from disk`, async () => {
-      for (const [state, board, protocol] of [['open', boardOf(block), 'http:'], ['sent', sent(boardOf(block)), 'http:'], ['on disk', boardOf(block), 'file:']]) {
+      const states = layoutsOf(block).map(layout => TITLES[layout])
+        .flatMap(title => [['open', boardOf(block, title), 'http:'], ['sent', sent(boardOf(block, title)), 'http:'], ['on disk', boardOf(block, title), 'file:']]);
+      for (const [state, board, protocol] of states) {
         // A page's raw carriage returns become newlines before a browser parses it.
         const document = loadBoard(renderBoardPage(board).replace(/\r\n?/g, '\n'), { protocol });
         const codes = document.querySelectorAll('.round pre').filter(pre => pre.querySelector('code'));
@@ -141,7 +150,7 @@ async function main() {
         });
         assert.deepEqual(copied, texts, state);
         assert.deepEqual(buttons.map(b => b.getAttribute('aria-label')), texts.map(() => 'Copied'), `${state}: and says so`);
-        assert.equal(document.querySelectorAll('.choice-variant.selected').length, state === 'sent' && block.widget === 'choose-between-rendered-variants' ? 1 : 0, `${state}: copying picks no option`);
+        assert.equal(document.querySelectorAll('.choice-variant.selected, .card-choice.selected').length, state === 'sent' && ['single', 'choose-between-rendered-variants'].includes(block.widget) ? 1 : 0, `${state}: copying picks no option`);
       }
     });
   }

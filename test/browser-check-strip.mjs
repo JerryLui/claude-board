@@ -192,12 +192,12 @@ async function main() {
   try {
     const port = await daemon.port();
     const origin = `http://127.0.0.1:${port}`;
-    const first = await postJson(`${origin}/api/board`, { title: 'strip browser check', blocks: [SENT_STRIP, QUESTION] }, daemon.secret);
+    const first = await postJson(`${origin}/api/board`, { title: 'strip browser check: ready to build', blocks: [SENT_STRIP, QUESTION] }, daemon.secret);
     await postJson(`${origin}/api/board/${first.boardId}/submit`, { action: 'send', round: 1, answers: [{ id: 'q1', status: 'answered', choice: 'Merge', note: '' }], comments: [{ blockId: 'h2', anchor: { kind: 'dom', ref: '1.1', hint: 'Target' }, text: 'here' }] }, daemon.secret);
-    const second = await postJson(`${origin}/api/board`, { boardId: first.boardId, blocks: [STRIP, QUESTION] }, daemon.secret);
+    const second = await postJson(`${origin}/api/board`, { boardId: first.boardId, title: 'strip browser check: ready to build', blocks: [STRIP, QUESTION] }, daemon.secret);
     assert.equal(second.round, 2, `setup: the strip is round 2: ${JSON.stringify(second)}`);
     const url = `${origin}${new URL(first.url).pathname}`;
-    const edges = await postJson(`${origin}/api/board`, { title: 'strip edges', blocks: [EDGES, QUESTION] }, daemon.secret);
+    const edges = await postJson(`${origin}/api/board`, { title: 'strip edges: ready to build', blocks: [EDGES, QUESTION] }, daemon.secret);
     await postJson(`${origin}/api/board/${edges.boardId}/submit`, { action: 'send', round: 1, answers: [{ id: 'q1', status: 'answered', choice: 'Hold', note: '' }], comments: [{ blockId: 'h2', anchor: { kind: 'dom', ref: '1.1', hint: 'Commented' }, text: 'keep in view' }, { blockId: 'h6', anchor: { kind: 'dom', ref: '1.1', hint: 'Window-sized, commented' }, text: 'keep in view too' }] }, daemon.secret);
     const edgesUrl = `${origin}${new URL(edges.url).pathname}`;
     await withChrome({ tag: 'cb-strip' }, async ({ send, onEvent }) => {

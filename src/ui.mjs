@@ -78,6 +78,9 @@ import {
 // refusal and a daemon refusal always agree. Spliced into the `ui` template
 // literal by value, same discipline as MERMAID_ASSET above.
 import { MAX_IMAGE_BYTES, MAX_SEND_IMAGE_BYTES, megabytes } from './post-limit.mjs';
+import { asksOnPages, makeQuestionPage } from './question-page.mjs';
+import { nameOfRound } from './round-name.mjs';
+import { CAME_FROM_KEY, keepCameFrom } from './came-from.mjs';
 import { makeOutline, OUTLINE_KEY, OUTLINE_GROUPS_KEY, OUTLINE_BESIDE_PX } from './outline.mjs';
 import { openDrafts, DRAFT_DAYS, DRAFT_CHARS, DRAFT_IMAGE_BYTES } from './drafts.mjs';
 
@@ -497,12 +500,16 @@ export const ui = `
 
   /** The controls that stay live when everything else on a round is disabled:
    * the Pull-out on a stage or diagram (ADR.md entry 120), the fold's Show
-   * more, and a stage's Show full height bar (ADR.md entry 119). Read by both
+   * more, a stage's Show full height bar (ADR.md entry 119) and the way between a
+   * round's questions and their pictures. Read by both
    * the readonly pass below and the sent-round pass (markRoundHistory), so a
    * new read-only affordance is one edit, not two that drift apart silently. */
   function staysLive(el) {
     return !!(el.classList && (el.classList.contains('pull-out') || el.classList.contains('fold-toggle')))
-      || isStageFoldToggle(el) || isCornerControl(el) || isStripControl(el) || isCopyControl(el) || el.id === 'show-open';
+      || isStageFoldToggle(el) || isCornerControl(el) || isStripControl(el) || isCopyControl(el) || isAskControl(el) || el.id === 'show-open';
+  }
+  function isAskControl(el) {
+    return !!(el.closest && el.closest('.ask-steps, .ask-tabs, .ask-foot'));
   }
   function isCopyControl(el) {
     return !!(el.classList && el.classList.contains('copy-btn'));
@@ -1540,7 +1547,7 @@ export const ui = `
     frame.__cbStageMatched = h === frame.__cbStageContentH;
     frame.__cbStageContentH = h;
     frame.__cbStageView = Number.isFinite(data.view) ? data.view : 0;
-    if (isPageStage(frame)) return;
+    if (isPageStage(frame) || frame.closest('.ask-pane')) return;
     scheduleStageHeight(frame);
   }
 
@@ -1907,6 +1914,8 @@ export const ui = `
    * the Notice, which floats in the pill's place for five seconds and goes. */
   function boardFloor() {
     var floor = typeof window.innerHeight === 'number' ? window.innerHeight : Infinity;
+    // Where a round asks, the bar stands over the page and nothing is drawn at its foot.
+    if (askPage.asks(roundSectionEl(currentRound))) return floor;
     var pill = document.querySelector('.questions-left-pill');
     var lift = !!pill && !pill.classList.contains('visible') && outstandingBlocks().length > 0;
     if (lift) pill.classList.add('visible');
@@ -3634,14 +3643,14 @@ export const ui = `
     var l = stageLens;
     l.actions.innerHTML = '';
     l.card = null;
-    var card = section.closest ? section.closest('.choice-variant') : null;
+    var card = section.closest ? section.closest('.choice-variant') || optionOfPicture(section) : null;
     if (!card || readonly) return;
     l.card = card;
     var pick = document.createElement('button');
     pick.type = 'button';
     pick.className = 'lens-btn lens-pick';
     pick.textContent = 'Pick ' + (card.getAttribute('data-choice') || 'this option');
-    if (commentMode || card.getAttribute('aria-disabled') === 'true') pick.disabled = true;
+    if (commentMode || card.disabled || card.getAttribute('aria-disabled') === 'true') pick.disabled = true;
     pick.addEventListener('click', function () {
       // The stand-in does not model a browser refusing to fire a click on a
       // disabled button (test/check-archive.mjs's own note on that), and this
@@ -3651,10 +3660,21 @@ export const ui = `
       // selectVariant re-applies all three guards above on its own -- this
       // control is a caller, never an authority -- so a pick it refuses records
       // nothing and simply closes the lens.
-      if (l.card) selectVariant(l.card);
+      if (l.card && l.card.classList.contains('choice-variant')) selectVariant(l.card);
+      else if (l.card) selectSingle(l.card);
       stageLensClose();
     });
     l.actions.appendChild(pick);
+  }
+
+  /** The option's button beside the picture 'el' is drawn in, where that picture is an
+   * option's own; null for any other. */
+  function optionOfPicture(el) {
+    var picture = el.closest('.ask-picture');
+    if (!picture || !picture.hasAttribute('data-option')) return null;
+    return qsa('button[data-choice]', picture.closest('.ask-question')).find(function (btn) {
+      return btn.getAttribute('data-choice') === picture.getAttribute('data-option');
+    }) || null;
   }
 
   /** Undo everything stageLensOpen did, and hand focus back to the control that
@@ -4271,6 +4291,25 @@ export const ui = `
     reportActivity(card);
   }
 
+  /** Picks the option 'btn' stands for, on its own press or the lens's. Comment mode's
+   * click-to-anchor listener owns a click made while it is on, and the Notice says why
+   * nothing was picked. */
+  function selectSingle(btn) {
+    if (readonly || commentMode) {
+      if (commentMode && !readonly) raiseLockedNotice();
+      return;
+    }
+    var qid = btn.getAttribute('data-question-id');
+    var choice = btn.getAttribute('data-choice');
+    selections[qid] = choice;
+    qsa('.choice-single[data-question-id="' + qid + '"]').forEach(function (b) {
+      b.classList.toggle('selected', b === btn);
+    });
+    drafts.keep('pick', qid, choice);
+    updateQuestionsLeftPill();
+    reportActivity(btn);
+  }
+
   // --- the fold: a long prose item is clipped with a Show more control ---------
   //
   // The SERVER decides which item folds, from a count of the item's markdown
@@ -4350,7 +4389,7 @@ export const ui = `
   function stageDrawnWhole(frame) {
     if (inNamedRound(frame) || frame.closest('.strip-shot')) return true;
     var block = frame.closest('.html-block');
-    if (!block || !(frame.__cbStageContentH > 0) || isPageStage(frame)) return false;
+    if (!block || !(frame.__cbStageContentH > 0) || isPageStage(frame) || frame.closest('.ask-pane')) return false;
     return !block.classList.contains('stage-folded') && !block.classList.contains('stage-scrolls');
   }
 
@@ -4506,29 +4545,8 @@ export const ui = `
   qsa('.strip-block', root).forEach(markStripViewing);
 
   qsa('.choice-single', root).forEach(function (btn) {
-    var qid = btn.getAttribute('data-question-id');
-    var choice = btn.getAttribute('data-choice');
-    if (selections[qid] === choice) btn.classList.add('selected');
-    btn.addEventListener('click', function () {
-      // commentMode: the generic click-to-anchor listener (below) owns
-      // this click instead -- see its own comment for why every ordinary widget
-      // handler stands down rather than firing alongside it. The Notice is
-      // what tells the reviewer why (raised by this exact blocked click,
-      // never by the toggle turning on) -- readonly stays silent, since a
-      // historical option is a native disabled <button> there and this
-      // handler never runs for a real click on one at all.
-      if (readonly || commentMode) {
-        if (commentMode && !readonly) raiseLockedNotice();
-        return;
-      }
-      selections[qid] = choice;
-      qsa('.choice-single[data-question-id="' + qid + '"]').forEach(function (b) {
-        b.classList.toggle('selected', b === btn);
-      });
-      drafts.keep('pick', qid, choice);
-      updateQuestionsLeftPill();
-      reportActivity(btn);
-    });
+    if (selections[btn.getAttribute('data-question-id')] === btn.getAttribute('data-choice')) btn.classList.add('selected');
+    btn.addEventListener('click', function () { selectSingle(btn); });
   });
 
   qsa('.choice-multi', root).forEach(function (btn) {
@@ -4974,7 +4992,7 @@ export const ui = `
   // said. The round's chip line goes too: the file's own head names the round.
   var EXPORT_DROP = '.round-chips, .round-end, .comment-btn, .comment-form, .comment-target, .pin-layer, '
     + '.pull-out, .stage-fold, .fold-toggle, .btn-defer, .rank-grip, .rank-moves, .question-picks, .note-head, '
-    + '.paste-hint, .thumb-remove, .strip-bar, .copy-btn, '
+    + '.paste-hint, .thumb-remove, .strip-bar, .copy-btn, .ask-tabs, .ask-foot, '
     + 'script, noscript, source, object, embed, base, meta';
   var nextExportDiagramId = 0;
 
@@ -6411,6 +6429,26 @@ export const ui = `
     var count = outstandingBlocks().length;
     questionsLeftPill.textContent = count + (count === 1 ? ' question left' : ' questions left');
     questionsLeftPill.classList.toggle('visible', count > 0 && !railIntersecting);
+    var total = pageQuestionBlocks().length;
+    var asks = total > 0 && askPage.asks(roundSectionEl(currentRound));
+    askPage.refresh();
+    if (!sendBtn) return;
+    var label = asks ? 'Send ' + (total - count) + ' of ' + total : 'Send';
+    if (sendArmed && sendArmed.btn === sendBtn) sendArmed.label = label;
+    else sendBtn.textContent = label;
+    sendBtn.classList.toggle('all-answered', asks && count === 0);
+  }
+
+  /** Where the answer to question 'qid' stands, as '{ status, choice }': what went out on a
+   * sent round, else what this tab holds. */
+  function answerStands(qid, widget) {
+    var round = roundEntry(roundOfBlockEl(qid));
+    if (round && round.status === 'sent') {
+      var sent = (board.answers || {})[qid];
+      return { status: sent ? sent.status : 'unanswered', choice: sent ? sent.choice : null };
+    }
+    var result = currentAnswer(qid, widget);
+    return { status: answerStatus(qid, result), choice: result.choice };
   }
 
   /** Each open question's chip, in its card head, says where the answer stands
@@ -6697,8 +6735,26 @@ export const ui = `
     if (sentPage && commentMode) setCommentMode(false);
     if (!submitInFlight) setSendBarEnabled(currentPageSendable());
 
+    askPage.refresh();
+    var asks = askPage.asks(roundSectionEl(currentRound));
+    placeSendBar(asks);
+    // The question and its pictures take the width, asked for as the page opens alone: a
+    // reader who widens the outline beside it keeps it wide.
+    if (shrunkFor !== currentRound) outline.shrink(asks);
+    shrunkFor = currentRound;
+
     refreshAwaitDisplay();
     show.refresh();
+  }
+
+  /** The bar stands over a round that asks and under any other, in the document as on
+   * screen, so the keyboard meets it where the eye does. */
+  function placeSendBar(over) {
+    var blocks = document.querySelector('div#blocks');
+    if (!sendBar || !blocks || sendBar.parentElement !== blocks.parentElement) return;
+    var order = Array.prototype.slice.call(sendBar.parentElement.children);
+    if ((order.indexOf(sendBar) < order.indexOf(blocks)) === over) return;
+    sendBar.parentElement.insertBefore(sendBar, over ? blocks : null);
   }
 
   /** Flip to round 'n'. The one writer of currentRound.
@@ -6779,8 +6835,68 @@ export const ui = `
     if (flipped) { railIntersecting = false; setupSendBarDock(); }
     updateQuestionsLeftPill();
     refreshPins(document);
-    if (scroll !== false && section.scrollIntoView) section.scrollIntoView({ block: 'start' });
+    var top = askPage.asks(section) ? document.querySelector('div.board-shell') : section;
+    if (scroll !== false && top && top.scrollIntoView) top.scrollIntoView({ block: 'start' });
   }
+
+  // --- a round that asks shows one question at a time (src/question-page.mjs) ---
+
+  var shrunkFor = null;
+  var ASK_KEPT = 'cb-ask:' + boardId;
+  var askKept = null;
+  try { askKept = readonly ? null : JSON.parse(window.sessionStorage.getItem(ASK_KEPT)); } catch (e) { /* storage off */ }
+  // The round each round was opened from, for the way back after a Send.
+  var openedFrom = (askKept && askKept.opened) || {};
+  function keepAsk(state) {
+    askKept = { at: state.at, seen: state.seen, opened: openedFrom };
+    if (readonly) return;
+    try { window.sessionStorage.setItem(ASK_KEPT, JSON.stringify(askKept)); } catch (e) { /* storage off: a reload opens on the first */ }
+  }
+
+  var nameOfRound = ${nameOfRound.toString()};
+  var asksOnPages = ${asksOnPages.toString()};
+  var makeQuestionPage = ${makeQuestionPage.toString()};
+  var askPage = makeQuestionPage({
+    section: function () { return roundSectionEl(currentRound); },
+    stands: answerStands,
+    moved: function (el) {
+      if (sendArmed) disarmSend();
+      var section = el.closest('.round');
+      if (askPage.split()) {
+        var left = el.querySelector('.ask-left');
+        if (left) left.scrollTop = 0;
+      } else if (section.getBoundingClientRect().top < headClear() && section.scrollIntoView) {
+        section.scrollIntoView({ block: 'start', behavior: 'instant' });
+      }
+      el.setAttribute('tabindex', '-1');
+      if (el.focus) el.focus({ preventScroll: true });
+    },
+    full: function (picture, btn) {
+      var block = picture.querySelector('[data-block-id]');
+      var id = block && block.getAttribute('data-block-id');
+      var svg = picture.querySelector('pre.mermaid svg');
+      if (svg) lensOpen(block, id, svg);
+      else if (block) stageLensOpen(block, id, btn);
+    },
+    kept: askKept,
+    keep: keepAsk,
+  });
+
+  /** Goes to round 'n' at the reader's own press, so its Send goes back to the round they
+   * pressed it on; 'picture' is the block of a picture there to land on. */
+  function openRound(n, picture) {
+    if (n !== currentRound && roundSectionEl(n)) {
+      openedFrom[n] = currentRound;
+      keepAsk(askKept || { at: {}, seen: {} });
+    }
+    goToRound(n);
+    var el = picture && drawnBlock(picture);
+    if (el) askPage.reveal(el);
+  }
+
+  var cameFrom = (${keepCameFrom.toString()})(${JSON.stringify(CAME_FROM_KEY)}, function () {
+    return '/b/' + encodeURIComponent(boardId) + '#round:' + currentRound;
+  });
 
   /** The send bar drops its blur scrim and docks flush
    * the instant the page on screen's own end scrolls into view (.round-end --
@@ -6879,7 +6995,7 @@ export const ui = `
     kept: !readonly,
     url: readonly ? null : '/b/' + encodeURIComponent(boardId) + '?outline',
     board: boardId,
-    go: goToRound,
+    go: openRound,
     spots: partSpots,
     clear: headClear,
     scrollTo: function (top) { scrollBoardSo(top, headClear()); },
@@ -7165,10 +7281,10 @@ export const ui = `
   }
 
   /** The round a block sits in, read off the page section holding it, so a block
-   * nested in a question's option or a comparison side answers too; null when no
-   * section on the page holds it. */
+   * nested in a question or a comparison side answers too, a card of its own or not;
+   * null when no section on the page holds it. */
   function roundOfBlockEl(id) {
-    var el = findBlockEl(document, id);
+    var el = drawnBlock(id);
     var section = el && el.closest('.round');
     var n = section ? parseInt(section.getAttribute('data-round'), 10) : NaN;
     return isFinite(n) ? n : null;
@@ -7302,27 +7418,24 @@ export const ui = `
 
   var MOVE_ON_MS = 1000;
 
-  /** ADR 160: where the page goes once the PM's own Send or Discuss of round 'sent'
-   * went out. The oldest other round that waits takes the page; with none, the page
-   * goes where the Home mark goes, unless a queued comment is still unsent. */
+  /** Where the page goes once the PM's own Send or Discuss of round 'sent' went out: the
+   * view that round was opened from, or Flow where the tab came from no view of the board,
+   * whatever else waits here. What is unsent stays in the browser (src/drafts.mjs). */
   function moveOnAfter(sent) {
     if (readonly) return;
     setTimeout(function () {
       if (currentRound !== sent) return;
-      var now = Date.now();
-      var next = null;
-      (board.rounds || []).forEach(function (r) {
-        if (next === null && r.n !== sent && roundWaits(r, now)) next = r.n;
-      });
-      if (next !== null) {
+      var back = openedFrom[sent];
+      if (back !== undefined && roundSectionEl(back)) {
+        // Two rounds opened from each other would send the reader to and fro.
+        if (openedFrom[back] === sent) delete openedFrom[back];
+        delete openedFrom[sent];
+        keepAsk(askKept);
         if (sendStatus) sendStatus.textContent = '';
-        goToRound(next);
-        sayInSendBar(next, roundNumberLabel(next) + ' still waits');
+        goToRound(back);
         return;
       }
-      if (pendingComments.length) return;
-      var home = document.querySelector('a.back-to-index');
-      location.href = (home && home.getAttribute('href')) || '/';
+      location.href = cameFrom() || '/';
     }, MOVE_ON_MS);
   }
 
@@ -7336,12 +7449,6 @@ export const ui = `
     return held === 1
       ? ' 1 comment was not sent, as its screen left the strip: it is still listed there.'
       : ' ' + held + ' comments were not sent, as their screens left the strip: they are still listed there.';
-  }
-
-  /** ADR 160's waiting round, as move-on asks it. */
-  function roundWaits(r, now) {
-    if (!r || r.status === 'sent') return false;
-    return roundOwesAnswer(r) || roundIsCurrentlyAwaited(r, now) || commentsSentFrom(r.n).length > 0 || holdsUnaddedComment(r.n);
   }
 
   function holdsUnaddedComment(n) {
@@ -7616,6 +7723,7 @@ export const ui = `
       flaggedBlock = outstanding[0];
       flaggedBlock.classList.add('flagged');
     }
+    askPage.reveal(target);
     if (target.scrollIntoView) target.scrollIntoView({ block: 'center' });
     var asked = sendGuardLabel(outstanding.length, drafts) + (btn === sendBtn || btn.classList.contains('page-send-btn') ? ' — send anyway?' : ' — discuss anyway?');
     sendArmed = { btn: btn, round: n, label: btn.textContent, asked: asked };
@@ -7656,6 +7764,7 @@ export const ui = `
   function focusNoteField(block) {
     var el = block && block.querySelector ? block.querySelector('[data-note-for]') : null;
     if (!el) return;
+    askPage.reveal(el);
     el.focus();
     if (el.scrollIntoView) el.scrollIntoView({ block: 'center' });
   }
@@ -7679,6 +7788,7 @@ export const ui = `
    * DOM stand-in missing either method still runs this without throwing. */
   function goToQuestion(block) {
     if (!block) return;
+    askPage.reveal(block);
     block.setAttribute('tabindex', '-1');
     if (block.scrollIntoView) block.scrollIntoView({ block: 'start' });
     if (block.focus) block.focus({ preventScroll: true });
@@ -8214,6 +8324,12 @@ export const ui = `
     qsa('.rank-list li[draggable]', section).forEach(function (li) { li.removeAttribute('draggable'); });
   }
 
+  /** The element block 'id' is drawn in, a question's own picture among them, which is no
+   * '.block'. */
+  function drawnBlock(id) {
+    return qsa('.block, .context-item').find(function (el) { return el.getAttribute('data-block-id') === id; }) || null;
+  }
+
   /** Find a block element by id without splicing the (potentially caller-chosen,
    * though src/board.mjs now rejects a malformed one at mint time) id into a CSS
    * attribute-selector string -- an id containing a double-quote would otherwise
@@ -8508,6 +8624,18 @@ export const ui = `
     return false;
   }
 
+  /** The reader is at a question: a round that asks, on screen and unsent, whose agent still
+   * waits or which holds an answer or a note. A round arriving then takes no page. */
+  function answering() {
+    var round = roundEntry(currentRound);
+    if (!round || round.status === 'sent' || !askPage.asks(roundSectionEl(currentRound))) return false;
+    return roundIsCurrentlyAwaited(round, Date.now()) || pageQuestionBlocks().some(function (qb) {
+      var qid = qb.getAttribute('data-block-id');
+      var widget = qb.getAttribute('data-widget');
+      return !!notes[qid] || (widget !== 'rank' && answerStands(qid, widget).status !== 'unanswered');
+    });
+  }
+
   function applyRoundPush(data) {
     pushGeneration++;
     lensClose();
@@ -8578,7 +8706,7 @@ export const ui = `
     var newestBefore = pagesBefore.length
       ? parseInt(pagesBefore[pagesBefore.length - 1].getAttribute('data-round'), 10)
       : null;
-    var followTheRound = data.mode === 'new-round' && currentRound === newestBefore && !show.on();
+    var followTheRound = data.mode === 'new-round' && currentRound === newestBefore && !answering() && !show.on();
 
     if (data.mode === 'new-round') {
       var container = document.querySelector('div#blocks');
@@ -8625,7 +8753,7 @@ export const ui = `
         // is still in 'board', so the next resync re-renders its owner properly.
         // Before the rail, not after it: .round-end closes an open round, and a
         // block appended past it renders outside the round it belongs to.
-        var rail = roundSection.querySelector('.round-end');
+        var rail = roundSection.querySelector('.ask-lead-foot, .round-end');
         // What is in the document once each block has landed: a block that kept a
         // stage is its old element made over (swapKeepingStages), so the diagrams
         // to draw are looked for there, not in the fragment it came in.
@@ -8649,6 +8777,9 @@ export const ui = `
           placed.push(blockEl);
         });
         placed.forEach(function (el) { renderMermaidBlocks(el); });
+        // An amend can turn the round into a page of another kind (a go page's Fire joins the
+        // questions), which its blocks alone do not redraw. The picks are kept (src/drafts.mjs).
+        if (askPage.asks(roundSection) !== asksOnPages(roundEntry(data.round), board.blocks) && typeof location.reload === 'function') location.reload();
       }
     }
 
@@ -8966,6 +9097,7 @@ export const ui = `
         if (b.left && b.left.block) walkOwners([b.left.block], top);
         if (b.right && b.right.block) walkOwners([b.right.block], top);
         if (b.options) walkOwners(b.options.map(function (o) { return o.block; }).filter(Boolean), top);
+        if (b.today) walkOwners([b.today], top);
         if (b.shots) b.shots.forEach(function (s) { if (s) walkOwners([s.after, s.before].filter(Boolean), top); });
       });
     })(fresh.blocks, null);

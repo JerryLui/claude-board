@@ -994,8 +994,10 @@ body:has(.round-current[data-page="landing"])::before { background: radial-gradi
 .opt-main { display: inline-flex; flex-direction: column; flex: 1; min-width: 0; }
 
 .opt-preview { display: block; margin-top: var(--space-2); max-width: 100%; border-radius: var(--r-sm); }
-.opt-preview-code { background: var(--panel); border: 1px solid var(--hairline); padding: 8px 10px;
-  font-size: 12px; overflow-x: auto; white-space: pre-wrap; word-break: break-word; }
+/* an option's snippet, under the option it belongs to */
+.opt-code { min-width: 0; }
+.rank-list .opt-code { flex-basis: 100%; }
+.rank-list li:has(.opt-code) { flex-wrap: wrap; }
 
 /* choose-between-rendered-variants: each option wraps a fully
    rendered block instead of living inside a <button> -- an iframe cannot nest
@@ -3418,5 +3420,154 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
     position: fixed; z-index: 41; top: 60px; left: 8px; right: 8px; margin: env(safe-area-inset-top, 0px) 0 0;
     max-height: calc(100dvh - 68px - env(safe-area-inset-top, 0px)); overflow-y: auto; overscroll-behavior: contain;
     visibility: visible; box-shadow: var(--shadow-2); }
+}
+
+/* --- a round that asks (src/question-page.mjs): one question on screen, its pictures beside
+   it. Every question and picture is in the page and laid out at its real size, so a stage or
+   a diagram off screen is drawn like one on it; what is not shown is out of the flow and
+   'visibility: hidden'. All of that sits under 'body.asks-page', which a downloaded round
+   does not carry: there the questions stack, each picture under its name. --- */
+.ask-steps { display: none; }
+.ask-question { display: block; }
+.ask-left { display: flex; flex-direction: column; min-width: 0; }
+.ask-left > .question-main { min-width: 0; }
+.ask-foot { display: flex; gap: 10px; margin-top: auto; padding-top: 18px; }
+.ask-move { display: inline-flex; flex: 1; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px;
+  border: 0; border-radius: 12px; font: inherit; font-size: 15px; font-weight: 600; color: var(--ink); background: var(--panel-3); }
+.ask-move[data-ask-move="1"] { color: var(--accent-ink); background: var(--accent); }
+.ask-move:hover:not(:disabled) { filter: brightness(1.08); }
+.ask-move:disabled { opacity: 0.45; }
+.ask-lead-foot { display: none; margin-top: 0; }
+.ask-lead-foot .ask-move { flex: none; }
+.ask-picture { margin-top: var(--space-4); }
+.ask-picture-name { margin: 0 0 var(--space-2); font-size: 14.5px; font-weight: 600; color: var(--ink-2); overflow-wrap: anywhere; }
+.ask-image { display: block; max-width: 100%; margin: 0 auto; }
+.ask-tabs { display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 44px; }
+.ask-names { display: flex; gap: 4px; min-width: 0; padding: 4px; border-radius: 13px; overflow-x: auto; scrollbar-width: none; background: var(--panel-2); }
+.ask-tab { flex: 0 0 auto; min-height: 36px; max-width: 26ch; padding: 0 14px; border: 0; border-radius: 10px; font: inherit; font-size: 14.5px;
+  color: var(--ink-2); background: none; }
+.ask-tab > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ask-tab:hover { color: var(--ink); }
+.ask-tab[aria-current] { font-weight: 600; color: var(--ink); background: var(--panel-3); }
+.ask-full { display: inline-flex; flex: none; align-items: center; gap: 8px; min-height: 44px; margin-left: auto; padding: 0 16px; border: 0;
+  border-radius: 12px; font: inherit; font-size: 15px; font-weight: 600; color: var(--ink); background: var(--panel-3); }
+.ask-full:hover { background: var(--accent-soft); }
+.ask-full:disabled { display: none; }
+
+/* the bar's height where it stands, in one row or two */
+:root:has(body.asks-page) { --head-clear: 62px; }
+body.asks-page::before { content: none; }
+body.asks-page:not(.page-board) .board-shell { display: flex; flex-direction: column; box-sizing: border-box; min-height: 100vh; min-height: 100dvh; }
+body.asks-page:not(.page-board) .board-head { position: static; margin-bottom: 0; background: none; backdrop-filter: none; }
+body.asks-page:not(.page-board) .board-head::before, body.asks-page:not(.page-board) .board-head::after { content: none; }
+body.asks-page:not(.page-board):not(.home-page) .board-head-ident { width: auto; max-width: none; margin-left: 0; }
+body.asks-page .board-head .meta { display: none; }
+body.asks-page .head-round { display: flex; min-width: 0; margin-top: 2px; font-size: 12.5px; line-height: 18px; white-space: nowrap; color: var(--muted); }
+body.asks-page .head-round-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+@media (min-width: 561px) { body.asks-page .head-round-state { display: none; } }
+body.asks-page .head-download { display: inline-flex; }
+body.asks-page .round-chips, body.asks-page .round-end, body.asks-page .ask-question .answer-status { display: none; }
+
+body.asks-page:not(.page-board) .send-bar { display: flex; top: 0; bottom: auto; width: 100%; max-width: none; margin: 0; padding: 4px 0 20px; background: linear-gradient(to bottom, var(--bg) 70%, var(--bg-fade-0)); backdrop-filter: none; }
+/* on a sent round and in an archive the bar holds the way between the questions alone */
+body.asks-page.sent-page .send-bar .btn-send, body.asks-page.sent-page .send-bar .btn-discuss, body.asks-page.sent-page .send-bar .questions-left-pill,
+body.asks-page.readonly .send-bar .btn-send, body.asks-page.readonly .send-bar .btn-discuss, body.asks-page.readonly .send-bar .questions-left-pill,
+body.asks-page.readonly .send-bar .send-status, body.asks-page .send-bar .round-countdown { display: none; }
+body.asks-page .ask-steps { display: flex; flex: 1 1 0; gap: 7px; min-width: 0; padding: 3px; overflow-x: auto; scrollbar-width: none; }
+.ask-step { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 7px; min-width: 44px; height: 40px; padding: 0 12px;
+  border: 0; border-radius: 11px; font: inherit; font-size: 15px; font-weight: 700; color: var(--muted); background: var(--panel-3); }
+.ask-step > b { font-weight: inherit; white-space: nowrap; }
+.ask-step > span { max-width: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.ask-step > span:empty { display: none; }
+.ask-step.is-lead { font-weight: 600; }
+.ask-step.is-done { color: var(--good); background: var(--good-soft); }
+.ask-step.is-done > b::before { content: "\\2713  "; }
+.ask-step[aria-current] { color: var(--bg); background: var(--ink); }
+body.asks-page .send-bar .questions-left-pill { position: static; min-height: 40px; margin: 0; padding: 0 6px; transform: none; border: 0; box-shadow: none; background: none; }
+body.asks-page .send-bar :is(.btn-send, .btn-discuss) { min-height: 40px; padding: 0 18px; border-radius: 11px; font-size: 15px; box-shadow: none; white-space: nowrap; }
+body.asks-page .btn-send:not(.warn, .all-answered) { color: var(--ink); background: var(--panel-3); }
+body.asks-page .send-bar .notice { top: 100%; bottom: auto; margin: 6px 0 0; }
+
+body.asks-page:not(.page-board) .blocks { flex: 1; box-sizing: border-box; width: 100%; max-width: none; min-height: 0; }
+body.asks-page .round-asks { position: relative; flex: 1; min-height: 0; margin-inline: 0; padding-bottom: var(--space-6); }
+body.asks-page .round-asks > .block:not(.ask-question) { width: 100%; max-width: 1100px; margin-inline: auto; }
+body.asks-page .round-asks.asks-lead > .ask-lead-foot { display: flex; justify-content: flex-end; width: 100%; max-width: 1100px; margin-inline: auto; }
+body.asks-page .round .ask-question { width: 100%; max-width: 620px; margin: 0 auto; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+body.asks-page .round .ask-question.has-pictures { max-width: none; }
+body.asks-page .round-asks > .ask-question:not(.is-asked), body.asks-page .round-asks.asks-lead > .ask-question,
+body.asks-page .round-asks:not(.asks-lead) > .block:not(.ask-question) { position: absolute; top: 0; left: 0; right: 0; height: 0; margin-block: 0; overflow: hidden; visibility: hidden; }
+:is(.ask-question, .round-asks):focus { outline: none; }
+
+.asks-page .ask-left { gap: 16px; }
+.asks-page .ask-left > *, .asks-page .ask-left > .question-main > * { margin-bottom: 0; }
+.asks-page .ask-question .question-prompt { margin: 0; font-size: 27px; font-weight: 700; line-height: 1.2; letter-spacing: -0.022em; text-wrap: balance; overflow-wrap: anywhere; }
+.asks-page .round .ask-question.is-long .question-prompt { font-size: 19px; line-height: 1.35; letter-spacing: -0.01em; text-wrap: wrap; }
+.asks-page .ask-question .question-explainer { margin-top: 8px; font-size: 16px; line-height: 1.5; color: var(--ink-2); }
+.asks-page .ask-question .question-picks { margin: 6px 0 0; font-size: 14.5px; }
+.asks-page .ask-question .options { gap: 10px; }
+.asks-page .ask-question .card-choice { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 12px; padding: 14px 17px; border-color: transparent; border-radius: 16px; background: var(--panel); }
+.asks-page .ask-question .card-choice:hover:not(:disabled) { background: var(--panel-3); }
+.asks-page .ask-question .choice-single::before { content: ""; box-sizing: border-box; width: 22px; height: 22px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--muted); }
+.asks-page .ask-question .choice-single.selected::before { box-shadow: inset 0 0 0 7px var(--accent); }
+.asks-page .ask-question .choice-multi .opt-check { width: 22px; height: 22px; margin: 0; border: 2px solid var(--muted); border-radius: 7px; }
+.asks-page .ask-question .choice-multi.selected .opt-check { border-color: var(--accent); }
+.asks-page .ask-question .opt-check::after { left: 6px; top: 2px; width: 5px; height: 10px; }
+.asks-page .ask-question .card-choice.selected { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
+.asks-page .ask-question :is(.card-choice, .rank-list) .opt-label { font-size: 16px; line-height: 1.35; overflow-wrap: anywhere; }
+.asks-page .ask-question :is(.card-choice, .rank-list) .opt-desc { margin-top: 3px; font-size: 14.5px; line-height: 1.45; color: var(--ink-2); }
+.asks-page .ask-question .rank-list li { border-radius: 14px; background: var(--panel); }
+.asks-page .ask-question :is(.answer-textarea, .note-field textarea) { font-size: 15px; background: var(--panel); }
+.asks-page .round .ask-question.flagged { outline: none; box-shadow: none; }
+.asks-page .ask-question.flagged .question-main { border-radius: 16px; outline: 3px solid var(--warning-border-strong); outline-offset: 5px; }
+
+.asks-page .ask-pane { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 10px; min-width: 0; height: 62vh; min-height: 320px; margin-top: 18px; }
+.asks-page .ask-pictures { position: relative; min-height: 0; }
+.asks-page .ask-picture { position: absolute; inset: 0; box-sizing: border-box; margin: 0; padding: 20px 24px; border-radius: 18px; overflow: auto; overscroll-behavior: contain;
+  background: var(--panel); box-shadow: inset 0 0 0 1px var(--hairline-2); }
+.asks-page .ask-picture:not(.is-shown) { visibility: hidden; }
+.asks-page .ask-picture[data-framed] { padding: 0; border-radius: 0; background: none; box-shadow: none; }
+.asks-page .ask-picture-name, .asks-page .ask-pane .pull-out { display: none; }
+.asks-page .ask-pane .context-item .md-content { max-width: 74ch; font-size: 15.5px; line-height: 1.6; }
+.asks-page .ask-pane .context-item .card-title { font-size: 19px; }
+.asks-page .ask-pane .code-block pre { max-height: none; resize: none; }
+.asks-page .ask-pane .code-block pre code { font-size: 13.5px; }
+.asks-page .ask-pane .block { padding: 0; border: 0; background: none; box-shadow: none; }
+.asks-page .ask-pane .html-stage { border-color: var(--hairline-2); border-radius: 18px; }
+.asks-page .ask-picture > .html-block { display: flex; flex-direction: column; box-sizing: border-box; height: 100%; }
+.asks-page .ask-picture > .html-block > .stage-wrap { flex: 1; min-height: 0; }
+.asks-page .ask-picture > .html-block > .stage-wrap > .html-stage { height: 100%; }
+.asks-page .ask-picture > .html-block > .comment-list { flex: 0 1 auto; max-height: 34%; margin: 8px 0 0; overflow-y: auto; }
+.asks-page .ask-picture > .html-block > .context-tools { margin: 8px 0 0; }
+
+@media (min-width: 1000px) {
+  /* both, so the body clips what a library leaves under the page and the window has none to scroll */
+  :root:has(body.asks-split), body.asks-split { overflow: hidden; }
+  body.asks-split { position: relative; height: 100vh; height: 100dvh; min-height: 0; }
+  body.asks-split:not(.page-board) .board-shell { height: 100vh; height: 100dvh; padding-bottom: 0; overflow: hidden; }
+  body.asks-page .round-asks > .ask-question.has-pictures { display: grid; grid-template-columns: clamp(340px, 26vw, 440px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); align-items: stretch; gap: 28px; }
+  body.asks-page .round-asks > .ask-question.has-pictures .ask-pane { height: calc(100vh - 150px); margin: 0; }
+  body.asks-split .round-asks { padding-bottom: 0; }
+  body.asks-split .round-asks > .ask-question.has-pictures { position: absolute; inset: 0; height: auto; }
+  body.asks-split .round-asks > .ask-question.has-pictures .ask-pane { height: auto; min-height: 0; padding-bottom: 22px; }
+  body.asks-split .round-asks > .has-pictures > .ask-left { padding: 4px 6px 22px 3px; margin-left: -3px; overflow-y: auto; overscroll-behavior: contain; }
+  .asks-page .has-pictures .question-prompt { font-size: 24px; }
+}
+@media (max-width: 999px) {
+  body.asks-page:not(.page-board) .send-bar { flex-wrap: wrap; gap: 8px; }
+  body.asks-page .ask-steps { flex: 1 0 100%; }
+  body.asks-page .send-bar .questions-left-pill { margin-right: auto; }
+  :root:has(body.asks-page) { --head-clear: 110px; }
+}
+@media (max-width: 560px) {
+  body.asks-page:not(.page-board) .send-bar { top: calc(60px + env(safe-area-inset-top, 0px)); padding-bottom: 16px; }
+  body.asks-page:not(.page-board) .board-head { position: sticky; top: 0; z-index: 21; box-sizing: border-box; height: calc(60px + env(safe-area-inset-top, 0px)); background: var(--bg); }
+  body.asks-page .board-head h1 { -webkit-line-clamp: 1; }
+  body.asks-page .send-bar .questions-left-pill { display: none; }
+  body.asks-page .send-bar :is(.btn-send, .btn-discuss), .ask-step, .ask-tab { min-height: 44px; }
+  body.asks-page .send-bar .send-status { margin: 0; }
+  :root:has(body.asks-page) { --head-clear: 174px; }
+  .asks-page .ask-question .question-prompt { font-size: 23px; }
+  .ask-full { width: 44px; padding: 0; justify-content: center; }
+  .ask-full > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 ${SHOW_CSS}`;

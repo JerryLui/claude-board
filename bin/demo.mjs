@@ -56,6 +56,7 @@ function toPostableBlock(block) {
   if (Array.isArray(rest.options)) {
     rest.options = rest.options.map(o => ('block' in o) ? { ...o, block: toPostableBlock(o.block) } : o);
   }
+  if (rest.today) rest.today = toPostableBlock(rest.today);
   return rest;
 }
 

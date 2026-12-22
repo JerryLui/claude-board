@@ -325,7 +325,7 @@ check('.board-shell carries no bottom padding -- reverting to a trailing px valu
 });
 
 check('.send-bar is .board-shell\'s own last element child -- nothing rendered after it that would sit in the flush-bottom padding\'s place', () => {
-  const board = createBoard({ title: 'Flush bottom - last child', blocks: [Q1] });
+  const board = createBoard({ title: 'Flush bottom - last child: ready to build', blocks: [Q1] });
   const html = renderBoardPage(board);
   const document = loadBoard(html);
   const shell = document.querySelector('.board-shell');

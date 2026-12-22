@@ -47,7 +47,7 @@ function blockGraph(b, name = null) {
   if (!b) return null;
   if (b.kind === 'mermaid') return b.text?.trim() ? { name: b.title || name, source: b.text.trim() } : null;
   if (b.kind === 'html') return stageGraph(b.html);
-  const inside = b.kind === 'question' ? [...(b.context || []).map(c => [c]), ...(b.options || []).map(o => [o?.block, o?.label])]
+  const inside = b.kind === 'question' ? [...(b.context || []).map(c => [c]), ...(b.options || []).map(o => [o?.block, o?.label]), [b.today, 'Today']]
     : b.kind === 'compare' ? [b.left, b.right].map(side => [side?.block, side?.label]) : [];
   for (const [block, label] of inside) {
     const graph = blockGraph(block, label);

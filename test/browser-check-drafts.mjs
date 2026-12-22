@@ -92,7 +92,13 @@ await runMain('browser-check-drafts', async () => {
       };
       const awaitIn = (tab, expression) => tab.sp('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }).then(r => r.result.value);
       const typeIn = async (tab, selector, text) => {
-        await tab.evalPage(`document.querySelector(${JSON.stringify(selector)}).focus()`);
+        // A field on a question off screen takes no focus: the reader steps to it first.
+        await tab.evalPage(`(function () {
+          var el = document.querySelector(${JSON.stringify(selector)});
+          var steps = document.querySelectorAll('.ask-step');
+          for (var i = 0; i < steps.length && getComputedStyle(el).visibility === 'hidden'; i++) steps[i].click();
+          el.focus();
+        })()`);
         await tab.sp('Input.insertText', { text });
       };
 

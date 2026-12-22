@@ -30,7 +30,7 @@ import {
 
 guardRun('browser-check-phone-header', { deadlineMs: 180000 });
 
-const TITLE = 'Doc batch: scope and hit list';
+const TITLE = 'Doc batch: scope and hit list: ready to build';
 const ROUND_TITLE = 'Landing brief';
 const MOCK = readFileSync(path.join(repoRoot, 'test', 'fixtures', 'lens-mock.html'), 'utf8');
 const PARA = 'A paragraph long enough to wrap over several lines of a phone, so the round runs well past one screen. ';
