@@ -470,7 +470,7 @@ export class StandInEvent {
     if (props) for (const k of Object.keys(props)) this[k] = props[k];
   }
   preventDefault() { this.defaultPrevented = true; }
-  stopPropagation() { /* not used on any path this check exercises */ }
+  stopPropagation() { this.propagationStopped = true; }
 }
 
 class EventTarget {
@@ -508,6 +508,7 @@ class EventTarget {
     while (cur) {
       const handlers = cur.listeners && cur.listeners.get(event.type);
       if (handlers) for (const fn of handlers.slice()) fn.call(cur, event);
+      if (event.propagationStopped) break;
       cur = cur.parentElement || null;
     }
     return !event.defaultPrevented;

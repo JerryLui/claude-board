@@ -82,8 +82,11 @@ export function roundCountName(n, total, waits) {
 // A block whose reference failed to resolve is excluded deliberately: there is
 // no stage to fill anything with, only the red "could not resolve" card, and a
 // page board's chrome would render that error alone across the viewport.
-export function isPageRound(blocks) {
-  return blocks.length === 1 && blocks[0].kind === 'html' && !blocks[0].error;
+//
+// `round`, when given, is the blocks' round record: one its post named a go page or a
+// landing is drawn as one page on the board's own background, however few blocks it has.
+export function isPageRound(blocks, round) {
+  return !(round && round.page) && blocks.length === 1 && blocks[0].kind === 'html' && !blocks[0].error;
 }
 
 // Does this round hold a Commentable block -- 'html' or 'mermaid', WHEREVER it

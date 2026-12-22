@@ -1,0 +1,216 @@
+// Real-browser check for the page kit (src/kit.mjs) and a named round: a go page and a
+// landing at 390, 820, 1288 and 1600px in light and dark. No sideways scroll, each stage
+// drawn whole on a see-through ground, each flow graph's direction and its smallest text,
+// Inter in the frame, copying in the frame (served and from a saved page), a comment on a
+// drawn graph, the keys and one Show step.
+//
+// NOT on test/run.mjs's list: that suite passes with no Chrome installed. By hand:
+//
+//   node test/browser-check-kit.mjs
+//   CLAUDE_BOARD_KIT_SHOTS=/tmp/shots node test/browser-check-kit.mjs   (and keep pictures)
+
+import assert from 'node:assert/strict';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { createBoard } from '../src/board.mjs';
+import { sessionToken } from '../src/secret.mjs';
+import { writeBoard, writePage } from '../src/store.mjs';
+import { renderBoardPage } from '../src/render.mjs';
+import { runMain, sleep } from './support.mjs';
+import {
+  copyArchive, evalIn, guardRun, openTab, pressKey, requireChrome, row, startScratchDaemon, withChrome,
+} from './browser-support.mjs';
+import { goBlocks, landingBlocks, COMMAND } from './fixtures/kit-pages.mjs';
+
+guardRun('browser-check-kit', { deadlineMs: 420000 });
+
+const SHOTS = process.env.CLAUDE_BOARD_KIT_SHOTS || null;
+const WIDTHS = [390, 820, 1288, 1600];
+
+function boardNamed(page, blocks) {
+  const board = createBoard({ title: 'Lost books', blocks: blocks.map(({ id: _id, ...b }) => b) });
+  board.rounds[0].page = page;
+  return board;
+}
+
+/** Runs `fn` with an `inStage(expr, more)` that reads the stage holding `selector`. */
+async function stagesOf(send, onEvent, tab) {
+  const sessions = [];
+  const off = onEvent(msg => { if (msg.method === 'Target.attachedToTarget' && msg.params.targetInfo.type === 'iframe') sessions.push(msg.params.sessionId); });
+  await tab.sp('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
+  await sleep(400);
+  off();
+  return async selector => {
+    for (const id of sessions) {
+      if (await evalIn(send, id, `!!document.querySelector(${JSON.stringify(selector)})`).catch(() => false)) return (expr, more) => evalIn(send, id, expr, more);
+    }
+    throw new Error(`no stage holds ${selector} (${sessions.length} attached)`);
+  };
+}
+
+/** `read()` until it answers truthy, then until it answers the same twice running. */
+async function settled(read, what) {
+  let last = null;
+  for (let i = 0; i < 80; i++) {
+    const now = await read();
+    if (now && JSON.stringify(now) === JSON.stringify(last)) return now;
+    last = now;
+    await sleep(250);
+  }
+  throw new Error(`${what} never settled: ${JSON.stringify(last)}`);
+}
+
+const PAGE = `(function () {
+  var frames = [].slice.call(document.querySelectorAll('.round-current iframe[data-kit]'));
+  if (!frames.length || frames.some(function (f) { return !(f.__cbStageContentH > 0) || !f.__cbStageParts; })) return null;
+  return {
+    wide: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    frames: frames.map(function (f) { var cs = getComputedStyle(f); return { box: f.getBoundingClientRect().height, said: f.__cbStageContentH, border: cs.borderTopWidth, ground: cs.backgroundColor, parts: f.__cbStageParts.parts.length }; }),
+    cards: [].filter.call(document.querySelectorAll('.round-current > .block'), function (b) { var cs = getComputedStyle(b); return cs.borderTopWidth !== '0px' || cs.boxShadow !== 'none' || cs.backgroundColor !== 'rgba(0, 0, 0, 0)'; }).length,
+  };
+})()`;
+
+const GRAPHS = `(function () {
+  var drawn = [].slice.call(document.querySelectorAll('.kit-drawn'));
+  if (drawn.length !== document.querySelectorAll('pre.mermaid').length) return null;
+  var root = document.documentElement;
+  return { width: root.clientWidth, wide: root.scrollWidth - root.clientWidth, font: document.fonts.check('600 16px Inter'), ink: getComputedStyle(document.body).color,
+    graphs: drawn.map(function (box) {
+      var svg = box.querySelector('svg'), scale = svg.getBoundingClientRect().width / svg.viewBox.baseVal.width;
+      var words = [].filter.call(svg.querySelectorAll('text, .nodeLabel, .edgeLabel p'), function (t) { return t.textContent.trim(); });
+      var at = [].slice.call(svg.querySelectorAll('.node')).slice(0, 2).map(function (n) { var b = n.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; });
+      return { flow: svg.classList.contains('flowchart'), text: Math.min.apply(null, words.map(function (t) { return parseFloat(getComputedStyle(t).fontSize) * scale; })),
+        across: at.length > 1 && Math.abs(at[1][0] - at[0][0]) > Math.abs(at[1][1] - at[0][1]), scrolls: box.scrollWidth > box.clientWidth + 1 };
+    }) };
+})()`;
+
+async function shoot(tab, name) {
+  if (!SHOTS) return;
+  mkdirSync(SHOTS, { recursive: true });
+  const { data } = await tab.sp('Page.captureScreenshot', { format: 'png' });
+  writeFileSync(path.join(SHOTS, `${name}.png`), Buffer.from(data, 'base64'));
+}
+
+/** Presses the copy button in the box that holds `words`, and answers what a paste gives. */
+const COPY = words => `(function () {
+  var pre = [].find.call(document.querySelectorAll('pre'), function (p) { return p.textContent.indexOf(${JSON.stringify(words)}) !== -1; });
+  for (var d = pre.closest('details'); d; d = d.parentElement.closest('details')) d.open = true;
+  var button = pre.querySelector('.kit-copy'), got = null;
+  document.addEventListener('copy', function (ev) { got = ev; }, true);
+  button.click();
+  return button.getAttribute('aria-label');
+})()`;
+const PASTE = `(function () {
+  var box = document.createElement('textarea');
+  document.body.appendChild(box);
+  box.focus();
+  document.execCommand('paste');
+  var v = box.value;
+  box.remove();
+  return v;
+})()`;
+
+async function main() {
+  requireChrome('browser-check-kit');
+  const boards = { go: boardNamed('go', goBlocks()), landing: boardNamed('landing', landingBlocks()) };
+  const daemon = await startScratchDaemon('kit-check');
+  try {
+    const port = await daemon.port();
+    const cookie = sessionToken(daemon.secret);
+    for (const board of Object.values(boards)) { writeBoard(board, daemon.home); writePage(board.id, renderBoardPage(board), daemon.home); }
+    const urlOf = page => `http://127.0.0.1:${port}/b/${boards[page].id}`;
+
+    await withChrome({ tag: 'kit' }, async ({ send, onEvent }) => {
+      for (const page of ['go', 'landing']) for (const theme of ['light', 'dark']) for (const width of WIDTHS) {
+        await row(`${page}, ${width}px, ${theme}: one page, nothing scrolls sideways, graphs turned and readable`, async () => {
+          const tab = await openTab(send, onEvent, urlOf(page), cookie, { width, height: 9000, theme, expr: '1' });
+          try {
+            const stage = await (await stagesOf(send, onEvent, tab))('.graph');
+            const inside = await settled(() => stage(GRAPHS), 'the graphs');
+            const m = await settled(() => tab.evalPage(PAGE), 'the page');
+            await shoot(tab, `${page}-${width}-${theme}`);
+            assert.equal(m.wide, 0, 'the page scrolls sideways');
+            assert.equal(m.cards, 0, 'a block draws a card');
+            for (const f of m.frames) {
+              assert.deepEqual([f.border, f.ground], ['0px', 'rgba(0, 0, 0, 0)']);
+              assert.ok(Math.abs(f.box - f.said) <= 1, `a stage stands ${f.box}px for ${f.said}px of page`);
+            }
+            assert.equal(inside.wide, 0, 'a stage scrolls sideways');
+            assert.equal(inside.font, true, 'Inter reached the frame');
+            for (const g of inside.graphs) assert.ok(g.text >= 11.99, `a graph's text draws at ${g.text}px`);
+            // The long one needs more than 820px to run across at 12px, so there it turns.
+            assert.equal(inside.graphs[0].across, width >= 1288, `the long graph runs ${inside.graphs[0].across ? 'across' : 'down'}`);
+            if (width >= 820) assert.equal(inside.graphs[0].scrolls, false, 'and fits');
+            if (page === 'landing') assert.equal(inside.graphs[1].across, inside.width >= 720, 'a graph that fits turns at 720px, whatever its source says');
+          } finally { await tab.close(); }
+        });
+      }
+
+      await row('the copy button copies the box\'s exact text in the frame', async () => {
+        await send('Browser.grantPermissions', { permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] }).catch(() => {});
+        const tab = await openTab(send, onEvent, urlOf('landing'), cookie, { width: 1288, height: 3000, theme: 'light', expr: '1' });
+        try {
+          const stage = await (await stagesOf(send, onEvent, tab))('.todo');
+          assert.equal(await stage(COPY('--quiet'), { gesture: true }), 'Copied');
+          assert.equal(await tab.evalPage('navigator.clipboard ? 1 : 0'), 1);
+          await send('Target.activateTarget', { targetId: tab.targetId });
+          const pasted = await tab.sp('Runtime.evaluate', { expression: 'window.focus(), navigator.clipboard.readText()', awaitPromise: true, returnByValue: true, userGesture: true });
+          assert.equal(pasted.result.value, COMMAND);
+        } finally { await tab.close(); }
+      });
+
+      await row('a comment on a drawn graph lands on the source the page was sent with', async () => {
+        const tab = await openTab(send, onEvent, urlOf('go'), cookie, { width: 1288, height: 6000, theme: 'light', expr: '1' });
+        try {
+          const stage = await (await stagesOf(send, onEvent, tab))('.graph');
+          await settled(() => stage(GRAPHS), 'the graphs');
+          await tab.evalPage(`document.querySelector('#comment-mode-toggle').click(); window.__clicks = []; window.addEventListener('message', function (ev) { if (ev.data && ev.data.type === 'click') window.__clicks.push([ev.data.tag, ev.data.text.slice(0, 12)]); });`);
+          await sleep(200);
+          await stage(`document.querySelector('.kit-drawn .node').dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
+          await sleep(200);
+          assert.deepEqual(await tab.evalPage('window.__clicks'), [['PRE', 'flowchart LR']]);
+        } finally { await tab.close(); }
+      });
+
+      await row('a key pressed in the frame reaches the page, and one Show step stands alone', async () => {
+        const tab = await openTab(send, onEvent, urlOf('go'), cookie, { width: 1288, height: 900, theme: 'dark', expr: '1' });
+        try {
+          const stage = await (await stagesOf(send, onEvent, tab))('.hood');
+          await settled(() => stage(GRAPHS), 'the graphs');
+          await tab.evalPage(`window.__keys = []; window.addEventListener('cb-stage-key', function (ev) { window.__keys.push(ev.detail.key); });
+            var f = [].find.call(document.querySelectorAll('iframe[data-kit]'), function (x) { return x.__cbStageParts && x.__cbStageParts.parts[0].name === 'Under the hood'; }); window.__f = f; f.focus();`);
+          await stage(`window.focus(), document.querySelector('.kit-drawn') && 1`);
+          await pressKey(tab, 'ArrowRight');
+          await pressKey(tab, 'Escape');
+          await sleep(200);
+          assert.deepEqual(await tab.evalPage('window.__keys'), ['ArrowRight', 'Escape']);
+
+          const seen = `[].filter.call(document.querySelectorAll('[data-bit]'), function (el) { return el.getClientRects().length > 0; }).map(function (el) { return el.getAttribute('data-bit'); })`;
+          const all = await stage(seen);
+          await tab.evalPage(`window.__f.contentWindow.postMessage({ cb: 'cb-stage', type: 'show', step: 1, hood: true }, '*')`);
+          await sleep(400);
+          assert.deepEqual(await stage(seen), ['What we change']);
+          await shoot(tab, 'show-step');
+          await tab.evalPage(`window.__f.contentWindow.postMessage({ cb: 'cb-stage', type: 'show', step: null, hood: false }, '*')`);
+          await sleep(400);
+          assert.deepEqual(await stage(seen), all);
+        } finally { await tab.close(); }
+      });
+
+      const saved = copyArchive(path.join(daemon.home, 'pages'), boards.go.id, 'kit-saved');
+      await row('a page saved to disk draws its graphs, wears Inter and copies too', async () => {
+        const tab = await openTab(send, onEvent, saved.pageUrl, cookie, { width: 1288, height: 6000, theme: 'light', expr: '1' });
+        try {
+          const find = await stagesOf(send, onEvent, tab);
+          const inside = await settled(async () => (await find('.graph'))(GRAPHS), 'the graphs');
+          assert.equal(inside.font, true);
+          assert.equal(inside.graphs[0].across, true);
+          assert.equal(await (await find('.fold'))(COPY('--quiet'), { gesture: true }), 'Copied');
+        } finally { await tab.close(); rmSync(saved.dest, { recursive: true, force: true }); }
+      });
+    });
+  } finally { await daemon.stop(); }
+}
+
+await runMain(null, main, { failText: n => `${n} assertion group(s) FAILED` });
+console.log('\nall assertions ok');

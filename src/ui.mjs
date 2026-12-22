@@ -64,6 +64,7 @@ import { palettes } from './styles.mjs';
 import { MERMAID_ASSET } from './vendor/mermaid/index.mjs';
 import { openSharedStream, boardVersion, STREAM_WORKER_URL } from './stream-worker.mjs';
 import { activityMinMs } from './activity.mjs';
+import { kitFaces, STAGE_KEYS, stageMarks } from './kit.mjs';
 import {
   EXPORT_CSS, PRINT_PAGE_H, decisionRows, exportDate, exportFileName, exportDocument, printScale,
   stageOwnSource, mockDocument, STAGE_MARGIN_RESET,
@@ -1205,7 +1206,7 @@ export const ui = `
     var roundSection = section && section.closest('.round');
     var n = roundSection ? parseInt(roundSection.getAttribute('data-round'), 10) : NaN;
     if (!isFinite(n)) return true;
-    if (!isPageRound(blocksOfRound(n))) return true;
+    if (!isPageRound(blocksOfRound(n), roundEntry(n))) return true;
     return roundIsCurrentlyAwaited(roundEntry(n), Date.now());
   }
   /** Tell every wired stage the CURRENT comment mode, the CURRENT sent-refs for
@@ -1315,7 +1316,33 @@ export const ui = `
     reportStageBand();
     frame.__cbStageWhole = false;
     tellStageFit(frame);
+    if (frame.hasAttribute('data-kit')) postToStage(frame, { type: 'kit', faces: KIT_FACES });
     if (layer) requestStagePositions(frame, blockId, layer);
+  }
+
+  // What a stage says of its own page: where its parts and Show steps are, and a
+  // navigation key pressed while it holds the focus. Neither does anything here but
+  // tell the page, as a 'cb-stage-parts' or 'cb-stage-key' event on the window with the
+  // frame in its detail, so what listens decides, and nothing a stage says picks,
+  // sends or leaves the page. The last good list stands on the frame.
+  var KIT_FACES = ${JSON.stringify(kitFaces)};
+  var STAGE_KEYS = ${JSON.stringify(STAGE_KEYS)};
+  var STAGE_PARTS_MOST = 64;
+  var STAGE_STEPS_MOST = 128;
+  var stageMarks = ${stageMarks.toString()};
+
+  function handleStageParts(data, frame) {
+    var parts = stageMarks(data.parts, STAGE_PARTS_MOST);
+    var steps = stageMarks(data.steps, STAGE_STEPS_MOST);
+    if (!parts || !steps) return;
+    frame.__cbStageParts = { parts: parts, steps: steps };
+    window.dispatchEvent(new CustomEvent('cb-stage-parts', { detail: { frame: frame, parts: parts, steps: steps } }));
+  }
+
+  // Only the frame the reader's focus is in can be the one a key was pressed in.
+  function handleStageKey(data, frame) {
+    if (STAGE_KEYS.indexOf(data.key) === -1 || document.activeElement !== frame) return;
+    window.dispatchEvent(new CustomEvent('cb-stage-key', { detail: { frame: frame, key: data.key } }));
   }
 
   function handleStageClick(data, section, blockId) {
@@ -1435,7 +1462,7 @@ export const ui = `
   function isPageStage(frame) {
     var round = frame.closest('.round');
     var n = round ? Number(round.getAttribute('data-round')) : NaN;
-    return isFinite(n) && isPageRound(blocksOfRound(n));
+    return isFinite(n) && isPageRound(blocksOfRound(n), roundEntry(n));
   }
 
   /** 'frame''s stage reporting its own content height -- the parent cannot
@@ -1541,7 +1568,7 @@ export const ui = `
    * window is the one change to that which does not. */
   function markStageScrolls(frame, block) {
     var box = frame.__cbStageBox || STAGE_HEIGHT_FLOOR;
-    block.classList.toggle('stage-scrolls', frame.__cbStageContentH + STAGE_FRAME_EDGE > box);
+    block.classList.toggle('stage-scrolls', frame.__cbStageContentH + stageFrameEdge(frame) > box);
     tellStageFit(frame);
   }
 
@@ -1609,8 +1636,8 @@ export const ui = `
    *     measured mid-build (a mock whose script is still building it, an
    *     image still loading), and the real height arriving after it would
    *     fold the stage over the comment the mark was there to keep in view.
-   *   - A strip's screen in the viewer never folds, fits up to
-   *     STAGE_TRAVEL_CAP and keeps the opened mark it carries. Each move of
+   *   - A named round's stage (inNamedRound) and a strip's screen in the viewer
+   *     never fold, fit up to STAGE_TRAVEL_CAP and keeps the opened mark it carries. Each move of
    *     its box is held against its own echo, the box standing still while
    *     the mock answers it (judgeStageEdge), in the viewer and stacked.
    *   - Whatever box those rules leave, the block is marked '.stage-scrolls'
@@ -1627,10 +1654,20 @@ export const ui = `
     markStageScrolls(frame, block);
   }
 
+  /** A stage of a round its post named a go page or a landing is part of one page, so
+   * it takes its reported height whole: no fold, no cap but STAGE_TRAVEL_CAP, which no
+   * report passes, no floor and no border. A variant option's stage keeps its clip. */
+  function inNamedRound(frame) {
+    return !!frame.closest('.round-named') && !frame.closest('.choice-variant');
+  }
+
+  function stageFrameEdge(frame) { return inNamedRound(frame) ? 0 : STAGE_FRAME_EDGE; }
+
   function fitStageBox(frame, block) {
     var reported = frame.__cbStageContentH;
     var want = reported + judgeStageEdge(frame);
-    var whole = !!frame.closest('.strip-shot') && stripViewerShown();
+    var named = inNamedRound(frame);
+    var whole = named || (!!frame.closest('.strip-shot') && stripViewerShown());
     var opened = block.classList.contains('stage-opened');
     if (whole) frame.__cbStageOpenBox = 0;
     if (opened && !whole) {
@@ -1657,7 +1694,7 @@ export const ui = `
       target = cap;
       if (folds) state = 'folded';
     } else {
-      target = Math.max(STAGE_HEIGHT_MIN, want);
+      target = named ? want : Math.max(STAGE_HEIGHT_MIN, want);
       if (target < STAGE_HEIGHT_FLOOR && !frame.__cbStageMatched) {
         target = Math.max(target, Math.min(current, STAGE_HEIGHT_FLOOR));
       }
@@ -1710,12 +1747,12 @@ export const ui = `
 
   function judgeStageEdge(frame) {
     var hold = frame.__cbStageViewHold;
-    if (!hold || hold.box !== frame.__cbStageBox) return STAGE_FRAME_EDGE;
+    if (!hold || hold.box !== frame.__cbStageBox) return stageFrameEdge(frame);
     var reported = frame.__cbStageContentH;
     var view = frame.__cbStageView;
     if (hold.waiting && view !== hold.view) {
       hold.waiting = false;
-      hold.edge = reported - hold.reported === view - hold.view ? hold.box - reported : STAGE_FRAME_EDGE;
+      hold.edge = reported - hold.reported === view - hold.view ? hold.box - reported : stageFrameEdge(frame);
     }
     return hold.edge;
   }
@@ -2516,6 +2553,8 @@ export const ui = `
       return;
     }
     if (data.type === 'height') { handleStageHeight(data, frame); return; }
+    if (data.type === 'parts') { handleStageParts(data, frame); return; }
+    if (data.type === 'key') { handleStageKey(data, frame); return; }
     if (data.type === 'mermaid') {
       // A stage asking this page to draw its diagrams -- the archive half of
       // stage mermaid delivery (src/render.mjs's stage prelude), where the frame
@@ -4275,13 +4314,13 @@ export const ui = `
     postToStage(frame, { type: 'fit', whole: whole });
   }
 
-  /** Drawn whole: a strip's screen in the viewer, which fits it at any height,
+  /** Drawn whole: a named round's stage and a strip's screen in the viewer, which fit at any height,
    * or a stage whose box shows all of its latest report, fitted or opened,
    * the phone's stacked screens among them. A folded stage, one clipped at
    * the cap or opened short of its mock, and a page board's full-window
    * stage, scroll inside and keep their own scrollbar. */
   function stageDrawnWhole(frame) {
-    if (frame.closest('.strip-shot') && stripViewerShown()) return true;
+    if (inNamedRound(frame) || (frame.closest('.strip-shot') && stripViewerShown())) return true;
     var block = frame.closest('.html-block');
     if (!block || !(frame.__cbStageContentH > 0) || isPageStage(frame)) return false;
     return !block.classList.contains('stage-folded') && !block.classList.contains('stage-scrolls');
@@ -4966,6 +5005,7 @@ export const ui = `
       frame.className = 'html-stage';
       frame.setAttribute('sandbox', '');
       frame.setAttribute('title', 'Mock');
+      if (p[0].hasAttribute('data-kit')) frame.setAttribute('data-kit', '');
       frame.setAttribute('srcdoc', scriptFreeHtml(srcdoc));
       frame.style.height = height + 'px';
       // A mock taller than a printed page prints at the board's width, so it lays
@@ -5118,7 +5158,7 @@ export const ui = `
   async function downloadRound(section) {
     var n = Number(section.getAttribute('data-round'));
     if (section.querySelector('iframe.html-stage[data-held]')) await fillHeldStages();
-    if (isPageRound(blocksOfRound(n))) {
+    if (isPageRound(blocksOfRound(n), roundEntry(n))) {
       await downloadMock(section.querySelector('iframe.html-stage'), exportFileName(board.title, n));
       return;
     }
@@ -6376,7 +6416,7 @@ export const ui = `
     // Read once, used by both the uncommentable class below and the pill/meta
     // title just after it -- both need to know whether the round on screen is
     // a page board's or an ordinary one's.
-    var fullpage = isPageRound(blocksOfRound(currentRound));
+    var fullpage = isPageRound(blocksOfRound(currentRound), roundEntry(currentRound));
     var cur = roundEntry(currentRound);
     // ADR.md entry 46's half that outlives the first paint (src/render.mjs's own
     // 'pageUncommentable' is the render-time half): the comment-mode toggle has
@@ -6534,7 +6574,7 @@ export const ui = `
     // what lets one thread hold both -- the artifact keeps the full-viewport
     // page it was rendered as, and flipping to the question round puts the
     // ordinary column back with no reload.
-    document.body.classList.toggle('page-board', isPageRound(blocksOfRound(currentRound)));
+    document.body.classList.toggle('page-board', isPageRound(blocksOfRound(currentRound), roundEntry(currentRound)));
 
     // ADR 98: the comment-mode toggle follows the page it's ON, not the board --
     // a thread can hold a Commentable round next to an all-question one, and
@@ -6948,7 +6988,7 @@ export const ui = `
   // deliberately turned it off keeps it off (ADR.md entry 40's own "the mode
   // is switched mid-read, not suspended by the scroll" already makes this the
   // reviewer's own control from here on).
-  if (isPageRound(blocksOfRound(currentRound)) && roundIsCurrentlyAwaited(roundEntry(currentRound), Date.now())) {
+  if (isPageRound(blocksOfRound(currentRound), roundEntry(currentRound)) && roundIsCurrentlyAwaited(roundEntry(currentRound), Date.now())) {
     setCommentMode(true);
   }
   // A round left open on screen
@@ -7204,7 +7244,7 @@ export const ui = `
    * flipping to the question page hands Send straight back. */
   function setSendBarEnabled(on) {
     if (readonly) return;
-    if (on && isPageRound(blocksOfRound(currentRound))) on = false;
+    if (on && isPageRound(blocksOfRound(currentRound), roundEntry(currentRound))) on = false;
     if (sendBtn) sendBtn.disabled = !on || heldWayOut === 'discuss';
     if (discussBtn) discussBtn.disabled = !on || heldWayOut === 'send';
   }
@@ -7256,7 +7296,7 @@ export const ui = `
    * that nothing posts), so neither can quietly carry the other. */
   function submitBoard(action) {
     if (readonly) return;
-    if (isPageRound(blocksOfRound(currentRound))) return;
+    if (isPageRound(blocksOfRound(currentRound), roundEntry(currentRound))) return;
     if (heldWayOut) return;
     if (afterImageReads('send', function () {
       heldWayOut = null;
@@ -7452,7 +7492,7 @@ export const ui = `
 
   function sayInSendBar(n, text) {
     var section = roundSectionEl(n);
-    var bar = section && isPageRound(blocksOfRound(n)) ? section.querySelector('.page-send-bar') : null;
+    var bar = section && isPageRound(blocksOfRound(n), roundEntry(n)) ? section.querySelector('.page-send-bar') : null;
     if (!bar) {
       if (sendStatus) sendStatus.textContent = text;
       return;
@@ -7495,7 +7535,7 @@ export const ui = `
    * 'beforeunload'/'visibilitychange' rather than a durable client-side queue. */
   function flushPendingOnExpiry(roundN) {
     var blocks = blocksOfRound(roundN);
-    if (!isPageRound(blocks)) return;
+    if (!isPageRound(blocks, roundEntry(roundN))) return;
     var id = blocks[0].id;
     if (!pendingComments.some(function (c) { return c.blockId === id; })) return;
     submitPageRound(roundN, 'send');
@@ -7545,7 +7585,7 @@ export const ui = `
     // above routes its flush straight through here.
     if (!round || round.status === 'sent') return;
     var blocks = blocksOfRound(roundN);
-    if (!isPageRound(blocks)) return;
+    if (!isPageRound(blocks, roundEntry(roundN))) return;
     if (heldPageWayOut[roundN]) return;
     if (afterImageReads('page:' + roundN, function () {
       delete heldPageWayOut[roundN];

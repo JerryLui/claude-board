@@ -1175,7 +1175,7 @@ function resolveBoardComments(board, { stageHtml = false } = {}) {
  * handlePostBoard. */
 export function buildRoundPushPayload(board, round, mode, blockIds, before = null, { wholeStages = false } = {}) {
   const { commentsByBlock, boardForClient } = resolveBoardComments(board, { stageHtml: wholeStages });
-  const fullpage = isPageRound(board.blocks.filter(b => b.round === round));
+  const fullpage = isPageRound(board.blocks.filter(b => b.round === round), board.rounds.find(r => r.n === round));
   const heldBy = id => {
     const was = !wholeStages && before && before.find(b => b.id === id && b.round === round);
     return was ? stageShas([was]) : null;

@@ -1,0 +1,220 @@
+// The page kit (src/kit.mjs) and a named round drawn as one page. What a browser alone
+// can answer (graphs, widths, the clipboard) is test/browser-check-kit.mjs, run by hand.
+
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createBoard, addRound, applySubmit } from '../src/board.mjs';
+import {
+  buildStageSrcdoc, renderBoardPage, renderRoundSection, renderStageFrames, groupCommentsByBlock, stageAgentScript, STAGE_MARGIN_RESET,
+} from '../src/render.mjs';
+import { kitStyle, STAGE_KEYS } from '../src/kit.mjs';
+import { buildSteps, resolveDomAnchor, stepsToPath, extractHint } from '../src/anchor.mjs';
+import { parseHTML, StandInEvent } from './dom-stand-in.mjs';
+import { check, finish, pageHarness } from './support.mjs';
+import { goBlocks, landingBlocks, COMMAND } from './fixtures/kit-pages.mjs';
+
+const { loadBoard, enableCommentMode } = await pageHarness();
+const posted = blocks => blocks.map(({ id: _id, ...block }) => block);
+const PICTURE = '<p>A picture of the shelf</p>';
+
+/** A board whose only round holds `blocks` and, with `page`, is named it. */
+function boardOf(blocks, page, title = 'Lost books') {
+  const board = createBoard({ title, blocks: posted(blocks) });
+  if (page) board.rounds[0].page = page;
+  return board;
+}
+const sectionOf = (board, n = 1) => renderRoundSection(board, n, groupCommentsByBlock([]));
+const parsed = html => parseHTML(`<!doctype html><html><body>${html}</body></html>`);
+const srcdocs = root => [...root.querySelectorAll('iframe.html-stage')].map(f => f.getAttribute('srcdoc'));
+const strip = { kind: 'strip', title: 'The screens', shots: [{ title: 'The shelf', after: { kind: 'html', html: PICTURE }, before: { kind: 'html', html: PICTURE } }] };
+const asks = {
+  kind: 'question', widget: 'single', prompt: 'Which shelf?', options: [{ label: 'The first' }, { label: 'The second' }],
+  context: [{ kind: 'html', html: PICTURE }],
+};
+
+for (const [page, blocks] of [['go', [...goBlocks(), strip]], ['landing', [...landingBlocks(), strip]]]) {
+  check(`a round named ${page} is drawn as one page: no card, no frame, no fold`, () => {
+    const document = parsed(sectionOf(boardOf(blocks, page)));
+    const round = document.querySelector('.round');
+    assert.equal(round.classList.contains('round-named'), true, 'the round is marked named');
+    assert.equal(round.getAttribute('data-page'), page);
+    const top = [...round.children].filter(el => el.classList.contains('block'));
+    assert.equal(top.length, blocks.length);
+    assert.deepEqual(top.filter(el => !el.classList.contains('bare')).map(el => el.getAttribute('data-block-kind')), [], 'no card: every block is bare');
+    const stages = top.filter(el => el.getAttribute('data-block-kind') === 'html');
+    for (const stage of stages) {
+      assert.equal(stage.querySelectorAll('.card-head, .pull-out').length, 0, 'no card head and no Pull-out on a stage');
+      assert.equal(stage.querySelector('iframe').hasAttribute('data-kit'), true, 'its frame is the kit\'s, which draws none');
+    }
+    assert.equal(round.querySelectorAll('.stage-fold, .fold-toggle, .foldable, .folded').length, 0, 'no fold');
+  });
+}
+
+check('a round only read as a go page from its title keeps, byte for byte, the markup any other title gets', () => {
+  const blocks = [...goBlocks(), strip, asks];
+  const name = 'Lost books: ready to build';
+  const board = boardOf(blocks, null, name);
+  const read = sectionOf(board);
+  board.rounds[0].title = 'Lost books, a question';
+  assert.equal(read.replaceAll(name, 'Lost books, a question'), sectionOf(board));
+  const stages = srcdocs(parsed(read));
+  assert.equal(stages[0], STAGE_MARGIN_RESET + blocks[0].html + stageAgentScript(), 'its stages carry the agent script alone');
+  assert.equal(parsed(read).querySelectorAll('.bare, .round-named, [data-kit], [data-page]').length, 0);
+});
+
+check('the kit is in the top-level stages of a named round, in that page\'s colour, and in no other stage', () => {
+  const board = boardOf([{ kind: 'html', html: '<p>The page</p>' }, strip, asks], 'go');
+  applySubmit(board, { action: 'send', answers: [], comments: [] }, 1);
+  addRound(board, { title: 'Later', blocks: [{ kind: 'html', html: '<p>The page</p>' }, asks] });
+  const kitted = n => srcdocs(parsed(sectionOf(board, n))).map(s => s.includes(kitStyle('go')));
+  assert.deepEqual(kitted(1), [true, false, false, false], 'the page itself, not the strip\'s pictures nor a question\'s');
+  assert.deepEqual(kitted(2), [false, false]);
+  board.rounds[0].page = 'landing';
+  assert.equal(srcdocs(parsed(sectionOf(board, 1)))[0].includes(kitStyle('landing')), true);
+  assert.notEqual(kitStyle('go'), kitStyle('landing'));
+});
+
+check('a fill answers the same html with the kit or without it, by the name its frame carries', () => {
+  const board = boardOf([{ kind: 'html', html: '<p>The page</p>' }, asks], 'go');
+  const named = parsed(sectionOf(board)).querySelector('iframe').getAttribute('data-sha');
+  const bare = board.blocks[0].sha;
+  assert.notEqual(named, bare);
+  const fill = names => [...parsed(renderStageFrames(board.blocks, new Set(names))).querySelectorAll('iframe')]
+    .map(f => [f.getAttribute('data-sha'), f.getAttribute('srcdoc').includes(kitStyle('go'))]);
+  assert.deepEqual(fill([named]), [[named, true]]);
+  assert.deepEqual(fill([bare]), [[bare, false]]);
+});
+
+check('a named round of one stage is still a page of blocks, not a full-window page board', () => {
+  const one = [{ kind: 'html', html: '<p>The page</p>' }];
+  assert.equal(renderBoardPage(boardOf(one, null)).includes('<body class="page-board'), true, 'setup: unnamed, it is a page board');
+  const document = loadBoard(renderBoardPage(boardOf(one, 'go')));
+  assert.equal(document.body.classList.contains('page-board'), false);
+  assert.equal(document.querySelectorAll('.page-comments').length, 0);
+});
+
+// --- a stage in a live page ---
+
+function mount(board) {
+  const document = loadBoard(renderBoardPage(board));
+  const frame = document.querySelector('.html-stage');
+  frame.loadSrcdoc();
+  const say = data => document.defaultView.dispatchEvent({
+    type: 'message', data: { cb: 'cb-stage', ...data }, origin: 'null', source: frame.contentWindow,
+  });
+  return { document, frame, say };
+}
+
+/** What a comment-mode click on each element of a stage's own reports, `[ref, text]`, and
+ * the ref each element has in the page as sent. */
+function clicksIn(html, page) {
+  const { document, frame } = mount(boardOf([{ kind: 'html', html }, { kind: 'markdown', text: 'x' }], page));
+  enableCommentMode(document);
+  const heard = [];
+  document.defaultView.addEventListener('message', ev => { if (ev.data && ev.data.type === 'click') heard.push([ev.data.ref, ev.data.text]); });
+  const body = frame.contentDocument.body;
+  const own = [...body.querySelectorAll('*')].filter(el => !['SCRIPT', 'STYLE'].includes(el.tagName) && !el.classList.contains('kit-copy'));
+  own.forEach(el => el.dispatchEvent(new StandInEvent('click', { bubbles: true })));
+  return { heard, body, own };
+}
+
+check('a comment\'s path and words are the same with the kit and without it, and hold against the stored html', () => {
+  const html = `<h1>Top</h1><section><p>Before</p><pre>${COMMAND}</pre><p>After</p></section><div><pre><code>two</code></pre></div><p>Last</p>`;
+  const plain = clicksIn(html, null);
+  const kitted = clicksIn(html, 'go');
+  assert.equal(kitted.body.querySelectorAll('.kit-copy').length, 2, 'setup: the kit added its buttons');
+  assert.equal(plain.heard.length, plain.own.length, 'setup: every element answered');
+  assert.deepEqual(kitted.heard, plain.heard);
+  kitted.body.querySelector('.kit-copy').dispatchEvent(new StandInEvent('click', { bubbles: true }));
+  assert.equal(kitted.heard.length, plain.heard.length, 'a press on a copy button is no comment');
+  for (const [ref, text] of kitted.heard) assert.equal(resolveDomAnchor(html, ref, extractHint(text)), true, `${ref} resolves`);
+  const pre = kitted.body.querySelector('pre');
+  assert.equal(stepsToPath(buildSteps(kitted.body, pre)), '2.2');
+});
+
+check('a named round\'s stage takes a tall height whole, and any other still folds', () => {
+  const tall = (page, ...heights) => {
+    const { frame, say } = mount(boardOf([{ kind: 'html', html: '<p>x</p>' }, { kind: 'markdown', text: 'x' }], page));
+    heights.forEach(height => say({ type: 'height', height, view: 320 }));
+    return [frame.style.height, frame.closest('.html-block').classList.contains('stage-folded')];
+  };
+  assert.deepEqual(tall('go', 4000), ['4000px', false]);
+  assert.deepEqual(tall(null, 4000), ['600px', true]);
+});
+
+const MARK = { name: 'Top', top: 0, height: 40, own: false, hood: false };
+
+check('a stage reports the parts and Show steps its page names, and the board keeps the list', () => {
+  const { frame, say } = mount(boardOf([{ kind: 'html', html: goBlocks()[0].html }, { kind: 'markdown', text: 'x' }], 'go'));
+  say({ type: 'ready' });
+  const names = list => list.map(m => m.name);
+  assert.deepEqual(names(frame.__cbStageParts.parts), ['Top', 'What happens today', 'What you will see']);
+  assert.deepEqual(names(frame.__cbStageParts.steps), ['The idea', 'What happens today', 'What we decided', 'What you will see', 'What it does not do']);
+});
+
+check('a hostile "parts" message is dropped whole and leaves the last good list standing', () => {
+  const { document, frame, say } = mount(boardOf([{ kind: 'html', html: '<p>x</p>' }, { kind: 'markdown', text: 'x' }], 'go'));
+  const heard = [];
+  document.defaultView.addEventListener('cb-stage-parts', ev => heard.push(ev.detail));
+  say({ type: 'parts', parts: [MARK], steps: [] });
+  assert.deepEqual(frame.__cbStageParts, { parts: [MARK], steps: [] });
+  assert.equal(heard.length, 1);
+  assert.equal(heard[0].frame, frame);
+  for (const [parts, steps] of [
+    [null, []], [[], undefined], ['Top', []], [{ length: 1, 0: MARK }, []], [[null], []],
+    [[{ ...MARK, name: 7 }], []], [[{ ...MARK, name: '' }], []], [[{ ...MARK, name: 'x'.repeat(121) }], []],
+    [[{ ...MARK, top: NaN }], []], [[{ ...MARK, top: '0' }], []], [[{ ...MARK, height: -1 }], []], [[{ ...MARK, height: Infinity }], []],
+    [[{ ...MARK, own: 'yes' }], []], [[], [MARK, { ...MARK, hood: 1 }]], [Array(65).fill(MARK), []], [[], Array(129).fill(MARK)],
+  ]) say({ type: 'parts', parts, steps });
+  assert.deepEqual(frame.__cbStageParts, { parts: [MARK], steps: [] });
+  assert.equal(heard.length, 1, 'and nothing is told of a dropped one');
+  say({ type: 'parts', parts: [{ ...MARK, copy: 'text to copy' }], steps: [] });
+  assert.deepEqual(frame.__cbStageParts.parts, [MARK], 'a field the board does not know is not carried on');
+});
+
+check('a "key" message is taken only from the frame that holds the focus, and only for a navigation key', () => {
+  const { document, frame, say } = mount(boardOf([{ kind: 'html', html: '<p>x</p>' }, { kind: 'question', widget: 'single', prompt: 'Fire?', options: [{ label: 'Fire' }] }], 'go'));
+  const heard = [];
+  document.defaultView.addEventListener('cb-stage-key', ev => heard.push(ev.detail.key));
+  STAGE_KEYS.forEach(key => say({ type: 'key', key }));
+  assert.deepEqual(heard, [], 'a frame the reader is not in has pressed no key');
+  document.activeElement = frame;
+  for (const key of ['Enter', ' ', 'a', 'T', '', null, 7, ['Escape'], { toString: () => 'Escape' }, 'constructor']) say({ type: 'key', key });
+  assert.deepEqual(heard, []);
+  STAGE_KEYS.forEach(key => say({ type: 'key', key }));
+  assert.deepEqual(heard, ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Escape', 't']);
+  assert.equal(document.querySelectorAll('.card-choice.selected').length, 0, 'and none of them picks');
+});
+
+check('a key pressed in a stage is reported, but not from a field, with a modifier, or once the page took it', () => {
+  const { document, frame } = mount(boardOf([{ kind: 'html', html: '<p>x</p><input><button>b</button>' }, { kind: 'markdown', text: 'x' }], null));
+  const heard = [];
+  document.defaultView.addEventListener('message', ev => { if (ev.data && ev.data.type === 'key') heard.push(ev.data.key); });
+  const body = frame.contentDocument.body;
+  const press = (el, key, more = {}) => {
+    const ev = Object.assign(new StandInEvent('keydown', { bubbles: true }), { key, ...more });
+    el.dispatchEvent(ev);
+  };
+  press(body.querySelector('input'), 't');
+  press(body.querySelector('input'), 'ArrowLeft');
+  press(body.querySelector('p'), 'ArrowLeft', { metaKey: true });
+  press(body.querySelector('p'), 'ArrowLeft', { shiftKey: true });
+  press(body.querySelector('p'), 'x');
+  assert.deepEqual(heard, []);
+  press(body.querySelector('p'), 'ArrowLeft');
+  press(body.querySelector('button'), 'T', { shiftKey: true });
+  assert.deepEqual(heard, ['ArrowLeft', 't']);
+});
+
+check('every class the protocol\'s kit samples use is one the kit draws, and no sample carries a style or a script', () => {
+  const text = readFileSync(new URL('../PROTOCOL.md', import.meta.url), 'utf8');
+  const kit = text.slice(text.indexOf('\n## The page kit\n'), text.indexOf('\n## Saved files'));
+  const samples = [...kit.matchAll(/```html\n([\s\S]*?)```/g)].map(m => m[1]).join('\n');
+  const classes = new Set([...samples.matchAll(/class="([^"]+)"/g)].flatMap(m => m[1].split(' ')));
+  assert.ok(classes.size > 30, `the samples hold ${classes.size} classes`);
+  const css = kitStyle('go');
+  assert.deepEqual([...classes].filter(c => !new RegExp(`\\.${c}(?![\\w-])`).test(css)), []);
+  assert.doesNotMatch(samples, /\sstyle=|<style|<script/);
+});
+
+finish('kit');
