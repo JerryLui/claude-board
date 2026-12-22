@@ -474,7 +474,8 @@ is on the person while a round it posted waits on them or it is blocked at what 
 limit, a browser sign-in or a question); else a line on Flow saying it was started by hand, its
 folder, and that it is at work, by its own turn or by agents or commands it started, or how long it
 has been idle. A background job with no process leaves 24 hours after its last activity, whatever it
-is blocked on or tied to, while a question it asked stays on the person until answered; until then it
+is blocked on or tied to, while a question it asked stays on the person until answered, unless it read
+Ended; until then it
 reads Ended when it is tied to no Mission and blocked on nothing the person clears. It has no page, takes no
 Order and counts toward no launch cap. A session a Mission holds is that Mission's, never one of
 these, nor is a blocked background job left by a session whose every Mission is Released or held by

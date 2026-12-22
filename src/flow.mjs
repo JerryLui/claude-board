@@ -469,7 +469,7 @@ export function flowParts(overview, opened, acts) {
     var foot = standsOn['~' + m.key] === e ? standsOf(m, {}) : '';
     if (e.kind === 'rejoin') return card('rejoin', key, titleOf(m), [{ line: esc(missionFacts.rejoinLine(m.rejoin, nowMs)), acts: copyButton('/mission ' + m.key, titleOf(m)) }], foot);
     var page = trackStops.front(m.key);
-    return card('hang', key, titleOf(m), [{ line: esc(missionFacts.hangLine(e.hang, nowMs)), href: page, acts: openButton({ kind: 'page', href: page, label: 'Open' }, titleOf(m)) }], foot);
+    return card('hang', key, titleOf(m), [{ line: esc(missionFacts.hangLine(e.hang, nowMs)), href: page, acts: openButton({ kind: 'page', href: page, label: 'Open' }, titleOf(m)) }], foot, foot && m.gone && missionFacts.goneLine(m.gone, nowMs));
   }
 
   // The command that opens session `t` in a terminal: its login's own when it has one.

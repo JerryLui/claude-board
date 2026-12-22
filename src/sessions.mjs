@@ -395,8 +395,7 @@ export function commandOf(name) {
  * released, or another session holds it), tied by its id or its job id as above, its
  * session having left that mission or not: a job left behind asks for nothing (ADR 147). Nor
  * is one still for `ENDED_TAB_MS`, whatever it is blocked on or tied to (ADR 147), counted
- * from its `lastActiveAt`, or from its `listedSince` when its watcher sends none, so a job
- * that ended just now has its day either way. `missions` are the stored
+ * from its `lastActiveAt`, or from its `listedSince` when its watcher sends none. `missions` are the stored
  * records, every one, retired or not; `boards` are `boardLink`s of every board in the
  * store; `home` is the store a hand-started work's rounds are read from. A card reads:
  *

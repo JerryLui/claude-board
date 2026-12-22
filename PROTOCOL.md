@@ -2560,7 +2560,7 @@ mission's `session.id` or `session.ended.id`, left or not, and every mission nam
 with no `pid`, whatever its `blockedOn` and whatever it is tied to, leaves `tabs` 24 hours after its
 `lastActiveAt`, read off the daemon's clock; one listed with none (a watcher older than the field)
 never reads ended, and leaves 24 hours after a snapshot first listed it with no `pid`, counted from
-the daemon's start. A round it asked on a board of no mission stays in `onYou` until it is answered. Else `state` is `needs-you` while a
+the daemon's start. A round it asked on a board of no mission stays in `onYou` until it is answered, unless the job read `ended`. Else `state` is `needs-you` while a
 round owed an answer (its session's newest on the board, or one a hand-over reopened, as a
 mission's needs-you reads a round) sits on a board of no mission whose
 `session.id` is the tab's, or whose `session.id` is null or names no listed session, with the tab's
