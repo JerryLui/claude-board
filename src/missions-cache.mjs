@@ -24,7 +24,7 @@
 // (src/missions.mjs `missionView`, ADR 36): the overview is given `listed()`, and the list's
 // `version` in the print below re-reads it on a snapshot that changed what it lists.
 //
-// The overview also carries the tab cards (src/sessions.mjs `deriveTabs`) when a session
+// The overview also carries the hand-started sessions (src/sessions.mjs `deriveTabs`) when a session
 // list is given: `tabs`, and each tab counted in its state's `counts` entry (`live`, which
 // the launch caps read, never counts one).
 // The list's `version` joins the print, so a snapshot or the watcher going down
@@ -68,7 +68,7 @@ function missionsFingerprint(home) {
   }
 }
 
-/** `overview` with its tab cards: `tabs`, each counted in its column's `counts` entry. */
+/** `overview` with its hand-started sessions: `tabs`, each counted in its column's `counts` entry. */
 function withTabs(overview, tabs) {
   const counts = { ...overview.counts };
   for (const t of tabs) {

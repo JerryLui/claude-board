@@ -97,21 +97,19 @@ check('a colour-less artifact whose stage announces ready AFTER the board is alr
     'a stage that announces itself after the board already changed theme must be told the CURRENT theme, not whatever the board started as');
 });
 
-check('the frame a stage renders in resolves color-scheme: light whatever the board\'s setting and whatever the OS prefers -- an ordinary stage, a page board\'s stage and the Lens\'s frame', () => {
+check('the frame a stage renders in resolves color-scheme: light whatever the board\'s setting and whatever the OS prefers -- an ordinary stage and a page board\'s stage', () => {
   // The artboard behind a stage is a light neutral in both palettes, and the
   // frame's scheme is what decides the default ink of a document that sets
   // none. Measured in real Chrome (test/browser-check-stage-fold.mjs): a frame
   // left on the dark page's scheme draws its light document on an opaque white
   // canvas in place of the artboard.
   const ordinary = loadBoard(renderBoardPage(boardWithArtifact(COLOURLESS_ARTIFACT_HTML)), { theme: true, finish: true });
-  ordinary.querySelector('.html-block .pull-out').dispatchEvent(new StandInEvent('click'));
   const page = loadBoard(renderBoardPage(createBoard({
     title: 'artifact theme, page board',
     blocks: [{ kind: 'html', html: COLOURLESS_ARTIFACT_HTML }],
   })), { theme: true, finish: true });
   const frames = [
     ['an ordinary stage', ordinary, ordinary.querySelector('.html-stage')],
-    ['the Lens\'s frame', ordinary, ordinary.querySelector('.stage-lens-frame')],
     ['a page board\'s stage', page, page.querySelector('.html-stage')],
   ];
   for (const [what, document, frame] of frames) {

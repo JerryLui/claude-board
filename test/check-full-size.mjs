@@ -1,5 +1,5 @@
 // Full size (src/full-size.mjs): which picture it opens on, the names of the others, the parts,
-// what the bar offers, the keys, and where Esc comes back to. Driven on the real page script and
+// what the bar offers, the keys, and where Esc comes back to, for a picture standing alone too. Driven on the real page script and
 // the real stage script over the DOM stand-in. Sizes, focus after a real click and the exact
 // scroll places are test/browser-check-full-size.mjs's, run by hand.
 
@@ -237,6 +237,35 @@ check('an amend and a new round leave it open on its picture, with the parts the
   applySubmit(board, { action: 'send', answers: [], comments: [] }, 1);
   p.es.dispatch('submitted', JSON.stringify(buildSubmittedPushPayload(board, 1)));
   assert.deepEqual([p.on(), p.bar('pick').hidden], [true, true], 'a round sent from another tab takes no pick');
+});
+
+await check('a mock and a diagram standing alone open the same way, one picture with no names: a mock\'s parts, a comment, up and down, and Esc is at its Pull-out', async () => {
+  const p = open(boardOf([{ kind: 'markdown', text: 'x' }, { ...mock(HEADED), title: 'The rows' }, { kind: 'mermaid', text: 'flowchart LR\n  a --> b' }]), { mermaid: { initialize() {}, async run({ nodes }) { nodes.forEach(n => { n.innerHTML = '<svg></svg>'; }); } } });
+  await flush();
+  const [block, graph] = [p.document.querySelector('.html-block'), p.document.querySelector('.mermaid-block')];
+  const frame = block.querySelector('iframe');
+  click(block.querySelector('.pull-out'));
+  assert.deepEqual([p.document.querySelector('.fs-on') === block, p.document.querySelector('.fs-names').hidden, p.bar('back').textContent.trim(), p.bar('pick').hidden, p.bar('download').hidden],
+    [true, true, 'Back', true, false]);
+  assert.deepEqual(p.parts(), { names: ['Rows', 'The top', 'The foot'], at: 'Rows' });
+  p.press('ArrowDown');
+  assert.equal(p.parts().at, 'The top');
+  p.press('ArrowRight');
+  assert.equal(p.on(), true);
+  assert.equal(p.bar('comment').hidden, false, 'it takes comments');
+  click(p.bar('comment'));
+  p.window.dispatchEvent({ type: 'message', data: { cb: 'cb-stage', type: 'click', ref: '1.2', tag: 'H2', text: 'The top' }, origin: 'null', source: frame.contentWindow });
+  const form = block.querySelector('.comment-form.open');
+  form.querySelector('input[type=text]').value = 'Say copies';
+  form.dispatchEvent(new StandInEvent('submit'));
+  assert.equal(block.querySelectorAll('.comment-item').length, 1);
+  p.press('Escape');
+  assert.deepEqual([p.on(), p.document.activeElement === block.querySelector('.pull-out'), block.querySelector('iframe') === frame, p.document.querySelectorAll('.fs-on, .fs-alone').length], [false, true, true, 0]);
+
+  click(graph.querySelector('.pull-out'));
+  assert.deepEqual([p.document.querySelector('.fs-on') === graph, p.parts().names, p.bar('comment').hidden, graph.querySelectorAll('.lens-stage').length], [true, [], false, 1]);
+  p.press('Escape');
+  assert.deepEqual([p.on(), graph.querySelectorAll('.lens-stage').length], [false, 0]);
 });
 
 check('nothing opens or moves while Show is open', () => {

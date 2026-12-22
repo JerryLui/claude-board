@@ -116,8 +116,8 @@ class name kept in step by convention and nothing else.
 The hex tracks `--accent`'s **light** value in both themes, because the requirement
 is not "matches the token" but "has contrast on the surface it renders on": a
 per-palette neutral artboard (`--stage-bg`: `#c3c6cd` dark, `#e6e8ee` light), which
-must stay light in both. Both stage frames (`.html-stage`, `.stage-lens-frame`)
-declare `color-scheme: light`, so a srcdoc painting no background renders the UA's
+must stay light in both. The stage frame (`.html-stage`)
+declares `color-scheme: light`, so a srcdoc painting no background renders the UA's
 light-scheme ink on it whatever the board's theme: black text and the `#0000ee` link
 blue. `test/check-pure.mjs` asserts each part separately (the two `--stage-bg` values
 differ; outline >= 3:1 against **each** surface; black text and the link blue >= 4.5:1
@@ -138,15 +138,10 @@ screenshot). Measured in Chrome on a dark board, artboard `#c3c6cd`:
 | `light` | unset or stamped light (what ships) | artboard | `#000000`, 12.28:1 | `#0000ee`, 5.50:1 |
 | `light` | the mock's own `color-scheme: dark` | opaque `#121212` | `#ffffff`, 18.73:1 | `#9e9eff`, 7.84:1 |
 
-So `applyTheme` sets `data-theme` and never `color-scheme`, and the two frame rules
-carry the declaration: take either half away and a row above is what a dark board
+So `applyTheme` sets `data-theme` and never `color-scheme`, and the frame's rule
+carries the declaration: take either half away and a row above is what a dark board
 shows. `prefers-color-scheme` inside the frame follows the frame element's scheme, so
-it reads light in every stage. The Lens's copy is not a wired stage and answers to no
-handshake, so the board tells it the theme itself (`tellStageLensTheme`, `src/ui.mjs`:
-one `mode` with comment mode off when the copy loads, and again on every theme change).
-Left untold it has no `data-theme`, and a template that falls back to
-`prefers-color-scheme` draws its light side in the Lens of a dark board (measured:
-`#f4f1ea` where its stage drew `#14161a`).
+it reads light in every stage.
 
 The stage is the only thing that has ever needed this. The self-contained 401
 refusal page is a separate case — "cannot link the stylesheet" is not "cannot read
@@ -160,8 +155,8 @@ through `var()` instead.
 "downstream of the tokens" only holds at the moment a clone is taken. A theme change
 runs `runMermaidRedrawPass`, which REPLACES each inline `<svg>`, and an already-open
 lens goes on holding a clone of the replaced one (measured: dark diagram inside light
-chrome). Only reachable through `src/theme.mjs`'s `matchMedia` listener, since a modal
-`<dialog>` makes the theme control itself inert — i.e. the reader who leaves a diagram
+chrome). Only reachable through `src/theme.mjs`'s `matchMedia` listener, since the theme
+control is off the screen at full size — i.e. the reader who leaves a diagram
 open while macOS switches at sunset. `lensRetheme` re-clones from the fresh svg and
 `test/check-mermaid-theme.mjs` fails when the call is removed.
 
@@ -548,9 +543,7 @@ from. `document.createElement('iframe')` does give you a real `IframeElement`
 (`StandInDocument.createElement` special-cases the tag), so page code that mints a frame
 at runtime should build it with `createElement` plus explicit `setAttribute` rather than
 `cloneNode(false)`. Not a correctness difference in a browser — but it decides whether
-the result is testable here: the html-stage lens (`stageLensOpen`, `src/ui.mjs`) mounts
-its copy that way, which is what lets `test/check-stage-isolation.mjs` prove a forged
-message *from the lens frame* is inert.
+the result is testable here.
 
 ### `readyState`'s default is not one fact, it's three, and only one of them should change
 
@@ -1021,10 +1014,10 @@ board's shape, so the most natural "a board with a stage on it" fixture —
 a column. It renders the artifact at viewport size with no kicker (so no `.comment-btn`), no
 `.pull-out` (nothing to open: the stage already fills the window), and the send bar hidden.
 
-This presents as a null-dereference in the *setup* of checks about the lens
+This presents as a null-dereference in the *setup* of checks about full size
 (`document.querySelector('.html-block .pull-out')` returning null), pointing nowhere
 near the layout rule that actually causes it. Any check about a stage's kicker, its
-lens, or the send bar beside it needs a SECOND block in the fixture (a one-line
+Pull-out, or the send bar beside it needs a SECOND block in the fixture (a one-line
 `markdown` block is enough) to stay an ordinary board. Same class of trap as the
 `check-mcp.mjs` entry below: a fixture's *shape*, not its content, decides which code
 path it exercises.
@@ -2631,10 +2624,9 @@ Traps that have bitten once. A second bite moves the entry up into the section i
   computed at runtime"), though the same loop over `node --check $f` runs. Run several files
   from a node script in the worktree that `spawnSync`s each one and prints its exit code, or
   one plain command per file.
-- **A falsified row can be red for a reason beside the one being proved** (2026-10-12). With the
-  Lens's load post removed, the self-themed Lens rows in `test/browser-check-stage-fold.mjs`
-  go red in the light pass too, on "told null" alone, so a red row does not say what the copy
-  drew. Read the failing row's own lines (the runner prints them to stderr) before reporting
+- **A falsified row can be red for a reason beside the one being proved** (2026-10-12). A row that
+  asserts two facts goes red on the first alone, so a red row does not say which one the mutation
+  broke. Read the failing row's own lines (the runner prints them to stderr) before reporting
   what a mutation showed.
 - **A row of zeros measures `ch` short of the unit Chrome lays out** (2026-10-19). Headless
   Chrome, the board's 14px body font: `max-width: 72ch` laid out a 635px box (8.82px a ch), while
@@ -2801,12 +2793,6 @@ Traps that have bitten once. A second bite moves the entry up into the section i
   109px off (Chrome, 1288px). The stage script keeps the place itself (`holdPlace`, `src/render.mjs`).
   And a sandboxed frame under `visibility: hidden` takes its new size only once it is shown, so a
   check waits for `innerWidth` inside it before it reads a place.
-- **A lens closed and opened again in one breath is torn down by its own late `close`.** A
-  dialog's `close` event lands a task after `close()`, and the stage lens tears down on it
-  (`wireStageLensChrome`), whatever is open by then. A check that presses close and at once pulls
-  another mock out found the new lens emptied, its Download saving nothing, one run in three
-  (2026-11-16, `test/browser-check-download.mjs`). Wait for the dialog's `close` event, not for
-  the `open` attribute to go.
 - **Chrome lists an address a policy refused among the page's requests, and not a `file:` one it
   loaded.** `performance.getEntriesByType('resource')` on a page opened from disk held the two
   `file:` addresses its policy refused, and neither once the policy was gone and both loaded

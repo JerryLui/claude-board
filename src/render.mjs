@@ -240,7 +240,7 @@ export function cornerMenu(items) {
   return `<div class="corner-more"><button type="button" class="corner-more-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="corner-menu" aria-label="More" title="More">${MORE_ICON}</button><div class="corner-menu" id="corner-menu" role="menu" aria-label="More" hidden>${body}</div></div>`;
 }
 
-/** The Pull-out (ADR.md entry 120): the one way into the lens, and on a strip's
+/** The Pull-out (ADR.md entry 120): the one way to full size, and on a strip's
  * screen into the strip's full size (src/full-size.mjs), for a stage
  * and for a diagram alike, wherever the block sits -- top level, a compare
  * side, a question's context, a rendered-variant option. It sits in the
@@ -250,22 +250,22 @@ export function cornerMenu(items) {
  *
  * Explicit, and never the artifact itself: a click on a diagram node or inside
  * a stage keeps its own meaning (comment on it, with comment mode on; nothing,
- * with it off), so the lens needs a control of its own.
+ * with it off), so full size needs a control of its own.
  *
  * Rendered server-side rather than injected by src/ui.mjs so it is in the
- * standalone archive's own bytes, where the lens is still expected to open
+ * standalone archive's own bytes, where full size is still expected to open
  * (view-only under 'body.readonly', not absent). That is also why src/ui.mjs's
  * readonly and sent-round passes, which hard-disable every other button on the
  * page, skip this one by class ('staysLive').
  *
  * Inside a variant option's card it is a real <button>, and the card's own
- * click handler stands down for any nested button, so pressing it opens the
- * lens and never picks the option.
+ * click handler stands down for any nested button, so pressing it opens
+ * full size and never picks the option.
  *
  * Not emitted where there is nothing to open: a page board (the stage already
  * fills the window) and a block whose reference failed (no stage, no diagram).
  * src/ui.mjs's 'wireDiagramPullOut' removes it again from a diagram mermaid
- * never drew: a control that opens an empty lens is worse than no control.
+ * never drew: a control that opens nothing is worse than no control.
  *
  * 'what' names the thing being opened in the accessible name and is this
  * file's own word, never board content. */
@@ -994,7 +994,7 @@ function renderContextCompareSide(side, board, commentsByBlock, historical) {
  * every pin on a context item lands somewhere else on the card.
  *
  * `.context-tools` is the control group a commentable item wears in place of the
- * kicker the panel dropped: the comment button. The way into the lens is not in
+ * kicker the panel dropped: the comment button. The way to full size is not in
  * it: a context stage or diagram carries its Pull-out in its own frame's corner
  * (stageWrap), the same place a top-level one does (ADR.md entry 120), and
  * src/ui.mjs finds it from the `.html-block`/`.mermaid-block` class the wrapper
@@ -2838,7 +2838,7 @@ export function stageAgentScript(page = null) {
   // made it, which for one that sets no colour is the light scheme, in a dark
   // board too: the artboard behind this document is a light neutral in both
   // palettes, and the frame it renders in is declared 'color-scheme: light' to
-  // match (src/styles.mjs's '.html-stage' and '.stage-lens-frame'). So the UA's
+  // match (src/styles.mjs's '.html-stage'). So the UA's
   // default ink here is always the light scheme's: black text, the #0000ee link
   // blue, light form controls and scrollbars. Measured in real Chrome on the
   // dark artboard (#c3c6cd): stamping the board's scheme on this root turns that
@@ -3325,12 +3325,10 @@ function mapStages(blocks, fn) {
  * and an archive would hand to whoever it is sent to; the stranded rule's daemon-only
  * bookkeeping (`stripDaemonOnly`, src/board.mjs, says why); and every html block's
  * `html`, which the page carries once, in the stage's frame. Nothing in src/ui.mjs
- * reads a stage's html off the board: the Lens copies the frame's own `srcdoc`, and
- * the push diff (src/patch.mjs) sees a stage change through its `sha`, which stays. In its
+ * reads a stage's html off the board: the push diff (src/patch.mjs) sees a stage change through its `sha`, which stays. In its
  * place a stage that names parts, Show steps, figures or graphs carries `marks`, those names as
- * stored (src/stage-marks.mjs), which the page joins to the positions the stage reports. A
- * nested stage, a question's picture or a strip's screen, that names no part carries its
- * headings there instead, the parts full size lists for it.
+ * stored (src/stage-marks.mjs), which the page joins to the positions the stage reports. One
+ * that names no part carries its headings there instead, the parts full size lists for it.
  *
  * `stageHtml` keeps the html: the copy a page script from before ADR 122 holds, whose
  * diff sees a stage change through its html, so a copy without it would read as every
@@ -3338,11 +3336,10 @@ function mapStages(blocks, fn) {
 export function boardForClient(board, resolvedComments, { stageHtml = false } = {}) {
   const { cwd: _cwd, ...client } = stripDaemonOnly({ ...board, comments: resolvedComments });
   if (!stageHtml) {
-    const topLevel = new Set(client.blocks);
     client.blocks = mapStages(client.blocks, block => {
       const { html: _html, ...stage } = block;
       const named = stageMarks(block);
-      const headings = !topLevel.has(block) && !named.parts.length ? stageHeadings(block) : [];
+      const headings = !named.parts.length ? stageHeadings(block) : [];
       const marks = headings.length ? { ...named, headings } : named;
       return Object.values(marks).some(names => names.length) ? { ...stage, marks } : stage;
     });
@@ -3544,7 +3541,7 @@ function renderPageCommentPanel(block, round, commentsByBlock) {
  * The kicker's comment button and the frame's Pull-out go rather than being
  * hidden, since neither holds any state: the comment button mints a whole-block
  * comment the click gesture inside the frame already covers, and the Pull-out
- * opens a lens that is a copy of what already fills the viewport (ADR.md entry
+ * opens at full size what already fills the viewport (ADR.md entry
  * 120). The send bar is the
  * opposite case and is deliberately still emitted: see renderBoardPage.
  * Nor does a page board's stage ever render opened (stageRendersOpened): it has

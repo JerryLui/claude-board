@@ -1111,7 +1111,7 @@ function onList(v, now, all) {
 }
 
 /** Hand-started work `m` is on the missions list (`onList`): while it is, its session shows
- * as that one card, never as a tab card beside it (src/sessions.mjs `deriveTabs`). `records`
+ * as that one entry, never as a hand-started session beside it (src/sessions.mjs `deriveTabs`). `records`
  * are every stored record, the ones a step's link reads. */
 export function handStartedListed(m, { home = boardHome(), now = Date.now(), records = null } = {}) {
   if (m.handStarted !== true) return false;
@@ -1992,12 +1992,12 @@ export function roundFired(board, round) {
 }
 
 /** A submit that fired its round (`roundFired`): records `fire: { at, by }` on the board's
- * mission, `by` being `'card'` for a click on the mission's card and `'round'` for a Send or
- * a relay. Answers the stored record, or null
+ * mission, `by` being `'round'`: `'card'` stands in records from when the Missions page's
+ * cards could fire. Answers the stored record, or null
  * when the round fired nothing or the board has no mission. */
-export function recordFire(board, round, by, { home = boardHome(), now = Date.now() } = {}) {
+export function recordFire(board, round, { home = boardHome(), now = Date.now() } = {}) {
   if (!board.mission || !roundFired(board, round)) return null;
-  return upsertMission(board.mission, { fire: { by } }, { home, now });
+  return upsertMission(board.mission, { fire: { by: 'round' } }, { home, now });
 }
 
 /** The board mission `key`'s sessions post on (ADR 150): the latest board it links that is

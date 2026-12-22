@@ -15,7 +15,7 @@
 // title, under a 20px board title. Under 1440px the column and the halves do not
 // apply: the 1280px rows hold the board to the layout it had. A page board, one html block and
 // nothing else, still fills the window. The outline beside a round's page is
-// test/browser-check-outline.mjs's. On a 390px touch screen a round, its comment forms, its lenses and a
+// test/browser-check-outline.mjs's. On a 390px touch screen a round, its comment forms, a picture at full size and a
 // page board scroll nothing sideways, with every control at least 44px. All of that is
 // layout, and the DOM stand-in the suite runs on has none (QUIRKS.md "The DOM
 // stand-in's ceilings"): test/check-pure.mjs holds the rules on declared values
@@ -634,13 +634,13 @@ async function phoneRows({ send, onEvent, cookie, home, origin, boardUrl }) {
   }));
 
   for (const [what, opener, controls] of [
-    ['a diagram', '.mermaid-block .pull-out', ['.lens-btn[data-lens="fit"]', '.lens-btn[data-lens="close"]']],
-    ['a variant', '.variant-card .pull-out', ['.lens-pick', '.lens-btn[data-lens="close"]']],
+    ['a diagram', '.mermaid-block .pull-out', ['.lens-btn[data-lens="fit"]', '.fs-back', '.fs-tool[data-fs="comment"]']],
+    ['a variant', '.variant-card .pull-out', ['.fs-pick', '.fs-back', '.comment-btn']],
   ]) {
     await row(`on a phone ${what} pulled out full size keeps each of its controls at least 44px and on the screen`, onPhone(roundUrl, 'dark', async (tab, note) => {
       await tab.until(`document.querySelector(${JSON.stringify(opener)})`, 'its Pull-out');
       await tab.evalPage(`document.querySelector(${JSON.stringify(opener)}).click()`);
-      await tab.until(`document.querySelector('dialog[open]')`, 'the lens');
+      await tab.until(`document.querySelector('.fs-on')`, 'full size');
       await hold(tab, note, what, controls);
     }));
   }
@@ -865,21 +865,15 @@ async function runRows({ column, at, evidence, scrollbar, pageBoard, round }) {
     }
     const page = await round({ width: WIDE[1], height: HEIGHT });
     try {
+      const was = await page.evalPage(`document.querySelector('.round-current > .html-block .html-stage').getBoundingClientRect().width`);
       await page.evalPage(`document.querySelector('.round-current > .html-block > .stage-wrap > .pull-out').click()`);
-      let lens = null;
-      const deadline = Date.now() + 5000;
-      while (!lens && Date.now() < deadline) {
-        lens = await page.evalPage(`(function () {
-          var f = document.querySelector('.stage-lens[open] .stage-lens-frame');
-          if (!f) return null;
-          var r = f.getBoundingClientRect(), s = document.querySelector('.round-current > .html-block .html-stage').getBoundingClientRect();
-          return { w: r.width, h: r.height, stageW: s.width, innerW: innerWidth, innerH: innerHeight };
-        })()`);
-        if (!lens) await sleep(100);
-      }
-      assert.ok(lens, 'pressing the control opens the lens');
-      note(`lens frame ${px(lens.w)} x ${px(lens.h)} in a ${lens.innerW} x ${lens.innerH} window; the picture on the card ${px(lens.stageW)}`);
-      if (!(lens.w > lens.stageW && lens.w >= lens.innerW - 64 && lens.h >= lens.innerH - 160)) wrong.push(`lens frame ${px(lens.w)} x ${px(lens.h)}`);
+      await page.quiet();
+      const full = await page.evalPage(`(function () {
+        var r = document.querySelector('.fs-on .html-stage').getBoundingClientRect();
+        return { w: r.width, h: r.height, innerW: innerWidth, innerH: innerHeight };
+      })()`);
+      note(`at full size ${px(full.w)} x ${px(full.h)} in a ${full.innerW} x ${full.innerH} window; the picture on the card ${px(was)}`);
+      if (!(full.w > was && full.w >= full.innerW - 260 && full.h >= full.innerH - 160)) wrong.push(`at full size ${px(full.w)} x ${px(full.h)}`);
     } finally { await page.close(); }
     assert.deepEqual(wrong, []);
   });

@@ -1311,7 +1311,7 @@ async function handlePostBoard(req, res, home, sse, stranded, stream, waiting, s
   }
   const namedMission = body.mission ?? null;
   // `session` names the agent session posting (its pid and process start), so a round can
-  // put that session's tab card in Needs you (ADR 131). Refused before anything is written
+  // put that hand-started session in On you (ADR 131). Refused before anything is written
   // when it is not that shape; absent, the board records no session.
   let sessionRef = null;
   if (body.session !== undefined && body.session !== null) {
@@ -2873,12 +2873,12 @@ async function handleSubmit(req, res, id, home, sse, stranded, stream, waiting, 
   writeBoardImages(board.id, [...files].filter(([name]) => kept.has(name)), home);
   writeBoard(board, home);
   writePage(board.id, pageHtml, home);
-  // A round answered Fire records it on the board's mission here (ADR 125). `via: 'card'` is the
-  // mission card's own submit; a Send or a relay is the round's. Guarded like the post's
+  // A round answered Fire records it on the board's mission here (ADR 125), by a Send or a
+  // relay alike. Guarded like the post's
   // `linkBoard`: the round is already sent and written, so a failed mission write is
   // warned and the submit goes on. `broadcastWaiting` below publishes `missions` for it.
   try {
-    recordFire(board, round, !relayed && body.via === 'card' ? 'card' : 'round', { home });
+    recordFire(board, round, { home });
   } catch (err) {
     console.error(`claude-board: the Fire on board ${board.id} round ${round} was not recorded on mission ${board.mission}: ${(err && err.message) || err}`);
   }
@@ -3486,7 +3486,7 @@ function createWaitingRows(home) {
 function broadcastWaiting(stream, waiting, board = null) {
   stream.broadcast('waiting', { total: waiting.rows().length, now: Date.now() });
   // A board's rounds decide whether its mission reads needs-you, so a write that moves
-  // the waiting count may have moved that mission's view too; and a tab card's, for a
+  // the waiting count may have moved that mission's view too; and a hand-started session's, for a
   // board a session posted.
   if (board && board.mission) broadcastMissions(stream, board.mission);
   else if (board && board.session) broadcastMissions(stream, null);
@@ -3953,7 +3953,7 @@ async function handleMissionFacts(req, res, key, route, home, stream, cache, lis
 }
 
 /** `missions` on the daemon-wide stream: which mission changed and when, `key` null for a
- * change to the tab cards or the watcher (src/sessions.mjs). A subscriber re-reads
+ * change to the hand-started sessions or the watcher (src/sessions.mjs). A subscriber re-reads
  * `GET /api/missions` for the rest. */
 function broadcastMissions(stream, key) {
   stream.broadcast('missions', { key, now: Date.now() });

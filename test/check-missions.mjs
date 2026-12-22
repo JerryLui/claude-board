@@ -2904,14 +2904,11 @@ async function main() {
   for (const [key, action, pick, route, fired, held] of [
     ['FIRE_SENT', 'fire', 0, 'submit', 'round'],
     ['FIRE_RELAYED', 'fire', 0, 'relay', 'round'],
-    ['FIRE_CARD', 'fire', 0, 'card', 'card'],
     ['FIRE_NOT_YET', 'fire', 1, 'submit', null],
     ['MERGE_SENT', 'merge', 0, 'submit', null],
     ['FIRE_NOTED', 'fire', 0, 'submit', null, { note: 'only after the freeze lifts' }],
-    ['FIRE_CARD_NOTED', 'fire', 0, 'card', null, { note: 'does this touch billing?' }],
     ['FIRE_RELAYED_NOTED', 'fire', 0, 'relay', null, { note: 'keep it behind the flag' }],
     ['FIRE_COMMENTED', 'fire', 0, 'submit', null, { comment: 'what about the old rows?' }],
-    ['FIRE_CARD_COMMENTED', 'fire', 0, 'card', null, { comment: 'what about the old rows?' }],
     ['FIRE_BLANK_NOTE', 'fire', 0, 'submit', 'round', { note: '  ' }],
   ]) {
     const how = held ? ` with ${held.note !== undefined ? `the note ${JSON.stringify(held.note)}` : 'a comment in its round'}` : '';
@@ -2926,7 +2923,7 @@ async function main() {
         const comments = held?.comment ? [{ blockId: qid, text: held.comment }] : [];
         const body = route === 'relay'
           ? { round: 1, answers, words: 'fire it' }
-          : { round: 1, action: 'send', answers, comments, ...(route === 'card' ? { via: 'card' } : {}) };
+          : { round: 1, action: 'send', answers, comments };
         const sent = await post(`/api/board/${boardId}/${route === 'relay' ? 'relay' : 'submit'}`, body);
         assert.equal(sent.status, 200, JSON.stringify(sent.body));
         await waitFor(() => stream.saw(key), { what: `a missions event for ${key}` });
@@ -2947,7 +2944,7 @@ async function main() {
     const body = { round: 1, action: 'send', answers: [{ id: qid, status: 'answered', choice: 'Fire /direct', note: '' }], comments: [] };
     assert.equal((await post(`/api/board/${boardId}/submit`, body)).status, 200);
     const first = readMission('FIRE_TWICE', home).fire;
-    assert.equal((await post(`/api/board/${boardId}/submit`, { ...body, via: 'card' })).status, 409);
+    assert.equal((await post(`/api/board/${boardId}/submit`, body)).status, 409);
     assert.deepEqual(readMission('FIRE_TWICE', home).fire, first);
   });
 

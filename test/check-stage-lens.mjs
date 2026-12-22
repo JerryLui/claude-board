@@ -1,39 +1,19 @@
-// The html-stage lens, driven end to end
-// through the DOM stand-in the same way test/check-mermaid-anchor.mjs drives the
-// diagram lens -- the real src/render.mjs markup, the real src/ui.mjs client
-// script, a real click on the real control.
+// The Pull-out (ADR.md entry 120) and the Show full height bar on a stage or a diagram that
+// stands alone, driven through the DOM stand-in: the real src/render.mjs markup, the real
+// src/ui.mjs client script, a real click on the real control.
 //
-// Covers:
-//   - the Pull-out (ADR.md entry 120): every stage and every diagram, wherever
-//     it sits, carries exactly one in its frame's top-right corner, and it opens
-//     the lens; a page board, a failed reference and a diagram that drew nothing
-//     carry none; it stays live on a sent round and in an archive, a click on it
-//     never mints a comment anchor, and comment mode hides it. It is in the
-//     server-rendered markup rather than injected, so an archive carries it in
-//     its own bytes. One row per placement, in the block headed "The Pull-out".
-//   - the stage in the lens receives real pointer input. What that
-//     means for a check with no browser is set out at that check's own comment;
-//     the half that is genuinely assertable here is that nothing on the parent's
-//     side makes the frame inert, asserted against the REAL stylesheet through
-//     the stand-in's cascade resolver rather than against a rule's spelling.
-//   - Esc and a backdrop click both close the lens, and focus goes
-//     back to the control that opened it.
-//   - a standalone stage is otherwise untouched -- the inline frame
-//     stays where it was rendered, and its own click-to-comment gesture still
-//     works after.
+// Every stage and every diagram, wherever it sits, carries exactly one Pull-out in its frame's
+// top-right corner, and it opens that picture at full size; a page board, a failed reference
+// and a diagram that drew nothing carry none; it stays live on a sent round and in an archive,
+// a click on it never mints a comment anchor, and comment mode hides it. It is in the
+// server-rendered markup, so an archive carries it in its own bytes. One row per placement, in
+// the block headed "The Pull-out". A variant option's stage, inert in its card, is live there
+// and has its Pick.
 //
-// The trust-boundary half of this feature -- the lens frame's sandbox attribute,
-// that it never joins the page's '.html-stage' walk, and what happens when that
-// frame speaks on the stage message channel -- lives in
-// test/check-stage-isolation.mjs instead, next to the related checks it
-// belongs with.
-//
-// What this file cannot do, stated rather than faked (QUIRKS.md "The stand-in has
-// no layout"): there is no scrolling, no hit-testing and no pointer-events
-// enforcement here, so "the mock can be SCROLLED in the lens" is not directly
-// observable. This is therefore checked as its preconditions -- a live
-// frame carrying the same document, given a real box by the stylesheet, with no
-// rule making it inert -- and the last mile belongs to a browser.
+// What full size itself does, a picture standing alone included, is
+// test/check-full-size.mjs's; the trust boundary round its Pick is
+// test/check-stage-isolation.mjs's; layout, scrolling and hit-testing are a browser's
+// (test/browser-check-full-size.mjs).
 
 // The rounds here that ask are go pages by their title: a go page keeps its questions in its
 // flow, each picture folding there and each mock an option's own card. A round that asks and
@@ -61,52 +41,16 @@ const MOCK = '<div class="mock" style="height: 2000px"><button>Send</button>'
 // The second block is load-bearing, not padding: a board whose blocks are ONE
 // html block and nothing else is a page board (src/render.mjs's isPageBoard,
 // ADR.md entry 33), which carries no kicker and no Pull-out at
-// all -- the lens it would open is a copy of what already fills the
-// viewport. This file is about the lens on an ORDINARY board's stage, so its
+// all, since it already fills the viewport. This file is about an ORDINARY board's stage, so its
 // fixture has to be an ordinary board. A fixture's shape decides which layout it
 // exercises, the same way QUIRKS.md records it deciding which return path an
 // `ask` fixture exercises.
 const board = createBoard({
-  title: 'SPEC_STAGES -- the stage lens: ready to build',
+  title: 'a stage that stands alone: ready to build',
   blocks: [{ kind: 'html', html: MOCK }, { kind: 'markdown', text: 'context, so this board is not a page board' }],
 });
 const blockId = board.blocks[0].id;
 const pageHtml = renderBoardPage(board);
-
-function stagePullOut(document) {
-  return document.querySelector('.html-block .pull-out');
-}
-
-/** Open the lens on the page's first html stage and hand back its parts. */
-function openStageLens(document) {
-  const btn = stagePullOut(document);
-  assert.ok(btn, 'setup failure: no .pull-out rendered on the html block');
-  btn.dispatchEvent(new StandInEvent('click'));
-  const dlg = document.querySelector('.stage-lens');
-  assert.ok(dlg, 'clicking the Pull-out must open the stage lens dialog');
-  assert.equal(dlg.hasAttribute('open'), true, 'the lens dialog must actually be open after the Pull-out is clicked');
-  return {
-    btn,
-    dlg,
-    body: document.querySelector('.stage-lens .stage-lens-body'),
-    frame: document.querySelector('.stage-lens .stage-lens-frame'),
-  };
-}
-
-/** A board whose question is a choose-between-rendered-variants with one html
- * option -- the case the whole spec exists for, where the inline stage is inert
- * by design and the lens is the only place it becomes usable. */
-function variantBoard() {
-  return createBoard({
-    title: 'SPEC_STAGES -- a variant option opens in the lens: ready to build',
-    blocks: [{
-      kind: 'question',
-      prompt: 'Which mockup?',
-      widget: 'choose-between-rendered-variants',
-      options: [{ label: 'Card A', block: { kind: 'html', html: MOCK } }],
-    }],
-  });
-}
 
 // -------------------------------------------------------------------------------
 
@@ -155,8 +99,7 @@ function everyPlacementBoard() {
 }
 
 /** Each placement, what its frame holds, and where its block sits in the board
- * JSON. The first is the gap the decision started from: a stage inside a
- * question had no way into the lens at all. */
+ * JSON. */
 const PLACEMENTS = [
   { name: 'a stage in a question\'s context', kind: 'stage', id: b => b.blocks[3].context[0].id },
   { name: 'a top-level stage', kind: 'stage', id: b => b.blocks[0].id },
@@ -174,8 +117,8 @@ function blockEl(document, kind, id) {
 
 /** A stand-in mermaid engine that leaves an <svg> in every node it is asked to
  * draw, which is all src/ui.mjs reads back (test/check-mermaid-anchor.mjs's
- * mock, cut to that much). The svg names the block it was drawn for, so a lens
- * holding its clone can be traced back to the diagram that opened it. */
+ * mock, cut to that much). The svg names the block it was drawn for, so a clone
+ * of it can be traced back to the diagram that was opened. */
 function drawingMermaid() {
   return {
     initialize() {},
@@ -199,7 +142,7 @@ async function loadSettled(html, opts = {}) {
 }
 
 for (const placement of PLACEMENTS) {
-  await checkAsync(`Pull-out: ${placement.name} carries exactly one, in its frame's top-right corner, and it opens the lens on that ${placement.kind}`, async () => {
+  await checkAsync(`Pull-out: ${placement.name} carries exactly one, in its frame's top-right corner, and it opens that ${placement.kind} at full size, alone`, async () => {
     const placementBoard = everyPlacementBoard();
     const id = placement.id(placementBoard);
     const document = await loadSettled(renderBoardPage(placementBoard), { mermaid: drawingMermaid() });
@@ -224,38 +167,19 @@ for (const placement of PLACEMENTS) {
     assert.notEqual(computed(control, 'display'), 'none', 'visible outside comment mode, with no hover needed');
 
     click(control);
-    if (placement.kind === 'stage') {
-      const dlg = document.querySelector('.stage-lens');
-      assert.ok(dlg && dlg.hasAttribute('open'), 'clicking the Pull-out must open the stage lens');
-      const frame = dlg.querySelector('.stage-lens-frame');
-      assert.equal(frame.getAttribute('srcdoc'), el.querySelector('.html-stage').getAttribute('srcdoc'),
-        'the lens must show THIS stage -- same srcdoc, byte for byte, as the block\'s own frame');
-      // Full window size: the dialog covers the viewport and the frame fills it.
-      assert.equal(computed(dlg, 'width'), '100vw');
-      assert.equal(computed(dlg, 'height'), '100vh');
-      assert.equal(computed(frame, 'width'), '100%');
-      assert.equal(computed(frame, 'height'), '100%');
-    } else {
-      const dlg = document.querySelector('.diagram-lens');
-      assert.ok(dlg && dlg.hasAttribute('open'), 'clicking the Pull-out must open the diagram lens');
-      const svg = dlg.querySelector('.lens-canvas svg');
-      assert.ok(svg, 'holding a diagram');
-      assert.equal(svg.getAttribute('data-drawn-for'), id, 'and it must be THIS diagram, not another block\'s');
+    assert.equal(document.querySelector('.fs-on'), el, 'the block itself is over the window, where it stands');
+    assert.equal(document.querySelector('.fs-names').hidden, true, 'and it is the one picture there');
+    if (placement.kind === 'diagram') {
+      assert.equal(el.querySelector('.lens-canvas svg').getAttribute('data-drawn-for'), id, 'its zoom and pan hold this diagram, not another block\'s');
+      return;
     }
+    const frame = el.querySelector('.html-stage');
+    assert.equal(computed(frame, 'pointer-events'), 'auto', 'and the mock is live, a variant option\'s too');
+    document.dispatchEvent(new StandInEvent('keydown', { key: 'Escape' }));
+    assert.equal(document.activeElement, control, 'the focus is back on the Pull-out');
+    if (el.closest('.choice-variant')) assert.equal(computed(frame, 'pointer-events'), 'none', 'in its card the mock is inert');
   });
 }
-
-await checkAsync('Pull-out: a rendered-variant option\'s Pull-out opens the lens carrying the Pick control (ADR.md entry 22)', async () => {
-  const placementBoard = everyPlacementBoard();
-  const document = await loadSettled(renderBoardPage(placementBoard));
-  const card = document.querySelector('.choice-variant');
-  assert.ok(card, 'setup failure: no variant card rendered');
-  click(card.querySelector('.pull-out'));
-  assert.ok(document.querySelector('.stage-lens').hasAttribute('open'), 'setup failure: the lens did not open');
-  const pick = document.querySelector('.stage-lens .lens-pick');
-  assert.ok(pick, 'a lens opened from a variant option must carry the Pick control -- the card itself picks on click, so the lens is where the option is read whole and picked');
-  assert.equal(pick.disabled, false, 'live on an open round outside comment mode');
-});
 
 check('Pull-out: server-rendered -- the page\'s own bytes carry exactly one per stage and diagram, naming its block, and none on any wrapper', () => {
   // A standalone archive has to carry the control in its own bytes. Parsed and
@@ -274,7 +198,7 @@ check('Pull-out: a page board carries none -- its stage already fills the window
   assert.equal(document.body.classList.contains('page-board'), true,
     'setup failure: one html block and nothing else must render as a page board');
   assert.equal(document.querySelectorAll('.pull-out').length, 0,
-    'the lens a page board would open is a copy of what already fills the viewport');
+    'a page board already fills the viewport');
 });
 
 check('Pull-out: a stage or a diagram whose reference failed carries none -- there is nothing to open', () => {
@@ -296,7 +220,7 @@ check('Pull-out: a stage or a diagram whose reference failed carries none -- the
     'and only those lose it: every healthy stage beside them keeps its own');
 });
 
-await checkAsync('Pull-out: a diagram that drew no picture carries none -- it would open an empty lens', async () => {
+await checkAsync('Pull-out: a diagram that drew no picture carries none -- there is nothing to open', async () => {
   const placementBoard = everyPlacementBoard();
   const document = await loadSettled(renderBoardPage(placementBoard)); // no engine at all
   for (const p of PLACEMENTS.filter(p => p.kind === 'diagram')) {
@@ -308,22 +232,22 @@ await checkAsync('Pull-out: a diagram that drew no picture carries none -- it wo
     'while every stage keeps its own -- only a diagram depends on the engine');
 });
 
-await checkAsync('Pull-out: in a saved archive every one survives the readonly pass and opens the lens, and the click mints no comment anchor', async () => {
+await checkAsync('Pull-out: in a saved archive every one survives the readonly pass and opens full size, and the click mints no comment anchor', async () => {
   const placementBoard = everyPlacementBoard();
   const document = await loadSettled(renderBoardPage(placementBoard), { protocol: 'file:', mermaid: drawingMermaid() });
   assert.equal(document.body.classList.contains('readonly'), true, 'setup failure: a file: page must be readonly');
   assert.equal(document.querySelector('.comment-btn').disabled, true, 'setup failure: the readonly pass must have disabled the other buttons');
   const controls = document.querySelectorAll('.pull-out');
   assert.equal(controls.length, PLACEMENTS.length, 'setup failure: every placement must still carry its Pull-out');
-  for (const c of controls) assert.equal(c.disabled, false, 'the Pull-out is the lens\'s way in, and the lens is view-only in an archive, not absent');
+  for (const c of controls) assert.equal(c.disabled, false, 'full size is view-only in an archive, not absent');
 
   click(blockEl(document, 'stage', PLACEMENTS[0].id(placementBoard)).querySelector('.pull-out'));
-  assert.equal(document.querySelector('.stage-lens').hasAttribute('open'), true, 'it opens the lens from the archive\'s own bytes');
+  assert.equal(document.body.classList.contains('full-size'), true, 'it opens from the archive\'s own bytes');
   assert.equal(document.querySelectorAll('.comment-form.open').length, 0, 'and opens no comment form');
   assert.equal(document.querySelectorAll('.comment-item.comment-pending').length, 0, 'and queues no comment');
 });
 
-await checkAsync('Pull-out: on a sent round every one stays live and opens the lens, and a click on it mints no comment anchor even with comment mode on', async () => {
+await checkAsync('Pull-out: on a sent round every one stays live and opens full size, and a click on it mints no comment anchor even with comment mode on', async () => {
   const placementBoard = everyPlacementBoard();
   const { document, es } = loadBoardWithEventSource(renderBoardPage(placementBoard), { mermaid: drawingMermaid() });
   await flush(1);
@@ -351,9 +275,10 @@ await checkAsync('Pull-out: on a sent round every one stays live and opens the l
   assert.equal(controls.length, PLACEMENTS.length, 'setup failure: every placement on the sent round must still carry its Pull-out');
   for (const c of controls) assert.equal(c.disabled, false, 'a settled round is where a stage or a diagram gets re-read');
 
+  click(document.querySelector('.outline-nav a.outline-entry[data-round="1"]'));
   const stageControl = blockEl(document, 'stage', PLACEMENTS[0].id(placementBoard)).querySelector('.pull-out');
   click(stageControl);
-  assert.equal(document.querySelector('.stage-lens').hasAttribute('open'), true, 'it opens the lens on the sent round');
+  assert.equal(document.body.classList.contains('full-size'), true, 'it opens on the sent round');
   document.dispatchEvent(new StandInEvent('keydown', { key: 'Escape' }));
 
   // The control is page chrome: even a click that reaches it with comment mode
@@ -367,7 +292,7 @@ await checkAsync('Pull-out: on a sent round every one stays live and opens the l
 
 await checkAsync('Pull-out: comment mode hides every one, and turning it off shows them again', async () => {
   // Hidden so the artifact's own top-right corner stays a comment target while
-  // the reviewer is commenting -- the lens is view-only, so nothing is lost.
+  // the reviewer is commenting -- full size has a Comment of its own, so nothing is lost.
   const placementBoard = everyPlacementBoard();
   const document = await loadSettled(renderBoardPage(placementBoard), { mermaid: drawingMermaid() });
   const controls = document.querySelectorAll('.pull-out');
@@ -643,219 +568,16 @@ await checkAsync('Pull-out: with an overlay scrollbar, or in a browser that cann
 });
 
 // -------------------------------------------------------------------------------
-
-check('the lens frame is a live document running the mock\'s own script, not a picture of one', () => {
-  const document = loadBoard(pageHtml);
-  const lens = openStageLens(document);
-  lens.frame.loadSrcdoc(); // the srcdoc navigation completing, as a browser would
-  assert.equal(lens.frame.contentWindow.__mockRan, 1,
-    'the mock\'s own script must run inside the lens frame -- a stage that cannot run script cannot respond to input either');
-  assert.ok(lens.frame.contentDocument.querySelector('button'),
-    'and the mock\'s own markup must be there to receive that input');
-});
-
-check('the lens\'s copy carries the board\'s theme as data-theme once it has loaded, a lens opened after a theme change starts on the current theme, and a change while it is open reaches the copy (falsify: drop the post from stageLensOpen\'s load listener and the copy carries no data-theme; drop tellStageLensTheme from the theme-change listener and the open copy keeps the old one)', () => {
-  // A mock that keys its palette on data-theme and falls back to
-  // prefers-color-scheme draws its fallback in a copy that was never told, and
-  // that fallback reads light in every stage frame: dark in its block, light in
-  // the lens, on a dark board. What Chrome then paints is
-  // test/browser-check-stage-fold.mjs's self-themed rows; this is the attribute.
-  const document = loadBoard(pageHtml, { theme: true, finish: true });
-  const themeOf = frame => frame.contentDocument.documentElement.getAttribute('data-theme');
-
-  const first = openStageLens(document);
-  first.frame.loadSrcdoc(); // the copy's document loading, as a browser would
-  assert.equal(document.documentElement.hasAttribute('data-theme'), false, 'setup failure: the board must start in System');
-  assert.equal(themeOf(first.frame), 'dark',
-    'the copy must carry the board\'s resolved theme once it has loaded: System, on this stand-in\'s dark OS');
-
-  // A change with the lens closed has no copy to tell, and must not throw.
-  document.dispatchEvent(new StandInEvent('keydown', { key: 'Escape' }));
-  clickThemeToggle(document); // System -> Light
-  assert.equal(document.documentElement.getAttribute('data-theme'), 'light', 'setup failure: the click must have set the board to Light');
-
-  const second = openStageLens(document);
-  second.frame.loadSrcdoc();
-  assert.equal(themeOf(second.frame), 'light', 'a lens opened after the board changed theme must start on the current one');
-
-  clickThemeToggle(document); // Light -> Dark, with the lens open
-  assert.equal(document.documentElement.getAttribute('data-theme'), 'dark', 'setup failure: the click must have set the board to Dark');
-  assert.equal(themeOf(second.frame), 'dark', 'a theme change while the lens is open must reach its copy');
-});
-
-check('nothing in the stylesheet makes the lens frame inert, while a variant option\'s INLINE stage stays inert -- the trust boundary is untouched', () => {
-  // The real cascade, over the real src/styles.mjs text (test/dom-stand-in.mjs's
-  // resolveComputedProperty), not a match against a rule's spelling: this asks
-  // what pointer-events each of the two frames actually computes to -- the
-  // property that decides whether a stage is live or inert.
-  const document = loadBoard(renderBoardPage(variantBoard()));
-  const inline = document.querySelector('.choice-variant .html-stage');
-  assert.ok(inline, 'setup failure: no inline stage inside the variant card');
-  assert.equal(resolveComputedProperty(styles, inline, true, 'pointer-events'), 'none',
-    'a variant option\'s inline stage must stay pointer-events: none -- this rule is pinned verbatim, not merely implied');
-
-  document.querySelector('.choice-variant .pull-out').dispatchEvent(new StandInEvent('click'));
-  const frame = document.querySelector('.stage-lens .stage-lens-frame');
-  assert.ok(frame, 'setup failure: the lens did not open');
-  assert.notEqual(resolveComputedProperty(styles, frame, true, 'pointer-events'), 'none',
-    'the same stage in the lens must NOT be inert -- the lens is where a stage becomes live');
-
-  // And it is given a real box from this side: an iframe's intrinsic size is
-  // 300x150 whatever it holds, so a frame with no CSS size has nowhere to scroll
-  // even in a real browser.
-  assert.equal(resolveComputedProperty(styles, frame, true, 'height'), '100%');
-  assert.equal(resolveComputedProperty(styles, frame, true, 'width'), '100%');
-});
-
-// -------------------------------------------------------------------------------
 //
-// Every close path is this page's own code rather than the browser's, and that is
-// deliberate: the DOM stand-in has no showModal(), no native Esc handling for a
-// dialog and no hit-testing for a backdrop, so a lens that leaned on the browser
-// for any of the three would be uncheckable here (and, for Esc with focus inside
-// a cross-origin frame, unreliable in a browser too -- see wireStageLensChrome's
-// own comment).
-
-check('Esc closes the lens and returns focus to the control that opened it', () => {
-  const document = loadBoard(pageHtml);
-  const lens = openStageLens(document);
-  assert.notEqual(document.activeElement, lens.btn, 'setup failure: focus must not already be on the control, or the assertion below proves nothing');
-
-  document.dispatchEvent(new StandInEvent('keydown', { key: 'Escape' }));
-  assert.equal(lens.dlg.hasAttribute('open'), false, 'Esc must close the lens');
-  assert.equal(document.activeElement, lens.btn, 'and focus must go back to the Pull-out that opened it');
-});
-
-check('a backdrop click closes the lens and returns focus -- both the dialog itself and the surround around the framed stage', () => {
-  for (const targetName of ['dlg', 'body']) {
-    const document = loadBoard(pageHtml);
-    const lens = openStageLens(document);
-    lens[targetName].dispatchEvent(new StandInEvent('click'));
-    assert.equal(lens.dlg.hasAttribute('open'), false, `a click on the ${targetName} must close the lens`);
-    assert.equal(document.activeElement, lens.btn, 'and focus must go back to the Pull-out');
-  }
-});
-
-check('a click on the lens chrome is NOT a backdrop click -- the bar and its title leave the lens open', () => {
-  // Without this, the "backdrop" test above would be satisfied by a lens that
-  // closes on any click anywhere, which would make the pick control checks
-  // below unreachable.
-  const document = loadBoard(pageHtml);
-  const lens = openStageLens(document);
-  document.querySelector('.stage-lens .lens-title').dispatchEvent(new StandInEvent('click'));
-  assert.equal(lens.dlg.hasAttribute('open'), true, 'a click on the bar must not close the lens');
-  document.querySelector('.stage-lens .lens-bar').dispatchEvent(new StandInEvent('click'));
-  assert.equal(lens.dlg.hasAttribute('open'), true, 'nor a click on the bar itself');
-});
-
-check('the close control closes the lens, returns focus, and ends the copy\'s document rather than hiding it', () => {
-  const document = loadBoard(pageHtml);
-  const lens = openStageLens(document);
-  document.querySelector('.stage-lens .lens-btn[data-lens="close"]').dispatchEvent(new StandInEvent('click'));
-  assert.equal(lens.dlg.hasAttribute('open'), false, 'the close control must close the lens');
-  assert.equal(document.activeElement, lens.btn, 'and focus must go back to the Pull-out');
-  assert.equal(document.querySelectorAll('.stage-lens .stage-lens-frame').length, 0,
-    'the frame must be dropped, not merely hidden -- a mock left mounted behind a closed dialog goes on running its own timers');
-});
-
-/** One control of the open mock lens's bar, by its `data-lens` action. */
-function stageLensControl(document, action) {
-  const control = document.querySelector(`.stage-lens .lens-btn[data-lens="${action}"]`);
-  assert.ok(control, `setup failure: the open lens's bar has no ${action} control`);
-  return control;
-}
-
-// The stand-in has no dialog semantics, so where focus lands when the dialog
-// opens is not observable here: the attribute a browser reads for it is.
-check('the mock lens\'s bar reads title, the pick slot, Download, then close, and close alone is marked to take the focus the dialog opens with', () => {
-  const document = loadBoard(pageHtml);
-  openStageLens(document);
-  assert.deepEqual(
-    document.querySelector('.stage-lens .lens-bar').children.map(c => c.getAttribute('data-lens') || c.className),
-    ['lens-title', 'lens-actions', 'download', 'close'],
-  );
-  assert.equal(stageLensControl(document, 'close').hasAttribute('autofocus'), true,
-    'Enter straight after a Pull-out must close the lens');
-  assert.equal(stageLensControl(document, 'download').hasAttribute('autofocus'), false,
-    'and must not save a file');
-});
-
-// A save turns its button off while the file is made, which is as far as this
-// stand-in follows one: the file itself is test/browser-check-download.mjs's.
-check('the mock lens\'s Download shows and starts a save on a live board; in a read-only archive it is hidden and a click on it starts none', () => {
-  const live = loadBoard(pageHtml);
-  openStageLens(live);
-  const liveDownload = stageLensControl(live, 'download');
-  assert.notEqual(computed(liveDownload, 'display'), 'none', 'a live board shows it');
-  liveDownload.dispatchEvent(new StandInEvent('click'));
-  assert.equal(liveDownload.disabled, true, 'a click starts a save, its button off while the file is made');
-
-  const archive = loadBoard(pageHtml, { protocol: 'file:' });
-  assert.equal(archive.body.classList.contains('readonly'), true, 'setup: the page opened from disk is read-only');
-  openStageLens(archive);
-  const download = stageLensControl(archive, 'download');
-  assert.equal(computed(download, 'display'), 'none', 'an archive cannot save a file, so its bar shows no Download');
-  assert.notEqual(computed(stageLensControl(archive, 'close'), 'display'), 'none', 'and still shows close');
-  download.dispatchEvent(new StandInEvent('click'));
-  assert.equal(download.disabled, false, 'a click that reaches it anyway starts no save');
-});
-
-check('closing and reopening works, and a second open while already open is refused rather than stacking frames', () => {
-  const document = loadBoard(pageHtml);
-  const first = openStageLens(document);
-  first.btn.dispatchEvent(new StandInEvent('click')); // already open
-  assert.equal(document.querySelectorAll('.stage-lens .stage-lens-frame').length, 1, 'a second open must not mount a second frame');
-  assert.equal(document.querySelectorAll('.stage-lens').length, 1, 'and must never build a second dialog');
-
-  document.dispatchEvent(new StandInEvent('keydown', { key: 'Escape' }));
-  const second = openStageLens(document);
-  assert.equal(second.dlg, first.dlg, 'the lens is built once and reused');
-  assert.ok(second.frame, 'and reopening must mount the stage again');
-});
-
-// -------------------------------------------------------------------------------
-
-check('the standalone stage stays where it was rendered while the lens is open, and its own click-to-comment gesture works before and after a trip through the lens', () => {
-  const document = loadBoard(pageHtml);
-  enableCommentMode(document);
-  const inline = document.querySelector('.html-block .html-stage');
-  inline.loadSrcdoc();
-
-  const form = document.getElementById('comment-form-' + blockId);
-  inline.contentDocument.querySelector('button').dispatchEvent(new StandInEvent('click'));
-  assert.equal(form.classList.contains('open'), true, 'setup failure: the inline gesture must work to begin with');
-  const refBefore = form.getAttribute('data-anchor-ref');
-
-  // While the lens is open the block keeps its own frame where it was
-  // rendered: the lens shows a second mount, it never moves this one.
-  const lens = openStageLens(document);
-  assert.equal(document.querySelector('.html-block .html-stage'), inline, 'the block must keep its own frame -- the lens must not move it');
-  assert.ok(inline.closest('.stage-wrap'), 'and it must still sit in its own .stage-wrap, beside its pin layer');
-  assert.equal(inline.closest('.stage-lens'), null, 'the block\'s frame must never end up inside the dialog');
-  assert.notEqual(lens.frame, inline, 'the lens shows a second mount, never the block\'s own frame');
-  document.dispatchEvent(new StandInEvent('keydown', { key: 'Escape' }));
-  assert.equal(lens.dlg.hasAttribute('open'), false, 'setup failure: the lens did not close');
-
-  form.classList.remove('open');
-  inline.contentDocument.querySelector('button').dispatchEvent(new StandInEvent('click'));
-  assert.equal(form.classList.contains('open'), true, 'the inline gesture must still work after the lens has been opened and closed');
-  assert.equal(form.getAttribute('data-anchor-ref'), refBefore, 'and mint the same anchor it did before');
-});
-
-// -------------------------------------------------------------------------------
-//
-// "Picking from the lens records the answer and closes the lens in one act."
-// RECORDS is asserted the way this repo already prefers over reaching into
-// private state (test/check-comment-mode.mjs's own note): press Send with a
-// stubbed global fetch and read the answer out of the body that actually gets
-// posted. That is also what proves the pick went through the ONE path every
-// other pick goes through -- selections/collectAnswers -- rather than through a
-// second notion of what is selected that only the lens knows about.
+// A variant option's Pick at full size. RECORDS is asserted the way this repo already
+// prefers over reaching into private state (test/check-comment-mode.mjs's own note):
+// press Send with a stubbed global fetch and read the answer out of the body that
+// actually gets posted.
 
 /** A two-option variants board, both options html so either can be opened. */
 function twoOptionBoard() {
   return createBoard({
-    title: 'SPEC_STAGES -- picking from the lens: ready to build',
+    title: 'picking at full size: ready to build',
     blocks: [{
       kind: 'question',
       prompt: 'Which mockup?',
@@ -896,113 +618,49 @@ function sendAndCapture(document) {
   return captured.body;
 }
 
-function openVariantLens(document, index) {
-  const cards = document.querySelectorAll('.choice-variant');
-  const btn = cards[index].querySelector('.pull-out');
+function openOption(document, index) {
+  const card = document.querySelectorAll('.choice-variant')[index];
+  const btn = card.querySelector('.pull-out');
   assert.ok(btn, 'setup failure: no Pull-out on that option');
   btn.dispatchEvent(new StandInEvent('click'));
-  return { cards, card: cards[index], btn, pick: document.querySelector('.stage-lens .lens-pick') };
+  return { card, btn, pick: document.querySelector('.fs-bar [data-fs="pick"]') };
 }
+const press = el => el.dispatchEvent(new StandInEvent('click'));
 
-check('picking from the lens records the answer -- it reaches the submit body as that option, through the same path every other pick uses', () => {
-  const board = twoOptionBoard();
-  const qid = board.blocks[0].id;
-  const document = loadBoard(renderBoardPage(board));
-  const { card, pick } = openVariantLens(document, 1);
-  assert.ok(pick, 'setup failure: no pick control on a variant option\'s lens');
-
-  pick.dispatchEvent(new StandInEvent('click'));
-
-  assert.equal(card.classList.contains('selected'), true, 'the option must be selected in the card, exactly as a direct click on it would leave it');
-  const answer = sendAndCapture(document).answers.find(a => a.id === qid);
-  assert.ok(answer, 'setup failure: the variant question was not in the collected answers');
-  assert.equal(answer.choice, 'Card B', 'the answer that gets sent must be the option the lens picked');
-  assert.equal(answer.status, 'answered');
-});
-
-check('picking closes the lens in the same act, and hands focus back to the control that opened it', () => {
+check('Pick at full size records its option as the one answer sent, the one picked before it let go, and goes back to the Pull-out', () => {
   const board = twoOptionBoard();
   const document = loadBoard(renderBoardPage(board));
-  const { btn, pick } = openVariantLens(document, 0);
-  pick.dispatchEvent(new StandInEvent('click'));
-
-  const dlg = document.querySelector('.stage-lens');
-  assert.equal(dlg.hasAttribute('open'), false, 'picking must close the lens -- one act, not "pick, then find the close button"');
-  assert.equal(document.querySelectorAll('.stage-lens .stage-lens-frame').length, 0, 'and must end the stage copy, like every other close path');
-  assert.equal(document.activeElement, btn, 'and return focus to the Pull-out, the same as every other close path');
-  assert.equal(document.querySelectorAll('.stage-lens .lens-pick').length, 0, 'the control must not outlive the lens that carried it');
+  const cards = document.querySelectorAll('.choice-variant');
+  press(openOption(document, 0).pick);
+  const second = openOption(document, 1);
+  press(second.pick);
+  assert.deepEqual(cards.map(c => c.classList.contains('selected')), [false, true]);
+  assert.deepEqual([document.body.classList.contains('full-size'), document.activeElement === second.btn], [false, true]);
+  const answer = sendAndCapture(document).answers.find(a => a.id === board.blocks[0].id);
+  assert.deepEqual([answer.status, answer.choice], ['answered', 'Card B']);
 });
 
-check('there is ONE selection per question -- picking B from its lens after A moves the answer rather than adding one', () => {
+check('Pick is off in comment mode, a forced press recording nothing; a sent round and a saved page have none', () => {
   const board = twoOptionBoard();
-  const qid = board.blocks[0].id;
-  const document = loadBoard(renderBoardPage(board));
-
-  const first = openVariantLens(document, 0);
-  first.pick.dispatchEvent(new StandInEvent('click'));
-  assert.equal(first.cards[0].classList.contains('selected'), true, 'setup failure: the first pick did not register');
-
-  const second = openVariantLens(document, 1);
-  second.pick.dispatchEvent(new StandInEvent('click'));
-  assert.equal(second.cards[0].classList.contains('selected'), false, 'the earlier option must be deselected');
-  assert.equal(second.cards[1].classList.contains('selected'), true, 'and the newly picked one selected');
-
-  const answer = sendAndCapture(document).answers.find(a => a.id === qid);
-  assert.equal(answer.choice, 'Card B', 'exactly one choice reaches the submit body, and it is the last one picked');
-});
-
-check('the lens control is a caller, not an authority -- comment mode disables it, and a forced press records nothing', () => {
-  // selectVariant refuses in comment mode, the same as it does for a direct
-  // click on the card (every widget handler in src/ui.mjs stands down while
-  // comment mode is on). The control mirrors that refusal so it never reads as
-  // live while being inert -- and the press is driven anyway here, because the
-  // DOM stand-in does not model a browser refusing to fire a click on a
-  // disabled button (test/check-archive.mjs's own note), which makes this the
-  // one place that difference could hide a real defect.
-  const board = twoOptionBoard();
-  const qid = board.blocks[0].id;
   const document = loadBoard(renderBoardPage(board));
   enableCommentMode(document);
-  const { card, pick } = openVariantLens(document, 0);
-  assert.ok(pick, 'the control must still be present in comment mode -- absent would read as a missing feature');
-  assert.equal(pick.disabled, true, 'and must be disabled, since a pick would be refused');
+  const { card, pick } = openOption(document, 0);
+  assert.deepEqual([pick.hidden, pick.disabled], [false, true]);
+  press(pick);
+  assert.equal(card.classList.contains('selected'), false);
 
-  pick.dispatchEvent(new StandInEvent('click'));
-  assert.equal(card.classList.contains('selected'), false, 'a forced press must record nothing');
-  const answers = sendAndCapture(document).answers.find(a => a.id === qid);
-  assert.ok(!answers || answers.status !== 'answered', 'and nothing may reach the submit body as an answer');
-});
-
-check('a historical option\'s lens carries a disabled control, and a read-only archive\'s carries none at all', () => {
-  const board = twoOptionBoard();
   applySubmit(board, { action: 'send', answers: [], comments: [] }, 1);
-  const pageHtml = renderBoardPage(board);
-
-  // Historical: the card itself is aria-disabled and refuses clicks; the
-  // control says so rather than pretending.
-  const live = loadBoard(pageHtml);
-  const historical = openVariantLens(live, 0);
-  assert.ok(historical.pick, 'a historical option\'s lens still carries the control');
-  assert.equal(historical.pick.disabled, true, 'disabled, because the round is sent and the card refuses a pick too');
-  historical.pick.dispatchEvent(new StandInEvent('click'));
-  assert.equal(historical.card.classList.contains('selected'), false, 'and a forced press records nothing');
-
-  // Read-only (a standalone file: archive): no control at all. There is no
-  // answer to record there -- the send bar is gone and every input is
-  // hard-disabled -- and the diagram lens sets the same precedent by hosting no
-  // comment form in an archive.
-  const archive = loadBoard(pageHtml, { protocol: 'file:' });
-  const cards = archive.querySelectorAll('.choice-variant');
-  cards[0].querySelector('.pull-out').dispatchEvent(new StandInEvent('click'));
-  assert.equal(archive.querySelector('.stage-lens').hasAttribute('open'), true,
-    'the archive\'s lens must still open -- it is a viewer there, not absent');
-  assert.equal(archive.querySelector('.stage-lens .lens-pick'), null, 'but it must carry no pick control');
+  for (const opts of [{}, { protocol: 'file:' }]) {
+    const page = loadBoard(renderBoardPage(board), opts);
+    const { pick: none } = openOption(page, 0);
+    assert.deepEqual([page.body.classList.contains('full-size'), none.hidden], [true, true]);
+  }
 });
 
 // =================================================================================
 // The Show full height bar: live on a sent round and in an archive, and never a
-// comment anchor (ADR.md entry 119). Its own block, beside the lens rows above:
-// the bar is the fold's control, not the lens's. Fit, fold and open themselves
+// comment anchor (ADR.md entry 119). Its own block, beside the rows above:
+// the bar is the fold's control, not full size's. Fit, fold and open themselves
 // are pinned in test/check-stage-isolation.mjs ("stage sizing"); here a stage is
 // folded by a forged report from its own window, the one source the parent
 // trusts, since the stand-in lays nothing out.

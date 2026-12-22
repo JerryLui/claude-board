@@ -380,7 +380,7 @@ await check('the window.mermaid clobber: a DOM element sitting in that slot is n
 // --- the diagram lens ------------------------------
 //
 // "A mermaid block carries a Pull-out (ADR.md entry 120) that opens the diagram
-// in a full-viewport lens: drag pans, scroll zooms, with fit and 1:1 controls."
+// at full size: drag pans, scroll zooms, with fit and 1:1 controls."
 // "A mermaid node can be commented on from inside the lens, and
 // that comment is the same comment as one minted inline -- same anchor, and its
 // pin appears on the inline diagram after Send."
@@ -399,19 +399,16 @@ function findPullOut(document) {
   return document.querySelector('.mermaid-block .pull-out');
 }
 
-/** Open the lens on the page's only diagram and hand back its parts. */
+/** Open the page's only diagram at full size and hand back the lens's parts. */
 function openLens(document) {
   const btn = findPullOut(document);
   assert.ok(btn, 'setup failure: no .pull-out rendered on the mermaid block');
   btn.dispatchEvent(new StandInEvent('click'));
-  const dlg = document.querySelector('.diagram-lens');
-  assert.ok(dlg, 'clicking the Pull-out must open the lens dialog');
-  assert.equal(dlg.hasAttribute('open'), true, 'the lens dialog must actually be open after the Pull-out is clicked');
+  assert.ok(document.body.classList.contains('full-size'), 'clicking the Pull-out must open full size');
   return {
-    dlg,
-    canvas: document.querySelector('.diagram-lens .lens-canvas'),
-    stage: document.querySelector('.diagram-lens .lens-stage'),
-    svg: document.querySelector('.diagram-lens .lens-canvas svg'),
+    canvas: document.querySelector('.fs-on .lens-canvas'),
+    stage: document.querySelector('.fs-on .lens-stage'),
+    svg: document.querySelector('.fs-on .lens-canvas svg'),
   };
 }
 
@@ -429,10 +426,10 @@ function anchorOnForm(document, blockId) {
   };
 }
 
-await check('the Pull-out on a mermaid block opens a lens holding a CLONE of the diagram -- with fit, 1:1 and download controls', async () => {
+await check('the Pull-out on a mermaid block opens it at full size with a CLONE of the diagram to zoom and pan -- with fit and 1:1 controls, a Download, and no names row', async () => {
   const document = loadBoard(pageHtml, { mermaid: mockMermaid() });
   await flush(1);
-  assert.equal(document.querySelectorAll('.diagram-lens').length, 0, 'the lens must not exist before it is asked for -- it is built lazily on the first open');
+  assert.equal(document.querySelectorAll('.lens-stage').length, 0, 'the lens must not exist before it is asked for -- it is built lazily on the first open');
 
   const lens = openLens(document);
   assert.ok(lens.svg, 'the lens canvas must hold an SVG');
@@ -449,12 +446,13 @@ await check('the Pull-out on a mermaid block opens a lens holding a CLONE of the
   assert.notEqual(lens.svg, inlineSvg, 'the lens must show a CLONE, never the live SVG moved out of the block');
   assert.ok(inlineSvg.querySelector(`[id="${idA}"]`), 'the inline diagram must still hold its own nodes -- the lens must not have stolen them');
 
-  const actions = document.querySelectorAll('.diagram-lens .lens-btn').map(b => b.getAttribute('data-lens'));
-  assert.deepEqual(actions, ['fit', 'one', 'download', 'close'], `expected fit, 1:1 and download controls, then close; got ${JSON.stringify(actions)}`);
+  assert.deepEqual(document.querySelectorAll('.fs-zoom .lens-btn').map(b => b.getAttribute('data-lens')), ['fit', 'one']);
+  assert.equal(document.querySelector('.fs-bar [data-fs="download"]').hidden, false);
+  assert.equal(document.querySelector('.fs-names').hidden, true, 'one picture, no names');
   // The percentage readout comes from the applied view, so it doubles as proof
   // that a view was actually applied to the canvas on open.
-  assert.equal(document.querySelector('.diagram-lens .lens-pct').textContent, '100%');
-  assert.match(String(document.querySelector('.diagram-lens .lens-canvas').style.transform || ''), /^translate\(.*\) scale\(1\)$/);
+  assert.equal(document.querySelector('.fs-zoom .lens-pct').textContent, '100%');
+  assert.match(String(document.querySelector('.fs-on .lens-canvas').style.transform || ''), /^translate\(.*\) scale\(1\)$/);
 });
 
 await check('the Pull-out is the ONLY way in -- clicking the diagram itself never opens the lens, in either mode', async () => {
@@ -465,11 +463,11 @@ await check('the Pull-out is the ONLY way in -- clicking the diagram itself neve
   await flush(1);
   assert.equal(document.getElementById('comment-mode-toggle').classList.contains('active'), false, 'setup failure: comment mode must start off');
   findNodeAClickTarget(document).dispatchEvent(new StandInEvent('click'));
-  assert.equal(document.querySelectorAll('.diagram-lens').length, 0, 'with comment mode off, clicking a diagram node must not open the lens');
+  assert.equal(document.body.classList.contains('full-size'), false, 'with comment mode off, clicking a diagram node must not open it');
 
   enableCommentMode(document);
   findNodeAClickTarget(document).dispatchEvent(new StandInEvent('click'));
-  assert.equal(document.querySelectorAll('.diagram-lens').length, 0, 'with comment mode on, clicking a diagram node must comment, not open the lens');
+  assert.equal(document.body.classList.contains('full-size'), false, 'with comment mode on, clicking a diagram node must comment, not open it');
   assert.equal(anchorOnForm(document, blockId).open, true, 'and that click must still open the comment form, exactly as before');
 });
 
@@ -500,23 +498,20 @@ await check('an anchor minted from INSIDE the lens is byte-identical to one mint
     'a lens-minted anchor must be the same anchor an inline click mints -- same kind, same node-id ref, same page-scoped domRef, same hint');
 });
 
-await check('the form a lens comment is typed into is the block\'s OWN form, moved into the lens -- one form, one submit handler, one queue', async () => {
+await check('the form a lens comment is typed into is the block\'s OWN form, on screen beside the lens; Esc gives the page back, and the Pull-out opens it again', async () => {
   const document = loadBoard(pageHtml, { mermaid: mockMermaid() });
   await flush(1);
   enableCommentMode(document);
-  const formBefore = document.getElementById('comment-form-' + blockId);
-  openLens(document);
-  const formDuring = document.getElementById('comment-form-' + blockId);
-  assert.equal(formDuring, formBefore, 'the lens must host the same form element, not a copy of it');
-  assert.equal(document.querySelectorAll('#comment-form-' + blockId).length, 1, 'exactly one form with that id may exist at a time');
-  assert.ok(formDuring.closest('.diagram-lens'), 'while the lens is open the form must live inside it -- a showModal()d dialog makes everything behind it inert');
-
-  document.querySelector('.diagram-lens .lens-btn[data-lens="close"]').dispatchEvent(new StandInEvent('click'));
-  assert.equal(document.querySelector('.diagram-lens').hasAttribute('open'), false, 'the close control must close the lens');
-  const formAfter = document.getElementById('comment-form-' + blockId);
-  assert.equal(formAfter, formBefore, 'closing the lens must give the block back its own form element');
-  assert.ok(formAfter.closest('.comment-area, .mermaid-block'), 'and put it back inside the block it came from');
-  assert.equal(formAfter.closest('.diagram-lens'), null, 'the form must not be left stranded inside the closed dialog');
+  const block = document.querySelector('.mermaid-block');
+  const form = document.getElementById('comment-form-' + blockId);
+  for (let time = 0; time < 2; time++) {
+    openLens(document);
+    assert.equal(document.getElementById('comment-form-' + blockId), form);
+    assert.equal(form.closest('.fs-on'), block, 'the form is inside what is over the window');
+    document.dispatchEvent(new StandInEvent('keydown', { key: 'Escape' }));
+    assert.equal(document.querySelectorAll('.fs-on, .fs-bars, .lens-stage').length, 0, 'nothing of full size is left on the page');
+    assert.equal(form.closest('.mermaid-block'), block);
+  }
 });
 
 await check('a comment minted in the lens lands its pin on the INLINE diagram, positioned on the node that was clicked', async () => {
@@ -571,8 +566,8 @@ await check('the lens draws that same pin too, inside the zoom transform and cou
   form.querySelector('input[type=text]').value = 'pinned in the lens as well';
   form.dispatchEvent(new StandInEvent('submit'));
 
-  const lensCanvas = document.querySelector('.diagram-lens .lens-canvas');
-  const lensLayer = document.querySelector('.diagram-lens .lens-canvas .pin-layer');
+  const lensCanvas = document.querySelector('.fs-on .lens-canvas');
+  const lensLayer = document.querySelector('.fs-on .lens-canvas .pin-layer');
   assert.ok(lensLayer, 'the lens must have a pin-layer of its own');
   assert.equal(lensLayer.parentElement, lensCanvas,
     'the lens pin-layer must be a DIRECT child of .lens-canvas -- INSIDE the transform, so a pan/zoom moves every pin for free rather than needing a pointer-move recompute');
@@ -584,7 +579,7 @@ await check('the lens draws that same pin too, inside the zoom transform and cou
 
 /** The `scale(s)` lensApply last wrote onto the canvas. */
 function lensScale(document) {
-  const t = String(document.querySelector('.diagram-lens .lens-canvas').style.transform || '');
+  const t = String(document.querySelector('.fs-on .lens-canvas').style.transform || '');
   const m = /scale\((-?[\d.]+)\)/.exec(t);
   assert.ok(m, `expected a scale() on the lens canvas, got ${JSON.stringify(t)}`);
   return Number(m[1]);
@@ -610,7 +605,7 @@ await check('a wheel event over the lens actually zooms -- the scale changes, an
   lens.stage.dispatchEvent(new StandInEvent('wheel', { deltaY: -100, clientX: 200, clientY: 200 }));
   const zoomedIn = lensScale(document);
   assert.ok(zoomedIn > start, `a wheel UP must zoom in: ${start} -> ${zoomedIn}`);
-  assert.equal(document.querySelector('.diagram-lens .lens-pct').textContent, Math.round(zoomedIn * 100) + '%',
+  assert.equal(document.querySelector('.fs-zoom .lens-pct').textContent, Math.round(zoomedIn * 100) + '%',
     'the percentage readout must follow the actual scale, not a remembered constant');
 
   lens.stage.dispatchEvent(new StandInEvent('wheel', { deltaY: 100, clientX: 200, clientY: 200 }));
@@ -627,41 +622,6 @@ await check('a double-click on the lens zooms in by 2x about the cursor', async 
   lens.stage.dispatchEvent(new StandInEvent('dblclick', { clientX: 150, clientY: 90 }));
   assert.ok(Math.abs(lensScale(document) - start * 2) < 1e-9,
     `double-click must double the scale: ${start} -> ${lensScale(document)}`);
-});
-
-await check('the dialog\'s own close event tears the lens down -- Esc must not strand the block\'s comment form inside a hidden dialog, permanently', async () => {
-  // The failure this rules out is unrecoverable without a reload, which is why
-  // it gets a check of its own: Esc is handled by the BROWSER, which closes the
-  // <dialog> and only then fires 'close'. With no listener on that event,
-  // lens.open stays true, lensReturnAdopted() never runs, the block's
-  // .comment-form and .comment-target are left behind a now-hidden dialog with
-  // a bare <span class="lens-slot"> standing where they belong -- and lensOpen's
-  // own 'if (l.open) return' re-entry guard then makes the Pull-out dead
-  // for the rest of the page's life. Every other lens check drove the CLOSE
-  // BUTTON, which calls lensTeardown directly and so passes either way.
-  const document = loadBoard(pageHtml, { mermaid: mockMermaid() });
-  await flush(1);
-  const formBefore = document.getElementById('comment-form-' + blockId);
-  const lens = openLens(document);
-  assert.ok(formBefore.closest('.diagram-lens'), 'setup failure: the form was not adopted into the lens');
-  assert.equal(document.querySelectorAll('.lens-slot').length, 2, 'setup failure: expected a placeholder for each adopted element');
-
-  // Exactly what the browser does for Esc: hide the dialog itself, then fire
-  // 'close' -- never lensClose(), which is the path the close BUTTON takes.
-  lens.dlg.removeAttribute('open');
-  lens.dlg.dispatchEvent(new StandInEvent('close'));
-
-  const formAfter = document.getElementById('comment-form-' + blockId);
-  assert.equal(formAfter, formBefore, 'the block must get its own form element back');
-  assert.equal(formAfter.closest('.diagram-lens'), null, 'and it must not be left stranded inside the dialog');
-  assert.equal(document.querySelectorAll('.lens-slot').length, 0, 'every placeholder must have been replaced by the element it stood for');
-
-  // ...and the lens is genuinely reusable afterwards, which is the half the
-  // re-entry guard would otherwise silently take away.
-  const reopened = openLens(document);
-  assert.equal(reopened.dlg.hasAttribute('open'), true, 'the Pull-out must still open the lens after an Esc close');
-  assert.ok(document.getElementById('comment-form-' + blockId).closest('.diagram-lens'),
-    'and the form must be adopted again, exactly as on the first open');
 });
 
 // --- the pan threshold, BEHAVIOURALLY ---------------------
@@ -691,7 +651,7 @@ await check('the dialog\'s own close event tears the lens down -- Esc must not s
  * canvas -- the lens's current pan, read back out of the DOM rather than out of
  * an internal the client script never exposes. */
 function lensPan(document) {
-  const t = String(document.querySelector('.diagram-lens .lens-canvas').style.transform || '');
+  const t = String(document.querySelector('.fs-on .lens-canvas').style.transform || '');
   const m = /^translate\((-?[\d.]+)px, (-?[\d.]+)px\)/.exec(t);
   assert.ok(m, `expected a translate() on the lens canvas, got ${JSON.stringify(t)}`);
   return { x: Number(m[1]), y: Number(m[2]) };
@@ -903,79 +863,29 @@ async function loadReadonlyBoard(html, mermaidMock) {
 }
 
 // That the Pull-out survives the readonly pass at all, for a diagram and a stage
-// alike, is test/check-stage-lens.mjs's archive row; this is the lens it opens.
-/** One control of the open diagram lens's bar, by its `data-lens` action. */
-function lensControl(document, action) {
-  const control = document.querySelector(`.diagram-lens .lens-btn[data-lens="${action}"]`);
-  assert.ok(control, `setup failure: the open lens's bar has no ${action} control`);
-  return control;
-}
-
-await check('readonly: the Pull-out opens the diagram lens in a standalone archive -- fit and 1:1 stay live, its download is there but hidden and disarmed', async () => {
+// alike, is test/check-stage-lens.mjs's archive row, and that the bar offers no
+// comment and no Download there is test/check-full-size.mjs's.
+await check('readonly: fit and 1:1 stay live in a standalone archive', async () => {
   const document = await loadReadonlyBoard(pageHtml, mockMermaid());
-  const btn = findPullOut(document);
-  assert.ok(btn, 'the Pull-out must still be rendered in a standalone archive');
-
-  btn.dispatchEvent(new StandInEvent('click'));
-  const dlg = document.querySelector('.diagram-lens');
-  assert.ok(dlg && dlg.hasAttribute('open'), 'the lens must open in a standalone archive');
-  assert.ok(document.querySelector('.diagram-lens .lens-canvas svg'), 'and show the diagram');
-  assert.deepEqual(
-    document.querySelectorAll('.diagram-lens .lens-btn').map(b => b.getAttribute('data-lens')),
-    ['fit', 'one', 'download', 'close'],
-    'fit and 1:1 are view controls, so they stay live in readonly; download is built into the bar there too, hidden and disarmed',
-  );
-
-  // Live: neither is turned off, and each still moves the view. The stand-in
-  // opens every lens at 100% and fits to 100% (no layout), so the wheel zooms
-  // in first and each control has somewhere to come back from.
-  const pct = () => document.querySelector('.diagram-lens .lens-pct').textContent;
-  const stage = document.querySelector('.diagram-lens .lens-stage');
+  const { stage } = openLens(document);
+  // The stand-in opens every lens at 100% and fits to 100% (no layout), so the
+  // wheel zooms in first and each control has somewhere to come back from.
+  const pct = () => document.querySelector('.fs-zoom .lens-pct').textContent;
   for (const action of ['one', 'fit']) {
-    const control = lensControl(document, action);
+    const control = document.querySelector(`.fs-zoom [data-lens="${action}"]`);
     assert.equal(control.disabled, false, `${action} must not be turned off in an archive`);
     stage.dispatchEvent(new StandInEvent('wheel', { deltaY: -100, clientX: 200, clientY: 200 }));
     assert.notEqual(pct(), '100%', `setup: the wheel zoomed in before ${action}`);
     control.dispatchEvent(new StandInEvent('click'));
     assert.equal(pct(), '100%', `a click on ${action} must change the view in an archive`);
   }
-
-  // Hidden: the archive's stylesheet takes the download out of the bar, read
-  // as a real cascade over it, and leaves a view control showing.
-  const download = lensControl(document, 'download');
-  assert.equal(resolveComputedProperty(styles, download, false, 'display'), 'none',
-    'an archive\'s stylesheet must hide the lens\'s download (body.readonly [data-lens="download"])');
-  assert.notEqual(resolveComputedProperty(styles, lensControl(document, 'fit'), false, 'display'), 'none',
-    'and must leave fit showing');
-
-  // Disarmed: a save turns its button off while the file is made, which is as
-  // far as this stand-in follows one -- no save here reaches a file, so the
-  // file itself is test/browser-check-download.mjs's. A live board is the
-  // control: there the same control shows and the same click starts a save.
-  const live = loadBoard(pageHtml, { mermaid: mockMermaid() });
-  await flush(1);
-  openLens(live);
-  const liveDownload = lensControl(live, 'download');
-  assert.notEqual(resolveComputedProperty(styles, liveDownload, false, 'display'), 'none',
-    'control: a live board shows the lens\'s download');
-  liveDownload.dispatchEvent(new StandInEvent('click'));
-  assert.equal(liveDownload.disabled, true,
-    'control: on a live board a click on download starts a save, its button off while the file is made');
-
-  download.dispatchEvent(new StandInEvent('click'));
-  assert.equal(download.disabled, false, 'a click on download in an archive must start no save, so it saves no file');
 });
 
-await check('readonly: clicking a node inside the lens comments on nothing, and the block\'s form is never moved in there at all', async () => {
+await check('readonly: clicking a node inside the lens comments on nothing', async () => {
   const document = await loadReadonlyBoard(pageHtml, mockMermaid());
   findPullOut(document).dispatchEvent(new StandInEvent('click'));
-  const lensSvg = document.querySelector('.diagram-lens .lens-canvas svg');
+  const lensSvg = document.querySelector('.fs-on .lens-canvas svg');
   assert.ok(lensSvg, 'setup failure: the readonly lens did not render the diagram');
-
-  assert.equal(document.querySelector('.diagram-lens .lens-form-host').children.length, 0,
-    'there is no comment gesture to host a form for in readonly, so nothing is moved into the lens');
-  const form = document.getElementById('comment-form-' + blockId);
-  assert.equal(form.closest('.diagram-lens'), null, 'the block keeps its own form where it was rendered');
 
   lensSvg.querySelector(`[id="${nodeDomId('A', 12)}"]`).children.find(c => c.tagName === 'RECT')
     .dispatchEvent(new StandInEvent('click'));
@@ -1002,7 +912,7 @@ await check('readonly: an archived board still PINS its sent comments inside the
   assert.equal(inlinePins.length, 1, `an archived comment must be pinned on the inline diagram, got ${inlinePins.length}`);
   assert.equal(inlinePins[0].classList.contains('pin-lost'), false, 'and resolved against the live diagram, not lost');
   findPullOut(document).dispatchEvent(new StandInEvent('click'));
-  const lensPins = document.querySelectorAll('.diagram-lens .lens-canvas .pin-layer .anchor-pin');
+  const lensPins = document.querySelectorAll('.fs-on .lens-canvas .pin-layer .anchor-pin');
   assert.equal(lensPins.length, 1, `an archived comment must still be pinned inside the lens, got ${lensPins.length}`);
   assert.equal(lensPins[0].classList.contains('pin-pending'), false, 'a sent comment\'s pin is solid, not hollow');
   assert.equal(lensPins[0].textContent, '1', 'and carries the server\'s own comment number');
