@@ -344,13 +344,14 @@ async function main() {
     ]);
   });
 
-  await check('a blocked job with no process tied to no mission reads ended, never needs you, and leaves 24 hours after its last activity; blocked on a usage limit, a browser sign-in or a question it holds for the PM, tied to an open mission, with its process alive, or listed with no last-activity time it reads needs you', () => {
+  await check('a blocked job with no process is no card once it has been still 24 hours, whatever it is blocked on or tied to, its open question handed on alone; one whose watcher sends no last activity has its day from the snapshot that first listed it; within its day it reads ended, or needs you when it is blocked on what the PM clears or tied to an open mission; with its process alive it stays', () => {
     const at = ms => new Date(ms).toISOString();
     const recent = at(T0 - ENDED_TAB_MS + 60_000);
     const job = (id, fields = {}) => session({ id, pid: null, procStart: null, kind: 'bg', jobId: id.slice(0, 8), status: 'blocked', reason: 'awaiting your yes', lastActiveAt: recent, ...fields });
     const asking = questionBoard({ pid: null, procStart: null, id: 'd0000001-ended' });
-    const { list } = rig();
-    list.replace({
+    const held = questionBoard({ pid: null, procStart: null, id: 'd0000008-question' });
+    const { list, clock } = rig();
+    const snapshot = {
       intervalMs: 30_000,
       sessions: [
         job('d0000001-ended'),
@@ -358,31 +359,39 @@ async function main() {
         job('d0000003-usage-limit', { blockedOn: 'usage-limit', lastActiveAt: at(T0 - 2 * ENDED_TAB_MS) }),
         job('d0000004-sign-in', { blockedOn: 'browser-sign-in' }),
         job('d0000005-tied-open'),
-        job('d0000006-live', { pid: 5800, procStart: '2026-10-29T10:00:00Z' }),
+        job('d0000006-live', { pid: 5800, procStart: '2026-10-29T10:00:00Z', lastActiveAt: at(T0 - 2 * ENDED_TAB_MS) }),
         job('d0000007-older-watcher', { lastActiveAt: undefined }),
         job('d0000008-question', { blockedOn: 'question', lastActiveAt: at(T0 - 2 * ENDED_TAB_MS) }),
+        job('d0000009-limit-today', { blockedOn: 'usage-limit' }),
+        job('d0000010-question-today', { blockedOn: 'question' }),
+        job('e0000001-tied-still', { lastActiveAt: at(T0 - ENDED_TAB_MS) }),
       ],
-    });
-    const tabs = deriveTabs({
-      now: T0,
-      sessions: list.entries(),
-      missions: [{ key: 'OPEN', state: 'waiting', session: { ended: { id: 'd0000005-tied-open' }, leftAt: recent } }],
-      boards: [boardLink(asking)],
-    });
+    };
+    list.replace(snapshot);
+    const left = id => ({ key: `OPEN-${id}`, state: 'waiting', session: { ended: { id }, leftAt: recent } });
+    const stillAsks = [];
+    const derive = more => deriveTabs({ now: clock.t, sessions: list.entries(), missions: ['d0000005-tied-open', 'e0000001-tied-still'].map(left), boards: [asking, held].map(boardLink), ...more });
+    const tabs = derive({ stillAsks });
     assert.deepEqual(tabs.map(t => [t.id, t.state, t.leavesAt]), [
       ['d0000001-ended', 'ended', at(T0 + 60_000)],
-      ['d0000003-usage-limit', 'needs-you', null],
       ['d0000004-sign-in', 'needs-you', null],
       ['d0000005-tied-open', 'needs-you', null],
       ['d0000006-live', 'needs-you', null],
       ['d0000007-older-watcher', 'needs-you', null],
-      ['d0000008-question', 'needs-you', null],
+      ['d0000009-limit-today', 'needs-you', null],
+      ['d0000010-question-today', 'needs-you', null],
     ]);
+    assert.deepEqual(stillAsks, [{ board: held.id, round: 1 }], 'the question of a job that is no card');
     assert.deepEqual(tabs.map(t => [t.id, t.blockedOn, t.lastActiveAt]).filter(([, on]) => on), [
-      ['d0000003-usage-limit', 'usage-limit', at(T0 - 2 * ENDED_TAB_MS)],
       ['d0000004-sign-in', 'browser-sign-in', recent],
-      ['d0000008-question', 'question', at(T0 - 2 * ENDED_TAB_MS)],
+      ['d0000009-limit-today', 'usage-limit', recent],
+      ['d0000010-question-today', 'question', recent],
     ]);
+    for (const [t, want] of [[T0 + ENDED_TAB_MS - 1, ['d0000006-live', 'd0000007-older-watcher']], [T0 + ENDED_TAB_MS, ['d0000006-live']]]) {
+      clock.t = t;
+      list.replace(snapshot);
+      assert.deepEqual(derive().map(tab => tab.id), want, 'listed for a day');
+    }
     list.close();
     assert.deepEqual(tabs[0].rounds, [{ board: asking.id, round: 1 }], 'an ended job keeps its round\'s link, and still never needs you');
   });

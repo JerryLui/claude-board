@@ -13,7 +13,7 @@ import { mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { SECRET_HEADER } from '../src/secret.mjs';
 import { startServer } from '../src/server.mjs';
-import { readBoard, readMission, writeMission } from '../src/store.mjs';
+import { readBoard, readMission, writeBoard, writeMission } from '../src/store.mjs';
 import { flowParts } from '../src/flow.mjs';
 import { missionMarks } from '../src/mission-marks.mjs';
 import { PHASES, STORED_STATES } from '../src/missions.mjs';
@@ -532,6 +532,29 @@ async function main() {
         Object.defineProperty(globalThis, 'navigator', field);
         tab.restoreFetch();
       }
+    });
+
+    await check('a background job still for a day is no card and no line, whatever it stopped at, and a question it asked on a board outside any mission keeps its own card, its wait lapsed, until it is answered', async () => {
+      const at = { pid: 50009, procStart: START };
+      await list([session('f0000001-asked', { ...at, status: 'idle', name: 'Job, asking' })]);
+      const { boardId } = await board({ title: 'Asked by a job', blocks: [ASK('Which shelf?')], session: at });
+      const stored = readBoard(boardId, home);
+      stored.rounds[0].awaitDeadline = ago(60);
+      writeBoard(stored, home);
+      await list([session('f0000001-asked', { name: 'Job, asking', blockedOn: 'question', lastActiveAt: ago(25 * 60) }),
+        session('f0000002-limit', { name: 'Job, at a limit', blockedOn: 'usage-limit', lastActiveAt: ago(25 * 60) })]);
+      const seen = async () => {
+        let said;
+        await bothPaints(async doc => {
+          assert.equal(cards(doc).length, JSON.parse((await get('/api/waiting')).body).onYou, 'the bar counts the cards');
+          const round = cardOf(doc, 'question', 'data-round', `${boardId}#1`);
+          said = [doc.querySelectorAll('[data-session]').length, round && [titleIn(round), ...rowsIn(round)]];
+        });
+        return said;
+      };
+      assert.deepEqual(await seen(), [0, ['Asked by a job', ['1 question', [['Answer', `/b/${boardId}#round:1`]]]]]);
+      await post(`/api/board/${boardId}/submit`, { round: 1, answers: [{ id: 'q1', status: 'answered', choice: 'Yes', note: '' }] });
+      assert.deepEqual(await seen(), [0, null]);
     });
   } finally {
     started.server.close();

@@ -363,7 +363,7 @@ async function main() {
       });
     }
 
-    await check('a session whose blocked job ended reads ended with when it leaves, never needs you; one quiet 24 hours is gone; one blocked on a usage limit, a browser sign-in or a question needs you and says on what', async () => {
+    await check('a session whose blocked job ended reads ended with when it leaves, never needs you; one quiet 24 hours is gone, blocked on a question or not; one blocked today on a usage limit, a browser sign-in or a question needs you and says on what', async () => {
       const missionsRead = async () => JSON.parse((await rawRequest(port, 'GET', '/api/missions', { headers: { [SECRET_HEADER]: SECRET } })).body);
       const before = (await missionsRead()).counts;
       const ago = ms => new Date(Date.now() - ms).toISOString();
@@ -374,7 +374,8 @@ async function main() {
         job('e0000002-a-day-quiet', { lastActiveAt: ago(24 * 3600_000 + 1000) }),
         job('e0000003-usage-limit', { blockedOn: 'usage-limit', reason: 'weekly limit' }),
         job('e0000004-sign-in', { blockedOn: 'browser-sign-in', reason: 'sign in in Chrome' }),
-        job('e0000005-question', { blockedOn: 'question', lastActiveAt: ago(25 * 3600_000), reason: 'reply yes to merge' }),
+        job('e0000005-question', { blockedOn: 'question', reason: 'reply yes to merge' }),
+        job('e0000006-old-question', { blockedOn: 'question', lastActiveAt: ago(25 * 3600_000), reason: 'reply yes to merge' }),
       ] })).status, 200);
       try {
         const { counts: after, tabs, now } = await missionsRead();
