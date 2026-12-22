@@ -2596,7 +2596,7 @@ export function stageAgentScript(page = null) {
     if (now && strayed) return;
     strayed = false;
     var el = (of === 'parts' ? marked('data-part') : headings())[at];
-    landing = now && el ? { el: el, until: Date.now() + LANDING_MS } : null;
+    landing = now && el ? { el: el, until: performance.now() + LANDING_MS } : null;
     if (el) bringTo(frameScrollBoxes(el), el.getBoundingClientRect().top - 12, now ? 'instant' : 'smooth');
   }
   // The part full size was on its way to as the reader left it keeps the top while this frame takes
@@ -2604,7 +2604,7 @@ export function stageAgentScript(page = null) {
   // reader who moved on their own since the board asked for the part keeps the place they took.
   var LANDING_MS = 1000, landing = null, strayed = false;
   function keepLanded() {
-    if (landing && Date.now() < landing.until) bringTo(frameScrollBoxes(landing.el), landing.el.getBoundingClientRect().top - 12, 'instant');
+    if (landing && performance.now() < landing.until) bringTo(frameScrollBoxes(landing.el), landing.el.getBoundingClientRect().top - 12, 'instant');
   }
   window.addEventListener('resize', keepLanded);
   document.addEventListener('scroll', keepLanded, true);
