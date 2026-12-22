@@ -330,6 +330,8 @@ export const SHOW_CSS = `
 body.showing { --show-top: calc(62px + env(safe-area-inset-top, 0px)); --show-foot: calc(78px + env(safe-area-inset-bottom, 0px)); overflow: hidden; }
 body.showing .board-shell > :not(.blocks), body.showing .round-current > :not(.show-cur) { display: none !important; }
 body.showing .board-shell { position: static; }
+/* hidden in its place, so the page comes back as wide as it was left */
+body.showing .outline { visibility: hidden; }
 body.showing .round.round-current { position: fixed; z-index: 1; inset: var(--show-top) 0 var(--show-foot); display: block; margin: 0; }
 .round .show-cur.block { height: 100%; margin: 0; overflow-y: auto; animation: show-in var(--dur) var(--ease); }
 .show-cur:focus, .show-cur .html-stage:focus { outline: none; }
@@ -367,7 +369,7 @@ body.showing:has(.show-cur.strip-block)::before { background: none; }
 .show-key[data-show="hood"] { margin-left: auto; }
 .show-key[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
 .show-key kbd { font: 600 12.5px ui-monospace, "SF Mono", Menlo, monospace; padding: 2px 7px; border-radius: 6px; background: var(--panel-3); color: var(--ink-2); }
-.show-said { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.show-said { position: absolute; top: 0; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 body:has(.round-current[data-page="go"]) .show-bars { --show-k: var(--go); }
 body:has(.round-current[data-page="landing"]) .show-bars { --show-k: var(--land); }
 @media (min-width: 1600px) { .show-names button { font-size: 16px; } .show-names.show-many button:not([aria-current]) { font-size: 0; } }

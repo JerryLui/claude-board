@@ -3437,7 +3437,7 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
 .ask-picture { margin-top: var(--space-4); }
 .ask-picture-name { margin: 0 0 var(--space-2); font-size: 14.5px; font-weight: 600; color: var(--ink-2); overflow-wrap: anywhere; }
 .ask-image { display: block; max-width: 100%; margin: 0 auto; }
-.ask-tabs { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.ask-tabs { display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 44px; }
 .ask-names { display: flex; gap: 4px; min-width: 0; padding: 4px; border-radius: 13px; overflow-x: auto; scrollbar-width: none; background: var(--panel-2); }
 .ask-tab { flex: 0 0 auto; min-height: 36px; max-width: 26ch; padding: 0 14px; border: 0; border-radius: 10px; font: inherit; font-size: 14.5px;
   color: var(--ink-2); background: none; }
@@ -3447,7 +3447,7 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
 .ask-full { display: inline-flex; flex: none; align-items: center; gap: 8px; min-height: 44px; margin-left: auto; padding: 0 16px; border: 0;
   border-radius: 12px; font: inherit; font-size: 15px; font-weight: 600; color: var(--ink); background: var(--panel-3); }
 .ask-full:hover { background: var(--accent-soft); }
-.ask-full:disabled { visibility: hidden; }
+.ask-full:disabled { display: none; }
 
 :root:has(body.asks-page) { --head-clear: 72px; }
 body.asks-page::before { content: none; }
@@ -3495,6 +3495,7 @@ body.asks-page .round-asks:not(.asks-lead) > .block:not(.ask-question) { positio
 .asks-page .ask-left { gap: 16px; }
 .asks-page .ask-left > *, .asks-page .ask-left > .question-main > * { margin-bottom: 0; }
 .asks-page .ask-question .question-prompt { margin: 0; font-size: 27px; font-weight: 700; line-height: 1.2; letter-spacing: -0.022em; text-wrap: balance; overflow-wrap: anywhere; }
+.asks-page .round .ask-question.is-long .question-prompt { font-size: 19px; line-height: 1.35; letter-spacing: -0.01em; text-wrap: wrap; }
 .asks-page .ask-question .question-explainer { margin-top: 8px; font-size: 16px; line-height: 1.5; color: var(--ink-2); }
 .asks-page .ask-question .question-picks { margin: 6px 0 0; font-size: 14.5px; }
 .asks-page .ask-question .options { gap: 10px; }

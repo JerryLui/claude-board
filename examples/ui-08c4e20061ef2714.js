@@ -5253,7 +5253,7 @@
       show: showStripShot,
     },
     comments: { on: function () { return commentMode; }, set: setCommentMode },
-    left: function () { refreshPins(document); reportStageBand(); },
+    left: function () { outline.placed(); },
   });
 
   // --- wiring, factored so it can run once at hydrate (root = document) and again

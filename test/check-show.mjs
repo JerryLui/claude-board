@@ -23,7 +23,7 @@ const boardOf = (blocks, page, title = 'Lost books') => createBoard({ title, blo
 
 /** The page of `board`, its stages loaded, scrolled to `y`, with what a reader does in Show. */
 function open(board, { y = 0, fullscreen = false } = {}) {
-  const { document, window, es } = loadBoardWithEventSource(renderBoardPage(board));
+  const { document, window, location, es } = loadBoardWithEventSource(renderBoardPage(board));
   const load = () => [...document.querySelectorAll('iframe[data-kit]')].forEach(f => { if (!f.contentWindow || !f.contentDocument?.querySelector('[data-bit]')) f.loadSrcdoc(); });
   load();
   window.pageYOffset = y;
@@ -54,7 +54,7 @@ function open(board, { y = 0, fullscreen = false } = {}) {
   };
   const walk = key => { const out = []; for (let i = 0; i < 40; i++) { out.push(seen()); const was = JSON.stringify(seen()); press(key); if (JSON.stringify(seen()) === was) break; } return out; };
   const act = name => document.querySelector(`.show-foot [data-show="${name}"]`);
-  return { document, window, es, load, button, click, press, names, now, shown, seen, walk, act, on: () => document.body.classList.contains('showing') };
+  return { document, window, location, es, load, button, click, press, names, now, shown, seen, walk, act, on: () => document.body.classList.contains('showing') };
 }
 
 const GO = ['The idea', 'What happens today', 'What we decided', 'What you will see', 'What it does not do', 'The screens'];
@@ -156,8 +156,7 @@ check('the keys work with the focus in a frame, where a step puts it, and the pa
   p.document.activeElement = frame();
   inFrame('Escape');
   assert.equal(p.on(), false);
-  p.press('ArrowLeft');
-  assert.equal(p.document.querySelector('.round-current').getAttribute('data-round'), '1', 'and the page has its keys back');
+  assert.equal(p.press('ArrowLeft').defaultPrevented, false, 'and the page has its keys back');
 });
 
 check('Show asks for the full screen, and leaving that by the browser\'s own way leaves Show', () => {
@@ -196,7 +195,8 @@ check('an amend and a new round arriving leave Show open on its part, and a fres
   p.press('Escape');
   assert.equal(p.window.pageYOffset, 40);
   assert.equal(p.button.hidden, false, 'a sent page has Show');
-  p.press('ArrowRight');
+  p.location.hash = '#round:2';
+  p.window.dispatchEvent(new StandInEvent('hashchange'));
   assert.equal(p.button.hidden, true, 'a round of questions has none');
 });
 

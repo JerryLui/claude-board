@@ -534,11 +534,14 @@ export function kitClient(post, marked) {
     var ways = !g.flow ? [''] : root.clientWidth < NARROW ? ['TB'] : ['LR', 'TB'];
     for (var i = 0; i <= ways.length; i++) {
       var dir = ways[i === ways.length ? 0 : i];
-      if (!g.svgs[dir]) {
+      // A resize asks for a new pass, and drawing alone causes one where scrollbars take room
+      // (the engine measures in the page): what was drawn is kept for the next, or none ends.
+      var drawn = g.svgs;
+      if (!drawn[dir]) {
         engine().initialize(config(g));
         var out = await engine().render('kit-graph-' + (++seq), turned(g.source, dir));
+        drawn[dir] = out.svg;
         if (mine !== pass) return;
-        g.svgs[dir] = out.svg;
       }
       put(g, g.svgs[dir], dir + ' ' + look);
       if (fit(g)) return;

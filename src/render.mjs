@@ -1132,7 +1132,7 @@ function renderQuestionBlock(block, board, commentsByBlock, historical) {
       full: !!p.block && !p.block.error && (p.block.kind === 'html' || p.block.kind === 'mermaid'),
       framed: holdsStage(p.block) || (p.block?.kind === 'question' && questionCarriesStage(p.block)) }));
     return `
-<section class="block question-block ask-question${pictures.length ? ' has-pictures' : ''}${asked.first ? ' is-asked' : ''}" data-block-id="${escAttr(block.id)}" data-block-kind="question" data-widget="${escAttr(block.widget)}">
+<section class="block question-block ask-question${pictures.length ? ' has-pictures' : ''}${asked.first ? ' is-asked' : ''}${block.prompt.length > LONG_PROMPT_CHARS ? ' is-long' : ''}" data-block-id="${escAttr(block.id)}" data-block-kind="question" data-widget="${escAttr(block.widget)}">
   ${questionLayout({ left: `${head}
     <div class="question-main">${widgetHtml}</div>
     ${note}
@@ -1154,6 +1154,9 @@ function renderQuestionBlock(block, board, commentsByBlock, historical) {
   ${cardDetails(block)}
 </section>`;
 }
+
+/** Past this many characters a prompt on a page of its own is set smaller. */
+const LONG_PROMPT_CHARS = 110;
 
 /** Whether `block` is a question a round shows on a page of its own (src/question-page.mjs),
  * as `{ first }`, `first` true for the one such a round opens on; null for any other. A
