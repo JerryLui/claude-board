@@ -365,11 +365,11 @@ async function main() {
         assert.deepEqual(Object.fromEntries(Object.keys(after).filter(k => after[k] !== (before[k] || 0)).map(k => [k, after[k] - (before[k] || 0)])),
           { released: 1, needsYou: 3 });
         const facts = makeMissionFacts(HANG_OUTCOMES, makeTrackStops().esc);
-        assert.deepEqual(tabs.map(t => { const f = facts.sessionFacts(t, Date.parse(now)); return [t.state, f.title, f.folder, f.stopped, f.ended]; }), [
-          ['ended', 'e0000001-ended', 'repo-a', 'Last blocked: awaiting your yes', 'Ended 3 h ago · leaves in 21 h'],
-          ['needs-you', 'e0000003-usage-limit', 'repo-a', 'Blocked: weekly limit', ''],
-          ['needs-you', 'e0000004-sign-in', 'repo-a', 'Blocked: sign in in Chrome', ''],
-          ['needs-you', 'e0000005-question', 'repo-a', 'Blocked: reply yes to merge', ''],
+        assert.deepEqual(tabs.map(t => { const f = facts.sessionFacts(t, Date.parse(now)); return [t.state, f.title, f.folder, t.reason, f.ended]; }), [
+          ['ended', 'e0000001-ended', 'repo-a', 'awaiting your yes', 'Ended 3 h ago · leaves in 21 h'],
+          ['needs-you', 'e0000003-usage-limit', 'repo-a', 'weekly limit', ''],
+          ['needs-you', 'e0000004-sign-in', 'repo-a', 'sign in in Chrome', ''],
+          ['needs-you', 'e0000005-question', 'repo-a', 'reply yes to merge', ''],
         ]);
       } finally {
         await post('/api/sessions', { intervalMs: 600_000, sessions: [] });

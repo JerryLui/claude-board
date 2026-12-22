@@ -1098,7 +1098,7 @@ async function main() {
       });
       const facts = makeMissionFacts(HANG_OUTCOMES, makeTrackStops().esc);
       const missionsRead = async () => JSON.parse((await rawRequest(port, 'GET', '/api/missions', { headers: { [SECRET_HEADER]: SECRET } })).body);
-      const listed = async () => (await missionsRead()).tabs.map(t => { const f = facts.sessionFacts(t, Date.now()); return [t.state, f.title, f.login, f.folder, f.href, f.stopped]; });
+      const listed = async () => (await missionsRead()).tabs.map(t => { const f = facts.sessionFacts(t, Date.now()); return [t.state, f.title, f.folder, t.rounds.map(r => `${r.board}#${r.round}`).join(), t.reason]; });
       const unseen = doc => { const line = doc.querySelector('div#bar-notices p[data-notice="unseen"]'); return line && line.textContent; };
 
       assert.equal((await snapshot([busy, idle, asking, blocked])).status, 200);
@@ -1113,10 +1113,10 @@ async function main() {
         tab = openIndexTab(port, { html: served.body });
         assert.deepEqual([unseen(parseHTML(served.body)), unseen(tab.document)], [null, null], 'the watcher is up');
         assert.deepEqual(await listed(), [
-          ['working', busy.name, 'work', 'repo-a', '', ''],
-          ['waiting', idle.name, 'claude', 'repo-b', '', ''],
-          ['needs-you', asking.name, 'play', 'claude-board', `/b/${round.boardId}#round:1`, ''],
-          ['needs-you', 'Background job bc01dc2a', '', 'repo-c', '', 'Blocked: usage limit nametoken-reason'],
+          ['working', busy.name, 'repo-a', '', null],
+          ['waiting', idle.name, 'repo-b', '', null],
+          ['needs-you', asking.name, 'claude-board', `${round.boardId}#1`, null],
+          ['needs-you', 'Background job bc01dc2a', 'repo-c', '', 'usage limit nametoken-reason'],
         ]);
 
         // The busy tab's process ended: the watcher's next snapshot leaves it out.
