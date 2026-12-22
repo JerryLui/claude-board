@@ -6572,6 +6572,7 @@ export const ui = `
     },
     ask: askPage,
     strip: showStripShot,
+    unfold: function (el) { if (el.classList.contains('folded')) setFoldState(el, false); },
     tell: function (frame, message) {
       if (!isWiredStage(frame)) return false;
       postToStage(frame, message);

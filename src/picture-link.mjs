@@ -30,7 +30,7 @@ export function ringForAMoment(el, offset) {
  * - `find(block)`: the element a block is drawn in, or null; `section()`: the round's;
  * - `figure(block, which)`: the path of a stage's figure in its document, or null;
  * - `ask`: the question page (src/question-page.mjs);
- * - `strip(el, i)`: turns a strip to its screen `i`;
+ * - `strip(el, i)`: turns a strip to its screen `i`; `unfold(el)`: opens a text folded short;
  * - `tell(frame, message)`: posts to a stage, false while it has not said it is ready;
  * - `top()`: brings the page's own top on screen; `scrollTo(el)`: brings `el` under the header;
  * - `ring(el)`.
@@ -91,6 +91,7 @@ export function makePictureLink(opts) {
     var strip = el.classList.contains('strip-block');
     if (which && strip) opts.strip(el, which - 1);
     now = { block: block, ref: which && frameOf(el) ? opts.figure(block, which) : null, graph: which && !strip && !frameOf(el) ? which : 0, until: 0 };
+    if (now.graph) opts.unfold(el);
     place();
     if (now && typeof ResizeObserver === 'function') {
       now.sizes = new ResizeObserver(function () {
