@@ -285,6 +285,22 @@ async function main() {
         assert.deepEqual(facts.orderLines((await mission('STOP_ME')).orders, true).lines, ['Stop relayed: the session finishes its step, writes its Handoff and ends']);
       });
 
+      await check('a Stop the daemon refuses, or that never reaches it, says so and can be pressed again', async () => {
+        const { acts, log } = actsHere();
+        assert.equal(await acts.stop('NO_SUCH_MISSION'), false);
+        assert.deepEqual([acts.errors, acts.stopSent, acts.sending, log.reads], [{ NO_SUCH_MISSION: 'Could not send the stop (404)' }, {}, {}, 1]);
+        const reached = [];
+        let down = true;
+        const cut = makeMissionActs(async (url, body) => {
+          if (down) throw new TypeError('Failed to fetch');
+          reached.push([url, body]);
+          return { ok: true, status: 200 };
+        }, () => {}, () => {});
+        assert.deepEqual([await cut.stop('CUT_OFF'), cut.errors, cut.stopSent], [false, { CUT_OFF: 'Failed to fetch' }, {}]);
+        down = false;
+        assert.deepEqual([await cut.stop('CUT_OFF'), cut.errors, cut.stopSent, reached], [true, {}, { CUT_OFF: true }, [['/api/mission/CUT_OFF/order', { kind: 'stop' }]]]);
+      });
+
       await check('a comment goes to its mission\'s session, an empty one nowhere; one the daemon refuses keeps its error until the next act', async () => {
         await liveMission('COMMENT_ME');
         const { acts, log } = actsHere();

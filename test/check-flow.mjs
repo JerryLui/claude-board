@@ -413,6 +413,15 @@ async function main() {
       await bothPaints(doc => assert.deepEqual(rowsIn(cardOf(doc, 'mission', 'data-key', 'ASKS_TWICE')).map(([, buttons]) => buttons), [[['Answer', `/b/${rounds[0].boardId}#question:1:${question}`]]]));
     });
 
+    await check('a card of a mission whose session is gone says so and when it was last seen, once, ahead of what it asks', async () => {
+      await mission('ASKS_GONE');
+      await track('ASKS_GONE', [step('g1', 'click', 'you', { state: 'waiting', reason: 'the window', open: 'https://console.example.com/window' }),
+        step('g2', 'click', 'you', { state: 'waiting', reason: 'the switch', open: 'https://console.example.com/switch' })]);
+      await post('/api/mission/ASKS_GONE/session', { pid: await deadPid() });
+      await bothPaints(doc => assert.deepEqual(cardOf(doc, 'mission', 'data-key', 'ASKS_GONE').querySelectorAll('p.flow-ask-line').map(p => p.textContent),
+        ['Session gone, last seen just now', '1 of 2 · Step g1, the window', '2 of 2 · Step g2, the switch']));
+    });
+
     await check('a question an agent still waits on, on a released mission\'s board or a deleted one\'s, is on the PM; a retired mission\'s is not', async () => {
       const boards = {};
       for (const key of ['FINISHED', 'DELETED', 'CLOSED']) {
