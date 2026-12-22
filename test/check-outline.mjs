@@ -437,6 +437,18 @@ async function main() {
     assert.deepEqual([parts('Shed: ready to build', titled), parts('Shed: landing brief', titled)], [[], []]);
   });
 
+  await check('on a page that asks, a part of what stands before the questions is marked only while that is on screen, and a click on it goes back there', () => {
+    const board = createBoard({ title: 'Shed', blocks: [PICK] });
+    addRound(board, { title: 'Shed: a question', blocks: [note('The yard', { title: 'What we know' }), PICK] });
+    const document = loadBoard(renderBoardPage(board));
+    const seen = () => [document.querySelector('.round-current').classList.contains('asks-lead'), outline(document).querySelectorAll('.outline-part.is-on').map(p => p.textContent)];
+    assert.deepEqual(seen(), [true, ['What we know']]);
+    click(document.querySelectorAll('button.ask-step')[1]);
+    assert.deepEqual(seen(), [false, []]);
+    click(outline(document).querySelector('button.outline-part'));
+    assert.deepEqual(seen(), [true, ['What we know']]);
+  });
+
   await check('a day of another year than the newest round\'s carries its year', () => {
     const board = createBoard({ title: 'Shed', blocks: [PICK] });
     addRound(board, { title: 'Shed: again', blocks: [PICK] });
