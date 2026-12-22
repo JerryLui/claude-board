@@ -220,8 +220,8 @@ export const outlineBootScript = `(function () {
  * - `keys`, `beside`: `{ slim, groups }`, the storage keys, and `OUTLINE_BESIDE_PX`;
  * - `kept`: the page has the browser's storage; `url`: where `refresh` reads the markup again
  *   (GET, the `outlineMarkup` or an empty body), null on a page that hands it to `take`;
- * - `board`, `go(n)`: the board on screen and how it shows its round `n`, neither on a page
- *   that is no board;
+ * - `board`, `go(n, picture)`: the board on screen and how it shows its round `n`, at the block
+ *   `picture` where a picture was pressed; neither on a page that is no board;
  * - `spots()`: the parts of the page on screen that can be placed now, in order,
  *   `[{ name, top }]` in window coordinates; `clear()`: how far under the window's top a part
  *   lands; `scrollTo(top)`: brings that window coordinate there;
@@ -241,7 +241,6 @@ export function makeOutline(opts) {
   var stored = opts.kept;
   var current = null;
   var waits = null;
-  var slim = root.getAttribute('data-outline') === 'slim';
   var asked = false;
   var kept = {};
   // The group holding the page on screen, open whatever is kept until it is closed there.
@@ -254,6 +253,8 @@ export function makeOutline(opts) {
 
   function all(sel, from) { return Array.prototype.slice.call((from || aside).querySelectorAll(sel)); }
   function read(key) { try { return stored ? window.localStorage.getItem(key) : null; } catch (e) { return null; } }
+  // The reader's own choice alone: a page that wants the room is drawn shrunk as served.
+  var slim = read(opts.keys.slim) === 'slim';
   function keep(key, value) {
     try {
       if (!stored) return;
@@ -492,7 +493,7 @@ export function makeOutline(opts) {
       if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button > 0) return;
       ev.preventDefault();
       if (drawerOpen()) draw(false);
-      opts.go(Number(hit.getAttribute('data-round')));
+      opts.go(Number(hit.getAttribute('data-round')), hit.getAttribute('data-picture'));
     });
     if (opener) opener.addEventListener('click', function () { draw(!drawerOpen()); });
     if (shade) shade.addEventListener('click', function () { draw(false); });
