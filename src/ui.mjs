@@ -69,6 +69,7 @@ import { activityMinMs } from './activity.mjs';
 import { graphDrawing, graphInFile, GRAPH_SPACING, kitFaces, kitFile, kitFileStyle, kitPalettes, STAGE_KEYS } from './kit.mjs';
 import { joinStageMarks, stageMarksOf } from './stage-marks.mjs';
 import { showSteps, showClient, SHOW_BARS } from './show.mjs';
+import { commentStops } from './comment-stops.mjs';
 import { FULL_BARS, fullSizeClient } from './full-size.mjs';
 import {
   EXPORT_CSS, PRINT_PAGE_H, decisionRows, exportDate, exportFileName, exportDocument, printScale,
@@ -2179,15 +2180,13 @@ export const ui = `
    * than at a threshold, and the control is fully transparent there
    * (src/styles.mjs), so nothing appears until the fade actually starts. */
   function refreshStageChrome() {
-    // ADR.md entry 40: an ordinary board's own
-    // header condenses off this DOCUMENT's scroll instead
-    // (refreshDocumentScrollChrome, below). Returning here rather than
-    // forcing '--stage-p' to 0 is what keeps the two writers from fighting --
-    // stageAgentScript is the SAME script in every stage, so an ordinary
-    // board's own embedded artifact still posts scroll reports on this
-    // channel, and one arriving after the reader has scrolled the document
-    // itself must not stomp the value that scroll set.
-    if (!document.body.classList.contains('page-board')) return;
+    // Any other board's header is a bar that never condenses (src/styles.mjs), so a flip
+    // off an artifact puts it at rest, the back-to-top control with it.
+    if (!document.body.classList.contains('page-board')) {
+      applyStageProgress(0);
+      if (backToTopBtn) backToTopBtn.classList.remove('visible');
+      return;
+    }
     var frame = document.querySelector('.round-current .html-stage');
     var top = frame && typeof frame.__cbStageTop === 'number' ? frame.__cbStageTop : 0;
     var p = Math.min(1, Math.max(0, top / STAGE_SCROLL_CONDENSE_PX));
@@ -2275,55 +2274,6 @@ export const ui = `
       }
     }
     postToStage(frame, { type: 'band', top: lastTopBand, bottom: bottom });
-  }
-
-  /** ADR.md entry 40: an ordinary board's own
-   * sticky header condenses on THIS document's scroll, off the identical
-   * '--stage-p' the stylesheet ramps every page-board rule on -- just
-   * written from a plain scroll offset instead of a stage's postMessage'd
-   * one, since an ordinary board scrolls itself rather than a fixed-height
-   * stage frame. Gated dynamically (checked on every scroll, not just once at
-   * setup), so a page board that turns into an ordinary one in place (a round
-   * arriving, applyRoundPush) picks this up with no extra wiring -- the exact
-   * counterpart of refreshStageChrome's own gate above, for the reverse
-   * direction. */
-  function refreshDocumentScrollChrome() {
-    if (document.body.classList.contains('page-board')) return;
-    var top = typeof window.pageYOffset === 'number' ? window.pageYOffset
-      : (document.documentElement && typeof document.documentElement.scrollTop === 'number'
-        ? document.documentElement.scrollTop : 0);
-    applyStageProgress(Math.min(1, Math.max(0, top / STAGE_SCROLL_CONDENSE_PX)));
-    // Unlike refreshStageChrome, always forced off rather than derived from
-    // 'p': back-to-top is a page-board affordance only (there is no fixed
-    // 100vh frame here for it to scroll, ADR.md entry 40 -- this ticket
-    // condenses the header, not the frame it floats over). Needed for
-    // goToRound's own call through refreshCondenseChrome above: without this,
-    // flipping FROM a condensed page board TO an ordinary one left the
-    // control visible and offering to scroll a stage that is no longer on
-    // screen -- refreshStageChrome's own early return (above) is what stops
-    // it from being cleared any other way once this document is the one
-    // driving the chrome.
-    if (backToTopBtn) backToTopBtn.classList.remove('visible');
-  }
-  window.addEventListener('scroll', refreshDocumentScrollChrome, { passive: true });
-  // Explicit initial call, the same reasoning measurePillHalf's own comment
-  // below gives: a reader who reloads mid-scroll, or arrives via a '#anchor'
-  // link already partway down the page, must not wait for the NEXT scroll
-  // event to see a condensed header that already matches where they are.
-  refreshDocumentScrollChrome();
-
-  /** The one caller (goToRound, below) that cannot know in advance which of
-   * the two condense mechanisms owns the page it is about to land on: a flip
-   * can go either way, page board to ordinary or back, and ADR.md entry 40's
-   * "the chrome belongs to the page that earned it" has to be true the
-   * instant the flip completes, not only after the next scroll or stage
-   * report arrives. handleStageScroll and the window 'scroll' listener each
-   * already know which mechanism they are (a stage message only ever means
-   * one, a document scroll only ever means the other), so they call their own
-   * function directly and never need this. */
-  function refreshCondenseChrome() {
-    if (document.body.classList.contains('page-board')) refreshStageChrome();
-    else refreshDocumentScrollChrome();
   }
 
   /** The pill's own half-width, handed to the stylesheet so its centred band is
@@ -2769,6 +2719,7 @@ export const ui = `
         if (nid && sentRefs.indexOf(nid) !== -1) node.classList.add('cb-anchor-sent');
       });
     }
+    if (commentMode) setCommentStops(true);
     // A theme switch calls this again for the SAME preEl (a fresh
     // <svg> inside it, not a fresh <pre>), purely to refresh the pins above --
     // the click listener itself must attach exactly once per element, ever,
@@ -4018,6 +3969,7 @@ export const ui = `
     }
     document.body.classList.toggle('comment-mode', commentMode);
     if (!commentMode) clearAnchorHover();
+    setCommentStops(commentMode);
     // The lens rides the same body class for its own
     // node hover/cursor affordance (src/styles.mjs's .lens-canvas rules), so the
     // only thing it needs told directly is what its hint line should now say.
@@ -4037,6 +3989,11 @@ export const ui = `
     // differently-shaped message.
     broadcastStageMode();
   }
+
+  /** The nodes of the page's own diagrams; a stage keeps its own stops (src/render.mjs). */
+  var setCommentStops = (${commentStops.toString()})(function () {
+    return qsa('.mermaid-block svg g', document).filter(function (g) { return g.matches(MERMAID_NODE_SELECTOR) && !g.classList.contains('cb-anchor-sent'); });
+  });
 
   if (modeToggleBtn) {
     modeToggleBtn.addEventListener('click', function () {
@@ -6570,17 +6527,6 @@ export const ui = `
     return outstanding;
   }
 
-  /** Best-known answer to "is the round's own closing rail on screen right now" --
-   * written ONLY by setupSendBarDock's own IntersectionObserver callback, below,
-   * the exact signal that already docks the send bar (one IntersectionObserver
-   * on the closing rail drives both, so the two can never disagree and no
-   * scroll handler is introduced). Defaults to false -- "the rail is not on screen" -- matching
-   * setupSendBarDock's own pre-report default (no '.docked' class until an
-   * intersection actually arrives) and its "no IntersectionObserver at all"
-   * fallback (the bar stays permanently floating): both are exactly the state
-   * this pill assumes too until told otherwise. */
-  var railIntersecting = false;
-
   /** The pill's own count and label, reusing outstandingBlocks -- the send guard's
    * own single source of truth for what is still outstanding (the
    * count "reaches zero exactly when the send guard would no longer arm" for a
@@ -6597,7 +6543,7 @@ export const ui = `
     if (!questionsLeftPill) return;
     var count = outstandingBlocks().length;
     questionsLeftPill.textContent = count + (count === 1 ? ' question left' : ' questions left');
-    questionsLeftPill.classList.toggle('visible', count > 0 && !railIntersecting);
+    questionsLeftPill.classList.toggle('visible', count > 0);
     var total = pageQuestionBlocks().length;
     var asks = total > 0 && askPage.asks(roundSectionEl(currentRound));
     askPage.refresh();
@@ -6985,27 +6931,16 @@ export const ui = `
     // under a reviewer who was still scrolled into the artifact and had not
     // flipped anywhere.
     //
-    // refreshCondenseChrome, not refreshStageChrome directly: a flip can land
-    // on either board type, and refreshStageChrome
-    // alone now only ever answers for a page board -- it deliberately leaves an
-    // ordinary board's own '--stage-p' untouched (see its own comment) so a
-    // stray stage message cannot fight the document-scroll-driven value. Landing
-    // on an ordinary board therefore needs refreshDocumentScrollChrome called
-    // instead, or the header would keep whatever condense state the PREVIOUS
-    // (page-board) page had earned, floating a pill over a column that has
-    // nothing to do with it.
-    refreshCondenseChrome();
-    // The band belongs to the page just flipped TO, same reasoning as
-    // refreshCondenseChrome just above: a page board arriving here needs its
+    refreshStageChrome();
+    // The band belongs to the page just flipped TO, as the chrome above does: a page board arriving here needs its
     // stage topped up, and a round that isn't one is simply ignored by
     // reportStageBand's own page-board gate.
     reportStageBand();
     // The arriving page's end is watched from here, unseen until it reports.
-    if (flipped) { railIntersecting = false; setupSendBarDock(); }
+    if (flipped) setupSendBarDock();
     updateQuestionsLeftPill();
     refreshPins(document);
-    // On disk the read-only banner stands over the header, which would half condense with it
-    // scrolled away.
+    // On disk the read-only banner stands over the header, and is part of the page's top.
     var top = readonly || askPage.asks(section) ? document.querySelector('div.board-shell') : section;
     if (scroll !== false && top && top.scrollIntoView) top.scrollIntoView({ block: 'start' });
   }
@@ -7147,14 +7082,7 @@ export const ui = `
    * elements on the page changes exactly when the set of '.round' sections
    * does -- a round arriving over SSE adds one, a round collapsing into history
    * (markRoundHistory) removes one. No '.round-end' at all (every round sent,
-   * nothing left to reach) leaves the bar in its ordinary floating state.
-   *
-   * This is also the pill's own
-   * signal now: one IntersectionObserver on the closing rail drives both, so
-   * the two can never disagree and no scroll handler is introduced. railIntersecting
-   * (above) is written ONLY here, and updateQuestionsLeftPill is called on every
-   * branch that changes what it should read -- never a second, independent
-   * observer, which is the whole point. */
+   * nothing left to reach) leaves the bar in its ordinary floating state. */
   function setupSendBarDock() {
     if (readonly) return;
     if (!sendBar) return;
@@ -7162,7 +7090,7 @@ export const ui = `
     if (sendBarDockObserver) sendBarDockObserver.disconnect();
     var page = roundSectionEl(currentRound);
     var rail = page ? page.querySelector('.round-end') : null;
-    if (!rail) { sendBar.classList.remove('docked'); railIntersecting = false; updateQuestionsLeftPill(); return; }
+    if (!rail) { sendBar.classList.remove('docked'); return; }
     // The viewport's bottom strip is not free space: '.send-bar' is sticky at
     // 'bottom: 0' and drawn over it, so a default-margin observer flips
     // 'docked' the instant the rail's first pixel enters the viewport -- while
@@ -7180,10 +7108,7 @@ export const ui = `
     var barHeight = sendBarDockHeight = Math.round(sendBar.getBoundingClientRect().height);
     sendBarDockObserver = new IntersectionObserver(function (entries) {
       var entry = entries[0];
-      var intersecting = !!entry && entry.isIntersecting;
-      sendBar.classList.toggle('docked', intersecting);
-      railIntersecting = intersecting;
-      updateQuestionsLeftPill();
+      sendBar.classList.toggle('docked', !!entry && entry.isIntersecting);
     }, { rootMargin: '0px 0px -' + barHeight + 'px 0px' });
     sendBarDockObserver.observe(rail);
   }
