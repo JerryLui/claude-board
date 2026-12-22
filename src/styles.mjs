@@ -352,7 +352,8 @@ export const faviconLink =
  * palette swap). This is also exactly what test/check-pure.mjs's raw-literal
  * check now means by "a token block": a rule whose declarations are all custom
  * properties (plus this one `color-scheme` line). */
-const tokenBlock = (selector, palette, scheme) => `${selector} {
+/** One palette as the custom properties of `selector`. */
+export const tokenBlock = (selector, palette, scheme) => `${selector} {
   color-scheme: ${scheme};
 ${Object.entries(palette).map(([name, value]) => `  ${name}: ${value};`).join('\n')}
 }`;
@@ -3460,7 +3461,7 @@ body.asks-page .board-head .meta { display: none; }
 body.asks-page .head-round { display: flex; min-width: 0; margin-top: 2px; font-size: 12.5px; line-height: 18px; white-space: nowrap; color: var(--muted); }
 body.asks-page .head-round-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 @media (min-width: 561px) { body.asks-page .head-round-state { display: none; } }
-body.asks-page .head-download { display: inline-flex; }
+body.asks-page:not(.readonly) .head-download { display: inline-flex; }
 body.asks-page .round-chips, body.asks-page .round-end, body.asks-page .ask-question .answer-status { display: none; }
 
 body.asks-page:not(.page-board) .send-bar { display: flex; top: 0; bottom: auto; width: 100%; max-width: none; margin: 0; padding: 4px 0 20px; background: linear-gradient(to bottom, var(--bg) 70%, var(--bg-fade-0)); backdrop-filter: none; }
