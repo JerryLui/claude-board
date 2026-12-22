@@ -3159,6 +3159,7 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
 .front-hd small { margin-left: 8px; font-size: 14px; font-weight: 500; letter-spacing: 0; color: var(--muted); }
 .front-alerts { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .front-alerts li { padding: 12px 16px; border-radius: var(--r-lg); font-size: 15px; font-weight: 600; line-height: 1.45; color: var(--warning-ink); background: var(--warning-soft); overflow-wrap: anywhere; }
+.front-alerts li:has(.front-btn) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .front-now { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 18px 40px; margin: 0; }
 .front-now dt { font-size: 14px; font-weight: 600; line-height: 20px; color: var(--muted); }
 .front-now dd { margin: 2px 0 0; font-size: 16px; line-height: 1.5; color: var(--ink); overflow-wrap: anywhere; }

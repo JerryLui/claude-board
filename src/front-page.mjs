@@ -73,14 +73,15 @@ function headPart({ view }) {
     + (view.summary ? `<p class="front-lead">${esc(view.summary)}</p>` : '');
 }
 
-/** What only the PM can put right about its session: `/mission` typed again in its tab, and a
- * call an agent hung on and left. */
+/** What only the PM can put right about its session: `/mission` typed again in its tab, with
+ * the command to copy, and a call an agent hung on and left. */
 function alertsPart({ view, nowMs }) {
   const lines = [];
-  if (view.rejoin) lines.push(['rejoin', missionFacts.rejoinLine(view.rejoin, nowMs), `Since ${view.rejoin.since}`]);
-  for (const h of hangsLeft(view)) lines.push(['hang', missionFacts.hangLine(h, nowMs), `Hung at ${h.at}`]);
+  const command = esc(`/mission ${view.key}`);
+  if (view.rejoin) lines.push([missionFacts.rejoinLine(view.rejoin, nowMs), `Since ${view.rejoin.since}`, `<button type="button" class="front-btn" data-copy="${command}">Copy ${command}</button>`]);
+  for (const h of hangsLeft(view)) lines.push([missionFacts.hangLine(h, nowMs), `Hung at ${h.at}`, '']);
   return lines.length
-    ? `<ul class="front-alerts">${lines.map(([kind, text, title]) => `<li data-alert="${kind}" title="${esc(title)}">${esc(text)}</li>`).join('')}</ul>` : '';
+    ? `<ul class="front-alerts">${lines.map(([text, title, copy]) => `<li title="${esc(title)}">${esc(text)}${copy}</li>`).join('')}</ul>` : '';
 }
 
 function nowPart({ view }) {
@@ -328,10 +329,11 @@ function paintFront(data) {
     var node = frontMount().querySelector('div[data-front="' + p.name + '"]');
     if (!node || node.getAttribute('data-print') === p.print) return;
     var held = document.activeElement;
-    var href = held && held.closest && held.closest('div[data-front="' + p.name + '"]') ? held.getAttribute('href') : null;
+    var does = function (el) { return el.getAttribute('href') || el.getAttribute('data-copy'); };
+    var did = held && held.closest && held.closest('div[data-front="' + p.name + '"]') ? does(held) : null;
     node.innerHTML = p.html;
     node.setAttribute('data-print', p.print);
-    var heir = href && Array.prototype.filter.call(node.querySelectorAll('a[href]'), function (a) { return a.getAttribute('href') === href; })[0];
+    var heir = did && Array.prototype.filter.call(node.querySelectorAll('a[href], button[data-copy]'), function (el) { return does(el) === did; })[0];
     if (heir) heir.focus({ preventScroll: true });
     if (p.name === 'plan') graphFront();
   });
@@ -383,6 +385,10 @@ function onFrontComment(e) {
   var mount = frontMount();
   if (!mount) return;
   frontView = JSON.parse(mount.getAttribute('data-session'));
+  mount.addEventListener('click', function (e) {
+    var copies = e.target && e.target.closest ? e.target.closest('button[data-copy]') : null;
+    if (copies) copyWords(copies);
+  });
   mount.querySelector('div.front-acts').addEventListener('click', onFrontAct);
   mount.querySelector('form.front-comment').addEventListener('submit', onFrontComment);
   graphFront();
