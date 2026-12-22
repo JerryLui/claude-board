@@ -2842,8 +2842,8 @@ body.has-outline .outline { display: flex; flex-direction: column; padding: 14px
 .outline button.outline-part.is-on { color: var(--ink); font-weight: 600; background: var(--panel-3); }
 .outline [data-group="go"] button.outline-part.is-on { background: var(--go-soft); }
 .outline [data-group="landing"] button.outline-part.is-on { background: var(--land-soft); }
-.outline button.outline-shrink { display: flex; align-items: center; gap: 9px; flex: none; min-height: 42px; margin-top: auto; padding: 0 12px;
-  border-radius: 11px; font-size: 14px; color: var(--muted); }
+.outline button.outline-shrink { display: flex; align-items: center; gap: 9px; flex: none; min-height: 44px; margin: auto 0 -6px; padding: 0 12px;
+  position: sticky; bottom: -6px; background: var(--panel); border-radius: 11px; font-size: 14px; color: var(--muted); }
 .outline button.outline-shrink:hover { color: var(--ink); }
 body.readonly .outline-home { display: none; }
 @media (min-width: 1000px) {

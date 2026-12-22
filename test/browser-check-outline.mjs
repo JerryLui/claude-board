@@ -203,6 +203,22 @@ async function main() {
         } finally { await tab.close(); }
       });
 
+      await row('in a window too short for it the outline scrolls by itself, its button stays at its foot, and the round flipped to is brought in sight', async note => {
+        const tab = await open(`${origin}/b/${a}`, { width: 1288, height: 420, theme: 'light' });
+        try {
+          await flip(tab, 1);
+          await flip(tab, 3);
+          const m = await tab.evalPage(`(function () { function b(s) { var r = document.querySelector(s).getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom)]; }
+            var at = document.querySelector('.outline-shrink').getBoundingClientRect();
+            return { scrolled: document.querySelector('aside.outline').scrollTop, entry: b('aside.outline a.is-current'), shrink: b('.outline-shrink'),
+              hit: document.elementFromPoint(at.left + 20, at.top + at.height / 2).closest('.outline-shrink') !== null, page: window.pageYOffset }; })()`);
+          note(JSON.stringify(m));
+          assert.ok(m.scrolled > 0, 'setup: the outline is taller than the window');
+          assert.ok(m.entry[0] >= 0 && m.entry[1] <= m.shrink[0], 'the entry on screen, above the button');
+          assert.deepEqual([m.shrink[1] <= 420, m.hit, m.page], [true, true, 0]);
+        } finally { await tab.close(); }
+      });
+
       await row('a kept shrunk outline is drawn shrunk on the next page, before its script runs', async () => {
         const view = { width: 1288, height: 900, theme: 'dark' };
         const first = await open(`${origin}/b/${a}`, view);

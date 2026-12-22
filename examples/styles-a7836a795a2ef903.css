@@ -2638,7 +2638,7 @@ body.has-outline .outline { display: flex; flex-direction: column; padding: 14px
 .outline-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .outline small { flex: none; font-size: 12.5px; color: var(--muted); white-space: nowrap; }
 .outline-nav { display: flex; flex-direction: column; gap: 2px; }
-.outline-home { display: flex; align-items: center; gap: 11px; min-height: 42px; padding: 0 8px; border-radius: 11px;
+.outline-home { display: flex; align-items: center; gap: 11px; min-height: 44px; padding: 0 8px; border-radius: 11px;
   font-size: 14.5px; font-weight: 600; }
 .outline a.outline-home { color: var(--ink-2); }
 .outline-head { padding: 8px 10px 12px; }
@@ -2692,8 +2692,8 @@ body.has-outline .outline { display: flex; flex-direction: column; padding: 14px
 .outline button.outline-part.is-on { color: var(--ink); font-weight: 600; background: var(--panel-3); }
 .outline [data-group="go"] button.outline-part.is-on { background: var(--go-soft); }
 .outline [data-group="landing"] button.outline-part.is-on { background: var(--land-soft); }
-.outline button.outline-shrink { display: flex; align-items: center; gap: 9px; flex: none; min-height: 42px; margin-top: auto; padding: 0 12px;
-  border-radius: 11px; font-size: 14px; color: var(--muted); }
+.outline button.outline-shrink { display: flex; align-items: center; gap: 9px; flex: none; min-height: 44px; margin: auto 0 -6px; padding: 0 12px;
+  position: sticky; bottom: -6px; background: var(--panel); border-radius: 11px; font-size: 14px; color: var(--muted); }
 .outline button.outline-shrink:hover { color: var(--ink); }
 body.readonly .outline-home { display: none; }
 @media (min-width: 1000px) {

@@ -7446,10 +7446,13 @@
 
   function inSight(el) {
     if (!el) return;
-    var box = aside.getBoundingClientRect();
+    var top = aside.getBoundingClientRect().top;
+    // The Shrink button stays at the foot, over what scrolls; a drawer has none.
+    var foot = shrinker.getBoundingClientRect();
+    var bottom = foot.height > 0 ? foot.top : aside.getBoundingClientRect().bottom;
     var at = el.getBoundingClientRect();
-    if (at.top < box.top) aside.scrollTop -= box.top - at.top + 8;
-    else if (at.bottom > box.bottom) aside.scrollTop += at.bottom - box.bottom + 8;
+    if (at.top < top) aside.scrollTop -= top - at.top + 8;
+    else if (at.bottom > bottom) aside.scrollTop += at.bottom - bottom + 8;
   }
 
   // --- the parts of the page on screen ---

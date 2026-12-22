@@ -81,7 +81,8 @@ const LOOK = n => `(function () {
   var send = document.querySelector('button#send-btn');
   return {
     status: section ? section.getAttribute('data-round-status') : null,
-    owed: !!entry && entry.classList.contains('is-waiting'),
+    // A board of one round has no outline to mark it in.
+    owed: entry ? entry.classList.contains('is-waiting') : !!section && section.getAttribute('data-round-status') === 'open',
     countdown: onScreen === ${n} && countdown && countdown.classList.contains('visible') ? countdown.textContent : '',
     current: onScreen,
     sendLive: !!send && !send.disabled,

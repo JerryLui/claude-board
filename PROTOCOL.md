@@ -163,8 +163,8 @@ board = {
 ```
 
 Answers are keyed at board level rather than nested in rounds; every block carries its own
-`round`, which is what the board's pages group by (ADR 42: a round is a page, reached with
-the pager's chevrons or by name from the pill at the bottom). `status` goes `open` → `sent` on
+`round`, which is what the board's pages group by (ADR 42: a round is a page, reached from
+the outline on its left). `status` goes `open` → `sent` on
 submit and nothing else moves it, so a round that asks nothing — an artifact page, which is not
 sendable at all (ADR 35) — stays `open` for the life of the board, and more than one round can be
 `open` at a time. "The open round" always means the latest one (see `POST /api/board` below). A round's `action` (`'submitted'` |
@@ -837,10 +837,13 @@ GET  /b/:boardId?stages=held        the same page with every stage frame empty a
                                     "SSE events"
 GET  /b/:boardId?stages=<sha>,...   the frames of the stages named alone, no page
                                     around them: a tab's fill of its held frames
-GET  /b/:boardId?track              the page's track bar alone, read off the session
-                                    watcher's snapshot (ADR 168); an empty body when the
-                                    page draws none: a tab's re-read on `missions`. Reads
-                                    the board's summary, not the whole board
+GET  /b/:boardId?outline            the page's outline alone: every round of every board
+                                    its mission links, or of the board itself, and the
+                                    mission's state off the session watcher's snapshot; an
+                                    empty body when the page draws none. A tab's re-read
+                                    on `missions` and on its board's own pushes. Reads
+                                    board summaries, never a whole board. `?track`, the
+                                    read of a page script from before it, answers nothing
 GET  /b/<asset>                     the shared script or stylesheet a page names, by
                                     content-addressed filename (ADR.md entry 70); the
                                     daemon's shared-asset route. Disjoint from the line
@@ -2511,10 +2514,12 @@ event: missions       data: { key, now }      // the daemon-wide one, relayed as
 ```
 
 `missions` is the daemon-wide stream's ("The daemon-wide stream"), relayed so a tab on a stream of
-its own hears it as one on the shared worker does: a page drawing a track bar re-reads it alone
-(`GET /b/:boardId?track`) when `key` is its board's work or null. A connect reads no bar, so a
-step that moved while the tab was away shows at the next `missions` or a reload; a saved copy
-never re-reads.
+its own hears it as one on the shared worker does: a page re-reads its outline alone
+(`GET /b/:boardId?outline`) when `key` is its board's mission or null, and on a board of no mission
+when `key` names one, which may link it. Every write to a board publishes it with its mission's key,
+so a round posted, sent or closed on one board reaches the open pages of every board that mission
+links. A page linked to a mission reads it on a connect too, since the daemon replays none it
+missed; a saved copy never re-reads.
 
 `watcher` is the first thing the stream sends, ahead of any of the others, on every open and
 every reconnect alike: a server-minted id naming this one connection (CONTEXT.md "Watcher"), which
@@ -2723,7 +2728,7 @@ from anything else that might postMessage this window (an extension, devtools, a
 | `parts` | `{ parts, steps }` | where this page's parts (`data-part`) and Show steps (`data-bit`) stand: each a list of `{ top, height }`, in document order and in this document's pixels. Positions alone: the names, and what sits in a `data-own` or `data-hood` element, the board reads from the page it stored. Sent by any stage that names one, with the height report that finds a position changed, and again after each `mode` |
 | `key` | `{ key }` | "this navigation key was pressed while I hold the focus": `ArrowLeft`, `ArrowRight`, `ArrowUp`, `ArrowDown`, `Escape` or `t`. Not sent from a field, a player or an open dialog, with a modifier, or once the page has taken the key itself |
 | `scroll` | `{ top }` | "I am at this offset". Deduplicated on the last reported value |
-| `modal` | `{ open }` | "a modal dialog of mine reaches into your top band" (`true`) or "none does any more" (`false`): a full-size view the mock opens over itself, whose own bar sits where a page board's top strip floats. Sent on each change, and only ever on a page board, since no other stage is told a band. The board marks the stage's block, and takes its top strip away while the mock on screen is marked. Known limit (ADR 152): the report is the stage's word, so a mock's script can post `open: true` with no dialog open and keep the strip hidden while its round is on screen. That costs the strip's own controls only: Send and the pager sit outside it, so the mock decides nothing by it |
+| `modal` | `{ open }` | "a modal dialog of mine reaches into your top band" (`true`) or "none does any more" (`false`): a full-size view the mock opens over itself, whose own bar sits where a page board's top strip floats. Sent on each change, and only ever on a page board, since no other stage is told a band. The board marks the stage's block, and takes its top strip away while the mock on screen is marked. Known limit (ADR 152): the report is the stage's word, so a mock's script can post `open: true` with no dialog open and keep the strip hidden while its round is on screen. That costs the strip's own controls only: Send and the outline sit outside it, so the mock decides nothing by it |
 | `mermaid` | `{ requestId, sources, config }` | "draw these diagrams for me". Sent only by the engine facade a diagram-bearing stage is given, and **repeated under the same `requestId` until answered** (see below) |
 
 `ref` is a `buildSteps`/`stepsToPath` index chain from `document.body`.
