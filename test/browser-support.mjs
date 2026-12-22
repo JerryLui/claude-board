@@ -229,19 +229,20 @@ export async function setSessionCookie(sp, cookie) {
 // osascript stub first on PATH (QUIRKS.md "Any check that boots a daemon will raise
 // real banners"). test/support.mjs's `freePort` picks the port: QUIRKS.md
 // "`CLAUDE_BOARD_PORT=0` silently becomes 7391". `env` adds to the daemon's environment
-// (a short `CLAUDE_BOARD_TIMEOUT_MS`, say).
-export async function startScratchDaemon(tag, { env = {} } = {}) {
-  const home = scratchDir(`${tag}-home-`);
+// (a short `CLAUDE_BOARD_TIMEOUT_MS`, say). `root` is the code it runs, this branch's unless
+// named; a `home` handed in is a store the caller keeps, so `stop` leaves it.
+export async function startScratchDaemon(tag, { env = {}, root = repoRoot, home: kept = null } = {}) {
+  const home = kept || scratchDir(`${tag}-home-`);
   const secretFile = path.join(home, 'secret');
   const secret = randomBytes(32).toString('hex');
   writeFileSync(secretFile, `${secret}\n`, { mode: 0o600 });
   const stubDir = path.join(home, 'stub-bin');
-  mkdirSync(stubDir);
+  mkdirSync(stubDir, { recursive: true });
   writeFileSync(path.join(stubDir, 'osascript'), '#!/bin/sh\nexit 0\n');
   chmodSync(path.join(stubDir, 'osascript'), 0o755);
   const wantPort = await freePort();
 
-  const child = spawn(process.execPath, [path.join(repoRoot, 'bin', 'daemon.mjs')], {
+  const child = spawn(process.execPath, [path.join(root, 'bin', 'daemon.mjs')], {
     env: {
       ...process.env,
       PATH: `${stubDir}:${process.env.PATH}`,
@@ -276,6 +277,7 @@ export async function startScratchDaemon(tag, { env = {} } = {}) {
       if (child.exitCode === null) child.kill('SIGKILL');
     }
     children.delete(child);
+    if (kept) return;
     rmSync(home, { recursive: true, force: true });
     scratchDirs.delete(home);
   }

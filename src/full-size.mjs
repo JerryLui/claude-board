@@ -1,5 +1,6 @@
-// Full size: a question's pictures, or a strip's screens, over the whole window, one at a
-// time, with the way to the others, to the parts of the one in view and back. Its controls
+// Full size: a question's pictures, a strip's screens, or a mock or diagram standing alone,
+// over the whole window, one at a time, with the way to the others, to the parts of the one
+// in view and back. Its controls
 // (`FULL_BARS`), its script (`fullSizeClient`) and its rules (`FULL_CSS`, on src/styles.mjs's
 // tokens).
 //
@@ -39,8 +40,8 @@ export const FULL_BARS = `<div class="fs-bar" role="toolbar" aria-label="Full si
  * `set(on)`), `option(picture)` the button of the option it draws, `pick(option)`, `download(btn, block)`,
  * which with no block takes back what `btn` says of the last one, null where nothing is saved, and `placed(host)`, called once its pictures have another size.
  *
- * It answers `open(host, btn, el)`, `host` a question or a strip and `el` a block of the
- * picture to stand on; `on()`; `leave()`; `refresh()`, to be called whenever the round or its blocks may
+ * It answers `open(host, btn, el)`, `host` a question, a strip or the block of a picture
+ * standing alone, and `el` a block of the picture to stand on; `on()`; `leave()`; `refresh()`, to be called whenever the round or its blocks may
  * have changed; `draw()`, whenever what the bar says may have; `placed()`, a stage was
  * scrolled; and `key(ev)`, true for every key pressed while it is open. */
 export function fullSizeClient(page) {
@@ -49,12 +50,16 @@ export function fullSizeClient(page) {
 
   function all(sel, from) { return [].slice.call(from.querySelectorAll(sel)); }
   function isStrip(host) { return host.classList.contains('strip-block'); }
+  /** Whether `host` is a mock or a diagram standing alone: the one picture there is, and the box
+   * that holds it. */
+  function isAlone(host) { return ['html-block', 'mermaid-block'].some(function (c) { return host.classList.contains(c); }); }
   function hostNow() { return page.block(st.id); }
-  function bodyOf(host) { return host.querySelector(isStrip(host) ? '.strip-row' : '.ask-pictures'); }
+  function bodyOf(host) { return isAlone(host) ? host : host.querySelector(isStrip(host) ? '.strip-row' : '.ask-pictures'); }
   function textOf(el) { return el ? el.textContent.replace(/\s+/g, ' ').trim() : ''; }
 
   /** What there is to look at, in order: `{ name, el }`. */
   function picturesOf(host) {
+    if (isAlone(host)) return [{ name: textOf(host.querySelector('.card-title')) || 'Picture', el: host }];
     var strip = isStrip(host);
     return all(strip ? '.strip-shot' : '.ask-picture', bodyOf(host)).map(function (el, i) {
       return { name: textOf(el.querySelector(strip ? '.strip-shot-title' : '.ask-picture-name')) || 'Screen ' + (i + 1), el: el };
@@ -70,7 +75,10 @@ export function fullSizeClient(page) {
 
   /** The block a picture is, when it is a mock or a diagram; null for text, code, an image and
    * a question. */
-  function drawnIn(el) { return el.querySelector('.question-block') ? null : el.querySelector('.html-block, .mermaid-block'); }
+  function drawnIn(el) {
+    if (isAlone(el)) return el;
+    return el.querySelector('.question-block') ? null : el.querySelector('.html-block, .mermaid-block');
+  }
   function frameOf(el) { var block = drawnIn(el); return block ? block.querySelector('iframe.html-stage') : null; }
   /** What scrolls the picture `el`, null for a mock beside a question, which scrolls itself. */
   function scrollerOf(host, el) { return isStrip(host) ? bodyOf(host) : frameOf(el) ? null : el; }
@@ -148,9 +156,11 @@ export function fullSizeClient(page) {
   function draw() {
     if (!st) return;
     var host = hostNow(), pictures = picturesOf(host), at = atOf(host), el = pictures[at].el, block = drawnIn(el);
-    var title = textOf(host.querySelector(isStrip(host) ? '.card-title' : '.question-prompt')) || 'The screens';
-    act('back').querySelector('span').textContent = title;
-    act('back').setAttribute('aria-label', 'Back to ' + title);
+    var alone = isAlone(host);
+    var title = alone ? '' : textOf(host.querySelector(isStrip(host) ? '.card-title' : '.question-prompt')) || 'The screens';
+    act('back').querySelector('span').textContent = title || 'Back';
+    act('back').setAttribute('aria-label', title ? 'Back to ' + title : 'Back');
+    bars.querySelector('.fs-names').hidden = alone;
     drawRow(bars.querySelector('.fs-names'), pictures.map(function (p) { return p.name; }), at, 'data-fs-picture');
     var before = isStrip(host) && el.querySelector('.strip-before');
     act('before').hidden = !before;
@@ -177,7 +187,9 @@ export function fullSizeClient(page) {
     all('.fs-on', document).forEach(function (old) { if (old !== body) lower(old); });
     if (!body.classList.contains('fs-on')) {
       if (isStrip(host)) host.style.minHeight = host.getBoundingClientRect().height + 'px';
+      if (isAlone(host)) keepSpot(host);
       body.classList.add('fs-on');
+      body.classList.toggle('fs-alone', isAlone(host));
       body.setAttribute('popover', 'manual');
       if (body.showPopover) body.showPopover();
       body.addEventListener('scroll', placed, true);
@@ -187,9 +199,20 @@ export function fullSizeClient(page) {
     if (controls && controls.parentElement !== zoom) zoom.appendChild(controls);
     if (frame) page.post(frame, { type: 'full', on: true });
   }
+  // What stands where a picture standing alone stood, so nothing under it moves: a mock that
+  // slid into the window would lay itself out and say so.
+  var spot = null;
+  function keepSpot(host) {
+    spot = document.createElement('div');
+    spot.style.height = host.getBoundingClientRect().height + 'px';
+    spot.style.margin = window.getComputedStyle ? window.getComputedStyle(host).margin || '' : '';
+    host.parentElement.insertBefore(spot, host);
+  }
   function lower(body) {
+    if (spot) { spot.remove(); spot = null; }
     body.removeEventListener('scroll', placed, true);
     body.classList.remove('fs-on');
+    body.classList.remove('fs-alone');
     body.removeAttribute('popover');
     if (body.parentElement) body.parentElement.style.minHeight = '';
   }
@@ -245,6 +268,7 @@ export function fullSizeClient(page) {
     bars.addEventListener('click', onBars);
     document.body.appendChild(bars);
     document.body.classList.add('full-size');
+    document.body.classList.toggle('fs-lone', isAlone(host));
     mount();
     draw();
     focusPicture();
@@ -270,6 +294,7 @@ export function fullSizeClient(page) {
     bars = null;
     document.body.classList.remove('full-size');
     document.body.classList.remove('fs-has-parts');
+    document.body.classList.remove('fs-lone');
     all('.fs-on', document).forEach(lower);
     if (host) all('iframe.html-stage', body).forEach(function (f) { page.post(f, { type: 'full', on: false }); });
     if (frame) page.post(frame, { type: 'height' });
@@ -285,7 +310,7 @@ export function fullSizeClient(page) {
       }
       if (Math.abs((window.pageYOffset || 0) - y) >= 1) window.scrollTo({ top: Math.max(0, y), left: 0, behavior: 'instant' });
     });
-    var to = host && (strip ? host : host.querySelector('.ask-full'));
+    var to = host && (strip ? host : host.querySelector('.ask-full, .pull-out'));
     if (to) to.focus({ preventScroll: true });
   }
 
@@ -313,7 +338,7 @@ export function fullSizeClient(page) {
     else if (name === 'back') { leave(); return; }
     else if (name === 'pick') { page.pick(page.option(el)); leave(); return; }
     else if (name === 'comment') page.comments.set(!page.comments.on());
-    else if (name === 'download') { page.download(button, drawnIn(el)); return; }
+    else if (name === 'download') { if (page.download) page.download(button, drawnIn(el)); return; }
     else if (name === 'before') {
       var before = el.querySelector('.strip-before'), body = bodyOf(host);
       before.open = !before.open;
@@ -365,10 +390,10 @@ export function fullSizeClient(page) {
 }
 
 export const FULL_CSS = `
-/* --- full size (src/full-size.mjs): a question's pictures or a strip's screens over the whole window --- */
+/* --- full size (src/full-size.mjs): a question's pictures, a strip's screens or a picture standing alone over the whole window --- */
 body.full-size { --fs-top: calc(64px + env(safe-area-inset-top, 0px)); --fs-side: 18px; --fs-foot: calc(18px + env(safe-area-inset-bottom, 0px)); }
 body.full-size.fs-has-parts { --fs-side: 224px; }
-:root:has(body.full-size) { overflow: hidden; }
+:root:has(> body.full-size) { overflow: hidden; }
 /* hidden in its place, so the page comes back as it was left */
 body.full-size > :not(.fs-bars), body.full-size .outline-open, body.full-size .notice { visibility: hidden; }
 body.full-size .fs-on { visibility: visible; position: fixed; z-index: 1; inset: var(--fs-top) var(--fs-side) var(--fs-foot) 18px; width: auto; height: auto; max-width: none; max-height: none;
@@ -385,12 +410,23 @@ body.full-size .fs-on { visibility: visible; position: fixed; z-index: 1; inset:
 .fs-on .ask-picture > .mermaid-block > .card-head { margin-top: 12px; }
 .stage-wrap > .lens-stage { position: absolute; inset: 0; z-index: 2; border-radius: 18px; background: var(--panel); }
 .stage-wrap > .lens-stage:focus { outline: none; }
+/* a picture standing alone brings its card: the mock or diagram takes the window, the way to
+   comment on the whole of it stands under it, and the card's own words stay on the page */
+.fs-on.fs-alone { display: flex; flex-direction: column; box-sizing: border-box; }
+.fs-alone > .stage-wrap { flex: 1; min-height: 0; }
+.fs-alone .stage-wrap .html-stage { height: 100% !important; min-height: 0; max-height: none; border-color: var(--hairline-2); border-radius: 18px; outline: none; pointer-events: auto; }
+.fs-alone > .stage-wrap > pre.mermaid { visibility: hidden; }
+.fs-alone > :is(.card-summary, .card-details, .stage-fold), .fs-alone > .card-head > :not(.comment-btn) { display: none; }
+.fs-alone > .card-head { order: 1; margin: 8px 0 0; }
+.fs-alone > .context-tools { margin: 8px 0 0; }
+.fs-alone > .comment-target, .fs-alone > .comment-form { order: 1; }
+.fs-alone > .comment-list { order: 1; flex: 0 1 auto; max-height: 34%; margin: 8px 0 0; overflow-y: auto; }
 body.full-size .strip-row.fs-on { display: block; overflow-y: auto; overscroll-behavior: contain; }
-.strip-row.fs-on:focus, .fs-on .ask-picture:focus, .fs-on .html-stage:focus { outline: none; }
+.strip-row.fs-on:focus, .fs-alone:focus, .fs-on .ask-picture:focus, .fs-on .html-stage:focus { outline: none; }
 
 .fs-bar { position: fixed; z-index: 2; top: env(safe-area-inset-top, 0px); left: 0; right: 0; height: 64px; box-sizing: border-box; display: flex; align-items: center; gap: 9px; padding: 0 18px; }
 .fs-bar button, .fs-parts button { font: inherit; border: 0; }
-.fs-bar button[hidden] { display: none; }
+.fs-bar button[hidden], .fs-names[hidden] { display: none; }
 .fs-back { display: inline-flex; flex: 0 1 auto; align-items: center; gap: 8px; min-width: 44px; max-width: 20vw; min-height: 44px; padding: 0 10px 0 0; font-size: 15px; font-weight: 600; color: var(--ink-2); background: none; }
 .fs-back:hover { color: var(--ink); }
 .fs-back > svg, .fs-tool > svg, .fs-pick > svg { flex: none; }
@@ -416,7 +452,8 @@ body.full-size .strip-row.fs-on { display: block; overflow-y: auto; overscroll-b
 .fs-parts button { flex: none; min-height: 38px; padding: 8px 13px; border-radius: 10px; font-size: 15px; line-height: 1.35; text-align: left; overflow-wrap: anywhere; color: var(--ink-2); background: none; }
 .fs-parts button:hover { background: var(--panel-2); }
 .fs-parts [aria-current] { font-weight: 600; color: var(--ink); background: var(--panel-2); }
-@media (hover: hover) and (min-width: 1000px) { .fs-parts::after { content: "\\2191 \\2193  next part\\A \\2190 \\2192  next picture\\A Esc  back"; flex: none; padding: 16px 13px; font-size: 13.5px; line-height: 1.7; white-space: pre; color: var(--muted); } }
+@media (hover: hover) and (min-width: 1000px) { .fs-parts::after { content: "\\2191 \\2193  next part\\A \\2190 \\2192  next picture\\A Esc  back"; flex: none; padding: 16px 13px; font-size: 13.5px; line-height: 1.7; white-space: pre; color: var(--muted); }
+  .fs-lone .fs-parts::after { content: "\\2191 \\2193  next part\\A Esc  back"; } }
 .fs-said { position: fixed; top: 0; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (max-width: 1279px) {
   .fs-tool { padding: 0; }
@@ -426,6 +463,8 @@ body.full-size .strip-row.fs-on { display: block; overflow-y: auto; overscroll-b
   body.full-size { --fs-top: calc(112px + env(safe-area-inset-top, 0px)); --fs-side: 10px; --fs-foot: calc(10px + env(safe-area-inset-bottom, 0px)); }
   body.full-size.fs-has-parts { --fs-side: 10px; --fs-foot: calc(62px + env(safe-area-inset-bottom, 0px)); }
   body.full-size .fs-on { left: 10px; }
+  body.full-size.fs-lone { --fs-top: calc(64px + env(safe-area-inset-top, 0px)); }
+  .fs-lone .fs-bar { height: 64px; }
   .fs-bar { height: 112px; display: grid; grid-template-columns: minmax(44px, 1fr) auto minmax(0, max-content); align-content: center; gap: 6px; padding: 0 10px; }
   .fs-back { max-width: none; }
   .fs-pick { max-width: none; min-height: 44px; padding: 0 12px; }

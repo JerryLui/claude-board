@@ -19,7 +19,7 @@
 //   - a fill reads the stages it fills, not every stage on the board;
 //   - the page as served holds every stage outside the round it opens on (ADR 164), the
 //     archived file keeps them all, and a flip reads the arriving round's stages
-//     once, after which a comment, an anchor, Pull-out, the Lens and the frame's height
+//     once, after which a comment, an anchor, Pull-out and the frame's height
 //     work on them as on a stage the page loaded with;
 //   - Download round on such a round waits for the read of its stages, or reads them
 //     again after a read that failed, so its file carries each mock whole;
@@ -492,7 +492,7 @@ async function main() {
       assert.equal(pullOutNote(frame), null, 'setup failure: a note shows before any press');
       const fillsBefore = fills(reads).length;
       click(control);
-      assert.equal(document.querySelector('.stage-lens-frame'), null, 'nothing opens');
+      assert.equal(document.body.classList.contains('full-size'), false, 'nothing opens');
       assert.match(control.getAttribute('title'), /still loading/, 'the control says the stage is still loading');
       assert.equal(control.getAttribute('aria-label'), control.getAttribute('title'), 'to a screen reader too');
       const note = pullOutNote(frame);
@@ -657,7 +657,7 @@ async function main() {
     assert.equal(document.querySelectorAll('iframe.html-stage[data-held]').length, 2, 'and the rounds off screen stay held');
   });
 
-  await check('a flip to a round off screen reads its stages once, and a comment, an anchor, Pull-out, the Lens and the frame\'s height work on a stage filled that way', async () => {
+  await check('a flip to a round off screen reads its stages once, and a comment, an anchor, Pull-out and the frame\'s height work on a stage filled that way', async () => {
     const title = 'A filled stage at work';
     const mock = label => stage(`<div class="mock"><button>${label}</button></div>`);
     const { boardId } = await post({ title, blocks: [mock('First'), { kind: 'markdown', text: 'Round one' }] });
@@ -720,12 +720,10 @@ async function main() {
     assert.equal(pins.length, 1, 'the queued comment has its pin');
     assert.equal(`${pins[0].style.left},${pins[0].style.top}`, `${button.getBoundingClientRect().left}px,${button.getBoundingClientRect().top}px`, 'on the element clicked');
 
-    // Pull-out and the Lens: the control opens the Lens on the stage the fill brought.
-    const pullOut = secondFrame.closest('.html-block').querySelector('.pull-out');
-    click(pullOut);
-    const lens = document.querySelector('.stage-lens-frame');
-    assert.ok(lens, 'Pull-out opens the Lens');
-    assert.equal(lens.getAttribute('srcdoc'), secondFrame.getAttribute('srcdoc'), 'on a copy of the filled stage');
+    // The Pull-out opens the stage the fill brought, where it stands.
+    click(secondFrame.closest('.html-block').querySelector('.pull-out'));
+    assert.ok(secondFrame.closest('.fs-on'), 'Pull-out opens it at full size');
+    document.dispatchEvent(new StandInEvent('keydown', { key: 'Escape' }));
     assert.equal(pullOutNote(secondFrame), null, 'with no still-loading note');
 
     // The frame's height: the filled stage's own report sizes it, folded at the cap.

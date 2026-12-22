@@ -46,8 +46,8 @@
 //
 // A last board, opened live only, holds a page carrying each stage once (src/render.mjs's
 // boardForClient and holdStages): an awaited page board whose ~20 MB stage holds the
-// mp4. Its rows read what the tab loads (the page's copy of the board and the tab's
-// own catch-up read leave the stage out), then pause the clip, press Send, and measure
+// mp4. Its rows post a round while the page still loads and read what the tab loads to show
+// it (the page's copy of the board and the read that catches up leave the stage out), then pause the clip, press Send, and measure
 // the push the tab receives, recorded by name and length as the page hears it, and whether the stage's frame and its paused second survive it.
 
 import assert from 'node:assert/strict';
@@ -217,8 +217,9 @@ const evalAwait = (send, sessionId, expression, { gesture = false } = {}) =>
  * the `data-mock` its markup carries, installing the driver in each. `cookie` is
  * the live board's session cookie, derived from the scratch daemon's own secret
  * (test/browser-support.mjs's `setSessionCookie` says why that is the credential
- * model and not a bypass); an archive needs none. */
-async function openSurface(send, onEvent, url, names, { cookie = null, preload = null } = {}) {
+ * model and not a bypass); an archive needs none. `beforeScript` is done while the page's
+ * own script is held back: the page has its copy of the board and hears no push yet. */
+async function openSurface(send, onEvent, url, names, { cookie = null, preload = null, beforeScript = null } = {}) {
   const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
   const sp = (method, params) => send(method, params, sessionId);
@@ -241,6 +242,17 @@ async function openSurface(send, onEvent, url, names, { cookie = null, preload =
   if (cookie) await setSessionCookie(sp, cookie);
   // Runs in the board's own document before any of its scripts (sendRows' recorder).
   if (preload) await sp('Page.addScriptToEvaluateOnNewDocument', { source: preload });
+  if (beforeScript) {
+    // A script the renderer still holds from an earlier tab is no request to hold back.
+    await sp('Network.setCacheDisabled', { cacheDisabled: true });
+    await sp('Fetch.enable', { patterns: [{ urlPattern: '*/b/ui-*.js' }] });
+    const off = onEvent(async msg => {
+      if (msg.method !== 'Fetch.requestPaused' || msg.sessionId !== sessionId) return;
+      off();
+      await beforeScript();
+      await sp('Fetch.continueRequest', { requestId: msg.params.requestId });
+    });
+  }
   await sp('Page.navigate', { url });
   await withTimeout(loadFired, 20000, `page never fired load: ${url}`);
 
@@ -550,24 +562,36 @@ const PUSH_RECORDER = `(function () {
   };
 })();`;
 
-/** The Send board's rows: the page loads once, and a reviewer who pauses the clip
- * and presses Send has the round the daemon pushes back turn sent around a stage
- * frame that never reloads. */
-async function sendRows({ send, surface, boardId }) {
-  const drive = call => evalAwait(send, surface.stages.get('send'), `window.__cbV.${call}`);
-
-  await row('live ~20 MB Send board: the page loads once -- its #board-data carries no stage, and the tab\'s own catch-up read of the board, made as its event stream connects, is under 1 MB', async note => {
-    const loaded = await waitUntil(() => surface.evalPage(`(function () {
-      var data = document.querySelector('script#board-data[type="application/json"]');
-      var reads = performance.getEntriesByType('resource').filter(function (e) {
-        return e.initiatorType === 'fetch' && e.name.indexOf('/b/${boardId}') !== -1;
-      }).map(function (e) { return e.encodedBodySize; });
-      return { boardData: data.textContent.length, page: document.documentElement.outerHTML.length, reads: reads };
-    })()`), s => s.reads.length > 0, { what: 'the tab\'s catch-up read of the board' });
-    note(`page as parsed: ${loaded.page.toLocaleString('en-US')} chars, #board-data ${loaded.boardData.toLocaleString('en-US')} chars, the catch-up read ${loaded.reads.map(n => n.toLocaleString('en-US')).join(', ')} bytes`);
-    assert.ok(loaded.boardData < 1_000_000, `#board-data holds ${loaded.boardData} chars: the page's copy of the board carries no stage`);
-    assert.ok(loaded.reads.every(n => n < 1_000_000), `the catch-up read ${loaded.reads.join(', ')} bytes: a tab that holds its stages reads none of them again`);
+/** The ~20 MB board opened while a round is posted that its tab hears no push of: the page's
+ * script is held back until the post is answered, as on a slow load. */
+async function missedRow({ send, onEvent, origin, cookie, secret }) {
+  await row('live ~20 MB Send board: its #board-data carries no stage, and a round posted while the page loaded is drawn once its event stream connects, from one read of the board of under 1 MB', async note => {
+    const post = body => postJson(`${origin}/api/board`, body, secret);
+    const { boardId } = await post(SEND_BOARD);
+    const surface = await openSurface(send, onEvent, `${origin}/b/${boardId}`, ['send'],
+      { cookie, beforeScript: () => post({ boardId, title: 'A round beside the stage', blocks: [{ kind: 'markdown', text: 'Posted while the page loaded.' }] }) });
+    try {
+      const loaded = await waitUntil(() => surface.evalPage(`(function () {
+        var reads = performance.getEntriesByType('resource').filter(function (e) {
+          return e.initiatorType === 'fetch' && /\\/b\\/${boardId}\\?stages=/.test(e.name);
+        }).map(function (e) { return e.encodedBodySize; });
+        return { boardData: document.querySelector('script#board-data[type="application/json"]').textContent.length, reads: reads,
+          rounds: document.querySelectorAll('.round').length };
+      })()`), s => s.rounds === 2, { what: 'the missed round on the page' });
+      note(`#board-data ${loaded.boardData.toLocaleString('en-US')} chars, the catch-up read ${loaded.reads.map(n => n.toLocaleString('en-US')).join(', ')} bytes`);
+      assert.ok(loaded.boardData < 1_000_000, `#board-data holds ${loaded.boardData} chars: the page's copy of the board carries no stage`);
+      assert.equal(loaded.reads.length, 1, 'one read catches up');
+      assert.ok(loaded.reads[0] < 1_000_000, `the catch-up read ${loaded.reads[0]} bytes: a tab that holds its stages reads none of them again`);
+    } finally {
+      await surface.close();
+    }
   });
+}
+
+/** The Send board's row: a reviewer who pauses the clip and presses Send has the round
+ * the daemon pushes back turn sent around a stage frame that never reloads. */
+async function sendRows({ send, surface }) {
+  const drive = call => evalAwait(send, surface.stages.get('send'), `window.__cbV.${call}`);
 
   await row('live ~20 MB Send board: the push the tab receives after a Send is under 1 MB, and the stage\'s frame is the same element afterwards, its video still paused at the second it was paused at', async note => {
     assert.ok(await surface.intoView('send'), 'setup failure: no stage frame named send');
@@ -656,13 +680,14 @@ async function main() {
       }
 
       {
+        sink.setPhase('live ~20 MB Send board');
+        await missedRow({ send, onEvent, origin: `http://127.0.0.1:${daemonPort}`, cookie, secret: daemon.secret });
         const posted = await postJson(`http://127.0.0.1:${daemonPort}/api/board`, SEND_BOARD, daemon.secret);
         assert.ok(posted.boardId && posted.url, `daemon did not return a board: ${JSON.stringify(posted)}`);
-        sink.setPhase('live ~20 MB Send board');
         const surface = await openSurface(send, onEvent, `http://127.0.0.1:${daemonPort}${new URL(posted.url).pathname}`, ['send'],
           { cookie, preload: PUSH_RECORDER });
         try {
-          await sendRows({ send, surface, boardId: posted.boardId });
+          await sendRows({ send, surface });
         } finally {
           await surface.close();
         }

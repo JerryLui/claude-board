@@ -162,6 +162,11 @@ function pagesOf(at, origin) {
     for (let i = 1; i < count; i++) full.push([async tab => { await pressKey(tab, 'ArrowRight'); }, `full size, question ${step}, picture ${i + 1}`, false]);
     full.push([async tab => { await pressKey(tab, 'Escape'); }, null]);
   }
+  const alone = [];
+  for (const [what, sel] of [['a diagram', '.mermaid-block .pull-out'], ['a mock', '.html-block .pull-out']]) {
+    alone.push([async tab => { await click(tab, `.round-current > ${sel}`); await tab.until(`document.body.classList.contains('full-size')`, 'full size'); }, `full size of ${what} alone`, true]);
+    alone.push([async tab => { await pressKey(tab, 'Escape'); await tab.until(`!document.body.classList.contains('full-size')`, 'full size left'); }, null]);
+  }
   const answers = [async tab => {
     await click(tab, '.ask-step', 1);
     await click(tab, '.is-asked .btn-defer');
@@ -185,7 +190,7 @@ function pagesOf(at, origin) {
     board('landing', [plain, folds, ...shows.slice(0, 7), unshow, comment]),
     board('questions', [plain, ...asks, outline, shut, ...full, form, answers]),
     board('questions, sent', [plain, asks[0], asks[1]]),
-    board('ordinary', [plain, folds, comment, byKey, form]),
+    board('ordinary', [plain, folds, ...alone, comment, byKey, form]),
     board('ordinary, sent', [plain]),
     board('artifact', [plain, outline, shut, comment]),
     board('artifact, alone', [plain]),

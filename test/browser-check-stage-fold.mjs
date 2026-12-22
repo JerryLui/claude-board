@@ -36,13 +36,12 @@
 // move on its own, and the diagram's tooltip still shows under its node.
 //
 // After those, the default ink: a mock that sets no colour, on its own
-// two boards (an ordinary one, for the stage and the Lens, and a page board),
+// two boards (an ordinary one and a page board),
 // each loaded three times, under an emulated dark OS, under the Dark setting and
 // under a light OS. Its text, link, input and button have to read 4.5:1 or
 // better and its empty area has to show the artboard, all read off a
 // screenshot's pixels. Beside it in each of the three loads, a mock that themes
-// itself off data-theme: it has to draw the board's side of its own palette on
-// its stage and in the Lens's copy, which the board tells the theme too.
+// itself off data-theme: it has to draw the board's side of its own palette.
 
 import assert from 'node:assert/strict';
 import { inflateSync } from 'node:zlib';
@@ -1126,10 +1125,7 @@ const INK_PASSES = [
   { label: 'dark, the Dark setting on a light OS', os: 'light', setting: 'dark', theme: 'dark' },
   { label: 'light, System on a light OS', os: 'light', setting: null, theme: 'light' },
 ];
-const INK_SURFACES = { stage: 'an ordinary stage', lens: 'the Lens', page: "a page board's stage" };
-// How long a read of the Lens's copy waits for the board to tell it the theme
-// before reading what it drew untold.
-const LENS_TOLD_WITHIN_MS = 5000;
+const INK_SURFACES = { stage: 'an ordinary stage', page: "a page board's stage" };
 
 /** An 8-bit RGB or RGBA, non-interlaced PNG (what Page.captureScreenshot writes)
  * as a pixel reader. */
@@ -1201,13 +1197,8 @@ function coloursIn(png, scale, box) {
 /** One framed stage, read: each probe's ink and what is behind it, the empty
  * area's colours, and what the frame's own document was told. `frameSel` names
  * the iframe in the board, `sid` its own Chrome target.
- *
- * By default the document must have been told its theme before it is read, and
- * one that never is fails the read. `toldWithin` (ms) is for a document whose
- * being told is the thing under test: the read waits that long for it, then
- * reads what was drawn anyway, so an untold document reports `told: null` and
- * its colours. */
-async function readSurface({ send, sp, evalPage }, frameSel, sid, { toldWithin = null } = {}) {
+ * The document must have been told its theme before it is read. */
+async function readSurface({ send, sp, evalPage }, frameSel, sid) {
   const ids = [...INK_PROBES.map(p => p.id), 'ink-empty'];
   const inFrame = () => evalIn(send, sid, `(function () {
     var boxes = {};
@@ -1227,16 +1218,14 @@ async function readSurface({ send, sp, evalPage }, frameSel, sid, { toldWithin =
   })()`);
 
   // Settled: the frame's box and its document have held for a second, and the
-  // document has been told its theme, or `toldWithin` has run out waiting.
-  const started = Date.now();
-  const deadline = started + 15000;
+  // document has been told its theme.
+  const deadline = Date.now() + 15000;
   let last = null, since = Date.now();
   for (;;) {
     const now = JSON.stringify([await inBoard(), await inFrame().catch(() => null)]);
     const doc = JSON.parse(now)[1];
-    const awaitTold = toldWithin == null || Date.now() - started < toldWithin;
     if (now !== last) { last = now; since = Date.now(); }
-    else if (doc && (doc.told || !awaitTold) && Date.now() - since >= 1000) break;
+    else if (doc && doc.told && Date.now() - since >= 1000) break;
     if (Date.now() >= deadline) throw new Error(`${frameSel} never settled (last ${last})`);
     await sleep(100);
   }
@@ -1275,9 +1264,8 @@ async function readSurface({ send, sp, evalPage }, frameSel, sid, { toldWithin =
 }
 
 /** One mock on an ordinary board, read under a pass's OS scheme and board
- * setting: its stage, then the Lens opened from it. `name` is the mock's
- * data-mock. Closes the board's tab. */
-async function readStageAndLens({ send, open }, pass, { title, mock, name }) {
+ * setting. `name` is the mock's data-mock. Closes the board's tab. */
+async function readOrdinaryStage({ send, open }, pass, { title, mock, name }) {
   const read = {};
   const ordinary = await open({
     title,
@@ -1285,40 +1273,15 @@ async function readStageAndLens({ send, open }, pass, { title, mock, name }) {
     blocks: [{ kind: 'markdown', text: 'One mock, on an ordinary board.' }, { kind: 'html', html: mock }],
   }, { names: [name], os: pass.os, setting: pass.setting });
   const tools = { send, sp: ordinary.sp, evalPage: expr => evalIn(send, ordinary.sessionId, expr) };
-  const stageSid = ordinary.stages.get(name);
-  read.stage = await readSurface(tools, 'iframe.html-stage', stageSid);
-
-  // The Lens: a real click on the stage's Pull-out, then the copy's own target.
-  const at = await tools.evalPage(`(function () {
-    var r = document.querySelector('.html-block .pull-out').getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-  })()`);
-  await ordinary.sp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
-  await ordinary.sp('Input.dispatchMouseEvent', { type: 'mousePressed', x: at.x, y: at.y, button: 'left', clickCount: 1 });
-  await ordinary.sp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at.x, y: at.y, button: 'left', clickCount: 1 });
-  let lensSid = null;
-  for (const deadline = Date.now() + 15000; !lensSid;) {
-    for (const sid of ordinary.frameSessions) {
-      if (sid !== stageSid && await mockNameIn(send, sid) === name) lensSid = sid;
-    }
-    if (lensSid) break;
-    if (Date.now() >= deadline) throw new Error('the Lens never opened a copy of the stage');
-    await sleep(200);
-  }
-  // The copy is findable as soon as its markup has parsed, and the board tells it
-  // the theme only when its frame fires load, which a busy Chrome can deliver
-  // more than a settling second later. So the read waits for the theme, but only
-  // so long: a copy that is never told has to come back as "told null" beside the
-  // colours it drew, not as a timeout.
-  read.lens = await readSurface(tools, 'iframe.stage-lens-frame', lensSid, { toldWithin: LENS_TOLD_WITHIN_MS });
+  read.stage = await readSurface(tools, 'iframe.html-stage', ordinary.stages.get(name));
   await send('Target.closeTarget', { targetId: ordinary.targetId });
   return read;
 }
 
-/** One pass of the mock that sets no colour: the ordinary board's stage, the Lens
- * opened from it, then a page board's stage. */
+/** One pass of the mock that sets no colour: the ordinary board's stage, then
+ * a page board's. */
 async function readInkPass({ send, open }, pass) {
-  const read = await readStageAndLens({ send, open }, pass, { title: 'default ink browser check', mock: INK_MOCK, name: 'ink' });
+  const read = await readOrdinaryStage({ send, open }, pass, { title: 'default ink browser check', mock: INK_MOCK, name: 'ink' });
   const opts = { names: ['ink'], os: pass.os, setting: pass.setting };
 
   // One html block and nothing else is a page board.
@@ -1339,15 +1302,13 @@ async function runInkRows({ send, open }) {
       if (failed) throw failed;
       for (const [key, m] of Object.entries(read)) {
         assert.equal(m.scheme, pass.theme, `fixture: the board behind ${INK_SURFACES[key]} is not in the ${pass.theme} theme`);
-        // Whether the Lens's copy was told is the self-themed rows' to say: a
-        // mock that sets no colour draws the same either way.
-        if (key !== 'lens') assert.equal(m.told, pass.theme, `fixture: the document on ${INK_SURFACES[key]} was not told the ${pass.theme} theme`);
+        assert.equal(m.told, pass.theme, `fixture: the document on ${INK_SURFACES[key]} was not told the ${pass.theme} theme`);
       }
       return Object.entries(read);
     };
 
     for (const probe of INK_PROBES) {
-      await row(`Default ink (${pass.label}): on a mock that sets no colour, ${probe.what} reads 4.5:1 or better against what is drawn behind it, on an ordinary stage, in the Lens and on a page board's stage`, async note => {
+      await row(`Default ink (${pass.label}): on a mock that sets no colour, ${probe.what} reads 4.5:1 or better against what is drawn behind it, on an ordinary stage and on a page board's stage`, async note => {
         const low = [];
         for (const [key, m] of surfaces()) {
           const p = m.probes[probe.id];
@@ -1359,7 +1320,7 @@ async function runInkRows({ send, open }) {
       });
     }
 
-    await row(`Artboard (${pass.label}): the empty area of a mock that paints nothing shows --stage-bg, never an opaque white or black canvas, on an ordinary stage, in the Lens and on a page board's stage`, async note => {
+    await row(`Artboard (${pass.label}): the empty area of a mock that paints nothing shows --stage-bg, never an opaque white or black canvas, on an ordinary stage and on a page board's stage`, async note => {
       const wrong = [];
       for (const [key, m] of surfaces()) {
         const line = `${INK_SURFACES[key]}: ${m.empty.colours.join(', ')} over ${m.empty.px}px; --stage-bg is ${m.stageBg}`;
@@ -1370,14 +1331,13 @@ async function runInkRows({ send, open }) {
       assert.deepEqual(wrong, []);
     });
 
-    // The self-themed mock, on its own board: one row for its stage and one for
-    // the Lens's copy, so a copy that was not told is that row and no other.
+    // The self-themed mock, on its own board.
     let self = null, selfFailed = null;
     try {
-      self = await readStageAndLens({ send, open }, pass, { title: 'self-themed mock browser check', mock: SELF_MOCK, name: 'self' });
+      self = await readOrdinaryStage({ send, open }, pass, { title: 'self-themed mock browser check', mock: SELF_MOCK, name: 'self' });
     } catch (err) { selfFailed = err; }
     const own = SELF_SIDES[pass.theme];
-    for (const [key, where] of [['stage', 'on an ordinary stage'], ['lens', 'in the Lens']]) {
+    for (const [key, where] of [['stage', 'on an ordinary stage']]) {
       await row(`Self-themed (${pass.label}): a mock that paints a dark palette and declares color-scheme: dark under [data-theme="dark"], a light one otherwise, falling back to prefers-color-scheme, is told the ${pass.theme} theme ${where} and draws its ${pass.theme} side there, its body text, unstyled link and unstyled control text 4.5:1 or better against what is drawn behind them`, async note => {
         if (selfFailed) throw selfFailed;
         const m = self[key];

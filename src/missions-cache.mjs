@@ -24,7 +24,7 @@
 // (src/missions.mjs `missionView`, ADR 36): the overview is given `listed()`, and the list's
 // `version` in the print below re-reads it on a snapshot that changed what it lists.
 //
-// The overview also carries the tab cards (src/sessions.mjs `deriveTabs`) when a session
+// The overview also carries the hand-started sessions (src/sessions.mjs `deriveTabs`) when a session
 // list is given: `tabs`, and each tab counted in its state's `counts` entry (`live`, which
 // the launch caps read, never counts one).
 // The list's `version` joins the print, so a snapshot or the watcher going down
@@ -68,7 +68,7 @@ function missionsFingerprint(home) {
   }
 }
 
-/** `overview` with its tab cards: `tabs`, each counted in its column's `counts` entry. */
+/** `overview` with its hand-started sessions: `tabs`, each counted in its column's `counts` entry. */
 function withTabs(overview, tabs) {
   const counts = { ...overview.counts };
   for (const t of tabs) {
@@ -94,36 +94,56 @@ function withPages(view, stored) {
 
 /** The cache over `home`. `overview({ all, steps })` answers what `missionsOverview` would,
  * with `tabs` when `sessions` (src/sessions.mjs `createSessionList`) is given; `drop()` makes
- * the next `overview` read afresh. `now` is the clock the bound and the overview read. */
+ * the next `overview` read afresh. `now` is the clock the bound and the overview read.
+ *
+ * Each `overview` looks at every file of both stores for a change. `look()` answers one such
+ * look for a request that wants several things of it: `boards`, the board summaries as they
+ * read at `nowMs`; `overview`, as above; `records()`, the mission records that overview is
+ * drawn from, for reading alone; and `files()`, a print of every file of both stores. */
 export function createMissionsCache({ home = boardHome(), now = Date.now, sessions = null } = {}) {
   const boundMs = Math.min(MISSIONS_CACHE_MS, missionWatchMs());
   let read = null; // { print, at, records, tabs, answers: Map(`${all}:${steps}` -> value) }
-  return {
-    overview({ all = false, steps = false } = {}) {
-      const t = now();
-      const boards = boardSummaries(home);
-      const print = `${boards.map(b => `${b.id}:${b.stamp}`).join('|')}#${missionsFingerprint(home)}#${sessions ? sessions.version : ''}`;
+  const look = (nowMs = Date.now()) => {
+    const boards = boardSummaries(home, nowMs);
+    let stored = null;
+    const files = () => (stored ??= `${boards.map(b => `${b.id}:${b.stamp}`).join('|')}#${missionsFingerprint(home)}`);
+    const readAt = t => {
+      const print = `${files()}#${sessions ? sessions.version : ''}`;
       if (!read || read.print !== print || t - read.at >= boundMs) {
         const records = listMissions(home);
         const entries = sessions ? sessions.entries() : [];
         const tabs = entries.length === 0 ? [] : deriveTabs({ sessions: entries, missions: records, boards: boards.map(boardLink).filter(Boolean), now: t, home });
         read = { print, at: t, records, tabs, answers: new Map() };
       }
-      const asked = `${all}:${steps}`;
-      if (read.answers.has(asked)) return read.answers.get(asked);
-      const full = `${all}:true`;
-      if (!read.answers.has(full)) {
-        const drawn = missionsOverview({ home, now: t, all, steps: true, records: read.records, listed: sessions ? sessions.listed() : null });
-        const stored = new Map(boards.map(b => [b.id, b]));
-        const overview = { ...drawn, missions: drawn.missions.map(m => withPages(m, stored)) };
-        read.answers.set(full, sessions ? withTabs(overview, read.tabs) : overview);
-      }
-      if (!steps) {
-        const withSteps = read.answers.get(full);
-        read.answers.set(asked, { ...withSteps, missions: withSteps.missions.map(({ steps: _steps, ...view }) => view) });
-      }
-      return read.answers.get(asked);
-    },
+      return read;
+    };
+    return {
+      boards,
+      files,
+      records: () => readAt(now()).records,
+      overview({ all = false, steps = false } = {}) {
+        const t = now();
+        readAt(t);
+        const asked = `${all}:${steps}`;
+        if (read.answers.has(asked)) return read.answers.get(asked);
+        const full = `${all}:true`;
+        if (!read.answers.has(full)) {
+          const drawn = missionsOverview({ home, now: t, all, steps: true, records: read.records, listed: sessions ? sessions.listed() : null });
+          const stored = new Map(boards.map(b => [b.id, b]));
+          const overview = { ...drawn, missions: drawn.missions.map(m => withPages(m, stored)) };
+          read.answers.set(full, sessions ? withTabs(overview, read.tabs) : overview);
+        }
+        if (!steps) {
+          const withSteps = read.answers.get(full);
+          read.answers.set(asked, { ...withSteps, missions: withSteps.missions.map(({ steps: _steps, ...view }) => view) });
+        }
+        return read.answers.get(asked);
+      },
+    };
+  };
+  return {
+    look,
+    overview: asked => look().overview(asked),
     drop() {
       read = null;
     },

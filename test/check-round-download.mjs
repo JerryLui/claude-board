@@ -263,8 +263,8 @@ await check('Pull-out\'s Download on a mock saves the mock\'s own page: its sour
     const document = loadSaving(renderBoardPage(board), stubs);
     const id = document.querySelector('.html-block').getAttribute('data-block-id');
     press(document.querySelector('.html-block .pull-out'));
-    assert.ok(document.querySelector('.stage-lens').hasAttribute('open'), 'setup: the mock is pulled out');
-    press(document.querySelector('.stage-lens [data-lens="download"]'));
+    assert.ok(document.body.classList.contains('full-size'), 'setup: the mock is pulled out');
+    press(document.querySelector('.fs-bar [data-fs="download"]'));
     await waitFor(() => stubs.saved.length && stubs.saved[0].name, { what: 'the mock\'s file' });
     assert.equal(stubs.saved.length, 1);
     assert.deepEqual(stubs.asked, [MERMAID_ASSET], 'one read: the library, by the name the stage carries');
@@ -272,7 +272,7 @@ await check('Pull-out\'s Download on a mock saves the mock\'s own page: its sour
     assert.equal(stubs.saved[0].name, `saved-mock-round-1-mock-${id}.html`);
     assert.equal(stubs.saved[0].blob.type, 'application/octet-stream', 'plain bytes: its address saves, and draws no page at the board\'s origin');
     assert.ok(stubs.saved[0].life >= 1000 && stubs.saved[0].life <= 5000, `dropped after a few seconds, not ${stubs.saved[0].life}ms`);
-    assert.equal(document.querySelector('.stage-lens [data-lens="download"]').disabled, false, 'the control is live again');
+    assert.equal(document.querySelector('.fs-bar [data-fs="download"]').disabled, false, 'the control is live again');
   } finally {
     stubs.restore();
   }
@@ -434,8 +434,8 @@ await check('a read-only archive saves nothing and reads nothing, from the top s
     press(paged.querySelector('header.board-head .head-download'));
     const document = loadSaving(renderBoardPage(mixed), stubs, { protocol: 'file:' });
     press(document.querySelector('.html-block .pull-out'));
-    assert.ok(document.querySelector('.stage-lens').hasAttribute('open'), 'setup: an archive still pulls a mock out');
-    press(document.querySelector('.stage-lens [data-lens="download"]'));
+    assert.ok(document.body.classList.contains('full-size'), 'setup: an archive still pulls a mock out');
+    press(document.querySelector('.fs-bar [data-fs="download"]'));
     await flush();
     assert.deepEqual({ saved: stubs.saved.length, asked: stubs.asked }, { saved: 0, asked: [] });
   } finally {
