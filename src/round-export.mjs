@@ -191,7 +191,9 @@ export function printScale(height) {
 /** A stage of a named round as the saved file holds it: the page's own markup in
  * a tree of its own, which the browser builds as it reads the file, no script
  * needed. The kit's rules (`css`, src/kit.mjs's kitFileStyle) and the board's
- * reach neither the other, while a font the file declares reaches both. */
+ * reach neither the other, while a font the file declares reaches both. `html` is
+ * agent-authored and stands in the file outside any sandbox: the caller has taken
+ * every script out, and the file's policy admits none. */
 export function kitPage(css, html) {
   return '<div class="kit-page"><template shadowrootmode="open"><style>' + css + '</style><div class="kit-body">' + html + '</div></template></div>';
 }
@@ -329,7 +331,8 @@ body.round-export:has(.export-named)::before { display: block; }
 .export-named .export-title { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: 0; color: var(--ink-2); }
 .export-round.round-named { margin-inline: 0; gap: 0; }
 .export-round.round-named .block { background: none; }
-.export-round .kit-page { overflow-x: clip; contain: layout; }
+/* a stage's own rules cannot reach this far out, so what it draws stays inside its place */
+.export-named .stage-wrap:has(> .kit-page) { contain: layout; overflow: clip; }
 @media (max-width: 620px) { body.round-export { padding: 24px 16px; } body.round-export:has(.export-named) { padding-inline: 0; } .export-named > :not(.export-round) { margin-inline: 20px; } }
 @media print {
 ${tokenBlock(':root[data-theme="dark"]', palettes.light, 'light')}

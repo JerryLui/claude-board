@@ -3369,6 +3369,7 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
   .board-head-actions { position: absolute; top: 0; right: 0; width: 1px; height: 1px; overflow: hidden; visibility: hidden; }
   body:not(.home-page) .round-chips { display: none; }
   body:not(.home-page):not(.page-board) .readonly-banner { margin-top: var(--space-2); margin-right: 44px; }
+  body.has-outline:not(.page-board) .readonly-banner { margin-left: 44px; }
 
   body:not(.readonly) .back-to-index, .corner-more-btn {
     position: fixed; z-index: 40; top: 8px; width: 44px; height: 44px; margin-top: env(safe-area-inset-top, 0px);

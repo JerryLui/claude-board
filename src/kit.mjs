@@ -675,6 +675,7 @@ export function kitClient(post, marked, how) {
 const FILE_CSS = KIT_CSS
   .replace(/html:not\(\[data-kit-show\]\) /g, '')
   .replace(/html\[data-kit-show\][^{}]*\{[^{}]*\}/g, '')
+  .replace(/@media \(min-width:[^)]*\)\{\s*\}/g, '')
   .replace(/^html\{[^{}]*\}/m, '')
   .replace(/^body\{/m, '.kit-body{')
   .replaceAll('@media (max-width:', '@container kit-page (max-width:');

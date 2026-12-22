@@ -9,7 +9,9 @@
 // as the stage holds it, under a head of its own whose policy admits no file on the reader's
 // disk, with the diagram library written in where it draws a diagram; the page's own script
 // saves that text from a mock's Pull-out and from a round drawn full page, and saves nothing
-// in an archive. The saved file itself, opened, its layout and its print are
+// in an archive. A named round's file is its page: each stage's own markup under the kit's
+// rules, every graph in it drawn each way its page would try, Inter in the file once. A round
+// that asks has every question in its file with each of its pictures under its name. The saved file itself, opened, its layout and its print are
 // test/browser-check-download.mjs's, run by hand.
 
 import assert from 'node:assert/strict';
@@ -19,6 +21,9 @@ import { buildRoundPushPayload } from '../src/server.mjs';
 import { decisionRows, exportDocument, exportFileName, printScale, stageOwnSource, mockDocument, STAGE_MARGIN_RESET } from '../src/round-export.mjs';
 import { MERMAID_ASSET, MERMAID_SOURCE } from '../src/vendor/mermaid/index.mjs';
 import { parseHTML, StandInEvent } from './dom-stand-in.mjs';
+import { goBlocks, landingBlocks } from './fixtures/kit-pages.mjs';
+import { kitFile, kitFileStyle, kitPalettes } from '../src/kit.mjs';
+import { interFaces } from '../src/styles.mjs';
 import { check, finish, flush, pageHarness, waitFor } from './support.mjs';
 
 const { loadBoard, loadBoardWithEventSource } = await pageHarness();
@@ -288,6 +293,94 @@ await check('Download round on a round drawn full page saves its one mock\'s own
     assert.equal(stubs.saved[0].blob.type, 'application/octet-stream');
   } finally {
     stubs.restore();
+  }
+});
+
+// A diagram library that draws each source as a picture naming what it was asked: its first
+// words, the direction and the ink, as wide as the source is long.
+function drawingStub() {
+  let ink = '';
+  return {
+    run() {},
+    initialize(config) { ink = config.themeVariables?.primaryTextColor || 'its own'; },
+    async render(id, source) {
+      if (source.includes('broken')) throw new Error('no such diagram');
+      const way = /(?:flowchart|graph) (LR|TB)/.exec(source)?.[1] || 'as sent';
+      return { svg: `<svg id="${id}" viewBox="0 0 ${source.length} 40"><text>${way}, ink ${ink}</text></svg>` };
+    },
+  };
+}
+
+/** The file Download round saves for the last round of `board`, parsed, with its text. */
+async function savedRound(board, theme) {
+  const stubs = savingStubs('');
+  const parser = globalThis.DOMParser;
+  globalThis.DOMParser = class { parseFromString(html) { return parseHTML(html); } };
+  try {
+    const page = renderBoardPage(board).replace('<html ', `<html data-theme="${theme}" `);
+    const document = loadSaving(page, stubs, { mermaid: drawingStub() });
+    document.styleSheets = [{ cssRules: [{ cssText: interFaces }] }];
+    press(document.querySelector('.round-current .round-chips .round-download'));
+    await waitFor(() => stubs.saved.length && stubs.saved[0].name, { what: 'the round\'s file' });
+    const html = await stubs.saved[0].blob.text();
+    return { html, file: parseHTML(html) };
+  } finally {
+    globalThis.DOMParser = parser;
+    stubs.restore();
+  }
+}
+
+const namedBoard = (page, blocks) => createBoard({ title: 'Shelves', blocks: blocks.map(({ id, ...b }, i) => (i ? b : { ...b, page })) });
+
+await check('a saved go page is its page: the board and the round on one line, no decisions table, each stage\'s own markup under the kit\'s rules, every graph drawn each way its page tries, Inter once and no script', async () => {
+  const { html, file } = await savedRound(namedBoard('go', goBlocks()), 'dark');
+  assert.equal(html.split('@font-face').length - 1, 4, 'one face a weight, in the file once');
+  assert.doesNotMatch(html, /<script/i);
+  assert.equal(file.documentElement.getAttribute('data-theme'), 'dark', 'the theme it was read in');
+  assert.equal(file.querySelector('section.export-round').getAttribute('data-page'), 'go');
+  assert.equal(file.querySelectorAll('.export-decisions, h2.export-section, iframe').length, 0);
+  assert.deepEqual(texts(file, '.export-meta span'), ['Round 1', 'Not sent']);
+
+  const stages = file.querySelectorAll('.kit-page template[shadowrootmode="open"]');
+  assert.equal(stages.length, 3, 'one for each stage');
+  assert.deepEqual(stages.map(t => t.querySelector('style').textContent), stages.map(() => kitFileStyle(kitFile, 'go', 'dark')));
+  assert.equal(stages[0].querySelector('h1').textContent, 'A lost book no longer blocks the shelf');
+
+  const graphs = stages[1].querySelectorAll('pre.mermaid');
+  const ink = `ink ${kitPalettes.hood['--ink']}`; // one in both themes, and on paper
+  assert.deepEqual(graphs.map(g => g.querySelectorAll('svg').map(svg => svg.textContent)),
+    [[`LR, ${ink}`, `LR, ${ink}`, `TB, ${ink}`], [`LR, ${ink}`, `LR, ${ink}`, `TB, ${ink}`], [`as sent, ${ink}`]], 'drawn, none left as its source');
+  assert.deepEqual([...new Set(html.match(/id="cb-kit-diagram-\d+"/g))].length, 7, 'each under an id of its own');
+});
+
+await check('a graph on the page\'s own ground is in a dark file twice, in the page\'s ink for the screen and in the light one for paper, and in a light file once; one the library cannot draw stays as its source', async () => {
+  const graph = source => `<figure class="graph"><pre class="mermaid">${source}</pre></figure>`;
+  const read = async theme => {
+    const { file } = await savedRound(namedBoard('landing', [{ kind: 'html', html: graph('flowchart LR\n  a --> b') + graph('broken') }]), theme);
+    const raw = file.querySelectorAll('pre.mermaid')[1];
+    assert.deepEqual([raw.textContent, raw.hasAttribute('data-raw')], ['broken', true]);
+    return file.querySelectorAll('.kit-room').map(room => [room.className, [...new Set(room.querySelectorAll('svg').map(svg => svg.textContent.split(', ')[1]))].join()]);
+  };
+  assert.deepEqual(await read('dark'), [['kit-drawn kit-room kit-graph-0-0 kit-screen', `ink ${kitPalettes.dark['--ink']}`], ['kit-drawn kit-room kit-graph-0-1 kit-paper', `ink ${kitPalettes.light['--ink']}`]]);
+  assert.deepEqual(await read('light'), [['kit-drawn kit-room kit-graph-0-0', `ink ${kitPalettes.light['--ink']}`]]);
+});
+
+await check('a round that asks is saved with every question, each of its pictures under its name, today among them, and a diagram in a mock drawn', async () => {
+  const mock = name => ({ kind: 'html', html: `<h1>${name}</h1>` });
+  const { file } = await savedRound(createBoard({ title: 'Shelves', blocks: [
+    { kind: 'question', prompt: 'Which page?', widget: 'choose-between-rendered-variants', options: [{ label: 'Rows', block: mock('Rows') }, { label: 'Covers', block: { kind: 'html', html: DIAGRAM } }], today: mock('As it is') },
+    { ...Q1, context: [{ kind: 'markdown', text: '# The cases\n\nLate, then lost.' }] },
+    Q2,
+  ] }), 'light');
+  assert.deepEqual(file.querySelectorAll('.ask-question').map(q => [q.querySelector('.question-prompt').textContent.trim(), q.querySelectorAll('.ask-picture-name').map(n => n.textContent)]),
+    [['Which page?', ['Rows', 'Covers', 'Today']], ['Q1: pick one', ['The cases']], ['Q2: pick another', []]]);
+  const mocks = file.querySelectorAll('.ask-picture iframe').map(f => parseHTML(f.getAttribute('srcdoc')).body);
+  assert.deepEqual(mocks.map(body => body.textContent.trim()), ['Rows', 'LR, ink its own', 'As it is']);
+});
+
+check('the kit\'s rules in a file name no page, window or Show of their own: each would match nothing where a stage stands in the file', () => {
+  for (const page of ['go', 'landing']) {
+    assert.deepEqual(kitFileStyle(kitFile, page, 'dark').match(/(?<=^|[\s,{}])(html|body|:root)\b.*|data-kit-show|@media \((min|max)-width.*|\d(vw|vh)/gm), null);
   }
 });
 

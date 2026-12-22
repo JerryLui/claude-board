@@ -6921,7 +6921,9 @@ export const ui = `
     if (flipped) { railIntersecting = false; setupSendBarDock(); }
     updateQuestionsLeftPill();
     refreshPins(document);
-    var top = askPage.asks(section) ? document.querySelector('div.board-shell') : section;
+    // On disk the read-only banner stands over the header, which would half condense with it
+    // scrolled away.
+    var top = readonly || askPage.asks(section) ? document.querySelector('div.board-shell') : section;
     if (scroll !== false && top && top.scrollIntoView) top.scrollIntoView({ block: 'start' });
   }
 

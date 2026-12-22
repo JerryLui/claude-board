@@ -18,6 +18,10 @@
 // diagram drawn and its own script's work, having reached for no address. A Download
 // that cannot save (the board not handing over the diagram library, a full-page mock the
 // tab does not hold) saves no file and says so under the control, which is live again.
+// A go page and a landing are saved as their page, in the theme they were read in: each stage
+// in a tree the browser builds itself, every graph drawn to the room the window gives, the
+// board's one copy of Inter reaching them; a round that asks is saved with its questions one
+// after another, each picture under its name; both read at 390 and 1288px, and print light.
 // A round holding a strip saves every screen and each Before, opened or not, at the
 // board's width, while the page keeps showing one screen and each Before as the reader
 // left it, and nothing the reader sees moves.
@@ -54,14 +58,15 @@ import { pathToFileURL } from 'node:url';
 import { sessionToken } from '../src/secret.mjs';
 import { STAGE_MARGIN_RESET } from '../src/round-export.mjs';
 import { MERMAID_SOURCE } from '../src/vendor/mermaid/index.mjs';
-import { runMain, skipFile, withTimeout } from './support.mjs';
+import { runMain, skipFile, waitFor, withTimeout } from './support.mjs';
+import { goBlocks, landingBlocks } from './fixtures/kit-pages.mjs';
 import {
   CHROME, clickAt, copyArchive, evalIn, guardRun, measureTab, openPhone, openTab, postJson, row, scratchDir, startScratchDaemon, withChrome,
 } from './browser-support.mjs';
 
 if (!existsSync(CHROME)) skipFile('browser-check-download', `browser-check-download: no Chrome at ${CHROME} (set CLAUDE_BOARD_CHROME_BIN to override)`);
 
-guardRun('browser-check-download', { deadlineMs: 180000 });
+guardRun('browser-check-download', { deadlineMs: 300000 });
 
 const TITLE = 'Download fixture: ready to build';
 const STAGE_PX = 760; // past the board's 600px stage cap, so the page folds it and the file must not
@@ -318,6 +323,59 @@ const SAVED_HEAD = '<!DOCTYPE html>\n<meta charset="utf-8">\n'
   + '<meta http-equiv="Content-Security-Policy" content="default-src \'unsafe-inline\' https: data: blob:">\n'
   + STAGE_MARGIN_RESET + '\n';
 const SAVED_LIBRARY = '<script>' + MERMAID_SOURCE + '</script>\n';
+// The board of a named work: its go page, a round that asks, its landing.
+const SHELF_TITLE = 'Shelves: ready to build';
+const named = (page, blocks) => blocks.map(({ id, ...b }, i) => (i ? b : { ...b, page }));
+const shelfMock = name => ({ kind: 'html', html: `<div style="height:500px;background:#e8f0ff"><h1>${name}</h1></div>` });
+const SHELF_ASKS = [
+  { kind: 'question', prompt: 'Which page?', widget: 'choose-between-rendered-variants', options: [{ label: 'Rows', block: shelfMock('Rows') },
+    { label: 'Graph', block: { kind: 'html', html: '<pre class="mermaid">flowchart LR\n  a[Search] --> b[Shelf]</pre>' } }], today: shelfMock('As it is') },
+  { kind: 'question', prompt: 'When is it lost?', widget: 'single', options: [{ label: 'After 30 days' }, { label: 'After 60 days' }],
+    context: [{ kind: 'code', lang: 'js', text: CODE_TEXT }] },
+];
+// A saved round of that board as opened, its stages' own trees read through: every graph as
+// the way drawn of it in the room there is, with its size and its smallest text; the first
+// closed fold pressed; and what a reader could not make out: text under 4.5:1, a part cut.
+const SHELF_EXPR = `(function () {
+  var trees = [document].concat([].slice.call(document.querySelectorAll('.kit-page')).map(function (h) { return h.shadowRoot; }));
+  function all(sel) { return [].concat.apply([], trees.map(function (t) { return t ? [].slice.call(t.querySelectorAll(sel)) : []; })); }
+  function seen(el) { return el.checkVisibility(); }
+  function up(n) { return n.parentElement || (n.getRootNode() instanceof ShadowRoot ? n.getRootNode().host : null); }
+  var probe = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  function over(base, css) { probe.fillStyle = 'rgb(' + base.join(',') + ')'; probe.fillRect(0, 0, 1, 1); probe.fillStyle = css; probe.fillRect(0, 0, 1, 1); return [].slice.call(probe.getImageData(0, 0, 1, 1).data, 0, 3); }
+  function under(el) { var line = []; for (var n = el; n; n = up(n)) line.unshift(getComputedStyle(n).backgroundColor); return line.reduce(over, [255, 255, 255]); }
+  function lum(c) { var v = c.map(function (x) { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; }
+  function ratio(el) { var bg = under(el), a = lum(over(bg, getComputedStyle(el).color)), b = lum(bg); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); }
+  var fold = all('details:not([open]) > summary').filter(seen)[0];
+  if (fold) fold.click();
+  return {
+    theme: getComputedStyle(document.documentElement).colorScheme,
+    bg: getComputedStyle(document.body).backgroundColor,
+    sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    trees: trees.length - 1, unbuilt: document.querySelectorAll('template').length,
+    heads: all('h1').filter(seen).map(function (h) { return h.textContent; }),
+    font: all('h1').filter(seen).map(function (h) { return getComputedStyle(h).fontFamily.split(',')[0]; })[0],
+    faces: Array.from(document.fonts).filter(function (f) { return f.status === 'loaded'; }).length,
+    graphs: all('pre.mermaid').map(function (pre) {
+      return [].slice.call(pre.querySelectorAll('svg')).filter(seen).map(function (svg) {
+        var r = svg.getBoundingClientRect(), scale = r.width / svg.viewBox.baseVal.width;
+        var label = svg.querySelector('.nodeLabel');
+        return { across: r.width > r.height, room: r.width - pre.clientWidth, text: Math.round(10 * scale * parseFloat(getComputedStyle(label).fontSize)) / 10 };
+      });
+    }),
+    sources: all('pre.mermaid').filter(function (pre) { return !pre.querySelector('svg'); }).length,
+    folded: fold ? fold.parentElement.open && seen(fold.nextElementSibling) : null,
+    pictures: all('.ask-question').map(function (q) { return [q.querySelector('.question-prompt').textContent.trim()].concat([].slice.call(q.querySelectorAll('.ask-picture')).filter(seen).map(function (p) { return p.querySelector('.ask-picture-name').textContent; })); }),
+    code: all('.ask-question pre:not(.mermaid)').map(function (pre) { return pre.scrollHeight - pre.clientHeight; }),
+    picked: all('.card-choice.selected .opt-label').map(function (l) { return l.textContent.trim(); }),
+    notes: all('.export-note-box').map(function (n) { return n.lastChild.textContent; }),
+    low: all('p, li, h1, h2, h3, h4, small, b, em, summary, span.opt-label').filter(function (el) { return seen(el) && !el.closest('svg') && el.childNodes[0] && el.childNodes[0].nodeType === 3 && el.childNodes[0].data.trim() && ratio(el) < 4.5; })
+      .map(function (el) { return el.textContent.trim().slice(0, 40) + ' ' + ratio(el).toFixed(2); }),
+    scripts: document.scripts.length,
+    controls: all('button, textarea, input, form').length,
+    fetched: performance.getEntriesByType('resource').map(function (e) { return e.name; }).filter(function (n) { return !/^data:/.test(n); }),
+  };
+})()`;
 // The first board's open round: one question picked on the page and one left alone.
 const OPEN_ROUND = [
   { id: 'q6', kind: 'question', prompt: 'Next?', widget: 'single', options: [{ label: 'Go' }, { label: 'Wait' }] },
@@ -363,10 +421,12 @@ const EXPORT_EXPR = `(function () {
   var round = document.querySelector('section.export-round');
   var pre = block('m1').querySelector('pre.mermaid');
   var svg = pre && pre.querySelector('svg');
+  var theme = document.documentElement.getAttribute('data-theme');
   var frame = block('h1').querySelector('iframe');
   var imgs = [].slice.call(document.images);
   return {
     title: document.querySelector('h1').textContent,
+    theme: theme,
     meta: texts('.export-meta > span'),
     sections: texts('h2.export-section'),
     decisionsFirst: !!(table && round && (table.compareDocumentPosition(round) & Node.DOCUMENT_POSITION_FOLLOWING)),
@@ -465,7 +525,7 @@ const ONE_EXPR = `(function () {
   return {
     meta: texts('.export-meta > span'),
     frames: document.querySelectorAll('iframe').length,
-    svgs: document.querySelectorAll('svg').length,
+    svgs: [].slice.call(document.querySelectorAll('svg')).filter(function (s) { return s.checkVisibility(); }).length,
     svg: svg ? { width: svg.getBoundingClientRect().width, height: svg.getBoundingClientRect().height, nodes: svg.querySelectorAll('.node').length } : null,
     rest: document.querySelectorAll('table, h2, .export-empty, .export-unsent-note, .question-block, .comment-item, .md-content, .card-head').length,
     scripts: document.scripts.length,
@@ -566,7 +626,8 @@ const pagesExpr = width => `(function () {
         block: el.closest('[data-block-id]').getAttribute('data-block-id') };
     };
   }
-  function all(sel, what) { return [].slice.call(document.querySelectorAll(sel)).map(piece(what)); }
+  // A diagram of a file saved dark is in it twice, and paper shows the light one.
+  function all(sel, what) { return [].slice.call(document.querySelectorAll(sel)).filter(function (el) { return el.checkVisibility(); }).map(piece(what)); }
   return {
     pieces: [].concat(all('section.export-round pre.mermaid svg', 'diagram'), all('section.export-round iframe', 'mock'),
       all('section.export-round .export-frame', 'frame'),
@@ -729,14 +790,21 @@ const blockRequests = (tab, urls) => tab.sp('Network.setBlockedURLs', { urls });
 const LENS_DOWNLOAD = 'dialog.stage-lens [data-lens="download"]';
 const STRIP_DOWNLOAD = 'header.board-head .board-head-actions .head-download';
 
+/** The files in `dir` once the next download to begin has completed and stands there under its
+ * own name: an earlier download can complete after this one was asked for, and a completed one
+ * is for a moment still under a name of Chrome's own. */
 async function waitForDownload(onEvent, dir) {
-  return withTimeout(new Promise((resolve, reject) => {
+  const begun = new Map();
+  const name = await withTimeout(new Promise((resolve, reject) => {
     const off = onEvent(msg => {
-      if (msg.method !== 'Browser.downloadProgress') return;
-      if (msg.params.state === 'completed') { off(); resolve(readdirSync(dir).filter(f => !f.endsWith('.crdownload'))); }
-      if (msg.params.state === 'canceled') { off(); reject(new Error('the download was canceled')); }
+      const { guid, suggestedFilename, state } = msg.params || {};
+      if (msg.method === 'Browser.downloadWillBegin') begun.set(guid, suggestedFilename);
+      if (msg.method !== 'Browser.downloadProgress' || !begun.has(guid)) return;
+      if (state === 'completed') { off(); resolve(begun.get(guid)); }
+      if (state === 'canceled') { off(); reject(new Error('the download was canceled')); }
     });
   }), 30000, 'the download never completed');
+  return waitFor(() => { const files = readdirSync(dir); return files.length === 1 && files[0] === name && files; }, { what: `${name} alone in its folder` });
 }
 
 async function main() {
@@ -783,6 +851,18 @@ async function main() {
     const drawnPageUrl = `${origin}${new URL(drawnPage.url).pathname}`;
     const strip = await postJson(`${origin}/api/board`, { title: STRIP_TITLE, blocks: STRIP_ROUND_1 }, daemon.secret);
     const stripUrl = `${origin}${new URL(strip.url).pathname}`;
+    const shelf = await postJson(`${origin}/api/board`, { title: SHELF_TITLE, blocks: named('go', goBlocks()) }, daemon.secret);
+    const shelfUrl = `${origin}${new URL(shelf.url).pathname}`;
+    const shelfAnswers = async (round, answers) => {
+      const { blocks } = JSON.parse(readFileSync(path.join(daemon.home, 'boards', `${shelf.boardId}.json`), 'utf8'));
+      const ids = blocks.filter(b => b.round === round && b.kind === 'question').map(b => b.id);
+      await postJson(`${origin}/api/board/${shelf.boardId}/submit`, { round, action: 'send', comments: [],
+        answers: answers.map(([choice, note], i) => ({ id: ids[i], status: 'answered', choice, note })) }, daemon.secret);
+    };
+    await shelfAnswers(1, [['Fire', 'Go on']]);
+    await postJson(`${origin}/api/board`, { boardId: shelf.boardId, title: 'Shelves: two questions', blocks: SHELF_ASKS }, daemon.secret);
+    await shelfAnswers(2, [['Rows', ''], ['After 30 days', 'As the city does']]);
+    await postJson(`${origin}/api/board`, { boardId: shelf.boardId, title: 'Shelves: landing brief', blocks: named('landing', landingBlocks()) }, daemon.secret);
     const held = await postJson(`${origin}/api/board`, { title: HELD_TITLE, blocks: HELD_ROUND_1 }, daemon.secret);
     const heldUrl = `${origin}${new URL(held.url).pathname}`;
 
@@ -995,11 +1075,12 @@ async function main() {
         assert.equal(m.controls, 0, 'no control is left in the file');
       });
 
-      await row('the diagram is SVG, whole, in the light palette', note => {
+      await row('the diagram is SVG, whole, in the palette of the page it was saved from', note => {
         note(`svg ${m.svg && m.svg.height}px tall, node fill ${m.svg && m.svg.fill}`);
         assert.ok(m.svg && m.svg.height > 100, 'drawn, not raw source');
         assert.equal(m.preClipped, false, 'not cut by its box');
-        assert.equal(m.svg.fill, 'rgb(245, 246, 251)', 'the light palette\'s --panel-2, though the board was dark');
+        assert.equal(m.svg.fill, 'rgb(24, 32, 47)', 'the dark palette\'s --panel-2');
+        assert.equal(m.theme, 'dark');
       });
 
       await row('the mock is drawn at its full height with none of its scripts run', note => {
@@ -1393,6 +1474,56 @@ async function main() {
         assert.deepEqual(contested, ['answer', 'comment', 'list item', 'note', 'option', 'paragraph'],
           'a page\'s edge fell inside an item of every kind: each was kept whole by its own rule, none by where the edges happened to fall');
       });
+
+      for (const theme of ['light', 'dark']) {
+        const tab = await openTab(send, onEvent, shelfUrl, cookie, { width: 1280, height: 900, theme, expr: '1' });
+        const files = [];
+        for (const n of [1, 2, 3]) {
+          await tab.evalPage(`document.querySelector('.outline-nav a[data-round="${n}"]:not([data-picture])').click()`);
+          await tab.until(`document.querySelector('.round[data-round="${n}"]').classList.contains('round-current') && !document.querySelector('.round-current iframe[data-held]')`, `round ${n} in view, its stages in`);
+          files.push((await downloadFrom(send, onEvent, tab, ROUND_CLICK(n))).file);
+        }
+        await tab.close();
+        for (const width of [390, 1288]) {
+          // The reader's own system set the other way: the file keeps the theme it was saved in.
+          const read = file => measureTab(send, onEvent, pathToFileURL(file).href, cookie, { width, height: 900, theme: theme === 'light' ? 'dark' : 'light', expr: SHELF_EXPR, prepare: offline });
+          const [go, asks, landing] = [await read(files[0]), await read(files[1]), await read(files[2])];
+          await row(`saved ${theme}, opened offline at ${width}: a go page and a landing read as their page, every graph drawn to the room there is with text of 12px or more, in Inter, a fold open at a press`, note => {
+            for (const [what, m, title] of [['go page', go, 1], ['landing', landing, 1]]) {
+              note(`${what}: ${m.trees} stages; ${m.graphs.map(g => g.map(v => `${v.across ? 'across' : 'down'} at ${v.text}px`)).join(', ')}`);
+              assert.equal(m.theme, theme, what);
+              assert.deepEqual([m.trees, m.unbuilt, m.heads.length], [3, 0, title], `${what}: every stage built by the browser itself`);
+              assert.deepEqual([m.font, m.faces >= 3], ['Inter', true], `${what}: the one stylesheet's font reaches the stages`);
+              assert.deepEqual([m.sources, m.graphs.map(g => g.length)], [0, m.graphs.map(() => 1)], `${what}: each graph drawn, one way at a time`);
+              assert.ok(m.graphs.flat().every(v => v.text >= 12 && v.room <= 1), `${what}: ${JSON.stringify(m.graphs)}`);
+              assert.equal(m.graphs[0][0].across, width >= 720, `${what}: the flow runs across a wide window and down a narrow one`);
+              assert.equal(m.folded, true, `${what}: a fold opens`);
+              assert.deepEqual(m.low, [], `${what}: text under 4.5:1`);
+            }
+          });
+          await row(`saved ${theme}, opened offline at ${width}: every question stands after the other with each picture under its name, today among them, its code whole and a mock's diagram drawn; no file scrolls sideways, holds a script or asks for anything`, () => {
+            assert.deepEqual(asks.pictures, [['Which page?', 'Rows', 'Graph', 'Today'], ['When is it lost?', 'Code']]);
+            assert.deepEqual([asks.picked, asks.notes, go.picked, go.notes], [['Rows', 'After 30 days'], ['As the city does'], ['Fire'], ['Go on']]);
+            assert.ok(asks.code.every(cut => cut <= 1), `code cut: ${asks.code}`);
+            assert.match(readFileSync(files[1], 'utf8'), /srcdoc="[^"]*&lt;svg id=|srcdoc="[^"]*<svg id=/);
+            for (const m of [go, asks, landing]) assert.deepEqual([m.sideways, m.scripts, m.controls, m.fetched], [0, 0, 0, []]);
+          });
+        }
+        for (const [i, file] of files.entries()) {
+          const html = readFileSync(file, 'utf8');
+          await row(`round ${i + 1} saved ${theme} holds each weight of Inter once`, note => {
+            note(`${Math.round(html.length / 1000)} kB`);
+            assert.equal(html.split('font/woff2;base64,').length - 1, 4);
+          });
+        }
+        const paper = await openTab(send, onEvent, pathToFileURL(files[0]).href, cookie, { width: PRINT_W, height: PRINT_H, theme, expr: '1', prepare: offline });
+        await paper.sp('Emulation.setEmulatedMedia', { media: 'print', features: [] });
+        const printed = await paper.evalPage(SHELF_EXPR);
+        await paper.close();
+        await row(`saved ${theme}, a go page prints on white, its text readable and its folds open`, () => {
+          assert.deepEqual([printed.bg, printed.low, printed.sources], ['rgb(255, 255, 255)', [], 0]);
+        });
+      }
 
       const stripTab = await openTab(send, onEvent, stripUrl, cookie, { width: 1280, height: 900, theme: 'light', expr: 'true' });
       await stripTab.until(`(function () {
