@@ -4,10 +4,11 @@
 // stand-in; test/browser-check-question-page.mjs measures the layout in Chrome.
 
 import assert from 'node:assert/strict';
-import { abandonOpenRounds, addRound, amendRound, applySubmit, createBoard } from '../src/board.mjs';
+import { abandonOpenRounds, addRound, amendRound, applySubmit, createBoard, findBlock } from '../src/board.mjs';
 import { cameFromScript } from '../src/came-from.mjs';
+import { roundFacts } from '../src/mission-pages.mjs';
 import { renderBoardPage } from '../src/render.mjs';
-import { buildRoundPushPayload } from '../src/server.mjs';
+import { buildRoundPushPayload, buildSubmittedPushPayload } from '../src/server.mjs';
 import { styles } from '../src/styles.mjs';
 import { StandInEvent, StandInLocalStorage, parseHTML, resolveComputedProperty } from './dom-stand-in.mjs';
 import { sentAnswer, withSendClock } from './send-clock.mjs';
@@ -128,6 +129,18 @@ async function main() {
     assert.deepEqual(names(question(page(both), 'Both?')), ['The three cases', 'Code', 'Rows', 'Covers', 'Today']);
     assert.deepEqual(['.ask-pane', '.ask-tab'].map(sel => question(document, 'Plain?').querySelectorAll(sel).length), [0, 0]);
     assert.equal(question(document, 'Plain?').classList.contains('has-pictures'), false);
+  });
+
+  await check('a post\'s `today` is an html block like an option\'s, stored under an id of its own and found with the question\'s pictures; any other kind is refused, naming the question', () => {
+    const board = boardOf([{ ...DESIGNS, id: 'q7' }]);
+    const [q] = board.blocks;
+    assert.deepEqual([q.today.kind, q.today.html, typeof q.today.sha, new Set([...q.options.flatMap(o => (o.block ? [o.block.id] : [])), q.today.id]).size], ['html', DESIGNS.today.html, 'string', 3]);
+    assert.equal(findBlock(board, q.today.id), q.today);
+    assert.deepEqual(roundFacts(board.rounds, board.blocks, board.blocks)[0].pictures.map(p => p.name), ['Rows', 'Covers', 'Today']);
+    assert.equal('today' in boardOf([pick('Plain?')]).blocks[0], false, 'and absent where none was sent');
+    for (const today of [{ kind: 'markdown', text: 'as it is' }, 'a page', []]) {
+      assert.throws(() => boardOf([pick('Which?', { today })]), /question q1: `today` must be an html block/, JSON.stringify(today));
+    }
   });
 
   await check('one picture is shown at a time: picking an option shows its picture, showing one picks nothing, and an option without a picture leaves the one on screen', () => {
@@ -284,6 +297,16 @@ async function main() {
     assert.equal(onScreen(idle.document), 'Next?');
   });
 
+  await check('an amend that makes the round a go page reads the page again, and one that leaves it asking does not', () => {
+    for (const [more, reloads] of [[pick('Build it?', { action: 'fire' }), 1], [pick('Another?'), 0]]) {
+      const board = boardOf([pick('One?')]);
+      const location = { protocol: 'http:', count: 0, reload() { this.count++; } };
+      const { es } = loadBoardWithEventSource(renderBoardPage(board), { location });
+      es.dispatch('round', JSON.stringify(buildRoundPushPayload(board, 1, 'amend', amendRound(board, { blocks: [more] }).blockIds)));
+      assert.equal(location.count, reloads, more.prompt);
+    }
+  });
+
   await check('a reload in the same tab comes back to the question and the picture it left, and a new tab starts from the top', () => {
     const board = boardOf([NOTE, pick('One?'), DESIGNS]);
     const session = new StandInLocalStorage();
@@ -342,11 +365,17 @@ async function main() {
     const board = boardOf([mock('a'), NOTE]);
     addRound(board, { title: 'Asks', blocks: [pick('Which?')] });
     const storage = new StandInLocalStorage();
-    const document = page(board, { storage });
+    const { document, es } = loadBoardWithEventSource(renderBoardPage(board), { storage });
+    const sent = b => { applySubmit(b, { action: 'send', answers: [], comments: [] }, 2); return buildSubmittedPushPayload(b, 2); };
     const slim = () => document.documentElement.getAttribute('data-outline');
     assert.equal(slim(), 'slim');
     click(document.querySelector('.outline-nav a[data-round="1"]'));
     assert.deepEqual([slim(), storage.getItem('cb-outline')], [null, null]);
+    click(document.querySelector('.outline-nav a[data-round="2"]'));
+    click(document.querySelector('.outline-shrink'));
+    answerSingle(question(document, 'Which?'), 'Yes');
+    es.dispatch('submitted', JSON.stringify(sent(board)));
+    assert.equal(slim(), null, 'and one widened beside the question stays wide');
   });
 
   // --- where a Send leads back to ---

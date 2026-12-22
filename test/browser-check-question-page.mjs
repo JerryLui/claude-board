@@ -21,7 +21,7 @@ import path from 'node:path';
 import { SECRET_HEADER, sessionToken } from '../src/secret.mjs';
 import { readBoard } from '../src/store.mjs';
 import { runMain, waitFor } from './support.mjs';
-import { guardRun, openPhone, openTab, postJson, requireChrome, row, startScratchDaemon, withChrome } from './browser-support.mjs';
+import { clickAt, guardRun, openPhone, openTab, postJson, requireChrome, row, startScratchDaemon, withChrome } from './browser-support.mjs';
 
 guardRun('browser-check-question-page', { deadlineMs: 300000 });
 
@@ -168,14 +168,20 @@ async function main() {
         } finally { await tab.close(); }
       });
 
-      await row('a comment typed on a picture is listed under it, in the pane, the mock keeping most of the room', async () => {
+      await row('in comment mode a click on a mock beside its question comments on what was clicked: the pin stands there, and the comment is listed under the mock, in the pane', async note => {
         const tab = await open(`${origin}/b/${boardId}`, { width: 1288, height: 900, theme: 'light' });
         try {
           await press(tab, '.ask-step', 1);
-          await press(tab, '.is-asked .ask-picture.is-shown .comment-btn');
+          await press(tab, '#comment-mode-toggle');
+          const frame = await tab.evalPage(`(function () { var r = document.querySelector('.is-asked .ask-picture.is-shown iframe').getBoundingClientRect(); return [r.left, r.top]; })()`);
+          await clickAt(tab, { x: frame[0] + 80, y: frame[1] + 121 });
+          await tab.until(`!!document.querySelector('.is-asked .ask-picture.is-shown .comment-form.open')`, 'the comment form');
           await tab.evalPage(`(function () { var f = document.querySelector('.is-asked .ask-picture.is-shown .comment-form'); f.querySelector('input[type=text]').value = 'Keep the atlas'; f.requestSubmit(); })()`);
           const m = await read(tab);
           await keep(tab, 'comment');
+          const pin = await tab.until(`(function () { var p = document.querySelector('.is-asked .ask-picture.is-shown .anchor-pin'); var r = p && p.getBoundingClientRect(); return r && r.width ? [r.left - ${frame[0]}, r.top - ${frame[1]}] : null; })()`, 'the pin');
+          note(`clicked at 80, 121 in the mock; the pin at ${pin.map(Math.round).join(', ')}`);
+          assert.ok(pin[0] > 0 && pin[0] < 806 && Math.abs(pin[1] - 121) < 40, `the pin is not on what was clicked: ${pin}`);
           const item = await tab.evalPage(`(function () { var r = document.querySelector('.is-asked .ask-picture.is-shown .comment-item').getBoundingClientRect(); return [r.top, r.bottom, r.height]; })()`);
           assert.ok(item[2] > 0 && item[0] >= m.pane.y && item[1] <= m.pane.b + 1, `the comment is on screen in the pane: ${item}`);
           assert.ok(m.frames[0][1] > 300, 'and leaves the mock most of it');

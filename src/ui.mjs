@@ -6725,8 +6725,10 @@ export const ui = `
     askPage.refresh();
     var asks = askPage.asks(roundSectionEl(currentRound));
     placeSendBar(asks);
-    // The question and its pictures take the width.
-    outline.shrink(asks);
+    // The question and its pictures take the width, asked for as the page opens alone: a
+    // reader who widens the outline beside it keeps it wide.
+    if (shrunkFor !== currentRound) outline.shrink(asks);
+    shrunkFor = currentRound;
 
     refreshAwaitDisplay();
     show.refresh();
@@ -6826,6 +6828,7 @@ export const ui = `
 
   // --- a round that asks shows one question at a time (src/question-page.mjs) ---
 
+  var shrunkFor = null;
   var ASK_KEPT = 'cb-ask:' + boardId;
   var askKept = null;
   try { askKept = readonly ? null : JSON.parse(window.sessionStorage.getItem(ASK_KEPT)); } catch (e) { /* storage off */ }

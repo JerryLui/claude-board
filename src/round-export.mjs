@@ -301,10 +301,10 @@ body.round-export::before { display: none; }
   body.round-export { padding: 0; background: #fff; }
   .export-unsent-note { break-after: avoid; }
   .export-round .block { box-shadow: none; }
-  .export-round .block, .export-round .question-block, .export-round .card-choice, .export-round .variant-card,
+  .export-round .block, .export-round .question-block, .export-round .card-choice, .export-round .opt-code, .export-round .variant-card,
   .export-round .stage-wrap, .export-round pre.mermaid, .export-round .comment-item, .export-decisions tr,
   .export-round p, .export-round li, .export-round tr, .export-round .export-text, .export-round .export-note-box { break-inside: avoid; }
-  .export-round .card-head, .export-round .question-prompt { break-after: avoid; }
+  .export-round .card-head, .export-round .question-prompt, .export-round .card-choice:has(+ .opt-code), .export-round .ask-picture-name { break-after: avoid; }
   .export-round pre.mermaid svg { max-height: ${PRINT_PAGE_H}px; }
   .export-round pre:not(.mermaid) { height: auto !important; max-height: none; overflow: visible; white-space: pre-wrap; overflow-wrap: anywhere; }
   .export-round .stage-wrap { container-type: inline-size; }
