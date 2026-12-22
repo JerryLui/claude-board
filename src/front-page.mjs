@@ -6,7 +6,7 @@
 // ES5 that indexScript carries too, after src/mission-facts.mjs's kit and makeMissionActs.
 
 import { createHash } from 'node:crypto';
-import { GRAPH_SPACING } from './kit.mjs';
+import { GRAPH_SPACING, graphDrawing } from './kit.mjs';
 import { MERMAID_ASSET } from './vendor/mermaid/index.mjs';
 import { makeMissionActs } from './mission-acts.mjs';
 import { hangsLeft, makeMissionFacts } from './mission-facts.mjs';
@@ -225,15 +225,12 @@ ${frontParts({ view, pages, graph, now }).map(p => `<div class="front-part" data
 </section>`;
 }
 
-/** Draws the graph's source in its place with the board's engine, over again as the room for
- * it moves: as its agent wrote it, laid out closer (`spacing`, src/kit.mjs's GRAPH_SPACING)
- * where that has no room at full size, turned to run downwards where that leaves it unreadably
- * small, and scrolled where that does not help. A graph that cannot be drawn stays as its
- * source. Runs in the page. */
-function makeFrontGraph(asset, spacing) {
-  // 12px, the page kit's smallest, of the engine's 16.
-  var LEAST = 0.75;
-  var FLOW = /^([ \t]*(?:flowchart|graph))(?:-elk)?(?:[ \t]+(?:LR|RL|TB|TD|BT))?(?=[ \t]*(?:;|$))/m;
+/** Draws the graph's source in its place with the board's engine, the ways and in the colours
+ * `how` (src/kit.mjs's graphDrawing) gives a go page's own graphs, over again as the room for
+ * it moves. A graph that cannot be drawn stays as its source. Runs in the page. */
+function makeFrontGraph(asset, how) {
+  // Of the engine's 16px.
+  var least = how.LEAST_TEXT / 16;
   var loading = null;
   var seq = 0;
   var pass = 0;
@@ -251,23 +248,6 @@ function makeFrontGraph(asset, spacing) {
     return loading;
   }
 
-  function config(box, space) {
-    var css = window.getComputedStyle(box);
-    var v = function (name) { return css.getPropertyValue(name).trim(); };
-    var ink = v('--ink'), node = v('--node'), line = v('--node-line'), ground = v('--bg');
-    return {
-      startOnLoad: false, suppressErrorRendering: true, theme: 'base', flowchart: space,
-      themeVariables: {
-        fontFamily: 'Inter, system-ui, sans-serif', fontSize: '16px', background: ground, primaryColor: node, primaryTextColor: ink, primaryBorderColor: node,
-        lineColor: line, textColor: ink, secondaryColor: node, secondaryTextColor: ink, tertiaryColor: ground, tertiaryTextColor: ink, tertiaryBorderColor: line,
-        mainBkg: node, nodeBorder: node, nodeTextColor: ink, titleColor: ink, edgeLabelBackground: ground, clusterBkg: ground, clusterBorder: line,
-        noteBkgColor: node, noteTextColor: ink, noteBorderColor: line, actorBkg: node, actorBorder: node, actorTextColor: ink, actorLineColor: line,
-        signalColor: line, signalTextColor: ink, labelBoxBkgColor: node, labelBoxBorderColor: line, labelTextColor: ink, loopTextColor: ink,
-        attributeBackgroundColorOdd: ground, attributeBackgroundColorEven: node, rowOdd: ground, rowEven: node,
-      },
-    };
-  }
-
   function place(box, svg, whole) {
     var held = box.querySelector('div') || box.appendChild(document.createElement('div'));
     held.innerHTML = svg;
@@ -276,9 +256,9 @@ function makeFrontGraph(asset, spacing) {
     var width = el.viewBox.baseVal.width;
     var scale = Math.min(1, box.clientWidth / width);
     el.style.maxWidth = 'none';
-    el.style.width = Math.max(scale, LEAST) * width + 'px';
-    if (scale < LEAST) box.setAttribute('tabindex', '0'); else box.removeAttribute('tabindex');
-    return scale >= (whole ? 1 : LEAST);
+    el.style.width = Math.max(scale, least) * width + 'px';
+    if (scale < least) box.setAttribute('tabindex', '0'); else box.removeAttribute('tabindex');
+    return scale >= (whole ? 1 : least);
   }
 
   function draw(box) {
@@ -287,18 +267,15 @@ function makeFrontGraph(asset, spacing) {
     var mine = ++pass;
     var source = pre.textContent;
     if (!drawn || drawn.box !== box) drawn = { box: box, svgs: {} };
-    var ways = [{ name: 'asked', source: source, space: spacing.roomy }];
-    if (FLOW.test(source)) {
-      ways[0].whole = true;
-      ways.push({ name: 'closer', source: source, space: spacing.tight }, { name: 'down', source: source.replace(FLOW, '$1 TB'), space: spacing.roomy });
-    }
+    var svgs = drawn.svgs;
+    var ways = how.ways(source, document.documentElement.clientWidth < how.NARROW);
     function render(way) {
-      if (drawn.svgs[way.name]) return Promise.resolve(drawn.svgs[way.name]);
-      var mineToo = drawn;
+      if (svgs[way.name]) return Promise.resolve(svgs[way.name]);
       return engine().then(function (m) {
-        m.initialize(config(box, way.space));
-        return m.render('front-graph-' + (++seq), way.source);
-      }).then(function (out) { return (mineToo.svgs[way.name] = out.svg); });
+        var css = window.getComputedStyle(box);
+        m.initialize(how.config(function (name) { return css.getPropertyValue(name).trim(); }));
+        return m.render('front-graph-' + (++seq), how.turned(source, way));
+      }).then(function (out) { return (svgs[way.name] = out.svg); });
     }
     function next(i) {
       return render(ways[i]).then(function (svg) {
@@ -323,7 +300,7 @@ var frontConfirming = false;
 var frontReading = null;
 var frontAgain = false;
 var frontActs = makeMissionActs(postMissionJson, readFront, paintFrontSession);
-var drawFrontGraph = makeFrontGraph(${JSON.stringify(MERMAID_ASSET)}, ${JSON.stringify(GRAPH_SPACING)});
+var drawFrontGraph = makeFrontGraph(${JSON.stringify(MERMAID_ASSET)}, (${graphDrawing.toString()})(${JSON.stringify(GRAPH_SPACING)}));
 
 var makeOutline = ${makeOutline.toString()};
 var frontOutline = frontMount() ? makeOutline({
