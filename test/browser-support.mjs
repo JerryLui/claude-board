@@ -469,13 +469,12 @@ export const FIXED_TOP_EXPR = `[].slice.call(document.querySelectorAll('body *')
     return r.top < 60 && r.height > 0 && r.width > 0 && el.checkVisibility({ checkVisibilityCSS: true });
   }).map(function (el) { return el.className; })`;
 
-// Each key as a Mac keyboard sends it: its DOM key code, then for a key with a character
-// the Mac's own key code and that character. A key code with no character, on a key the
-// page leaves to the browser as it does Escape, opens chrome://help in front of the tab,
-// so a key with none (an arrow, Home, End) sends no Mac key code either (QUIRKS.md "A
+// Each key by its DOM key code, then the character it types. None carries the Mac's own key
+// code: macOS sounds its alert, headless or not, for a key with one that no page takes
+// (Escape, Enter), and one with a code and no character opens chrome://help (QUIRKS.md "A
 // synthetic key with no character opens chrome://help").
 const KEYS = {
-  Enter: [13, 36, '\r'], Tab: [9, 48, '\t'], Escape: [27, 53, '\u001b'],
+  Enter: [13, '\r'], Tab: [9, '\t'], Escape: [27],
   ArrowDown: [40], ArrowUp: [38], ArrowLeft: [37], ArrowRight: [39], Home: [36], End: [35],
   t: [84],
 };
@@ -483,8 +482,8 @@ const KEYS = {
 /** Presses `key` (a name in KEYS) on whatever has the tab `tab`'s focus, as a keyboard
  * does. Enter is its key-down alone: the page may already be navigating away by its key-up. */
 export async function pressKey(tab, key) {
-  const [code, mac, text] = KEYS[key];
-  const down = { key, code: key, windowsVirtualKeyCode: code, ...(text ? { nativeVirtualKeyCode: mac, text, unmodifiedText: text } : {}) };
+  const [code, text] = KEYS[key];
+  const down = { key, code: key, windowsVirtualKeyCode: code, ...(text ? { text, unmodifiedText: text } : {}) };
   if (key === 'Enter') { await tab.sp('Input.dispatchKeyEvent', { type: 'keyDown', ...down }); return; }
   await tab.sp('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...down });
   await tab.sp('Input.dispatchKeyEvent', { type: 'keyUp', ...down });
