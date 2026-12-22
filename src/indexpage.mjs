@@ -10,7 +10,7 @@ import { BLANK_ICON, commentAndThemeItems, commentModeToggle, cornerMenu, corner
 import { trackDocWidth, wireCornerMenu, HOME_STORAGE_KEY } from './ui.mjs';
 import { copyText } from './copy.mjs';
 import { HANG_OUTCOMES } from './missions.mjs';
-import { trackStopsScript } from './track-bar.mjs';
+import { esc, trackStopsScript } from './track-bar.mjs';
 import { flowParts, flowScript } from './flow.mjs';
 import { oneAtATime } from './one-at-a-time.mjs';
 import { renderBoardsList } from './boards-list.mjs';
@@ -27,14 +27,6 @@ import { OUTLINE_BUTTON, outlineBootScript, outlineShell } from './outline.mjs';
 import { formatCountdown } from './pomodoro.mjs';
 import { pomodoroWidget, TOMATO_ICON, REST_ICON } from './pomodoro-widget.mjs';
 import { openSharedStream, STREAM_WORKER_URL } from './stream-worker.mjs';
-
-function escHtml(s) {
-  return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
-
-function escAttr(s) {
-  return escHtml(s).replace(/"/g, '&quot;');
-}
 
 // The one read of the missions behind every view of them, spliced into indexScript after the
 // Flow and front page clients: each wake fetches once for the mount the page holds, Flow's
@@ -1221,7 +1213,7 @@ ${body}
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>${escHtml(title)}</title>
+<title>${esc(title)}</title>
 ${faviconLink}
 <script>${themeBootScript}</script>
 <script>${cameFromScript}</script>${outline ? `\n<script>${outlineBootScript}</script>` : ''}
@@ -1262,11 +1254,11 @@ export function renderFrontPage({ view, pages, graph = null, outline = '', count
 export function renderIndexPage({ rowsHtml = renderBoardsList(), query = '', pomodoroEnabled = true, counts = null } = {}) {
   const find = 'Find a mission, a go page or a landing by name';
   const body = `  <form class="search-form" action="/boards" method="get" role="search">
-    <input class="search-input" type="search" name="q" placeholder="${find}" aria-label="${find}" value="${escAttr(query)}">
+    <input class="search-input" type="search" name="q" placeholder="${find}" aria-label="${find}" value="${esc(query)}">
     <button class="search-btn" type="submit">Find</button>
   </form>
 
-  <div class="thread-list" data-query="${escAttr(query)}">
+  <div class="thread-list" data-query="${esc(query)}">
     ${rowsHtml}
   </div>`;
   return renderHomePage({ active: 'boards', title: 'Boards - claude-board', body, counts, pomodoroEnabled });

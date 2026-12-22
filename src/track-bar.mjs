@@ -280,6 +280,8 @@ export function makeTrackStops() {
 export const trackStopsScript = 'var trackStops = (' + makeTrackStops.toString() + ')();';
 
 const kit = makeTrackStops();
+/** Text or an attribute's value as html, null as nothing. */
+export const esc = kit.esc;
 export const pageMark = kit.pageMark;
 export const trackHref = kit.href;
 export const frontHref = kit.front;

@@ -6,6 +6,7 @@
 // ES5 that indexScript carries too, after src/mission-facts.mjs's kit and makeMissionActs.
 
 import { createHash } from 'node:crypto';
+import { strokeIcon } from './icon.mjs';
 import { GRAPH_SPACING, graphDrawing } from './kit.mjs';
 import { MERMAID_ASSET } from './vendor/mermaid/index.mjs';
 import { makeMissionActs } from './mission-acts.mjs';
@@ -14,10 +15,9 @@ import { missionMarks } from './mission-marks.mjs';
 import { HANG_OUTCOMES } from './missions.mjs';
 import { makeOutline, OUTLINE_BESIDE_PX, OUTLINE_GROUPS_KEY, OUTLINE_KEY } from './outline.mjs';
 import { firstGraph } from './stage-marks.mjs';
-import { frontHref, makeTrackStops } from './track-bar.mjs';
+import { esc, frontHref, makeTrackStops } from './track-bar.mjs';
 
 const trackStops = makeTrackStops();
-const { esc } = trackStops;
 const missionFacts = makeMissionFacts(HANG_OUTCOMES, esc);
 
 function blockGraph(b, name = null) {
@@ -53,9 +53,8 @@ const PR_WORDS = {
 const KINDS = { merge: 'Merge', apply: 'Apply', deploy: 'Deploy', script: 'Script', click: 'Click', check: 'Check' };
 const ORDINALS = ['', '', 'second', 'third', 'fourth', 'fifth'];
 
-const icon = paths => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
-const QUESTION = icon('<path d="M9 9a3 3 0 1 1 4.6 2.5c-1 .7-1.6 1.2-1.6 2.5M12 17.6v.1"/>');
-const CHEVRON = icon('<path d="M9.5 6l6 6-6 6"/>');
+const QUESTION = strokeIcon('<path d="M9 9a3 3 0 1 1 4.6 2.5c-1 .7-1.6 1.2-1.6 2.5M12 17.6v.1"/>');
+const CHEVRON = strokeIcon('<path d="M9.5 6l6 6-6 6"/>');
 
 function dayOf(iso, nowMs) {
   const at = new Date(iso);

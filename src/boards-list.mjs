@@ -6,10 +6,7 @@ import path from 'node:path';
 import { roundIsAwaited } from './badge.mjs';
 import { missionPages, openingRound } from './mission-pages.mjs';
 import { missionEndedAt } from './store.mjs';
-import { pageLink, trackHref } from './track-bar.mjs';
-
-const escHtml = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-const escAttr = s => escHtml(s).replace(/"/g, '&quot;');
+import { esc as escAttr, esc as escHtml, pageLink, trackHref } from './track-bar.mjs';
 
 /** The last segment of a project path, or null without one. */
 export function folderName(cwd) {

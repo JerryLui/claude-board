@@ -13,7 +13,9 @@
 // `fullSizeClient` is spliced into the page's script by `.toString()`, so it names nothing
 // outside itself.
 
-const icon = (shapes, size = 17) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${shapes}</svg>`;
+import { strokeIcon } from './icon.mjs';
+
+const icon = (shapes, size = 17) => strokeIcon(shapes, size);
 
 const tool = (act, name, shapes, more = '') =>
   `<button type="button" class="fs-tool" data-fs="${act}" aria-label="${name}" title="${name}"${more}>${icon(shapes)}<span>${name}</span></button>`;

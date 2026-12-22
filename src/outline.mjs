@@ -6,10 +6,11 @@
 // The rules are the `.outline-*` ones in src/styles.mjs.
 
 import { questionBlocks } from './badge.mjs';
+import { strokeIcon } from './icon.mjs';
 import { missionPages, roundFacts } from './mission-pages.mjs';
 import { pictureFragment, pictureKey } from './picture-link.mjs';
 import { markSvg } from './styles.mjs';
-import { frontHref, pageMark } from './track-bar.mjs';
+import { esc, frontHref, pageMark } from './track-bar.mjs';
 
 /** The browser's keys for what the reader chose: 'slim' or nothing, and a JSON map of the
  * groups opened (true) or closed (false) by hand. */
@@ -148,10 +149,7 @@ export function boardPages(board) {
   return missionPages({ boards: [{ id: board.id }] }, [summary]);
 }
 
-const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-
-const icon = (paths, size = 16) =>
-  `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+const icon = (paths, size = 16) => strokeIcon(paths, size);
 const LIST = '<path d="M9 6.5h11M9 12h11M9 17.5h11M4.6 6.5h.1M4.6 12h.1M4.6 17.5h.1"/>';
 const ICONS = {
   front: icon('<path d="M4 11l8-6.5 8 6.5M6.5 9.5V19h11V9.5"/>'),

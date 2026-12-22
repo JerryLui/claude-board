@@ -5,7 +5,9 @@
 // Every question and every picture is in the page; the rules that show one are the `.ask-*`
 // ones in src/styles.mjs, all under `body.asks-page`, so a saved round stacks them.
 
+import { strokeIcon } from './icon.mjs';
 import { nameOfRound } from './round-name.mjs';
+import { esc } from './track-bar.mjs';
 
 /** Whether `round` shows its questions one at a time: it asks one at its top level, and is no
  * go page or landing, whether its post said so or it reads as one. `blocks` may be the whole
@@ -62,10 +64,7 @@ export function picturesOf(question) {
   return out.map(({ said, ...picture }) => picture);
 }
 
-const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-
-const icon = (path, size = 18) =>
-  `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+const icon = (path, size = 18) => strokeIcon(path, size);
 const BACK = icon('<path d="M14.5 6l-6 6 6 6"/>');
 const NEXT = icon('<path d="M9.5 6l6 6-6 6"/>');
 const FULL = icon('<path d="M8 16L18 6M9.5 6H18v8.5"/>', 16);
