@@ -208,6 +208,8 @@ export function fullSizeClient(page) {
   // slid into the window would lay itself out and say so.
   var spot = null;
   function keepSpot(host) {
+    // An amend put another element where the one it stood in for was.
+    if (spot) spot.remove();
     spot = document.createElement('div');
     spot.style.height = host.getBoundingClientRect().height + 'px';
     spot.style.margin = window.getComputedStyle ? window.getComputedStyle(host).margin || '' : '';
