@@ -75,7 +75,7 @@ const LOREM = 'A paragraph of ordinary prose, long enough to wrap onto a second 
 // vertical bar each draws narrower, so shorter, than the frame draws it whole. The
 // one that fits, at the 1280px window's card width, still starts past the 320px
 // placeholder, so its frame raises a bar before its first report.
-const PICTURE = { fit: 640, tall: 2400 };
+const PICTURE = { fit: 600, tall: 2400 };
 const picture = height => `<img src="${png(1280, height, [219, 227, 241])}" width="1280" height="${height}" alt="" style="display:block;max-width:100%;height:auto">`;
 const MOCKS = {
   // Under the 320px placeholder, and opening on an h1 whose top margin collapses
@@ -1092,7 +1092,7 @@ async function runRows({ send, sp, stages }) {
 const INK_FACE = 'font:700 40px/1.5 sans-serif';
 const INK_PROBE_MARKUP = `<p id="ink-body" style="margin:0;${INK_FACE}">Body text</p>`
   + `<p style="margin:0;${INK_FACE}"><a id="ink-link" href="#ink-body">A link</a></p>`
-  + `<p style="margin:0"><input id="ink-input" value="Input text" style="${INK_FACE}"></p>`
+  + `<p style="margin:0 0 0 16px"><input id="ink-input" value="Input text" style="${INK_FACE}"></p>`
   + `<p style="margin:0"><button id="ink-button" style="${INK_FACE}">A button</button></p>`
   + '<div id="ink-empty" style="height:120px;width:400px;margin:0 auto"></div>';
 const INK_MOCK = `<div data-mock="ink">${INK_PROBE_MARKUP}</div>`;

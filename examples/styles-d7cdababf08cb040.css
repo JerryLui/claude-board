@@ -272,7 +272,7 @@ button:disabled { cursor: default; }
 svg { flex: none; }
 ::selection { background: var(--accent-select); }
 ::-webkit-scrollbar { width: 11px; height: 11px; }
-::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
 ::-webkit-scrollbar-thumb { background: var(--panel-3); border: 3px solid transparent; background-clip: content-box; border-radius: var(--r-pill); }
 ::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-hover); background-clip: content-box; }
 @media (prefers-reduced-motion: reduce) {
@@ -619,9 +619,26 @@ body:has(.round-current[data-page="landing"])::before { background: radial-gradi
 .md-content li::marker { color: var(--muted); }
 .md-content strong { color: var(--ink); font-weight: 600; }
 .md-content code { background: var(--panel-3); color: var(--code-ink); padding: 0.12em 0.4em; border-radius: var(--r-sm); font-size: 12.5px; }
-.md-content pre { background: var(--panel-2); border: 1px solid var(--hairline); padding: 12px 14px;
-  border-radius: var(--r-md); overflow-x: auto; font-size: 12.5px; line-height: 1.55; }
+.md-content pre { padding: 12px 14px; overflow-x: auto; font-size: 12.5px; line-height: 1.55; }
 .md-content pre code { background: none; padding: 0; font-size: inherit; }
+
+/* Code and its copy button (src/copy.mjs). The box is this wrapper's, not the '<pre>''s,
+   and the button has a column of its own beside the scroller, so a long line scrolls past
+   under neither the button nor the box's edge. */
+.code-copy { display: flex; align-items: flex-start; margin: 1em 0; background: var(--panel-2);
+  border: 1px solid var(--hairline); border-radius: var(--r-md); }
+.code-copy pre { flex: 1 1 auto; min-width: 0; margin: 0; }
+.code-block .code-copy { margin: 0; }
+.copy-btn { flex: none; width: 28px; height: 28px; margin: 7px 7px 7px 0; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid transparent; border-radius: var(--r-sm); background: none; color: var(--muted);
+  transition: border-color var(--dur) var(--ease), color var(--dur) var(--ease); }
+.copy-btn:hover { border-color: var(--hairline-2); color: var(--ink); }
+.copy-btn[data-copied="yes"] { color: var(--good); }
+.copy-btn[data-copied="no"] { color: var(--critical); }
+.copy-btn::before { content: ""; width: 14px; height: 14px; background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww%2Ew3%2Eorg%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%229%22%20y%3D%229%22%20width%3D%2212%22%20height%3D%2212%22%20rx%3D%222%22%2F%3E%3Cpath%20d%3D%22M5%2015H4a2%202%200%200%201-2-2V4a2%202%200%200%201%202-2h9a2%202%200%200%201%202%202v1%22%2F%3E%3C%2Fsvg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww%2Ew3%2Eorg%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%229%22%20y%3D%229%22%20width%3D%2212%22%20height%3D%2212%22%20rx%3D%222%22%2F%3E%3Cpath%20d%3D%22M5%2015H4a2%202%200%200%201-2-2V4a2%202%200%200%201%202-2h9a2%202%200%200%201%202%202v1%22%2F%3E%3C%2Fsvg%3E") center / contain no-repeat; }
+.copy-btn[data-copied="yes"]::before { -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww%2Ew3%2Eorg%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M20%206%209%2017l-5-5%22%2F%3E%3C%2Fsvg%3E"); mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww%2Ew3%2Eorg%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M20%206%209%2017l-5-5%22%2F%3E%3C%2Fsvg%3E"); }
 
 /* The markdown-fence language label -- src/render.mjs's highlightFenceHtml wraps a fence in this div
  * only when 'lang' names a grammar this build vendored, never for a lang-less or
@@ -643,7 +660,7 @@ body:has(.round-current[data-page="landing"])::before { background: radial-gradi
  * pairing test/check-contrast.mjs already asserts at 4.5:1 for every body-text
  * token against every surface token -- no new token, no new contrast check. */
 .fence-lang { position: relative; }
-.fence-lang::before { content: attr(data-lang); position: absolute; top: 8px; right: 12px;
+.fence-lang::before { content: attr(data-lang); position: absolute; top: 8px; right: 44px;
   font-size: 10px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
   color: var(--muted); user-select: none; pointer-events: none; }
 
@@ -702,6 +719,7 @@ body:has(.round-current[data-page="landing"])::before { background: radial-gradi
    server-rendered markup. Overrides .block's own border/box-shadow (this
    section carries that class too); every other question keeps .block's
    plain hairline. */
+.round .question-block[data-unboxed].flagged, .round .question-block.bare.flagged { outline: 3px solid var(--warning-border-strong); outline-offset: 10px; }
 .question-block.flagged { border-color: var(--warning-border-strong); box-shadow: 0 0 0 3px var(--warning-soft); }
 .question-main { min-width: 0; }
 /* ONE panel (ADR.md entry 110), not one card per item: a single surface holding
@@ -810,7 +828,6 @@ body:has(.round-current[data-page="landing"])::before { background: radial-gradi
 .opt-main { display: inline-flex; flex-direction: column; flex: 1; min-width: 0; }
 
 .opt-preview { display: block; margin-top: var(--space-2); max-width: 100%; border-radius: var(--r-sm); }
-.opt-preview-img { border: 1px solid var(--hairline); }
 .opt-preview-code { background: var(--panel); border: 1px solid var(--hairline); padding: 8px 10px;
   font-size: 12px; overflow-x: auto; white-space: pre-wrap; word-break: break-word; }
 
@@ -1039,8 +1056,7 @@ body.readonly .paste-hint { display: none; }
  * handle sets while dragging, so a capped block would otherwise be undraggable.
  * src/ui.mjs's unlockCodeCapForDrag converts the cap to a plain height, once,
  * the moment a block is confirmed to actually be capped -- see its own comment. */
-.code-block pre { background: var(--panel-2); border: 1px solid var(--hairline); border-radius: var(--r-md);
-  padding: 12px 14px; overflow: auto; margin: 0; max-height: 480px; resize: vertical; }
+.code-block pre { padding: 12px 14px; overflow: auto; margin: 0; max-height: 480px; resize: vertical; }
 /* --code-base, not --code-ink: this is specifically a highlighted code block's
  * default/uncoloured-token text colour (see DARK's own palette comment for why
  * it is a distinct token from the one .md-content's inline code still uses). */
@@ -1436,6 +1452,23 @@ body.comment-mode:not(.readonly) .lens-canvas svg g.cb-anchor-sent:hover { outli
 body.comment-mode .cb-anchor-sent { cursor: not-allowed; }
 body.comment-mode .blocks { cursor: crosshair; }
 
+/* One box round a picture (src/render.mjs, "one box round a picture"): a framed page's is
+   its own frame, so the card, side, option or panel round it draws none. Outranks the
+   hover lift and a sent round's wash, which would each draw one again. */
+.round .block.html-block, .round .block.strip-block, .round .block[data-unboxed],
+.round .compare-side[data-unboxed], .round .variant-card[data-unboxed], .round .question-context[data-unboxed] {
+  background: none; border: none; border-radius: 0; padding: 0; box-shadow: none; }
+.variant-card .compare-side { background: none; border: none; padding: 0; }
+/* With no card to part it from its neighbours, the block's own space does. */
+body:not(.page-board) .round:not(.round-named) > .html-block, body:not(.page-board) .round:not(.round-named) > .strip-block,
+body:not(.page-board) .round:not(.round-named) > .block[data-unboxed] { margin-block: var(--space-4); }
+/* An option drawn as a page wears its pick, and the pointer over it, on the page's own
+   frame and beside its name. */
+.variant-card[data-unboxed]:hover .html-stage { border-color: var(--hairline-2); }
+.variant-card[data-unboxed].selected .html-stage { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: -3px; }
+.variant-card[data-unboxed].selected .variant-label .opt-label { color: var(--accent); }
+.variant-card[data-unboxed].selected .variant-label .opt-label::before { content: "\2713  "; }
+
 /* compare: the side-by-side stage inherited from /example */
 .compare-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
 .compare-side { background: var(--panel-2); border: 1px solid var(--hairline); border-radius: var(--r-md); padding: var(--space-3) var(--space-4); }
@@ -1448,37 +1481,37 @@ body.comment-mode .blocks { cursor: crosshair; }
 .compare-side .block:hover, .strip-shot .block:hover { box-shadow: none; }
 .strip-count { flex: none; margin-left: auto; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .strip-row { position: relative; display: flex; flex-direction: column; gap: var(--space-3); }
-.strip-shot { min-width: 0; background: var(--panel-2);
-  border: 1px solid var(--hairline); border-radius: var(--r-md); padding: var(--space-3); }
-.strip-nav, .strip-jumps { display: none; }
-@media (width > 560px) {
-  .strip-viewing .strip-shot:not(.strip-shot-current) { display: none; }
-  .strip-viewing.strip-measuring .strip-shot:not(.strip-shot-current) { display: block; position: absolute; top: 0; left: 0; right: 0; visibility: hidden; }
-  .strip-viewing .strip-nav { display: flex; }
-  .strip-viewing .strip-jumps { display: flex; }
-  .strip-viewing .stage-fold { display: none; }
-}
+.strip-shot { min-width: 0; }
+.strip-viewing .strip-shot:not(.strip-shot-current) { display: none; }
+.strip-viewing.strip-measuring .strip-shot:not(.strip-shot-current) { display: block; position: absolute; top: 0; left: 0; right: 0; visibility: hidden; }
+.strip-viewing .stage-fold { display: none; }
 .strip-viewing:focus { outline: none; }
-.strip-shot .card-head > .strip-nav { flex: none; align-items: center; gap: var(--space-2); margin: 0; }
+/* The controls stay in the window while any of the strip is: they stick just under the
+   header, over the screen, and leave with the strip's own end. Their background is the
+   page's, since a screen passes behind them. */
+.strip-bar { display: none; }
+.strip-viewing .strip-bar { display: flex; align-items: center; gap: var(--space-4);
+  position: sticky; top: calc(var(--head-clear) - 6px + env(safe-area-inset-top, 0px)); z-index: 5;
+  margin-bottom: var(--space-2); padding: var(--space-2) 0; background: var(--bg); }
+.strip-nav { flex: none; display: flex; align-items: center; gap: var(--space-2); }
 .strip-step { width: 36px; height: 36px; padding: 0; display: inline-flex; align-items: center; justify-content: center;
   border: 1px solid var(--hairline); border-radius: var(--r-sm); background: var(--panel); color: var(--ink);
   font: inherit; font-size: 18px; font-weight: 600; line-height: 1; cursor: pointer;
   transition: border-color var(--dur) var(--ease), color var(--dur) var(--ease); }
 .strip-step:hover { border-color: var(--accent); color: var(--accent); }
 .strip-at { min-width: 4.5em; text-align: center; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.strip-jumps { flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
-.strip-jumps-pictures { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; padding-bottom: var(--space-1); }
+.strip-jumps { flex: 1 1 auto; min-width: 0; display: flex; gap: var(--space-2); padding: 4px;
+  overflow-x: auto; overscroll-behavior-x: contain; }
 .strip-jump { flex: none; display: flex; flex-direction: column; gap: 3px; min-width: 44px; padding: 4px;
   border: 2px solid var(--hairline); border-radius: var(--r-md); background: var(--panel-2); color: var(--muted);
   font: inherit; font-size: 11.5px; line-height: 1.3; text-align: left; cursor: pointer;
   transition: border-color var(--dur) var(--ease), color var(--dur) var(--ease); }
-.strip-jumps-pictures .strip-jump { width: 132px; }
-.strip-jump-chip { justify-content: center; align-items: center; height: 40px; padding: 0 10px; font-size: 13px; }
-.strip-jumps-pictures .strip-jump-chip { width: auto; height: auto; align-self: stretch; }
+.strip-jump:not(.strip-jump-chip) { width: 92px; }
+.strip-jump-chip { justify-content: center; align-items: center; min-height: 40px; padding: 0 10px; font-size: 13px; }
 .strip-jump:hover { border-color: var(--hairline-2); color: var(--ink); }
 .strip-jump[aria-current="true"] { border-color: var(--accent); color: var(--ink); }
 .strip-step:focus-visible, .strip-jump:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.strip-jump-thumb { display: block; width: 100%; height: 56px; object-fit: cover; object-position: top;
+.strip-jump-thumb { display: block; width: 100%; height: 40px; object-fit: cover; object-position: top;
   border-radius: var(--r-sm); background: var(--panel-3); }
 .strip-jump-marks { display: flex; align-items: center; gap: 4px; }
 .strip-jump-n { font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -1496,12 +1529,10 @@ body.comment-mode .blocks { cursor: crosshair; }
 .strip-before[open] > summary::before { content: "\25BE"; }
 .strip-before > summary:hover { color: var(--accent); }
 .strip-before > summary:focus-visible, .strip-note > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.strip-before[open] > .block { margin-top: var(--space-2); padding-top: var(--space-2); border-top: 1px dashed var(--hairline); }
+.strip-before[open] > .block { margin-top: var(--space-2); }
 /* What is laid out only to be measured, a hidden screen or a closed Before opened,
    keeps its own width and adds no height to the page or its scroll extent. */
-@media (width > 560px) {
-  .strip-viewing.strip-measuring .strip-shot:not(.strip-shot-current) { height: 0; overflow: hidden; }
-}
+.strip-viewing.strip-measuring .strip-shot:not(.strip-shot-current) { height: 0; overflow: hidden; }
 .strip-before-measuring { position: relative; }
 .strip-before.strip-before-measuring > summary::before { content: "\25B8"; }
 .strip-before.strip-before-measuring > .block { position: absolute; left: 0; right: 0; height: 0; margin: 0; padding: 0; border: none;
@@ -2937,6 +2968,17 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
   .md-content th, .md-content td { overflow-wrap: normal; }
   .comment-btn, .stage-fold-toggle, .fold-toggle, .card-details > summary, .btn-defer { min-height: 44px; }
   .strip-before > summary { min-height: 44px; }
+  .copy-btn { width: 44px; height: 44px; margin: 0; }
+  .fence-lang::before { left: 14px; right: auto; }
+  .fence-lang pre { padding-top: 28px; }
+  /* one row, the numbers alone: a phone keeps its height for the screen */
+  .strip-viewing .strip-bar { gap: var(--space-2); }
+  .strip-nav { gap: 0; }
+  .strip-step { width: 44px; height: 44px; }
+  .strip-at { min-width: 4em; }
+  .strip-jump, .strip-jump:not(.strip-jump-chip) { width: auto; min-width: 44px; min-height: 44px; padding: 0 8px;
+    justify-content: center; align-items: center; font-size: 13px; }
+  .strip-jump-thumb { display: none; }
   .fold-toggle { margin-top: 0; }
   .card-details { margin-top: var(--space-1); }
   .card-details > summary { min-width: 44px; }
