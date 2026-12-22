@@ -110,7 +110,8 @@ export function questionLayout({ left, pictures, choice }) {
  * - `moved(el)`: the reader went to the step `el` (the section itself for the blocks before
  *   the questions);
  * - `full(question, btn)`: open the question's pictures at full size;
- * - `kept`, `keep(state)`: what a reload brings back, and where it is put.
+ * - `kept`, `keep(state)`: what a reload brings back, and where it is put;
+ * - `fillRow`: src/over-page.mjs's.
  *
  * Answers `refresh()`, the round on screen or an answer changed; `reveal(el)`, put the
  * question and the picture `el` sits in on screen, in whatever round; `see(question,
@@ -177,18 +178,12 @@ export function makeQuestionPage(opts) {
   function drawNav(steps, i) {
     if (!nav) return;
     var first = steps[0] ? 1 : 0;
-    var buttons = all('.ask-step', nav);
-    while (buttons.length > steps.length) buttons.pop().remove();
-    while (buttons.length < steps.length) {
-      var made = document.createElement('button');
-      made.type = 'button';
-      made.className = 'ask-step';
-      made.innerHTML = '<b></b><span></span>';
-      nav.appendChild(made);
-      buttons.push(made);
-    }
-    steps.forEach(function (step, k) {
-      var btn = buttons[k];
+    opts.fillRow(nav, steps.length, i, 'step', function (btn, k) {
+      var step = steps[k];
+      if (!has(btn, 'ask-step')) {
+        btn.className = 'ask-step';
+        btn.innerHTML = '<b></b><span></span>';
+      }
       var widget = step ? step.getAttribute('data-widget') : '';
       var pick = step ? said(opts.stands(idOf(step), widget), widget) : '';
       var prompt = step ? step.querySelector('.question-prompt') : null;
@@ -200,15 +195,7 @@ export function makeQuestionPage(opts) {
       btn.querySelector('span').textContent = pick;
       btn.setAttribute('title', name + (pick ? ' (' + pick + ')' : ''));
       btn.setAttribute('aria-label', name + (pick ? ', ' + pick : ''));
-      if (k === i) btn.setAttribute('aria-current', 'step');
-      else btn.removeAttribute('aria-current');
     });
-    var on = buttons[i];
-    if (!on || !on.getBoundingClientRect) return;
-    var row = nav.getBoundingClientRect();
-    var box = on.getBoundingClientRect();
-    if (box.left < row.left) nav.scrollLeft -= row.left - box.left;
-    else if (box.right > row.right) nav.scrollLeft += box.right - row.right;
   }
 
   function paint(section) {

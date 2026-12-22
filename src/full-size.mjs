@@ -39,15 +39,16 @@ export const FULL_BARS = `<div class="fs-bar" role="toolbar" aria-label="Full si
  * answers its controls, null for none and to take them away, `comments` (`can()`, `on()`,
  * `set(on)`), `option(picture)` the button of the option it draws, `pick(option)`, `download(btn, block)`,
  * which with no block takes back what `btn` says of the last one, null where nothing is saved, `placed(host)`, called once its pictures have another size,
- * and `left()`, called once it has closed.
+ * `left()`, called once it has closed, and `fillRow` and `holdPlace` (src/over-page.mjs).
  *
  * It answers `open(host, btn, el)`, `host` a question, a strip or the block of a picture
  * standing alone, and `el` a block of the picture to stand on; `on()`; `leave()`; `refresh()`, to be called whenever the round or its blocks may
  * have changed; `draw()`, whenever what the bar says may have; `placed()`, a stage was
  * scrolled; and `key(ev)`, true for every key pressed while it is open. */
 export function fullSizeClient(page) {
-  var HOLD_MS = 1500, JUMP_MS = 900, STEERED_MS = 600, NEAR = 60, AIR = 12;
-  var st = null, bars = null, held = null;
+  var JUMP_MS = 900, STEERED_MS = 600, NEAR = 60, AIR = 12;
+  var st = null, bars = null;
+  var place = page.holdPlace(function () { if (st) st.partUntil = 0; });
 
   function all(sel, from) { return [].slice.call(from.querySelectorAll(sel)); }
   function isStrip(host) { return host.classList.contains('strip-block'); }
@@ -120,33 +121,20 @@ export function fullSizeClient(page) {
     st.part = i;
     st.moved = true;
     st.partUntil = Date.now() + JUMP_MS;
-    held = null;
+    place.drop();
     var scroller = scrollerOf(host, el);
     if (scroller) scroller.scrollTo({ top: scroller.scrollTop + part.top - AIR, behavior: 'smooth' });
     else page.post(frameOf(el), { type: 'part', of: part.of, at: part.at });
     drawParts();
   }
 
-  /** Makes `row` hold one button per name, the one at `at` the current one, and in sight. */
+  /** One button per name in `row`, the one at `at` the current one. */
   function drawRow(row, names, at, attr) {
-    while (row.children.length > names.length) row.children[row.children.length - 1].remove();
-    while (row.children.length < names.length) {
-      var made = document.createElement('button');
-      made.type = 'button';
-      row.appendChild(made);
-    }
-    names.forEach(function (name, i) {
-      var button = row.children[i];
-      if (button.textContent !== name) button.textContent = name;
-      button.title = name;
+    page.fillRow(row, names.length, at, 'true', function (button, i) {
+      if (button.textContent !== names[i]) button.textContent = names[i];
+      button.title = names[i];
       button.setAttribute(attr, String(i));
-      if (i === at) button.setAttribute('aria-current', 'true'); else button.removeAttribute('aria-current');
     });
-    var on = row.children[at];
-    if (!on) return;
-    var r = row.getBoundingClientRect(), b = on.getBoundingClientRect();
-    if (b.left < r.left) row.scrollLeft -= r.left - b.left; else if (b.right > r.right) row.scrollLeft += b.right - r.right;
-    if (b.top < r.top) row.scrollTop -= r.top - b.top; else if (b.bottom > r.bottom) row.scrollTop += b.bottom - r.bottom;
   }
 
   function drawParts() {
@@ -234,19 +222,6 @@ export function fullSizeClient(page) {
     to.focus({ preventScroll: true });
   }
 
-  /** A strip's screens take another height when their width changes, a moment later, so a place
-   * in one is held for a while by `stand`, or until the reader moves. */
-  function hold(stand) {
-    var mine = held = {}, until = Date.now() + HOLD_MS;
-    (function again() {
-      if (held !== mine) return;
-      stand();
-      if (typeof requestAnimationFrame === 'function' && Date.now() < until) requestAnimationFrame(again);
-    })();
-  }
-  ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach(function (name) {
-    window.addEventListener(name, function () { held = null; if (st) st.partUntil = 0; }, { capture: true, passive: true });
-  });
   /** How far into the screen `el` the point `y` of the window is, 0 to 1. */
   function share(el, y) {
     var box = el.getBoundingClientRect();
@@ -256,7 +231,7 @@ export function fullSizeClient(page) {
   function see(i) {
     var host = hostNow(), pictures = picturesOf(host);
     if (i === atOf(host) || !pictures[i]) return;
-    held = null;
+    place.drop();
     st.part = null;
     if (page.download) page.download(act('download'), null);
     if (isStrip(host)) { page.strip.show(host, i); bodyOf(host).scrollTop = 0; } else page.see(host, pictures[i].el);
@@ -283,7 +258,8 @@ export function fullSizeClient(page) {
     page.placed(host);
     if (!strip) return;
     var body = bodyOf(host), before = el && el.closest('.strip-before');
-    hold(function () {
+    // A strip's screens take another height when their width changes, a moment later.
+    place.hold(function () {
       body.scrollTop = before ? body.scrollTop + before.getBoundingClientRect().top - body.getBoundingClientRect().top - AIR
         : share0 * shot.getBoundingClientRect().height;
     });
@@ -293,11 +269,11 @@ export function fullSizeClient(page) {
     var was = st, host = hostNow();
     var strip = !!host && isStrip(host), shot = strip ? inView(host) : null;
     var body = host && bodyOf(host);
-    var place = strip ? share(shot, body.getBoundingClientRect().top) : 0;
+    var depth = strip ? share(shot, body.getBoundingClientRect().top) : 0;
     var frame = host && inView(host) ? frameOf(inView(host)) : null;
     page.diagram(null);
     st = null;
-    held = null;
+    place.drop();
     bars.remove();
     bars = null;
     document.body.classList.remove('full-size');
@@ -310,12 +286,12 @@ export function fullSizeClient(page) {
     if (page.round() !== was.round) return;
     if (host) page.placed(host);
     var back = strip && (was.moved || atOf(host) !== was.shot);
-    hold(function () {
+    place.hold(function () {
       if (typeof window.scrollTo !== 'function') return;
       var y = was.y;
       if (back) {
         var box = shot.getBoundingClientRect();
-        y = (window.pageYOffset || 0) + box.top + place * box.height - page.strip.clear(host);
+        y = (window.pageYOffset || 0) + box.top + depth * box.height - page.strip.clear(host);
       }
       if (Math.abs((window.pageYOffset || 0) - y) >= 1) window.scrollTo({ top: Math.max(0, y), left: 0, behavior: 'instant' });
     });
@@ -353,7 +329,7 @@ export function fullSizeClient(page) {
       var before = el.querySelector('.strip-before'), body = bodyOf(host);
       before.open = !before.open;
       st.moved = true;
-      hold(function () { body.scrollTop = before.open ? body.scrollTop + before.getBoundingClientRect().top - body.getBoundingClientRect().top - AIR : 0; });
+      place.hold(function () { body.scrollTop = before.open ? body.scrollTop + before.getBoundingClientRect().top - body.getBoundingClientRect().top - AIR : 0; });
       draw();
     } else return;
     // A press from the keyboard leaves the focus on the button it was made on.
@@ -362,7 +338,7 @@ export function fullSizeClient(page) {
 
   function placed(ev) {
     if (!st) return;
-    if (ev && !held) st.moved = true;
+    if (ev && !place.on()) st.moved = true;
     drawParts();
   }
 

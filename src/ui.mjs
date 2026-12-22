@@ -70,6 +70,7 @@ import { graphDrawing, graphInFile, GRAPH_SPACING, kitFaces, kitFile, kitFileSty
 import { joinStageMarks, stageMarksOf } from './stage-marks.mjs';
 import { showSteps, showClient, SHOW_BARS } from './show.mjs';
 import { FULL_BARS, fullSizeClient } from './full-size.mjs';
+import { fillRow, holdPlace } from './over-page.mjs';
 import {
   EXPORT_CSS, PRINT_PAGE_H, decisionRows, exportDate, exportFileName, exportDocument, printScale,
   kitPage, stageOwnSource, mockDocument, STAGE_MARGIN_RESET,
@@ -4090,6 +4091,9 @@ export const ui = `
     else showStripShot(strip, Number(btn.getAttribute('data-shot')) - 1);
   });
 
+  var fillRow = ${fillRow.toString()};
+  var holdPlace = ${holdPlace.toString()};
+
   // Show (src/show.mjs): the round on screen one part at a time, where its post named it.
   var show = (${showClient.toString()})({
     steps: ${showSteps.toString()},
@@ -4106,6 +4110,8 @@ export const ui = `
     },
     comments: { on: function () { return commentMode; }, set: setCommentMode },
     left: function () { outline.placed(); readRecast(); },
+    fillRow: fillRow,
+    holdPlace: holdPlace,
   });
 
   // Full size (src/full-size.mjs): a question's pictures, a strip's screens or a picture
@@ -4150,6 +4156,8 @@ export const ui = `
       });
     },
     left: readRecast,
+    fillRow: fillRow,
+    holdPlace: holdPlace,
   });
 
   // --- wiring, factored so it can run once at hydrate (root = document) and again
@@ -6565,6 +6573,7 @@ export const ui = `
     full: function (question, btn) { full.open(question, btn); },
     kept: askKept,
     keep: keepAsk,
+    fillRow: fillRow,
   });
 
   // --- one picture, in its place (src/picture-link.mjs) ---

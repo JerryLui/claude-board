@@ -52,7 +52,8 @@ export function showSteps(blocks, hood) {
  * `bars` (SHOW_BARS), `round()` the round on screen, `blocks()` its blocks where its post named
  * it and none elsewhere, `section(n)`, `block(section, id)`, `post(frame, message)`, `strip`
  * (`count(el)`, `at(el)`, `show(el, n)`),
- * `comments` (`on()`, `set(on)`) and `left()`, called once the page stands there again.
+ * `comments` (`on()`, `set(on)`), `left()`, called once the page stands there again, and
+ * `fillRow` and `holdPlace` (src/over-page.mjs).
  *
  * The arrow keys and the two buttons are one walk: inside a strip they go through its screens,
  * then on to the next step, and coming back into one starts at its last screen. The strip's own
@@ -64,8 +65,8 @@ export function showSteps(blocks, hood) {
 export function showClient(page) {
   var root = document.documentElement;
   var opener = document.querySelector('button#show-open');
-  var PIN_MS = 1500, MOST_NAMES = 7;
-  var st = null, bars = null, pinned = null;
+  var MOST_NAMES = 7;
+  var st = null, bars = null, place = page.holdPlace();
 
   function part(selector) { return bars.querySelector(selector); }
   function current() { return st.list[st.at]; }
@@ -103,21 +104,14 @@ export function showClient(page) {
   function drawBars() {
     var names = part('nav.show-names'), step = current(), el = elementOf(step);
     var count = screens(el), at = count ? page.strip.at(el) : 0;
-    while (names.children.length > st.list.length) names.children[names.children.length - 1].remove();
-    while (names.children.length < st.list.length) {
-      var made = document.createElement('button');
-      made.type = 'button';
-      names.appendChild(made);
-    }
     names.classList.toggle('show-many', st.list.length > MOST_NAMES);
-    st.list.forEach(function (s, i) {
-      var button = names.children[i];
-      button.textContent = s.name;
-      button.title = s.name;
-      button.setAttribute('aria-label', s.name);
+    page.fillRow(names, st.list.length, st.at, 'step', function (button, i) {
+      var name = st.list[i].name;
+      button.textContent = name;
+      button.title = name;
+      button.setAttribute('aria-label', name);
       button.setAttribute('data-at', String(i));
       button.classList.toggle('show-past', i < st.at);
-      if (i === st.at) button.setAttribute('aria-current', 'step'); else button.removeAttribute('aria-current');
     });
     part('[data-show="back"]').disabled = st.at === 0 && !(count && at > 0);
     part('[data-show="next"]').disabled = st.at === st.list.length - 1 && !(count && at < count - 1);
@@ -191,6 +185,7 @@ export function showClient(page) {
   function open() {
     var list = page.steps(page.blocks(), false);
     if (st || !list.length) return;
+    place.drop();
     st = { round: page.round(), list: list, at: 0, hood: false, stood: null, told: null, screens: {}, full: false,
       y: window.pageYOffset || 0, comments: page.comments.on() };
     if (st.comments) page.comments.set(false);
@@ -238,28 +233,17 @@ export function showClient(page) {
     leaveScreen();
     page.left();
     if (page.round() !== was.round) return;
-    pin(was.y);
+    // The page is back at once, but the window may take a second to leave the full screen and a
+    // strip's screens to answer their old width: its place is held until both have.
+    place.hold(function () {
+      if (typeof window.scrollTo === 'function' && Math.abs((window.pageYOffset || 0) - was.y) >= 1) window.scrollTo({ top: was.y, left: 0, behavior: 'instant' });
+    }, function () { return !!document.fullscreenElement; });
     if (!opener) return;
     opener.focus({ preventScroll: true });
     // On a phone the button lives in the corner menu, and the control on screen is the menu's.
     var menu = document.querySelector('button.corner-more-btn');
     if (document.activeElement !== opener && menu) menu.focus({ preventScroll: true });
   }
-
-  // The page is back at once, but the window may take a second to leave the full screen and a
-  // strip's screens to answer their old width, so its place is held until both have, or until
-  // the reader moves.
-  function pin(y) {
-    var mine = pinned = {}, until = Date.now() + PIN_MS;
-    (function hold() {
-      if (pinned !== mine || st) return;
-      if (typeof window.scrollTo === 'function' && Math.abs((window.pageYOffset || 0) - y) >= 1) window.scrollTo({ top: y, left: 0, behavior: 'instant' });
-      if (typeof requestAnimationFrame === 'function' && (Date.now() < until || document.fullscreenElement)) requestAnimationFrame(hold);
-    })();
-  }
-  ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach(function (name) {
-    window.addEventListener(name, function () { pinned = null; }, { capture: true, passive: true });
-  });
 
   function press(key) {
     if (key === 'ArrowRight') walk(1);
