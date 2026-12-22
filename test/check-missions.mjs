@@ -3097,10 +3097,10 @@ async function main() {
     }
   });
 
-  await check('GET /api/missions answers missions, tab cards, counts, live, slotFree, now, the session watcher and the spin-down flag', async () => {
+  await check('GET /api/missions answers missions, tab cards, what is on the PM, counts, live, slotFree, the retired keys, now, the session watcher and the spin-down flag', async () => {
     const r = await getJson('/api/missions');
     assert.equal(r.status, 200);
-    assert.deepEqual(Object.keys(r.body).sort(), ['counts', 'live', 'missions', 'now', 'slotFree', 'spinDown', 'tabs', 'watcher']);
+    assert.deepEqual(Object.keys(r.body).sort(), ['counts', 'live', 'missions', 'now', 'onYou', 'retired', 'slotFree', 'spinDown', 'tabs', 'watcher']);
     assert.deepEqual(Object.keys(r.body.watcher).sort(), ['lastAt', 'up']);
     assert.deepEqual(Object.keys(r.body.counts).sort(), ['needsYou', 'parked', 'queued', 'released', 'stalled', 'waiting', 'working']);
     assert.deepEqual(Object.keys(r.body.live).sort(), ['alive', 'working']);

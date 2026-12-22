@@ -986,7 +986,7 @@ async function buildPageHarness() {
   /** `loadIndexAgainstDaemon(port, opts)` renders the real index page and runs `indexScript`
    * against a daemon on 127.0.0.1:`port`: `globalThis.fetch` is pointed at it, carrying the
    * session cookie for `opts.secret`, and every request is tracked by a `fetchSettler`.
-   * opts: `secret` (required), `page` (renderIndexPage's argument, `{ threads: [] }`), `html`
+   * opts: `secret` (required), `page` (renderIndexPage's argument, `{}`), `html`
    * (a page as the daemon served it, loaded in place of rendering `page`), `hash`
    * (location.hash, ''), `noCookieFor` (urls sent without the cookie, to fail a write), `stream`
    * (pass a capturing EventSource stand-in; off, the declared name stays undefined), `settler`
@@ -994,7 +994,7 @@ async function buildPageHarness() {
    * settle, restoreFetch }`: `intervals` records each setInterval and fires none, `location`
    * counts `reload()` calls, `history` records each `replaceState` url and applies its hash,
    * `settle()` drains every request in flight. Call `restoreFetch()` when done. */
-  function loadIndexAgainstDaemon(port, { secret, page = { threads: [] }, html = null, hash = '', noCookieFor = [], stream = false, settler = fetchSettler() } = {}) {
+  function loadIndexAgainstDaemon(port, { secret, page = {}, html = null, hash = '', noCookieFor = [], stream = false, settler = fetchSettler() } = {}) {
     assert.ok(secret, 'setup failure: loadIndexAgainstDaemon needs the daemon secret for its session cookie');
     const document = parseHTML(html ?? renderIndexPage(page));
     const cookie = sessionCookieHeader(secret);

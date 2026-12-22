@@ -72,7 +72,8 @@ import { createHandoffStore, handoffTarget, recoveryCommand, awayCommand, HANDOF
 import { createSigninStore, signinRefusal, startSignin, SIGNIN_STARTED_PAGE, SIGNIN_SPENT_PAGE } from './signin-link.mjs';
 import { createBoard, addRound, amendRound, abandonOpenRounds, roundOwnedBy, roundPostedBy, roundFolder, folderOfRound, handOverRounds, applySubmit, buildPacket, roundAnswers, dropResolved, resolveComments, questionBlocks, SUPPRESSED, ANSWERS_DELIVERED, roundContentDrifted } from './board.mjs';
 import { renderBoardPage, roundTrackMarkup, renderRoundSection, renderBlock, groupCommentsByBlock, renderRefusalPage, renderListFromElsewherePage, renderSignInPage, boardForClient, holdStages, holdAllStages, holdRoundsOffScreen, renderStageFrames, stageShas, CSP, INDEX_CSP, SIGN_IN_CSP } from './render.mjs';
-import { renderFlowPage, renderIndexPage, renderTrackPage, folderName } from './indexpage.mjs';
+import { renderFlowPage, renderIndexPage, renderTrackPage } from './indexpage.mjs';
+import { folderName } from './boards-list.mjs';
 import { activeCount, onPm } from './topbar.mjs';
 // The one shape rule for "is this round a full-viewport page" (ADR.md entry 33),
 // imported rather than restated so the push path and the page path can never
@@ -3452,9 +3453,8 @@ function missionCounts(missions) {
  *
  * `stamp` is `updatedAt` or the empty string, never `String(...)`: a missing `updatedAt`
  * stringifies to "undefined", which collates ABOVE every ISO timestamp and would pin a
- * hand-edited board to the head of the list forever (the same trap buildThreadIndex
- * documents in src/indexpage.mjs). Newest first, matching how the thread index orders its
- * own live rows. */
+ * hand-edited board to the head of the list forever. Newest first, as the
+ * Boards view orders its lines. */
 function createWaitingRows(home) {
   const rowsFor = board => waitingRounds(board).map(r => ({
     boardId: board.id,
@@ -3959,11 +3959,29 @@ function broadcastMissions(stream, key) {
 
 /** The overview a request answers: the cached one, each tab round and each mission's linked
  * board given its `url` off this request's origin (as `boardUrl` gives every board link it
- * hands back, so it is built per request and never cached), and the watcher's state and the
- * spin-down flag read now. */
-function overviewFor(req, overview, sessions, home) {
+ * hands back, so it is built per request and never cached), what is on the PM off the waiting
+ * `rows` (`onYouFor`), and the watcher's state and the spin-down flag read now. */
+function overviewFor(req, overview, { sessions, home, rows }) {
   const tabs = (overview.tabs || []).map(t => ({ ...t, rounds: t.rounds.map(r => ({ ...r, url: boardUrl(req, r.board) })) }));
-  return { ...overview, missions: overview.missions.map(m => missionFor(req, m)), tabs, watcher: sessions.watcher(), spinDown: spinDownBrief(home) };
+  return { ...overview, missions: overview.missions.map(m => missionFor(req, m)), tabs, onYou: onYouFor(overview, rows, home), watcher: sessions.watcher(), spinDown: spinDownBrief(home) };
+}
+
+/** The entries the bar counts (src/topbar.mjs `onPm`) as Flow draws them: a mission or a
+ * session by its key or id, a question by its round, with its board's title and how many
+ * questions it asks. */
+function onYouFor(overview, rows, home) {
+  return onPm(overview, rows).map(({ kind, mission, session, hang, board, round }) => {
+    if (kind !== 'question') return { kind, ...(mission ? { key: mission.key } : { id: session.id }), ...(hang ? { hang } : {}) };
+    const summary = boardSummary(board, home);
+    return {
+      kind,
+      board,
+      round,
+      title: summary?.title || folderName(summary?.cwd) || '(untitled)',
+      asks: (summary?.blocks || []).filter(q => q.round === round).length,
+      ...(session ? { id: session.id } : {}),
+    };
+  });
 }
 
 /** `GET /track/<key>`: the work's page drawn from the overview Flow reads, or from
@@ -4073,8 +4091,6 @@ export function createRequestHandler({ home = boardHome(), secret: pinnedSecret,
   // `GET /api/waiting` and the waiting count every write publishes (see
   // `createWaitingRows`), over this handler's store.
   const waitingCache = createWaitingRows(home);
-  // The Boards list's rows, per filter, for `GET /api/index/rows` and `GET /boards`.
-  const indexRows = createIndexRows({ home });
   // When each round last had an activity report accepted (`handleActivity`), keyed by board
   // and round. Per handler like the caches above; in memory only, so a restart forgets it
   // and lets one report through early, which moves a deadline once more and nothing else.
@@ -4088,6 +4104,19 @@ export function createRequestHandler({ home = boardHome(), secret: pinnedSecret,
   // reason everything else here is. A change re-reads the open home views.
   const sessions = createSessionList({ onChange: () => broadcastMissions(streamHub, null) });
   const missionsCache = createMissionsCache({ home, sessions });
+  // The Boards list's rows, per search, for `GET /api/index/rows` and `GET /boards`, over the
+  // overview Flow draws.
+  const indexRows = createIndexRows({
+    home,
+    overview: () => {
+      try {
+        return missionsCache.overview({ steps: true });
+      } catch (err) {
+        console.error(`claude-board: the missions could not be read for the Boards view: ${(err && err.message) || err}`);
+        return null;
+      }
+    },
+  });
   // Which mission each session is bound to, off the records alone (src/bindings.mjs): the
   // binding route and a board post's link read it.
   const bindings = createBindingIndex({ home });
@@ -4215,7 +4244,8 @@ export function createRequestHandler({ home = boardHome(), secret: pinnedSecret,
         // pomodoro-shaped reaches the reader one round trip later
         // (src/pomodoro-widget.mjs's own header comment).
         const pomodoroEnabled = readPomodoroDoc(home).settings.enabled !== false;
-        const counts = barCounts(missionsCache, waitingCache.rows());
+        const rows = waitingCache.rows();
+        const counts = barCounts(missionsCache, rows);
         if (url.pathname === '/' || url.pathname === '/flow') {
           // A missions store that cannot be read draws an empty Flow rather than failing the
           // landing page; the page's live re-read then gets `/api/missions`'s error.
@@ -4226,17 +4256,12 @@ export function createRequestHandler({ home = boardHome(), secret: pinnedSecret,
             console.error(`claude-board: the missions could not be read for the home page: ${(err && err.message) || err}`);
             overview = emptyMissionsOverview();
           }
-          overview = overviewFor(req, overview, sessions, home);
+          overview = overviewFor(req, overview, { sessions, home, rows });
           return sendHtml(res, 200, renderFlowPage({ counts, pomodoroEnabled, overview }), {
             'content-security-policy': INDEX_CSP,
           });
         }
         const query = url.searchParams.get('q') || '';
-        // Off the board summaries (src/store.mjs `boardSummaries`), which parse only the
-        // board files that changed since the last read, and no full-text search behind
-        // them: the box on this page filters the thread list on session identity alone
-        // (title, project folder, cwd, thread id), all of which buildThreadIndex has
-        // extracted. `GET /api/search` remains the full-text route over board bodies.
         const rowsHtml = indexRows.rows(query);
         // INDEX_CSP, not the board CSP: the search box is a plain GET form back to
         // this same route, and `form-action 'none'` makes the browser refuse to
@@ -4393,7 +4418,7 @@ export function createRequestHandler({ home = boardHome(), secret: pinnedSecret,
       if (req.method === 'GET' && url.pathname === '/api/missions') {
         try {
           const asked = { all: url.searchParams.get('all') === '1', steps: url.searchParams.get('steps') === '1' };
-          return sendJson(res, 200, overviewFor(req, missionsCache.overview(asked), sessions, home));
+          return sendJson(res, 200, overviewFor(req, missionsCache.overview(asked), { sessions, home, rows: waitingCache.rows() }));
         } catch (err) {
           // Not an empty list: a reader told "no missions" would act on it. The page keeps
           // the columns it has on a failed read.
