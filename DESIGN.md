@@ -777,6 +777,11 @@ agent-supplied and `ask` requires one on every call, so a five-round thread rend
 stubs that named nothing, and the clipping also swallowed the owed dot, which sits past the
 truncated text. Naming one round well beat naming five badly.
 
+**Why the pager went.** An outline left of the page replaced it, on a phone behind a button. A number
+says nothing of what a round is, and one mission's rounds can sit on several boards, which a pager
+over one board cannot hold: a mission of 77 rounds on 8 boards had no list of its own pages. What
+follows is why the pager was shaped as it was.
+
 **Why a count on a phone.** At 390px the chevrons, 44px on a 16px margin, sat over the card text
 on both sides, the caption printed over the text above the pill, and the numerals with the
 arrows fitted six entries before wrapping. Moving the arrows into the pill and folding waiting
@@ -957,13 +962,10 @@ only. A row with two buttons reads GitHub or Link, then Board, then Done. "+N" o
 dashed shared wait takes its name from the first of its lines in map order. Every linked stop of a
 full bar names its step in `data-stop`, and a link off the board opens in a new tab.
 
-**A round's bar is live (2026-12-15, ADR 168).** The bar on a round's page reads the session
-watcher's snapshot, as the card, the track page and Flow do, so a step reads the same in all four.
-It repaints on the `missions` event, which a board tab now hears on its own stream as well as
-through the shared worker, by reading the bar alone (`GET /b/<id>?track`, an empty body when the
-board draws none); a send and a step move redraw it without a reload. A saved copy stays as saved.
-A reconnect to a board that did not change reads nothing, the bar included (ADR 164), so a step
-that moved while the tab was away shows at the next event or a reload.
+**A round's page has no bar.** The track bar that stood under a round's header went with the outline,
+whose head holds the mission's state and which step it is on, read off the session watcher's snapshot
+and read again on the `missions` event (`GET /b/<id>?outline`); the steps themselves are on the
+mission's own page.
 
 **Why columns.** Three layouts were mocked. A needs-you-first list puts the one urgent thing on
 top and buries the rest in one undifferentiated scroll, so "what is working" has no place to be

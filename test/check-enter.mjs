@@ -433,7 +433,7 @@ async function withSendClock(respond, fn) {
 const pageOnScreen = document => document.querySelector('.round-current').getAttribute('data-round');
 const sendStatusText = document => document.getElementById('send-status').textContent;
 const roundSection = (document, n) => document.querySelector(`.round[data-round="${n}"]`);
-const flipTo = (document, n) => document.querySelector(`.round-page[data-round="${n}"]`).dispatchEvent(new StandInEvent('click'));
+const flipTo = (document, n) => document.querySelector(`.outline-nav a[data-round="${n}"]`).dispatchEvent(new StandInEvent('click'));
 const flowHome = () => ({ getItem: () => null, setItem() {} });
 const boardsHome = () => ({ getItem: key => (key === 'cb-home' ? '/boards' : null), setItem() {} });
 // What a browser stored while Flow had an address of its own.
@@ -533,15 +533,12 @@ await check('moving on: a page round\'s own Send says "Sent." in its send bar, t
   assert.equal(location.href, undefined);
 });
 
-const pill = document => document.getElementById('round-pill-count');
-
-await check('moving on: the pill\'s dot lights for an awaited page round that asks nothing, and Send flips to it with "Round 2 still waits" in its send bar', async () => {
+await check('moving on: the outline marks an awaited page round that asks nothing as waiting, and Send flips to it with "Round 2 still waits" in its send bar', async () => {
   const board = twoWaitingRounds([{ kind: 'html', html: ARTIFACT }]);
   const location = { protocol: 'http:' };
   const document = loadBoard(renderBoardPage(board), { location, storage: flowHome() });
   flipTo(document, 1);
-  assert.equal(pill(document).classList.contains('round-pill-count-owed'), true, 'the awaited page round waits, so the count must carry the dot');
-  assert.equal(pill(document).getAttribute('aria-label'), 'Round 1 of 2, another round waits for an answer. Show all rounds');
+  assert.equal(document.querySelector('.outline-waiting a[data-round="2"]').classList.contains('is-waiting'), true, 'the awaited page round waits');
   answerSingle(roundSection(document, 1), 'Yes');
   await withSendClock(() => sentAnswer(board, 1), async clock => {
     document.getElementById('send-btn').dispatchEvent(new StandInEvent('click'));

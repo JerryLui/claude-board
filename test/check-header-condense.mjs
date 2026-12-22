@@ -101,7 +101,7 @@ check('AC 7: the condense is a ramp with no threshold, exactly like the page boa
   assert.equal(progress(document), '1.000', 'a long document cannot push the progress past 1');
 });
 
-check('AC 7: the pill holds mark, Show (hidden unless the round is a named page), comment toggle, Download round (hidden unless the round is drawn full page), theme, then the state label -- the expanded header\'s own order', () => {
+check('AC 7: the pill holds mark, the Outline button (hidden unless the outline is a drawer), Show (hidden unless the round is a named page), comment toggle, Download round (hidden unless the round is drawn full page), theme, then the state label -- the expanded header\'s own order', () => {
   const document = loadBoard(renderBoardPage(ordinaryBoard()));
   const head = document.querySelector('.board-head');
   const titleGroup = document.querySelector('.board-head-title');
@@ -110,10 +110,10 @@ check('AC 7: the pill holds mark, Show (hidden unless the round is a named page)
   assert.equal(head.children[0], titleGroup, 'setup: the mark/identity group leads the header');
   assert.equal(head.children[1], actions, 'setup: the actions group follows it');
   assert.ok(titleGroup.children[0].classList.contains('back-to-index'), 'the mark is the first thing in that group');
-  assert.deepEqual(actions.children.map((c) => c.id || c.className), ['show-open', 'comment-mode-toggle', 'round-download head-download', 'theme-toggle', 'round-meta'],
-    'Show (which only a named page shows), comment toggle, Download round (which only a full-page round shows), theme, state label -- ADR.md entry 152\'s order, expanded or condensed, with no round badge back between theme and the label');
-  assert.equal(actions.children[0].hidden, true, 'this round is no named page');
-  assert.equal(computed(actions.children[2], 'display'), 'none',
+  assert.deepEqual(actions.children.map((c) => c.id || c.className), ['outline-open', 'show-open', 'comment-mode-toggle', 'round-download head-download', 'theme-toggle', 'round-meta'],
+    'the Outline button, Show (which only a named page shows), comment toggle, Download round (which only a full-page round shows), theme, state label -- ADR.md entry 152\'s order, expanded or condensed, with no round badge back between theme and the label');
+  assert.equal(actions.children[1].hidden, true, 'this round is no named page');
+  assert.equal(computed(actions.children[3], 'display'), 'none',
     'this board\'s rounds each have a chip line with their own Download round, so the strip\'s is hidden');
 
   scrollDocumentTo(document, 800);
@@ -121,7 +121,7 @@ check('AC 7: the pill holds mark, Show (hidden unless the round is a named page)
   assert.equal(computed(document.querySelector('button#comment-mode-toggle'), 'display'), 'inline-flex',
     'condensing hides the header\'s identity text, never its controls');
   assert.equal(computed(document.querySelector('button#theme-toggle'), 'display'), 'inline-flex');
-  assert.equal(computed(actions.children[2], 'display'), 'none', 'the strip\'s Download round stays hidden in the pill');
+  assert.equal(computed(actions.children[3], 'display'), 'none', 'the strip\'s Download round stays hidden in the pill');
 });
 
 // The strip's box spans the column around a wash or a pill drawn far smaller
@@ -376,8 +376,8 @@ check('AC 7: the header\'s wash reaches the real viewport edges, not the content
   assert.ok(washRule, 'setup: the ordinary-board wash rule exists (matched past the shared content/position/z-index rule of the same selector)');
   assert.doesNotMatch(washRule[1], /\d+vw\b/, 'the wash\'s own rule must not use a vw unit -- see this check\'s own comment for why');
   assert.doesNotMatch(washRule[1], /inset:\s*0/, 'the wash must not reuse the page-board rule\'s "inset: 0" -- that sizes to .board-head\'s own (column-width) box, exactly the defect this check exists to catch');
-  assert.match(washRule[1], /width:\s*var\(--doc-w/,
-    'the wash\'s width must be the MEASURED viewport width (measureDocWidth, src/ui.mjs -- document.documentElement.clientWidth, which excludes the scrollbar), not a vw unit or the column\'s own 100%');
+  assert.match(washRule[1], /width:\s*calc\(var\(--doc-w, 100%\) - var\(--outline-w\)\)/,
+    'the wash\'s width must be the MEASURED viewport width (measureDocWidth, src/ui.mjs -- document.documentElement.clientWidth, which excludes the scrollbar) less the outline beside the page, not a vw unit or the column\'s own 100%');
   assert.match(washRule[1], /left:\s*50%/,
     'centred on .board-head\'s own 50% -- which is also the viewport\'s own centre, since .board-shell (margin: 0 auto) centres the column at every width');
   assert.match(washRule[1], /transform:\s*translateX\(-50%\)/,
@@ -451,7 +451,7 @@ check('AC 8: nothing that changes the header\'s own box height is ever a functio
 
 check('AC 8: the rules that actually stay IN FLOW never declare a height-affecting property at all', () => {
   // A structural scan over the stylesheet's own text (QUIRKS.md, "the stand-in
-  // has no layout" -- the technique test/check-round-pager.mjs uses for its own
+  // has no layout" -- the technique test/check-round-pages.mjs uses for its own
   // "DISABLED is not hidden" invariant), scoped to the three selectors whose
   // boxes actually participate in the document's flow: '.board-head' itself
   // (the sticky box AC 8 is about), and the two children whose own height

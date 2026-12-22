@@ -84,7 +84,7 @@ async function openSurface(send, onEvent, url, cookie, { round = null } = {}) {
     } });
   try {
     if (round != null) {
-      await tab.evalPage(`document.querySelector('.round-page[data-round="${round}"]').click()`);
+      await tab.evalPage(`document.querySelector('.outline-nav a[data-round="${round}"]').click()`);
       await tab.until(`document.querySelector('.round[data-round="${round}"]').classList.contains('round-current')`, `the flip to round ${round}`);
       await tab.quiet();
     }

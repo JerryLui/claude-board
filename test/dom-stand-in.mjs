@@ -1808,7 +1808,7 @@ export class StandInLocalStorage {
 // returned, which the stand-in's total absence of the constructor was always
 // enough to exercise. That observer is gone now (ADR.md entry 42: rounds are
 // pages, decided by explicit state instead of measured scroll position, which is
-// precisely what this DOM CAN see -- test/check-round-pager.mjs).
+// precisely what this DOM CAN see -- test/check-round-pages.mjs).
 //
 // setupSendBarDock (src/ui.mjs) is the first thing in
 // this codebase that needs to DRIVE an IntersectionObserver's callback in both

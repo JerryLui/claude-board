@@ -147,7 +147,7 @@ async function main() {
         try {
           at[width] = await settle(tab, width);
           if (SHOT_FILE && width === SHOT_WIDTH) {
-            // The header down to the last compare card: the send bar and the pager sit
+            // The header down to the last compare card: the send bar sits
             // at the window's foot, under it.
             const bottom = await tab.evalPage(`[].slice.call(document.querySelectorAll('.round-current > .compare-block'))
               .reduce(function (a, b) { return Math.max(a, b.getBoundingClientRect().bottom); }, 0)`);

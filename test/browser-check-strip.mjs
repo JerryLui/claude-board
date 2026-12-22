@@ -303,7 +303,7 @@ async function main() {
           assert.deepEqual([m.jumps[8].label, m.jumps[3].label, m.jumps[0].label], ['Screen 9: Screen 9, opened, 2 comments', 'Screen 4: Screen 4', 'Screen 1: Screen 1, opened']);
         });
 
-        await row('with focus inside the viewer the arrow keys step screens and the round stays; with focus outside they flip rounds', async () => {
+        await row('with focus inside the viewer the arrow keys step screens and the round stays; with focus outside they do nothing', async () => {
           m = await click(desk, `document.querySelector('.round-current .strip-block > .card-head .card-title')`);
           assert.equal(m.focus, 'strip', 'setup: a click on the strip\'s head puts focus in the viewer');
           await pressKey(desk, 'ArrowRight');
@@ -317,10 +317,7 @@ async function main() {
           assert.equal(m.focus, 'outside');
           await pressKey(desk, 'ArrowLeft');
           m = await settle(desk);
-          assert.equal(m.round, 1, 'ArrowLeft outside the viewer flips to round 1');
-          await pressKey(desk, 'ArrowRight');
-          m = await settle(desk);
-          assert.deepEqual([m.round, m.shown], [2, [8]]);
+          assert.deepEqual([m.round, m.shown], [2, [8]], 'ArrowLeft outside the viewer moves neither');
         });
 
         await row('after a click on next, the arrow keys step the screen and the round stays, and Enter on next steps again', async () => {
@@ -374,8 +371,7 @@ async function main() {
         });
 
         await row('in a sent round the viewer still steps, and a comment pinned on a screen hidden since load sits on its element once shown', async () => {
-          m = await click(desk, `document.querySelector('.round-current .question-prompt')`);
-          await pressKey(desk, 'ArrowLeft');
+          await desk.evalPage(`document.querySelector('.outline-nav a[data-round="1"]').click()`);
           m = await settle(desk);
           assert.deepEqual([m.round, m.shown, m.at], [1, [1], '1 of 2']);
           m = await step(desk, 1);
@@ -388,8 +384,7 @@ async function main() {
           })()`, 'the pin');
           const settled = await stillPin(desk);
           assert.ok(near(settled.left, pin.width / 2, 60) && near(settled.top, 110, 20), `the pin sits at ${JSON.stringify(settled)} in a ${pin.width}x${pin.height} frame, its element centred`);
-          m = await click(desk, `document.querySelector('.round-current .question-prompt')`);
-          await pressKey(desk, 'ArrowRight');
+          await desk.evalPage(`document.querySelector('.outline-nav a[data-round="2"]').click()`);
           m = await settle(desk);
           assert.equal(m.round, 2);
         });

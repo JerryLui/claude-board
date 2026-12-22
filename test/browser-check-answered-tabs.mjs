@@ -1,5 +1,5 @@
 // Real-browser check that a round answered in one tab reads answered in every open tab of
-// its board: no owed dot on its pager pill, no countdown, its page the sent record rather
+// its board: no waiting mark on its outline entry, no countdown, its page the sent record rather
 // than the open form. Four ways a tab can be away when the answer lands, each driven in
 // one headless Chrome against the branch's own daemon:
 //
@@ -69,19 +69,20 @@ const question = (prompt, requestId) => ({
   blocks: [{ kind: 'question', prompt, widget: 'single', options: [{ label: 'Yes' }, { label: 'No' }] }],
 });
 
-/** What a tab shows of round `n`: its page's status, the owed dot on its pager pill, the
+/** What a tab shows of round `n`: its page's status, the waiting mark on its outline entry, the
  * countdown's text while it shows on round `n`'s own page (it counts down the page on
  * screen), the page on screen, and whether Send is live. */
 const LOOK = n => `(function () {
   var section = document.querySelector('.round[data-round="${n}"]');
-  var pill = document.querySelector('nav#round-pager .round-page[data-round="${n}"]');
+  var entry = document.querySelector('.outline-nav .outline-entry[data-round="${n}"]');
   var countdown = document.querySelector('span#round-countdown');
   var current = document.querySelector('.round.round-current');
   var onScreen = current ? Number(current.getAttribute('data-round')) : null;
   var send = document.querySelector('button#send-btn');
   return {
     status: section ? section.getAttribute('data-round-status') : null,
-    owed: !!pill && pill.classList.contains('round-page-owed'),
+    // A board of one round has no outline to mark it in.
+    owed: entry ? entry.classList.contains('is-waiting') : !!section && section.getAttribute('data-round-status') === 'open',
     countdown: onScreen === ${n} && countdown && countdown.classList.contains('visible') ? countdown.textContent : '',
     current: onScreen,
     sendLive: !!send && !send.disabled,
@@ -393,7 +394,7 @@ async function lapsedOlderRound() {
     const cookie = sessionToken(daemon.secret);
 
     await withChrome({ tag: 'cb-answered-lapsed' }, async ({ send, onEvent }) => {
-      await row('an older round sent after its wait lapsed, a newer round open, closes at once in every tab, its pager pill included', async note => {
+      await row('an older round sent after its wait lapsed, a newer round open, closes at once in every tab, its outline entry included', async note => {
         const board = await post({ title: 'Lapsed older round', ...question('Round one?') });
         const pathname = new URL(board.url).pathname;
         const onTwo = await openTab(send, onEvent, `${origin}${pathname}`, cookie, TAB);
@@ -409,7 +410,7 @@ async function lapsedOlderRound() {
           assert.ok(one.status === 'open' && one.owed, `setup: ${who} did not show the lapsed round 1 open and dotted: ${JSON.stringify(one)}`);
         }
         for (const [who, tab] of [tabs[1], tabs[2]]) {
-          await tab.evalPage(`document.querySelector('nav#round-pager .round-page[data-round="1"]').click()`);
+          await tab.evalPage(`document.querySelector('.outline-nav a[data-round="1"]').click()`);
           await tab.until(`document.querySelector('.round.round-current[data-round="1"]')`, `${who} flipping to round 1`);
         }
         await sendRound(sender, 1);
@@ -421,7 +422,7 @@ async function lapsedOlderRound() {
         assert.ok(two.current === 2 && two.status === 'open' && two.owed,
           `the tab left on round 2 lost it, or round 2 stopped reading unsent and dotted: ${JSON.stringify(two)}`);
         await show(send, onTwo);
-        await shoot(onTwo, 'older-round-pager.png', note);
+        await shoot(onTwo, 'older-round-outline.png', note);
         for (const [, tab] of tabs) await tab.close();
       });
     });

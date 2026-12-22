@@ -10,8 +10,8 @@
 // question answered, the manual's own rules for a question card (an explainer
 // under the prompt, the context as one panel of plain items, a None option on
 // the multi), all three comment-anchor flavors resolved, the round
-// pager naming both of the board's two rounds and opening on the newest
-// (ADR.md entry 42 -- rounds are pages now, flipped by the pager, not stacked
+// outline naming both of the board's two rounds and opening on the newest
+// (ADR.md entry 42 -- rounds are pages now, not stacked
 // and collapsed into a history rail), round 1 as a page board and round 2 as
 // the block gallery it is not, round 2's answers reading back non-editable
 // since it is sent, no leaked machine identity, and (loaded with
@@ -206,23 +206,19 @@ check('all three anchor kinds (block, dom, mermaid) are present, and every comme
 });
 
 // =================================================================================
-// 7. Two rounds; the round pager names both and opens on the newest (ADR.md
+// 7. Two rounds; the outline names both and opens on the newest (ADR.md
 //    entry 42 deleted the history rail the old assertions here checked for --
-//    rounds are pages now, flipped by the pager, not stacked and collapsed).
+//    rounds are pages now, not stacked and collapsed).
 // =================================================================================
 
-check('the board has two rounds, the round pager names both, and the page opens on round 2, the newest', () => {
+check('the board has two rounds, the outline names both, and the page opens on round 2, the newest', () => {
   assert.equal(committedBoard.rounds.length, 2, `expected exactly two rounds, got ${committedBoard.rounds.length}`);
 
   const roundSections = document.querySelectorAll('.round');
   assert.equal(roundSections.length, committedBoard.rounds.length, 'rendered .round count does not match board.rounds');
 
-  const pager = document.querySelector('nav#round-pager');
-  assert.ok(pager, 'no round-pager pill rendered');
-  const pillEntries = [...pager.querySelectorAll('.round-page')];
-  assert.equal(pillEntries.length, 2, 'the pill does not name exactly two rounds');
-  assert.deepEqual(pillEntries.map(b => b.getAttribute('data-round')), ['1', '2'],
-    'the pill does not name both round 1 and round 2');
+  const entries = [...document.querySelectorAll('.outline-nav .outline-entry')].filter(a => !a.hasAttribute('data-picture'));
+  assert.deepEqual(entries.map(a => a.getAttribute('data-round')).sort(), ['1', '2'], 'the outline does not name each round once');
 
   const current = document.querySelectorAll('.round-current');
   assert.equal(current.length, 1, 'exactly one round section may be the current page');

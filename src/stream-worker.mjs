@@ -343,8 +343,8 @@ function streamWorker(config) {
 export const STREAM_WORKER_BEAT_MS = 5000;
 
 /** The daemon-wide events a board tab hears beside its board's own, through the worker or on
- * its own stream (src/server.mjs's handleEvents): `missions`, on which a round's page repaints
- * its track bar (src/ui.mjs's refreshRoundTrack). */
+ * its own stream (src/server.mjs's handleEvents): `missions`, on which a round's page reads
+ * its outline again (src/ui.mjs's touchesOutline). */
 export const BOARD_TAB_DAEMON_EVENTS = ['missions'];
 
 export const STREAM_WORKER_SOURCE = `(${streamWorker.toString()})(${JSON.stringify({ beatMs: STREAM_WORKER_BEAT_MS, tabSilenceMs: 75000, boardEvents: BOARD_TAB_DAEMON_EVENTS })});\n`;
