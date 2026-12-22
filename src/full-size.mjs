@@ -53,7 +53,11 @@ export function fullSizeClient(page) {
   /** Whether `host` is a mock or a diagram standing alone: the one picture there is, and the box
    * that holds it. */
   function isAlone(host) { return ['html-block', 'mermaid-block'].some(function (c) { return host.classList.contains(c); }); }
-  function hostNow() { return page.block(st.id); }
+  /** What is open, as the page has it now: null once an amend took it or the last of its pictures. */
+  function hostNow() {
+    var host = page.block(st.id);
+    return host && bodyOf(host) && picturesOf(host).length ? host : null;
+  }
   function bodyOf(host) { return isAlone(host) ? host : host.querySelector(isStrip(host) ? '.strip-row' : '.ask-pictures'); }
   function textOf(el) { return el ? el.textContent.replace(/\s+/g, ' ').trim() : ''; }
 
@@ -154,8 +158,9 @@ export function fullSizeClient(page) {
   function act(name) { return bars.querySelector('[data-fs="' + name + '"]'); }
 
   function draw() {
-    if (!st) return;
-    var host = hostNow(), pictures = picturesOf(host), at = atOf(host), el = pictures[at].el, block = drawnIn(el);
+    var host = st && hostNow();
+    if (!host) return;
+    var pictures = picturesOf(host), at = atOf(host), el = pictures[at].el, block = drawnIn(el);
     var alone = isAlone(host);
     var title = alone ? '' : textOf(host.querySelector(isStrip(host) ? '.card-title' : '.question-prompt')) || 'The screens';
     act('back').querySelector('span').textContent = title || 'Back';
@@ -359,7 +364,7 @@ export function fullSizeClient(page) {
   function refresh() {
     if (!st) return;
     var host = hostNow();
-    if (page.round() !== st.round || !host || !bodyOf(host) || !picturesOf(host).length) { leave(); return; }
+    if (page.round() !== st.round || !host) { leave(); return; }
     mount();
     draw();
     // A push that replaced the picture took the focus with it.

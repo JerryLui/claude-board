@@ -3471,7 +3471,7 @@ option's card in a round's flow) opens that picture alone: no names, all else th
   and the page round it is hidden, so no frame is moved or loaded twice: a mock keeps its state, and
   comments are made, pinned and listed on the same elements as beside the question.
 - **A push while it is open** leaves it on its picture; a round that arrives waits, and it closes when
-  its question, strip or block is gone.
+  its question, strip or block is gone, or an amend left it no picture.
 
 Checked by `test/check-full-size.mjs`, and
 in a real browser by `test/browser-check-full-size.mjs`.
