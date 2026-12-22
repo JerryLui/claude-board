@@ -4,7 +4,7 @@
 
 import path from 'node:path';
 import { roundIsAwaited } from './badge.mjs';
-import { STATE_WORDS } from './mission-facts.mjs';
+import { STATE_WORDS, stateWord } from './mission-facts.mjs';
 import { missionPages, openingRound } from './mission-pages.mjs';
 import { missionEndedAt } from './store.mjs';
 import { dayOf, esc as escAttr, esc as escHtml, pageLink, trackHref } from './track-bar.mjs';
@@ -51,6 +51,7 @@ function missionLine(m, view, boards) {
     title: m.title || m.key,
     href: owed ? owed.href : trackHref(m.key),
     state,
+    word: off ? STATE_WORDS[state] : stateWord(view),
     finishedAt: finished ? finishedAt(m) : null,
     activeAt: boards.reduce((max, b) => (stamp(b) > max ? stamp(b) : max), '') || String(m.updatedAt ?? ''),
     go,
@@ -187,7 +188,7 @@ function missionHtml(line, q, now) {
   const day = dayOf(line.finishedAt, now);
   const state = line.state === 'finished'
     ? `${STATE_WORDS.released}${day ? ` <time datetime="${escAttr(line.finishedAt)}">${day}</time>` : ''}`
-    : STATE_WORDS[line.state] || escHtml(line.state);
+    : line.word || escHtml(line.state);
   const sub = line.match ? matchHtml(line, q, now)
     : round?.title && round.title !== line.title
       ? `<div class="line-sub"><span class="line-round">${escHtml(round.title)}</span><span class="line-day">${dayOf(round.postedAt, now)}</span></div>` : '';

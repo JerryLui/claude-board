@@ -215,6 +215,8 @@ async function main() {
   await check('a mission an agent works on says so in the words of its outline and its front page', () => {
     const lines = boardsLines({ records: [{ key: 'WELL', title: 'Line the well', state: 'working' }], views: [{ key: 'WELL', view: 'working' }] });
     assert.equal(read(renderBoardsList({ lines }))[0][1].state, 'Agent is on it');
+    const kept = boardsLines({ records: [{ key: 'WELL', title: 'Line the well', state: 'waiting', retiredAt: '2024-05-02T12:00:00.000Z' }], views: [{ key: 'WELL', view: 'waiting', retired: true }] });
+    assert.equal(read(renderBoardsList({ lines: kept }))[0][1].state, 'Retired', 'a retired mission with a pull request still open');
   });
 
   await check('a finished mission with a question an agent still waits on stands under what waits on the PM and opens that round, until it is answered; a retired one\'s asks nothing', async () => {
