@@ -2589,12 +2589,28 @@ export function stageAgentScript(page = null) {
   function setFullSize(on) {
     if (on === fullSize) return;
     fullSize = on;
+    if (on) landing = null;
     reportParts(true);
   }
-  function goToPart(of, at) {
+  function goToPart(of, at, now) {
+    if (now && strayed) return;
+    strayed = false;
     var el = (of === 'parts' ? marked('data-part') : headings())[at];
-    if (el) bringTo(frameScrollBoxes(el), el.getBoundingClientRect().top - 12, 'smooth');
+    landing = now && el ? { el: el, until: Date.now() + LANDING_MS } : null;
+    if (el) bringTo(frameScrollBoxes(el), el.getBoundingClientRect().top - 12, now ? 'instant' : 'smooth');
   }
+  // The part full size was on its way to as the reader left it keeps the top while this frame takes
+  // its old size, a moment later: Chrome puts the smooth scroll it broke off back where that stood. A
+  // reader who moved on their own since the board asked for the part keeps the place they took.
+  var LANDING_MS = 1000, landing = null, strayed = false;
+  function keepLanded() {
+    if (landing && Date.now() < landing.until) bringTo(frameScrollBoxes(landing.el), landing.el.getBoundingClientRect().top - 12, 'instant');
+  }
+  window.addEventListener('resize', keepLanded);
+  document.addEventListener('scroll', keepLanded, true);
+  ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach(function (name) {
+    document.addEventListener(name, function (ev) { if (ev.key !== 'Escape') { landing = null; strayed = true; } }, { capture: true, passive: true });
+  });
 
   // A navigation key pressed while this frame holds the focus: the board's own listener
   // never hears it. Not from a field or a player, which use these keys themselves, nor
@@ -2930,7 +2946,7 @@ export function stageAgentScript(page = null) {
     if (kit && (data.type === 'kit' || data.type === 'show')) { kit.take(data); return; }
     if (data.type === 'full') { setFullSize(data.on === true); return; }
     if (data.type === 'part') {
-      if (Number.isInteger(data.at)) goToPart(data.of, data.at);
+      if (Number.isInteger(data.at)) goToPart(data.of, data.at, data.now === true);
       return;
     }
     if (data.type === 'scroll') {

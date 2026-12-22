@@ -2932,7 +2932,7 @@ the parent cannot observe it short of being told.
 | `diagrams` | `{ requestId, svgs }` | response to `mermaid`: one entry per requested source, in the same order — the rendered SVG as a string, or `null` for one the board could not draw |
 | `kit` | `{ faces }` | Inter, as the board's own `@font-face` rules, sent to a named round's stage when it announces itself: a sealed frame loads no font, and one message per frame is lighter than a copy in every `srcdoc` |
 | `full` | `{ on }` | "you are the picture at full size", or no longer. While it is on, and the page has two parts or more, the stage keeps up and down from scrolling it, since the board answers them with `part` |
-| `part` | `{ of, at }` | "scroll to this part": the place `at` in the last report's `parts` or `headings`, `of` saying which. The stage scrolls whatever box of its own holds it, an inner pane included, and never the board |
+| `part` | `{ of, at, now? }` | "scroll to this part", at once with `now` (full size was left on the way there): the place `at` in the last report's `parts` or `headings`, `of` saying which. The stage scrolls whatever box of its own holds it, an inner pane included, and never the board |
 | `show` | `{ step, hood }` | "show this one step alone", or the whole page again at `step: null` (below) |
 
 `scroll` and `height` are the two bidirectional types on this channel: inbound, `height` asks for
