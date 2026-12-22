@@ -88,7 +88,7 @@ Two to four options read best, and every answer carries a free-text note. **Ever
 
 `explainer` is one to three sentences of markdown under the prompt; `context` is what the reviewer looks up.
 
-**A round that asks shows one question at a time**: the round's other blocks first, then each question on the left with its pictures on the right, one at a time by name: each `context` item, then each option's `block` or `preview`, then `today`. So title each context item, since its title is its name there, and post nothing beside the questions that belongs to only one of them. A mock gets the pane's width, about 800px on a laptop, and opens at full size.
+**A round that asks shows one question at a time**: the round's other blocks first, then each question on the left with its pictures on the right, one at a time by name: each `context` item, then each option's `block` or `preview`, then `today`. So title each context item, since its title is its name there, and post nothing beside the questions that belongs to only one of them. A mock gets the pane's width, about 800px on a laptop, and every picture opens at full size, where a mock's `data-part` elements, else its headings, are listed as the way through it.
 
 **`today` is how the thing looks now**: `today: { source: { path } }` or `{ html }` on any question, shown under the name Today and never an option. Send it whenever the options redesign something that exists, in place of a "keep it as it is" option's picture.
 

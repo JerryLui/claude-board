@@ -50,6 +50,7 @@ packet's `resolved`, redundant beside `lost`) is the shape of that exception.
 | `src/kit.mjs` | the page kit: the colours, type, marks, copy buttons and graph style of a named round's stages ("The page kit"), and the keys a stage may send |
 | `src/stage-marks.mjs` | what a stage names in its own html (parts, Show steps, figures, graphs), read from the stored page, and the join of a stage's reported positions to those names |
 | `src/show.mjs` | Show: a named round one part at a time over the whole screen ("Show"): its button, what it walks, its page script and its rules |
+| `src/full-size.mjs` | full size: a question's pictures or a strip's screens over the whole window ("Full size"): its controls, its page script and its rules |
 | `src/theme.mjs` | client-side theme selection: storage key, `THEME_CHANGE_EVENT`, the pre-paint boot script, the control's markup |
 | `src/patch.mjs` | pure board-JSON diff (added/changed block ids, rounds now sent), imported by the checks AND spliced verbatim into `src/ui.mjs` via `computeBoardPatch.toString()` |
 | `src/badge.mjs` | pure, DOM-free facts about a round: the badge's label, `isPageRound`/`questionBlocks`, and the whole *Awaited* predicate family (`roundIsAwaited`, `closeLapsedAwaitedRounds`, the countdown and pill text). Imported by the store, the server and the index AND spliced verbatim into `src/ui.mjs`, so both sides answer "is anyone listening" from one definition |
@@ -2771,7 +2772,7 @@ from anything else that might postMessage this window (an extension, devtools, a
 | `link` | `{ url }`, `{ top }` or `{ top, scrolled: true }` | `{ url }`: "the reviewer clicked this `http`/`https` address inside me", which the board opens in a new tab. `{ top }`, no `url`: "the reviewer clicked an in-page anchor I have nothing of my own to scroll to; its target sits this far down my viewport", which the board scrolls itself to. `{ top, scrolled: true }`: "I scrolled to an in-page anchor myself; its target now sits this far down my viewport", which the board scrolls to only if that spot is hidden: under its header, or within the same clearance of the window's bottom edge or past it (ADR 113 and 119, and "Links inside a stage" below) |
 | `positions` | `{ requestId, positions }` | response to `locate`: per requested ref, `{left, top}` in the frame's viewport coordinates (the element's own client rect), or `null` if the ref no longer resolves. Numbers and null only |
 | `height` | `{ height, view }` | the height this whole document needs to show with no vertical scrollbar, and `view`, its window's height when it measured (see below) |
-| `parts` | `{ parts, steps }` | where this page's parts (`data-part`) and Show steps (`data-bit`) stand: each a list of `{ top, height }`, in document order and in this document's pixels. Positions alone: the names, and what sits in a `data-own` or `data-hood` element, the board reads from the page it stored. Sent by any stage that names one, with the height report that finds a position changed, and again after each `mode` |
+| `parts` | `{ parts, steps, headings? }` | where this page's parts (`data-part`) and Show steps (`data-bit`) stand: each a list of `{ top, height }`, in document order and in this document's pixels. Positions alone: the names, and what sits in a `data-own` or `data-hood` element, the board reads from the page it stored. `headings` is there only where no element is a part: the same for each `h1`, `h2` and `h3` with words in it. Sent by any stage that names one or has a heading, with the height report that finds a position changed, and again after each `mode` |
 | `key` | `{ key }` | "this navigation key was pressed while I hold the focus": `ArrowLeft`, `ArrowRight`, `ArrowUp`, `ArrowDown`, `Escape` or `t`. Not sent from a field, a player or an open dialog, with a modifier, or once the page has taken the key itself |
 | `scroll` | `{ top }` | "I am at this offset". Deduplicated on the last reported value |
 | `modal` | `{ open }` | "a modal dialog of mine reaches into your top band" (`true`) or "none does any more" (`false`): a full-size view the mock opens over itself, whose own bar sits where a page board's top strip floats. Sent on each change, and only ever on a page board, since no other stage is told a band. The board marks the stage's block, and takes its top strip away while the mock on screen is marked. Known limit (ADR 152): the report is the stage's word, so a mock's script can post `open: true` with no dialog open and keep the strip hidden while its round is on screen. That costs the strip's own controls only: Send and the outline sit outside it, so the mock decides nothing by it |
@@ -2875,6 +2876,8 @@ the parent cannot observe it short of being told.
 | `fit` | `{ whole }` | `true` while the board draws the stage whole: a strip's screen in the viewer, or a stage whose box shows all of its latest report, fitted or opened, the phone's stacked screens among them. The stage then raises no vertical scrollbar of its own (a classic one raised while its box was short stays up after the box grows and narrows a picture scaled to the frame's width). `false` once it folds, is clipped at the cap or outgrows the box it opened to, when it puts the mock's own back. Sent each time the answer changes; a page board's stage is never sent it |
 | `diagrams` | `{ requestId, svgs }` | response to `mermaid`: one entry per requested source, in the same order — the rendered SVG as a string, or `null` for one the board could not draw |
 | `kit` | `{ faces }` | Inter, as the board's own `@font-face` rules, sent to a named round's stage when it announces itself: a sealed frame loads no font, and one message per frame is lighter than a copy in every `srcdoc` |
+| `full` | `{ on }` | "you are the picture at full size", or no longer. While it is on, and the page has two parts or more, the stage keeps up and down from scrolling it, since the board answers them with `part` |
+| `part` | `{ of, at }` | "scroll to this part": the place `at` in the last report's `parts` or `headings`, `of` saying which. The stage scrolls whatever box of its own holds it, an inner pane included, and never the board |
 | `show` | `{ step, hood }` | "show this one step alone", or the whole page again at `step: null` (below) |
 
 `scroll` and `height` are the two bidirectional types on this channel: inbound, `height` asks for
@@ -3135,12 +3138,15 @@ as `marks` in place of its html: `{ parts, steps, graphs }`, a part or step `{ n
 graph `{ ref, name }`, read from the stored html by `stageMarks` (`src/stage-marks.mjs`), the reader the
 store's summaries use too. The board joins the positions to those names by place
 (`joinStageMarks`), and drops the whole message when either list is not exactly as long as the stored
-one, a number is not finite or a height is under zero. The joined lists, each mark
+one, a number is not finite or a height is under zero. A nested stage (a question's picture, a
+strip's screen) that names no part has `headings` in its `marks` instead, a list of names, joined the
+same way; a list that does not match, as when the page's script adds a heading, is dropped alone. The joined lists, each mark
 `{ name, own, hood, top, height }`, stand on the frame as `__cbStageParts` and go out as a
 `cb-stage-parts` event on the window. `key` is taken only when it is one of the six and the frame that
 sent it is the one holding the page's focus, and goes out as `cb-stage-key`. Show, while it is open,
 moves by those keys and tells a stage that reports its parts afresh its step again; nothing else is
-done with either, so neither can pick, send, leave the page or hand over text.
+done with either, so neither can pick, send, leave the page or hand over text. Full size, while it is
+open, lists those parts and moves by those keys, `Escape` closing it.
 
 Checked by `test/check-kit.mjs`, `test/check-stage-isolation.mjs` and `test/check-click.mjs`'s malformed and
 hostile-message cases. `test/dom-stand-in.mjs`'s `StandInWindow` models a stage's `window.parent`
@@ -3406,6 +3412,29 @@ front page, another board on the round it showed). A tab that came from none of 
 `/`. Whatever else waits on the board, and what is typed there, stays in the browser ("Unsent
 answers" below). The daemon's pages send no referrer, so each page writes its own address to the
 tab's `sessionStorage` as the tab leaves it (`src/came-from.mjs`).
+
+### Full size
+
+The Full size button over a question's pictures, whatever the picture is, or the Pull-out on a strip's
+screen, opens those pictures over the whole window (`src/full-size.mjs`), on the one in view.
+
+- **The bar** has the way back with the question's prompt or the strip's title, the name of every
+  picture, zoom for a diagram, Before for a screen that has one, Comment, Download for a mock or a
+  diagram, and Pick on an option's picture. Pick is not there on `today`, a context item, a sent round
+  or a saved file, and is locked in comment mode; it picks and goes back.
+- **The parts** of the picture in view are listed beside it, in a row under it below 1000px: a mock's
+  `data-part` elements, else its `h1` to `h3` headings; a text's headings. Under two there is no list.
+- **Keys**, wherever the focus is, a mock included: left and right change picture and go round, up and
+  down go to the part before or after, `Esc` goes back. A field keeps its arrows, and no chord sends.
+- **The way back** is the same question or strip, the picture then in view, and the place in it.
+- **The pictures stand where they stood in the document.** Their box goes to the browser's top layer
+  and the page round it is hidden, so no frame is moved or loaded twice: a mock keeps its state, and
+  comments are made, pinned and listed on the same elements as beside the question.
+- **A push while it is open** leaves it on its picture; a round that arrives waits, and it closes when
+  its question or strip is gone.
+
+A stage or a diagram anywhere else opens alone, in the Lens. Checked by `test/check-full-size.mjs`, and
+in a real browser by `test/browser-check-full-size.mjs`.
 
 ## Unsent answers (the browser's own copy)
 

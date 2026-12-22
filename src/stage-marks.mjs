@@ -7,7 +7,7 @@
 // `joinStageMarks` and `stageMarksOf` are spliced into the page's script by
 // `.toString()`, so each names nothing outside itself.
 
-import { attrValue, figureName, htmlBodyRootFrom, stepsToPath } from './anchor.mjs';
+import { attrValue, elementText, figureName, htmlBodyRootFrom, stepsToPath } from './anchor.mjs';
 
 const NAMES_SOMETHING = /data-(?:part|bit)|<figure|mermaid/i;
 
@@ -41,6 +41,25 @@ export function stageMarks(html) {
   return marks;
 }
 
+/** The headings of a stage's page, h1 to h3 and in document order: what its parts are called
+ * at full size when it marks none itself. As the stage's own script counts them: one with no
+ * words is left out, and so is what a browser keeps out of the document. */
+export function stageHeadings(html) {
+  const names = [];
+  if (typeof html !== 'string' || !/<h[1-3]/i.test(html)) return names;
+  const open = [...htmlBodyRootFrom(html).children].reverse();
+  while (open.length) {
+    const node = open.pop();
+    if (node.tag === 'template' || node.tag === 'noscript') continue;
+    if (/^h[1-3]$/.test(node.tag)) {
+      const name = elementText(node).replace(/\s+/g, ' ').trim();
+      if (name) names.push(name.slice(0, 120));
+    }
+    for (let i = node.children.length - 1; i >= 0; i--) open.push(node.children[i]);
+  }
+  return names;
+}
+
 /** The marks a page's copy of block `id` carries, wherever in `blocks` it sits, or null. */
 export function stageMarksOf(blocks, id) {
   var found = null;
@@ -61,7 +80,8 @@ export function stageMarksOf(blocks, id) {
  * `{ parts, steps }`, each mark with its `top` and `height`, or null. A stage is
  * agent-written, so the whole message is dropped unless each list is as long as the stored
  * one and every position a finite number, a height not under zero. Nothing else a message
- * carries is read. */
+ * carries is read. Where the block's marks hold `headings`, those joined the same way come
+ * with them, or an empty list when they do not match: a page's script may add one. */
 export function joinStageMarks(marks, message) {
   if (!marks) return null;
   function join(stored, sent) {
@@ -76,5 +96,8 @@ export function joinStageMarks(marks, message) {
   }
   var parts = join(marks.parts, message.parts);
   var steps = join(marks.steps, message.steps);
-  return parts && steps ? { parts: parts, steps: steps } : null;
+  if (!parts || !steps) return null;
+  var joined = { parts: parts, steps: steps };
+  if (marks.headings) joined.headings = join(marks.headings.map(function (name) { return { name: name, own: false, hood: false }; }), message.headings) || [];
+  return joined;
 }

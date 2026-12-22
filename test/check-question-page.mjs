@@ -318,25 +318,6 @@ async function main() {
     assert.equal(onScreen(page(board, { session: new StandInLocalStorage() })), 'lead');
   });
 
-  await check('the lens opened on an option\'s picture offers to pick that option, and on Today or a context\'s picture none', () => {
-    const document = page(boardOf([{ ...DESIGNS, context: [{ ...mock('ctx'), title: 'Ctx' }] }]));
-    const q = question(document, 'Which shelf page?');
-    const offers = name => {
-      show(q, name);
-      click(q.querySelector('.ask-full'));
-      const found = document.querySelectorAll('.stage-lens .lens-pick').map(b => b.textContent);
-      return found;
-    };
-    const close = () => click(document.querySelector('.stage-lens [data-lens="close"]'));
-    assert.deepEqual(offers('Ctx'), []);
-    close();
-    assert.deepEqual(offers('Today'), []);
-    close();
-    assert.deepEqual(offers('Covers'), ['Pick Covers']);
-    click(document.querySelector('.lens-pick'));
-    assert.deepEqual(q.querySelectorAll('.selected').map(o => o.getAttribute('data-choice')), ['Covers']);
-  });
-
   await check('a downloaded round stacks its questions, each picture under its name, with no way between them', async () => {
     const original = { create: URL.createObjectURL, timeout: globalThis.setTimeout, parser: globalThis.DOMParser };
     const saved = [];

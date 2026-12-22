@@ -53,7 +53,7 @@ import { buildSteps, stepsToPath, pathToSteps, resolveSteps, videoIdentity, vide
 import { kitStyle, kitClient, STAGE_KEYS } from './kit.mjs';
 import { SHOW_BUTTON, SHOW_ICON } from './show.mjs';
 import { nameOfRound, PAGE_NAMES } from './round-name.mjs';
-import { stageMarks } from './stage-marks.mjs';
+import { stageHeadings, stageMarks } from './stage-marks.mjs';
 import { grammarFor, Prism } from './vendor/prism/index.mjs';
 import { MERMAID_ASSET } from './vendor/mermaid/index.mjs';
 import {
@@ -238,7 +238,8 @@ export function cornerMenu(items) {
   return `<div class="corner-more"><button type="button" class="corner-more-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="corner-menu" aria-label="More" title="More">${MORE_ICON}</button><div class="corner-menu" id="corner-menu" role="menu" aria-label="More" hidden>${body}</div></div>`;
 }
 
-/** The Pull-out (ADR.md entry 120): the one way into the lens, for a stage
+/** The Pull-out (ADR.md entry 120): the one way into the lens, and on a strip's
+ * screen into the strip's full size (src/full-size.mjs), for a stage
  * and for a diagram alike, wherever the block sits -- top level, a compare
  * side, a question's context, a rendered-variant option. It sits in the
  * top-right corner of the frame itself (the '.stage-wrap' around the iframe or
@@ -1129,7 +1130,6 @@ function renderQuestionBlock(block, board, commentsByBlock, historical) {
   </div>`;
   if (asked) {
     const pictures = picturesOf(block).map(p => ({ ...p, html: renderPicture(p, board, commentsByBlock, historical),
-      full: !!p.block && !p.block.error && (p.block.kind === 'html' || p.block.kind === 'mermaid'),
       framed: holdsStage(p.block) || (p.block?.kind === 'question' && questionCarriesStage(p.block)) }));
     return `
 <section class="block question-block ask-question${pictures.length ? ' has-pictures' : ''}${asked.first ? ' is-asked' : ''}${block.prompt.length > LONG_PROMPT_CHARS ? ' is-long' : ''}" data-block-id="${escAttr(block.id)}" data-block-kind="question" data-widget="${escAttr(block.widget)}">
@@ -2248,9 +2248,15 @@ export function stageAgentScript(page = null) {
     // around it takes it the rest of the way, by what is left after the moves
     // before it: the walk the browser's own scroll-into-view makes, stopped at
     // this frame's edge.
+    post({ type: 'link', top: bringTo(boxes, box.top), scrolled: true });
+  }
+
+  /** Scrolls 'boxes', innermost first, so a point 'top' down this frame's viewport comes to
+   * the top, and returns how far down it is left. */
+  function bringTo(boxes, top) {
     var moved = 0;
-    for (var i = 0; i < boxes.length; i++) moved += scrollBoxTo(boxes[i], box.top - moved);
-    post({ type: 'link', top: box.top - moved, scrolled: true });
+    for (var i = 0; i < boxes.length; i++) moved += scrollBoxTo(boxes[i], top - moved);
+    return top - moved;
   }
 
   /** The boxes inside this frame that can scroll vertically toward 'el',
@@ -2501,21 +2507,44 @@ export function stageAgentScript(page = null) {
   function marked(attr) {
     return [].filter.call(document.querySelectorAll('[' + attr + ']'), function (el) { return el.getAttribute(attr).trim(); });
   }
-  function marksOf(attr) {
+  // The parts of a page that marks none, for full size alone.
+  function headings() {
+    return [].filter.call(document.querySelectorAll('h1, h2, h3'), function (el) { return el.textContent.trim(); });
+  }
+  // From the top of what scrolls, so a place stands still while the reader moves: the page,
+  // or the inner pane that was last scrolled.
+  function placesOf(els) {
     var from = window.pageYOffset || 0;
-    return marked(attr).map(function (el) {
+    return els.map(function (el) {
       var box = el.getBoundingClientRect();
-      return { top: Math.round(box.top + from), height: Math.round(box.height) };
+      var inner = scroller && scroller.contains(el) ? scroller.scrollTop : 0;
+      return { top: Math.round(box.top + from + inner), height: Math.round(box.height) };
     });
   }
   function reportParts(again) {
     if (document.documentElement.hasAttribute('data-kit-show')) return;
-    var parts = marksOf('data-part'), steps = marksOf('data-bit');
-    var now = parts.length || steps.length ? JSON.stringify([parts, steps]) : '';
+    var parts = placesOf(marked('data-part')), steps = placesOf(marked('data-bit'));
+    var heads = parts.length ? [] : placesOf(headings());
+    var now = parts.length || steps.length || heads.length ? JSON.stringify([parts, steps, heads]) : '';
     if (!now && !partsLast) return;
     if (now === partsLast && !again) return;
     partsLast = now;
-    post({ type: 'parts', parts: parts, steps: steps });
+    var said = { type: 'parts', parts: parts, steps: steps };
+    if (heads.length) said.headings = heads;
+    post(said);
+  }
+
+  // At full size the up and down keys go from part to part, by the board's word ('part'), so
+  // this document does not also move by them.
+  var fullSize = false;
+  function setFullSize(on) {
+    if (on === fullSize) return;
+    fullSize = on;
+    reportParts(true);
+  }
+  function goToPart(of, at) {
+    var el = (of === 'parts' ? marked('data-part') : headings())[at];
+    if (el) bringTo(frameScrollBoxes(el), el.getBoundingClientRect().top - 12);
   }
 
   // A navigation key pressed while this frame holds the focus: the board's own listener
@@ -2528,6 +2557,7 @@ export function stageAgentScript(page = null) {
     if (KEYS.indexOf(key) === -1 || (ev.shiftKey && key !== 't')) return;
     var at = ev.target;
     if (at && at.closest && at.closest('input, textarea, select, video, audio, dialog[open], [contenteditable]')) return;
+    if (fullSize && (key === 'ArrowUp' || key === 'ArrowDown') && (marked('data-part').length || headings().length) > 1) ev.preventDefault();
     post({ type: 'key', key: key });
   });
 
@@ -2690,7 +2720,44 @@ export function stageAgentScript(page = null) {
   function onScroll(ev) {
     scroller = isViewportTarget(ev.target) ? null : ev.target;
     reportScroll();
+    if (!resizing) holdPlace();
   }
+
+  // Opened at full size and closed again, this frame takes another width, and what the reader
+  // had at the top stays there. A browser holds a page's place through that by itself, but not
+  // that of an inner pane whose own height changes with the frame's ('100vh'), and Safari
+  // holds neither. So what stands at the top is kept at each scroll and put back two frames
+  // after a resize, when a browser that does it has: then there is nothing left to move.
+  var heldPlace = null;
+  var resizing = false;
+  function paneTop() { return scroller ? scroller.getBoundingClientRect().top : 0; }
+  function holdPlace() {
+    heldPlace = null;
+    if (!document.elementFromPoint || scrollTopNow() <= 0) return;
+    var box = (scroller || document.documentElement).getBoundingClientRect(), top = paneTop();
+    [1, 24, 60].some(function (down) {
+      var el = document.elementFromPoint(box.left + box.width / 2, top + down);
+      if (!el || el === scroller || el === document.body || el === document.documentElement || (scroller && !scroller.contains(el))) return false;
+      // What holds other elements reflows unevenly: the first of the few that does not is it.
+      if (heldPlace && el.children.length) return false;
+      var at = el.getBoundingClientRect();
+      heldPlace = at.top >= top ? { el: el, under: at.top - top, share: 0 } : { el: el, under: 0, share: (top - at.top) / at.height };
+      return !el.children.length;
+    });
+  }
+  function putPlaceBack() {
+    resizing = false;
+    if (!heldPlace || !heldPlace.el.isConnected) return;
+    var at = heldPlace.el.getBoundingClientRect();
+    var off = at.top + heldPlace.share * at.height - heldPlace.under - paneTop();
+    if (Math.abs(off) >= 1) (scroller || document.scrollingElement || document.documentElement).scrollTop += off;
+    holdPlace();
+  }
+  window.addEventListener('resize', function () {
+    if (resizing || typeof requestAnimationFrame !== 'function') return;
+    resizing = true;
+    requestAnimationFrame(function () { requestAnimationFrame(putPlaceBack); });
+  });
 
   /** Put this document at 'top' -- the inbound half of the one message type.
    * Aimed at whatever last scrolled (see above), never at the viewport by
@@ -2810,6 +2877,11 @@ export function stageAgentScript(page = null) {
       return;
     }
     if (kit && (data.type === 'kit' || data.type === 'show')) { kit.take(data); return; }
+    if (data.type === 'full') { setFullSize(data.on === true); return; }
+    if (data.type === 'part') {
+      if (Number.isInteger(data.at)) goToPart(data.of, data.at);
+      return;
+    }
     if (data.type === 'scroll') {
       // The inbound half of the one type (see reportScroll above): the parent's
       // back-to-top control asking this document to go somewhere, since it
@@ -3234,7 +3306,9 @@ function mapStages(blocks, fn) {
  * reads a stage's html off the board: the Lens copies the frame's own `srcdoc`, and
  * the push diff (src/patch.mjs) sees a stage change through its `sha`, which stays. In its
  * place a stage that names parts, Show steps or graphs carries `marks`, those names as
- * stored (src/stage-marks.mjs), which the page joins to the positions the stage reports.
+ * stored (src/stage-marks.mjs), which the page joins to the positions the stage reports. A
+ * nested stage, a question's picture or a strip's screen, that names no part carries its
+ * headings there instead, the parts full size lists for it.
  *
  * `stageHtml` keeps the html: the copy a page script from before ADR 122 holds, whose
  * diff sees a stage change through its html, so a copy without it would read as every
@@ -3242,9 +3316,13 @@ function mapStages(blocks, fn) {
 export function boardForClient(board, resolvedComments, { stageHtml = false } = {}) {
   const { cwd: _cwd, ...client } = stripDaemonOnly({ ...board, comments: resolvedComments });
   if (!stageHtml) {
-    client.blocks = mapStages(client.blocks, ({ html, ...stage }) => {
+    const topLevel = new Set(client.blocks);
+    client.blocks = mapStages(client.blocks, block => {
+      const { html, ...stage } = block;
       const { parts, steps, graphs } = stageMarks(html);
-      return parts.length || steps.length || graphs.length ? { ...stage, marks: { parts, steps, graphs } } : stage;
+      const headings = !topLevel.has(block) && !parts.length ? stageHeadings(html) : [];
+      if (!parts.length && !steps.length && !graphs.length && !headings.length) return stage;
+      return { ...stage, marks: { parts, steps, graphs, ...(headings.length ? { headings } : {}) } };
     });
   }
   return client;

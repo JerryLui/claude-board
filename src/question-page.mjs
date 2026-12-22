@@ -85,8 +85,8 @@ function opensOn(pictures, choice) {
 }
 
 /** One question's page. `left` is its side's html, `pictures` its `picturesOf`, each with the
- * `html` it is drawn as, `full` true where the lens can open it and `framed` where what it
- * holds brings its own box; `choice` is the answer's. */
+ * `html` it is drawn as and `framed` true where what it holds brings its own box; `choice` is
+ * the answer's. */
 export function questionLayout({ left, pictures, choice }) {
   const foot = `<div class="ask-foot">${moveButton(-1, `${BACK}Back`)}${moveButton(1, `Next${NEXT}`)}</div>`;
   const side = `<div class="ask-left">${left}${foot}</div>`;
@@ -95,10 +95,10 @@ export function questionLayout({ left, pictures, choice }) {
   const tabs = pictures.map(p =>
     `<button type="button" class="ask-tab" data-ask-picture="${esc(p.key)}" title="${esc(p.name)}"${p === first ? ' aria-current="true"' : ''}><span>${esc(p.name)}</span></button>`).join('');
   const drawn = pictures.map(p =>
-    `<div class="ask-picture${p === first ? ' is-shown' : ''}" data-picture-key="${esc(p.key)}"${p.option !== undefined ? ` data-option="${esc(p.option)}"` : ''}${p.full ? ' data-full' : ''}${p.framed ? ' data-framed' : ''}><p class="ask-picture-name">${esc(p.name)}</p>${p.html}</div>`).join('\n');
+    `<div class="ask-picture${p === first ? ' is-shown' : ''}" data-picture-key="${esc(p.key)}"${p.option !== undefined ? ` data-option="${esc(p.option)}"` : ''}${p.framed ? ' data-framed' : ''}><p class="ask-picture-name">${esc(p.name)}</p>${p.html}</div>`).join('\n');
   return `${side}
   <div class="ask-pane">
-    <div class="ask-tabs"><div class="ask-names">${tabs}</div><button type="button" class="ask-full"${first.full ? '' : ' disabled'}>${FULL}<span>Full size</span></button></div>
+    <div class="ask-tabs"><div class="ask-names">${tabs}</div><button type="button" class="ask-full">${FULL}<span>Full size</span></button></div>
     <div class="ask-pictures">${drawn}</div>
   </div>`;
 }
@@ -109,12 +109,13 @@ export function questionLayout({ left, pictures, choice }) {
  * - `stands(qid, widget)`: `{ status, choice }`, where a question's answer stands;
  * - `moved(el)`: the reader went to the step `el` (the section itself for the blocks before
  *   the questions);
- * - `full(picture, btn)`: open the shown picture at full size;
+ * - `full(question, btn)`: open the question's pictures at full size;
  * - `kept`, `keep(state)`: what a reload brings back, and where it is put.
  *
  * Answers `refresh()`, the round on screen or an answer changed; `reveal(el)`, put the
- * question and the picture `el` sits in on screen, in whatever round; `asks(section)`; and
- * `split()`, whether the question on screen has pictures beside it. */
+ * question and the picture `el` sits in on screen, in whatever round; `see(question,
+ * picture)`, show that one; `asks(section)`; and `split()`, whether the question on screen has
+ * pictures beside it. */
 export function makeQuestionPage(opts) {
   var nav = document.querySelector('nav.ask-steps');
   // The step on screen of each round, `{ id, i }`: by id, else by place, since an amend that
@@ -162,8 +163,6 @@ export function makeQuestionPage(opts) {
       if (tab.getAttribute('data-ask-picture') === shown.getAttribute('data-picture-key')) tab.setAttribute('aria-current', 'true');
       else tab.removeAttribute('aria-current');
     });
-    var full = question.querySelector('.ask-full');
-    if (full) full.disabled = !shown.hasAttribute('data-full');
   }
 
   function said(stand, widget) {
@@ -280,12 +279,12 @@ export function makeQuestionPage(opts) {
     if (has(hit, 'ask-move')) { goTo(section, placeOf(section, stepsOf(section)) + Number(hit.getAttribute('data-ask-move'))); return; }
     var question = hit.closest('.ask-question');
     if (!question) return;
-    if (has(hit, 'ask-full')) { opts.full(pictureShown(question), hit); return; }
+    if (has(hit, 'ask-full')) { opts.full(question, hit); return; }
     var tab = has(hit, 'ask-tab');
     var want = hit.getAttribute(tab ? 'data-ask-picture' : 'data-choice');
     var picture = all('.ask-picture', question).filter(function (p) { return p.getAttribute(tab ? 'data-picture-key' : 'data-option') === want; })[0];
     if (picture) see(question, picture);
   });
 
-  return { refresh: refresh, reveal: reveal, asks: asks, split: function () { return document.body.classList.contains('asks-split'); } };
+  return { refresh: refresh, reveal: reveal, see: see, asks: asks, split: function () { return document.body.classList.contains('asks-split'); } };
 }

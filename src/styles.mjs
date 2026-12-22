@@ -22,6 +22,7 @@
 import { readFileSync } from 'node:fs';
 import { MERMAID_NODE_SELECTOR } from './anchor.mjs';
 import { TRACK_CELL, TRACK_GAP } from './track-bar.mjs';
+import { FULL_CSS } from './full-size.mjs';
 import { SHOW_CSS } from './show.mjs';
 
 /** The Inter weights the stylesheet carries. The rules ask for 400 to 700, 550 and 650
@@ -680,7 +681,7 @@ body.page-board .head-download { display: inline-flex; }
   letter-spacing: 0; text-transform: none; pointer-events: none; cursor: default; }
 .download-note::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--warning); }
 /* a Finder-opened archive cannot read its own stylesheet back to save it */
-body.readonly .round-download, body.readonly [data-lens="download"] { display: none; }
+body.readonly .round-download, body.readonly [data-lens="download"], body.readonly [data-fs="download"] { display: none; }
 .round-history .block { background: var(--history-bg); box-shadow: none; }
 .round-history .md-content, .round-history .question-prompt { opacity: 0.86; }
 /* the round's own bottom -- a divider with a tag
@@ -1391,7 +1392,8 @@ body.readonly .paste-hint { display: none; }
 .anchor-pin.pin-pending { background: var(--panel); color: var(--accent);
   border: 1px dashed var(--accent); line-height: 18px; }
 
-/* The Pull-out (ADR.md entry 120): the one way into the lens, in the top-right
+/* The Pull-out (ADR.md entry 120): the one way into the lens, or for a strip's
+   screen to full size (src/full-size.mjs), in the top-right
    corner of every stage's and diagram's frame -- the positioned '.stage-wrap'
    above, wherever that frame sits (top level, a compare side, a question's
    context, a variant option). Always visible, never revealed on hover: nothing
@@ -3447,7 +3449,6 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
 .ask-full { display: inline-flex; flex: none; align-items: center; gap: 8px; min-height: 44px; margin-left: auto; padding: 0 16px; border: 0;
   border-radius: 12px; font: inherit; font-size: 15px; font-weight: 600; color: var(--ink); background: var(--panel-3); }
 .ask-full:hover { background: var(--accent-soft); }
-.ask-full:disabled { display: none; }
 
 /* the bar's height where it stands, in one row or two */
 :root:has(body.asks-page) { --head-clear: 62px; }
@@ -3565,4 +3566,4 @@ body.asks-page .round-asks:not(.asks-lead) > .block:not(.ask-question) { positio
   .ask-full { width: 44px; padding: 0; justify-content: center; }
   .ask-full > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
-${SHOW_CSS}`;
+${SHOW_CSS}${FULL_CSS}`;

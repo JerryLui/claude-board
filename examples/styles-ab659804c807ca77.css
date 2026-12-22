@@ -514,7 +514,7 @@ body.page-board .head-download { display: inline-flex; }
   letter-spacing: 0; text-transform: none; pointer-events: none; cursor: default; }
 .download-note::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--warning); }
 /* a Finder-opened archive cannot read its own stylesheet back to save it */
-body.readonly .round-download, body.readonly [data-lens="download"] { display: none; }
+body.readonly .round-download, body.readonly [data-lens="download"], body.readonly [data-fs="download"] { display: none; }
 .round-history .block { background: var(--history-bg); box-shadow: none; }
 .round-history .md-content, .round-history .question-prompt { opacity: 0.86; }
 /* the round's own bottom -- a divider with a tag
@@ -1225,7 +1225,8 @@ body.readonly .paste-hint { display: none; }
 .anchor-pin.pin-pending { background: var(--panel); color: var(--accent);
   border: 1px dashed var(--accent); line-height: 18px; }
 
-/* The Pull-out (ADR.md entry 120): the one way into the lens, in the top-right
+/* The Pull-out (ADR.md entry 120): the one way into the lens, or for a strip's
+   screen to full size (src/full-size.mjs), in the top-right
    corner of every stage's and diagram's frame -- the positioned '.stage-wrap'
    above, wherever that frame sits (top level, a compare side, a question's
    context, a variant option). Always visible, never revealed on hover: nothing
@@ -3285,7 +3286,6 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
 .ask-full { display: inline-flex; flex: none; align-items: center; gap: 8px; min-height: 44px; margin-left: auto; padding: 0 16px; border: 0;
   border-radius: 12px; font: inherit; font-size: 15px; font-weight: 600; color: var(--ink); background: var(--panel-3); }
 .ask-full:hover { background: var(--accent-soft); }
-.ask-full:disabled { display: none; }
 
 /* the bar's height where it stands, in one row or two */
 :root:has(body.asks-page) { --head-clear: 62px; }
@@ -3464,4 +3464,78 @@ body:has(.round-current[data-page="landing"]) .show-bars { --show-k: var(--land)
   .show-key kbd, .show-key[data-show="leave"] .show-word { display: none; }
   .show-steps { position: static; transform: none; margin-inline: auto; }
   .show-key[data-show="hood"] { margin-left: 0; }
+}
+
+/* --- full size (src/full-size.mjs): a question's pictures or a strip's screens over the whole window --- */
+body.full-size { --fs-top: calc(64px + env(safe-area-inset-top, 0px)); --fs-side: 18px; --fs-foot: calc(18px + env(safe-area-inset-bottom, 0px)); }
+body.full-size.fs-has-parts { --fs-side: 224px; }
+:root:has(body.full-size) { overflow: hidden; }
+/* hidden in its place, so the page comes back as it was left */
+body.full-size > :not(.fs-bars), body.full-size .outline-open, body.full-size .notice { visibility: hidden; }
+body.full-size .fs-on { visibility: visible; position: fixed; z-index: 1; inset: var(--fs-top) var(--fs-side) var(--fs-foot) 18px; width: auto; height: auto; max-width: none; max-height: none;
+  margin: 0; padding: 0; border: 0; color: inherit; background: none; overflow: hidden; }
+.fs-on .pull-out { display: none; }
+.fs-on .ask-picture[data-framed], .fs-on .ask-picture:has(> .mermaid-block) { padding: 0; }
+.fs-on .ask-picture .context-item .md-content { max-width: none; font-size: 17px; }
+.fs-on .ask-picture > [data-block-kind="markdown"]:not(:has(img)) { max-width: 900px; margin-inline: auto; }
+.fs-on .ask-picture .code-block pre code { font-size: 14.5px; }
+.fs-on .ask-picture > .mermaid-block { display: flex; flex-direction: column; box-sizing: border-box; height: 100%; }
+.fs-on .ask-picture > .mermaid-block > .stage-wrap { flex: 1; min-height: 0; }
+.fs-on .ask-picture > .mermaid-block > :not(.stage-wrap) { margin-inline: 16px; }
+.fs-on .ask-picture > .mermaid-block > .card-head { margin-top: 12px; }
+.stage-wrap > .lens-stage { position: absolute; inset: 0; z-index: 2; border-radius: 18px; background: var(--panel); }
+.stage-wrap > .lens-stage:focus { outline: none; }
+body.full-size .strip-row.fs-on { display: block; overflow-y: auto; overscroll-behavior: contain; }
+.strip-row.fs-on:focus, .fs-on .ask-picture:focus, .fs-on .html-stage:focus { outline: none; }
+
+.fs-bar { position: fixed; z-index: 2; top: env(safe-area-inset-top, 0px); left: 0; right: 0; height: 64px; box-sizing: border-box; display: flex; align-items: center; gap: 9px; padding: 0 18px; }
+.fs-bar button, .fs-parts button { font: inherit; border: 0; }
+.fs-bar button[hidden] { display: none; }
+.fs-back { display: inline-flex; flex: 0 1 auto; align-items: center; gap: 8px; min-width: 44px; max-width: 20vw; min-height: 44px; padding: 0 10px 0 0; font-size: 15px; font-weight: 600; color: var(--ink-2); background: none; }
+.fs-back:hover { color: var(--ink); }
+.fs-back > svg, .fs-tool > svg, .fs-pick > svg { flex: none; }
+.fs-back > span, .fs-pick > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fs-names { display: flex; flex: 0 1 auto; gap: 4px; min-width: 0; padding: 4px; border-radius: 13px; overflow-x: auto; scrollbar-width: none; background: var(--panel-2); }
+.fs-names button { flex: none; max-width: 30ch; min-height: 36px; padding: 0 14px; border-radius: 10px; font-size: 14.5px; color: var(--ink-2); background: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fs-names button:hover { color: var(--ink); }
+.fs-names [aria-current] { font-weight: 600; color: var(--bg); background: var(--ink); }
+.fs-names [aria-current]:hover { color: var(--bg); }
+.fs-tools { display: inline-flex; flex: none; align-items: center; gap: 6px; margin-left: auto; }
+.fs-tool { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 44px; min-height: 42px; padding: 0 14px; border-radius: 12px; font-size: 15px; font-weight: 600; color: var(--ink); background: var(--panel-3); }
+.fs-tool:hover:not(:disabled) { background: var(--accent-soft); }
+.fs-tool[aria-pressed="true"], .fs-tool[aria-expanded="true"] { color: var(--bg); background: var(--ink); }
+.fs-tool[aria-expanded="true"]:hover, .fs-tool[aria-pressed="true"]:hover { color: var(--bg); background: var(--ink-2); }
+.fs-tool:disabled { opacity: 0.6; cursor: progress; }
+.fs-zoom .lens-tools { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
+.fs-zoom .lens-btn { min-width: 44px; min-height: 42px; padding: 0 12px; border-radius: 12px; font-size: 15px; color: var(--ink); background: var(--panel-3); }
+.fs-pick { display: inline-flex; flex: none; align-items: center; gap: 8px; min-width: 88px; max-width: 220px; min-height: 42px; padding: 0 16px; border-radius: 12px; font-size: 15px; font-weight: 600; color: var(--accent-ink); background: var(--accent); }
+.fs-pick:hover:not(:disabled) { filter: brightness(1.08); }
+.fs-pick:disabled { color: var(--muted); background: var(--panel-2); cursor: not-allowed; }
+.fs-parts { display: none; }
+.fs-has-parts .fs-parts { position: fixed; z-index: 2; top: var(--fs-top); right: 14px; bottom: var(--fs-foot); width: 196px; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; scrollbar-width: thin; }
+.fs-parts button { flex: none; min-height: 38px; padding: 8px 13px; border-radius: 10px; font-size: 15px; line-height: 1.35; text-align: left; overflow-wrap: anywhere; color: var(--ink-2); background: none; }
+.fs-parts button:hover { background: var(--panel-2); }
+.fs-parts [aria-current] { font-weight: 600; color: var(--ink); background: var(--panel-2); }
+@media (hover: hover) and (min-width: 1000px) { .fs-parts::after { content: "\2191 \2193  next part\A \2190 \2192  next picture\A Esc  back"; flex: none; padding: 16px 13px; font-size: 13.5px; line-height: 1.7; white-space: pre; color: var(--muted); } }
+.fs-said { position: fixed; top: 0; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 1279px) {
+  .fs-tool { padding: 0; }
+  .fs-tool > span:not(.download-note) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+@media (max-width: 999px) {
+  body.full-size { --fs-top: calc(112px + env(safe-area-inset-top, 0px)); --fs-side: 10px; --fs-foot: calc(10px + env(safe-area-inset-bottom, 0px)); }
+  body.full-size.fs-has-parts { --fs-side: 10px; --fs-foot: calc(62px + env(safe-area-inset-bottom, 0px)); }
+  body.full-size .fs-on { left: 10px; }
+  .fs-bar { height: 112px; display: grid; grid-template-columns: minmax(44px, 1fr) auto minmax(0, max-content); align-content: center; gap: 6px; padding: 0 10px; }
+  .fs-back { max-width: none; }
+  .fs-pick { max-width: none; min-height: 44px; padding: 0 12px; }
+  .fs-tool, .fs-zoom .lens-btn { min-height: 44px; }
+  .fs-names { grid-row: 2; grid-column: 1 / -1; justify-self: start; max-width: 100%; box-sizing: border-box; padding: 2px; }
+  .fs-names button { min-height: 44px; }
+  .fs-has-parts .fs-parts { top: auto; left: 10px; right: 10px; bottom: env(safe-area-inset-bottom, 0px); width: auto; height: 60px; flex-direction: row; align-items: center; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+  .fs-parts button { min-height: 44px; max-width: 26ch; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
+@media (max-width: 560px) {
+  .fs-back > span { display: none; }
+  .fs-zoom .lens-pct { display: none; }
 }
