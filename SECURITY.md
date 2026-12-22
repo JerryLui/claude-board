@@ -727,10 +727,9 @@ What you have typed and not sent is not in the store. It stays in the browser yo
 it before Send. Each address keeps its own, so what was typed at the away name lies on the device it
 was typed on, under that name, and at `127.0.0.1` under that address and this port, where another
 server on this Mac cannot read it as it can the cookie. It goes when its round is sent, when an amend
-changes the question it answers, 30 days after the round was last changed, or when the browser holds
-over 2,000,000 characters or 200 MB of pictures, other boards' oldest rounds first. The board's
-pages do that deleting, Flow, Boards and a front page for the 30 days alone, so a browser that never
-opens one again keeps what it has.
+changes the question it answers, or when the browser holds over 2,000,000 characters or 200 MB of
+pictures, other boards' oldest rounds first. No age ends it, and a board's page does that deleting,
+so a browser that never opens one again keeps what it has.
 
 **Signing out does not clear it.** After the secret changes, or `off`, the board is closed to that
 browser, and what was typed there is still in its profile for anyone who uses the profile. Clearing

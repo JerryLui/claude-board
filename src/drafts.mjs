@@ -11,8 +11,6 @@
 // Every read and write may fail (storage off, a private window, a full disk), and none
 // may break the page: what cannot be kept lives in the tab alone.
 
-/** A round's drafts go this many days after its last change. */
-export const DRAFT_DAYS = 30;
 /** The most characters of drafts kept across every board, the oldest rounds of other
  * boards going first. A browser gives one origin about five million. */
 export const DRAFT_CHARS = 2_000_000;
@@ -22,7 +20,7 @@ export const DRAFT_IMAGE_BYTES = 200 * 1024 * 1024;
 /** The browser's copy of one board's drafts. `board()` answers the tab's board as it
  * stands. `opts`: `version` (src/stream-worker.mjs's boardVersion), `carry`
  * (src/anchor.mjs's carryPendingToStripShots), `landed()`, a pasted picture's bytes are
- * kept, and the three limits above as `days`, `chars` and `imageBytes`.
+ * kept, and the two limits above as `chars` and `imageBytes`.
  *
  * Spliced into the client script by `.toString()`, so it closes over nothing but
  * `window`. An answer is kept with a print of the question it answers, and dropped once
@@ -221,18 +219,12 @@ export function openDrafts(board, opts) {
     });
   }
 
-  /** Drops the rounds past their days, then the oldest of other boards past the limits;
-   * whether any went. */
+  /** Drops the oldest rounds of other boards past the limits; whether any went. */
   function trim() {
     var chars = 0, bytes = 0, went = false;
-    var oldest = Date.now() - opts.days * 86400000;
-    var live = roundsOldestFirst().filter(function (r) {
-      if (r.at < oldest) { r.keys.forEach(remove); went = true; return false; }
-      chars += r.chars;
-      bytes += r.bytes;
-      return true;
-    });
-    live.forEach(function (r) {
+    var rounds = roundsOldestFirst();
+    rounds.forEach(function (r) { chars += r.chars; bytes += r.bytes; });
+    rounds.forEach(function (r) {
       var frees = chars > opts.chars || (bytes > opts.imageBytes && r.bytes > 0);
       if (r.board === board().id || !frees) return;
       r.keys.forEach(remove);
@@ -428,13 +420,5 @@ export function openDrafts(board, opts) {
     },
 
     sweep: sweep,
-
-    /** What a page that is no board does for the store: trims it, pictures too. */
-    tidy: function () { if (trim()) sweep(); },
   };
 }
-
-/** The whole script of a home page: what is past its days goes though no board is opened. The
- * limits wait for a board page, which never trims the board it shows: a Send lands on a home
- * page, and would lose there what waits on the board it left. */
-export const tidyDraftsScript = `(${openDrafts.toString()})(function () { return {}; }, { days: ${DRAFT_DAYS}, chars: Infinity, imageBytes: Infinity }).tidy();`;

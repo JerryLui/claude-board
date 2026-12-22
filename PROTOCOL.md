@@ -3590,8 +3590,6 @@ it does in an open tab.
   does the answer to a question whose context alone changed. A comment whose own block is gone (an
   amended question's pictures take new ids) is listed as lost on the top-level block it sat in, its
   `under`, until it is deleted or its round is sent.
-- 30 days have passed since the last change on the round, once a board, Flow, Boards or a front page
-  opens.
 - The browser holds over 2,000,000 characters or 200 MB of pictures across all boards when a board
   opens: rounds of other boards go, the longest untouched first, and over the pictures alone only
   rounds that hold one. A write the browser refuses makes room the same way.

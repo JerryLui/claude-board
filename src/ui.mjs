@@ -88,7 +88,7 @@ import { CAME_FROM_KEY, keepCameFrom } from './came-from.mjs';
 import { makePictureLink, ringForAMoment } from './picture-link.mjs';
 import { oneAtATime } from './one-at-a-time.mjs';
 import { makeOutline, OUTLINE_KEY, OUTLINE_GROUPS_KEY, OUTLINE_BESIDE_PX } from './outline.mjs';
-import { openDrafts, DRAFT_DAYS, DRAFT_CHARS, DRAFT_IMAGE_BYTES } from './drafts.mjs';
+import { openDrafts, DRAFT_CHARS, DRAFT_IMAGE_BYTES } from './drafts.mjs';
 
 // Mermaid variable -> CSS token, read at call time from the live computed style
 // rather than hardcoded a second time in the client script below. 'background'
@@ -484,7 +484,7 @@ export const ui = `
   var openDrafts = ${openDrafts.toString()};
   var drafts = openDrafts(function () { return board; }, {
     version: boardVersion, carry: carryPendingToStripShots, landed: function () { readRecast(); },
-    days: ${DRAFT_DAYS}, chars: ${DRAFT_CHARS}, imageBytes: ${DRAFT_IMAGE_BYTES},
+    chars: ${DRAFT_CHARS}, imageBytes: ${DRAFT_IMAGE_BYTES},
   });
 
   function seedAnswers(blockIds, boardData) {
