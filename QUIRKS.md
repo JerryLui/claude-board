@@ -2711,6 +2711,11 @@ Traps that have bitten once. A second bite moves the entry up into the section i
   alone, and tolerate that one error on the press and on the read
   (`test/browser-check-missions.mjs`'s `landedAt`, `test/browser-support.mjs`'s `pressKey`).
 
+- **Every worktree shares one record of resolved conflicts** (2026-12-22). With `rerere` on, a
+  merge in one worktree replays how another worktree resolved the same hunk, with no marker left and
+  only a "Recorded resolution" line: here it brought in a check file another branch had yet to
+  commit. After a merge, diff each file git names as conflicted against both parents
+  (`git diff HEAD^1 -- <file>`), marked or not.
 - **A full-page shot of a scrolling board paints the send bar over its foot.**
   `Page.captureScreenshot` with `captureBeyondViewport` and a clip taller than the window lays the
   page out at the window's height, so the sticky send bar lands over whatever sits at

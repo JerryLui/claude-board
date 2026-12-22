@@ -1,4 +1,4 @@
-// One store for the track views (a round's page, a mission's front page and Flow), seeded through the daemon's own routes: every stop reading on every view, a wait on
+// One store for the track views (a mission's front page and Flow), seeded through the daemon's own routes: every stop reading on every view, a wait on
 // another work's step, a done step that waited on one, a wait on a released work's step, a
 // broken link, a free-text wait works share, a work all done, a trackless work in Needs
 // you, PR chips naming repos too long for a done step's row, a hand-started work parked with

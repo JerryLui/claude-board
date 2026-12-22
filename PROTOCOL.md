@@ -2334,7 +2334,7 @@ no record, `track` from a listed caller starts a hand-started work: a new missio
 by its key, stored with `handStarted: true`, bound to that session as `POST /api/mission/:key/session`
 binds one, and linked to every board that session posted and no mission holds, each board then
 holding the work as a mission's board does (its `mission`), so a round it left waiting on the PM
-is the work's, its next post lands on the newest, and each page draws the work's track bar. With
+is the work's, its next post lands on the newest, and each page draws the work's outline. With
 no `session`, no snapshot (the watcher reads down) or no listed match it is a 404 naming which.
 An empty `steps` on a hand-started work, the write that would start it or a later one, is a 400
 that writes nothing: its record is pruned only once a last step is done. No write sets or

@@ -456,15 +456,14 @@ async function main() {
 }
 
 // ---------------------------------------------------------------------------
-// The track views, on a store of their own (test/track-fixture.mjs):
-// Flow and the round's bar, each at 1440, 2560 and 390 in the light
+// Flow, on a store of its own (test/track-fixture.mjs), at 1440, 2560 and 390 in the light
 // and the dark theme, a row a view and a cell.
 
 const T = TRACK_KEYS;
 const CELLS = [1440, 2560, 390].flatMap(width => THEMES.map(theme => ({ width, theme, name: `${width} ${theme}` })));
 const CELL = 34; // a bar's stop cell
 const PITCH = 56; // a cell and the 22px gap after it
-// Each work's one line, on the round's page and on Flow.
+// Each work's one line on Flow.
 const LINES = {
   [T.you]: '9 of 13 · Merge the sweep fix, pick the review depth',
   [T.agent]: '9 of 11 · Memory fix for the production copy, building it on a copy of the production database, then it waits for your access window on Thursday',

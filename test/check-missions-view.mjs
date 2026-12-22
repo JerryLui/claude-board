@@ -1,5 +1,5 @@
-// The views drawn from the missions: Flow, the board's home page (`GET /`), a mission's front page
-// and the track bar on a round's page, each read again when the daemon-wide stream says a
+// The views drawn from the missions: Flow, the board's home page (`GET /`), a mission's front page,
+// each read again when the daemon-wide stream says a
 // mission changed. Plus what a page says and does about a mission's session (its orders, a stop,
 // a comment, a check again) with no page round it, and the question `action` field, accepted and
 // refused at post time.
