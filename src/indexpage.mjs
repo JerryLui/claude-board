@@ -1,27 +1,17 @@
-// The daemon root: a thread index plus archive search, as a view over the store.
-// See PROTOCOL.md "HTTP surface" for the routes, and DESIGN.md Decisions -> "A thread per
-// session, addressable from an index" and "Archived boards are searchable" for the why.
-//
-// A thread is `board.thread` (one MCP shim process, one Claude session). In the
-// common case a thread has exactly one board doc that accumulates rounds in place
-// (see DESIGN.md Decisions -> "A board is a session-scoped thread with rounds"); grouping by
-// `thread` rather than assuming a 1:1 board:thread mapping keeps this correct even
-// in the edge case where a caller reuses a thread id across board docs. Two threads
-// with the same `cwd` are still two separate rows here, each with its own rounds-left
-// count — the exact failure
-// of keying by project directory instead.
+// The home views' pages, Flow and Boards, and a work's track page, under one top bar, with
+// their one client script. The Boards list itself is src/boards-list.mjs's. See PROTOCOL.md
+// "HTTP surface" for the routes.
 
-import path from 'node:path';
 import { faviconLink, markSvg } from './styles.mjs';
 import { STYLE_ASSET } from './assets.mjs';
 import { themeBootScript, themeToggle } from './theme.mjs';
 import { BLANK_ICON, commentAndThemeItems, commentModeToggle, cornerMenu, cornerItem } from './render.mjs';
 import { trackDocWidth, wireCornerMenu, HOME_STORAGE_KEY } from './ui.mjs';
 import { copyText } from './copy.mjs';
-import { roundIsAwaited } from './badge.mjs';
 import { HANG_OUTCOMES } from './missions.mjs';
 import { trackStopsScript } from './track-bar.mjs';
 import { flowParts, flowScript } from './flow.mjs';
+import { renderBoardsList } from './boards-list.mjs';
 import { missionFactsScript } from './mission-facts.mjs';
 import { barNotices, barStats } from './topbar.mjs';
 import { trackPageParts, trackPageScript } from './trackpage.mjs';
@@ -41,241 +31,6 @@ function escHtml(s) {
 
 function escAttr(s) {
   return escHtml(s).replace(/"/g, '&quot;');
-}
-
-/** The folder name a `cwd` shows as in the index: the last path segment only,
- * never the full path (that stays available on `title` hover). `null` when
- * the board has no project directory at all. */
-export function folderName(cwd) {
-  if (!cwd) return null;
-  return path.basename(cwd) || cwd;
-}
-
-/** A board's `updatedAt` as a sortable string, with anything non-string treated as
- * absent (i.e. oldest) rather than stringified. `String(undefined)` is "undefined",
- * which sorts above every ISO timestamp. */
-const stamp = b => (typeof b?.updatedAt === 'string' ? b.updatedAt : '');
-
-/** A board's rounds that are still open **and still awaited** — a trip back to the
- * board the reviewer genuinely owes (CONTEXT.md
- * "Awaited"/"Rounds left"). This is the one predicate both the index badge's count
- * and `isLiveBoard` below read, so the two can never disagree: a round nobody is
- * listening on has no gesture that could ever clear it (`POST
- * /api/board/:id/submit` is the only thing that marks a round `sent`, and a
- * reviewer submits by answering or, on an awaited page board, by sending
- * comments), so a skill that renders a document and posts a pointer to it —
- * `/explain`, `/visualize`, `/gamify` — without `wait` asks nothing and hears
- * nothing back by design, and must count as settled, not as a permanent false
- * alarm. A page board posted WITH `wait: true` (ADR.md entry 45) is exactly the
- * opposite of that: the call is genuinely blocked on it, so it counts too.
- *
- * `roundIsAwaited` (src/badge.mjs), not a bare `r.awaited` read: a round minted
- * before ADR.md entry 45 landed carries neither `awaited` nor `awaitDeadline` at
- * all (`undefined`, not `false`), and that helper is what falls back to the OLD
- * shape-based inference (a question block anywhere in the round, nested included
- * — a compare side, another question's `context`, an option's block) for exactly
- * those legacy rounds, so a board already on disk keeps counting toward the badge
- * and the tab mark exactly as it always did rather than silently dropping out the
- * moment this shipped. Shared with src/server.mjs's drainUndeliveredComments and
- * src/ui.mjs's markPendingRound (the tab mark and the arrival notification) —
- * one definition of "awaited", not three that could drift. */
-function openAwaitedRounds(board) {
-  return (board.rounds || []).filter(r => r.status === 'open' && roundIsAwaited(board, r));
-}
-
-/** A board is "live and waiting" while `openAwaitedRounds` finds at least one round —
- * derived from that same predicate, never a second test of its own, so this and the
- * index badge's count are structurally incapable of disagreeing.
- *
- * Deliberately NOT a "visited" flag. Tracking whether someone had opened the page needs
- * per-reader state the store does not have, and a GET that writes; nothing is owed here
- * regardless of whether anyone looked, so the honest signal is the question, not the
- * visit. */
-function isLiveBoard(board) {
-  return openAwaitedRounds(board).length > 0;
-}
-
-/** How many rounds one board doc has reached. */
-function roundCount(board) {
-  return (board.rounds || []).length;
-}
-
-/** Group every board in the store by `board.thread` into one index row per thread.
- * Each session's board(s) stay isolated from every other session's, including one
- * with the exact same `cwd` — no cross-thread aggregation of rounds-left counts or
- * "which board is live" happens across threads, only within one. */
-export function buildThreadIndex(boards) {
-  const byThread = new Map();
-  for (const board of boards) {
-    if (!byThread.has(board.thread)) byThread.set(board.thread, []);
-    byThread.get(board.thread).push(board);
-  }
-
-  const threads = [];
-  for (const [thread, group] of byThread) {
-    // `stamp` rather than String(...) throughout: a board whose `updatedAt`
-    // is missing stringified to "undefined", which collates ABOVE every ISO date --
-    // it sorted first, hijacked `primary`, and seeded the reduce below with a value
-    // no real timestamp could ever beat, freezing the whole thread's date. Absent
-    // now collates last, as oldest. Only reachable from a hand-edited or
-    // foreign-version store file; createBoard always sets the field.
-    group.sort((a, b) => stamp(b).localeCompare(stamp(a)));
-    const liveBoards = group.filter(isLiveBoard);
-    const primary = liveBoards[0] || group[0];
-    // Summed across every board doc in the thread (unlike `rounds` below): a
-    // reader's trip count is a fact about the whole thread, not about whichever
-    // board doc the row happens to link to.
-    const roundsLeft = group.reduce((sum, b) => sum + openAwaitedRounds(b).length, 0);
-    const cwd = (group.find(b => b.cwd) || {}).cwd || null;
-    const updatedAt = group.reduce((max, b) => (stamp(b) > max ? stamp(b) : max), '');
-    // NOT summed across the group, unlike `roundsLeft` above: the row links to
-    // `primary.id`, one specific board doc, so its round count has to describe
-    // THAT board, or it contradicts the page the row opens. A two-board thread
-    // (2 rounds each) summed to "4" and linked to a board whose own header read
-    // "round 1 of 2" -- 4 is a round number that exists on neither board.
-    // src/badge.mjs's doc comment records the board-page twin of this same bug
-    // ("round ${rounds.length}" read as a position when it was only ever a
-    // total); this was that mistake shipping again, on the index.
-    const rounds = roundCount(primary);
-    threads.push({
-      thread,
-      boardId: primary.id,
-      cwd,
-      title: primary.title || '',
-      roundsLeft,
-      live: liveBoards.length > 0,
-      updatedAt,
-      boardCount: group.length,
-      rounds,
-    });
-  }
-
-  threads.sort((a, b) => {
-    if (a.live !== b.live) return a.live ? -1 : 1;
-    return stamp(b).localeCompare(stamp(a));
-  });
-  return threads;
-}
-
-function formatDate(iso) {
-  if (!iso) return '';
-  try {
-    return new Date(iso).toISOString().replace('T', ' ').replace(/\.\d+Z$/, 'Z');
-  } catch {
-    return iso;
-  }
-}
-
-/** One board's line in the Boards list: a 38px row of cells, its dot, the headline (one
- * line, cut with an ellipsis), the rounds-left chip where any, then the folder, round
- * count, last update and thread id as fixed columns at the line's end. The whole line is
- * the link.
- *
- * The headline is the board title; a title-less board falls back to the project's folder
- * name, and a board with neither falls back to a plain label, never the literal word this
- * codebase used to headline ("untitled"), since that would now read as if it WERE the
- * title. The folder column carries only the basename, the full `cwd` on its `title`
- * attribute; it is left out when the headline already is the folder, or there is none. */
-function threadRow(t) {
-  const liveCls = t.live ? ' live' : '';
-  // Absent entirely at zero, never a zero-reading badge: `roundsLeft` and
-  // `live` are both derived from `openAwaitedRounds` (src/indexpage.mjs), so this
-  // chip and the pulsing `.live-dot` beside it can never disagree about whether
-  // the row owes the reader anything.
-  const badge = t.roundsLeft > 0
-    ? `<div class="thread-status"><span class="rounds-left-badge">${t.roundsLeft} round${t.roundsLeft === 1 ? '' : 's'} left</span></div>`
-    : '';
-  const folder = folderName(t.cwd);
-  const headline = t.title || folder || '(untitled)';
-  const headlineIsFolder = !t.title && !!folder;
-  const dot = t.live
-    ? '<span class="live-dot" aria-hidden="true"></span>'
-    : '<span class="settled-dot" aria-hidden="true"></span>';
-  const pathCell = t.title && folder
-    ? `<div class="thread-path" title="${escAttr(t.cwd)}">${escHtml(folder)}</div>`
-    : '';
-  const updatedIso = escAttr(t.updatedAt);
-  // escAttr, not escHtml: this value lands in BOTH the `title` attribute and the
-  // element's text content below, and escHtml alone does not escape `"` -- a
-  // board whose updatedAt fails to parse (formatDate then returns it verbatim)
-  // would otherwise close the attribute early. escAttr is safe in text content
-  // too (an extra &quot; still decodes to a literal quote).
-  const updatedAbs = escAttr(formatDate(t.updatedAt));
-  // A count, not an ordinal: "round N" reads as a position (which round you're
-  // ON), and `rounds` here is a total, not a position -- the exact confusion
-  // src/badge.mjs's own doc comment names as a real bug rather than a wording
-  // nitpick. Empty at zero (a board-shaped object with no rounds at all) rather
-  // than reading "0 rounds", which nothing on a live board ever is: `rounds` is
-  // always >= 1 once a board exists. The cell stays, so the columns line up.
-  const roundsText = t.rounds > 0 ? `${t.rounds} round${t.rounds === 1 ? '' : 's'}` : '';
-  // Two threads can headline identically -- the same title, or both title-less
-  // with the same folder, the ordinary shape for a repo run without ever setting
-  // a title -- and in the title-less case the folder column is also left out,
-  // leaving nothing else on the row to vary. The thread id is always emitted
-  // for exactly that: a discriminator that survives however the headline
-  // and folder happen to collide, and, since the search box became a filter over
-  // these rows, the only thing on the row a reader can type to isolate one of
-  // two identically-headlined sessions (filterThreads matches it).
-  // A live row opens the board AT the round that still needs an answer, not at
-  // round 1: a thread several rounds deep otherwise lands the reviewer on
-  // history they already sent and makes them scroll past it to reach the
-  // question. `#open-round` is a sentinel the board page resolves in JS
-  // (src/ui.mjs) through the same jumpToOpenRound the round badge uses -- NOT a
-  // per-round element id, which board content can mint itself: a markdown block
-  // is snapshotted from an arbitrary file and its headings slugify into ids on
-  // the same page (src/markdown.mjs, test/check-archive-ids.mjs), so a heading
-  // reading "Round 3" would hijack a native `#round-3` jump. A settled row keeps
-  // the bare href: with nothing open there is nowhere to jump to, and a hash
-  // that resolves to nothing is worse than no hash.
-  const href = `/b/${escAttr(t.boardId)}${t.live ? '#open-round' : ''}`;
-  return `
-<a class="thread-item${liveCls}" href="${href}" data-thread-id="${escAttr(t.thread)}" data-rounds-left="${t.roundsLeft}" data-live="${t.live}">
-  ${dot}
-  <div class="thread-title"${headlineIsFolder ? ` title="${escAttr(t.cwd)}"` : ''}>${escHtml(headline)}</div>
-  ${badge}
-  ${pathCell}
-  <span class="thread-rounds">${roundsText}</span>
-  <span class="thread-updated"><time class="rel-time" datetime="${updatedIso}" title="${updatedAbs}">${updatedAbs}</time></span>
-  <span class="thread-id">${escHtml(t.thread)}</span>
-</a>`;
-}
-
-/** The Boards list's two groups, in this order: boards with a round waiting on the PM
- * (`live`, the same `openAwaitedRounds` fact the dot, the chip and the bar's waiting
- * count read), then every other board. */
-const THREAD_GROUPS = [
-  { key: 'waiting', label: 'Waiting on you', has: t => t.live },
-  { key: 'earlier', label: 'Earlier', has: t => !t.live },
-];
-
-/** The contents of `.thread-list`: the filtered rows split into THREAD_GROUPS, each under
- * a header with its count, an empty group left out; or whichever empty state applies.
- * The ONE renderer for that markup, called both by `renderIndexPage` below
- * (server-rendered first paint) and by `GET /api/index/rows` (the poll the page runs on
- * its own fifteen-second tick and on every stream push, ADR 77), so what a repaint
- * patches in can never drift from what the page was served with, and a board whose
- * round is answered or posted moves group on the next repaint.
- *
- * Two different empty states, because they mean two different things: an empty
- * STORE is "nothing has happened yet, here is what would put something here",
- * while an empty FILTER is "your query excluded everything, the list itself is
- * fine". Reporting the first when the second is true would read as if the
- * sessions had gone missing. */
-export function renderThreadRows({ threads = [], query = '' } = {}) {
-  const filtering = query.trim().length > 0;
-  const shown = filterThreads(threads, query);
-  if (shown.length) {
-    return THREAD_GROUPS.map(g => {
-      const rows = shown.filter(g.has);
-      if (!rows.length) return '';
-      return `<div class="thread-group" data-group="${g.key}">
-<h2 class="thread-group-head"><span class="thread-group-dot" aria-hidden="true"></span>${g.label}<span class="thread-group-count">${rows.length}</span></h2>${rows.map(threadRow).join('')}
-</div>`;
-    }).join('\n');
-  }
-  return filtering
-    ? `<p class="empty-state">No sessions match “${escHtml(query.trim())}”.</p>`
-    : '<p class="empty-state">No threads yet. Boards posted by a session will show up here.</p>';
 }
 
 // The one read of the missions behind every view of them, spliced into indexScript after the
@@ -1424,8 +1179,8 @@ function wakePomodoro() {
 // here needs a secret of its own.
 //
 // Only the events the daemon already broadcasts (broadcastWaiting, broadcastPomodoro
-// and broadcastMissions, src/server.mjs) are listened for. 'waiting' wakes the
-// missions read too, though a write to a mission's own board sends 'missions'
+// and broadcastMissions, src/server.mjs) are listened for. 'missions' wakes the
+// rows too, a mission's line among them. 'waiting' wakes the missions read too, though a write to a mission's own board sends 'missions'
 // beside it (broadcastWaiting), so a submit there reads the missions twice: the
 // second wake lands while the first fetch is out and runs once it is back
 // (patchMissionViews). A row change with no broadcast behind it -- a prune, a
@@ -1441,7 +1196,7 @@ function initIndexStream() {
   es.addEventListener('waiting', function () { patchRows(); patchMissionViews(); patchBarCounts(); });
   es.addEventListener('pomodoro', function () { wakePomodoro(); });
   // A mission or a session changed (src/server.mjs's broadcastMissions).
-  es.addEventListener('missions', function () { patchMissionViews(); patchBarCounts(); });
+  es.addEventListener('missions', function () { patchRows(); patchMissionViews(); patchBarCounts(); });
 }
 initIndexStream();
 ` + '\n' + barStats.toString() + '\n' + barNotices.toString() + '\nvar HANG_OUTCOMES = ' + JSON.stringify(HANG_OUTCOMES) + ';\n' + trackStopsScript + '\n' + missionFactsScript
@@ -1461,27 +1216,6 @@ function rememberHomeView() {
   try {
     window.localStorage.setItem(HOME_STORAGE_KEY, view.id === 'boards-view' ? '/boards' : '/');
   } catch (e) { /* storage off: a board page's Home stays Flow */ }
-}
-
-/** Filter the thread index down to the sessions a query names. Matches on what
- * IDENTIFIES a session and nothing else — its title, its project folder, the
- * full `cwd` behind that folder, and the thread id — never on what was asked or
- * answered inside it. That is a deliberate narrowing of what this box used to
- * do (a full-text walk of every board file, rendering block-level result cards
- * below the list): the unit of an answer here is the session, so the box is a
- * filter over the list already on screen rather than a second, differently
- * shaped set of results underneath it. `GET /` no longer reads a single board
- * body to serve a query — `GET /api/search` is unchanged and is still the
- * full-text route.
- *
- * Case-insensitive substring, not word- or token-matching: the values matched
- * here are names and paths, where a partial prefix ("clau", "-board") is the
- * ordinary way anyone types at a filter. Exported for the check. */
-export function filterThreads(threads, query) {
-  const q = (query || '').trim().toLowerCase();
-  if (!q) return threads;
-  return threads.filter(t => [t.title, folderName(t.cwd), t.cwd, t.thread]
-    .some(v => typeof v === 'string' && v.toLowerCase().includes(q)));
 }
 
 /** The one top bar of Flow, Boards and a track page, in the board page's own header shell
@@ -1577,36 +1311,17 @@ export function renderTrackPage({ view, overview = null, counts = null, pomodoro
   });
 }
 
-/** Render the Boards view (`GET /boards`): the thread list, one panel at every width,
- * grouped into "Waiting on you" and "Earlier" (renderThreadRows), filtered to `query` when one
- * is given -- a plain GET-form round trip needing no client JS of its own. The
- * page's one script (`indexScript` above) only ever touches `.rel-time` text
- * content, the contents of `.thread-list`, the bar's counts and the pomodoro
- * widget; nothing here depends on it running, and the served list is correct as of
- * the moment it was served whether or not it ever does.
- *
- * `pomodoroEnabled` (ADR 103, default true -- "a settings document without the new
- * key reads as on") is the one piece of pomodoro state this function ever takes: a
- * plain boolean, decided by the CALLER (src/server.mjs's own route reads
- * `settings.enabled` off pomodoro.json for it) rather than read here, so this
- * function stays a pure render over its arguments, no fs access of its own. It does
- * nothing but pick which of pomodoroWidget()'s two shapes renders into the bar;
- * every other pomodoro field still reaches the page the way
- * src/pomodoro-widget.mjs's own header comment describes, one fetch after load.
- *
- * `rowsHtml`, when given, is the list's rows as src/index-rows.mjs already holds them for
- * `query`, so the page builds no rows of its own. */
-export function renderIndexPage({ threads = [], query = '', pomodoroEnabled = true, counts = null, rowsHtml = renderThreadRows({ threads, query }) } = {}) {
-  const body = `  <form class="search-form" action="/boards" method="get">
-    <input class="search-input" type="text" name="q" placeholder="Filter sessions by title, project folder or thread id…" aria-label="Filter sessions" value="${escAttr(query)}">
-    <button class="search-btn" type="submit">Filter</button>
+/** The Boards view (`GET /boards`): `rowsHtml`, the list as src/index-rows.mjs holds it for
+ * `query`, under its search, a plain GET form that needs no script. indexScript keeps the list
+ * live, asking for the rows of the `data-query` it was drawn under. `pomodoroEnabled` (ADR
+ * 103) picks the timer's shape in the bar. */
+export function renderIndexPage({ rowsHtml = renderBoardsList(), query = '', pomodoroEnabled = true, counts = null } = {}) {
+  const find = 'Find a mission, a go page or a landing by name';
+  const body = `  <form class="search-form" action="/boards" method="get" role="search">
+    <input class="search-input" type="search" name="q" placeholder="${find}" aria-label="${find}" value="${escAttr(query)}">
+    <button class="search-btn" type="submit">Find</button>
   </form>
 
-  <!-- data-query carries the filter this list was rendered under, so patchRows can ask
-       for the SAME rows without reading location: this is the filter the rows on screen
-       were actually rendered under, and the check harnesses that run indexScript against
-       this markup (test/check-pomodoro-page.mjs, test/check-index-live.mjs) inject a
-       location carrying a hash and nothing else. -->
   <div class="thread-list" data-query="${escAttr(query)}">
     ${rowsHtml}
   </div>`;

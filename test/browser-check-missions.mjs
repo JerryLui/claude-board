@@ -1,6 +1,6 @@
 // Real-browser check for the views drawn from the missions, and for the boards list. The boards
-// list is one grouped list at 1280, 1440 and 2560, a 38px line a board under "Waiting on you" and
-// "Earlier", the whole line a link (test/check-pure.mjs owns the filter); on a 390px touch screen
+// list is one grouped list at 1280, 1440 and 2560, a 62px line a board under "Waiting on you" and
+// "Boards outside a mission", the whole line a link (test/check-boards-list.mjs owns the search); on a 390px touch screen
 // Flow and Boards scroll nothing sideways with every control at least 44px, under a top bar that
 // scrolls away (ADR 124): the Flow and Boards switch page text, the mark and ⋯ floating in the top
 // corners, ⋯ holding Comment, the theme control, the timer's switch and Settings, whose panel
@@ -61,7 +61,7 @@ const HEIGHT = 900;
 const THEMES = ['light', 'dark'];
 const BOARDS = 14; // enough rows that the boards list scrolls at HEIGHT
 const NARROW = 1280; // the Boards view is measured here too, so it is checked at every width
-const LINE = 38; // a board's line on the Boards view
+const LINE = 62; // a line on the Boards view
 const words = (n, seed) => Array.from({ length: n }, (_, i) => `${seed}${i}`).join(' ');
 const longText = (max, seed) => words(200, seed).slice(0, max);
 const LONG_BOARD = longText(400, 'boardtitle'); // a board title far wider than its line
@@ -240,7 +240,7 @@ async function main() {
           ...Object.entries(narrow).map(([theme, m]) => [`${NARROW} ${theme}`, m]),
         ];
         for (const [key, m] of boardsAt) {
-          await row(`${mode}, at ${key}: the Boards view is one list in one panel under the filter, a ${LINE}px line a board, Waiting on you over Earlier, each header with its count`, note => {
+          await row(`${mode}, at ${key}: the Boards view is one list in one panel under the filter, a ${LINE}px line a board, Waiting on you over Boards outside a mission, each header with its count`, note => {
             const { content, boardList: b } = m;
             assert.ok(b, 'setup: the Boards view has its list');
             assert.equal(b.panels, 1, 'one panel');
@@ -248,7 +248,7 @@ async function main() {
             assert.ok(b.form.top + b.form.height <= b.list.top, 'the filter sits above the list');
             assert.ok(Math.abs(b.list.left - content.left) <= 0.5 && Math.abs(b.list.width - content.width) <= 0.5, 'the list runs the bar\'s content width');
             note(b.groups.map(g => `${g.label} ${g.count}: ${g.lines.length} lines`).join('; '));
-            assert.deepEqual(b.groups.map(g => [g.key, g.label]), [['waiting', 'Waiting on you'], ['earlier', 'Earlier']]);
+            assert.deepEqual(b.groups.map(g => [g.key, g.label]), [['waiting', 'Waiting on you'], ['boards', 'Boards outside a mission']]);
             const lines = b.groups.flatMap(g => g.lines);
             assert.ok(lines.length >= BOARDS + 2, 'setup: every board is on the view');
             for (const g of b.groups) {
@@ -257,7 +257,7 @@ async function main() {
               assert.ok(g.head.top + g.head.height <= g.lines[0].top + 0.5, `${g.label}'s header sits above its boards`);
             }
             const lastWaiting = b.groups[0].lines[b.groups[0].lines.length - 1];
-            assert.ok(lastWaiting.top + lastWaiting.height <= b.groups[1].head.top + 0.5, 'Earlier starts under the last waiting board');
+            assert.ok(lastWaiting.top + lastWaiting.height <= b.groups[1].head.top + 0.5, 'the other boards start under the last waiting one');
             const heights = [...new Set(lines.map(l => px(l.height)))];
             note(`line heights ${heights.join(', ')}`);
             assert.ok(lines.every(l => Math.abs(l.height - LINE) <= 1), `every line ${LINE}px tall, within 1px`);

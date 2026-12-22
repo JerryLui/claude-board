@@ -36,7 +36,8 @@ import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { ui } from '../src/ui.mjs';
 import { styles, palettes, faviconLink } from '../src/styles.mjs';
-import { indexScript, buildThreadIndex, renderIndexPage, folderName } from '../src/indexpage.mjs';
+import { indexScript, renderIndexPage } from '../src/indexpage.mjs';
+import { boardsLines, folderName, renderBoardsList } from '../src/boards-list.mjs';
 import { TOMATO_ICON, REST_ICON } from '../src/pomodoro-widget.mjs';
 import { cueNames, NO_CUE } from '../src/cues.mjs';
 import { computeBoardPatch } from '../src/patch.mjs';
@@ -7367,7 +7368,7 @@ check('every page carries the same inline mark, and unbadging has something to r
 
   const board = renderBoardPage(createBoard({ title: 'Fav', blocks: [{ kind: 'markdown', text: '# A' }] }));
   assert.ok(board.includes(faviconLink), 'the board page must carry the mark');
-  assert.ok(renderIndexPage({ threads: [] }).includes(faviconLink), 'the index must carry the mark');
+  assert.ok(renderIndexPage().includes(faviconLink), 'the index must carry the mark');
   assert.ok(renderRefusalPage().includes(faviconLink), 'the refusal page must carry the mark');
 });
 
@@ -7389,7 +7390,7 @@ check('the tab mark and the in-page mark are one drawing', () => {
     'the mark replaced a labelled arrow -- losing the label would leave a screen reader an unnamed link');
 
   // The home views' top bar holds the board head's own home control, at its size.
-  const index = renderIndexPage({ threads: [] });
+  const index = renderIndexPage();
   const barHome = index.match(/<a class="back-to-index" href="\/"[^>]*>(.*?)<\/a>/s);
   assert.ok(barHome && barHome[1].includes(shapes), 'the top bar mark must be the same drawing');
   assert.match(barHome[1], /width="30" height="30"/, 'the top bar mark is the board head mark, at the same 30px');
@@ -7566,7 +7567,7 @@ function stripJsComments(src) {
 }
 
 check('every class the stylesheet rules on is a class something actually emits', () => {
-  const emitters = ['src/render.mjs', 'src/copy.mjs', 'src/ui.mjs', 'src/indexpage.mjs', 'src/topbar.mjs', 'src/markdown.mjs', 'src/theme.mjs', 'src/pomodoro-widget.mjs', 'src/track-bar.mjs', 'src/mission-facts.mjs', 'src/trackpage.mjs', 'src/flow.mjs']
+  const emitters = ['src/render.mjs', 'src/copy.mjs', 'src/ui.mjs', 'src/indexpage.mjs', 'src/boards-list.mjs', 'src/topbar.mjs', 'src/markdown.mjs', 'src/theme.mjs', 'src/pomodoro-widget.mjs', 'src/track-bar.mjs', 'src/mission-facts.mjs', 'src/trackpage.mjs', 'src/flow.mjs']
     .map(f => stripJsComments(readFileSync(path.join(repoRoot, f), 'utf8'))).join('\n');
   const ruled = new Set();
   for (const m of styles.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/\.([a-zA-Z][\w-]*)/g)) ruled.add(m[1]);
@@ -7574,10 +7575,11 @@ check('every class the stylesheet rules on is a class something actually emits',
   assert.deepEqual(orphans, [], `src/styles.mjs rules on classes nothing emits: ${orphans.join(', ')}`);
 });
 
-// --- indexpage.mjs: the thread index's own render path ----------------
-// buildThreadIndex, renderIndexPage and folderName, plus roundCount and threadRow
-// (neither exported -- exercised only through renderIndexPage's output, same as every
-// other unexported render helper in this file).
+// --- boards-list.mjs: the line of a board outside any mission ----------------
+// A mission's line and the search are test/check-boards-list.mjs's.
+
+const boardLines = boards => boardsLines({ summaries: boards });
+const listHtml = lines => renderBoardsList({ lines });
 
 function extractThreadItem(html, boardId) {
   // The href tolerates a trailing fragment: a live row links to
@@ -7614,43 +7616,23 @@ check('folderName: the last path segment only, and null for no cwd', () => {
 });
 
 check('the rounds-left badge counts open rounds that still ask something, not question blocks -- correctly singular at one, plural at two', () => {
-  // Two board docs in one thread, the ordinary shape for a session that starts a
-  // second board without closing the first. boardA's single open round carries
-  // TWO question blocks; boardB's carries one. The count must read 2 -- one round
-  // apiece -- never 3, which is what a question-block count (the predecessor this
-  // replaces) would have read.
-  const dir = path.join(fixturesDir, 'indexpage-fixtures', 'rounds-left');
-  mkdirSync(dir, { recursive: true });
-  const boardA = createBoard({
+  const board = createBoard({
     title: 'first',
-    cwd: dir,
+    cwd: fixturesDir,
     blocks: [
       { kind: 'question', prompt: 'q1', widget: 'text' },
       { kind: 'question', prompt: 'q2', widget: 'text' },
     ],
   });
-  const boardB = createBoard({
-    title: 'second',
-    cwd: dir,
-    thread: boardA.thread,
-    blocks: [{ kind: 'question', prompt: 'q3', widget: 'text' }],
-  });
-  const [thread] = buildThreadIndex([boardA, boardB]);
-  assert.equal(thread.roundsLeft, 2, 'two open rounds that each ask something, regardless of how many question blocks either carries');
-  assert.notEqual(thread.roundsLeft, 3, 'setup sanity: must not be counting the three question BLOCKS');
+  addRound(board, { blocks: [{ kind: 'question', prompt: 'q3', widget: 'text' }] });
+  const [line] = boardLines([board]);
+  assert.equal(line.roundsLeft, 2, 'two open rounds, three questions');
+  assert.match(extractThreadItem(listHtml([line]), board.id), /2 rounds left/);
 
-  const item = extractThreadItem(renderIndexPage({ threads: [thread] }), thread.boardId);
-  assert.match(item, /2 rounds left/, 'plural at two');
-
-  // Settle boardB's round, leaving exactly one open round on the thread.
-  const qidB = boardB.blocks.find(b => b.kind === 'question').id;
-  boardB.answers = { [qidB]: { status: 'answered', choice: 'x', note: '' } };
-  boardB.rounds[0].status = 'sent';
-  const [oneLeft] = buildThreadIndex([boardA, boardB]);
+  board.rounds[1].status = 'sent';
+  const [oneLeft] = boardLines([board]);
   assert.equal(oneLeft.roundsLeft, 1);
-  const item2 = extractThreadItem(renderIndexPage({ threads: [oneLeft] }), oneLeft.boardId);
-  assert.match(item2, /1 round left/, 'correctly singular at one');
-  assert.doesNotMatch(item2, /1 rounds left/, 'never "1 rounds left"');
+  assert.match(extractThreadItem(listHtml([oneLeft]), board.id), /1 round left/);
 });
 
 check('an index row whose only round was sent -- its question answered, or left deferred -- counts zero and renders no badge element at all, not a zero-reading one', () => {
@@ -7664,9 +7646,9 @@ check('an index row whose only round was sent -- its question answered, or left 
     const qid = board.blocks[0].id;
     board.answers = { [qid]: { status, choice: status === 'answered' ? 'x' : null, note: '' } };
     board.rounds[0].status = 'sent';
-    const [thread] = buildThreadIndex([board]);
+    const [thread] = boardLines([board]);
     assert.equal(thread.roundsLeft, 0, `${status}: a question inside a SENT round is not an open round`);
-    const item = extractThreadItem(renderIndexPage({ threads: [thread] }), board.id);
+    const item = extractThreadItem(listHtml([thread]), board.id);
     assert.doesNotMatch(item, /rounds-left-badge/, `${status}: no badge element at all, zero-reading or otherwise`);
     assert.doesNotMatch(item, /\brounds? left\b/, `${status}: no leftover badge text either`);
     assert.doesNotMatch(item, /class="thread-status"/, `${status}: no empty status wrapper left in its place`);
@@ -7687,10 +7669,10 @@ check('a round that asks nothing contributes nothing to the count, and the badge
     blocks: [{ kind: 'markdown', text: 'see ~/Documents/renders/doc.html' }],
   });
   assert.equal(pointer.rounds[0].status, 'open', 'the round really is open -- nothing submitted it');
-  const [pointerThread] = buildThreadIndex([pointer]);
+  const [pointerThread] = boardLines([pointer]);
   assert.equal(pointerThread.live, false, 'but nobody owes it anything, so it is not live');
   assert.equal(pointerThread.roundsLeft, 0);
-  const pointerItem = extractThreadItem(renderIndexPage({ threads: [pointerThread] }), pointer.id);
+  const pointerItem = extractThreadItem(listHtml([pointerThread]), pointer.id);
   assert.doesNotMatch(pointerItem, /live-dot/);
   assert.doesNotMatch(pointerItem, /rounds-left-badge/, 'badge and live dot must agree: neither renders here');
 
@@ -7700,10 +7682,10 @@ check('a round that asks nothing contributes nothing to the count, and the badge
     cwd: dir,
     blocks: [{ kind: 'question', prompt: 'which one?', widget: 'text' }],
   });
-  const [askingThread] = buildThreadIndex([asking]);
+  const [askingThread] = boardLines([asking]);
   assert.equal(askingThread.live, true, 'an unanswered question is exactly what the dot is for');
   assert.equal(askingThread.roundsLeft, 1);
-  const askingItem = extractThreadItem(renderIndexPage({ threads: [askingThread] }), asking.id);
+  const askingItem = extractThreadItem(listHtml([askingThread]), asking.id);
   assert.match(askingItem, /live-dot/);
   assert.match(askingItem, /1 round left/, 'badge and live dot must agree: both render here');
 
@@ -7718,7 +7700,7 @@ check('a round that asks nothing contributes nothing to the count, and the badge
   closed.answers = { [qid]: { status: 'answered', choice: 'yes', note: '' } };
   closed.rounds[0].status = 'sent';
   addRound(closed, { title: 'wrap-up', blocks: [{ kind: 'markdown', text: 'here is the summary' }] });
-  const [closedThread] = buildThreadIndex([closed]);
+  const [closedThread] = boardLines([closed]);
   assert.equal(closedThread.live, false, 'a closing summary must not re-arm the dot on a finished thread');
   assert.equal(closedThread.roundsLeft, 0, 'the wrap-up round asks nothing, so it must not re-arm the badge either');
 });
@@ -7730,19 +7712,19 @@ check('an awaited page board (posted with wait: true) counts toward the badge an
 
   const awaitedPage = createBoard({ title: 'awaited page', cwd: dir, blocks: [{ kind: 'html', html }], wait: true });
   assert.equal(awaitedPage.rounds[0].awaited, true, 'setup sanity: wait: true must mint awaited: true');
-  const [awaitedThread] = buildThreadIndex([awaitedPage]);
+  const [awaitedThread] = boardLines([awaitedPage]);
   assert.equal(awaitedThread.live, true, 'an open awaited page round is a trip the reviewer still owes -- ADR.md entry 45');
   assert.equal(awaitedThread.roundsLeft, 1);
-  const awaitedItem = extractThreadItem(renderIndexPage({ threads: [awaitedThread] }), awaitedPage.id);
+  const awaitedItem = extractThreadItem(listHtml([awaitedThread]), awaitedPage.id);
   assert.match(awaitedItem, /live-dot/);
   assert.match(awaitedItem, /1 round left/);
 
   const plainPage = createBoard({ title: 'plain page', cwd: dir, blocks: [{ kind: 'html', html }] });
   assert.equal(plainPage.rounds[0].awaited, false, 'setup sanity: no wait must mint awaited: false');
-  const [plainThread] = buildThreadIndex([plainPage]);
+  const [plainThread] = boardLines([plainPage]);
   assert.equal(plainThread.live, false, 'a fire-and-forget page board (no wait) asks nothing and hears nothing back');
   assert.equal(plainThread.roundsLeft, 0);
-  const plainItem = extractThreadItem(renderIndexPage({ threads: [plainThread] }), plainPage.id);
+  const plainItem = extractThreadItem(listHtml([plainThread]), plainPage.id);
   assert.doesNotMatch(plainItem, /live-dot/);
   assert.doesNotMatch(plainItem, /rounds-left-badge/);
 });
@@ -7750,7 +7732,7 @@ check('an awaited page board (posted with wait: true) counts toward the badge an
 check('AC 9: a legacy round with no `awaited` key at all still counts when it carries a question (the pre-ticket-01 shape), and still does not when it carries neither a question nor an explicit wait', () => {
   // The trap this ticket names explicitly: a board persisted before ADR.md entry
   // 45 landed carries NEITHER `awaited` NOR `awaitDeadline` on any of its round
-  // records -- `undefined`, not `false`. openAwaitedRounds (src/indexpage.mjs)
+  // records -- `undefined`, not `false`. boardLine (src/boards-list.mjs)
   // must read such a board through roundIsAwaited's (src/badge.mjs) legacy
   // fallback -- the OLD shape-based inference -- rather than a bare `r.awaited`
   // read, or every one of a legacy board's open question rounds would silently
@@ -7763,14 +7745,14 @@ check('AC 9: a legacy round with no `awaited` key at all still counts when it ca
   delete legacyAsking.rounds[0].awaited;
   delete legacyAsking.rounds[0].awaitDeadline;
   assert.ok(!('awaited' in legacyAsking.rounds[0]), 'setup sanity: the key must be genuinely absent, not merely undefined-valued');
-  const [legacyAskingThread] = buildThreadIndex([legacyAsking]);
+  const [legacyAskingThread] = boardLines([legacyAsking]);
   assert.equal(legacyAskingThread.live, true, 'a legacy round carrying a question block must still count -- the regression this ticket must not introduce');
   assert.equal(legacyAskingThread.roundsLeft, 1);
 
   const legacyPage = createBoard({ title: 'legacy page', cwd: dir, blocks: [{ kind: 'html', html: '<div class="mock"><button>Send</button></div>' }] });
   delete legacyPage.rounds[0].awaited;
   delete legacyPage.rounds[0].awaitDeadline;
-  const [legacyPageThread] = buildThreadIndex([legacyPage]);
+  const [legacyPageThread] = boardLines([legacyPage]);
   assert.equal(legacyPageThread.live, false, 'a legacy page round with no question block reads not-awaited under the same old inference, so it must not count either');
   assert.equal(legacyPageThread.roundsLeft, 0);
 });
@@ -7779,8 +7761,8 @@ check('an index row headlines the board title; the project is shown as a folder 
   const sub = path.join(fixturesDir, 'indexpage-fixtures', 'sub', 'dir');
   mkdirSync(sub, { recursive: true });
   const board = createBoard({ title: 'Ship the new lens', cwd: sub });
-  const threads = buildThreadIndex([board]);
-  const html = renderIndexPage({ threads });
+  const threads = boardLines([board]);
+  const html = listHtml(threads);
   const item = extractThreadItem(html, board.id);
   assert.match(item, headlineRe('Ship the new lens'), 'the headline is the title');
   assert.doesNotMatch(item, /thread-title[^>]*>[^<]*\/[^<]*</, 'the headline element must not carry the full path');
@@ -7792,8 +7774,8 @@ check('a board with no title falls back to the folder name as the headline, and 
   const dir = path.join(fixturesDir, 'indexpage-fixtures', 'widgets');
   mkdirSync(dir, { recursive: true });
   const board = createBoard({ title: '', cwd: dir });
-  const threads = buildThreadIndex([board]);
-  const html = renderIndexPage({ threads });
+  const threads = boardLines([board]);
+  const html = listHtml(threads);
   const item = extractThreadItem(html, board.id);
   assert.match(item, headlineRe('widgets'), 'headline falls back to the folder basename');
   assert.doesNotMatch(item, /<div class="thread-path"/, 'no second line repeating what the headline already says');
@@ -7801,8 +7783,8 @@ check('a board with no title falls back to the folder name as the headline, and 
 
 check('a board with neither a title nor a cwd still produces exactly one headline', () => {
   const board = createBoard({ title: '', cwd: null });
-  const threads = buildThreadIndex([board]);
-  const html = renderIndexPage({ threads });
+  const threads = boardLines([board]);
+  const html = listHtml(threads);
   const item = extractThreadItem(html, board.id);
   const headlineCount = (item.match(/<div class="thread-title"/g) || []).length;
   assert.equal(headlineCount, 1, 'exactly one headline element, never zero or two');
@@ -7816,9 +7798,9 @@ check('three threads sharing one cwd render as three visibly distinct rows -- ti
   mkdirSync(titledDir, { recursive: true });
   const titles = ['Pick a database', 'Pick a queue', 'Pick a cache'];
   const titled = titles.map(title => createBoard({ title, cwd: titledDir }));
-  const titledThreads = buildThreadIndex(titled);
+  const titledThreads = boardLines(titled);
   assert.equal(titledThreads.length, 3, 'three distinct titled threads, not collapsed by the shared cwd');
-  const titledHtml = renderIndexPage({ threads: titledThreads });
+  const titledHtml = listHtml(titledThreads);
   const titledItems = titled.map(b => extractThreadItem(titledHtml, b.id));
   // On VISIBLE text, not raw markup: href and data-thread-id differ by board id
   // on every row regardless of anything a reviewer can see, so comparing raw
@@ -7834,9 +7816,9 @@ check('three threads sharing one cwd render as three visibly distinct rows -- ti
   const dir = path.join(fixturesDir, 'indexpage-fixtures', 'shared-untitled');
   mkdirSync(dir, { recursive: true });
   const boards = [0, 1, 2].map(() => createBoard({ title: '', cwd: dir }));
-  const threads = buildThreadIndex(boards);
+  const threads = boardLines(boards);
   assert.equal(threads.length, 3, 'three distinct threads, not collapsed by the shared cwd');
-  const html = renderIndexPage({ threads });
+  const html = listHtml(threads);
   const items = boards.map(b => extractThreadItem(html, b.id));
   items.forEach(item => assert.match(item, headlineRe('shared-untitled'), 'headline collides on the folder name, as expected'));
   items.forEach(item => assert.doesNotMatch(item, /<div class="thread-path"/, 'and the path line is suppressed, as expected -- neither is left to distinguish them'));
@@ -7847,38 +7829,10 @@ check('three threads sharing one cwd render as three visibly distinct rows -- ti
 
 check('every row shows its thread id, unconditionally, not just when a collision makes it necessary', () => {
   const board = createBoard({ title: 'Has a title, has a cwd', cwd: fixturesDir });
-  const threads = buildThreadIndex([board]);
-  const html = renderIndexPage({ threads });
+  const threads = boardLines([board]);
+  const html = listHtml(threads);
   const item = extractThreadItem(html, board.id);
   assert.ok(visibleText(item).includes(board.thread), 'the thread id must be visible text on every row, unconditionally -- not only in an attribute nobody reads');
-});
-
-check('buildThreadIndex uses the PRIMARY board\'s own round count for a multi-doc thread, never a cross-board sum', () => {
-  // A thread's row links to primary.id, one specific board doc -- so its round
-  // count has to describe THAT board, or it contradicts the page the row opens.
-  // A prior version summed roundCount across the whole group, which could show a
-  // round number that exists on neither board behind the thread.
-  const dir = path.join(fixturesDir, 'indexpage-fixtures', 'multiboard');
-  mkdirSync(dir, { recursive: true });
-  const b1 = createBoard({ title: 'first doc', cwd: dir, thread: 'th_indexpage_shared' });
-  addRound(b1, {});
-  addRound(b1, {}); // b1: 3 rounds
-  const b2 = createBoard({ title: 'second doc', cwd: dir, thread: 'th_indexpage_shared' });
-  addRound(b2, {}); // b2: 2 rounds
-  // Neither board is live, so the primary is the most recently updated one. Stamped
-  // explicitly: two boards minted in the same millisecond tie, and the primary would
-  // then be whichever the sort happened to keep first.
-  b1.updatedAt = '2026-08-02T00:00:00.000Z';
-  b2.updatedAt = '2026-08-01T00:00:00.000Z';
-  const threads = buildThreadIndex([b1, b2]);
-  assert.equal(threads.length, 1, 'one thread, even with two board docs behind it');
-  assert.equal(threads[0].boardCount, 2);
-  assert.equal(threads[0].boardId, b1.id, 'setup sanity: the newer board is the one the row links to');
-  assert.equal(threads[0].rounds, 3, 'the row must describe the board it actually links to (3 rounds), not the group');
-  const html = renderIndexPage({ threads });
-  const item = extractThreadItem(html, threads[0].boardId);
-  assert.match(item, /\b3 rounds\b/, 'worded as a count ("N rounds"), matching the linked board');
-  assert.doesNotMatch(item, /\b5 rounds?\b/, 'never the cross-board sum -- 5 is a round count that exists on neither board');
 });
 
 check('the round segment reads as a count, not an ordinal, is pluralized correctly, and is suppressed entirely for a board with no rounds key at all', () => {
@@ -7893,8 +7847,8 @@ check('the round segment reads as a count, not an ordinal, is pluralized correct
   // No `rounds` key at all, not an empty array: the round count and the open-round
   // count both fall back through `board.rounds || []`, and must read zero, not throw.
   delete noRounds.rounds;
-  const threads = buildThreadIndex([oneRound, twoRounds, noRounds]);
-  const html = renderIndexPage({ threads });
+  const threads = boardLines([oneRound, twoRounds, noRounds]);
+  const html = listHtml(threads);
   const oneItem = extractThreadItem(html, oneRound.id);
   const twoItem = extractThreadItem(html, twoRounds.id);
   const zeroItem = extractThreadItem(html, noRounds.id);
@@ -7905,37 +7859,10 @@ check('the round segment reads as a count, not an ordinal, is pluralized correct
   assert.doesNotMatch(zeroItem, /\b0 rounds?\b/, 'the segment is suppressed, not shown as "0 rounds", for a board with no rounds at all');
 });
 
-check('the Boards list groups its rows: Waiting on you first, then Earlier, each header with its count, an empty group left out, the filter applied inside both', () => {
-  const dir = path.join(fixturesDir, 'indexpage-fixtures', 'groups');
-  mkdirSync(dir, { recursive: true });
-  const asking = ['Pick a vendor', 'Pick a region'].map(title => createBoard({ title, cwd: dir, blocks: [{ kind: 'question', prompt: 'which?', widget: 'text' }] }));
-  const settled = ['Vendor notes', 'Release notes', 'Region notes'].map(title => createBoard({ title, cwd: dir, blocks: [{ kind: 'markdown', text: 'fyi' }] }));
-  const threads = buildThreadIndex([...settled, ...asking]);
-  const groups = html => parseHTML(html).querySelectorAll('div.thread-group').map(g => {
-    const head = g.querySelector('h2.thread-group-head');
-    const count = head.querySelector('.thread-group-count').textContent;
-    return {
-      head: head.textContent.slice(0, -count.length).trim() + ' ' + count,
-      rows: g.querySelectorAll('div.thread-title').map(t => t.textContent),
-    };
-  });
-  const sorted = list => [...list].sort();
-
-  const all = groups(renderIndexPage({ threads }));
-  assert.deepEqual(all.map(g => g.head), ['Waiting on you 2', 'Earlier 3']);
-  assert.deepEqual(sorted(all[0].rows), ['Pick a region', 'Pick a vendor']);
-  assert.deepEqual(sorted(all[1].rows), ['Region notes', 'Release notes', 'Vendor notes']);
-
-  const both = groups(renderIndexPage({ threads, query: 'vendor' }));
-  assert.deepEqual(both, [{ head: 'Waiting on you 1', rows: ['Pick a vendor'] }, { head: 'Earlier 1', rows: ['Vendor notes'] }]);
-  assert.deepEqual(groups(renderIndexPage({ threads, query: 'notes' })).map(g => g.head), ['Earlier 3'], 'nothing waiting: no Waiting on you header');
-  assert.deepEqual(groups(renderIndexPage({ threads, query: 'pick' })).map(g => g.head), ['Waiting on you 2'], 'nothing earlier: no Earlier header');
-});
-
 check('the row\'s time element carries both a machine-readable datetime and the exact formatted value for hover', () => {
   const board = createBoard({ title: 'Time check', cwd: fixturesDir });
-  const threads = buildThreadIndex([board]);
-  const html = renderIndexPage({ threads });
+  const threads = boardLines([board]);
+  const html = listHtml(threads);
   const item = extractThreadItem(html, board.id);
   const m = item.match(/<time class="rel-time" datetime="([^"]*)" title="([^"]*)">([^<]*)<\/time>/);
   assert.ok(m, 'the row must render a .rel-time element carrying both datetime and title');
@@ -7960,8 +7887,8 @@ check('a live row opens the board AT the round still owed an answer; a settled r
   const settled = createBoard({ title: 'everything sent', cwd: fixturesDir });
   applySubmit(settled, { action: 'send', answers: [], comments: [] }, 1);
 
-  const threads = buildThreadIndex([live, settled]);
-  const html = renderIndexPage({ threads });
+  const threads = boardLines([live, settled]);
+  const html = listHtml(threads);
   assert.match(html, new RegExp(`href="/b/${live.id}#open-round"`), 'the live row must carry the fragment that takes the reviewer to the open round');
   assert.match(html, new RegExp(`href="/b/${settled.id}"`), 'a settled row keeps the bare href -- nothing is open, so there is nowhere to jump to');
 
@@ -7995,7 +7922,7 @@ check('renderIndexPage actually places indexScript on the page, inside a live <s
   // every other check in this file green: the relative-time feature could ship
   // entirely disconnected from the page that is supposed to carry it, and
   // nothing would say so. See QUIRKS.md.
-  const html = renderIndexPage({ threads: [] });
+  const html = renderIndexPage();
   const m = html.match(/<script type="module">([\s\S]*?)<\/script>/);
   assert.ok(m, 'the page must carry a <script type="module"> at all');
   assert.equal(m[1], indexScript, 'and its contents must be indexScript itself, not a stale or partial copy');
@@ -8589,7 +8516,7 @@ const POMODORO_SETTINGS = { workMin: 25, breakMin: 5, longBreakMin: 15, longEver
 function loadIndexWithPomodoro({ hash = '' } = {}) {
   assert.ok(globalThis.fetch && globalThis.fetch.pomodoroStub,
     'setup failure: loadIndexWithPomodoro must run inside withPomodoroFetch -- initPomodoroWidget fetches while loading, so an unstubbed load sends a real request out of a pure check');
-  const document = parseHTML(renderIndexPage({ threads: [] }));
+  const document = parseHTML(renderIndexPage());
   const intervals = [];
   const fakeSetInterval = (fn, ms) => { intervals.push({ fn, ms }); return intervals.length; };
   const location = { hash, pathname: '/', search: '' };
@@ -8619,7 +8546,7 @@ function fetchPomodoroFn(intervals) {
 }
 
 check('pomodoro widget: the markup renders before themeToggle()\'s button, as an off role="switch" never hidden, with all eleven settings fields present and no retired sound field', () => {
-  const html = renderIndexPage({ threads: [] });
+  const html = renderIndexPage();
   assert.match(html, /<div class="pomodoro-widget" id="pomodoro-widget">/);
   assert.match(html, /<span class="pomodoro-status" id="pomodoro-status">/);
   // A switch with a readable state, never the old hidden Pause/Resume pill: it
@@ -8660,7 +8587,7 @@ check('pomodoro widget: the markup renders before themeToggle()\'s button, as an
 });
 
 check('pomodoro widget: Restart/Forward render as one segmented pill between the countdown and the switch -- real buttons, keyboard-reachable, named for a screen reader, always present', () => {
-  const html = renderIndexPage({ threads: [] });
+  const html = renderIndexPage();
   assert.match(html, /<span class="pomodoro-ctl-group">/, 'the pair must be one pill, not two independent controls');
   // Real <button>s, not a div/span wearing a click handler -- that is the whole
   // of what makes them keyboard-reachable with no extra tabindex plumbing (a
@@ -8685,7 +8612,7 @@ check('pomodoro widget: Restart/Forward render as one segmented pill between the
 });
 
 check('pomodoro widget: the three cue rows read Work / Short break / Long break under a hairline and a "Cues" caption, and the duration row beside them is relabeled to match', () => {
-  const html = renderIndexPage({ threads: [] });
+  const html = renderIndexPage();
   assert.match(html, /<hr class="pomodoro-settings-divider">/, 'the Cues section needs its own hairline -- no fold, no tab');
   assert.match(html, /<div class="pomodoro-settings-caption">Cues<\/div>/);
   // `<select name="x"` with no closing `>`, so an attribute added to the tag later
@@ -8714,7 +8641,7 @@ check('pomodoro widget: the three cue rows read Work / Short break / Long break 
 });
 
 check('pomodoro widget: each cue picker offers exactly cueNames() -- None plus the sounds this machine actually has -- and nothing else', () => {
-  const html = renderIndexPage({ threads: [] });
+  const html = renderIndexPage();
   const names = cueNames();
   for (const field of ['cueWork', 'cueBreak', 'cueLongBreak']) {
     const m = html.match(new RegExp(`<select name="${field}"[^>]*>([\\s\\S]*?)</select>`));
@@ -8729,7 +8656,7 @@ check('pomodoro widget: each cue picker offers exactly cueNames() -- None plus t
 });
 
 check('pomodoro widget: the settings control is an icon, and the icon carries a name', () => {
-  const html = renderIndexPage({ threads: [] });
+  const html = renderIndexPage();
   const summary = html.match(/<summary class="pomodoro-settings-summary"[^>]*>([\s\S]*?)<\/summary>/);
   assert.ok(summary, 'setup failure: no settings <summary> rendered');
   // "Settings", not "Pomodoro settings": the panel behind this cogwheel is the
@@ -9558,7 +9485,7 @@ await checkAsync('pomodoro widget: closing the panel by clicking away disarms a 
 // =================================================================================
 
 check('the settings panel carries its own captioned group for the menu bar, in the same hairline + caption idiom every other section uses', () => {
-  const html = renderIndexPage({ threads: [] });
+  const html = renderIndexPage();
   // One hairline per section boundary. The absolute count belongs to the panel's own
   // shape check below, which is what fails if a section is added or dropped; what
   // this line is about is that the menu bar
@@ -9723,7 +9650,7 @@ await checkAsync('pomodoro widget: a hashchange to any OTHER fragment leaves the
 // these two are about the surface that fires it.
 
 check('settings panel: reads as general settings -- five captioned sections in order, and the store control sits in its own', () => {
-  const html = renderIndexPage({ threads: [] });
+  const html = renderIndexPage();
   const captions = [...html.matchAll(/<div class="pomodoro-settings-caption">([^<]*)<\/div>/g)].map(m => m[1]);
   assert.deepEqual(captions, ['Pomodoro', 'Cues', 'Banners', 'Menu bar', 'Store'],
     'the panel must name every section it holds -- a panel where only Cues is captioned reads as the pomodoro\'s with an unlabelled top half');

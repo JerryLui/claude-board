@@ -907,26 +907,10 @@ async function main() {
     const emptyRes = await (await fetch(`${base}/api/search?q=${encodeURIComponent('completely-unrelated-xyz')}`)).json();
     assert.equal(emptyRes.results.filter(r => r.boardId === posted.boardId).length, 0);
 
-    // The index UI is a FILTER over the session list, not a second view of the
-    // full-text results above: `GET /boards` matches on session identity only (title,
-    // project folder, cwd, thread id) and narrows the thread rows in place. The
-    // full-text surface asserted above lives entirely at /api/search.
-    const uiHtml = await (await fetch(`${base}/boards?q=${encodeURIComponent('checkout redesign')}`)).text();
-    assert.ok(uiHtml.includes(`data-thread-id="${posted.thread}"`), 'a query matching a session title must leave that session in the filtered list');
-    assert.ok(uiHtml.includes(`href="/b/${posted.boardId}"`), 'the surviving row must still link to the board');
-    assert.ok(!uiHtml.includes('Should we ship the checkout redesign?'), 'the index must NOT render block-level result cards any more -- what was asked inside a session is /api/search\'s answer, not this list\'s');
+    // The Boards view's own search is test/check-boards-list.mjs's.
 
-    // ...and identity-only means identity-only: a phrase that appears only INSIDE
-    // the board (this one is the answer note) is a hit at /api/search and must not
-    // be one here. Ablation: restore the old searchBoards call behind GET /boards and
-    // this row comes back.
-    const insideHtml = await (await fetch(`${base}/boards?q=${encodeURIComponent('validated in staging')}`)).text();
-    assert.ok(!insideHtml.includes(`data-thread-id="${posted.thread}"`), 'matching on a board\'s CONTENTS must not filter the session list -- the box names sessions, not what was said in them');
-    assert.ok(insideHtml.includes('No sessions match'), 'a query that matches no session must say so, rather than falling back to the empty-store message');
-
-    // ...and the box a REAL browser uses to get here must actually submit. Every
-    // assertion above fetches `/boards?q=` directly, which is not what a user does and does
-    // not feel the CSP at all -- under `form-action 'none'` the whole search UI was
+    // The search box a real browser submits: fetching `/boards?q=` does not feel the CSP --
+    // under `form-action 'none'` the whole search UI was
     // dead in the browser ("violates the following Content Security Policy directive")
     // while all of the above still passed. Ablation: put 'none' back on GET /boards and this
     // check fails (along with the per-path form-action assertion further down).
@@ -2452,10 +2436,9 @@ async function main() {
       assert.ok((await searchRes.json()).results.length > 0);
 
       // L4: the corrupt file is logged once each time it is parsed, so the warning count
-      // is a direct count of its parses. One here: the page's list and Boards-tab count and
+      // is a direct count of its parses. One here: the page's list and
       // the separate /api/search request all read the board summaries (src/store.mjs),
-      // which parse a file once per change of it. A query changes nothing: the filter reads
-      // what buildThreadIndex already extracted.
+      // which parse a file once per change of it, a query included.
       const indexWarnings = warnings.filter(w => w.includes('b_deadbe11.json'));
       assert.equal(indexWarnings.length, 1, `GET /boards?q= and /api/search must parse the changed file once between them, got ${indexWarnings.length} parses`);
     } finally {
