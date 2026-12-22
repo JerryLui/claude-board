@@ -1,11 +1,10 @@
 // The spin-down state: the one flag the Master Chief's /spin-down sets (`POST /api/spin-down`),
-// read back on its own route, on every binding a session's hook reads and on the Missions
-// overview; and a mission's `parked` state, Needs you with a Parked tag while a round it
-// left waits on the PM.
+// read back on its own route, on every binding a session's hook reads, on the missions
+// overview and as Flow's line saying merges are paused; and a mission's `parked` state, which
+// reads needs-you while a round it left waits on the PM.
 //
-// One layer: a real daemon on a temporary store and ephemeral port, the Missions page it
-// serves parsed by test/dom-stand-in.mjs. The page's live repaint draws with the same
-// missionsParts the server's first paint does (test/check-missions-view.mjs keeps that).
+// One layer: a real daemon on a temporary store and ephemeral port, the page it serves parsed
+// by test/dom-stand-in.mjs. The line's live repaint is test/check-index-live.mjs's.
 
 import assert from 'node:assert/strict';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -37,15 +36,13 @@ async function get(route) {
   return JSON.parse(r.body);
 }
 
-async function missionsPage() {
+/** Flow's line saying merges are paused, or null. */
+async function pausedLine() {
   const page = await rawRequest(port, 'GET', '/', { headers: { [SECRET_HEADER]: SECRET } });
   assert.equal(page.status, 200);
-  return parseHTML(page.body);
+  const line = parseHTML(page.body).querySelector('div#bar-notices p[data-notice="paused"]');
+  return line && [line.textContent, line.getAttribute('title')];
 }
-
-const cardFor = (doc, key) => doc.querySelectorAll('article.mission-card').find(c => c.getAttribute('data-mission-key') === key) || null;
-const columnOf = (doc, key) => cardFor(doc, key)?.closest('section.mission-col')?.getAttribute('data-col') ?? null;
-const tags = card => card.querySelectorAll('span.mission-tag').map(t => t.textContent);
 
 async function main() {
   const started = await startServer({ home, port: 0 });
@@ -74,16 +71,15 @@ async function main() {
       const again = await post('/api/spin-down', { on: true, by: 'someone-else' });
       assert.deepEqual(again.body, flag, 'set again while on, it keeps when and by whom it went on');
 
-      const chip = (await missionsPage()).querySelector('span.mission-spin-down');
-      assert.deepEqual([chip?.textContent, chip?.getAttribute('title')],
-        ['Spin-down on', `Spin-down since ${flag.at}: no merge, deploy or release step runs`], 'the Missions view says spin-down is on');
+      assert.deepEqual(await pausedLine(),
+        ['Merges are paused. No merge, deploy or release step runs until you lift it.', `Since ${flag.at}`], 'Flow says merges are paused');
 
       const off = await post('/api/spin-down', { on: false });
       assert.deepEqual([off.status, off.body], [200, { on: false }]);
       assert.deepEqual(await get('/api/spin-down'), { on: false });
       assert.deepEqual((await get('/api/missions')).spinDown, { on: false });
       assert.deepEqual((await get('/api/binding?id=sess-bound')).spinDown, { on: false });
-      assert.equal((await missionsPage()).querySelector('span.mission-spin-down'), null, 'off, the Missions view says nothing');
+      assert.equal(await pausedLine(), null, 'off, Flow says nothing');
     });
 
     await check('the spin-down flag is written with the secret alone, and a body off its shape writes nothing', async () => {
@@ -110,18 +106,12 @@ async function main() {
       assert.deepEqual(await get('/api/spin-down'), { on: false });
     });
 
-    await check('a mission parked on a question reads needs-you, its card tagged Parked beside the round it left', async () => {
+    await check('a mission parked on a question reads needs-you, the round it left the one waiting', async () => {
       assert.equal((await post('/api/mission/PARKED_ASKING', { title: 'Parked asking', phase: 'grill', state: 'parked', waitingOn: 'your pick' })).status, 200);
       const posted = await postBoard(port, SECRET, { title: 'Asking board', mission: 'PARKED_ASKING',
         blocks: [{ kind: 'question', prompt: 'Which?', widget: 'single', options: [{ label: 'A' }, { label: 'B' }] }] });
-      assert.equal((await get('/api/mission/PARKED_ASKING')).view, 'needs-you');
-
-      const doc = await missionsPage();
-      const card = cardFor(doc, 'PARKED_ASKING');
-      assert.equal(columnOf(doc, 'PARKED_ASKING'), 'needs-you');
-      assert.deepEqual(tags(card), ['Parked']);
-      assert.deepEqual(card.querySelectorAll('a.mission-line').map(n => n.textContent), ['your pick']);
-      assert.equal(card.querySelector('a.mission-link').getAttribute('href'), `/b/${posted.boardId}#round:1`);
+      const { view, state, waiting } = await get('/api/mission/PARKED_ASKING');
+      assert.deepEqual([view, state, waiting.board, waiting.round], ['needs-you', 'parked', posted.boardId, 1]);
     });
   } finally {
     server.close();

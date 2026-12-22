@@ -196,7 +196,7 @@ export function outlineMarkup(model, { board = null, round = null, front = false
   const frontRow = model.front
     ? `<div class="outline-group" data-group="front"><div class="outline-row"><a class="outline-item${front ? ' is-current' : ''}" href="${esc(model.front)}" title="Front page"${front ? ' aria-current="page"' : ''}><span class="outline-icon">${ICONS.front}</span><span class="outline-label">Front page</span></a></div></div>`
     : '';
-  return `<nav class="outline-nav" aria-label="Pages"><a class="outline-home" href="/flow" title="Back to Flow">${markSvg(26)}<span class="outline-label">Back to Flow</span></a><div class="outline-head"><b>${esc(model.name)}</b>${state}</div>${frontRow}${model.groups.map(group).join('')}</nav>`;
+  return `<nav class="outline-nav" aria-label="Pages"><a class="outline-home" href="/" title="Back to Flow">${markSvg(26)}<span class="outline-label">Back to Flow</span></a><div class="outline-head"><b>${esc(model.name)}</b>${state}</div>${frontRow}${model.groups.map(group).join('')}</nav>`;
 }
 
 /** The outline's place in a page, first in its frame, holding `markup` (`outlineMarkup`), an

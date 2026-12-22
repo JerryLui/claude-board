@@ -29,7 +29,9 @@ packet's `resolved`, redundant beside `lost`) is the shape of that exception.
 | `src/anchor.mjs` | element-level (`dom`/`mermaid`) anchor path and hint logic, pure. `src/ui.mjs` carries a duplicate as plain functions, since the served page has no import graph at runtime |
 | `src/resolve.mjs` | content-by-reference resolution and sha snapshotting |
 | `src/render.mjs` | board JSON -> complete HTML page (pure function) |
-| `src/indexpage.mjs` | the three home views under one top bar: Missions at `/`, its columns and card buttons, Flow at `/flow`, and the Boards view at `/boards`, the list of Threads and its session filter |
+| `src/indexpage.mjs` | the two home views and a work's track page under one top bar: Flow at `/` and `/flow`, and the Boards view at `/boards`, the list of Threads and its session filter |
+| `src/topbar.mjs` | what the top bar says beside its switch: what only the PM can move (`onPm`), the missions an agent works on now, and Flow's lines under it |
+| `src/mission-acts.mjs` | what a page does to a mission's session: Stop, a comment, Check again |
 | `src/flow.mjs` | Flow's markup, drawn alike by the server and the page script: a line of stops a tracked work, the arrows between works on a fixed grid, the folds, "On you now" with its buttons and Done, "Moving without you" and "Nobody on it" |
 | `src/missions.mjs` | the missions ledger: the writable fields and their caps, the track and its steps' readings, the derived view (`view`, `live`, `actions`, `track`), the launch check and its caps, sessions, orders, board links |
 | `src/mission-watch.mjs` | the daemon's 30-second read of every mission: publishes the derived changes no write made, and speaks one batched notification a minute (ADR 128) |
@@ -42,6 +44,8 @@ packet's `resolved`, redundant beside `lost`) is the shape of that exception.
 | `src/signin-link.mjs` | the sign-in link: its store, the checks on what it may start, the detached start, its two pages |
 | `src/ui.mjs` | client-side script for the board page, exported as a string |
 | `src/styles.mjs` | page CSS, exported as a string |
+| `src/kit.mjs` | the page kit: the colours, type, marks, copy buttons and graph style of a named round's stages ("The page kit"), and the keys a stage may send |
+| `src/stage-marks.mjs` | what a stage names in its own html (parts, Show steps, figures, graphs), read from the stored page, and the join of a stage's reported positions to those names |
 | `src/theme.mjs` | client-side theme selection: storage key, `THEME_CHANGE_EVENT`, the pre-paint boot script, the control's markup |
 | `src/patch.mjs` | pure board-JSON diff (added/changed block ids, rounds now sent), imported by the checks AND spliced verbatim into `src/ui.mjs` via `computeBoardPatch.toString()` |
 | `src/badge.mjs` | pure, DOM-free facts about a round: the badge's label, `isPageRound`/`questionBlocks`, and the whole *Awaited* predicate family (`roundIsAwaited`, `closeLapsedAwaitedRounds`, the countdown and pill text). Imported by the store, the server and the index AND spliced verbatim into `src/ui.mjs`, so both sides answer "is anyone listening" from one definition |
@@ -821,11 +825,10 @@ is not a question block of the round being submitted is ignored server-side rath
 ## HTTP surface
 
 ```
-GET  /                             the Missions view, the board's home page (ADR 124);
-                                    `/?q=` is a 302 to `/boards?q=`, where that filter lives
-GET  /flow                          Flow: each open work with a track as one line of stops,
-                                    the waits between works, what waits on the PM; read
-                                    from the same missions as `/`, gated as `/` is
+GET  /                             Flow, the board's home page: each open work with a track as
+GET  /flow                          one line of stops, the waits between works, what waits on
+                                    the PM. `/?q=` is a 302 to `/boards?q=`, where that filter
+                                    lives
 GET  /boards?q=                     the Boards view: the list of Threads, filtered to sessions
                                     matching q
 GET  /b/:boardId                    the served page
@@ -916,13 +919,17 @@ GET  /api/search?q=                 archive search
 GET  /api/waiting                   every round in the store with an OPEN WAIT (not merely
                                     unanswered, and not "stranded") ->
                                     { waiting: [{ boardId, thread, title, round, url }],
-                                      total, now, missions?: { needsYou, working } };
+                                      total, now, missions?: { needsYou, working },
+                                      onYou?, active? };
                                     newest board first, uncapped -- a client showing only
                                     its first few owns that cap. `missions` counts the
                                     missions and tab cards needing the PM (ADR 131) and
                                     the missions working, for the
-                                    Status item's missions row; absent when the missions
-                                    read fails, never failing the list
+                                    Status item's missions row. `onYou` counts what only the
+                                    PM can move and `active` the missions a live session
+                                    works on, for the home views' top bar (`src/topbar.mjs`).
+                                    All three are absent when the missions read fails, which
+                                    never fails the list
 GET  /api/events                    SSE: the daemon-wide stream -- timer, settings,
                                     waiting-count and mission changes, for a process or page with no
                                     single board id to subscribe under
@@ -2014,7 +2021,7 @@ latest fact is neither `merged` nor `closed` (no fact yet counts as open), or a 
 `waitingOn` is no open work. With none it is listed nowhere, `all=1` included, and
 `GET /api/mission/:key` still answers it until the prune deletes it, 30 days after `retiredAt`.
 `tabs` and `watcher` are "The session routes"' below. `counts` are per `view` over the
-missions listed, each tab added to its `state`'s count as the Missions view counts its cards; `live` counts every mission holding a
+missions listed, each tab added to its `state`'s count; `live` counts every mission holding a
 live session, `working` those of them stored `working` and not `asking`, so one that reads stalled
 or works on while a reopened round is owed counts, save one whose bound session the
 watcher lists `interactive` in its own process: a tab the PM runs holds no slot (ADR 149).
@@ -2320,7 +2327,7 @@ opens = [ { kind: 'link', href, label: 'GitHub' | 'Link', host },   // its `open
           { kind: 'board', href: '/b/<board>#round:<n>', label: 'Board' } ]   // while a round is owed
 ```
 
-A step reading `you` by its link puts its work at `needs-you` on Missions and in the missions
+A step reading `you` by its link puts its work at `needs-you` on Flow and in the missions
 notification, as an owed round does, and Done (`POST /api/mission/:key/step/:id/done`, above)
 ticks it, the browser's one write to a track. The PM's current step stored waiting with no `open`
 and no round owed reads as its session does, its `reason` kept for the view to show.
@@ -2360,12 +2367,12 @@ POST /api/spin-down  { on: true | false, by? }   -> the flag as GET answers it
 on while it is on keeps the first `at` and `by`; turning it off removes the file. Any other
 field, an `on` that is not a boolean or a `by` off its shape is a 400 that writes nothing. The
 read takes the secret or the cookie; the write the secret alone. A write publishes `missions`
-on the daemon-wide stream, so an open Missions view shows the flag at once.
+on the daemon-wide stream, so an open Flow shows the flag at once.
 
 The flag reaches every session without a message of its own: `GET /api/binding` carries it as
 `spinDown: { on, at? }` whether the session is bound or not, so a successor launched or joined
 during the spin-down reads it on its first binding read, and `GET /api/missions` carries the
-same `spinDown`, which the Missions view shows as a Spin-down chip at the end of its counts row.
+same `spinDown`, which Flow shows as a line under its top bar saying merges are paused.
 
 A mission whose session ends on purpose while its work waits (a spin-down, the PM's hold, a
 date, another PR, data still to come) writes `state: 'parked'` as its last act, with
@@ -2377,7 +2384,7 @@ join moves it on as from any other state.
 ## The session routes
 
 The agent sessions running on the machine that no mission launched, reported by a session watcher
-outside the daemon and shown on the Missions view as tab cards (ADR 131). The daemon finds no
+outside the daemon and shown as tab cards (ADR 131). The daemon finds no
 session itself and reads no agent's folder: a watcher posts what it found. The list is held in
 memory only. A session's `name` (its first prompt) and a blocked job's `reason` never reach the
 store, a board or mission record, a log line or a notification, and leave with the session or a
@@ -2447,7 +2454,7 @@ pid and process start (a session resumed in its own process lists under a new id
 session is `blocked`; else `working` while busy, else `waiting`. A process start matches to the
 second. `rounds` are those rounds, `url` on the origin the request came in on. Each tab adds one to its
 `state`'s entry in `counts` (`needsYou`, `working`, `waiting`, an ended one `released`), so `/api/waiting`'s `missions`
-counts match the Missions view; the launch caps' `live` counts no tab.
+counts match `GET /api/missions`; the launch caps' `live` counts no tab.
 
 ```
 POST /api/session/:id/order          { kind: 'stop' | 'comment', text? } -> { order }
@@ -2707,12 +2714,14 @@ from anything else that might postMessage this window (an extension, devtools, a
 
 | type | payload | meaning |
 | --- | --- | --- |
-| `ready` | — | listeners attached. Sent once, unconditionally, at the end of the agent script |
+| `ready` | — | listeners attached. Sent once, unconditionally, at the end of the agent script; a stage given the page kit repeats it until its first `mode` arrives, since it can run before the board's own script listens |
 | `hover` | `{ ref, tag, text }` | innermost element under the cursor, or `ref: null` on mouseout. The stage also applies its own outline locally |
 | `click` | `{ ref, tag, text, time? }` | step path plus **raw** tag/text, never a composed hint. On a `<video>`, `text` is its identity (`aria-label`, else `title`, else empty) and `time` the whole second it shows |
 | `link` | `{ url }`, `{ top }` or `{ top, scrolled: true }` | `{ url }`: "the reviewer clicked this `http`/`https` address inside me", which the board opens in a new tab. `{ top }`, no `url`: "the reviewer clicked an in-page anchor I have nothing of my own to scroll to; its target sits this far down my viewport", which the board scrolls itself to. `{ top, scrolled: true }`: "I scrolled to an in-page anchor myself; its target now sits this far down my viewport", which the board scrolls to only if that spot is hidden: under its header, or within the same clearance of the window's bottom edge or past it (ADR 113 and 119, and "Links inside a stage" below) |
 | `positions` | `{ requestId, positions }` | response to `locate`: per requested ref, `{left, top}` in the frame's viewport coordinates (the element's own client rect), or `null` if the ref no longer resolves. Numbers and null only |
 | `height` | `{ height, view }` | the height this whole document needs to show with no vertical scrollbar, and `view`, its window's height when it measured (see below) |
+| `parts` | `{ parts, steps }` | where this page's parts (`data-part`) and Show steps (`data-bit`) stand: each a list of `{ top, height }`, in document order and in this document's pixels. Positions alone: the names, and what sits in a `data-own` or `data-hood` element, the board reads from the page it stored. Sent by any stage that names one, with the height report that finds a position changed, and again after each `mode` |
+| `key` | `{ key }` | "this navigation key was pressed while I hold the focus": `ArrowLeft`, `ArrowRight`, `ArrowUp`, `ArrowDown`, `Escape` or `t`. Not sent from a field, a player or an open dialog, with a modifier, or once the page has taken the key itself |
 | `scroll` | `{ top }` | "I am at this offset". Deduplicated on the last reported value |
 | `modal` | `{ open }` | "a modal dialog of mine reaches into your top band" (`true`) or "none does any more" (`false`): a full-size view the mock opens over itself, whose own bar sits where a page board's top strip floats. Sent on each change, and only ever on a page board, since no other stage is told a band. The board marks the stage's block, and takes its top strip away while the mock on screen is marked. Known limit (ADR 152): the report is the stage's word, so a mock's script can post `open: true` with no dialog open and keep the strip hidden while its round is on screen. That costs the strip's own controls only: Send and the pager sit outside it, so the mock decides nothing by it |
 | `mermaid` | `{ requestId, sources, config }` | "draw these diagrams for me". Sent only by the engine facade a diagram-bearing stage is given, and **repeated under the same `requestId` until answered** (see below) |
@@ -2767,6 +2776,9 @@ option. A page board's stage keeps its full-window box and no report is applied 
 - **Pace.** At most one applied height per animation frame, however many reports arrive.
   Growth applies at once; a shrink waits until the smaller box has held for 300ms
   (`STAGE_SETTLE_MS`), and any growth in between cancels it.
+- **Named round.** A stage of a named round takes its report whole: no fold, no 600px cap, no 120px
+  floor and no border, so the page reads as one. The 30,000px bound on every report is the only limit,
+  and the viewer's rule below for a mock sized in viewport units holds here too.
 - **Viewer.** A strip's screen in the viewer never folds and fits up to 30,000. After each growth
   the board asks the stage for its height until it answers from the new box (a new `view`). That
   first answer, when it grew by exactly what `view` grew by, is a mock sized in viewport units
@@ -2809,6 +2821,8 @@ the parent cannot observe it short of being told.
 | `height` | — | "report your height now". Sent by a question round's Download round to each stage of the round that has reported none: a frame the window does not show is given no animation frame, so its first report has not left. Sent too after a strip viewer's screen grows, until it answers from its new box |
 | `fit` | `{ whole }` | `true` while the board draws the stage whole: a strip's screen in the viewer, or a stage whose box shows all of its latest report, fitted or opened, the phone's stacked screens among them. The stage then raises no vertical scrollbar of its own (a classic one raised while its box was short stays up after the box grows and narrows a picture scaled to the frame's width). `false` once it folds, is clipped at the cap or outgrows the box it opened to, when it puts the mock's own back. Sent each time the answer changes; a page board's stage is never sent it |
 | `diagrams` | `{ requestId, svgs }` | response to `mermaid`: one entry per requested source, in the same order — the rendered SVG as a string, or `null` for one the board could not draw |
+| `kit` | `{ faces }` | Inter, as the board's own `@font-face` rules, sent to a named round's stage when it announces itself: a sealed frame loads no font, and one message per frame is lighter than a copy in every `srcdoc` |
+| `show` | `{ step, hood }` | "show this one step alone", or the whole page again at `step: null` (below) |
 
 `scroll` and `height` are the two bidirectional types on this channel: inbound, `height` asks for
 the report the stage otherwise sends unasked. Inbound `scroll` is sent only as a reset,
@@ -2882,6 +2896,17 @@ about the board's own chrome, which a stage's scroll changes nothing about -- an
 `height` and fold toggle, two animation frames after the new box is written, at most one ask per
 frame: a mock lays out against its own frame, so a new box moves a centred or bottom-docked
 element with no scroll or resize to re-ask on.
+
+`kit` and `show` reach a named round's stage alone (see "The page kit"); any other stage has no kit to
+hear them.
+
+`show` puts one Show step alone on the frame, centred and at Show's type size, and `step: null` puts
+the page back. `step` is an index into the `steps` list of the stage's last `parts` report, and
+`hood` whether what a `data-hood` element inside the step holds is drawn. A step in a `data-own`
+element is never shown, and `data-own` elements inside a shown one are left out. Which steps to walk,
+those `own` or `hood` marks leave out included, is the board's choice, and so is the frame's size: a
+shown step fills whatever height the frame is given and scrolls inside it when it needs more. While a
+step is shown the stage sends no `parts`.
 
 ### Links inside a stage
 
@@ -3052,9 +3077,230 @@ stage: a hint is composed via the same `buildHint`/`composeHint` every other cli
 `innerHTML`), and every anchor field reaches the comment form through
 `setAttribute`/`textContent`, never string-concatenated into markup.
 
-Checked by `test/check-stage-isolation.mjs` and `test/check-click.mjs`'s malformed and
+`parts` carries no text. The page's copy of a block that names parts, Show steps or graphs holds them
+as `marks` in place of its html: `{ parts, steps, graphs }`, a part or step `{ name, own, hood }` and a
+graph `{ ref, name }`, read from the stored html by `stageMarks` (`src/stage-marks.mjs`), the reader the
+store's summaries use too. The board joins the positions to those names by place
+(`joinStageMarks`), and drops the whole message when either list is not exactly as long as the stored
+one, a number is not finite or a height is under zero. The joined lists, each mark
+`{ name, own, hood, top, height }`, stand on the frame as `__cbStageParts` and go out as a
+`cb-stage-parts` event on the window. `key` is taken only when it is one of the six and the frame that
+sent it is the one holding the page's focus, and goes out as `cb-stage-key`. The board does nothing
+else with either, so neither can pick, send, leave the page or hand over text.
+
+Checked by `test/check-kit.mjs`, `test/check-stage-isolation.mjs` and `test/check-click.mjs`'s malformed and
 hostile-message cases. `test/dom-stand-in.mjs`'s `StandInWindow` models a stage's `window.parent`
 as an object exposing only `postMessage`, never `.document`, for the same reason.
+
+## The page kit
+
+A go page and a landing are drawn as one page: their round is **named** (`round.page` is `go` or
+`landing`), so its blocks stand on the board's own background with no card, frame or fold, and
+each of its top-level `html` blocks is given the kit. `src/kit.mjs` holds the kit: its colours
+(light, dark and the dark band), type, marks, copy buttons and graph style. A builder sends plain
+HTML with the class names below, **no style and no script**, so a change to `src/kit.mjs` changes
+every named page. A round only read as a go page or a landing, from its question or its title,
+gets none of this and keeps the look it was posted in.
+
+The kit reaches a stage as a leading `<style>` in its `srcdoc` and a part of the stage's own script
+(`buildStageSrcdoc`, `src/render.mjs`); Inter follows by message (`kit`, below). Beside the stages a
+named round may hold a `strip`, questions and a `markdown` block for the fold; a block that is not a
+stage is a part of the page and a Show step under its own `title`. An `html` block's `title` is not
+drawn: it names the frame for a screen reader.
+
+What the kit adds to a page never moves a comment. It adds nothing but copy buttons and drawn
+graphs, each last inside its own `<pre>`, and a click on what it adds is a comment on the element of the
+page's own that holds it. A comment anywhere on a graph is on the whole graph, and reads
+`<the graph's name>: <the text of the node that was clicked>`, or the name alone off every node, never
+the graph's source.
+
+### The four attributes
+
+| attribute | on | meaning |
+| --- | --- | --- |
+| `data-part="<name>"` | a section | a part the outline lists and scrolls to |
+| `data-bit="<name>"` | an element in a part, or the part itself | one Show step |
+| `data-own` | any element | between the agent and the person deciding: Show leaves it out, a whole part or one mark inside a step |
+| `data-hood` | any element | how it is built: Show adds it with the T key |
+
+A name is at most 120 characters, and an element with an empty one is not listed. Steps do not nest.
+
+### The classes
+
+Every sample is whole: copy it and change the words. A page is a run of `<header>` and `<section>`
+elements at the top level, each with `data-part`.
+
+**The top.** `kind` draws the page's own mark, the go page's blue flag or the landing's violet merge
+mark, whichever the round was named. `lead` is the one lead sentence. Beside them stands `turn` (a go
+page) or `verdicts` (a landing), or nothing.
+
+```html
+<header class="hero" data-part="Top" data-bit="The idea">
+  <div>
+    <p class="kind">Go page</p>
+    <h1>A lost book no longer blocks the shelf</h1>
+    <p class="lead">Today one lost book can hold a whole shelf for days.</p>
+  </div>
+  <div class="turn">
+    <div class="today"><small>Today</small><b>The shelf is locked</b><p>Two things are in the way:</p>
+      <ul class="chips"><li>a lost atlas</li><li>a torn map</li></ul></div>
+    <div class="after"><small>After this</small><b>The shelf opens</b><p>One is set aside:</p>
+      <ul class="chips"><li>a torn map</li><li class="off">a lost atlas</li></ul></div>
+  </div>
+</header>
+```
+
+`off` strikes a chip through. A landing says which brief it is in a `small`, and its verdicts are
+`mine` (only the reader can clear it, so `data-own`), `good`, `warn` and `bad`.
+
+```html
+<header class="hero" data-part="Top" data-bit="The result">
+  <div><p class="kind">Landing <small>second brief</small></p><h1>…</h1><p class="lead">…</p></div>
+  <ul class="verdicts">
+    <li class="mine" data-own><b>1 thing only you can clear</b><p>The release, right below</p></li>
+    <li class="good"><b>All 3 examples shown</b><p>On a copy of every shelf</p></li>
+    <li class="warn"><b>1 thing changed</b><p>Since you said go</p></li>
+    <li class="bad"><b>1 check is red, not because of this</b><p>Another change fails the same way.</p></li>
+  </ul>
+</header>
+```
+
+**The story.** Two columns, side by side on a wide page. `decided` numbers itself.
+
+```html
+<section class="story" data-part="What happens today">
+  <div data-bit="What happens today"><h2>What happens today</h2><p>On Monday Bo reports a lost atlas.</p></div>
+  <div data-bit="What we decided"><h2>What we decided</h2>
+    <ol class="decided"><li>A lost book is set aside.</li>
+      <li>A torn one stays. <em class="tag" data-own>Against the recommendation</em></li></ol></div>
+</section>
+```
+
+**A part** is any other section: `<section class="part" data-part="…">`, holding one or more
+`data-bit` elements that each open on an `<h2>`. `sub` is the quiet line under a heading.
+
+**Examples.** `cards` numbers itself. `result` carries the verdict dot: `good`, `warn`, `bad`, or none
+of them for one not shown. `proof` is what a run printed, `<b>` for what happened and `<i>` for what
+was not seen.
+
+```html
+<ol class="cards">
+  <li><h3>Ana lends from the shelf</h3><p class="result good">It works.</p>
+    <p class="proof"><b>set aside</b> a lost atlas<br><i>not seen</i> Bo's name</p></li>
+</ol>
+```
+
+**Short lists**, three to a row: what it does not do, what was turned down, how we'll know.
+
+```html
+<ul class="picks">
+  <li>A torn book waits for someone to mend it. <em class="tag">Accepted risk</em></li>
+  <li><h3>Set aside, not delete</h3><p><em>Turned down:</em> deleting it.</p></li>
+</ul>
+```
+
+`tag` is a small label, also as `tag good`, `tag warn`, `tag bad` and `tag k` (the page's colour); an
+`<em class="tag">` in `picks` or `decided` is amber.
+
+**What only the reader can clear**, in amber. The `<em>` says whether this Merge clears it.
+
+```html
+<section class="part" data-part="Only you can clear" data-own>
+  <div class="own" data-bit="Only you can clear"><h2>What only you can clear</h2>
+    <ul><li><b>The release to every branch library</b><p>Your Merge does not start it.</p><em>Its own yes</em></li></ul></div>
+</section>
+```
+
+**Differences.** `sum` is the sentence over them all; each line opens to what was agreed and what was
+built, side by side.
+
+```html
+<p class="sum">One small thing: a rare book we can't place.</p>
+<div class="diffs">
+  <details><summary>A book with no label stays, so someone has to look at it.</summary>
+    <div class="sides"><p><small>You agreed</small>Every lost book is set aside.</p>
+      <p><small>What you got</small>One without a label stays.</p></div></details>
+</div>
+```
+
+**Under the hood** is the dark band. `head` sets its heading beside the `key`, whose marks are `new`,
+`changed`, `stop` and, with no class, as today. An `<h3>` that opens a step is the step's heading.
+
+```html
+<section class="hood" data-part="Under the hood" data-hood>
+  <div data-bit="How it works">
+    <div class="head"><div><h2>Under the hood</h2><p class="sub">One paragraph.</p></div>
+      <ul class="key"><li class="new">New</li><li class="changed">Changed</li><li>As today</li></ul></div>
+    <figure class="graph" aria-label="How a loan works. The check reads the shelf first.">
+      <pre class="mermaid">flowchart LR
+  ask[Ana asks] --> read[Read the shelf]:::changed
+  read -->|lost| aside[Set aside]:::new
+  read -->|can't tell| stop[Refuse]:::stop</pre></figure>
+    <ol class="points"><li><b>The check</b> runs before every loan.</li></ol>
+  </div>
+  <div data-bit="What we change"><h3>What we change</h3> … </div>
+</section>
+```
+
+**A graph** is a mermaid source in a `<pre class="mermaid">` inside `<figure class="graph">`. The
+figure **must carry an `aria-label`**: up to its first full stop that is the graph's name in the
+outline, in the list of pictures and on a comment, and a figure without one is listed in neither and
+commented on as Graph. The rest describes
+the graph to someone who cannot see it. A node takes `:::new`, `:::changed` or `:::stop`; no
+`classDef` and no `style`. Escape `&` and `<` in the source as in any HTML. Whatever direction a
+`flowchart` names, it draws left to right from 720px of page width and top to bottom under it, its
+text never under 12px: one too wide shrinks to that, then a wide page tries top to bottom, then the
+picture alone scrolls. Any other mermaid drawing keeps its own layout under the last two rules. A
+source that cannot be drawn is shown as text, with a copy button.
+
+**What changes, per repo.** `new` and `changed` carry their marks; a part the check found otherwise
+adds a tag.
+
+```html
+<div class="repos">
+  <div><h4>shelf-service</h4><p>Keeps the shelves</p>
+    <ul class="changes"><li class="new"><b>A set-aside list</b> (<code>aside.json</code>)</li>
+      <li class="changed"><b>The loan rule</b> <em class="tag warn">Built differently</em></li></ul></div>
+</div>
+```
+
+**Pull requests.** The bar is a `<progress>` whose `value` is the share that is not tests, in percent.
+The second column, a code box or a graph, may be left out.
+
+```html
+<div class="prs"><article class="pr">
+  <div><p class="from"><a href="https://…">shelf-service #12</a> Keeps the shelves</p>
+    <h4>A lost book is set aside, not deleted</h4>
+    <p class="size"><progress max="100" value="29"></progress> 364 new lines in 13 files, 71% of them tests</p>
+    <ul class="changes"><li class="new"><b>A set-aside list</b></li></ul></div>
+  <pre>shelf check
+<ins>+ set aside</ins>  <small># new</small>
+<del>- refuse</del></pre>
+</article></div>
+```
+
+**A code box or a command** is a `<pre>`, with or without a `<code>` inside; `<ins>`, `<del>` and
+`<small>` colour an added line, a removed one and a remark. The kit puts a copy button in its corner,
+which copies the box's exact text inside the frame, on a served page and in a saved one: no message
+carries it.
+
+**Steps and what is left to do.** `you` marks the reader's own step; any other is an agent's.
+
+```html
+<ol class="steps"><li class="you"><small>You</small><b>Merge the service</b><p>Changes nothing yet</p></li>
+  <li><small>Agent</small><b>Watch the first one</b></li></ol>
+
+<ol class="todo"><li><div><h3>Run the check once</h3><p>As the owner.</p></div><pre>shelf check --all</pre></li>
+  <li><div><h3>Approve it</h3></div><a class="btn" href="https://…">Open the approval</a></li></ol>
+```
+
+**Folds.** Free text in a fold sits in `text`, where `<p>`, lists, headings and tables read as prose; a
+wide `<table>` goes in a `<div class="scroll">`.
+
+```html
+<div class="folds"><details class="fold"><summary>The checklist <small>14 lines</small></summary>
+  <div class="text"><ul><li>…</li></ul></div></details></div>
+```
 
 ## Unsent answers (the browser's own copy)
 
@@ -3465,7 +3711,7 @@ either `CLAUDE_BOARD_HEADLESS=1 opencode run` (OpenCode does pass its environmen
 **A background session declares itself the same way** (ADR 127): `CLAUDE_BOARD_CLIENT=background`
 is a non-empty value, so it passes the allowlist, and the shim reads that one value as nobody at
 the terminal: `ask` posts and waits as ever and opens no tab, and the round reaches the PM through
-its Banner and the Missions view. The Master Chief's launcher sets it on the sessions it starts;
+its Banner and Flow. The Master Chief's launcher sets it on the sessions it starts;
 `CLAUDE_BOARD_HEADLESS=1` still refuses over it, and a `claude -p` run without it is still refused
 by its entrypoint. Setting it makes 116's promise for the session, so an unattended run never
 carries it.

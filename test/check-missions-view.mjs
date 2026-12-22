@@ -1,11 +1,8 @@
-// The Missions view, the board's home page (`GET /`): a column per derived state with the
-// queued shown under waiting, a card's Fire and Merge buttons only while a round on the
-// mission's own board still asks for that answer, a click on Fire answering that round
-// with option 0 and Merge a link to the round's merge question that answers nothing, Stop asked once and then posted as an order (a Cmd-click posts it at
-// once), a note on a card posted as a comment order, and the columns re-read when the
-// daemon-wide stream says a mission changed, a card's track bar and one line (or a trackless
-// card's one line) with the fields the track page holds left off. Plus the question `action` field those buttons read, accepted and refused at
-// post time.
+// The views drawn from the missions: Flow, the board's home page (`GET /`), a work's track page
+// and the track bar on a round's page, each read again when the daemon-wide stream says a
+// mission changed. Plus what a page says and does about a mission's session (its orders, a stop,
+// a comment, a check again) with no page round it, and the question `action` field, accepted and
+// refused at post time.
 //
 // One layer: a real daemon on a temporary store and ephemeral port, the page it serves
 // parsed by test/dom-stand-in.mjs, and the REAL indexScript run against it with its fetches
@@ -24,10 +21,12 @@ import path from 'node:path';
 import { SECRET_HEADER } from '../src/secret.mjs';
 import { startServer } from '../src/server.mjs';
 import { readBoard, readMission, writeMission } from '../src/store.mjs';
-import { renderFlowPage, renderMissionsPage } from '../src/indexpage.mjs';
+import { renderFlowPage } from '../src/indexpage.mjs';
 import { flowParts } from '../src/flow.mjs';
-import { holderChip } from '../src/track-bar.mjs';
-import { missionsOverview } from '../src/missions.mjs';
+import { holderChip, makeTrackStops } from '../src/track-bar.mjs';
+import { makeMissionActs } from '../src/mission-acts.mjs';
+import { makeMissionFacts } from '../src/mission-facts.mjs';
+import { HANG_OUTCOMES, missionsOverview } from '../src/missions.mjs';
 import { styles } from '../src/styles.mjs';
 import { StandInEvent, fetchSettler, parseHTML, resolveComputedProperty } from './dom-stand-in.mjs';
 import { check, deadPid, flush, runMain, secretHome, sessionCookieHeader, writeStub, rawRequest, writeHeaders, pageHarness, postBoard as postAnyBoard } from './support.mjs';
@@ -83,42 +82,6 @@ async function actionRound(key, action, labels) {
   const board = readBoard(posted.boardId, home);
   const question = board.blocks.find(b => b.action === action);
   return { boardId: posted.boardId, round: question.round, questionId: question.id };
-}
-
-/** The served Missions page with the real indexScript running in it, its stream a stand-in
- * the check pushes real daemon events into. */
-async function openMissionsTab() {
-  const page = await rawRequest(port, 'GET', '/', { headers: { [SECRET_HEADER]: SECRET } });
-  assert.equal(page.status, 200);
-  const tab = loadIndexAgainstDaemon(port, { secret: SECRET, html: page.body, stream: true, settler });
-  await settler.settle();
-  return {
-    document: tab.document,
-    async push(name, data) {
-      const listeners = tab.stream && tab.stream.listeners.get(name);
-      assert.ok(listeners && listeners.length, `the Missions page must listen for '${name}' on the daemon-wide stream`);
-      tab.stream.dispatch(name, JSON.stringify(data));
-      await settler.settle();
-    },
-    async click(el) {
-      assert.ok(el, 'setup: the element to click is on the page');
-      el.dispatchEvent(new StandInEvent('click'));
-      await settler.settle();
-    },
-    restoreFetch: tab.restoreFetch,
-  };
-}
-
-const cardFor = (doc, key) => doc.querySelectorAll('article.mission-card').find(c => c.getAttribute('data-mission-key') === key) || null;
-const actionButtons = card => card.querySelectorAll('.mission-act').map(b => ({ kind: b.getAttribute('data-action'), label: b.textContent }));
-
-/** Column name to the keys its cards carry, in order, for every column on the page. */
-function columns(doc) {
-  const out = {};
-  for (const col of doc.querySelectorAll('section.mission-col')) {
-    out[col.getAttribute('data-col')] = col.querySelectorAll('article.mission-card').map(c => c.getAttribute('data-mission-key')).sort();
-  }
-  return out;
 }
 
 /** A second subscriber on `GET /api/events`, so a push fed to the page is one the daemon
@@ -201,7 +164,7 @@ async function main() {
       }
     });
 
-    // The fixtures the rest of the file shares: one mission per column, and queued.
+    // The fixtures the rest of the file shares: one mission per state, and queued.
     await liveMission('WORKING_ONE');
     await liveMission('WORKING_TWO', { summary: 'Wave 2 of 3', waitingOn: 'checks on #12', next: 'merge',
       prs: [{ repo: 'service', number: 12, url: 'https://github.com/o/service/pull/12' },
@@ -218,11 +181,11 @@ async function main() {
     assert.equal((await post('/api/mission/RELEASED_ONE', { title: 'Released one', state: 'released', phase: 'landing' })).status, 200);
     assert.equal((await post('/api/mission/STALLED_ONE', { title: 'Stalled one', state: 'working', phase: 'direct' })).status, 200);
     assert.equal((await post('/api/mission/STALLED_ONE/session', { pid: await deadPid() })).status, 200);
-    const parkedBoard = await postBoard(port, SECRET, { title: 'Parked board', mission: 'PARKED_ONE', blocks: [{ kind: 'markdown', text: 'Shown.' }] });
+    await postBoard(port, SECRET, { title: 'Parked board', mission: 'PARKED_ONE', blocks: [{ kind: 'markdown', text: 'Shown.' }] });
     assert.equal((await post('/api/mission/PARKED_ONE', { title: 'Parked one', state: 'working', phase: 'direct' })).status, 200);
     assert.equal((await post('/api/mission/PARKED_ONE/session', { pid: await deadPid() })).status, 200);
     assert.equal((await post('/api/mission/PARKED_ONE', { state: 'parked', waitingOn: 'the database move lands', next: 'start PARKED_ONE' })).status, 200);
-    const needsBoard = await postBoard(port, SECRET, { title: 'Needs board', mission: 'NEEDS_ONE',
+    await postBoard(port, SECRET, { title: 'Needs board', mission: 'NEEDS_ONE',
       blocks: [{ kind: 'question', prompt: 'Which?', widget: 'single', options: [{ label: 'A' }, { label: 'B' }] }] });
     // Retired (ADR 147), each with a round still asking and its session gone: one with a PR
     // open, one with its only PR merged and its waitingOn left from before.
@@ -236,509 +199,6 @@ async function main() {
         blocks: [{ kind: 'question', prompt: 'Import?', widget: 'single', options: [{ label: 'Yes' }, { label: 'No' }] }] });
     }
 
-    const expected = {
-      'needs-you': ['NEEDS_ONE'],
-      working: ['WORKING_ONE', 'WORKING_TWO'],
-      waiting: ['QUEUED_ONE', 'RETIRED_OPEN', 'WAITING_ONE'],
-      parked: ['PARKED_ONE'],
-      stalled: ['STALLED_ONE'],
-      released: ['RELEASED_ONE'],
-    };
-
-    await check('each mission shows in its derived state\'s column, queued and retired with open work under waiting, parked in its own column with what it waits for as its one line, retired with none nowhere, on first paint and once live', async () => {
-      const page = await rawRequest(port, 'GET', '/', { headers: { [SECRET_HEADER]: SECRET } });
-      const served = parseHTML(page.body);
-      assert.deepEqual(columns(served), expected);
-      assert.deepEqual(served.querySelectorAll('h2.mission-col-head span.mission-badge').map(n => n.textContent),
-        ['Needs you', 'Working', 'Waiting', 'Parked', 'Stalled', 'Released'], 'the last column reads Released (ADR 130)');
-      const parked = cardFor(served, 'PARKED_ONE');
-      assert.deepEqual(parked.querySelectorAll('.mission-line').map(n => n.textContent), ['the database move lands'], 'what it waits for, its Resume line the track page\'s');
-      assert.deepEqual(parked.querySelectorAll('p.mission-fact'), [], 'its session gone on purpose, never said to have gone');
-      assert.equal(parked.querySelector('span.mission-tag'), null, 'its column says Parked, so no tag repeats it');
-      assert.equal(parked.querySelector('a.mission-link').getAttribute('href'), `/b/${parkedBoard.boardId}`);
-      assert.equal(cardFor(served, 'QUEUED_ONE').querySelector('span.mission-tag').textContent, 'Queued');
-      const retired = cardFor(served, 'RETIRED_OPEN');
-      assert.deepEqual([retired.querySelector('span.mission-tag').textContent, retired.querySelector('span.mission-tag').getAttribute('title')],
-        ['Retired', `Retired ${retiredAt}`], 'a retired card is tagged so, the time in its tooltip');
-      assert.equal(retired.querySelector('p[data-gone]'), null, 'its session is expected to be gone, so the card never says it went');
-      assert.equal(served.querySelector('p.empty-state'), null, 'no empty state once a mission exists');
-
-      const tab = await openMissionsTab();
-      try {
-        assert.deepEqual(columns(tab.document), expected);
-        const card = cardFor(tab.document, 'WORKING_TWO');
-        assert.equal(card.querySelector('b.mission-title').textContent, 'WORKING_TWO');
-        assert.equal(card.querySelector('span.mission-key').textContent, 'direct', 'a title that is the key is not said twice');
-        assert.equal(cardFor(tab.document, 'WAITING_ONE').querySelector('span.mission-key').textContent, 'WAITING_ONE / landing');
-        assert.deepEqual(card.querySelectorAll('.mission-line').map(n => n.textContent), ['checks on #12'], 'a trackless card\'s one line: what it waits on, over what is next');
-        assert.equal(card.querySelector('a.track-bar'), null, 'no track, no bar');
-        const prs = card.querySelectorAll('a.mission-pr');
-        assert.equal(prs[0].getAttribute('href'), 'https://github.com/o/service/pull/12');
-        assert.deepEqual(prs.map(p => [p.textContent, p.getAttribute('data-state'), p.getAttribute('title')]), [
-          ['✓service #12', 'green', 'service #12: green'],
-          ['✕service #13', 'red', 'service #13: red'],
-          ['⊘service #14', 'closed', 'service #14: closed'],
-        ], 'each PR shows its state from the facts, the session\'s green on #13 left unread, #14 closed without merging');
-        const odd = cardFor(tab.document, 'WAITING_ONE').querySelector('.mission-pr');
-        assert.deepEqual([odd.tagName, odd.getAttribute('href'), odd.textContent, odd.getAttribute('data-state')], ['SPAN', null, '○admin #7', 'checking'],
-          'a url that is not a web address is shown, never linked, and with no fact yet the PR is checking');
-        const needs = cardFor(tab.document, 'NEEDS_ONE');
-        assert.deepEqual([needs.querySelector('b.mission-title a.mission-link').getAttribute('href'), needs.getAttribute('tabindex')],
-          [`/b/${needsBoard.boardId}#round:1`, null], 'the card\'s title is the link to the round waiting on the PM, the one stop for Tab');
-        assert.equal(needs.querySelector('a.mission-btn'), null, 'no Open board button');
-        assert.ok(cardFor(tab.document, 'WORKING_ONE').querySelector('button.mission-stop'), 'a live session offers Stop');
-        assert.equal(cardFor(tab.document, 'STALLED_ONE').querySelector('button.mission-stop'), null, 'a stalled one does not');
-        const gone = cardFor(tab.document, 'STALLED_ONE').querySelector('p[data-gone]');
-        assert.deepEqual([gone.textContent, gone.getAttribute('title')], ['Session gone, last seen just now', `Last seen ${(await mission('STALLED_ONE')).session.seenAt}`],
-          'a gone session says so, with the time it was last seen');
-        assert.equal(cardFor(tab.document, 'STALLED_ONE').querySelector('button[data-recheck]').textContent, 'Check again');
-        assert.equal(card.querySelector('p[data-gone]'), null, 'a live one does not');
-        assert.equal(card.querySelector('button[data-recheck]'), null);
-        assert.equal(cardFor(tab.document, 'RELEASED_ONE').querySelector('button.mission-stop'), null);
-      } finally {
-        tab.restoreFetch();
-      }
-    });
-
-    for (const [kind, label, labels] of [['fire', 'Fire', ['Fire /direct', 'Not yet']]]) {
-      await check(`${label} shows while the round asks for it, and a click answers that round with option 0, recorded on the mission as a card's Fire`, async () => {
-        const key = `${kind.toUpperCase()}_CLICK`;
-        await liveMission(key);
-        const { boardId, round, questionId } = await actionRound(key, kind, labels);
-        const tab = await openMissionsTab();
-        try {
-          const card = cardFor(tab.document, key);
-          assert.deepEqual(actionButtons(card), [{ kind, label }]);
-          assert.equal(card.querySelector('a.mission-link').getAttribute('href'), `/b/${boardId}#round:${round}`, 'the card opens the round waiting on the PM');
-          assert.equal(card.querySelector('a.mission-btn'), null, 'no Open round button');
-          await tab.click(card.querySelector('button.mission-act'));
-
-          const board = readBoard(boardId, home);
-          assert.equal(board.rounds.find(r => r.n === round).status, 'sent');
-          assert.deepEqual(board.answers[questionId], { id: questionId, status: 'answered', choice: labels[0], note: '' });
-          const { fire } = await mission(key);
-          assert.equal(fire?.by, 'card', `the click records a card's Fire: ${JSON.stringify(fire)}`);
-          assert.deepEqual(actionButtons(cardFor(tab.document, key)), [], 'the answered round offers the button no more');
-          assert.equal(cardFor(tab.document, key).querySelector('p.mission-error'), null);
-        } finally {
-          tab.restoreFetch();
-        }
-      });
-    }
-
-    // ADR 142: Merge opens the brief at its merge question and answers nothing.
-    await check('Merge shows while the round asks for it as a link to that round\'s merge question, and a click posts nothing', async () => {
-      await liveMission('MERGE_CLICK');
-      const { boardId, round, questionId } = await actionRound('MERGE_CLICK', 'merge', ['Merge both', 'Hold']);
-      const tab = await openMissionsTab();
-      const sent = [];
-      const pageFetch = globalThis.fetch;
-      globalThis.fetch = (url, opts) => { sent.push([(opts && opts.method) || 'GET', url]); return pageFetch(url, opts); };
-      try {
-        const card = cardFor(tab.document, 'MERGE_CLICK');
-        assert.deepEqual(actionButtons(card), [{ kind: 'merge', label: 'Merge' }]);
-        const merge = card.querySelector('.mission-act');
-        assert.deepEqual([merge.tagName, merge.getAttribute('href')], ['A', `/b/${boardId}#question:${round}:${questionId}`]);
-        await tab.click(merge);
-
-        assert.deepEqual(sent.filter(([method]) => method !== 'GET'), [], 'the click posts no answer');
-        const board = readBoard(boardId, home);
-        assert.equal(board.rounds.find(r => r.n === round).status, 'open');
-        assert.equal(board.answers[questionId], undefined);
-        assert.equal((await mission('MERGE_CLICK')).fire, undefined, 'a Merge records no Fire');
-        assert.deepEqual(actionButtons(cardFor(tab.document, 'MERGE_CLICK')), [{ kind: 'merge', label: 'Merge' }], 'the round still asks, so Merge stays');
-      } finally {
-        globalThis.fetch = pageFetch;
-        tab.restoreFetch();
-      }
-    });
-
-    await check('Check again on a gone session\'s card posts its recheck and re-reads the columns', async () => {
-      const tab = await openMissionsTab();
-      const sent = [];
-      const pageFetch = globalThis.fetch;
-      globalThis.fetch = (url, opts) => { sent.push([(opts && opts.method) || 'GET', url]); return pageFetch(url, opts); };
-      try {
-        await tab.click(cardFor(tab.document, 'STALLED_ONE').querySelector('button[data-recheck]'));
-        assert.deepEqual(sent, [['POST', '/api/mission/STALLED_ONE/recheck'], ['GET', '/api/missions?steps=1']]);
-        const card = cardFor(tab.document, 'STALLED_ONE');
-        assert.equal(card.querySelector('p.mission-error'), null, 'the daemon took the recheck from the page');
-        assert.ok(card.querySelector('p[data-gone]'), 'still gone, so still said');
-      } finally {
-        globalThis.fetch = pageFetch;
-        tab.restoreFetch();
-      }
-    });
-
-    await check('a round sent from its board, or abandoned, takes the button off the card', async () => {
-      await liveMission('SENT_ELSEWHERE');
-      const sent = await actionRound('SENT_ELSEWHERE', 'merge', ['Merge', 'Hold']);
-      await liveMission('ABANDONED');
-      const abandoned = await actionRound('ABANDONED', 'fire', ['Fire', 'Not yet']);
-      const tab = await openMissionsTab();
-      const wire = openWireStream();
-      try {
-        await wire.connected();
-        assert.deepEqual(actionButtons(cardFor(tab.document, 'SENT_ELSEWHERE')), [{ kind: 'merge', label: 'Merge' }]);
-        assert.deepEqual(actionButtons(cardFor(tab.document, 'ABANDONED')), [{ kind: 'fire', label: 'Fire' }]);
-
-        const r = await post(`/api/board/${sent.boardId}/submit`, { round: sent.round,
-          answers: [{ id: sent.questionId, status: 'answered', choice: 'Hold', note: '' }] });
-        assert.equal(r.status, 200);
-        assert.equal((await post(`/api/board/${abandoned.boardId}/abandon`, {})).status, 200);
-        await tab.push('waiting', (await wire.next('waiting')).data);
-        assert.deepEqual(actionButtons(cardFor(tab.document, 'SENT_ELSEWHERE')), []);
-        assert.deepEqual(actionButtons(cardFor(tab.document, 'ABANDONED')), []);
-      } finally {
-        wire.close();
-        tab.restoreFetch();
-      }
-    });
-
-    await check('Stop asks once, then posts a stop order, and the card says so until the order is acked', async () => {
-      await liveMission('STOP_ME');
-      const tab = await openMissionsTab();
-      const wire = openWireStream();
-      try {
-        await wire.connected();
-        await tab.click(cardFor(tab.document, 'STOP_ME').querySelector('button.mission-stop'));
-        const asking = cardFor(tab.document, 'STOP_ME');
-        assert.equal(asking.querySelector('p.mission-confirm-text').textContent,
-          'Stop this session? It finishes its step, writes its Handoff and ends.');
-        assert.deepEqual(asking.querySelectorAll('div.mission-confirm button').map(b => [b.textContent, b.getAttribute('aria-label')]),
-          [['Stop', 'Stop this session'], ['Keep', 'Keep it working']]);
-        assert.deepEqual((await mission('STOP_ME')).orders, [], 'the first click only asks');
-
-        await tab.click(asking.querySelector('button.mission-stop-confirm'));
-        const orders = (await mission('STOP_ME')).orders;
-        assert.deepEqual(orders.map(o => [o.kind, o.by, o.relayedAt]), [['stop', 'card', undefined]]);
-        let card = cardFor(tab.document, 'STOP_ME');
-        assert.equal(card.querySelector('p.mission-order').textContent, 'Stop asked: waiting for the Master Chief to relay it');
-        assert.equal(card.querySelector('button.mission-stop'), null, 'no second Stop while one is on its way');
-        assert.equal(card.querySelector('div.mission-confirm'), null);
-
-        assert.equal((await post(`/api/mission/STOP_ME/order/${orders[0].id}/ack`, {})).status, 200);
-        await wire.next('missions'); // the order's own broadcast, from the click
-        await tab.push('missions', (await wire.next('missions')).data);
-        card = cardFor(tab.document, 'STOP_ME');
-        assert.equal(card.querySelector('p.mission-order').textContent, 'Stop relayed: the session finishes its step, writes its Handoff and ends');
-      } finally {
-        wire.close();
-        tab.restoreFetch();
-      }
-    });
-
-    await check('the PM\'s newest order shows on its card as sent, then as seen once the bound session marks it', async () => {
-      await liveMission('PM_SEEN');
-      const first = (await post('/api/mission/PM_SEEN/order', { kind: 'pm', text: 'Wait for the review.' })).body.order;
-      const tab = await openMissionsTab();
-      const wire = openWireStream();
-      try {
-        await wire.connected();
-        assert.deepEqual(cardFor(tab.document, 'PM_SEEN').querySelectorAll('p.mission-order').map(p => p.textContent), ['PM\u2019s order sent, not seen yet']);
-        assert.equal((await post(`/api/mission/PM_SEEN/order/${first.id}/seen`, { id: 'sess-PM_SEEN' })).status, 200);
-        await tab.push('missions', (await wire.next('missions')).data);
-        assert.deepEqual(cardFor(tab.document, 'PM_SEEN').querySelectorAll('p.mission-order').map(p => p.textContent), ['PM\u2019s order seen']);
-      } finally {
-        wire.close();
-        tab.restoreFetch();
-      }
-    });
-
-    await check('a Cmd-click on Stop posts one stop order at once, with no question, and leaves no Stop to click while the order is out', async () => {
-      await liveMission('STOP_AT_ONCE');
-      const tab = await openMissionsTab();
-      try {
-        const stop = cardFor(tab.document, 'STOP_AT_ONCE').querySelector('button.mission-stop');
-        assert.equal(stop.getAttribute('title'), 'Stop: finish the step, hand off, end. Cmd-click stops at once');
-        stop.dispatchEvent(new StandInEvent('click', { metaKey: true, button: 0 }));
-        const sending = cardFor(tab.document, 'STOP_AT_ONCE');
-        assert.equal(sending.querySelector('p.mission-order').textContent, 'Stop asked: waiting for the Master Chief to relay it',
-          'the card says so while the order is in flight');
-        assert.equal(sending.querySelector('button.mission-stop'), null, 'no Stop left to click while it is in flight');
-        await settler.settle();
-        assert.deepEqual((await mission('STOP_AT_ONCE')).orders.map(o => [o.kind, o.by]), [['stop', 'card']]);
-        const card = cardFor(tab.document, 'STOP_AT_ONCE');
-        assert.equal(card.querySelector('div.mission-confirm'), null, 'no question');
-        assert.equal(card.querySelector('p.mission-order').textContent, 'Stop asked: waiting for the Master Chief to relay it');
-        assert.equal(card.querySelector('button.mission-stop'), null, 'no second Stop while one is on its way');
-      } finally {
-        tab.restoreFetch();
-      }
-    });
-
-    await check('a Stop click with Ctrl, Shift or Alt held only asks, as a plain one does', async () => {
-      for (const held of ['ctrlKey', 'shiftKey', 'altKey']) {
-        const key = `STOP_${held.toUpperCase()}`;
-        await liveMission(key);
-        const tab = await openMissionsTab();
-        try {
-          const stop = cardFor(tab.document, key).querySelector('button.mission-stop');
-          stop.dispatchEvent(new StandInEvent('click', { [held]: true, button: 0 }));
-          await settler.settle();
-          assert.ok(cardFor(tab.document, key).querySelector('div.mission-confirm'), `${held}: the question shows`);
-          assert.deepEqual((await mission(key)).orders, [], `${held}: nothing is posted`);
-        } finally {
-          tab.restoreFetch();
-        }
-      }
-    });
-
-    await check('Keep closes the Stop question and posts nothing', async () => {
-      await liveMission('STOP_KEPT');
-      const tab = await openMissionsTab();
-      try {
-        await tab.click(cardFor(tab.document, 'STOP_KEPT').querySelector('button.mission-stop'));
-        await tab.click(cardFor(tab.document, 'STOP_KEPT').querySelector('button.mission-stop-cancel'));
-        assert.equal(cardFor(tab.document, 'STOP_KEPT').querySelector('div.mission-confirm'), null);
-        assert.deepEqual((await mission('STOP_KEPT')).orders, []);
-      } finally {
-        tab.restoreFetch();
-      }
-    });
-
-    await check('with Comment on, a note on a card posts a comment order for that mission', async () => {
-      await liveMission('COMMENT_ME');
-      const tab = await openMissionsTab();
-      try {
-        const toggle = tab.document.querySelector('button#comment-mode-toggle');
-        assert.equal(toggle.getAttribute('disabled'), null, 'Comment is on offer while a card is shown');
-        await tab.click(cardFor(tab.document, 'COMMENT_ME').querySelector('b.mission-title'));
-        assert.equal(cardFor(tab.document, 'COMMENT_ME').querySelector('textarea'), null, 'with Comment off a click opens nothing');
-
-        await tab.click(toggle);
-        assert.equal(toggle.getAttribute('aria-pressed'), 'true');
-        assert.ok(tab.document.body.classList.contains('comment-mode'));
-        await tab.click(cardFor(tab.document, 'COMMENT_ME').querySelector('b.mission-title'));
-        const box = cardFor(tab.document, 'COMMENT_ME').querySelector('textarea.mission-comment-text');
-        assert.equal(box.getAttribute('aria-label'), 'Comment for COMMENT_ME');
-        box.value = 'Split the second PR before merging';
-        box.dispatchEvent(new StandInEvent('input'));
-        await tab.click(cardFor(tab.document, 'COMMENT_ME').querySelector('button.mission-comment-send'));
-
-        assert.deepEqual((await mission('COMMENT_ME')).orders.map(o => [o.kind, o.text, o.by]),
-          [['comment', 'Split the second PR before merging', 'card']]);
-        const card = cardFor(tab.document, 'COMMENT_ME');
-        assert.equal(card.querySelector('textarea'), null, 'the note closes once sent');
-        assert.equal(card.querySelector('p.mission-order').textContent, 'Comment waiting for the Master Chief');
-        assert.deepEqual((await mission('WORKING_ONE')).orders, [], 'no other mission got it');
-      } finally {
-        tab.restoreFetch();
-      }
-    });
-
-    /** A tab with Comment on and `key`'s note open, holding `text`. */
-    async function openNote(key, text) {
-      const tab = await openMissionsTab();
-      await tab.click(tab.document.querySelector('button#comment-mode-toggle'));
-      await tab.click(cardFor(tab.document, key).querySelector('b.mission-title'));
-      const box = cardFor(tab.document, key).querySelector('textarea.mission-comment-text');
-      box.value = text;
-      box.dispatchEvent(new StandInEvent('input'));
-      return tab;
-    }
-
-    await check('a comment the daemon refuses shows its error on the open note, which keeps its text', async () => {
-      await liveMission('COMMENT_REFUSED');
-      const text = 'x'.repeat(4097);
-      const tab = await openNote('COMMENT_REFUSED', text);
-      try {
-        await tab.click(cardFor(tab.document, 'COMMENT_REFUSED').querySelector('button.mission-comment-send'));
-        assert.deepEqual((await mission('COMMENT_REFUSED')).orders, [], 'setup: a comment over 4096 bytes is refused');
-        const card = cardFor(tab.document, 'COMMENT_REFUSED');
-        assert.equal(card.querySelector('p.mission-error').textContent, 'Could not send the comment (400)');
-        assert.equal(card.querySelector('textarea.mission-comment-text').value, text, 'the note stays open with what was written');
-        assert.equal(card.querySelector('button.mission-comment-send').getAttribute('disabled'), null, 'and can be sent again');
-      } finally {
-        tab.restoreFetch();
-      }
-    });
-
-    await check('with a note open on the card, Stop asks there and Keep shuts the question, the note keeping its text', async () => {
-      await liveMission('STOP_NOTED');
-      const tab = await openNote('STOP_NOTED', 'Half a thought');
-      try {
-        await tab.click(cardFor(tab.document, 'STOP_NOTED').querySelector('button.mission-stop'));
-        let card = cardFor(tab.document, 'STOP_NOTED');
-        assert.equal(card.querySelector('p.mission-confirm-text').textContent,
-          'Stop this session? It finishes its step, writes its Handoff and ends.');
-        assert.equal(card.querySelector('button.mission-stop').getAttribute('aria-expanded'), 'true');
-        assert.deepEqual((await mission('STOP_NOTED')).orders, [], 'the click only asks');
-
-        await tab.click(card.querySelector('button.mission-stop-cancel'));
-        card = cardFor(tab.document, 'STOP_NOTED');
-        assert.equal(card.querySelector('div.mission-confirm'), null);
-        assert.equal(card.querySelector('button.mission-stop').getAttribute('aria-expanded'), 'false');
-        assert.equal(card.querySelector('textarea.mission-comment-text').value, 'Half a thought');
-        assert.deepEqual((await mission('STOP_NOTED')).orders, []);
-      } finally {
-        tab.restoreFetch();
-      }
-    });
-
-    await check('a second click on Send while the first is out sends nothing more, and Send is disabled meanwhile', async () => {
-      await liveMission('COMMENT_TWICE');
-      const tab = await openNote('COMMENT_TWICE', 'Once only');
-      try {
-        const send = cardFor(tab.document, 'COMMENT_TWICE').querySelector('button.mission-comment-send');
-        send.dispatchEvent(new StandInEvent('click'));
-        assert.equal(send.getAttribute('disabled'), '', 'Send is disabled while its request is out');
-        // The stand-in delivers a click to a disabled button, which a browser would not.
-        send.dispatchEvent(new StandInEvent('click'));
-        await settler.settle();
-        assert.deepEqual((await mission('COMMENT_TWICE')).orders.map(o => [o.kind, o.text]), [['comment', 'Once only']]);
-        assert.equal(cardFor(tab.document, 'COMMENT_TWICE').querySelector('textarea'), null, 'the note closes once sent');
-      } finally {
-        tab.restoreFetch();
-      }
-    });
-
-    await check('a missions event on the daemon-wide stream re-reads the columns', async () => {
-      const tab = await openMissionsTab();
-      const wire = openWireStream();
-      try {
-        await wire.connected();
-        assert.equal(cardFor(tab.document, 'ARRIVES_LATE'), null);
-        assert.equal((await post('/api/mission/ARRIVES_LATE', { title: 'Arrives late', state: 'waiting', phase: 'grill' })).status, 200);
-        await tab.push('missions', (await wire.next('missions')).data);
-        assert.ok(columns(tab.document).waiting.includes('ARRIVES_LATE'));
-        assert.equal(tab.document.querySelector('section.mission-col[data-col="waiting"] span.mission-col-count').textContent,
-          String(columns(tab.document).waiting.length));
-      } finally {
-        wire.close();
-        tab.restoreFetch();
-      }
-    });
-    await check('Stop and comment on a tab card post orders to that session, and the card says each waits for the Master Chief until relayed (ADR 131)', async () => {
-      const snapshot = sessions => post('/api/sessions', { intervalMs: 30000, sessions });
-      const listed = { id: 'tab-orders', pid: 50101, procStart: '2026-10-29T08:00:00Z', kind: 'interactive', jobId: null, cwd: '/Users/pm/Documents/arkivia', login: '/Users/pm/.claude', name: 'catchup', status: 'idle', reason: null };
-      const tabOrders = async () => {
-        const r = await rawRequest(port, 'GET', '/api/missions', { headers: { [SECRET_HEADER]: SECRET } });
-        return JSON.parse(r.body).tabs.find(t => t.id === listed.id).orders;
-      };
-      const key = `tab:${listed.id}`;
-      assert.equal((await snapshot([listed])).status, 200);
-      const tab = await openMissionsTab();
-      const wire = openWireStream();
-      try {
-        await wire.connected();
-        await tab.click(tab.document.querySelector('button#comment-mode-toggle'));
-        await tab.click(cardFor(tab.document, key).querySelector('b.mission-title'));
-        const box = cardFor(tab.document, key).querySelector('textarea.mission-comment-text');
-        assert.equal(box.getAttribute('aria-label'), 'Comment for catchup');
-        box.value = 'Park the rollout until Monday';
-        box.dispatchEvent(new StandInEvent('input'));
-        await tab.click(cardFor(tab.document, key).querySelector('button.mission-comment-send'));
-        assert.deepEqual((await tabOrders()).map(o => [o.kind, o.text]), [['comment', 'Park the rollout until Monday']]);
-        assert.equal(cardFor(tab.document, key).querySelector('p.mission-order').textContent, 'Comment waiting for the Master Chief');
-
-        await tab.click(cardFor(tab.document, key).querySelector('button.mission-stop'));
-        assert.equal(cardFor(tab.document, key).querySelector('p.mission-confirm-text').textContent,
-          'Stop this session? It finishes its step, writes its Handoff and ends.');
-        assert.equal((await tabOrders()).length, 1, 'the first Stop click only asks');
-        await tab.click(cardFor(tab.document, key).querySelector('button.mission-stop-confirm'));
-        const orders = await tabOrders();
-        assert.deepEqual(orders.map(o => [o.kind, o.relayedAt]), [['comment', undefined], ['stop', undefined]]);
-        let card = cardFor(tab.document, key);
-        assert.deepEqual(card.querySelectorAll('p.mission-order').map(p => p.textContent),
-          ['Stop asked: waiting for the Master Chief to relay it', 'Comment waiting for the Master Chief']);
-        assert.equal(card.querySelector('button.mission-stop'), null, 'no second Stop while one is on its way');
-        assert.deepEqual((await mission('WORKING_ONE')).orders, [], 'no mission got either order');
-
-        assert.equal((await post(`/api/session/${listed.id}/order/${orders[1].id}/ack`, {})).status, 200);
-        await tab.push('missions', (await wire.next('missions')).data);
-        card = cardFor(tab.document, key);
-        assert.equal(card.querySelector('p.mission-order').textContent, 'Stop relayed: the session finishes its step, writes its Handoff and ends');
-      } finally {
-        wire.close();
-        tab.restoreFetch();
-        await snapshot([]);
-      }
-    });
-
-    await check('a card whose session the watcher lists under a new id in its process says it needs /mission again, the time in its tooltip, until the session joins under that id', async () => {
-      const start = '2026-10-30T08:00:00Z';
-      const snapshot = sessions => post('/api/sessions', { intervalMs: 30000, sessions });
-      const listed = { id: 'rejoin-after-clear', pid: process.pid, procStart: start, kind: 'interactive', jobId: null, cwd: '/Users/pm/Documents/arkivia', login: null, name: null, status: 'idle', reason: null };
-      assert.equal((await post('/api/mission/REJOIN_ONE/join', { id: 'rejoin-before-clear', pid: process.pid, procStart: start, phase: 'direct' })).status, 200);
-      assert.equal((await snapshot([listed])).status, 200);
-      try {
-        let tab = await openMissionsTab();
-        try {
-          const line = cardFor(tab.document, 'REJOIN_ONE').querySelector('p[data-rejoin]');
-          assert.deepEqual([line.textContent, line.getAttribute('title')],
-            ['Session needs /mission again, just now', `Since ${(await mission('REJOIN_ONE')).rejoin.since}`]);
-          assert.equal(cardFor(tab.document, 'REJOIN_ONE').querySelector('p[data-gone]'), null, 'its process lives: not gone');
-        } finally {
-          tab.restoreFetch();
-        }
-        assert.equal((await post('/api/mission/REJOIN_ONE/join', { id: listed.id, pid: process.pid, procStart: start })).status, 200);
-        tab = await openMissionsTab();
-        try {
-          assert.equal(cardFor(tab.document, 'REJOIN_ONE').querySelector('p[data-rejoin]'), null, 'joined under its new id, it needs nothing');
-        } finally {
-          tab.restoreFetch();
-        }
-      } finally {
-        await snapshot([]);
-      }
-    });
-
-    await check('each of a card\'s newest three hangs left for the PM is a line naming the agent, how long ago and the outcome, the whole time in its tooltip, the older ones one count; a hang an agent recovered is off the card; a mission with none shows no such line', async () => {
-      const ago = ms => new Date(Date.now() - ms).toISOString();
-      const minute = 60 * 1000;
-      const hour = 60 * minute;
-      const hangs = [
-        { agent: 'Build the card', at: ago(4 * 24 * hour + 30 * minute), outcome: 'reported' },
-        { agent: 'Recovered agent', at: ago(2 * 24 * hour + 12 * hour), outcome: 'resumed' },
-        { agent: 'Build the card', at: ago(3 * hour + 30 * minute), outcome: 'reported' },
-        { agent: 'Recovered agent', at: ago(5 * minute + 30 * 1000), outcome: 'replaced' },
-        { agent: 'Build the card', at: ago(2 * minute + 30 * 1000), outcome: 'reported' },
-        { agent: '<b>Fresh</b> card', at: ago(10 * 1000), outcome: 'reported' },
-      ];
-      assert.equal((await post('/api/mission/HUNG_ONE', { title: 'Hung one', state: 'waiting', hangs })).status, 200);
-      assert.equal((await post('/api/mission/HUNG_NONE', { title: 'Quiet one', state: 'waiting' })).status, 200);
-      const expectedLines = [
-        'Hung: Build the card, 3 h ago, left for the PM',
-        'Hung: Build the card, 2 min ago, left for the PM',
-        'Hung: <b>Fresh</b> card, just now, left for the PM',
-      ];
-      const page = await rawRequest(port, 'GET', '/', { headers: { [SECRET_HEADER]: SECRET } });
-      const served = parseHTML(page.body);
-      const tab = await openMissionsTab();
-      try {
-        for (const doc of [served, tab.document]) {
-          const card = cardFor(doc, 'HUNG_ONE');
-          const lines = card.querySelectorAll('p.mission-fact[data-hang]');
-          assert.deepEqual(lines.map(l => l.textContent), expectedLines, 'the newest three left for the PM, the agent named as text');
-          assert.deepEqual(lines.map(l => l.getAttribute('title')), [hangs[2], hangs[4], hangs[5]].map(h => `Hung at ${h.at}`));
-          const older = card.querySelectorAll('p.mission-fact[data-hang-older]');
-          assert.deepEqual(older.map(l => l.textContent), ['1 earlier hang']);
-          assert.equal(older[0].getAttribute('title'), 'Hung: Build the card, 4 d ago, left for the PM');
-          assert.ok(!card.outerHTML.includes('Recovered agent'), 'a recovered hang is nowhere on the card, its tooltips included');
-          const none = cardFor(doc, 'HUNG_NONE');
-          assert.equal(none.querySelector('p[data-hang]'), null, 'no hangs, no line');
-          assert.equal(none.querySelector('p[data-hang-older]'), null);
-          assert.ok(!none.textContent.includes('Hung'), 'nothing on the card speaks of a hang');
-        }
-      } finally {
-        tab.restoreFetch();
-      }
-    });
-
-    await check('a stored hang that is not well formed is left off its card, and every card still renders', async () => {
-      const good = { agent: 'Build the card', at: new Date(Date.now() - 5 * 60 * 1000 - 30 * 1000).toISOString(), outcome: 'reported' };
-      assert.equal((await post('/api/mission/HUNG_BAD', { title: 'Hung bad', state: 'waiting', hangs: [good] })).status, 200);
-      assert.equal((await post('/api/mission/HUNG_BESIDE', { title: 'Beside it', state: 'waiting' })).status, 200);
-      const stored = { ...readMission('HUNG_BAD', home), hangs: [null, 'Build the card', { ...good, outcome: 'retried' }, { ...good, at: '2026-02-30T10:00:00Z' }, good] };
-      const doc = parseHTML(renderMissionsPage({ overview: missionsOverview({ home, records: [stored, readMission('HUNG_BESIDE', home)] }) }));
-      assert.deepEqual(cardFor(doc, 'HUNG_BAD').querySelectorAll('p[data-hang]').map(l => l.textContent), ['Hung: Build the card, 5 min ago, left for the PM']);
-      assert.equal(cardFor(doc, 'HUNG_BAD').querySelector('p[data-hang-older]'), null, 'the malformed entries are not counted either');
-      assert.ok(cardFor(doc, 'HUNG_BESIDE'), 'the card beside it renders');
-    });
-
-    // A work's track on its card (src/track-bar.mjs's folded stops), drawn alike on the first
-    // paint and on the page script's repaint.
     const setTrack = async (key, steps) => {
       const r = await post(`/api/mission/${key}/track`, { steps });
       assert.equal(r.status, 200, `setup: the track of ${key}: ${JSON.stringify(r.body)}`);
@@ -756,7 +216,6 @@ async function main() {
       unlink: 'M7 5.2l1.3-1.3a2.4 2.4 0 013.4 3.4L10.4 8.6M9 10.8l-1.3 1.3a2.4 2.4 0 01-3.4-3.4L5.6 7.4M2.5 2.5l2 2M13.5 13.5l-2-2',
     };
     const glyphOf = el => el.querySelectorAll('path').map(p => p.getAttribute('d')).pop();
-    const stopsOf = bar => bar.querySelectorAll('span.track-stop').map(s => [s.getAttribute('class'), glyphOf(s), s.getAttribute('data-i')]);
 
     assert.equal((await post('/api/mission/OTHER_WORK', { title: 'Other work', state: 'working', phase: 'landing' })).status, 200);
     await setTrack('OTHER_WORK', [step('ship', 'deploy', 'agent')]);
@@ -779,7 +238,7 @@ async function main() {
       step('archive', 'check', 'agent'),
       step('late', 'check', 'you', { state: 'done' }),
     ]);
-    const trackMerge = await actionRound('TRACK_CARD', 'merge', ['Merge', 'Hold']);
+    await actionRound('TRACK_CARD', 'merge', ['Merge', 'Hold']);
     assert.equal((await post('/api/mission/TRACK_CARD/order', { kind: 'pm', text: 'Wait for the review.' })).status, 200);
     await liveMission('TRACK_NOREASON', { title: 'No reason' });
     await setTrack('TRACK_NOREASON', [step('build', 'script', 'agent', { state: 'done' }), step('ship', 'deploy', 'agent', { label: 'Ship the service', state: 'now' })]);
@@ -813,196 +272,95 @@ async function main() {
     ] })).status, 200);
     assert.equal((await post('/api/sessions', { intervalMs: 600_000, sessions: [] })).status, 200);
 
-    /** The served Missions page and the live one, each card drawn by the server and by the page script. */
-    async function bothPaints(assertions) {
-      const page = await rawRequest(port, 'GET', '/', { headers: { [SECRET_HEADER]: SECRET } });
-      const tab = await openMissionsTab();
-      try {
-        for (const doc of [parseHTML(page.body), tab.document]) await assertions(doc);
-      } finally {
-        tab.restoreFetch();
-      }
+    // What a page says and does about a mission's session, on views the daemon answers.
+    {
+      const facts = makeMissionFacts(HANG_OUTCOMES, makeTrackStops().esc);
+      const cookie = sessionCookieHeader(SECRET);
+      /** makeMissionActs posting as a signed-in browser does, `reads` counting its re-reads. */
+      const actsHere = () => {
+        const log = { reads: 0 };
+        const acts = makeMissionActs(async (url, body) => {
+          const r = await rawRequest(port, 'POST', url, { headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify(body) });
+          return { ok: r.status === 200, status: r.status };
+        }, () => { log.reads += 1; }, () => {});
+        return { acts, log };
+      };
+
+      await check('Stop posts one stop order however often it is pressed, and its line reads asked, then relayed once the order is acked', async () => {
+        await liveMission('STOP_ME');
+        const { acts, log } = actsHere();
+        assert.deepEqual(await Promise.all([acts.stop('STOP_ME'), acts.stop('STOP_ME')]), [true, false]);
+        assert.equal(await acts.stop('STOP_ME'), false, 'nor again before the missions are read');
+        const sent = await mission('STOP_ME');
+        assert.deepEqual([sent.orders.map(o => [o.kind, o.by]), log.reads], [[['stop', 'card']], 1]);
+        assert.deepEqual(facts.orderLines([], true, acts.stopSent.STOP_ME), { lines: ['Stop asked: waiting for the Master Chief to relay it'], stopPending: true }, 'said from the press, ahead of the read');
+        acts.settle([sent]);
+        assert.deepEqual([acts.stopSent, facts.orderLines(sent.orders, sent.live).stopPending], [{}, true], 'once read, the daemon\'s order tells it');
+        assert.equal((await post(`/api/mission/STOP_ME/order/${sent.orders[0].id}/ack`, {})).status, 200);
+        assert.deepEqual(facts.orderLines((await mission('STOP_ME')).orders, true).lines, ['Stop relayed: the session finishes its step, writes its Handoff and ends']);
+      });
+
+      await check('a comment goes to its mission\'s session, an empty one nowhere; one the daemon refuses keeps its error until the next act', async () => {
+        await liveMission('COMMENT_ME');
+        const { acts, log } = actsHere();
+        assert.deepEqual([await acts.comment('COMMENT_ME', '  '), log.reads], [false, 0]);
+        assert.equal(await acts.comment('COMMENT_ME', 'Hold the merge until Monday'), true);
+        const { orders, live } = await mission('COMMENT_ME');
+        assert.deepEqual(orders.map(o => [o.kind, o.text]), [['comment', 'Hold the merge until Monday']]);
+        assert.deepEqual(facts.orderLines(orders, live), { lines: ['Comment waiting for the Master Chief'], stopPending: false });
+        assert.equal(await acts.comment('NO_SUCH_MISSION', 'Anyone?'), false);
+        assert.deepEqual(acts.errors, { NO_SUCH_MISSION: 'Could not send the comment (404)' });
+        const again = acts.recheck('NO_SUCH_MISSION');
+        assert.deepEqual([acts.errors, acts.sending], [{}, { NO_SUCH_MISSION: true }]);
+        await again;
+        assert.deepEqual([acts.errors, acts.sending], [{ NO_SUCH_MISSION: 'Could not check again (404)' }, {}]);
+      });
+
+      await check('the PM\'s newest order reads sent, then seen once the bound session marks it; a mission with no live session keeps its comments\' line alone', async () => {
+        await liveMission('PM_SEEN');
+        const { id } = (await post('/api/mission/PM_SEEN/order', { kind: 'pm', text: 'Wait for the review.' })).body.order;
+        const lines = async () => { const m = await mission('PM_SEEN'); return facts.orderLines(m.orders, m.live).lines; };
+        assert.deepEqual(await lines(), ['PM\u2019s order sent, not seen yet']);
+        assert.equal((await post(`/api/mission/PM_SEEN/order/${id}/seen`, { id: 'sess-PM_SEEN' })).status, 200);
+        assert.deepEqual(await lines(), ['PM\u2019s order seen']);
+        assert.deepEqual(facts.orderLines([{ kind: 'stop' }, { kind: 'comment' }, { kind: 'comment' }, { kind: 'pm' }], false).lines, ['2 comments waiting for the Master Chief']);
+      });
+
+      await check('a gone session says when it was last seen, and Check again posts its recheck', async () => {
+        const { acts, log } = actsHere();
+        const { gone } = await mission('STALLED_ONE');
+        assert.equal(facts.goneLine(gone, Date.now()), 'Session gone, last seen just now');
+        assert.equal(facts.goneLine({ lastSeenAt: null }, Date.now()), 'Session gone, last seen never');
+        assert.deepEqual([await acts.recheck('STALLED_ONE'), log.reads, acts.errors], [true, 1, {}]);
+      });
+
+      await check('a session the watcher lists under a new id in its process needs /mission again until it joins under that id', async () => {
+        const start = '2026-10-30T08:00:00Z';
+        const snapshot = sessions => post('/api/sessions', { intervalMs: 30000, sessions });
+        const listed = { id: 'rejoin-after-clear', pid: process.pid, procStart: start, kind: 'interactive', jobId: null, cwd: '/Users/pm/work/repo-a', login: null, name: null, status: 'idle', reason: null };
+        assert.equal((await post('/api/mission/REJOIN_ONE/join', { id: 'rejoin-before-clear', pid: process.pid, procStart: start, phase: 'direct' })).status, 200);
+        assert.equal((await snapshot([listed])).status, 200);
+        try {
+          const { rejoin } = await mission('REJOIN_ONE');
+          assert.equal(facts.rejoinLine(rejoin, Date.now()), 'Session needs /mission again, just now');
+          assert.equal(facts.rejoinLine(rejoin, Date.parse(rejoin.since) + 3 * 3600_000), 'Session needs /mission again, for 3 h');
+          assert.equal((await post('/api/mission/REJOIN_ONE/join', { id: listed.id, pid: process.pid, procStart: start })).status, 200);
+          assert.equal((await mission('REJOIN_ONE')).rejoin, null);
+        } finally {
+          await snapshot([]);
+        }
+      });
+
+      await check('a mission\'s ask opens its Fire or Merge question, else the round it waits on, and nothing once that round is sent', async () => {
+        await liveMission('MERGE_ASK');
+        const { boardId, round, questionId } = await actionRound('MERGE_ASK', 'merge', ['Merge both', 'Hold']);
+        const plain = await mission('NEEDS_ONE');
+        assert.deepEqual([facts.askHref(await mission('MERGE_ASK')), facts.askHref(plain)],
+          [`/b/${boardId}#question:${round}:${questionId}`, `/b/${plain.waiting.board}#round:1`]);
+        assert.equal((await post(`/api/board/${boardId}/submit`, { round, answers: [{ id: questionId, status: 'answered', choice: 'Hold', note: '' }] })).status, 200);
+        assert.equal(facts.askHref(await mission('MERGE_ASK')), '');
+      });
     }
-
-    await check('the folded bar: a tracked card folds its done steps to one stack of green circles carrying their number, then a larger stop for the current step and one for each of the seven open steps after it, each reading by its class and icon, then +N for the rest; the whole bar one link to the work\'s track page', async () => {
-      await bothPaints(doc => {
-        const bar = cardFor(doc, 'TRACK_CARD').querySelector('a.track-bar');
-        assert.deepEqual([bar.getAttribute('href'), bar.getAttribute('aria-label'), bar.getAttribute('data-form')],
-          ['/track/TRACK_CARD', '3 of 13 steps done', 'folded']);
-        const stack = bar.querySelector('span.track-done');
-        assert.deepEqual([stack.querySelector('b').textContent, stack.querySelectorAll('i').length, stack.getAttribute('title')], ['3', 2, '3 done steps'],
-          'every done step, the one after the current step too, is one stack carrying their number');
-        assert.deepEqual(bar.querySelectorAll('span.track-stop.reads-done'), [], 'no done step is a stop');
-        assert.deepEqual(stopsOf(bar), [
-          ['track-stop reads-you holder-you track-current', GLYPH.merge, null],
-          ['track-stop reads-agent holder-agent', GLYPH.apply, '1'],
-          ['track-stop reads-held holder-other', GLYPH.link, '2'],
-          ['track-stop reads-clock holder-clock', GLYPH.clock, '3'],
-          ['track-stop reads-to-come holder-you', GLYPH.click, '4'],
-          ['track-stop reads-to-come holder-agent', GLYPH.script, '5'],
-          ['track-stop reads-broken holder-other', GLYPH.unlink, '6'],
-          ['track-stop reads-to-come holder-agent', GLYPH.check, '7'],
-        ]);
-        assert.deepEqual(bar.querySelectorAll('span.track-stop').map(s => s.getAttribute('title')).slice(0, 4), [
-          'Step 3 of 13: Merge the sweep fix, waits on you',
-          'Step 4 of 13: Step apply, agent is on it',
-          'Step 5 of 13: Step deploy, other work, after Other work, step 1',
-          'Step 6 of 13: Step evening, on the clock',
-        ]);
-        assert.deepEqual(bar.querySelectorAll('span.track-more').map(m => [m.getAttribute('data-cut'), m.getAttribute('class'), m.textContent]), [
-          ['0', 'track-more', '+9'], ['1', 'track-more', '+8'], ['2', 'track-more', '+7'], ['3', 'track-more', '+6'],
-          ['4', 'track-more', '+5'], ['5', 'track-more', '+4'], ['6', 'track-more', '+3'], ['7', 'track-more track-rest', '+2'],
-        ], 'the two steps past the seventh are the shown count; a narrower card drops stops from the end into a larger one');
-        assert.equal(cardFor(doc, 'TRACK_CARD').querySelector('b.mission-title a.mission-link').getAttribute('href'), `/b/${trackMerge.boardId}#round:${trackMerge.round}`,
-          'the title still opens the board');
-        const done = cardFor(doc, 'TRACK_ALLDONE').querySelector('a.track-bar');
-        assert.deepEqual([done.querySelector('span.track-done b').textContent, done.querySelectorAll('span.track-stop').length, done.querySelectorAll('span.track-more').length], ['2', 0, 0]);
-      });
-    });
-
-    await check('the one line: a tracked card reads n of N, the current step\'s label and its reason, with no trailing comma when it has none, all steps done when none is open, and broken link on a broken wait', async () => {
-      await bothPaints(doc => {
-        const line = key => cardFor(doc, key).querySelectorAll('.mission-line').map(p => p.textContent);
-        assert.deepEqual(line('TRACK_CARD'), ['3 of 13 · Merge the sweep fix, pick the review depth']);
-        assert.deepEqual(line('TRACK_NOREASON'), ['2 of 2 · Ship the service']);
-        assert.deepEqual(line('TRACK_ALLDONE'), ['2 of 2 · all steps done']);
-        assert.deepEqual(line('TRACK_BROKEN'), ['1 of 1 · Rerun the ledger, broken link']);
-      });
-    });
-
-    await check('the one line falls back to what the current step waits on when it has no reason: another work\'s step by its title and number, this work\'s step by number, a date (the year when it is not this one), free text as written', async () => {
-      await bothPaints(doc => {
-        const line = key => cardFor(doc, key).querySelectorAll('.mission-line').map(p => p.textContent);
-        assert.deepEqual(['WAIT_OTHER', 'WAIT_OWN', 'WAIT_DATE', 'WAIT_YEAR'].map(line), [
-          ['1 of 1 · Copy the ledger, after Other work, step 1'],
-          ['1 of 2 · Check the copy, after step 2'],
-          ['1 of 1 · Drop the instance, after 31 Dec'],
-          ['1 of 1 · Drop the old instance, after 5 Jan 2099'],
-        ]);
-      });
-    });
-
-    await check('a hand-started work whose session ended reads Parked with its bar and, its current step giving no reason, what that step waits on as its one line', async () => {
-      await bothPaints(doc => {
-        assert.ok(columns(doc).parked.includes('HAND_GONE'), 'in the Parked column');
-        const card = cardFor(doc, 'HAND_GONE');
-        assert.ok(card.querySelector('a.track-bar span.track-stop.track-current'), 'its bar, its current stop on it');
-        assert.deepEqual(card.querySelectorAll('.mission-line').map(p => p.textContent), ['2 of 2 · Prune the branches, the release window']);
-      });
-    });
-
-    await check('a card\'s one line opens its track page, a trackless card\'s too, and a card with nothing to say reads Open the track ›; the title still opens its board', async () => {
-      await bothPaints(doc => {
-        const line = key => {
-          const a = cardFor(doc, key).querySelector('a.mission-line');
-          return a && [a.getAttribute('href'), a.textContent];
-        };
-        assert.deepEqual(['TRACK_CARD', 'PARKED_ONE', 'WORKING_TWO', 'WORKING_ONE'].map(line), [
-          ['/track/TRACK_CARD', '3 of 13 · Merge the sweep fix, pick the review depth'],
-          ['/track/PARKED_ONE', 'the database move lands'],
-          ['/track/WORKING_TWO', 'checks on #12'],
-          ['/track/WORKING_ONE', 'Open the track ›'],
-        ]);
-        assert.ok(cardFor(doc, 'PARKED_ONE').querySelector('a.mission-link').getAttribute('href').startsWith('/b/'), 'the title is the board\'s link');
-      });
-    });
-
-    await check('with Comment on, a press on a card\'s one line follows it to the track page, as a press on its bar does, and opens no note', async () => {
-      const tab = await openMissionsTab();
-      try {
-        await tab.click(tab.document.querySelector('button#comment-mode-toggle'));
-        const press = new StandInEvent('click');
-        cardFor(tab.document, 'WORKING_ONE').querySelector('a.mission-line').dispatchEvent(press);
-        await settler.settle();
-        assert.deepEqual([cardFor(tab.document, 'WORKING_ONE').querySelector('textarea'), press.defaultPrevented], [null, false]);
-      } finally {
-        tab.restoreFetch();
-      }
-    });
-
-    await check('a tracked card\'s foot: who moves the current step, that step\'s PR alone, then its Merge; a card with no open step has no holder; a queued work whose current step reads Queued says it once', async () => {
-      await bothPaints(doc => {
-        const foot = cardFor(doc, 'TRACK_CARD').querySelector('div.mission-foot');
-        assert.deepEqual(foot.children.map(c => [c.tagName, c.getAttribute('class'), c.textContent]), [
-          ['SPAN', 'track-chip reads-you holder-you', 'Waits on you'],
-          ['A', 'mission-pr', '○service #31'],
-          ['A', 'mission-btn mission-act', 'Merge'],
-        ], 'service #30, on the work\'s list but no step\'s, is the track page\'s');
-        assert.equal(foot.querySelector('a.mission-pr').getAttribute('href'), 'https://github.com/o/service/pull/31');
-        const chip = key => cardFor(doc, key).querySelectorAll('span.track-chip').map(c => c.textContent);
-        assert.deepEqual([chip('TRACK_NOREASON'), chip('TRACK_BROKEN'), chip('TRACK_ALLDONE')], [['Agent is on it'], ['Broken link'], []]);
-        assert.deepEqual(cardFor(doc, 'TRACK_QUEUED').querySelector('div.mission-foot').children.map(c => [c.getAttribute('class'), c.textContent]),
-          [['track-chip reads-queued holder-you', 'Queued']]);
-      });
-    });
-
-    await check('the fields off the card: no card shows its summary, Next or Resume, Waiting on as a labelled line, or a hang an agent recovered; its Stop, order lines, a hang left for the PM, and a gone session with Check again stay', async () => {
-      await bothPaints(doc => {
-        for (const card of doc.querySelectorAll('article.mission-card')) {
-          assert.deepEqual([card.querySelector('p.mission-summary:not(.tab-reason)'), card.querySelector('span.mission-label')], [null, null],
-            `${card.getAttribute('data-mission-key')}: no summary, no labelled field`);
-        }
-        const card = cardFor(doc, 'TRACK_CARD');
-        for (const gone of ['The core landing is merged', 'the review depth on #31', 'merge #31, then the apply', 'Recovered agent']) {
-          assert.ok(!card.outerHTML.includes(gone), `"${gone}" is the track page's`);
-        }
-        assert.ok(card.querySelector('button.mission-stop'), 'Stop stays');
-        assert.deepEqual(card.querySelectorAll('p.mission-order').map(p => p.textContent), ['PM’s order sent, not seen yet']);
-        assert.deepEqual(card.querySelectorAll('p[data-hang]').map(p => p.textContent), ['Hung: Verify F7, just now, left for the PM']);
-        const gone = cardFor(doc, 'TRACK_GONE');
-        assert.deepEqual([!!gone.querySelector('a.track-bar'), gone.querySelector('p[data-gone]').textContent, gone.querySelector('button[data-recheck]').textContent],
-          [true, 'Session gone, last seen just now', 'Check again']);
-      });
-    });
-
-    await check('a step that moves redraws its card\'s bar and one line from the page script, on the stream\'s missions event', async () => {
-      const tab = await openMissionsTab();
-      const wire = openWireStream();
-      try {
-        await wire.connected();
-        assert.equal((await post('/api/mission/TRACK_NOREASON/step/ship', { state: 'done' })).status, 200);
-        await tab.push('missions', (await wire.next('missions')).data);
-        const card = cardFor(tab.document, 'TRACK_NOREASON');
-        assert.deepEqual([card.querySelector('.mission-line').textContent, card.querySelector('span.track-done').textContent, card.querySelectorAll('span.track-stop').length],
-          ['2 of 2 · all steps done', '2', 0]);
-      } finally {
-        wire.close();
-        tab.restoreFetch();
-        assert.equal((await post('/api/mission/TRACK_NOREASON/step/ship', { state: 'now' })).status, 200);
-      }
-    });
-
-    await check('a hand-started work\'s card draws its text, track bar, one line and foot as a mission\'s card does', async () => {
-      const overview = missionsOverview({ home, steps: true, records: [readMission('TRACK_NOREASON', home)] });
-      const draw = views => cardFor(parseHTML(renderMissionsPage({ overview: { ...overview, missions: views } })), 'TRACK_NOREASON');
-      const mission = draw(overview.missions);
-      const hand = draw(overview.missions.map(m => ({ ...m, handStarted: true })));
-      assert.ok(hand.querySelector('a.track-bar span.track-stop.track-current'), 'its bar, its current stop on it');
-      for (const part of ['div.mission-text', 'div.mission-foot']) assert.equal(hand.querySelector(part).outerHTML, mission.querySelector(part).outerHTML, part);
-    });
-
-    await check('a live hand-started work\'s card offers no Stop and, with Comment on, a press on it opens its board rather than a note: its session is the PM\'s own tab, which no order reaches', async () => {
-      await liveMission('HAND_LIVE');
-      await postBoard(port, SECRET, { title: 'Hand board', mission: 'HAND_LIVE', blocks: [{ kind: 'markdown', text: 'Shown.' }] });
-      await setTrack('HAND_LIVE', [step('deploy', 'deploy', 'you')]);
-      writeMission({ ...readMission('HAND_LIVE', home), handStarted: true }, home);
-      const page = await rawRequest(port, 'GET', '/', { headers: { [SECRET_HEADER]: SECRET } });
-      assert.equal(cardFor(parseHTML(page.body), 'HAND_LIVE').querySelector('button.mission-stop'), null, 'no Stop on the first paint');
-      const tab = await openMissionsTab();
-      try {
-        const card = cardFor(tab.document, 'HAND_LIVE');
-        assert.deepEqual([card.querySelector('button.mission-stop'), !!card.querySelector('a.track-bar')], [null, true], 'its session lives, and still no Stop');
-        await tab.click(tab.document.querySelector('button#comment-mode-toggle'));
-        const press = new StandInEvent('click');
-        cardFor(tab.document, 'HAND_LIVE').querySelector('a.mission-link').dispatchEvent(press);
-        await settler.settle();
-        assert.deepEqual([cardFor(tab.document, 'HAND_LIVE').querySelector('textarea'), press.defaultPrevented], [null, false]);
-        await tab.click(cardFor(tab.document, 'WORKING_ONE').querySelector('b.mission-title'));
-        assert.ok(cardFor(tab.document, 'WORKING_ONE').querySelector('textarea.mission-comment-text'), 'a mission\'s card beside it still takes a note');
-      } finally {
-        tab.restoreFetch();
-      }
-    });
 
     // --- the track page (`GET /track/<key>`), drawn by the server and by the page script ---
     const year = new Date().getFullYear();
@@ -1059,13 +417,13 @@ async function main() {
     const textOf = el => (el ? el.textContent : null);
     const factsOf = doc => doc.querySelectorAll('div.track-fact').map(f => [textOf(f.querySelector('dt')), textOf(f.querySelector('dd'))]);
 
-    await check('the track page: 200 under the browser\'s cookie on the Missions tab, the credential refusal without it, a 404 for a key no work holds, and a page for a work the missions list has let go', async () => {
+    await check('the track page: 200 under the browser\'s cookie on Flow\'s side of the switch, the credential refusal without it, a 404 for a key no work holds, and a page for a work the missions list has let go', async () => {
       const cookie = { accept: 'text/html', cookie: sessionCookieHeader(SECRET) };
       const page = await trackGet('TRACK_PAGE', cookie);
       assert.deepEqual([page.status, page.headers['x-frame-options']], [200, 'DENY']);
       const doc = parseHTML(page.body);
       assert.deepEqual([textOf(doc.querySelector('a.view-tab[aria-current="page"]')), doc.querySelector('a.track-back').getAttribute('href'),
-        doc.querySelector('section#track-page').getAttribute('data-key')], ['Missions', '/', 'TRACK_PAGE']);
+        doc.querySelector('section#track-page').getAttribute('data-key')], ['Flow', '/', 'TRACK_PAGE']);
       const refused = await trackGet('TRACK_PAGE', { accept: 'text/html' });
       assert.equal(refused.status, 401);
       assert.ok(!refused.body.includes('Preview copies'), 'the refusal names nothing of the work');
@@ -1088,7 +446,7 @@ async function main() {
     await check('the track page\'s full bar: every step a stop in order, each a link to its row named as the kit names it', async () => {
       await bothTrackPaints('TRACK_PAGE', doc => {
         const bar = doc.querySelector('div.track-bar');
-        assert.deepEqual([bar.getAttribute('data-form'), bar.getAttribute('role'), bar.getAttribute('aria-label')], ['full', 'group', '2 of 10 steps done']);
+        assert.deepEqual([bar.getAttribute('role'), bar.getAttribute('aria-label')], ['group', '2 of 10 steps done']);
         const stops = bar.querySelectorAll('a.track-stop');
         assert.deepEqual(stops.map(s => s.getAttribute('href')), ['decide', 'moved', 'merge', 'slowlog', 'ledger', 'cleanup', 'windows', 'broken', 'rerun', 'close'].map(id => `#step-${id}`));
         assert.deepEqual([stops[0].getAttribute('aria-label'), stops[2].getAttribute('aria-label'), stops[2].getAttribute('class')],
@@ -1220,9 +578,9 @@ async function main() {
       }
     });
 
-    await check('a tab whose blocked job ended reads ended under Released with when it leaves and no Stop, never needs you; one quiet 24 hours is gone; one blocked on a usage limit, a browser sign-in or a question needs you; the counts follow the columns', async () => {
-      const missionCounts = async () => JSON.parse((await rawRequest(port, 'GET', '/api/missions', { headers: { [SECRET_HEADER]: SECRET } })).body).counts;
-      const before = await missionCounts();
+    await check('a session whose blocked job ended reads ended with when it leaves, never needs you; one quiet 24 hours is gone; one blocked on a usage limit, a browser sign-in or a question needs you and says on what', async () => {
+      const missionsRead = async () => JSON.parse((await rawRequest(port, 'GET', '/api/missions', { headers: { [SECRET_HEADER]: SECRET } })).body);
+      const before = (await missionsRead()).counts;
       const ago = ms => new Date(Date.now() - ms).toISOString();
       const job = (id, fields) => ({ id, pid: null, procStart: null, kind: 'bg', jobId: id.slice(0, 8), cwd: '/Users/pm/work/repo-a', login: null,
         name: id, status: 'blocked', reason: 'awaiting your yes', lastActiveAt: ago(3 * 3600_000 + 30_000), ...fields });
@@ -1233,25 +591,18 @@ async function main() {
         job('e0000004-sign-in', { blockedOn: 'browser-sign-in', reason: 'sign in in Chrome' }),
         job('e0000005-question', { blockedOn: 'question', lastActiveAt: ago(25 * 3600_000), reason: 'reply yes to merge' }),
       ] })).status, 200);
-      const after = await missionCounts();
-      assert.deepEqual(Object.fromEntries(Object.keys(after).filter(k => after[k] !== (before[k] || 0)).map(k => [k, after[k] - (before[k] || 0)])),
-        { released: 1, needsYou: 3 });
-      const page = await rawRequest(port, 'GET', '/', { headers: { [SECRET_HEADER]: SECRET } });
-      const tab = await openMissionsTab();
       try {
-        for (const doc of [parseHTML(page.body), tab.document]) {
-          const cols = columns(doc);
-          const where = key => Object.keys(cols).filter(c => cols[c].includes(key));
-          assert.deepEqual(['e0000001-ended', 'e0000002-a-day-quiet', 'e0000003-usage-limit', 'e0000004-sign-in', 'e0000005-question'].map(id => where(`tab:${id}`)),
-            [['released'], [], ['needs-you'], ['needs-you'], ['needs-you']]);
-          const ended = cardFor(doc, 'tab:e0000001-ended');
-          assert.deepEqual([ended.querySelector('p[data-ended]').textContent, ended.querySelector('p.tab-reason').textContent],
-            ['Ended 3 h ago · leaves in 21 h', 'Last blocked: awaiting your yes']);
-          assert.equal(ended.querySelector('button.mission-stop'), null, 'an ended job has no session to stop');
-          assert.equal(cardFor(doc, 'tab:e0000003-usage-limit').querySelector('p[data-ended]'), null);
-        }
+        const { counts: after, tabs, now } = await missionsRead();
+        assert.deepEqual(Object.fromEntries(Object.keys(after).filter(k => after[k] !== (before[k] || 0)).map(k => [k, after[k] - (before[k] || 0)])),
+          { released: 1, needsYou: 3 });
+        const facts = makeMissionFacts(HANG_OUTCOMES, makeTrackStops().esc);
+        assert.deepEqual(tabs.map(t => { const f = facts.sessionFacts(t, Date.parse(now)); return [t.state, f.title, f.folder, f.stopped, f.ended]; }), [
+          ['ended', 'e0000001-ended', 'repo-a', 'Last blocked: awaiting your yes', 'Ended 3 h ago · leaves in 21 h'],
+          ['needs-you', 'e0000003-usage-limit', 'repo-a', 'Blocked: weekly limit', ''],
+          ['needs-you', 'e0000004-sign-in', 'repo-a', 'Blocked: sign in in Chrome', ''],
+          ['needs-you', 'e0000005-question', 'repo-a', 'Blocked: reply yes to merge', ''],
+        ]);
       } finally {
-        tab.restoreFetch();
         await post('/api/sessions', { intervalMs: 600_000, sessions: [] });
       }
     });
@@ -1653,6 +1004,15 @@ async function main() {
       });
     });
 
+    await check('the one line on a Flow row: n of N, the current step\'s label and its reason, else what that step waits on (another work\'s step by title and number, its own by number, a date, with the year when it is not this one, free text as written), and broken link on a broken wait', async () => {
+      await bothFlowPaints(doc => {
+        const lines = ['you', 'moving', 'nobody'].flatMap(list => flowItems(doc, list)).map(([, line]) => line);
+        for (const line of ['3 of 13 · Merge the sweep fix, pick the review depth', '2 of 2 · Ship the service', '1 of 1 · Rerun the ledger, broken link',
+          '1 of 1 · Copy the ledger, after Other work, step 1', '1 of 2 · Check the copy, after step 2', '1 of 1 · Drop the instance, after 31 Dec',
+          '1 of 1 · Drop the old instance, after 5 Jan 2099', '2 of 2 · Prune the branches, the release window']) assert.ok(lines.includes(line), `${line}: ${lines.join(' | ')}`);
+      });
+    });
+
     await check('every Flow list item has one shape: the work\'s title, then what it opens on a tracked row of "On you now" and its holder chip on the other two boxes, then the one line, its whole text in its title', async () => {
       await bothFlowPaints(doc => {
         const wrong = [];
@@ -1683,8 +1043,8 @@ async function main() {
       const read = (el, prop) => resolveComputedProperty(styles, el, false, prop);
       for (const [view, bar] of Object.entries(bars)) {
         const row = bar.querySelector('span.track-row');
-        assert.deepEqual([bar.getAttribute('data-form'), read(bar, '--track-cell'), read(bar, '--track-gap'), read(row, 'display'), read(row, 'grid-auto-rows'), read(row, 'row-gap')],
-          ['full', `${FLOW.CELL}px`, `${FLOW.PITCH - FLOW.CELL}px`, 'grid', 'var(--track-cell)', 'var(--track-gap)'], view);
+        assert.deepEqual([read(bar, '--track-cell'), read(bar, '--track-gap'), read(row, 'display'), read(row, 'grid-auto-rows'), read(row, 'row-gap')],
+          [`${FLOW.CELL}px`, `${FLOW.PITCH - FLOW.CELL}px`, 'grid', 'var(--track-cell)', 'var(--track-gap)'], view);
       }
       assert.equal(read(bars.track.querySelector('span.track-row'), 'grid-template-columns'),
         'repeat(auto-fill, var(--track-cell) var(--track-gap))', 'left-packed, wrapping on the pitch');
@@ -2070,15 +1430,14 @@ async function main() {
       }
     });
 
-    await check('one fetch feeds the Missions, Flow and track page mounts: each of the stream\'s missions, waiting and open events and the tick reads the missions once and repaints the view the page holds', async () => {
+    await check('one fetch feeds the Flow and track page mounts: each of the stream\'s missions, waiting and open events and the tick reads the missions once and repaints the view the page holds', async () => {
       assert.equal((await post('/api/mission/WAKE_WORK', { title: 'Wake work', state: 'working', phase: 'direct' })).status, 200);
       await setTrack('WAKE_WORK', [step('first', 'script', 'agent', { state: 'now' }), step('second', 'check', 'agent')]);
       const views = {
-        '/': doc => cardFor(doc, 'WAKE_WORK').querySelector('.mission-line').textContent.split(' · ')[0],
-        '/flow': doc => flowLine(doc, 'WAKE_WORK').querySelector('a.flow-sub').textContent.split(' · ')[0],
+        '/': doc => flowLine(doc, 'WAKE_WORK').querySelector('a.flow-sub').textContent.split(' · ')[0],
         '/track/WAKE_WORK': doc => doc.querySelector('p.track-counts').textContent,
       };
-      const reads = { '/': ['1 of 2', '2 of 2'], '/flow': ['1 of 2', '2 of 2'], '/track/WAKE_WORK': ['0 of 2 done', '1 of 2 done'] };
+      const reads = { '/': ['1 of 2', '2 of 2'], '/track/WAKE_WORK': ['0 of 2 done', '1 of 2 done'] };
       for (const [route, read] of Object.entries(views)) {
         const page = await rawRequest(port, 'GET', route, { headers: { [SECRET_HEADER]: SECRET } });
         const tab = loadIndexAgainstDaemon(port, { secret: SECRET, html: page.body, stream: true, settler });
@@ -2108,8 +1467,8 @@ async function main() {
       }
     });
 
-    // One reading across the views (ADR 168): a step reads the same on its Missions card, its
-    // track page and Flow, each drawn off the session watcher's snapshot.
+    // One reading across the views (ADR 168): a step reads the same on its track page and
+    // Flow, each drawn off the session watcher's snapshot.
     {
       const C5 = {
         C5_ROUND: { title: 'One reading, round', session: 'idle', board: 'question',
@@ -2158,16 +1517,14 @@ async function main() {
       };
 
       try {
-        await check('one step, one reading: the Missions card, the track page and Flow draw each step of a work with the same reading, yellow for a round or a link, preparing, idle, nobody and to-come alike (ablation: draw the track page with no watcher snapshot and an idle session reads preparing there)', async () => {
-          const missions = await served('/');
+        await check('one step, one reading: the track page and Flow draw each step of a work with the same reading, yellow for a round or a link, preparing, idle, nobody and to-come alike (ablation: draw the track page with no watcher snapshot and an idle session reads preparing there)', async () => {
           const flow = await served('/flow');
           for (const [key, work] of Object.entries(C5)) {
             const views = {
-              card: readingsOf(cardFor(missions, key).querySelector('.track-bar')),
               track: readingsOf((await served(`/track/${key}`)).querySelector('section#track-page .track-bar')),
               flow: readingsOf(flowLine(flow, key)),
             };
-            assert.deepEqual(views, { card: work.reads, track: work.reads, flow: work.reads }, key);
+            assert.deepEqual(views, { track: work.reads, flow: work.reads }, key);
           }
         });
 
@@ -2211,23 +1568,19 @@ async function main() {
       });
     });
 
-    await check('Done beside a link ticks that step in the browser; on the stream\'s event the Flow tab and a Missions tab beside it follow, the line leaving yellow and the card Needs you; a refusal shows under its row', async () => {
-      const cards = await openMissionsTab();
+    await check('Done beside a link ticks that step in the browser; on the stream\'s event the Flow tab follows, the line leaving yellow; a refusal shows under its row', async () => {
       const tab = await openFlowTab();
       const wire = openWireStream();
       const row = (doc, title) => doc.querySelector('section.flow-list[data-list="you"]').querySelectorAll('li.flow-item')
         .find(li => li.querySelector('b.flow-item-work').textContent === title) || null;
-      const card = () => [columns(cards.document)['needs-you'].includes('FLOW_A'), cardFor(cards.document, 'FLOW_A').querySelectorAll('.track-stop.reads-you').length];
       try {
         await wire.connected();
-        assert.deepEqual(card(), [true, 1], 'setup: the card asks');
         await tab.click(row(tab.document, 'Flow region move').querySelector('button.flow-done'));
         const stored = (await flowViews()).find(m => m.key === 'FLOW_A').steps.find(s => s.id === 'a5');
         assert.deepEqual([stored.state, stored.reads, typeof stored.open], ['done', 'done', 'undefined']);
         const event = (await wire.next('missions')).data;
         await tab.push('missions', event);
-        await cards.push('missions', event);
-        assert.deepEqual([row(tab.document, 'Flow region move'), flowLine(tab.document, 'FLOW_A').getAttribute('class'), card()], [null, 'flow-line', [false, 0]]);
+        assert.deepEqual([row(tab.document, 'Flow region move'), flowLine(tab.document, 'FLOW_A').getAttribute('class')], [null, 'flow-line']);
 
         assert.equal((await post('/api/mission/FLOW_PAIR/step/p1', { state: 'waiting', reason: 'your merge yes' })).status, 200);
         await tab.click(row(tab.document, 'Flow pair').querySelector('button.flow-done'));
@@ -2238,7 +1591,6 @@ async function main() {
       } finally {
         wire.close();
         tab.restoreFetch();
-        cards.restoreFetch();
       }
     });
 

@@ -93,7 +93,9 @@ const storage = (kept = {}) => ({
 async function reading(fn) {
   const original = globalThis.fetch;
   const read = [];
-  globalThis.fetch = async url => {
+  globalThis.fetch = async (url, opts) => {
+    // The page's word that it is looked at, which a refusal would have it repeat for good.
+    if (opts && opts.method === 'POST') return { ok: true, status: 200, json: async () => ({}) };
     read.push(url);
     const r = await rawRequest(port, 'GET', url, { headers: { [SECRET_HEADER]: SECRET } });
     return { ok: r.status === 200, status: r.status, text: async () => r.body, json: async () => JSON.parse(r.body) };
@@ -122,7 +124,7 @@ async function main() {
       }
       assert.deepEqual(rows.filter(r => r.getAttribute('aria-current')).map(r => [r.getAttribute('data-board'), r.getAttribute('data-round')]), [[board, String(newest)]]);
       assert.deepEqual([root.querySelector('.outline-head b').textContent, root.querySelector('.outline-state').textContent], ['A shed that stands', 'Waits on you']);
-      assert.equal(root.querySelector('a.outline-home').getAttribute('href'), '/flow');
+      assert.equal(root.querySelector('a.outline-home').getAttribute('href'), '/');
       assert.equal(row(root, 'front').getAttribute('href'), '/track/SHED');
     }
   });
@@ -328,7 +330,7 @@ async function main() {
       connectStream(es, boardVersionOf(readBoard(a, home)));
       await flush();
     });
-    assert.deepEqual(read.filter(url => url.startsWith('/b/')), [`/b/${a}?outline`]);
+    assert.deepEqual(read, [`/b/${a}?outline`]);
   });
 
   await check('one read of the outline is out at a time, the changes while it is out reading once more after it', async () => {
@@ -414,10 +416,9 @@ async function main() {
     assert.deepEqual(moves, [1300 - 88], 'a block that is no stage is one part, under its title');
     click(parts[1]);
     assert.equal(moves.length, 1, 'the stage has not said where its parts are');
-    const place = tops => document.defaultView.dispatchEvent(new StandInEvent('cb-stage-parts', {
-      detail: { frame: stage, parts: tops.map(([name, top]) => ({ name, top, height: 400, own: false, hood: false })), steps: [] },
+    document.defaultView.dispatchEvent(new StandInEvent('message', {
+      source: stage.contentWindow, origin: 'null', data: { cb: 'cb-stage', type: 'parts', parts: [{ top: 0, height: 600 }, { top: 600, height: 600 }], steps: [] },
     }));
-    place([['Top', 0], ['What happens today', 600]]);
     assert.deepEqual(moves.slice(1), [700 - 88], 'and is gone to when it does');
     const marked = () => parts.filter(p => p.classList.contains('is-on')).map(p => p.textContent);
     assert.deepEqual(marked(), ['Top']);

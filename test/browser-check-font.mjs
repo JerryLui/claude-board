@@ -125,9 +125,9 @@ async function main() {
     const archive = copyArchive(path.join(daemon.home, 'pages'), posted.boardId, 'cb-font');
     const cookie = sessionToken(daemon.secret);
 
-    // Each render in the one theme it is drawn in: Missions and Boards dark, the round page light.
+    // Each render in the one theme it is drawn in: Flow and Boards dark, the round page light.
     const surfaces = [
-      { label: 'the home page, Missions (served, network cut but for the daemon)', url: `${origin}/`, theme: 'dark', allowedOrigin: origin, home: true },
+      { label: 'the home page, Flow (served, network cut but for the daemon)', url: `${origin}/`, theme: 'dark', allowedOrigin: origin, home: true },
       { label: 'the home page, Boards (served, network cut but for the daemon)', url: `${origin}/boards`, theme: 'dark', allowedOrigin: origin, home: true },
       { label: 'a board page (served, network cut but for the daemon)', url: `${origin}${new URL(posted.url).pathname}`, theme: 'light', allowedOrigin: origin },
       { label: 'a saved copy of that board (file://, network offline)', url: archive.pageUrl, theme: 'light', allowedOrigin: null },

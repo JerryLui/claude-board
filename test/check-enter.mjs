@@ -434,14 +434,15 @@ const pageOnScreen = document => document.querySelector('.round-current').getAtt
 const sendStatusText = document => document.getElementById('send-status').textContent;
 const roundSection = (document, n) => document.querySelector(`.round[data-round="${n}"]`);
 const flipTo = (document, n) => document.querySelector(`.outline-nav a[data-round="${n}"]`).dispatchEvent(new StandInEvent('click'));
-const missionsHome = () => ({ getItem: () => null, setItem() {} });
+const flowHome = () => ({ getItem: () => null, setItem() {} });
 const boardsHome = () => ({ getItem: key => (key === 'cb-home' ? '/boards' : null), setItem() {} });
-const flowHome = () => ({ getItem: key => (key === 'cb-home' ? '/flow' : null), setItem() {} });
+// What a browser stored while Flow had an address of its own.
+const oldFlowHome = () => ({ getItem: key => (key === 'cb-home' ? '/flow' : null), setItem() {} });
 
 await check('moving on: Send on a board with two waiting rounds shows "Sent.", then about a second later the other waiting round with "Round 1 still waits", its typed answer intact', async () => {
   const board = twoWaitingRounds();
   const location = { protocol: 'http:' };
-  const document = loadBoard(renderBoardPage(board), { location, storage: missionsHome() });
+  const document = loadBoard(renderBoardPage(board), { location, storage: flowHome() });
   assert.equal(pageOnScreen(document), '2', 'setup failure: the page must open on the newest round');
   flipTo(document, 1);
   answerSingle(roundSection(document, 1), 'Yes');
@@ -470,10 +471,10 @@ await check('moving on: Send on a board with two waiting rounds shows "Sent.", t
   assert.equal(roundSection(document, 1).querySelector('[data-note-for]').value, 'typed before the other round went out', 'the note typed on round 1 must still be there');
 });
 
-await check('moving on: Send on the board\'s last waiting round goes where the Home mark goes, Missions when Missions was last used', async () => {
+await check('moving on: Send on the board\'s last waiting round goes where the Home mark goes, Flow when nothing is remembered', async () => {
   const board = lastWaitingRound();
   const location = { protocol: 'http:' };
-  const document = loadBoard(renderBoardPage(board), { location, storage: missionsHome() });
+  const document = loadBoard(renderBoardPage(board), { location, storage: flowHome() });
   await withSendClock(() => sentAnswer(board, 2), async clock => {
     answerSingle(roundSection(document, 2), 'Yes');
     document.getElementById('send-btn').dispatchEvent(new StandInEvent('click'));
@@ -488,7 +489,7 @@ await check('moving on: Send on the board\'s last waiting round goes where the H
 await check('moving on: Discuss shows "Handed over to chat.", then flips to the other waiting round with its note', async () => {
   const board = twoWaitingRounds();
   const location = { protocol: 'http:' };
-  const document = loadBoard(renderBoardPage(board), { location, storage: missionsHome() });
+  const document = loadBoard(renderBoardPage(board), { location, storage: flowHome() });
   await withSendClock(() => sentAnswer(board, 2, 'discuss'), async clock => {
     document.getElementById('discuss-btn').dispatchEvent(new StandInEvent('click'));
     await flush();
@@ -501,8 +502,8 @@ await check('moving on: Discuss shows "Handed over to chat.", then flips to the 
   assert.equal(location.href, undefined);
 });
 
-await check('moving on: Discuss on the last waiting round goes to the overview last used, Boards or Flow', async () => {
-  for (const [storage, home] of [[boardsHome(), '/boards'], [flowHome(), '/flow']]) {
+await check('moving on: Discuss on the last waiting round goes to the home view last used, Boards or Flow', async () => {
+  for (const [storage, home] of [[boardsHome(), '/boards'], [oldFlowHome(), '/']]) {
     const board = lastWaitingRound();
     const location = { protocol: 'http:' };
     const document = loadBoard(renderBoardPage(board), { location, storage });
@@ -519,7 +520,7 @@ await check('moving on: Discuss on the last waiting round goes to the overview l
 await check('moving on: a page round\'s own Send says "Sent." in its send bar, then flips to the question round still waiting', async () => {
   const board = twoWaitingRounds([{ kind: 'html', html: ARTIFACT }]);
   const location = { protocol: 'http:' };
-  const document = loadBoard(renderBoardPage(board), { location, storage: missionsHome() });
+  const document = loadBoard(renderBoardPage(board), { location, storage: flowHome() });
   await withSendClock(() => sentAnswer(board, 2), async clock => {
     document.querySelector('.page-send-btn[data-round="2"]').dispatchEvent(new StandInEvent('click'));
     await flush();
@@ -535,7 +536,7 @@ await check('moving on: a page round\'s own Send says "Sent." in its send bar, t
 await check('moving on: the outline marks an awaited page round that asks nothing as waiting, and Send flips to it with "Round 2 still waits" in its send bar', async () => {
   const board = twoWaitingRounds([{ kind: 'html', html: ARTIFACT }]);
   const location = { protocol: 'http:' };
-  const document = loadBoard(renderBoardPage(board), { location, storage: missionsHome() });
+  const document = loadBoard(renderBoardPage(board), { location, storage: flowHome() });
   flipTo(document, 1);
   assert.equal(document.querySelector('.outline-waiting a[data-round="2"]').classList.contains('is-waiting'), true, 'the awaited page round waits');
   answerSingle(roundSection(document, 1), 'Yes');
@@ -554,7 +555,7 @@ await check('moving on: with two rounds still waiting, Send flips to the oldest'
   const board = twoWaitingRounds();
   addRound(board, { title: 'Third ask', blocks: [ASK], wait: true });
   const location = { protocol: 'http:' };
-  const document = loadBoard(renderBoardPage(board), { location, storage: missionsHome() });
+  const document = loadBoard(renderBoardPage(board), { location, storage: flowHome() });
   answerSingle(roundSection(document, 3), 'Yes');
   await withSendClock(() => sentAnswer(board, 3), async clock => {
     document.getElementById('send-btn').dispatchEvent(new StandInEvent('click'));
@@ -595,7 +596,7 @@ await check('moving on: a newest round that asks nothing and is not awaited, hol
   const board = createBoard({ title: 'A question, then mocks', blocks: [ASK], wait: true });
   addRound(board, { title: 'Mocks', blocks: [{ kind: 'html', html: ARTIFACT }, { kind: 'html', html: ARTIFACT }] });
   const location = { protocol: 'http:' };
-  const document = loadBoard(renderBoardPage(board), { location, storage: missionsHome() });
+  const document = loadBoard(renderBoardPage(board), { location, storage: flowHome() });
   const blockId = board.blocks.find(b => b.round === 2).id;
   document.querySelector(`.comment-btn[data-block-id="${blockId}"]`).dispatchEvent(new StandInEvent('click'));
   const form = document.getElementById('comment-form-' + blockId);
@@ -633,7 +634,7 @@ for (const [what, fill] of [
   await check(`moving on: a comment box holding ${what} it never added takes the page like a queued comment, never home`, async () => {
     const board = mocksThenAsk();
     const location = { protocol: 'http:' };
-    const document = loadBoard(renderBoardPage(board), { location, storage: missionsHome() });
+    const document = loadBoard(renderBoardPage(board), { location, storage: flowHome() });
     const form = openMockComment(document, board);
     const input = form.querySelector('input[type=text]');
     await fill(input);
@@ -649,7 +650,7 @@ for (const [what, fill] of [
 await check('moving on: a PM who flipped to another round during the second stays on it', async () => {
   const board = lastWaitingRound();
   const location = { protocol: 'http:' };
-  const document = loadBoard(renderBoardPage(board), { location, storage: missionsHome() });
+  const document = loadBoard(renderBoardPage(board), { location, storage: flowHome() });
   answerSingle(roundSection(document, 2), 'Yes');
   await withSendClock(() => sentAnswer(board, 2), async clock => {
     document.getElementById('send-btn').dispatchEvent(new StandInEvent('click'));
@@ -666,7 +667,7 @@ await check('moving on: with no round waiting, a comment still queued only in th
   const board = createBoard({ title: 'Mock and ask', blocks: [{ kind: 'html', html: ARTIFACT }, ASK], wait: true });
   addRound(board, { title: 'Second ask', blocks: [ASK], wait: true });
   const location = { protocol: 'http:' };
-  const { document, es } = loadBoardWithEventSource(renderBoardPage(board), { location, storage: missionsHome() });
+  const { document, es } = loadBoardWithEventSource(renderBoardPage(board), { location, storage: flowHome() });
   flipTo(document, 1);
   const blockId = board.blocks.find(b => b.round === 1 && b.kind === 'html').id;
   document.querySelector(`.comment-btn[data-block-id="${blockId}"]`).dispatchEvent(new StandInEvent('click'));
@@ -694,7 +695,7 @@ await check('moving on: with no round waiting, a comment still queued only in th
 await check('moving on: a failed Send or Discuss stays on the round with its error', async () => {
   const board = twoWaitingRounds();
   const location = { protocol: 'http:' };
-  const document = loadBoard(renderBoardPage(board), { location, storage: missionsHome() });
+  const document = loadBoard(renderBoardPage(board), { location, storage: flowHome() });
   await withSendClock(() => ({ ok: false, status: 500, json: async () => ({}) }), async clock => {
     document.getElementById('discuss-btn').dispatchEvent(new StandInEvent('click'));
     await flush();
@@ -708,7 +709,7 @@ await check('moving on: a failed Send or Discuss stays on the round with its err
 await check('moving on: a 409 (sent in another tab) stays on the round, its queued comment kept', async () => {
   const board = twoWaitingRounds([{ kind: 'html', html: ARTIFACT }, ASK]);
   const location = { protocol: 'http:' };
-  const document = loadBoard(renderBoardPage(board), { location, storage: missionsHome() });
+  const document = loadBoard(renderBoardPage(board), { location, storage: flowHome() });
   const frame = roundSection(document, 2).querySelector('.html-stage');
   frame.loadSrcdoc();
   enableCommentMode(document);
@@ -735,7 +736,7 @@ await check('moving on: a 409 (sent in another tab) stays on the round, its queu
 await check('moving on: the deadline\'s own flush of a page round\'s queued comment stays on the round', async () => {
   const board = createBoard({ title: 'A mock at its deadline', blocks: [{ kind: 'html', html: ARTIFACT }], wait: true });
   const location = { protocol: 'http:' };
-  const { document, es } = loadBoardWithEventSource(renderBoardPage(board), { location, storage: missionsHome() });
+  const { document, es } = loadBoardWithEventSource(renderBoardPage(board), { location, storage: flowHome() });
   const frame = document.querySelector('.html-stage');
   frame.loadSrcdoc();
   frame.contentDocument.getElementById('lede').dispatchEvent(new StandInEvent('click'));
@@ -762,7 +763,7 @@ await check('moving on: the deadline\'s own flush of a page round\'s queued comm
 await check('moving on: a round opened from disk never navigates', async () => {
   const board = lastWaitingRound();
   const location = { protocol: 'file:' };
-  const document = loadBoard(renderBoardPage(board), { location, storage: missionsHome() });
+  const document = loadBoard(renderBoardPage(board), { location, storage: flowHome() });
   await withSendClock(() => sentAnswer(board, 2), async clock => {
     document.getElementById('send-btn').dispatchEvent(new StandInEvent('click'));
     document.getElementById('discuss-btn').dispatchEvent(new StandInEvent('click'));

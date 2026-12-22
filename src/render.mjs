@@ -46,9 +46,11 @@ import { MAX_IMAGE_BYTES, megabytes } from './post-limit.mjs';
 import { IMAGE_NAME } from './images.mjs';
 import { themeBootScript, themeToggle } from './theme.mjs';
 import { boardPages, OUTLINE_BUTTON, outlineBootScript, outlineMarkup, outlineModel, outlineShell, pageMark } from './outline.mjs';
-import { nameOfRound } from './round-name.mjs';
 import { resolveComments, stripDaemonOnly } from './board.mjs';
 import { buildSteps, stepsToPath, pathToSteps, resolveSteps, videoIdentity, videoSecond } from './anchor.mjs';
+import { kitStyle, kitClient, STAGE_KEYS } from './kit.mjs';
+import { nameOfRound, PAGE_NAMES } from './round-name.mjs';
+import { stageMarks } from './stage-marks.mjs';
 import { grammarFor, Prism } from './vendor/prism/index.mjs';
 import { MERMAID_ASSET } from './vendor/mermaid/index.mjs';
 import {
@@ -589,7 +591,7 @@ function foldParts(source, idSeed) {
  * `id` attributes stay (they are stored state, and the ids are what
  * test/check-archive-ids.mjs's collision guard is about) — what is gone is the
  * `md` COMMENT anchor kind that used to point at them. */
-function renderMarkdownBlock(block) {
+function renderMarkdownBlock(block, folds = true) {
   const { titleHtml, lifted } = titleParts(block);
   const head = cardHead(titleHtml, '', statusChip(block.status));
   if (block.error) {
@@ -605,7 +607,7 @@ function renderMarkdownBlock(block) {
   // rule, and the reader clicks Show the rest once. The section itself is the
   // item -- '.md-content' is the body that gets clipped, and the control sits
   // under it inside the same card.
-  const fold = foldParts(block.text, block.id);
+  const fold = folds ? foldParts(block.text, block.id) : NO_FOLD;
   return `
 <section class="block markdown-block${fold.itemClass}" data-block-id="${escAttr(block.id)}" data-block-kind="markdown">
   ${head}${cardSummary(block)}
@@ -1780,7 +1782,10 @@ export const STAGE_ACCENT_HEX = '#3251c9';
  * which needs `document.body` to already exist and works regardless of
  * whether the mock's own content was added before or after this script runs --
  * see test/dom-stand-in.mjs's `runInlineScripts` for why this placement
- * matters for a real browser, not just this stand-in. */
+ * matters for a real browser, not just this stand-in.
+ *
+ * `page` is what the stage's round was named, or null: a named round's stage carries the
+ * kit's own script inside this one (src/kit.mjs's kitClient), and no other stage does. */
 // Exported so test/check-pure.mjs and test/check-stage-isolation.mjs
 // can inspect and execute this exact string -- the same reason `ui` is exported
 // from src/ui.mjs. Behavioural checks (test/check-click.mjs and friends) already
@@ -1790,7 +1795,7 @@ export const STAGE_ACCENT_HEX = '#3251c9';
 // turning on") without parsing it back out of a rendered page's escaped HTML
 // attribute.
 
-export function stageAgentScript() {
+export function stageAgentScript(page = null) {
   return `<script>(function () {
   var CB = 'cb-stage';
   var HOVER_CLASS = 'cb-anchor-hover';
@@ -1838,6 +1843,12 @@ export function stageAgentScript() {
   var resolveSteps = ${resolveSteps.toString()};
   var videoIdentity = ${videoIdentity.toString()};
   var videoSecond = ${videoSecond.toString()};
+
+  var kit = null;
+  /** An element and its words as the page was sent, whatever the kit has since put in
+   * it: a comment's path and hint are read back against the stored html. */
+  function sentNode(el) { return kit && el ? kit.node(el) : el; }
+  function sentText(el) { return kit ? kit.text(el) : el.textContent; }
 
   function post(msg) {
     try {
@@ -2017,7 +2028,7 @@ export function stageAgentScript() {
 
   document.body.addEventListener('mouseover', function (ev) {
     if (!commentMode) return;
-    var el = ev.target;
+    var el = sentNode(ev.target);
     clearHover();
     if (!el || el.nodeType !== 1 || el === document.body || !el.classList) return;
     hovered = el;
@@ -2033,7 +2044,7 @@ export function stageAgentScript() {
     // tell a resolved sent comment from a stale ref this document has no way to
     // distinguish on its own.
     markHovered();
-    post({ type: 'hover', ref: ref, tag: el.tagName, text: el.textContent });
+    post({ type: 'hover', ref: ref, tag: el.tagName, text: sentText(el) });
   });
   // A hovered video's second moves under a resting pointer when it plays
   // (autoplay or the stage's script), and whether that second is already sent
@@ -2293,12 +2304,14 @@ export function stageAgentScript() {
       if (link) followLink(link);
       return;
     }
-    var el = ev.target;
+    var el = sentNode(ev.target);
     if (!el || el.nodeType !== 1 || el === document.body) return;
     var steps = buildSteps(document.body, el);
     if (!steps || !steps.length) return;
     clearHover();
-    var click = { type: 'click', ref: stepsToPath(steps), tag: el.tagName, text: el.textContent };
+    var click = { type: 'click', ref: stepsToPath(steps), tag: el.tagName, text: sentText(el) };
+    var node = kit ? kit.graph(el, ev.target) : null;
+    if (node !== null) click.text = node;
     if (isVideo(el)) {
       // A video comment carries the second it was paused at, and the video's
       // own name rather than its fallback text (videoIdentity). The click is
@@ -2367,6 +2380,7 @@ export function stageAgentScript() {
   function reportHeight() {
     var h = measureHeight();
     post({ type: 'height', height: h, view: window.innerHeight });
+    reportParts(false);
     if (h === heightLast) return;
     heightLast = h;
     heightConfirm();
@@ -2381,6 +2395,45 @@ export function stageAgentScript() {
       });
     });
   }
+
+  // Where the page's parts ('data-part') and Show steps ('data-bit') stand in this
+  // document, reported with every height report that finds one moved. Positions alone, in
+  // document order: the board reads the names from the page it stored (src/stage-marks.mjs),
+  // so what counts as named here is what counts there.
+  // While one step is shown alone the list stands still: the rest have no place then.
+  var partsLast = '';
+  function marked(attr) {
+    return [].filter.call(document.querySelectorAll('[' + attr + ']'), function (el) { return el.getAttribute(attr).trim(); });
+  }
+  function marksOf(attr) {
+    var from = window.pageYOffset || 0;
+    return marked(attr).map(function (el) {
+      var box = el.getBoundingClientRect();
+      return { top: Math.round(box.top + from), height: Math.round(box.height) };
+    });
+  }
+  function reportParts(again) {
+    if (document.documentElement.hasAttribute('data-kit-show')) return;
+    var parts = marksOf('data-part'), steps = marksOf('data-bit');
+    var now = parts.length || steps.length ? JSON.stringify([parts, steps]) : '';
+    if (!now && !partsLast) return;
+    if (now === partsLast && !again) return;
+    partsLast = now;
+    post({ type: 'parts', parts: parts, steps: steps });
+  }
+
+  // A navigation key pressed while this frame holds the focus: the board's own listener
+  // never hears it. Not from a field or a player, which use these keys themselves, nor
+  // one the page has taken, nor an Escape that closes a dialog of its own.
+  var KEYS = ${JSON.stringify(STAGE_KEYS)};
+  document.addEventListener('keydown', function (ev) {
+    if (ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    var key = ev.key === 'T' ? 't' : ev.key;
+    if (KEYS.indexOf(key) === -1 || (ev.shiftKey && key !== 't')) return;
+    var at = ev.target;
+    if (at && at.closest && at.closest('input, textarea, select, video, audio, dialog[open], [contenteditable]')) return;
+    post({ type: 'key', key: key });
+  });
 
   // The height a frame needs to show this whole document with no vertical
   // scrollbar. Three readings, the largest wins:
@@ -2629,6 +2682,7 @@ export function stageAgentScript() {
     var data = ev.data;
     if (!data || typeof data !== 'object' || data.cb !== CB || typeof data.type !== 'string') return;
     if (data.type === 'mode') {
+      reportParts(true);
       commentMode = !!data.commentMode;
       // 'sentRefs' widens this message (still 'mode',
       // not a new type -- sent-ness is exactly the kind of fact that matters
@@ -2656,8 +2710,10 @@ export function stageAgentScript() {
       if (data.theme === 'light' || data.theme === 'dark') applyTheme(data.theme);
       if (commentMode) ensureHoverStyle(); else clearHover();
       holdVideoControls(commentMode);
+      if (kit) kit.take(data);
       return;
     }
+    if (kit && (data.type === 'kit' || data.type === 'show')) { kit.take(data); return; }
     if (data.type === 'scroll') {
       // The inbound half of the one type (see reportScroll above): the parent's
       // back-to-top control asking this document to go somewhere, since it
@@ -2788,7 +2844,8 @@ export function stageAgentScript() {
     new MutationObserver(reportModal).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] });
   }
   window.addEventListener('resize', reportModal);
-  post({ type: 'ready' });
+${page ? `  kit = (${kitClient.toString()})(post, marked);
+` : ''}  post({ type: 'ready' });
 })();</script>`;
 }
 
@@ -3010,10 +3067,11 @@ export function stageMermaidPrelude() {
  * what they were before any of this existed, and a stage with one has the engine
  * live before its own first script. Both tags are head-only elements, so they
  * hoist out of `body` with the margin reset already there (see renderHtmlBlock's
- * own comment on that hoist) and no `dom` anchor's index chain shifts. */
-export function buildStageSrcdoc(block) {
+ * own comment on that hoist) and no `dom` anchor's index chain shifts. The page kit's
+ * stylesheet, in a stage of a round named `page` alone, stands there for the same reason. */
+export function buildStageSrcdoc(block, page = null) {
   const prelude = stageCarriesMermaid(block.html) ? stageMermaidPrelude() : '';
-  return STAGE_MARGIN_RESET + prelude + block.html + stageAgentScript();
+  return STAGE_MARGIN_RESET + prelude + (page ? kitStyle(page) : '') + block.html + stageAgentScript(page);
 }
 
 // --- A page carries each stage once (ADR 122) ------------------------------------
@@ -3037,12 +3095,16 @@ const HELD_STAGE = Symbol('held stage');
  * live frame in its place (or, for a tab that turns out not to hold it, fills it
  * from the page). A push, a tab's own reads of the page and the page as served are
  * rendered from a held view (src/server.mjs), the last holding every round but the one
- * on screen (holdRoundsOffScreen); the archived page carries every stage in its frame. */
-function stageFrame(block) {
-  const sha = block.sha ? ` data-sha="${escAttr(block.sha)}"` : '';
+ * on screen (holdRoundsOffScreen); the archived page carries every stage in its frame.
+ *
+ * A named round's stage (`page`) names the page after its sha, since the same html is
+ * another document with the kit in it and without. */
+function stageFrame(block, page = null) {
+  const sha = block.sha ? ` data-sha="${escAttr(page ? `${block.sha}.${page}` : block.sha)}"` : '';
+  const kit = page ? ` data-kit title="${escAttr(block.title || (page === 'go' ? 'Go page' : 'Landing'))}"` : '';
   return block[HELD_STAGE]
-    ? `<iframe class="html-stage" sandbox="allow-scripts"${sha} data-held></iframe>`
-    : `<iframe class="html-stage" sandbox="allow-scripts"${sha} srcdoc="${escAttr(buildStageSrcdoc(block))}"></iframe>`;
+    ? `<iframe class="html-stage" sandbox="allow-scripts"${kit}${sha} data-held></iframe>`
+    : `<iframe class="html-stage" sandbox="allow-scripts"${kit}${sha} srcdoc="${escAttr(buildStageSrcdoc(block, page))}"></iframe>`;
 }
 
 /** `blocks` with `fn` applied to every html block, wherever it sits: top level, a
@@ -3073,14 +3135,21 @@ function mapStages(blocks, fn) {
  * bookkeeping (`stripDaemonOnly`, src/board.mjs, says why); and every html block's
  * `html`, which the page carries once, in the stage's frame. Nothing in src/ui.mjs
  * reads a stage's html off the board: the Lens copies the frame's own `srcdoc`, and
- * the push diff (src/patch.mjs) sees a stage change through its `sha`, which stays.
+ * the push diff (src/patch.mjs) sees a stage change through its `sha`, which stays. In its
+ * place a stage that names parts, Show steps or graphs carries `marks`, those names as
+ * stored (src/stage-marks.mjs), which the page joins to the positions the stage reports.
  *
  * `stageHtml` keeps the html: the copy a page script from before ADR 122 holds, whose
  * diff sees a stage change through its html, so a copy without it would read as every
  * stage changed (src/server.mjs serves it only to such a script). */
 export function boardForClient(board, resolvedComments, { stageHtml = false } = {}) {
   const { cwd: _cwd, ...client } = stripDaemonOnly({ ...board, comments: resolvedComments });
-  if (!stageHtml) client.blocks = mapStages(client.blocks, ({ html: _html, ...stage }) => stage);
+  if (!stageHtml) {
+    client.blocks = mapStages(client.blocks, ({ html, ...stage }) => {
+      const { parts, steps, graphs } = stageMarks(html);
+      return parts.length || steps.length || graphs.length ? { ...stage, marks: { parts, steps, graphs } } : stage;
+    });
+  }
   return client;
 }
 
@@ -3148,7 +3217,11 @@ export function holdRoundsOffScreen(board) {
 export function renderStageFrames(blocks, shas) {
   const frames = new Map();
   mapStages(blocks, b => {
-    if (b.sha && shas.has(b.sha) && !frames.has(b.sha)) frames.set(b.sha, stageFrame(b));
+    if (!b.sha) return b;
+    for (const page of [null, ...PAGE_NAMES]) {
+      const name = page ? `${b.sha}.${page}` : b.sha;
+      if (shas.has(name) && !frames.has(name)) frames.set(name, stageFrame(b, page));
+    }
     return b;
   });
   return [...frames.values()].join('\n');
@@ -3285,8 +3358,24 @@ function renderPageCommentPanel(block, round, commentsByBlock) {
  * carries no fold bar.
  *
  * `sideLabel`: a compare side's label, which this stage's head row then opens
- * with (renderCompareSide). */
-function renderHtmlBlock(block, board, commentsByBlock, historical, fullpage = false, folds = true, sideLabel = '') {
+ * with (renderCompareSide).
+ *
+ * `page`: the name this top-level stage's round was given. It is then a piece of one page,
+ * drawn with no head, no Pull-out and no fold; its title names the frame, and the comment
+ * button, the one keyboard way to comment on it, stands in its corner. */
+function renderHtmlBlock(block, board, commentsByBlock, historical, fullpage = false, folds = true, sideLabel = '', page = null) {
+  if (page && !block.error) {
+    return `
+<section class="block html-block" data-block-id="${escAttr(block.id)}" data-block-kind="html">
+  <div class="bare-tools">${commentButton(block.id)}</div>
+  <div class="stage-wrap">
+    ${stageFrame(block, page)}
+    <div class="pin-layer" data-block-id="${escAttr(block.id)}"></div>
+  </div>
+  ${cardSummary(block)}${cardDetails(block)}
+  ${commentArea(block.id, commentsByBlock, historical)}
+</section>`;
+  }
   const head = blockCardHead(block, commentButton(block.id), sideLabel);
   // A referenced source can fail to resolve (sliced
   // with lines/section, over the byte cap, or outside the confinement boundary) --
@@ -3410,14 +3499,14 @@ function renderCompareBlock(block, board, commentsByBlock, historical, folds = t
 </section>`;
 }
 
-function renderStripShot(shot, n, board, commentsByBlock, historical, nav = '') {
+function renderStripShot(shot, n, board, commentsByBlock, historical, nav = '', folds = true) {
   const title = `${nav}<span class="strip-shot-title">${escHtml(shot.title)}</span>`;
-  const after = shot.after ? renderHtmlBlock(shot.after, board, commentsByBlock, historical, false, true, title) : '';
+  const after = shot.after ? renderHtmlBlock(shot.after, board, commentsByBlock, historical, false, folds, title) : '';
   const note = shot.summaryHtml
     ? `<details class="card-details strip-note"><summary>Note</summary><div class="md-content">${shot.summaryHtml}</div></details>`
     : '';
   const before = shot.before
-    ? `<details class="strip-before"><summary>Before</summary>${renderHtmlBlock(shot.before, board, commentsByBlock, historical, false, true, '')}</details>`
+    ? `<details class="strip-before"><summary>Before</summary>${renderHtmlBlock(shot.before, board, commentsByBlock, historical, false, folds, '')}</details>`
     : '';
   return `<div class="strip-shot" role="listitem" data-shot="${n}">${after}${note}${before}</div>`;
 }
@@ -3429,14 +3518,14 @@ function renderStripJump(shot, n, boardId) {
 
 const STRIP_NAV = `<span class="strip-nav"><button type="button" class="strip-step" data-strip-step="-1" aria-label="Previous screen">\u2039</button><span class="strip-at" aria-live="polite"></span><button type="button" class="strip-step" data-strip-step="1" aria-label="Next screen">\u203A</button></span>`;
 
-function renderStripBlock(block, board, commentsByBlock, historical) {
+function renderStripBlock(block, board, commentsByBlock, historical, folds = true) {
   const shots = block.shots || [];
   const count = `<span class="strip-count">${shots.length} ${shots.length === 1 ? 'screen' : 'screens'}</span>`;
   const pictures = shots.some(shot => typeof shot.thumb === 'string');
   return `
 <section class="block strip-block" data-block-id="${escAttr(block.id)}" data-block-kind="strip">
   ${cardHead(cardTitle(block.title), count, statusChip(block.status))}${cardSummary(block)}
-  <div class="strip-row" role="list">${shots.map((shot, i) => renderStripShot(shot, i + 1, board, commentsByBlock, historical, i === 0 ? STRIP_NAV : '')).join('')}</div>
+  <div class="strip-row" role="list">${shots.map((shot, i) => renderStripShot(shot, i + 1, board, commentsByBlock, historical, i === 0 ? STRIP_NAV : '', folds)).join('')}</div>
   <div class="strip-jumps${pictures ? ' strip-jumps-pictures' : ''}" role="group" aria-label="Screens">${shots.map((shot, i) => renderStripJump(shot, i + 1, board.id)).join('')}</div>
   ${cardDetails(block)}
 </section>`;
@@ -3458,8 +3547,14 @@ function renderStripBlock(block, board, commentsByBlock, historical) {
  *
  * `folds` (default true) is whether a stage rendered here can fold, and so
  * render opened (stageRendersOpened): false in a variant option's card, threaded
- * for the same reason -- a block cannot see the card it sits in. */
+ * for the same reason -- a block cannot see the card it sits in.
+ *
+ * A top-level block of a round its post named a go page or a landing is drawn bare, with
+ * no card of its own ('.block.bare', src/styles.mjs) and nothing folded: only a top-level
+ * block carries its `round`, so one nested in it is drawn as it is anywhere else. */
 export function renderBlock(block, board, commentsByBlock, historical = false, fullpage = false, folds = true) {
+  const page = roundPageName(board, block.round);
+  if (page) return renderNamedBlock(block, board, commentsByBlock, historical, page);
   switch (block.kind) {
     case 'markdown': return renderMarkdownBlock(block);
     case 'question': return renderQuestionBlock(block, board, commentsByBlock, historical);
@@ -3470,6 +3565,23 @@ export function renderBlock(block, board, commentsByBlock, historical = false, f
     case 'strip': return renderStripBlock(block, board, commentsByBlock, historical);
     default: return '';
   }
+}
+
+/** The name round `n`'s post gave it, `'go'` or `'landing'`, or null: a round only read as
+ * one from its question or title keeps the look it was posted in. */
+function roundPageName(board, n) {
+  const round = n === undefined ? null : (board.rounds || []).find(r => r.n === n);
+  if (!round) return null;
+  const { page, named } = nameOfRound(round, []);
+  return named ? page : null;
+}
+
+function renderNamedBlock(block, board, commentsByBlock, historical, page) {
+  const drawn = block.kind === 'markdown' ? renderMarkdownBlock(block, false)
+    : block.kind === 'html' ? renderHtmlBlock(block, board, commentsByBlock, historical, false, false, '', page)
+    : block.kind === 'strip' ? renderStripBlock(block, board, commentsByBlock, historical, false)
+    : renderBlock({ ...block, round: undefined }, board, commentsByBlock, historical, false, false);
+  return drawn.replace('<section class="block ', '<section class="block bare ');
 }
 
 /** Groups comments ALREADY run through resolveComment (see renderBoardPage below)
@@ -3529,7 +3641,8 @@ export function renderRoundSection(board, roundN, commentsByBlock) {
   // good, and the question round that follows it is an ordinary round on the
   // next page. current: the board opens on its newest round, so that is the one
   // page rendered visible at first paint (src/styles.mjs hides the rest).
-  const fullpage = isPageRound(blocksForRound);
+  const fullpage = isPageRound(blocksForRound, round);
+  const page = roundPageName(board, roundN);
   const current = board.rounds.length > 0 && roundInView(board) === roundN;
   const blocksHtml = blocksForRound.map(b => renderBlock(b, board, commentsByBlock, historical, fullpage)).join('\n');
   // The round's own title, when it has one (src/board.mjs stores it per round). A
@@ -3577,7 +3690,7 @@ export function renderRoundSection(board, roundN, commentsByBlock) {
   const roundLabel = fullpage ? '' : `
   <div class="round-chips"><div class="round-label">${escHtml(label)}</div>${ROUND_DOWNLOAD_BUTTON}</div>`;
   return `
-<section class="round ${historical ? 'round-history' : 'round-open'}${current ? ' round-current' : ''}"${readAs} data-round="${roundN}" data-round-status="${historical ? 'sent' : 'open'}">${roundLabel}
+<section class="round ${historical ? 'round-history' : 'round-open'}${current ? ' round-current' : ''}${page ? ' round-named' : ''}"${page ? ` data-page="${page}"` : readAs} data-round="${roundN}" data-round-status="${historical ? 'sent' : 'open'}">${roundLabel}
   ${blocksHtml}
   ${endRail}
 </section>`;
@@ -3733,7 +3846,7 @@ export function renderBoardPage(board, { stageHtml = false, outline = null } = {
   // whose first round was an artifact and whose second asks a question is one
   // board with one full-viewport page and one ordinary one, and flipping between
   // them is what adds and drops this class (src/ui.mjs's goToRound).
-  const fullpage = isPageRound(board.blocks.filter(b => b.round === initialRoundInView));
+  const fullpage = isPageRound(board.blocks.filter(b => b.round === initialRoundInView), board.rounds.find(r => r.n === initialRoundInView));
   // The pill's first-paint count and label (see openRoundQuestionCount above) --
   // 'visible' only at a nonzero count, matching the docked toggle's own first-paint
   // assumption (no '.docked' class until an intersection is actually reported, i.e.
