@@ -224,14 +224,16 @@ mission, and `brief`, its number in that landing: a brief whose title is numbere
 posted before the last landing on the same work got its yes, belongs to that landing. `landingCount`
 is how many landings those briefs are of. A part is a
 stage's `data-part` or the title of a block that is no stage. A picture is a strip's shot, a
-diagram, a rendered option or compare side, a titled stage beside a question, or a `figure` with an
-`aria-label` in a stage, whose name ends at the label's first full stop. `block` is the block
-holding it, a strip for its screens, and `at` which of them, from 1: a strip's screen or a stage's
-named figure. A name the round already has takes a number (`Today 2`). `missionPages`' own
+diagram, a `mermaid` fence in a text, a rendered option or compare side, a titled stage beside a
+question or on its own (never a go page's or a landing's own stage, nor one with a `data-part`), or,
+in a stage, a `figure` with an `aria-label`, whose name ends at the label's first full stop, and a
+`.mermaid` graph outside one. `block` is the block holding it, a strip for its screens, and `at` which
+of them, from 1: a strip's screen, a stage's figure or loose graph, or a text's fence. One nobody named
+is `Graph 2` or `Picture 2` by its place in the round. A name the round already has takes a number (`Today 2`). `missionPages`' own
 `pictures` add `board`, `n` and the picture's `href`.
 
 **A picture's address** is `/b/<board>#picture:<round>:<block>`, with `:<at>` behind it for a strip's
-screen or a stage's figure (`src/picture-link.mjs`), and every name in the outline's Pictures links to
+screen, a stage's figure or a graph in a text (`src/picture-link.mjs`), and every name in the outline's Pictures links to
 it. The page flips to the round and shows the picture in its place: the strip at that screen, the
 question with that picture beside it, a graph or a comparison's side under the header, a figure
 brought up by its stage (`picture`, "Parent → stage"), the last two ringed for a moment. It is

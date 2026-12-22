@@ -67,8 +67,9 @@ const NAMES_SOMETHING = /data-(?:part|bit)|<figure|mermaid/i;
  * order. A part (`data-part`) and a step (`data-bit`) are `{ name, own, hood }`, the flags whether it sits in a `data-own` or
  * `data-hood` element, itself included; one with an empty name is left out, as the stage's
  * own script leaves it out of the positions. A figure and a graph are `{ ref, name }`: the
- * anchor path and name of each figure that has one, and the anchor path of each
- * `<pre class="mermaid">` with its figure's name or 'Graph'. */
+ * anchor path and name of each figure that has one, and of each graph outside one, its name
+ * empty; and the anchor path of each `<pre class="mermaid">` with its figure's name or
+ * 'Graph'. */
 function marksIn(body) {
   const marks = { parts: [], steps: [], figures: [], graphs: [] };
   const open = body
@@ -84,7 +85,7 @@ function marksIn(body) {
     if (part) marks.parts.push({ name: part, own, hood });
     if (step) marks.steps.push({ name: step, own, hood });
     const figure = node.tag === 'figure' ? figureName(node) : at.figure;
-    if (node.tag === 'figure' && figure) marks.figures.push({ ref: stepsToPath(path), name: figure });
+    if (figure ? node.tag === 'figure' : node.cls && node.cls.includes('mermaid')) marks.figures.push({ ref: stepsToPath(path), name: figure });
     if (node.tag === 'pre' && node.cls && node.cls.includes('mermaid')) marks.graphs.push({ ref: stepsToPath(path), name: figure || 'Graph' });
     for (let i = node.children.length - 1; i >= 0; i--) open.push({ node: node.children[i], path: [...path, i + 1], own, hood, figure });
   }

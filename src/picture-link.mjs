@@ -1,6 +1,6 @@
 // The address of one picture, `#picture:<round>:<block>` on its board's page, with
-// `:<which>` behind it where the block holds several: a strip's screen or a stage's named
-// figure, counted from 1. What names a picture (src/mission-pages.mjs) writes it here, and
+// `:<which>` behind it where the block holds several: a strip's screen, a stage's figure or a
+// graph drawn in a text, counted from 1. What names a picture (src/mission-pages.mjs) writes it here, and
 // `makePictureLink`, self-contained and spliced into the page's script by `.toString()`,
 // shows what one names, in its place.
 
@@ -49,6 +49,8 @@ export function makePictureLink(opts) {
 
   function heightOf(section) { return section ? section.getBoundingClientRect().height : 0; }
   function frameOf(el) { return el.querySelector('iframe.html-stage'); }
+  /** The graph a text draws in place of its nth fence, or the text where that did not draw. */
+  function graphIn(el, nth) { return (nth && el.querySelectorAll('pre.mermaid')[nth - 1]) || el; }
 
   function leave() {
     if (now && now.sizes) now.sizes.disconnect();
@@ -65,16 +67,17 @@ export function makePictureLink(opts) {
   function place() {
     var el = now && opts.find(now.block);
     if (!el || (now.until && Date.now() > now.until)) { leave(); return; }
+    var at = graphIn(el, now.graph);
     var pane = el.closest('.ask-pane');
     var told = !!now.ref && opts.tell(frameOf(el), { type: 'picture', ref: now.ref, ring: !now.until });
     if (pane && opts.ask.split()) {
       opts.top();
-      el.scrollIntoView({ block: 'nearest', behavior: 'instant' });
-    } else if (pane) opts.scrollTo(pane);
-    else if (!told) opts.scrollTo(el);
+      at.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    } else if (pane && !now.graph) opts.scrollTo(pane);
+    else if (!told) opts.scrollTo(at);
     if (!now.until && (told || !now.ref)) {
       now.until = Date.now() + SETTLE_MS;
-      if (!told && !pane && !el.classList.contains('strip-block')) opts.ring(el);
+      if (!told && (now.graph || (!pane && !el.classList.contains('strip-block')))) opts.ring(at);
     }
     placed();
   }
@@ -85,8 +88,9 @@ export function makePictureLink(opts) {
     var section = opts.section();
     if (!el || !section || el.closest('.round') !== section) return false;
     opts.ask.reveal(el);
-    if (which && el.classList.contains('strip-block')) opts.strip(el, which - 1);
-    now = { block: block, ref: which && frameOf(el) ? opts.figure(block, which) : null, until: 0 };
+    var strip = el.classList.contains('strip-block');
+    if (which && strip) opts.strip(el, which - 1);
+    now = { block: block, ref: which && frameOf(el) ? opts.figure(block, which) : null, graph: which && !strip && !frameOf(el) ? which : 0, until: 0 };
     place();
     if (now && typeof ResizeObserver === 'function') {
       now.sizes = new ResizeObserver(function () {

@@ -213,7 +213,7 @@ question. _Avoid_: wizard, slide.
 
 **Picture**: something to look at, known by its name: beside a question, one at a time, a Context
 item, an option's own block or preview, or Today; and in the Outline, every graph, Strip screen,
-option, comparison side and named figure of the Mission, a press on which shows it wherever it is.
+option, comparison side, titled stage and named figure of the Mission, a press on which shows it wherever it is.
 _Avoid_: tab, preview.
 
 **Today**: a question's picture of how the thing asked about looks now, the question's `today`

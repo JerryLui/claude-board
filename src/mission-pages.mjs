@@ -8,15 +8,19 @@ import { pictureFragment } from './picture-link.mjs';
 import { nameOfRound } from './round-name.mjs';
 import { stageMarks } from './stage-marks.mjs';
 
-/** The pictures and parts of one round's top-level `blocks`, in display order.
+const FENCED_GRAPH = /<pre class="mermaid">/g;
+
+/** The pictures and parts of one round's top-level `blocks`, in display order, `page` being
+ * what the round reads as (`nameOfRound`).
  *
  * A picture is `{ name, block }`, `block` the id of the block holding it: a diagram, a
- * rendered option or compare side, a question's `today`, a titled stage beside a question;
- * or `{ name, block, at }`, the screen `at` of a strip or the named figure `at` of a stage,
- * from 1. One nobody named is numbered by what it is ("Graph 2"), and a name the round
- * already has takes a number too ("Today 2"). A part is a name: a stage's own parts, or the
- * title of a block that is no stage. */
-function roundContents(blocks) {
+ * rendered option or compare side, a question's `today`, a titled stage beside a question or
+ * on its own, but not one that is the page itself (a go page's, a landing's, one marking
+ * parts); or `{ name, block, at }`, the screen `at` of a strip, the figure or loose graph `at`
+ * of a stage or the graph `at` drawn in a text, from 1. One nobody named is numbered by what
+ * it is ("Graph 2"), and a name the round already has takes a number too ("Today 2"). A part
+ * is a name: a stage's own parts, or the title of a block that is no stage. */
+function roundContents(blocks, page) {
   const pictures = [];
   const parts = [];
   const unnamed = { Graph: 0, Picture: 0 };
@@ -27,11 +31,11 @@ function roundContents(blocks) {
     taken.add(own);
     pictures.push({ name: own, block, ...(at ? { at } : {}) });
   };
+  const numbered = kind => `${kind} ${unnamed[kind] += 1}`;
   const drawn = (b, name) => {
     if (!b) return;
     if (b.kind !== 'html' && b.kind !== 'mermaid') return visit(b, false);
-    const kind = b.kind === 'mermaid' ? 'Graph' : 'Picture';
-    add(name || b.title || `${kind} ${unnamed[kind] += 1}`, b.id);
+    add(name || b.title || numbered(b.kind === 'mermaid' ? 'Graph' : 'Picture'), b.id);
   };
   const visit = (b, topLevel) => {
     if (!b) return;
@@ -39,9 +43,11 @@ function roundContents(blocks) {
     if (b.kind === 'html') {
       const names = stageMarks(b);
       if (topLevel) parts.push(...names.parts.map(p => p.name));
-      else if (b.title) add(b.title, b.id);
-      names.figures.forEach((f, i) => { if (topLevel || f.name !== b.title) add(f.name, b.id, i + 1); });
+      const whole = b.title && !(topLevel && (page || names.parts.length));
+      if (whole) add(b.title, b.id);
+      names.figures.forEach((f, i) => { if (!whole || f.name !== b.title) add(f.name || numbered('Graph'), b.id, i + 1); });
     }
+    if (b.kind === 'markdown') (String(b.html || '').match(FENCED_GRAPH) || []).forEach((_, i) => add(numbered('Graph'), b.id, i + 1));
     if (b.kind === 'strip') (b.shots || []).forEach((s, i) => add(s.title, b.id, i + 1));
     if (b.kind === 'question') {
       for (const c of b.context || []) visit(c, false);
@@ -73,15 +79,18 @@ export function roundFacts(rounds, blocks, questions, session) {
   const owed = new Set(owedRounds({ board: { rounds, session }, questions }));
   const byRound = new Map(rounds.map(r => [r.n, []]));
   for (const b of Array.isArray(blocks) ? blocks : []) byRound.get(b?.round)?.push(b);
-  return rounds.map(r => ({
-    ...r,
-    ...nameOfRound(r, questions),
-    open: r.status === 'open',
-    answered: r.status === 'sent',
-    waiting: roundWantsAnswer(r, questions),
-    owed: owed.has(r),
-    ...roundContents(byRound.get(r.n)),
-  }));
+  return rounds.map(r => {
+    const name = nameOfRound(r, questions);
+    return {
+      ...r,
+      ...name,
+      open: r.status === 'open',
+      answered: r.status === 'sent',
+      waiting: roundWantsAnswer(r, questions),
+      owed: owed.has(r),
+      ...roundContents(byRound.get(r.n), name.page),
+    };
+  });
 }
 
 /** Whether the PM said yes to a landing round: a merge question answered by its option 0. */
