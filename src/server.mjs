@@ -61,7 +61,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
 import { randomBytes, createHash } from 'node:crypto';
-import { readBoard, readBoardBlocks, readMission, writeBoard, writePage, readAsset, boardHome, boardSummaries, boardSummary, warnUnreadable, searchBoards, pruneStore, migrateMissions, writeBoardImages, readBoardImage, boardImagePath, SAFE_BOARD_ID } from './store.mjs';
+import { readBoard, readBoardBlocks, readMission, writeBoard, writePage, readAsset, boardHome, boardSummaries, boardSummary, warnUnreadable, searchBoards, pruneStore, migrateMissions, warmSummaries, writeBoardImages, readBoardImage, boardImagePath, SAFE_BOARD_ID } from './store.mjs';
 import { decodeSubmitImages, boardImageNames, imageContentType, IMAGE_NAME } from './images.mjs';
 import { ASSET_NAME, MERMAID_ASSET_NAME, SHARED_ASSETS, assetContentType } from './assets.mjs';
 import { createBrowserStreams, boardVersionOf } from './browser-stream.mjs';
@@ -609,6 +609,13 @@ function isLinkTap(req) {
   if (req.method !== 'GET' || h.origin !== undefined || isPrefetch(req)) return false;
   const told = ['sec-fetch-site', 'sec-fetch-mode', 'sec-fetch-dest', 'sec-fetch-user'].some(name => h[name] !== undefined);
   return !told || (h['sec-fetch-mode'] === 'navigate' && h['sec-fetch-dest'] === 'document');
+}
+
+/** Whether a read is drawn from every stored board, so it waits while a daemon just started
+ * reads them (`warmSummaries`) rather than reading the rest itself with every other request
+ * held up behind it. */
+function readsEveryBoard(req, pathname) {
+  return req.method === 'GET' && (isListPage(pathname) || /^\/(?:api\/(?:index\/rows|waiting|search|missions)$|track\/)/.test(pathname));
 }
 
 function isListPage(pathname) {
@@ -4124,7 +4131,7 @@ export function createRequestHandler({ home = boardHome(), secret: pinnedSecret,
     read: () => missionsCache.overview({ all: true }).missions,
     broadcast: key => broadcastMissions(streamHub, key),
   });
-  missionWatch.start();
+  let readAhead = null;
   // A caller-supplied instance (startServer's, below) is what makes pause/resume/reset/
   // settings and the boot-time clock share the ONE live setTimeout for this daemon —
   // two independent createPomodoro() instances against the same home would each arm
@@ -4214,6 +4221,8 @@ export function createRequestHandler({ home = boardHome(), secret: pinnedSecret,
       if (req.method === 'GET' && url.pathname === '/api/health') {
         return sendJson(res, 200, { ok: true, version: PKG_VERSION, daemon: DAEMON_ID, pid: process.pid });
       }
+
+      if (readAhead && readsEveryBoard(req, url.pathname)) await readAhead;
 
       if (awaySignIn || (req.method === 'GET' && parts[0] === 'auth' && parts.length === 2)) {
         return handleAuthHandoff(req, res, parts[1], handoffs, secret, url.pathname);
@@ -4481,6 +4490,17 @@ export function createRequestHandler({ home = boardHome(), secret: pinnedSecret,
     missionWatch.close();
     sessions.close();
   };
+  /** Reads the stored boards ahead, until `stopped()`, then starts the missions watch, whose
+   * first read is of every board. Called once the port is bound: on a large store the read
+   * takes seconds, and a daemon that listened after it would answer nothing meanwhile. */
+  requestHandler.start = stopped => {
+    readAhead = warmSummaries(home, stopped)
+      .catch(err => console.warn(`claude-board: the stored boards were not read ahead: ${(err && err.message) || err}`))
+      .then(() => {
+        readAhead = null;
+        if (!stopped()) missionWatch.start();
+      });
+  };
   return requestHandler;
 }
 
@@ -4558,6 +4578,7 @@ export function startServer({ home = boardHome(), port = Number(process.env.CLAU
         console.warn(`claude-board: mission records not migrated: ${(err && err.message) || err}`);
       }
       resolve({ server, port: server.address().port, home });
+      handler.start(() => !server.listening);
     });
   });
 }

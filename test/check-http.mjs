@@ -397,15 +397,9 @@ async function main() {
     assert.equal(clientA.status, 200);
     assert.equal(clientA.res.headers['content-type'], 'text/event-stream; charset=utf-8');
 
-    // Let several heartbeat intervals elapse with nothing pushed, proving the
-    // connection survives idle time rather than a proxy/timer dropping it. The
-    // initial `: connected` comment sent at subscribe time is deliberately NOT
-    // what this counts -- that would pass even with the interval itself removed.
-    // What's asserted is repeated `: heartbeat` comments arriving over time, which
-    // can only come from the recurring interval.
-    await sleep(SSE_HEARTBEAT_MS * 5);
-    const heartbeats = clientA.events.filter(e => e.comment === 'heartbeat');
-    assert.ok(heartbeats.length >= 2, `expected at least 2 interval heartbeats over ${SSE_HEARTBEAT_MS * 5}ms at a ${SSE_HEARTBEAT_MS}ms cadence, got ${heartbeats.length} (ablation: disabling the interval's write, while still opening the connection, drops this to 0)`);
+    // The `: connected` comment sent as a stream opens is left out: it comes with the
+    // interval itself gone. Two heartbeats can only be the interval's.
+    await waitFor(() => clientA.events.filter(e => e.comment === 'heartbeat').length >= 2, { timeoutMs: 10_000, what: 'a second heartbeat on an idle stream' });
     assert.ok(!clientA.res.destroyed, 'the SSE connection must still be open after surviving several heartbeat intervals');
 
     const pushRes = await fetch(`${base}/api/board`, {

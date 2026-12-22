@@ -31,6 +31,9 @@
 - **Show (ADR 179)**: a button on a go page and a landing that puts one part at a time on the whole
   screen for a colleague, leaving out the questions and what only you can clear. The arrow keys step,
   `T` adds how it is built, Escape goes back.
+- **A restarted board answers at once**: the daemon listens first and then reads the stored boards, a
+  file at a time, where it read all of them before it took a request. Flow, Boards and search wait for
+  that read; a board opens during it.
 - **Full size (ADR 181)**: a question's pictures, or a strip's screens, open together over the whole
   window, with their names, their parts, Pick and comments; Escape returns to the same place.
 - **Boards lists every mission, finished ones too (ADR 178)**, a line each, then the boards of no

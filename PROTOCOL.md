@@ -21,7 +21,7 @@ packet's `resolved`, redundant beside `lost`) is the shape of that exception.
 | `bin/launcher.c` | launchd entry point, compiled by `install.sh` into a signed app bundle that forks the daemon, so macOS TCC has an application of ours to attribute its file reads to. Also the two C functions both native click surfaces share: the board-URL scanner (`cb_is_board_url`) and the tab surfacer (`cb_surface_tab`) |
 | `bin/notify.m` | the bundle's `--notify` mode: one native notification, posted natively rather than through `osascript`. Its click serves the board through `cb_surface_tab` (`bin/launcher.c`), which does spawn `osascript` — to raise the tab the board is already open in rather than open a second one (ADR 93) |
 | `bin/menubar.m` | the bundle's `--menubar` mode: the macOS status item, forked beside the daemon as a second child of the launcher (ADR 72) |
-| `src/store.mjs` | board and mission JSON persistence: read, write, list, search, prune |
+| `src/store.mjs` | board and mission JSON persistence: read, write, list, search, prune, and the board summaries, which the daemon reads ahead, a file at a time, once it listens |
 | `src/board.mjs` | the model: id minting, block normalisation, rounds, packet assembly |
 | `src/picture-link.mjs` | one picture's address on its board's page, and the page's half that shows what it names, in its place |
 | `src/round-name.mjs` | `nameOfRound`: whether a round is a go page or a landing, by the name its post gave it or, without one, by what it asks and how its title ends. Pure and self-contained, so a page's script can carry it |
@@ -902,6 +902,10 @@ GET  /b/:boardId/<name>             one of the board's pasted images or thumbs (
                                     the same src is this route served and the stored file
                                     beside `pages/<boardId>.html` opened from Finder
 GET  /api/health                    { ok: true, version, daemon, pid }  (open: install.sh polls it)
+                                    Answers while a daemon just started still reads its
+                                    boards, which a read drawn from every one of them
+                                    (Flow, Boards, waiting, search, missions, a mission's
+                                    front page) waits for
 GET  /api/probe/documents           { ok: true } or { ok: false, code } -- whether macOS lets
                                     the daemon open a file under ~/Documents (install.sh asks
                                     it after the health gate). A code, never a name
@@ -2799,7 +2803,7 @@ from anything else that might postMessage this window (an extension, devtools, a
 | `click` | `{ ref, tag, text, time? }` | step path plus **raw** tag/text, never a composed hint. On a `<video>`, `text` is its identity (`aria-label`, else `title`, else empty) and `time` the whole second it shows |
 | `link` | `{ url }`, `{ top }` or `{ top, scrolled: true }` | `{ url }`: "the reviewer clicked this `http`/`https` address inside me", which the board opens in a new tab. `{ top }`, no `url`: "the reviewer clicked an in-page anchor I have nothing of my own to scroll to; its target sits this far down my viewport", which the board scrolls itself to. `{ top, scrolled: true }`: "I scrolled to an in-page anchor myself; its target now sits this far down my viewport", which the board scrolls to only if that spot is hidden: under its header, or within the same clearance of the window's bottom edge or past it (ADR 113 and 119, and "Links inside a stage" below) |
 | `positions` | `{ requestId, positions }` | response to `locate`: per requested ref, `{left, top}` in the frame's viewport coordinates (the element's own client rect), or `null` if the ref no longer resolves. Numbers and null only |
-| `height` | `{ height, view }` | the height this whole document needs to show with no vertical scrollbar, and `view`, its window's height when it measured (see below) |
+| `height` | `{ height, view, loaded }` | the height this whole document needs to show with no vertical scrollbar, `view`, its window's height when it measured (see below), and `loaded`, false while its pictures are still coming in. None is sent from a frame with no width, one inside a closed fold say |
 | `parts` | `{ parts, steps, headings? }` | where this page's parts (`data-part`) and Show steps (`data-bit`) stand: each a list of `{ top, height }`, in document order and in this document's pixels. Positions alone: the names, and what sits in a `data-own` or `data-hood` element, the board reads from the page it stored. `headings` is there only where no element is a part: the same for each `h1`, `h2` and `h3` with words in it. Sent by any stage that names one or has a heading, with the height report that finds a position changed, and again after each `mode` |
 | `key` | `{ key }` | "this navigation key was pressed while I hold the focus": `ArrowLeft`, `ArrowRight`, `ArrowUp`, `ArrowDown`, `Escape` or `t`. Not sent from a field, a player or an open dialog, with a modifier, or once the page has taken the key itself |
 | `scroll` | `{ top }` | "I am at this offset". Deduplicated on the last reported value |
@@ -2900,7 +2904,7 @@ the parent cannot observe it short of being told.
 | `band` | `{ top, bottom }` | the board's own chrome band, right now (ADR 59) |
 | `scroll` | `{ top }` | "put yourself at this offset" |
 | `scrollBy` | `{ delta }` | "move yourself this many pixels" — one forwarded wheel notch |
-| `height` | — | "report your height now". Sent by a question round's Download round to each stage of the round that has reported none: a frame the window does not show is given no animation frame, so its first report has not left. Sent too after a strip viewer's screen grows, until it answers from its new box |
+| `height` | — | "report your height now". Sent by a question round's Download round to each stage of the round that has reported none, or none since its pictures loaded, until it has or 5 seconds pass: a frame the window does not show is given no animation frame, so its first report has not left. Sent too after a strip viewer's screen grows, until it answers from its new box |
 | `picture` | `{ ref, ring }` | "bring the figure at this path under your top": opens what it is folded into, scrolls every box round it as an in-page anchor does, and answers with that anchor's `link`, by which the board scrolls the rest. `ring: true` rings it for a moment. Sent again as things above it settle, without the ring |
 | `fit` | `{ whole }` | `true` while the board draws the stage whole: a strip's screen in the viewer, or a stage whose box shows all of its latest report, fitted or opened, the phone's stacked screens among them. The stage then raises no vertical scrollbar of its own (a classic one raised while its box was short stays up after the box grows and narrows a picture scaled to the frame's width). `false` once it folds, is clipped at the cap or outgrows the box it opened to, when it puts the mock's own back. Sent each time the answer changes; a page board's stage is never sent it |
 | `diagrams` | `{ requestId, svgs }` | response to `mermaid`: one entry per requested source, in the same order — the rendered SVG as a string, or `null` for one the board could not draw |

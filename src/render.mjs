@@ -2498,8 +2498,11 @@ export function stageAgentScript(page = null) {
   function reportHeight() {
     // One Show step alone is not this page: the board keeps the height the page has.
     if (document.documentElement.hasAttribute('data-kit-show')) return;
+    // A frame the board does not lay out has no width: every word of it stands on a line of
+    // its own, and a height read then is of no page anyone sees.
+    if (window.innerWidth === 0) return;
     var h = measureHeight();
-    post({ type: 'height', height: h, view: window.innerHeight });
+    post({ type: 'height', height: h, view: window.innerHeight, loaded: document.readyState === 'complete' });
     reportParts(false);
     if (h === heightLast) return;
     heightLast = h;
@@ -2944,7 +2947,7 @@ export function stageAgentScript(page = null) {
       // The inbound half: the parent asking for a report now. A frame the
       // window does not show gets no animation frame and no ResizeObserver
       // delivery, so its first report has not left; a message still reaches
-      // it, and measuring lays the document out.
+      // it, and measuring lays the document out, if the board gave it a width.
       reportHeight();
       return;
     }

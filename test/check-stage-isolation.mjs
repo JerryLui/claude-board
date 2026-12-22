@@ -603,6 +603,11 @@ check('stage sizing: a stage outside a variant card fits the height its own docu
     clock.frame();
     assert.ok(!top.style.height && !context.style.height,
       'nothing may apply before the stage has had its own first layout');
+    top.contentWindow.innerWidth = 0;
+    clock.frames();
+    assert.ok(!top.style.height, 'nor from a frame the board does not lay out: its words would stand one to a line');
+    top.contentWindow.innerWidth = 640;
+    top.contentWindow.postMessage({ cb: 'cb-stage', type: 'height' });
     clock.frames();
   });
   assert.equal(top.style.height, `${450 + FRAME_EDGE}px`, 'a top-level stage must take its content height');

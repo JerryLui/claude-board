@@ -388,13 +388,13 @@ scroll (fitted, or opened) asks the board to scroll to the target instead, and e
 height re-asks the stage's pin positions, since a new box moves a centred or bottom-docked element
 with no scroll to notice it.
 
-**One Pull-out in the corner of every stage and diagram opens the lens** (ADR 120). A 28px button
+**One Pull-out in the corner of every stage and diagram opens it at full size** (ADR 120, 181). A 28px button
 in the frame's top-right corner, wherever the frame sits, is the only way in; it replaced the
-label-row and tools-row pills, which a stage inside a question never had at all. It opens the
-existing lens on the board page, which copies the stage's sandbox, so it adds no security surface.
+label-row and tools-row pills, which a stage inside a question never had at all. It shows
+the frame itself over the window, in the same sandbox, so it adds no security surface.
 It is always visible, never hover-only: nothing on the board hides until hover, and hover does not
 exist on touch. It hides while comment mode is on, so the artifact's own top-right corner stays a
-comment target (the stage lens is view-only), and it stays live on a sent round and in an archive,
+comment target, and it stays live on a sent round and in an archive,
 since opening a mock to read it is not an answer. Rejected: a corner button on stages only, on
 context stages only, and opening the stage in a new browser tab, which needs a new daemon address
 serving agent HTML and a security round of its own. The cost is the corner itself: the control

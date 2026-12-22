@@ -15,8 +15,9 @@
 //    one whose card opens a round posted after the last read's (`waiting`) joins it again,
 //    its session gone or not.
 //
-// The first read after start is the baseline and says nothing, so a restart never floods
-// the screen with every mission already waiting. A mission that moves on before its batch
+// The first read after start is the baseline, so a restart never floods the screen with
+// every mission already waiting. It comes once the daemon has read its boards, seconds after
+// the first post can, so a round posted in between is spoken there and nothing else is. A mission that moves on before its batch
 // speaks (a needs-you answered inside the window, or retired) leaves the batch. The Banner level's Off
 // silences the batch (ADR 106); the other levels are about which board a reviewer is
 // looking at, and a mission is not a board, so every On level speaks.
@@ -106,6 +107,7 @@ export function createMissionWatch({
   let flushTimer = null;
   let interval = null;
   let warned = false;
+  const madeAt = now();
 
   function warnOnce(what, err) {
     if (warned) return;
@@ -157,6 +159,9 @@ export function createMissionWatch({
     const next = new Map(views.map(v => [v.key, { view: v.view, gone: !!v.gone, updatedAt: v.updatedAt, waiting: v.waiting ?? null }]));
     if (seen === null) {
       seen = next;
+      for (const v of views) {
+        if (v.view === 'needs-you' && Date.parse(v.waiting?.postedAt) > madeAt) join(v.key, { name: nameOf(v), state: v.view }, t);
+      }
       return;
     }
     const joining = [];
