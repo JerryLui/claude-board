@@ -320,7 +320,7 @@ async function savedRound(board, theme) {
     const page = renderBoardPage(board).replace('<html ', `<html data-theme="${theme}" `);
     const document = loadSaving(page, stubs, { mermaid: drawingStub() });
     document.styleSheets = [{ cssRules: [{ cssText: interFaces }] }];
-    press(document.querySelector('.round-current .round-chips .round-download'));
+    press(document.querySelector('.corner-menu .round-download'));
     await waitFor(() => stubs.saved.length && stubs.saved[0].name, { what: 'the round\'s file' });
     const html = await stubs.saved[0].blob.text();
     return { html, file: parseHTML(html) };

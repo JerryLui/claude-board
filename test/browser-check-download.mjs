@@ -1483,7 +1483,7 @@ async function main() {
         for (const n of [1, 2, 3]) {
           await tab.evalPage(`document.querySelector('.outline-nav a[data-round="${n}"]:not([data-picture])').click()`);
           await tab.until(`document.querySelector('.round[data-round="${n}"]').classList.contains('round-current') && !document.querySelector('.round-current iframe[data-held]')`, `round ${n} in view, its stages in`);
-          files.push((await downloadFrom(send, onEvent, tab, ROUND_CLICK(n))).file);
+          files.push((await downloadFrom(send, onEvent, tab, `document.querySelector('.corner-menu .round-download').click()`)).file);
         }
         await tab.close();
         for (const width of [390, 1288]) {

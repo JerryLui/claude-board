@@ -13,7 +13,7 @@ import { parseHTML, StandInEvent } from './dom-stand-in.mjs';
 import { check, finish, pageHarness } from './support.mjs';
 import { goBlocks, landingBlocks, COMMAND } from './fixtures/kit-pages.mjs';
 
-const { loadBoard, loadBoardWithEventSource, enableCommentMode, withFetchCapture } = await pageHarness();
+const { loadBoard, loadBoardWithEventSource, enableCommentMode, withFetchCapture, click, computed } = await pageHarness();
 const posted = blocks => blocks.map(({ id: _id, ...block }) => block);
 const PICTURE = '<p>A picture of the shelf</p>';
 
@@ -83,6 +83,23 @@ check('a fill answers the same html with the kit or without it, by the name its 
     .map(f => [f.getAttribute('data-sha'), f.getAttribute('srcdoc').includes(kitStyle('go'))]);
   assert.deepEqual(fill([named]), [[named, true]]);
   assert.deepEqual(fill([bare]), [[bare, false]]);
+});
+
+check('a named page says its ids, its round and Download round in the corner menu alone; another round of its board says them in its header and over its blocks', () => {
+  const board = boardOf([{ kind: 'html', html: '<p>The page</p>' }, { kind: 'markdown', text: 'x' }], 'go');
+  addRound(board, { title: 'Later', blocks: [{ kind: 'markdown', text: 'y' }] });
+  const document = loadBoard(renderBoardPage(board));
+  const drawn = sel => document.querySelectorAll(sel).filter(el => {
+    for (let at = el; at; at = at.parentElement) if (computed(at, 'display') === 'none') return false;
+    return true;
+  });
+  const said = () => ({ ids: drawn('.board-head .meta').length, over: drawn('.round .round-label').map(el => el.textContent), downloads: drawn('.round .round-download').length, more: drawn('.corner-more').length });
+  assert.deepEqual(said(), { ids: 1, over: ['Round 2 · Later'], downloads: 1, more: 0 });
+  click(document.querySelector('.outline-nav a[data-round="1"]'));
+  assert.deepEqual(said(), { ids: 0, over: [], downloads: 0, more: 1 });
+  const line = document.querySelector('.corner-menu .corner-round');
+  assert.deepEqual([line.querySelector('.head-round-label').textContent, computed(line, 'display')], ['Round 1 · Lost books', 'block']);
+  assert.deepEqual(document.querySelectorAll('.corner-menu .corner-item').filter(el => !el.hasAttribute('data-proxy')).map(el => el.querySelector('.corner-item-label')?.textContent ?? el.textContent.trim()), ['Download round', 'Board', 'Thread']);
 });
 
 check('a named round of one stage is still a page of blocks, not a full-window page board', () => {
