@@ -1165,8 +1165,9 @@ const LONG_PROMPT_CHARS = 110;
  * question inside another block stays part of it. */
 function asksInPage(block, board) {
   const round = board.rounds.find(r => r.n === block.round);
-  if (!asksOnPages(round, board.blocks) || !board.blocks.some(b => b.id === block.id)) return null;
-  return { first: board.blocks.find(b => b.round === round.n).id === block.id };
+  const together = board.blocks.filter(b => b.round === block.round);
+  if (!together.some(b => b.id === block.id) || !asksOnPages(round, together)) return null;
+  return { first: together[0].id === block.id };
 }
 
 /** One of a question's pictures (src/question-page.mjs's `picturesOf`), drawn for the pane
@@ -3339,11 +3340,11 @@ export function boardForClient(board, resolvedComments, { stageHtml = false } = 
   if (!stageHtml) {
     const topLevel = new Set(client.blocks);
     client.blocks = mapStages(client.blocks, block => {
-      const { html, ...stage } = block;
-      const marks = stageMarks(html);
-      const headings = !topLevel.has(block) && !marks.parts.length ? stageHeadings(html) : [];
-      if (headings.length) marks.headings = headings;
-      return Object.values(marks).some(named => named.length) ? { ...stage, marks } : stage;
+      const { html: _html, ...stage } = block;
+      const named = stageMarks(block);
+      const headings = !topLevel.has(block) && !named.parts.length ? stageHeadings(block) : [];
+      const marks = headings.length ? { ...named, headings } : named;
+      return Object.values(marks).some(names => names.length) ? { ...stage, marks } : stage;
     });
   }
   return client;
@@ -3768,9 +3769,7 @@ export function renderBlock(block, board, commentsByBlock, historical = false, f
  * one from its question or title keeps the look it was posted in. */
 function roundPageName(board, n) {
   const round = n === undefined ? null : (board.rounds || []).find(r => r.n === n);
-  if (!round) return null;
-  const { page, named } = nameOfRound(round, []);
-  return named ? page : null;
+  return round && PAGE_NAMES.includes(round.page) ? round.page : null;
 }
 
 function renderNamedBlock(block, board, commentsByBlock, historical, page) {
@@ -3882,9 +3881,9 @@ export function renderRoundSection(board, roundN, commentsByBlock) {
   //
   // A named round draws its page's mark itself; one only read as a go page or a landing says
   // so here, and the header shows the mark for the round on screen (src/styles.mjs).
-  const { page: read, named } = round ? nameOfRound(round, board.blocks) : {};
+  const { page: read, named } = round ? nameOfRound(round, blocksForRound) : {};
   const readAs = read && !named ? ` data-read="${read}"` : '';
-  const asks = asksOnPages(round, board.blocks);
+  const asks = asksOnPages(round, blocksForRound);
   const lead = asks && blocksForRound.some(b => b.kind !== 'question');
   const roundLabel = fullpage ? '' : `
   <div class="round-chips"><div class="round-label">${escHtml(label)}</div>${ROUND_DOWNLOAD_BUTTON}</div>`;
@@ -4133,6 +4132,8 @@ export function renderBoardPage(board, { stageHtml = false, outline = null } = {
     ...(asking ? ['asks-page'] : []),
     ...(split ? ['asks-split'] : []),
   ];
+  const { page: initialPage, named: initialNamed } = initialRound ? nameOfRound(initialRound, board.blocks) : {};
+  const bodyPage = initialPage ? ` data-round-${initialNamed ? 'page' : 'read'}="${initialPage}"` : '';
   return `<!doctype html>
 <html lang="en"${asking ? ' data-outline="slim"' : ''}>
 <head>
@@ -4145,7 +4146,7 @@ ${faviconLink}
 <script>${outlineBootScript}</script>
 <link rel="stylesheet" href="${STYLE_ASSET}">
 </head>
-<body${bodyClasses.length ? ` class="${bodyClasses.join(' ')}"` : ''}>
+<body${bodyClasses.length ? ` class="${bodyClasses.join(' ')}"` : ''}${bodyPage}>
 <div class="page-frame">
 ${outlineShell(initialOutline)}
 <div class="board-shell">

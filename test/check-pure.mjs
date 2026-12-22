@@ -10950,4 +10950,9 @@ check('roundPostedBy refuses a round with no recorded poster for a post naming a
   assert.equal(roundPostedBy(posted, posted.rounds[0], ref), true);
 });
 
+check('no rule asks the page itself what stands anywhere inside it, which has a browser style and lay the page out again at every label Mermaid measures', () => {
+  const asks = styles.match(/(?::root|\bhtml|\bbody)(?:\[[^\]]*\])*:has\((?!\s*>)[^{]*/g) || [];
+  assert.deepEqual(asks, [], 'say it on <body> (a class, an attribute) or ask its children alone (:has(> ...))');
+});
+
 await finish('pure');

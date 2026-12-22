@@ -25,6 +25,7 @@ Tooling traps in this repo. Read before fighting something; append when somethin
 - [A backtick inside a template-literal payload ends the whole file](#a-backtick-inside-a-template-literal-payload-ends-the-whole-file)
 - [Readonly is locked twice — CSS and JS — and reusing chrome inherits both](#readonly-is-locked-twice--css-and-js--and-reusing-chrome-inherits-both)
 - [`100vw` is wider than the page whenever the page actually scrolls](#100vw-is-wider-than-the-page-whenever-the-page-actually-scrolls)
+- [A `:has()` on `body` or `:root` that looks all the way down costs seconds](#a-has-on-body-or-root-that-looks-all-the-way-down-costs-seconds)
 
 ### The stylesheet and the markup are checked against each other
 
@@ -254,6 +255,18 @@ trick in a real browser, on a page long enough to actually need a scrollbar — 
 one case that matters is also the one no automated check here can produce.
 
 ---
+
+### A `:has()` on `body` or `:root` that looks all the way down costs seconds
+
+`body:has(.round-current[data-page="go"])::before { ... }` paints a page's light, and any
+element added anywhere under `<body>` may now match it, so each insertion has the browser
+style the page again. Mermaid adds a label, measures it and adds the next, hundreds of
+times a diagram: with three such rules each measure took 13 ms on a board of 14,000
+elements against 0.02 ms without, and going to a round of diagrams took 11 s against 0.5 s
+(2026-12-22, headless). `:root:has(body.asks-page)` does it too, at 0.3 ms a
+rule: it looks for a `body` at any depth. So the page says what it is on `<body>` (a class,
+`data-round-page`), or the rule asks its children alone, `:root:has(> body.asks-page)`.
+`test/check-pure.mjs` refuses the rest; `test/browser-check-speed.mjs` measures it.
 
 ## The DOM stand-in's ceilings, and what needs a real browser
 

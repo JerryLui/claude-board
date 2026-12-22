@@ -2,10 +2,10 @@
 // `GET /api/index/rows`, the poll every open Boards view runs each fifteen seconds (ADR 77),
 // and `GET /boards` read it. The rows hang on the board summaries (src/store.mjs
 // `boardSummaries`), the missions overview Flow draws and the clock, which moves them only
-// when an awaited round's wait lapses. So an answer is reused while every summary's stamp and
-// the overview are the ones it was built from and the soonest such lapse is still ahead.
+// when an awaited round's wait lapses. So an answer is reused while every stored file and
+// every mission's view are as when it was built and the soonest such lapse is still ahead.
 
-import { boardHome, boardSummaries, listMissions, searchBoards } from './store.mjs';
+import { boardHome, searchBoards } from './store.mjs';
 import { roundIsAwaitedOpen } from './badge.mjs';
 import { boardsLines, renderBoardsList } from './boards-list.mjs';
 
@@ -25,26 +25,36 @@ function soonestLapse(summaries) {
   return soonest;
 }
 
-/** The rows over `home`: `rows(query)` answers what `build` (`renderBoardsList`) makes of
- * them. `overview()` answers the missions overview, the same object while no mission
- * changed, or null when it cannot be read: then every board is listed as one outside a
- * mission, so none goes missing. */
-export function createIndexRows({ home = boardHome(), overview, now = Date.now, build = renderBoardsList } = {}) {
-  let held = { print: null, until: -Infinity };
+/** The missions overview of `look`, or null when it cannot be read. */
+function overviewOf(look) {
+  try {
+    return look.overview({ steps: true });
+  } catch (err) {
+    console.error(`claude-board: the missions could not be read for the Boards view: ${(err && err.message) || err}`);
+    return null;
+  }
+}
+
+/** The rows over `home`: `rows(query, look)` answers what `build` (`renderBoardsList`) makes
+ * of `look`, the request's own look at the stores (src/missions-cache.mjs `look`). With an
+ * overview that cannot be read every board is listed as one outside a mission, so none goes
+ * missing. */
+export function createIndexRows({ home = boardHome(), now = Date.now, build = renderBoardsList } = {}) {
+  let held = { files: null, until: -Infinity };
   return {
-    rows(query = '') {
+    rows(query, look) {
       const nowMs = now();
-      const summaries = boardSummaries(home, nowMs);
-      const missions = overview();
-      const print = summaries.map(s => `${s.id}:${s.stamp}`).join('|');
-      if (held.print !== print || held.missions !== missions || nowMs >= held.until) {
-        const lines = boardsLines({ records: missions ? listMissions(home) : [], views: missions?.missions, summaries });
-        held = { print, missions, lines, until: soonestLapse(summaries), byQuery: new Map() };
+      const missions = overviewOf(look);
+      const files = look.files();
+      const views = missions && JSON.stringify(missions.missions);
+      if (held.files !== files || held.views !== views || nowMs >= held.until) {
+        const lines = boardsLines({ records: missions ? look.records() : [], views: missions?.missions, summaries: look.boards });
+        held = { files, views, lines, until: soonestLapse(look.boards), byQuery: new Map() };
       }
       let html = held.byQuery.get(query);
       if (html === undefined) {
         if (held.byQuery.size >= HELD_SEARCHES) held.byQuery.clear();
-        html = build({ lines: held.lines, query, hits: searchBoards(query, home, summaries), now: nowMs });
+        html = build({ lines: held.lines, query, hits: searchBoards(query, home, look.boards), now: nowMs });
         held.byQuery.set(query, html);
       }
       return html;

@@ -37,7 +37,7 @@ function roundContents(blocks) {
     if (!b) return;
     if (b.kind === 'mermaid') drawn(b);
     if (b.kind === 'html') {
-      const names = stageMarks(b.html);
+      const names = stageMarks(b);
       if (topLevel) parts.push(...names.parts.map(p => p.name));
       else if (b.title) add(b.title, b.id);
       names.figures.forEach((f, i) => { if (topLevel || f.name !== b.title) add(f.name, b.id, i + 1); });

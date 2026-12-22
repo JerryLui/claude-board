@@ -770,9 +770,9 @@ body.readonly .round-download, body.readonly [data-lens="download"], body.readon
 .bare-tools:focus-within, body.comment-mode .bare-tools { opacity: 1; pointer-events: auto; }
 .round-named .round-label { background: none; border: 0; padding: 0; letter-spacing: 0; text-transform: none; font-size: 13px; font-weight: 500; color: var(--muted); }
 .round-named .round-end .line { visibility: hidden; }
-body:has(.round-current.round-named)::before { position: absolute; height: 560px; }
-body:has(.round-current[data-page="go"])::before { background: radial-gradient(900px 460px at 14% -8%, var(--go-glow), transparent 72%); }
-body:has(.round-current[data-page="landing"])::before { background: radial-gradient(900px 460px at 14% -8%, var(--land-glow), transparent 72%); }
+body[data-round-page]::before { position: absolute; height: 560px; }
+body[data-round-page="go"]::before { background: radial-gradient(900px 460px at 14% -8%, var(--go-glow), transparent 72%); }
+body[data-round-page="landing"]::before { background: radial-gradient(900px 460px at 14% -8%, var(--land-glow), transparent 72%); }
 
 .md-content h1, .md-content h2, .md-content h3, .md-content h4 { font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; margin: 1.1em 0 0.5em; }
 .md-content > :first-child { margin-top: 0; }
@@ -2991,8 +2991,8 @@ body.readonly .outline-home { display: none; }
 .page-mark-icon { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; background: currentColor; }
 .page-mark-icon svg { color: var(--bg); }
 .board-head-ident .page-mark { float: left; min-height: 32px; margin-right: 12px; }
-body:has(.round-current[data-read="go"]) .board-head-ident .page-mark[data-page="go"],
-body:has(.round-current[data-read="landing"]) .board-head-ident .page-mark[data-page="landing"] { display: inline-flex; }
+body[data-round-read="go"] .board-head-ident .page-mark[data-page="go"],
+body[data-round-read="landing"] .board-head-ident .page-mark[data-page="landing"] { display: inline-flex; }
 
 /* --- width: one centred column for a round's cards, its title and meta line ---
    '.board-shell' runs as wide as the window (up to 2560px). Under 1440px the
@@ -3458,7 +3458,7 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
 .ask-full:hover { background: var(--accent-soft); }
 
 /* the bar's height where it stands, in one row or two */
-:root:has(body.asks-page) { --head-clear: 62px; }
+:root:has(> body.asks-page) { --head-clear: 62px; }
 body.asks-page::before { content: none; }
 body.asks-page:not(.page-board) .board-shell { display: flex; flex-direction: column; box-sizing: border-box; min-height: 100vh; min-height: 100dvh; }
 body.asks-page:not(.page-board) .board-head { position: static; margin-bottom: 0; background: none; backdrop-filter: none; }
@@ -3545,7 +3545,7 @@ body.asks-page .round-asks:not(.asks-lead) > .block:not(.ask-question) { positio
 
 @media (min-width: 1000px) {
   /* both, so the body clips what a library leaves under the page and the window has none to scroll */
-  :root:has(body.asks-split), body.asks-split { overflow: hidden; }
+  :root:has(> body.asks-split), body.asks-split { overflow: hidden; }
   body.asks-split { position: relative; height: 100vh; height: 100dvh; min-height: 0; }
   body.asks-split:not(.page-board) .board-shell { height: 100vh; height: 100dvh; padding-bottom: 0; overflow: hidden; }
   body.asks-page .round-asks > .ask-question.has-pictures { display: grid; grid-template-columns: clamp(340px, 26vw, 440px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); align-items: stretch; gap: 28px; }
@@ -3560,7 +3560,7 @@ body.asks-page .round-asks:not(.asks-lead) > .block:not(.ask-question) { positio
   body.asks-page:not(.page-board) .send-bar { flex-wrap: wrap; gap: 8px; }
   body.asks-page .ask-steps { flex: 1 0 100%; }
   body.asks-page .send-bar .questions-left-pill { margin-right: auto; }
-  :root:has(body.asks-page) { --head-clear: 110px; }
+  :root:has(> body.asks-page) { --head-clear: 110px; }
 }
 @media (max-width: 560px) {
   body.asks-page:not(.page-board) .send-bar { top: calc(60px + env(safe-area-inset-top, 0px)); padding-bottom: 16px; }
@@ -3569,7 +3569,7 @@ body.asks-page .round-asks:not(.asks-lead) > .block:not(.ask-question) { positio
   body.asks-page .send-bar .questions-left-pill { display: none; }
   body.asks-page .send-bar :is(.btn-send, .btn-discuss), .ask-step, .ask-tab { min-height: 44px; }
   body.asks-page .send-bar .send-status { margin: 0; }
-  :root:has(body.asks-page) { --head-clear: 174px; }
+  :root:has(> body.asks-page) { --head-clear: 174px; }
   .asks-page .ask-question .question-prompt { font-size: 23px; }
   .ask-full { width: 44px; padding: 0; justify-content: center; }
   .ask-full > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

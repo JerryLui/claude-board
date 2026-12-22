@@ -368,7 +368,7 @@ export const FULL_CSS = `
 /* --- full size (src/full-size.mjs): a question's pictures or a strip's screens over the whole window --- */
 body.full-size { --fs-top: calc(64px + env(safe-area-inset-top, 0px)); --fs-side: 18px; --fs-foot: calc(18px + env(safe-area-inset-bottom, 0px)); }
 body.full-size.fs-has-parts { --fs-side: 224px; }
-:root:has(body.full-size) { overflow: hidden; }
+:root:has(> body.full-size) { overflow: hidden; }
 /* hidden in its place, so the page comes back as it was left */
 body.full-size > :not(.fs-bars), body.full-size .outline-open, body.full-size .notice { visibility: hidden; }
 body.full-size .fs-on { visibility: visible; position: fixed; z-index: 1; inset: var(--fs-top) var(--fs-side) var(--fs-foot) 18px; width: auto; height: auto; max-width: none; max-height: none;

@@ -9,6 +9,28 @@
 
 import { attrValue, elementText, figureName, htmlBodyRootFrom, stepsToPath } from './anchor.mjs';
 
+// What was read of a stage's html, by its block's stored `sha`, which names the html: a page
+// view asks it of every stage of its board, megabytes to parse. Names alone are held, for so
+// many stages, then all are let go. Every reader is handed the same object, so none writes to it.
+const readBySha = new Map();
+const HELD_READS = 4096;
+
+/** What `read(html)` makes of `html`, read once per `sha` when it has one. */
+function bySha(read, html, sha) {
+  if (!sha) return read(html);
+  const key = `${read.name}:${sha}`;
+  let names = readBySha.get(key);
+  if (!names) {
+    if (readBySha.size >= HELD_READS) readBySha.clear();
+    readBySha.set(key, names = read(html));
+  }
+  return names;
+}
+
+/** The names in an html block's stage: `marks` (`readMarks`) and `headings` (`readHeadings`). */
+export const stageMarks = ({ html, sha }) => bySha(readMarks, html, sha);
+export const stageHeadings = ({ html, sha }) => bySha(readHeadings, html, sha);
+
 const NAMES_SOMETHING = /data-(?:part|bit)|<figure|mermaid/i;
 
 /** `{ parts, steps, figures, graphs }`, each in document order. A part (`data-part`) and a
@@ -18,7 +40,7 @@ const NAMES_SOMETHING = /data-(?:part|bit)|<figure|mermaid/i;
  * anchor path and name of each figure that has one, and the anchor path of each
  * `<pre class="mermaid">` with its figure's name or 'Graph'. A stage naming nothing is told apart by a plain search,
  * since one can run to megabytes of inlined images. */
-export function stageMarks(html) {
+function readMarks(html) {
   const marks = { parts: [], steps: [], figures: [], graphs: [] };
   if (typeof html !== 'string' || !NAMES_SOMETHING.test(html)) return marks;
   const open = htmlBodyRootFrom(html).children
@@ -44,7 +66,7 @@ export function stageMarks(html) {
 /** The headings of a stage's page, h1 to h3 and in document order: what its parts are called
  * at full size when it marks none itself. As the stage's own script counts them: one with no
  * words is left out, and so is what a browser keeps out of the document. */
-export function stageHeadings(html) {
+function readHeadings(html) {
   const names = [];
   if (typeof html !== 'string' || !/<h[1-3]/i.test(html)) return names;
   const open = [...htmlBodyRootFrom(html).children].reverse();

@@ -6866,6 +6866,16 @@ export const ui = `
     // ordinary column back with no reload.
     document.body.classList.toggle('page-board', isPageRound(blocksOfRound(currentRound), roundEntry(currentRound)));
 
+    // What the round's section says it is, said on <body> for the rules that dress the
+    // board round it. A 'body:has(.round-current...)' rule would have the browser lay the
+    // whole page out again at each measure Mermaid takes: seconds for a page of diagrams.
+    var section = roundSectionEl(currentRound);
+    ['page', 'read'].forEach(function (what) {
+      var says = section && section.getAttribute('data-' + what);
+      if (says) document.body.setAttribute('data-round-' + what, says);
+      else document.body.removeAttribute('data-round-' + what);
+    });
+
     // ADR 98: the comment-mode toggle follows the page it's ON, not the board --
     // a thread can hold a Commentable round next to an all-question one, and
     // flipping between them has to re-decide the toggle exactly like it
@@ -7695,7 +7705,6 @@ export const ui = `
     var drafts = { forms: [], comments: 0, images: 0, loading: 0 };
     qsa('.comment-form', document).forEach(function (form) {
       var id = form.getAttribute('data-block-id');
-      if (roundOfBlockEl(id) !== n || afterReads['comment:' + id]) return;
       var input = form.querySelector('input[type=text]');
       var text = input ? String(input.value || '').trim() : '';
       var images = draftImages['comment:' + id] || [];
@@ -7703,6 +7712,7 @@ export const ui = `
       var editingId = form.getAttribute('data-editing-id');
       var editing = editingId ? pendingComments.find(function (c) { return String(c.id) === editingId; }) : null;
       if (!text && !images.length && !reading) return;
+      if (roundOfBlockEl(id) !== n || afterReads['comment:' + id]) return;
       if (editing) {
         if (text === editing.text && sameImages(images, editing.images || []) && !reading) return;
         drafts.comments++;

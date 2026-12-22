@@ -3399,13 +3399,13 @@ function playPreview(cue) {
  * client's wall clock is not the daemon's, and one that computes an offset once from a
  * response it already had to make can then reason about every deadline the daemon mints
  * without ever trusting its own `Date.now()`. */
-function handleWaiting(req, res, waiting, missions) {
-  const rows = waiting.rows();
+function handleWaiting(req, res, waiting, look) {
+  const rows = waiting.rows(look.boards);
   return sendJson(res, 200, {
     // The status item's mission counts (ADR 72's client draws them) and the home bar's two. A
     // missions read that fails drops them and keeps the waiting list.
-    ...missionCounts(missions),
-    ...barCounts(missions, rows),
+    ...missionCounts(look),
+    ...barCounts(look, rows),
     // The `url` is the one field built per request rather than cached with the row:
     // it comes off the `Host` this request arrived with (see `boardUrl`), which is
     // right for a URL handed straight back to the caller that sent it -- and wrong to
@@ -3450,7 +3450,7 @@ function missionCounts(missions) {
 /** Every round in the store still waiting for an answer, newest board first, off the board
  * summaries (src/store.mjs `boardSummaries`): `GET /api/waiting` (the status item's fixed
  * 15 s poll), the home bar's counts and the count every post, submit, abandon and expiry
- * publishes. A read parses only the board files that changed since the last one, and a
+ * publishes. A read, of the `boards` handed in when the request has read them (src/missions-cache.mjs `look`), parses only the board files that changed since the last one, and a
  * round whose wait lapsed since reads unawaited at this read, with no write behind it.
  *
  * `stamp` is `updatedAt` or the empty string, never `String(...)`: a missing `updatedAt`
@@ -3473,7 +3473,7 @@ function createWaitingRows(home) {
     stamp: typeof board.updatedAt === 'string' ? board.updatedAt : '',
   }));
   return {
-    rows: () => boardSummaries(home).flatMap(rowsFor).sort((a, b) => b.stamp.localeCompare(a.stamp)),
+    rows: (boards = boardSummaries(home)) => boards.flatMap(rowsFor).sort((a, b) => b.stamp.localeCompare(a.stamp)),
   };
 }
 
@@ -3993,9 +3993,10 @@ function onYouFor(overview, rows, home) {
  * read from its record, and a linked board that will not read leaves the page without it. */
 function handleFrontPage(res, key, { front, parts, home, missionsCache, sessions, waitingCache }) {
   if (!SAFE_MISSION_KEY.test(key)) return sendText(res, 404, 'mission not found');
+  const look = missionsCache.look();
   let view;
   try {
-    view = missionsCache.overview({ steps: true }).missions.find(m => m.key === key);
+    view = look.overview({ steps: true }).missions.find(m => m.key === key);
   } catch (err) {
     console.error(`claude-board: the missions could not be read for a front page: ${(err && err.message) || err}`);
   }
@@ -4022,7 +4023,7 @@ function handleFrontPage(res, key, { front, parts, home, missionsCache, sessions
   const graph = pages.go && readable(id => roundGraph(readBoardBlocks(id, home), pages.go.n))({ id: pages.go.board });
   if (parts) return sendJson(res, 200, { parts: frontParts({ view, pages, graph }), session: sessionOf(view), outline });
   const pomodoroEnabled = readPomodoroDoc(home).settings.enabled !== false;
-  const counts = barCounts(missionsCache, waitingCache.rows());
+  const counts = barCounts(look, waitingCache.rows(look.boards));
   return sendHtml(res, 200, renderFrontPage({ view, pages, graph, outline, counts, pomodoroEnabled }), { 'content-security-policy': INDEX_CSP });
 }
 
@@ -4114,17 +4115,7 @@ export function createRequestHandler({ home = boardHome(), secret: pinnedSecret,
   const missionsCache = createMissionsCache({ home, sessions });
   // The Boards list's rows, per search, for `GET /api/index/rows` and `GET /boards`, over the
   // overview Flow draws.
-  const indexRows = createIndexRows({
-    home,
-    overview: () => {
-      try {
-        return missionsCache.overview({ steps: true });
-      } catch (err) {
-        console.error(`claude-board: the missions could not be read for the Boards view: ${(err && err.message) || err}`);
-        return null;
-      }
-    },
-  });
+  const indexRows = createIndexRows({ home });
   // Which mission each session is bound to, off the records alone (src/bindings.mjs): the
   // binding route and a board post's link read it.
   const bindings = createBindingIndex({ home });
@@ -4252,14 +4243,15 @@ export function createRequestHandler({ home = boardHome(), secret: pinnedSecret,
         // pomodoro-shaped reaches the reader one round trip later
         // (src/pomodoro-widget.mjs's own header comment).
         const pomodoroEnabled = readPomodoroDoc(home).settings.enabled !== false;
-        const rows = waitingCache.rows();
-        const counts = barCounts(missionsCache, rows);
+        const look = missionsCache.look();
+        const rows = waitingCache.rows(look.boards);
+        const counts = barCounts(look, rows);
         if (url.pathname === '/' || url.pathname === '/flow') {
           // A missions store that cannot be read draws an empty Flow rather than failing the
           // landing page; the page's live re-read then gets `/api/missions`'s error.
           let overview;
           try {
-            overview = missionsCache.overview({ steps: true });
+            overview = look.overview({ steps: true });
           } catch (err) {
             console.error(`claude-board: the missions could not be read for the home page: ${(err && err.message) || err}`);
             overview = emptyMissionsOverview();
@@ -4270,7 +4262,7 @@ export function createRequestHandler({ home = boardHome(), secret: pinnedSecret,
           });
         }
         const query = url.searchParams.get('q') || '';
-        const rowsHtml = indexRows.rows(query);
+        const rowsHtml = indexRows.rows(query, look);
         // INDEX_CSP, not the board CSP: the search box is a plain GET form back to
         // this same route, and `form-action 'none'` makes the browser refuse to
         // submit it. See render.mjs's comment on INDEX_CSP.
@@ -4295,14 +4287,14 @@ export function createRequestHandler({ home = boardHome(), secret: pinnedSecret,
       // reads lapsed on this one.
       if (req.method === 'GET' && url.pathname === '/api/index/rows') {
         const query = url.searchParams.get('q') || '';
-        return sendJson(res, 200, { html: indexRows.rows(query) });
+        return sendJson(res, 200, { html: indexRows.rows(query, missionsCache.look()) });
       }
 
       // Beside `/api/search` because it is the same kind of thing: a read across the store,
       // answered as JSON to a client with no page. See handleWaiting for why it is not on
       // `isOpenRoute` and why it returns everything rather than a client's first few.
       if (req.method === 'GET' && url.pathname === '/api/waiting') {
-        return handleWaiting(req, res, waitingCache, missionsCache);
+        return handleWaiting(req, res, waitingCache, missionsCache.look());
       }
 
       // The daemon-wide stream (ticket 01): timer, settings and waiting-count changes, for
@@ -4425,8 +4417,9 @@ export function createRequestHandler({ home = boardHome(), secret: pinnedSecret,
       // holding the cookie reads it through gate 4 above.
       if (req.method === 'GET' && url.pathname === '/api/missions') {
         try {
+          const look = missionsCache.look();
           const asked = { all: url.searchParams.get('all') === '1', steps: url.searchParams.get('steps') === '1' };
-          return sendJson(res, 200, overviewFor(req, missionsCache.overview(asked), { sessions, home, rows: waitingCache.rows() }));
+          return sendJson(res, 200, overviewFor(req, look.overview(asked), { sessions, home, rows: waitingCache.rows(look.boards) }));
         } catch (err) {
           // Not an empty list: a reader told "no missions" would act on it. The page keeps
           // the columns it has on a failed read.

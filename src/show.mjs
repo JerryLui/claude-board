@@ -370,8 +370,8 @@ body.showing:has(.show-cur.strip-block)::before { background: none; }
 .show-key[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
 .show-key kbd { font: 600 12.5px ui-monospace, "SF Mono", Menlo, monospace; padding: 2px 7px; border-radius: 6px; background: var(--panel-3); color: var(--ink-2); }
 .show-said { position: absolute; top: 0; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-body:has(.round-current[data-page="go"]) .show-bars { --show-k: var(--go); }
-body:has(.round-current[data-page="landing"]) .show-bars { --show-k: var(--land); }
+body[data-round-page="go"] .show-bars { --show-k: var(--go); }
+body[data-round-page="landing"] .show-bars { --show-k: var(--land); }
 @media (min-width: 1600px) { .show-names button { font-size: 16px; } .show-names.show-many button:not([aria-current]) { font-size: 0; } }
 @media (max-width: 620px) {
   .show-names, .show-foot { padding-inline: 16px; }
