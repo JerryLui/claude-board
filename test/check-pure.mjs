@@ -782,7 +782,7 @@ check('the comment-mode toggle wears the exact same glyph as the whole-block com
     'the toggle and the whole-block comment button must share the exact same glyph -- one source (COMMENT_ICON), not two spellings of "comment"');
 });
 
-check('ADR.md entry 42: no #round-badge/.round-badge element renders anywhere, on an ordinary board or a page board, the pager dock names the round instead, and the header only in its phone state line', () => {
+check('ADR.md entry 42: no #round-badge/.round-badge element renders anywhere, on an ordinary board or a page board, and the header names the round only in its phone state line', () => {
   const ordinary = createBoard({ title: 'AC 12 ordinary', blocks: [{ kind: 'markdown', text: '# hi' }] });
   addRound(ordinary, { blocks: [{ kind: 'markdown', text: '# second round' }] });
   const ordinaryHtml = renderBoardPage(ordinary);
@@ -800,10 +800,7 @@ check('ADR.md entry 42: no #round-badge/.round-badge element renders anywhere, o
   // condensed state. The live scroll-driven transition itself, on a page
   // board, is exercised in test/check-page-board.mjs.
 
-  // AC 12's second half: the pager dock, not the header, is where a round is
-  // still named -- confirmed here rather than assumed, so this check would
-  // fail if that naming vanished too rather than just moving.
-  // The one exception is the phone header's state line (ADR.md entry 40), drawn
+  // The header names no round: the outline does. The one exception is the phone header's state line (ADR.md entry 40), drawn
   // at 560px and under only, where the header scrolls away with the page.
   const headerMatch = ordinaryHtml.match(/<header class="board-head">[\s\S]*?<\/header>/);
   assert.ok(headerMatch, 'setup failure: no <header class="board-head"> found');
@@ -814,10 +811,6 @@ check('ADR.md entry 42: no #round-badge/.round-badge element renders anywhere, o
   const doc = parseHTML(ordinaryHtml);
   assert.equal(resolveComputedProperty(styles, doc.querySelector('.head-round'), true, 'display'), 'none',
     'and the state line that does is drawn on a phone only');
-  const captionMatch = ordinaryHtml.match(/<div class="round-pager-caption"[^>]*>([^<]*)<\/div>/);
-  assert.ok(captionMatch, 'setup failure: no .round-pager-caption rendered');
-  assert.match(captionMatch[1], /round\s*\d/i,
-    'the pager dock\'s own caption must still name the round -- proving the naming moved to the dock rather than disappearing entirely');
 });
 
 // The waiting signal, src/badge.mjs's own two-
@@ -4067,15 +4060,16 @@ check('mode detection is synchronous, from the document\'s own protocol -- never
   // downloadMock's read of the board's own diagram library beside the page,
   // under the name the mock's stage carries (src/round-export.mjs's
   // stageOwnSource takes no name of any other shape), written into a saved
-  // mock that draws a diagram, and refreshRoundTrack's read of the linked work's
-  // track bar alone, on each missions event. Any ninth is a
+  // mock that draws a diagram, and makeOutline's read of the outline alone
+  // (src/outline.mjs), on each change to a board it lists. Any ninth is a
   // network call nobody has justified -- in particular, mode detection must
   // never become a probe to the daemon.
   const fetchCalls = [...ui.matchAll(/fetch\(([^)]*)/g)].map(m => m[1]);
   assert.equal(fetchCalls.length, 8, `expected exactly the two submit fetches, the three reads of the board, the attended report, the activity report and the diagram library's read, found ${fetchCalls.length}`);
   const submitCalls = fetchCalls.filter(c => c.includes('/submit'));
   assert.equal(submitCalls.length, 2, 'both submitBoard and submitPageRound must post to /submit');
-  assert.equal(fetchCalls.filter(c => c.includes("'/b/'")).length, 3, 'three fetches must read the board page: the resync, the held-stage fill and the track bar');
+  assert.equal(fetchCalls.filter(c => c.includes("'/b/'")).length, 2, 'two fetches must read the board page: the resync and the held-stage fill');
+  assert.ok(fetchCalls.some(c => c === 'opts.url'), 'one fetch must read the outline');
   assert.ok(fetchCalls.some(c => c.includes('/attended')), 'one fetch must be the attended report');
   assert.ok(fetchCalls.some(c => c.includes('/activity')), 'one fetch must be the activity report');
   assert.ok(fetchCalls.some(c => c === 'own.engine'), 'one fetch must read the diagram library, by the name the mock\'s stage carries');
@@ -4087,7 +4081,7 @@ check('mode detection is synchronous, from the document\'s own protocol -- never
   assert.match(namedFunctionBody(ui, 'reportAttended'), /if \(readonly \|\| !attendedWatcherId\) return;/);
   assert.match(namedFunctionBody(ui, 'reportActivity'), /^\s*if \(readonly\) return;/);
   assert.match(namedFunctionBody(ui, 'downloadMock'), /^\s*if \(readonly\) return;/);
-  assert.match(namedFunctionBody(ui, 'refreshRoundTrack'), /^\s*if \(readonly\) return;/);
+  assert.match(ui, /url: readonly \? null : /, 'and the outline is given no address to read in an archive');
 });
 
 check('every ui.mjs listener that mutates answer/comment state or submits guards on readonly', () => {
@@ -7566,7 +7560,7 @@ function stripJsComments(src) {
 }
 
 check('every class the stylesheet rules on is a class something actually emits', () => {
-  const emitters = ['src/render.mjs', 'src/ui.mjs', 'src/indexpage.mjs', 'src/markdown.mjs', 'src/theme.mjs', 'src/pomodoro-widget.mjs', 'src/track-bar.mjs', 'src/mission-facts.mjs', 'src/trackpage.mjs', 'src/flow.mjs']
+  const emitters = ['src/render.mjs', 'src/ui.mjs', 'src/indexpage.mjs', 'src/markdown.mjs', 'src/theme.mjs', 'src/pomodoro-widget.mjs', 'src/track-bar.mjs', 'src/mission-facts.mjs', 'src/trackpage.mjs', 'src/flow.mjs', 'src/outline.mjs']
     .map(f => stripJsComments(readFileSync(path.join(repoRoot, f), 'utf8'))).join('\n');
   const ruled = new Set();
   for (const m of styles.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/\.([a-zA-Z][\w-]*)/g)) ruled.add(m[1]);

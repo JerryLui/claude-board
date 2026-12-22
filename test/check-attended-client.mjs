@@ -1,7 +1,7 @@
 // The CLIENT half of the attended report (ADR.md entry 58) and the banner's click
 // sentinel (ADR.md entry 55), driven for real: the real
 // `ui` script running against test/dom-stand-in.mjs, exactly as
-// test/check-round-pager.mjs and four other check files already do, with
+// test/check-round-pages.mjs and four other check files already do, with
 // `globalThis.fetch` stubbed to capture what reportAttended actually posts and
 // `StandInEventSource.dispatch` standing in for the daemon's own SSE pushes.
 //
@@ -29,7 +29,7 @@ const Q = { kind: 'question', prompt: 'Ship it?', widget: 'single', options: [{ 
 
 /** Stubs `fetch`, capturing every call's URL and parsed JSON body. Restore is
  * the caller's job (a `finally`), matching every other fetch stub in this
- * suite (test/check-round-pager.mjs, test/check-send-guard.mjs). */
+ * suite (test/check-round-pages.mjs, test/check-send-guard.mjs). */
 function stubFetch(respond) {
   const original = globalThis.fetch;
   const calls = [];

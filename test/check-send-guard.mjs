@@ -615,10 +615,10 @@ await checkAsync('Send names the open round in its body, and a 409 for a round a
 // === Send covers the page on screen ==============================================
 // The daemon stores only the answers of the round a submit names, so the check,
 // the count, the ask and the posted answers are the page on screen's alone: an
-// earlier page still open keeps what was typed on it and its pager dot, and
+// earlier page still open keeps what was typed on it and its mark in the outline, and
 // sends from its own page.
 
-await checkAsync('Send on the newest page covers that page alone: an earlier open page\'s blank neither counts nor asks, keeps its typed note and its dot, and asks about its blank from its own page', async () => {
+await checkAsync('Send on the newest page covers that page alone: an earlier open page\'s blank neither counts nor asks, keeps its typed note and its mark, and asks about its blank from its own page', async () => {
   const q = prompt => ({ kind: 'question', prompt, widget: 'single', options: [{ label: 'Yes' }, { label: 'No' }] });
   const board = createBoard({ title: 'Two open pages', blocks: [q('P1: ship it?'), q('P1: rename it?')] });
   const round2 = addRound(board, { title: 'Second page', blocks: [q('P2: merge it?'), q('P2: tag it?'), q('P2: announce it?')] });
@@ -655,8 +655,8 @@ await checkAsync('Send on the newest page covers that page alone: an earlier ope
   applySubmit(board, { action: 'send', answers: sent[0].body.answers, comments: [] }, round2);
   captured.dispatch('submitted', JSON.stringify({ round: round2, board, html: renderRoundSection(board, round2, groupCommentsByBlock([])) }));
   await flush(1);
-  assert.equal(page(1).classList.contains('round-page-owed'), true, 'the earlier page keeps its dot');
-  assert.equal(page(round2).classList.contains('round-page-owed'), false);
+  const waits = n => document.querySelector(`.outline-entry[data-round="${n}"]`).classList.contains('is-waiting');
+  assert.deepEqual([waits(1), waits(round2)], [true, false], 'the earlier page keeps its mark');
 
   page(1).dispatchEvent(new StandInEvent('click'));
   assert.equal(block(p1a).querySelector('textarea[data-note-for]').value, 'keep this note', 'the earlier page keeps its typed note');

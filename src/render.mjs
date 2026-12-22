@@ -3760,10 +3760,10 @@ export function renderBoardPage(board, { stageHtml = false, outline = null } = {
   const roundMeta = initialRoundOpenAwaited ? { text: '', title: '' }
     : pageBoardPillMeta(initialRound, NaN, fullpage, hasOpenRound(board));
   // Status alone, no `fullpage` and no clock -- the identical question
-  // src/ui.mjs's refreshPager asks of `roundEntry(currentRound)` to toggle
+  // src/ui.mjs's refreshPages asks of `roundEntry(currentRound)` to toggle
   // `sent-page`, asked here so the class is on <body> in the served bytes
   // rather than only from hydrate onwards (ADR 101). The two must agree
-  // exactly: a first paint that disagreed with the first refreshPager would
+  // exactly: a first paint that disagreed with the first refreshPages would
   // show the send bar and the comment control for one frame and then take
   // them away.
   const initialRoundSent = !!initialRound && initialRound.status === 'sent';
@@ -3774,7 +3774,7 @@ export function renderBoardPage(board, { stageHtml = false, outline = null } = {
   // board never carries, so the header still offered "Comment mode: off", still
   // flipped to "on", and still put a crosshair cursor over an artifact where every
   // click is swallowed. Deterministic here (`roundIsAwaitedOpen`, no clock, same
-  // split as the pill above); src/ui.mjs's refreshPager keeps it true afterwards,
+  // split as the pill above); src/ui.mjs's refreshPages keeps it true afterwards,
   // including the round that expires under the reviewer.
   const pageUncommentable = fullpage && !initialRoundOpenAwaited;
   // ADR 98 (widens entry 46): the comment-mode toggle renders only when the
@@ -3783,7 +3783,7 @@ export function renderBoardPage(board, { stageHtml = false, outline = null } = {
   // `pageUncommentable` above this is not page-board-specific -- an ORDINARY
   // round of only question/markdown/code blocks is exactly as uncommentable as
   // a never-awaited artifact -- so it is asked of every board, not gated on
-  // `fullpage` first. src/ui.mjs's refreshPager re-asks the identical function
+  // `fullpage` first. src/ui.mjs's refreshPages re-asks the identical function
   // on every flip, the same split `pageUncommentable`/refreshAwaitDisplay
   // already uses for the awaited-ness half.
   const roundUncommentable = !roundHasCommentable(board.blocks.filter(b => b.round === initialRoundInView));

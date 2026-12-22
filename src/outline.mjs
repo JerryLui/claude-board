@@ -404,8 +404,8 @@ export function makeOutline(opts) {
     var fresh = wrap.querySelector('nav.outline-nav');
     var old = aside.querySelector('nav.outline-nav');
     var had = document.body.classList.contains('has-outline');
-    var focus = document.activeElement && aside.contains(document.activeElement) && old && old.contains(document.activeElement)
-      ? focusKey(document.activeElement) : null;
+    var at = document.activeElement;
+    var focus = old && at && at.closest && at.closest('nav.outline-nav') === old ? focusKey(at) : null;
     var scrolled = aside.scrollTop;
     if (fresh) mark(fresh);
     if (old && fresh) old.replaceWith(fresh);
