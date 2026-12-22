@@ -407,6 +407,8 @@ ${tokenBlock(':root[data-theme="light"]', LIGHT, 'light')}
   --foot-clear: 16px;
 }
 :root:has(> body:not(.home-page, .readonly, .page-board, .asks-page)) { --foot-clear: 92px; }
+/* a home view's bar may take two rows there: 110px */
+@media (min-width: 561px) and (max-width: 999.98px) { :root:has(> body.home-page) { --head-clear: 118px; } }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }

@@ -396,7 +396,8 @@ export async function auditTab(tab, follow, { keep = null, most = 14, within = n
     await drawn();
     if (frames.length) frames = (await follow.frames()).filter(f => f.box.kit);
     const kits = frames.filter(x => inWindow(x, height));
-    const ends = JSON.stringify({ first: k === 0, last: k === windows - 1 });
+    // Read off the page itself, which grows as its stages come into the window.
+    const ends = await tab.evalPage(`JSON.stringify({ first: window.pageYOffset <= 1, last: window.pageYOffset + window.innerHeight >= document.documentElement.scrollHeight - 1 })`);
     const page = await tab.evalPage(`window.__audit.look(${ends}, ${JSON.stringify(within)})`);
     if (page.sideways > 0) faults.add(`scrolls sideways by ${page.sideways}px`);
     page.spill.forEach(s => faults.add(`past the window: ${s}`));
