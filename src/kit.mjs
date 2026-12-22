@@ -415,7 +415,7 @@ export function graphDrawing(spacing) {
 }
 
 /** The kit's half of a stage's script, called once by src/render.mjs's stageAgentScript
- * with the stage's own `post` and `marked` (the elements naming an attribute, the order
+ * with the stage's own `marked` (the elements naming an attribute, the order
  * its `parts` report lists them in), `how`, graphDrawing's answer, and `drew()`, called as a graph
  * is drawn anew. It adds a copy button
  * to every code block and draws every diagram, and answers what the agent script asks: `node`
@@ -433,15 +433,13 @@ export function graphDrawing(spacing) {
  * page tries top to bottom, then the picture alone scrolls. Its spacing is closer than the
  * library's own, by a directive in its source, the one setting that reaches the library
  * whichever side draws it. The first drawing waits for
- * Inter, a label measured in another font being the wrong size, but not for long.
- *
- * `ready` is repeated until the board answers: this script can run before the board's. */
-export function kitClient(post, marked, how, drew) {
+ * Inter, a label measured in another font being the wrong size, but not for long. */
+export function kitClient(marked, how, drew) {
   var root = document.documentElement;
   var added = new WeakSet();
   var sources = new Map();
-  var WAIT_MS = 500, READY_MS = 150, READY_TICKS = 80;
-  var heard = false, drawing = Promise.resolve(), pass = 0, seq = 0, inked = '', look = 0, began = false;
+  var WAIT_MS = 500;
+  var drawing = Promise.resolve(), pass = 0, seq = 0, inked = '', look = 0, began = false;
 
   function node(el) {
     var out = el;
@@ -634,7 +632,6 @@ export function kitClient(post, marked, how, drew) {
 
   function take(data) {
     if (data.type === 'mode') {
-      heard = true;
       if (began && inked !== inkNow()) redraw(true);
     }
     if (data.type === 'kit' && typeof data.faces === 'string') wear(data.faces);
@@ -654,11 +651,6 @@ export function kitClient(post, marked, how, drew) {
     window.addEventListener('resize', again);
     document.addEventListener('toggle', again, true);
   }
-  var tries = 0;
-  var asking = setInterval(function () {
-    if (heard || ++tries > READY_TICKS) { clearInterval(asking); return; }
-    post({ type: 'ready' });
-  }, READY_MS);
 
   return { node: node, text: text, take: take, graph: function (el, hit) { return sources.has(el) ? nodeText(hit) : null; } };
 }

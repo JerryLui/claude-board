@@ -2819,7 +2819,7 @@ from anything else that might postMessage this window (an extension, devtools, a
 
 | type | payload | meaning |
 | --- | --- | --- |
-| `ready` | — | listeners attached. Sent once, unconditionally, at the end of the agent script; a stage given the page kit repeats it until its first `mode` arrives, since it can run before the board's own script listens |
+| `ready` | — | listeners attached. Sent at the end of the agent script, and again every 150 ms, for 12 seconds at most, until the first `mode` arrives, since the stage can run before the board's own script listens |
 | `hover` | `{ ref, tag, text }` | innermost element under the cursor, or `ref: null` on mouseout. The stage also applies its own outline locally |
 | `click` | `{ ref, tag, text, time? }` | step path plus **raw** tag/text, never a composed hint. On a `<video>`, `text` is its identity (`aria-label`, else `title`, else empty) and `time` the whole second it shows |
 | `link` | `{ url }`, `{ top }` or `{ top, scrolled: true }` | `{ url }`: "the reviewer clicked this `http`/`https` address inside me", which the board opens in a new tab. `{ top }`, no `url`: "the reviewer clicked an in-page anchor I have nothing of my own to scroll to; its target sits this far down my viewport", which the board scrolls itself to. `{ top, scrolled: true }`: "I scrolled to an in-page anchor myself; its target now sits this far down my viewport", which the board scrolls to only if that spot is hidden: under its header, or within the same clearance of the window's bottom edge or past it (ADR 113 and 119, and "Links inside a stage" below) |

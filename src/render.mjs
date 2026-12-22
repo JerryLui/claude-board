@@ -1904,6 +1904,7 @@ export function stageAgentScript(page = null) {
   // stylesheets, one palette" already documents for HOVER_CLASS -- two
   // separate documents, one name).
   var SENT_CLASS = 'cb-anchor-sent';
+  var answered = false;
   var commentMode = false;
   var hovered = null;
   var styleInjected = false;
@@ -2893,6 +2894,7 @@ export function stageAgentScript(page = null) {
     var data = ev.data;
     if (!data || typeof data !== 'object' || data.cb !== CB || typeof data.type !== 'string') return;
     if (data.type === 'mode') {
+      answered = true;
       reportParts(true);
       commentMode = !!data.commentMode;
       // 'sentRefs' widens this message (still 'mode',
@@ -3065,8 +3067,19 @@ export function stageAgentScript(page = null) {
     new MutationObserver(reportModal).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] });
   }
   window.addEventListener('resize', reportModal);
-${page ? `  kit = (${kitClient.toString()})(post, marked, (${graphDrawing.toString()})(${JSON.stringify(GRAPH_SPACING)}), function () { if (commentMode) setCommentStops(true); });
-` : ''}  post({ type: 'ready' });
+${page ? `  kit = (${kitClient.toString()})(marked, (${graphDrawing.toString()})(${JSON.stringify(GRAPH_SPACING)}), function () { if (commentMode) setCommentStops(true); });
+` : ''}  // The board's own script is deferred and this one is not, so the first word may find nobody
+  // listening: it is said again until the board answers with the mode. Unanswered, this page would
+  // take no comment, and the board would not know of a full-size view open in it.
+  var askedTimes = 0, asking = 0;
+  post({ type: 'ready' });
+  if (!answered && typeof setInterval === 'function') {
+    asking = setInterval(function () {
+      if (answered || ++askedTimes > 80) { clearInterval(asking); return; }
+      post({ type: 'ready' });
+    }, 150);
+    if (asking && typeof asking.unref === 'function') asking.unref();
+  }
 })();</script>`;
 }
 
@@ -3180,13 +3193,9 @@ export function stageCarriesMermaid(html) {
  *    parse; giving up releases every claim so the figures read as their own raw
  *    source rather than staying claimed forever.
  *
- * The same race exists, unfixed, for `stageAgentScript`'s own `ready` message
- * one function up -- a stage that announces itself before the parent listens is
- * never wired for comment mode, pins or the chrome band. It predates this and
- * is not this function's to fix; a shared handshake would not close it either,
- * since a parent broadcast can land on the `about:blank` window a `srcdoc`
- * frame holds before its own navigation commits. The honest fix there is the
- * same one used here, applied to that script. */
+ * `stageAgentScript`'s own `ready` runs the same race and repeats itself the same way. A
+ * word from the board first would not close it: that can land on the `about:blank` window a
+ * `srcdoc` frame holds before its own navigation commits. */
 export function stageMermaidPrelude() {
   return `<script src="${MERMAID_ASSET}"></script><script>(function () {
   var CB = 'cb-stage', pending = {}, seq = 0, config = {}, timer = null, ticks = 0;
