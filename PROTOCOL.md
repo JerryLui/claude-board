@@ -2534,8 +2534,8 @@ mission's `session.id` or `session.ended.id`, left or not, and every mission nam
 `session.ended.id` as above, with no `blockedOn` and a `lastActiveAt`; it leaves `tabs` 24 hours
 after that time, read off the daemon's clock. A session listed with no `lastActiveAt` (a watcher
 older than the field) never reads ended. Else `state` is `needs-you` while a
-round that wants its answer (open and asking, as a mission's needs-you reads a round, but any
-round of the board, not only its newest) sits on a board of no mission whose
+round owed an answer (its session's newest on the board, or one a hand-over reopened, as a
+mission's needs-you reads a round) sits on a board of no mission whose
 `session.id` is the tab's, or whose `session.id` is null or names no listed session, with the tab's
 pid and process start (a session resumed in its own process lists under a new id), or while the
 session is `blocked`; else `working` while busy or with `running`, else `waiting`. A process start matches to the

@@ -26,8 +26,8 @@
 // listed session matches both. A pid alone never matches: a pid the OS reuses has another
 // start time, so it never inherits a round or revives a card.
 
-import { handStartedListed, isUtcIso, roundWantsAnswer, sameStart, sessionsMovedOn } from './missions.mjs';
-import { questionBlocks } from './badge.mjs';
+import { handStartedListed, isUtcIso, sameStart, sessionsMovedOn } from './missions.mjs';
+import { owedRounds, questionBlocks } from './badge.mjs';
 import { folderName } from './boards-list.mjs';
 
 /** The interval assumed before any snapshot names one: a fresh daemon reads the watcher
@@ -346,11 +346,10 @@ function missionSessions(missions, { home, now }) {
 }
 
 /** What a hand-started session's entry needs of one board, or null for a board no session posted: its id, the
- * session it holds (`bindBoardSession`), the mission it belongs to, and the rounds still
- * waiting on the PM (src/missions.mjs `roundWantsAnswer`), every one of them: a mission's
- * own needs-you reads that rule on each session's newest round and on a round a hand-over
- * reopened (ADR 134, 155). It reads nothing off the clock, so it holds for as long as the board's
- * file does: src/missions-cache.mjs keeps one per file and re-reads only a file that
+ * session it holds (`bindBoardSession`), the mission it belongs to, and the rounds owed an
+ * answer, oldest first, by the rule a mission's own needs-you reads (src/badge.mjs
+ * `owedRounds`, ADR 134, 155). It reads nothing off the clock, so it holds for as long as the
+ * board's file does: src/missions-cache.mjs keeps one per file and re-reads only a file that
  * moved. */
 export function boardLink(board) {
   const bs = board && board.session;
@@ -360,7 +359,7 @@ export function boardLink(board) {
     id: board.id,
     session: { pid: bs.pid ?? null, procStart: bs.procStart ?? null, id: bs.id ?? null },
     mission: board.mission ?? null,
-    open: (board.rounds || []).filter(r => roundWantsAnswer(r, questions)).map(r => r.n),
+    open: owedRounds({ board, questions }).map(r => r.n).reverse(),
   };
 }
 
@@ -397,7 +396,7 @@ export function commandOf(name) {
  * records, every one, retired or not; `boards` are `boardLink`s of every board in the
  * store; `home` is the store a hand-started work's rounds are read from. A card reads:
  *
- *  - needs-you: a round still waiting on the PM sits on a board this session posted that
+ *  - needs-you: a round owed an answer (`owedRounds`) sits on a board this session posted that
  *    belongs to no mission (a mission's round is its own card's), or the session is a
  *    blocked job;
  *  - working: busy, or idle with agents or commands of its own still running;

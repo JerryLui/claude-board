@@ -148,8 +148,7 @@ export function roundIsAwaited(board, r) {
 
 /** A round still waiting on the PM: open (neither sent nor abandoned) and one that asks for
  * an answer, by a question in it or by a wait it was minted with. A round that only shows
- * something stays open for good and asks nothing. A hand-started session reads needs-you by the same
- * rule (src/sessions.mjs). */
+ * something stays open for good and asks nothing. */
 export function roundWantsAnswer(round, questions) {
   if (round.status !== 'open') return false;
   if (round.awaitDeadline) return true;
