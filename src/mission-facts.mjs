@@ -83,20 +83,13 @@ export function makeMissionFacts(outcomes, esc) {
     return { lines: lines, stopPending: !!(stop && live) };
   }
 
-  // A session no mission launched (src/sessions.mjs's deriveTabs): its title, its login as a
-  // word ('~/.claude-work' reads 'work'), its folder, the first round it has waiting, and
-  // what stopped it or how long ago it ended.
+  // A session no mission launched (src/sessions.mjs's deriveTabs): its title, its folder and,
+  // once it ended, how long ago.
   function sessionFacts(t, nowMs) {
-    var base = String(t.login || '').replace(/\/+$/, '').split('/').pop().replace(/^\./, '');
-    var round = (t.rounds || [])[0];
-    var ended = t.state === 'ended';
     return {
       title: t.name || t.command || (t.kind === 'bg' && t.jobId ? 'Background job ' + t.jobId : 'Session ' + String(t.id).slice(0, 8)),
-      login: base.replace(/^claude-(?=.)/, ''),
       folder: t.folder || '',
-      href: round ? '/b/' + encodeURIComponent(round.board) + '#round:' + round.round : '',
-      stopped: t.reason ? (ended ? 'Last blocked: ' : 'Blocked: ') + t.reason : '',
-      ended: ended ? 'Ended ' + agoOf(t.lastActiveAt, nowMs, 'never') + ' · leaves in ' + Math.max(1, Math.ceil((Date.parse(t.leavesAt) - nowMs) / 3600000)) + ' h' : '',
+      ended: t.state === 'ended' ? 'Ended ' + agoOf(t.lastActiveAt, nowMs, 'never') + ' · leaves in ' + Math.max(1, Math.ceil((Date.parse(t.leavesAt) - nowMs) / 3600000)) + ' h' : '',
     };
   }
 
