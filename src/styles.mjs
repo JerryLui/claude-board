@@ -31,7 +31,7 @@ export const INTER_WEIGHTS = [400, 500, 600, 700];
 /** One '@font-face' per weight, each face's woff2 inlined as a base64 'data:' URL so a
  * page served by the daemon and a saved copy opened from disk load it the same way:
  * from the stylesheet's own bytes, with no request. */
-const interFaces = INTER_WEIGHTS.map(weight => {
+export const interFaces = INTER_WEIGHTS.map(weight => {
   const woff2 = readFileSync(new URL(`./vendor/inter/inter-latin-${weight}-normal.woff2`, import.meta.url));
   return `@font-face {
   font-family: Inter;
@@ -154,11 +154,14 @@ const DARK = {
   '--warning-border-strong': 'rgba(229, 176, 77, 0.45)',
   '--warning-ring': 'rgba(229, 176, 77, 0.5)',
   '--warning-fade': 'rgba(229, 176, 77, 0)',
-  // The two pages of a mission: a go page is blue, a landing violet.
+  // The two pages of a mission: a go page is blue, a landing violet. The page kit
+  // (src/kit.mjs) reads them too, so a mark and the page it names never part.
   '--go': '#62cdf2',
   '--go-soft': 'rgba(98, 205, 242, 0.14)',
+  '--go-glow': 'rgba(98, 205, 242, 0.17)',
   '--land': '#bba6ff',
   '--land-soft': 'rgba(187, 166, 255, 0.15)',
+  '--land-glow': 'rgba(160, 130, 255, 0.2)',
   // The button that answers what waits on the person, a filled amber in both themes, and its text.
   '--ask': '#eab856',
   '--ask-ink': '#150f02',
@@ -269,8 +272,10 @@ const LIGHT = {
   '--warning-fade': 'rgba(128, 83, 0, 0)',
   '--go': '#0b6a90',
   '--go-soft': 'rgba(13, 111, 150, 0.12)',
+  '--go-glow': 'rgba(13, 111, 150, 0.16)',
   '--land': '#6539c4',
   '--land-soft': 'rgba(105, 65, 198, 0.11)',
+  '--land-glow': 'rgba(105, 65, 198, 0.15)',
   '--ask': '#f1bb4f',
   '--ask-ink': '#2b1d00',
   '--critical': '#b81b1b',
@@ -734,6 +739,36 @@ body.readonly .round-download, body.readonly [data-lens="download"] { display: n
 .card-details > .md-content > :first-child { margin-top: 0; }
 .compare-side .card-head, .context-item .card-head, .variant-card .card-head { margin-bottom: var(--space-2); }
 .compare-side .card-title, .context-item .card-title, .variant-card .card-title { font-size: 12.5px; font-weight: 600; }
+
+/* --- a named round: a go page or a landing as one page ---
+   A round its post named (src/render.mjs's renderNamedBlock) draws no card, no frame and
+   no fold. Its blocks follow one another on the page's own background, in one column of
+   gutters, out to the window's edges until the board's own column is narrower than the
+   window: the stages carry theirs inside (src/kit.mjs, the same three widths), every
+   other block takes them here. One soft light at the top wears the page's colour. */
+.round.round-named { gap: 0; container-type: inline-size; --page-gutter: 64px; margin-inline: calc(-1 * var(--space-5)); }
+.round-named > .round-chips { margin-inline: var(--space-5); }
+@media (min-width: 1440px) { .round.round-named { margin-inline: 0; } .round-named > .round-chips { margin-inline: 0; } }
+.round-named[data-page="go"] { --page: var(--go); --page-soft: var(--go-soft); }
+.round-named[data-page="landing"] { --page: var(--land); --page-soft: var(--land-soft); }
+.round .block.bare, .round .block.bare:hover, .round .bare .block, .round .bare .block:hover { background: none; border: 0; border-radius: 0; padding: 0; box-shadow: none; }
+.block.bare .html-stage { border: 0; }
+.round .bare .strip-shot, .round .bare .compare-side { background: none; border: 0; padding: 0; box-shadow: none; }
+.html-stage[data-kit] { border: 0; border-radius: 0; background: none; color-scheme: inherit; }
+.round-named > .bare:not(.html-block), .round-named .bare > .comment-form, .round-named .bare > .comment-list:not(:empty) { margin: 36px var(--page-gutter); }
+@container (max-width: 1040px) { .round-named > .bare:not(.html-block), .round-named .bare > .comment-form, .round-named .bare > .comment-list:not(:empty) { margin-inline: 44px; } }
+@container (max-width: 719.98px) { .round-named > .bare:not(.html-block), .round-named .bare > .comment-form, .round-named .bare > .comment-list:not(:empty) { margin-inline: 20px; } }
+.bare > .card-head > .card-title, .bare > .question-head .card-title { font-size: 28px; line-height: 1.2; font-weight: 700; letter-spacing: -0.022em; }
+.bare > .md-content, .bare > .card-summary { font-size: 16px; color: var(--ink-2); }
+.bare > .card-details > summary { font-size: 15px; padding: 11px 18px; border-radius: 12px; background: var(--page-soft); color: var(--ink); }
+.bare > .card-details > summary:hover { color: var(--page); }
+.bare-tools { position: absolute; z-index: 2; top: 12px; right: 12px; opacity: 0; pointer-events: none; }
+.bare-tools:focus-within, body.comment-mode .bare-tools { opacity: 1; pointer-events: auto; }
+.round-named .round-label { background: none; border: 0; padding: 0; letter-spacing: 0; text-transform: none; font-size: 13px; font-weight: 500; color: var(--muted); }
+.round-named .round-end .line { visibility: hidden; }
+body:has(.round-current.round-named)::before { position: absolute; height: 560px; }
+body:has(.round-current[data-page="go"])::before { background: radial-gradient(900px 460px at 14% -8%, var(--go-glow), transparent 72%); }
+body:has(.round-current[data-page="landing"])::before { background: radial-gradient(900px 460px at 14% -8%, var(--land-glow), transparent 72%); }
 
 .md-content h1, .md-content h2, .md-content h3, .md-content h4 { font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; margin: 1.1em 0 0.5em; }
 .md-content > :first-child { margin-top: 0; }
@@ -3105,6 +3140,7 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
 }
 @media (max-width: 560px) {
   .board-shell { padding-left: var(--space-4); padding-right: var(--space-4); }
+  .round.round-named { margin-inline: calc(-1 * var(--space-4)); }
   .round-label { border-radius: var(--r-md); }
 
   .send-bar { flex-wrap: wrap; padding-top: var(--space-2); }
