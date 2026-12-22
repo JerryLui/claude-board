@@ -27,10 +27,10 @@ import { randomBytes } from 'node:crypto';
 import { abandonOpenRounds, addRound, applySubmit, createBoard } from '../src/board.mjs';
 import { SECRET_HEADER, SESSION_COOKIE } from '../src/secret.mjs';
 import { assetsNamedBy } from '../src/assets.mjs';
+import { chromePath } from './chrome-path.mjs';
 import { check, freePort, repoRoot, sleep, withTimeout } from './support.mjs';
 
-export const CHROME = process.env.CLAUDE_BOARD_CHROME_BIN
-  || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+export const CHROME = chromePath();
 
 /** Exits 1 with a pointer at the override when there is no Chrome to drive. */
 export function requireChrome(label) {
@@ -100,7 +100,7 @@ function launchChrome({ tag, proxyPort = null, hideScrollbars = false, classicSc
   const profile = scratchDir(`${tag}-profile-`);
   if (classicScrollbars) writeFileSync(path.join(profile, 'Always'), '');
   const chrome = spawn(CHROME, [
-    '--headless=new', '--disable-gpu',
+    '--headless=new', '--disable-gpu', '--use-mock-keychain',
     ...(hideScrollbars ? ['--hide-scrollbars'] : []),
     ...(manyWindows ? ['--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'] : []),
     '--remote-debugging-port=0',
