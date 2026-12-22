@@ -169,16 +169,16 @@ async function main() {
       assert.deepEqual(facts(await served('SAID')), [['Resume', 'resume at the third check']]);
     });
 
-    await check('a mission\'s state reads the same on its front page and in the outline beside it and on its boards, a retired one as Retired', async () => {
+    await check('a mission\'s state reads the same on its front page and in the outline beside it and on its boards, one retired as Retired and one released as Finished, retired after or not', async () => {
       await store('STATE');
       const { boardId } = await round('STATE', 'Shelves: a note', [{ kind: 'markdown', text: 'x' }]);
       const outlineSays = async at => text(parseHTML((await get(at)).body).querySelector('.outline-state'));
       const said = [];
-      for (const fields of [{ state: 'parked' }, { state: 'waiting', retiredAt: '2026-12-20T10:00:00Z' }]) {
+      for (const fields of [{ state: 'parked' }, { state: 'waiting', retiredAt: '2026-12-20T10:00:00Z' }, { state: 'released' }, { state: 'released', retiredAt: null }]) {
         await store('STATE', fields);
         said.push([text((await served('STATE')).querySelector('span.front-state')), await outlineSays('/track/STATE/front'), await outlineSays(`/b/${boardId}`)]);
       }
-      assert.deepEqual(said, [['Parked', 'Parked', 'Parked'], ['Retired', 'Retired', 'Retired']]);
+      assert.deepEqual(said, [['Parked', 'Parked', 'Parked'], ['Retired', 'Retired', 'Retired'], ['Finished', 'Finished', 'Finished'], ['Finished', 'Finished', 'Finished']]);
     });
 
     await check('its steps, each at the address another mission links to: what it reads, its reason or what it waits on, where the PM does it, its PR, and the day a done one was done; the current one marked', async () => {

@@ -9,10 +9,11 @@ export const STATE_WORDS = {
   'needs-you': 'Waits on you', working: 'Agent is on it', waiting: 'Waiting', queued: 'Queued', parked: 'Parked', stalled: 'Stalled', released: 'Finished',
 };
 
-/** What a mission's view is said to be at the head of its outline and of its front page. A
- * retired one has no view of its own: it waits, and nothing more will come of it. */
+/** What a mission's view is said to be, on its outline, its front page and its line in Boards.
+ * One retired without a release has no view of its own: it waits, and nothing more will come
+ * of it. A released one is finished, and most are retired after. */
 export function stateWord(view) {
-  return view.retired ? 'Retired' : STATE_WORDS[view.view] || '';
+  return view.retired && view.view !== 'released' ? 'Retired' : STATE_WORDS[view.view] || '';
 }
 
 export function makeMissionFacts(outcomes, esc) {
