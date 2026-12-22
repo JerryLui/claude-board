@@ -66,6 +66,14 @@ const ASKS = [
   { kind: 'question', prompt: 'What comes first?', widget: 'rank', options: [{ label: 'The search' }, { label: 'The shelf' }, { label: 'The door' }] },
   { kind: 'question', prompt: 'What have we missed?', widget: 'text' },
 ];
+const SEQUENCE = { kind: 'html', title: 'Who asks whom', html: `<section class="hood" data-part="Who asks whom" data-hood><div data-bit="Who asks whom"><h3>Who asks whom</h3><figure class="graph" aria-label="A refusal"><pre class="mermaid">sequenceDiagram
+  actor Ana
+  participant Desk as The desk
+  participant Shelf as The shelf list
+  Ana->>Desk: asks for the atlas
+  Desk->>Shelf: reads the list
+  Shelf--xDesk: fails
+  Desk-->>Ana: refused, and says why</pre></figure></div></section>` };
 const named = (page, blocks) => blocks.map(({ id: _id, ...b }, i) => (i ? b : { ...b, page }));
 
 async function seed(post, home) {
@@ -88,7 +96,7 @@ async function seed(post, home) {
   await add('questions, sent', main, 2);
   await add('go, sent', main, 3);
   await add('landing', main, 4);
-  await add('go', await round('Shelves: ready to build', named('go', goBlocks()), of), 1);
+  await add('go', await round('Shelves: ready to build', named('go', [...goBlocks().slice(0, 2), SEQUENCE, ...goBlocks().slice(2)]), of), 1);
   await add('ordinary', await round('Shelves: how it stands', ORDINARY, of), 1);
   await add('questions', await round('Shelves: five questions', ASKS, of), 1);
   const alone = await round('A shelf plan', [mock('The whole shelf', 2600)]);
@@ -124,7 +132,7 @@ function pagesOf(at, origin) {
   const inStages = (tab, frames, expr) => Promise.all(frames.filter(f => f.box.kit).map(f => f.run(expr)));
   const folds = [async (tab, view, follow) => { await openAll(tab); await inStages(tab, await follow.frames(), `[].forEach.call(document.querySelectorAll('details'), function (d) { d.open = true; }), 1`); }, 'every fold open', true];
   const shows = [];
-  for (let i = 0; i < 9; i++) shows.push([async tab => {
+  for (let i = 0; i < 10; i++) shows.push([async tab => {
     if (i === 0) { await tab.evalPage(`document.querySelector('#show-open').click()`); await tab.until(`document.body.classList.contains('showing')`, 'Show'); await pressKey(tab, 't'); await click(tab, '.show-names button', 0); } else await pressKey(tab, 'ArrowRight');
     await sleep(250);
   }, `Show ${i + 1}`, i === 0]);
@@ -164,7 +172,7 @@ function pagesOf(at, origin) {
     page('front page, no board', '/track/BINDING/front'),
     board('go', [plain, folds, outline, shut, menu, unmenu, ...shows, unshow, comment]),
     board('go, sent', [plain]),
-    board('landing', [plain, folds, ...shows.slice(0, 8), unshow, comment]),
+    board('landing', [plain, folds, ...shows.slice(0, 7), unshow, comment]),
     board('questions', [plain, ...asks, outline, shut, ...full, form, answers]),
     board('questions, sent', [plain, asks[0], asks[1]]),
     board('ordinary', [plain, folds, comment, comment, form]),

@@ -203,10 +203,15 @@ export function makeQuestionPage(opts) {
       if (k === i) btn.setAttribute('aria-current', 'step');
       else btn.removeAttribute('aria-current');
     });
-    var on = buttons[i];
-    if (!on || !on.getBoundingClientRect) return;
+    inRow(buttons[i]);
+  }
+
+  /** Scrolls the row until the step `btn` stands whole in it; the browser leaves one that is
+   * partly in sight where it is when the Tab key lands on it. */
+  function inRow(btn) {
+    if (!btn || !btn.getBoundingClientRect) return;
     var row = nav.getBoundingClientRect();
-    var box = on.getBoundingClientRect();
+    var box = btn.getBoundingClientRect();
     if (box.left < row.left) nav.scrollLeft -= row.left - box.left;
     else if (box.right > row.right) nav.scrollLeft += box.right - row.right;
   }
@@ -270,6 +275,7 @@ export function makeQuestionPage(opts) {
     paint(section);
   }
 
+  if (nav) nav.addEventListener('focusin', function (ev) { inRow(ev.target); });
   document.addEventListener('click', function (ev) {
     var hit = ev.target && ev.target.closest ? ev.target.closest('.ask-step, .ask-move, .ask-tab, .ask-full, [data-choice]') : null;
     if (!hit || hit.disabled) return;

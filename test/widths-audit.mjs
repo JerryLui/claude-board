@@ -17,7 +17,7 @@ const CONTROLS = 'a[href], button, input:not([type=hidden]), select, textarea, s
 function install(CONTROLS) {
   if (window.__audit) return;
   const blank = new CSSStyleSheet();
-  blank.replaceSync('*, *::before, *::after, *::placeholder { -webkit-text-fill-color: transparent !important; text-shadow: none !important; text-decoration-color: transparent !important; caret-color: transparent !important; transition: none !important } svg text, svg tspan { fill: transparent !important }');
+  blank.replaceSync('*, *::before, *::after, *::placeholder { -webkit-text-fill-color: transparent !important; text-shadow: none !important; text-decoration-color: transparent !important; caret-color: transparent !important; transition: none !important } svg :is(text, tspan):not(#_#_, #__) { fill: transparent !important }');
   blank.disabled = true;
   const through = new CSSStyleSheet();
   through.replaceSync('*, *::before, *::after { pointer-events: auto !important }');
@@ -243,7 +243,8 @@ function install(CONTROLS) {
     },
     /** Why the focused control cannot be seen, or ''. */
     sight() {
-      const el = document.activeElement, box = el.getClientRects()[0], c = box && cut(el, box);
+      // A drawing's text has no client rects of its own.
+      const el = document.activeElement, box = el.getClientRects()[0] || el.getBoundingClientRect(), c = cut(el, box);
       if (!c) return 'out of sight';
       const hit = box.height > 400 ? null : document.elementFromPoint((c.l + c.x) / 2, (c.t + c.b) / 2);
       return hit && !kin(hit, el) ? `under ${full(hit)}` : '';
