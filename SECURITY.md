@@ -547,6 +547,16 @@ vendored `marked`/`prismjs` above, which never execute at all — they are used 
 tokenizers, walked and escaped by hand. Worth pricing on its own terms rather than folding into
 the paragraph above.
 
+What it runs on is the agent's to write. A diagram's source reaches the engine in that origin from a
+board's own diagram, from a stage that asks the board to draw one (below), from a graph drawn into a
+saved go page or landing, and on a mission's front page, which draws the first graph of its go page
+(`src/front-page.mjs`) under the same cookie a board page holds. What keeps the source inert there is
+the engine's own `strict` level, which binds no script to a node and cleans the drawing before handing
+it over. It is the engine's default and nothing here sets `securityLevel`, so nothing here can loosen
+it: a directive inside a source that names it is ignored by the engine, and a stage's config passes a
+list that leaves it out. `test/check-front-page.mjs` holds that for the front page and
+`test/check-mermaid-stage.mjs` for a stage.
+
 mermaid 11.16.1 — upstream's own single self-contained IIFE build, `dist/mermaid.min.js`, not
 the ESM entry — is vendored at `src/vendor/mermaid/mermaid.min.js`, byte-identical to the npm
 publish and digest-pinned in `test/fixtures/vendor-manifest.json` alongside every other
@@ -572,17 +582,15 @@ hole that closes, only one it no longer leaves open to whoever can serve a path 
 else's CDN. What changed is narrower: the bytes are now fixed, local and digest-checked, rather
 than fetched live from a host nobody here controls.
 
-It cost something, and the cost is worth naming here rather than only in a functional changelog,
-because someone re-reading this section later will otherwise be tempted to re-admit the host. An
-`html` stage renders at an opaque origin (`sandbox="allow-scripts"`, no `allow-same-origin`), where
-`'self'` matches nothing and a relative URL resolves to nothing — so a stage cannot reach the
-vendored engine at all. The old CDN clause was a *host* source, which does match from an opaque
-origin, and that is what used to let a rendered artifact draw its own mermaid diagrams. Dropping it
-removed the only source a stage ever had: an artifact carrying diagrams now shows its raw mermaid
-source instead, immediately and unconditionally. That degradation was accepted deliberately. The
-alternative is re-admitting an external host into `script-src`, which would hand back the exact
-read-every-board-and-forge-an-answer exposure described just above — a worse trade than a diagram
-rendering as text.
+An `html` stage draws its diagrams with the same bytes, and no external host was let back into
+`script-src` for it (ADR 108). On a served board a stage that names the `mermaid` class is given the
+engine as a script of its own: the policy it inherits still reads `'self'` as the board's, so the
+engine runs inside the sealed frame, with a stage's reach and no more. In a board opened from disk no
+frame may load a `file:` script, so the stage posts its source to the board page, which draws it in
+its own origin and posts the drawing back. That request is agent-authored like every message on the
+channel: its shape, count and size are checked, two keys of its config pass (`theme` and
+`themeVariables`), and the reply goes to the frame that asked. A library an artifact names by web
+address still loads nothing.
 
 `'self'` is what admits every sibling — script, stylesheet and the mermaid engine alike — on
 both surfaces a page can be read on: served, the origin is the daemon's; opened from Finder,
