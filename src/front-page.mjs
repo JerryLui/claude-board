@@ -149,15 +149,17 @@ function stepsPart({ view, pages, nowMs }) {
   return `<h3 class="front-hd">Steps <small>${view.track.done} of ${view.track.count} done</small></h3><ol class="front-steps">${steps.map(row).join('')}</ol>`;
 }
 
-const PHASES = [['grill', 'Questions'], ['direct', 'Build'], ['landing', 'Landing']];
+/** Where a mission with no steps stands: four named marks, each `{ name, state }`, `state`
+ * one of `done`, `lit` and `to-come`. */
+function missionMarks(view, pages) {
+  const lit = { direct: 2, landing: 3 }[view.phase] ?? (pages.rounds.at(-1)?.page === 'go' ? 1 : 0);
+  return ['Questions', 'Go page', 'Build', 'Landing'].map((name, i) => ({ name, state: i < lit ? 'done' : i === lit ? 'lit' : 'to-come' }));
+}
 
 function phasePart(view, pages) {
-  const at = view.view === 'released' ? PHASES.length : PHASES.findIndex(([phase]) => phase === view.phase);
-  const signing = at === 0 && pages.rounds.at(-1)?.page === 'go';
-  const marks = PHASES.map(([, name], i) => [name, i < at || (i === 0 && signing) ? 'done' : i === at ? 'lit' : 'to-come']);
-  marks.splice(1, 0, ['Go page', at > 0 ? 'done' : signing ? 'lit' : 'to-come']);
   const said = { done: 'Done', lit: 'Now', 'to-come': 'To come' };
-  return `<h3 class="front-hd">Phase</h3><ol class="front-phase">${marks.map(([name, state]) =>
+  const marks = missionMarks(view, pages).map(({ name, state }) => ({ name, state: view.view === 'released' ? 'done' : state }));
+  return `<h3 class="front-hd">Phase</h3><ol class="front-phase">${marks.map(({ name, state }) =>
     `<li data-mark="${state}"${state === 'lit' ? ' aria-current="step"' : ''}><i aria-hidden="true"></i><b>${name}</b><small>${said[state]}</small></li>`).join('')}</ol>`;
 }
 

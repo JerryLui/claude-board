@@ -3212,7 +3212,7 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
 .front-step-what .mission-pr { margin-top: 6px; }
 .front-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-.front-phase { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
+.front-phase { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 16px; margin: 0; padding: 0; list-style: none; }
 .front-phase i { display: block; height: 8px; margin-bottom: 10px; border-radius: var(--r-pill); background: var(--panel-3); }
 .front-phase [data-mark="done"] i { background: var(--good); }
 .front-phase [data-mark="lit"] i { background: var(--accent); }
