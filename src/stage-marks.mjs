@@ -10,10 +10,10 @@
 import { attrValue, elementText, figureName, htmlBodyRootFrom, stepsToPath } from './anchor.mjs';
 
 // What was read of a stage's html, by its block's stored `sha`, which names the html: a page
-// view asks it of every stage of its board, megabytes to parse. Names alone are held, for so
-// many stages, then all are let go. Every reader is handed the same object, so none writes to it.
+// view asks it of every stage of its board, megabytes to parse. Names alone are held, for
+// more stages than a store has (some 3,000 in 800 boards), then all are let go. Every reader is handed the same object, so none writes to it.
 const held = { marks: new Map(), headings: new Map() };
-const HELD_STAGES = 4096;
+const HELD_STAGES = 32768;
 
 function hold(what, sha, names) {
   if (sha) {

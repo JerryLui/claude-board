@@ -508,7 +508,7 @@ export function readPage(id, home = boardHome()) {
 // inode, and read again only once the stamp moves: a write lands a new inode (atomicWrite
 // renames a temp file over the old one), so a write by any process moves it. A walk of the
 // store then costs a readdir and a stat per file, and parses only the files that changed.
-// Nothing here outlives the process: a restart reads each file once more.
+// Nothing here outlives the process: a restart reads each file once more (`warmSummaries`).
 const fileMemos = new Map(); // directory -> Map(file name -> { stamp, value })
 
 const stampOf = stat => `${stat.size}:${stat.mtimeMs}:${stat.ino}`;
@@ -565,6 +565,15 @@ function readStoreFile(where, read) {
   }
 }
 
+/** The stat of file `f` of `dir`, or null when it went or will not be looked at. */
+function statOf(dir, f) {
+  try {
+    return statSync(path.join(dir, f));
+  } catch {
+    return null;
+  }
+}
+
 /** `memoized` over every stored `.json` file of `dir`, temp files left out, in directory
  * order; files no longer there are forgotten. A value of null is left out of the answer. */
 function memoizedDir(dir, read) {
@@ -577,12 +586,8 @@ function memoizedDir(dir, read) {
   const seen = new Set();
   const values = [];
   for (const f of names) {
-    let stat;
-    try {
-      stat = statSync(path.join(dir, f));
-    } catch {
-      continue; // gone between the readdir and the stat
-    }
+    const stat = statOf(dir, f);
+    if (!stat) continue;
     seen.add(f);
     const value = memoized(dir, f, stat, stamp => read(f, stamp));
     if (value) values.push(value);
@@ -672,6 +677,23 @@ export function boardSummary(id, home = boardHome()) {
   }
   const summary = memoized(boardsDir(home), f, stat, stamp => readSummary(f, stamp, home));
   return summary ? atRead(summary, Date.now()) : null;
+}
+
+/** Reads every board summary not read yet, so the first page opened after a start finds them
+ * read: one file a turn of the event loop, the newest first, so a request waits for one file
+ * at most, until `stopped()`. A file written, removed or unreadable meanwhile is as in any
+ * other read of the summaries. */
+export async function warmSummaries(home, stopped) {
+  const turn = () => new Promise(resolve => setImmediate(resolve));
+  await turn();
+  const dir = boardsDir(home);
+  const writtenAt = new Map((storeFiles(dir) ?? []).map(f => [f, statOf(dir, f)?.mtimeMs ?? 0]));
+  for (const f of [...writtenAt.keys()].sort((a, b) => writtenAt.get(b) - writtenAt.get(a))) {
+    await turn();
+    if (stopped()) return;
+    const stat = statOf(dir, f);
+    if (stat) memoized(dir, f, stat, stamp => readSummary(f, stamp, home));
+  }
 }
 
 /** Archive search: the name of each board and of each round on it, a go page or a landing

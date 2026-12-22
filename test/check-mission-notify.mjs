@@ -19,7 +19,7 @@ import { readMission, writeMission } from '../src/store.mjs';
 import { startServer } from '../src/server.mjs';
 import { SECRET_HEADER } from '../src/secret.mjs';
 import {
-  buildLauncher, check, freshLog, haveCc, readJsonLines, runMain, secretHome, waitFor, waitForCount,
+  buildLauncher, check, freshLog, haveCc, readJsonLines, rawRequest, runMain, secretHome, waitFor, waitForCount,
   withEnv, withStubOnPath, writeStub, STUB_OSASCRIPT,
 } from './support.mjs';
 
@@ -137,6 +137,18 @@ async function main() {
     }
     assert.deepEqual(r.posted, []);
     assert.deepEqual(r.broadcasts, []);
+  });
+
+  await check('a round posted after the start, before the first read is made, is spoken; one posted before the start is not', () => {
+    const clock = { t: T0 }, posted = [];
+    const asks = (key, at) => ({ key, title: key, view: 'needs-you', updatedAt: 'u', gone: null, waiting: { board: `b_${key}`, round: 1, postedAt: new Date(at).toISOString() } });
+    const watch = createMissionWatch({ now: () => clock.t, read: () => [asks('ALPHA', T0 - SECOND), asks('BRAVO', T0 + SECOND)], notify: line => posted.push(line) });
+    clock.t = T0 + 5 * SECOND;
+    watch.tick();
+    clock.t += 61 * SECOND;
+    watch.tick();
+    assert.deepEqual(posted, ['BRAVO needs you']);
+    watch.close();
   });
 
   await check('a working session silent past 15 minutes is noticed by the watch: a missions event with no write behind it, then "<key> stalled"', () => {
@@ -371,7 +383,7 @@ int cb_menubar_probe(void) { return 0; }
       writeDoc({ ...defaultDoc(), settings: { ...defaultDoc().settings, bannerLevel: 'off' } }, home);
       const session = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
       // On disk with its session alive before the daemon starts, so the watch's baseline
-      // read, which startServer makes before it answers, has read KILO as working.
+      // read, made by the time the daemon lists the missions, has read KILO as working.
       launchMission('KILO', { phase: 'direct' }, { home });
       bindSession('KILO', { pid: session.pid }, { home });
       const written = readMission('KILO', home).updatedAt;
@@ -398,6 +410,7 @@ int cb_menubar_probe(void) { return 0; }
         req.on('error', () => {});
         req.end();
         await waitFor(() => raw.includes(': connected'), { what: 'the stream opened' });
+        await rawRequest(port, 'GET', '/api/missions', { headers: { [SECRET_HEADER]: secret } });
         await new Promise(resolve => { session.once('exit', resolve); session.kill('SIGKILL'); });
         await waitFor(() => events.some(e => e.name === 'missions' && e.data.key === 'KILO'),
           { what: 'a missions event for the stalled session' });

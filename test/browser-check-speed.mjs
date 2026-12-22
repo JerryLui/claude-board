@@ -3,8 +3,13 @@
 // search, over one store. Each version's daemon runs on a copy of the store, in one Chrome,
 // the two taking turns so a loaded machine weighs on both alike, and medians are compared.
 //
+// Cold, a daemon just started and a browser that holds nothing, is met two ways, told apart:
+// "at once" opens a page the moment the daemon listens, counted from the daemon's own start,
+// since one version may listen first and read its boards after and another the other way
+// round; "cold" opens one SETTLED_MS after it listens, as a person who comes back to it does.
+//
 // NOT wired into test/run.mjs's `checks` array, on purpose: that suite has to pass on a
-// machine with no Chrome installed. Run this one by hand, a minute or two:
+// machine with no Chrome installed. Run this one by hand, one to two minutes on a loaded machine:
 //
 //   node test/browser-check-speed.mjs [--against <commit or folder>] [--runs <n>] [--cold <n>] [--store <folder>]
 //
@@ -22,7 +27,7 @@ import path from 'node:path';
 import { sessionToken } from '../src/secret.mjs';
 import { addRound, applySubmit, createBoard } from '../src/board.mjs';
 import { writeBoard, writeMission } from '../src/store.mjs';
-import { png, repoRoot, runMain, skipFile } from './support.mjs';
+import { png, repoRoot, runMain, skipFile, sleep } from './support.mjs';
 import { CHROME, guardRun, openTab, row, scratchDir, startScratchDaemon, withChrome } from './browser-support.mjs';
 
 if (!existsSync(CHROME)) skipFile('browser-check-speed', `browser-check-speed: no Chrome at ${CHROME} (set CLAUDE_BOARD_CHROME_BIN to override)`);
@@ -30,11 +35,12 @@ guardRun('browser-check-speed', { deadlineMs: 900000 });
 
 const args = process.argv.slice(2);
 const arg = (name, otherwise) => (args.includes(name) ? args[args.indexOf(name) + 1] : otherwise);
-const RUNS = Number(arg('--runs', 5)), COLD = Number(arg('--cold', 2));
+const RUNS = Number(arg('--runs', 2)), COLD = Number(arg('--cold', 2)), SETTLED_MS = 1500;
 
 // Slower is over the other version by more than a quarter and more than two frames, at its median
-// and at its best alike: a loaded machine moves the one or the other, a slower page both.
-const SHARE = 1.25, FRAMES_MS = 34;
+// and at its best alike: a loaded machine moves the one or the other, a slower page both. What
+// reads slower after its runs is measured up to MORE times again, so a few runs settle the rest.
+const SHARE = 1.25, FRAMES_MS = 34, MORE = 4;
 const isSlower = (is, was) => is > Math.max(was * SHARE, was + FRAMES_MS);
 
 // --- the store -------------------------------------------------------------------------------
@@ -82,13 +88,14 @@ function generate(home) {
       boards: boards.map(b => ({ id: b.id, url: `http://127.0.0.1/b/${b.id}`, at })) }, home);
   };
   const small = n => [...notes(n, 2, 8), ask(n, 1)];
-  store('SHELVES', 'A loan is never lost', [1, 1, 9, 1, 2, 1, 2].map((rounds, i) => boardOf(rounds, `Shelf ${i}: round`, small, 'SHELVES'))
-    .concat(boardOf(60, 'Shelves: round', long, 'SHELVES')), 'direct');
-  store('ATTIC', 'The attic is counted', [boardOf(23, 'Attic: round', large, 'ATTIC')], 'direct');
   for (let i = 0; i < 700; i += 1) {
     const board = boardOf(1 + i % 5, `Book ${i}: round`, small);
     if (i % 3) writeBoard(board, home); else store(`BOOK_${i}`, `Book ${i} is bound again`, [board], 'grill', i > 60);
   }
+  // Written last, as work in hand is.
+  store('SHELVES', 'A loan is never lost', [1, 1, 9, 1, 2, 1, 2].map((rounds, i) => boardOf(rounds, `Shelf ${i}: round`, small, 'SHELVES'))
+    .concat(boardOf(60, 'Shelves: round', long, 'SHELVES')), 'direct');
+  store('ATTIC', 'The attic is counted', [boardOf(23, 'Attic: round', large, 'ATTIC')], 'direct');
 }
 
 /** What to measure on the store at `home`: the mission with the most rounds, its board with
@@ -167,8 +174,9 @@ function otherCode() {
   const against = arg('--against', 'origin/main');
   if (existsSync(path.join(against, 'bin', 'daemon.mjs'))) return path.resolve(against);
   const root = scratchDir('cb-speed-code-');
-  const files = execFileSync('git', ['archive', '--format=tar', against, 'bin', 'src', 'package.json'], { cwd: repoRoot, maxBuffer: 256 * 1024 * 1024 });
-  execFileSync('tar', ['-xf', '-', '-C', root], { input: files });
+  const files = path.join(root, 'code.tar');
+  execFileSync('git', ['archive', '--format=tar', '-o', files, against, 'bin', 'src', 'package.json'], { cwd: repoRoot });
+  execFileSync('tar', ['-xf', files, '-C', root]);
   return root;
 }
 
@@ -181,22 +189,23 @@ async function main() {
   for (const side of sides) {
     side.home = scratchDir(`cb-speed-${side.name}-`);
     for (const dir of ['boards', 'missions', 'pages']) {
-      if (existsSync(path.join(store, dir))) cpSync(path.join(store, dir), path.join(side.home, dir), { recursive: true, mode: constants.COPYFILE_FICLONE });
+      if (existsSync(path.join(store, dir))) cpSync(path.join(store, dir), path.join(side.home, dir), { recursive: true, preserveTimestamps: true, mode: constants.COPYFILE_FICLONE });
     }
   }
   const boot = async side => {
+    const from = performance.now();
     side.daemon = await startScratchDaemon(`cb-speed-${side.name}`, { root: side.root, home: side.home });
     side.origin = `http://127.0.0.1:${await side.daemon.port()}`;
+    side.startedMs = performance.now() - from;
   };
   const flips = board => [
-    ['one back', board.last - 1], ['its heaviest round', board.heavy], ['the first', 1], ['the last again', board.last], ['the heaviest again', board.heavy],
+    ['its heaviest round', board.heavy], ['one back', board.last - 1], ['the heaviest again', board.heavy],
   ];
   const scenes = [
     { name: 'the mission', path: `/track/${mission.key}` },
     { name: 'its longest board', path: `/b/${long.id}`, flips: flips(long) },
     { name: 'the largest board', path: `/b/${largest.id}`, flips: flips(largest) },
-    { name: 'Flow', path: '/flow' },
-    { name: 'home', path: '/' },
+    { name: 'Flow', path: '/' },
     { name: 'Boards', path: '/boards' },
     { name: 'a search', path: '/boards?q=attic' },
   ];
@@ -207,51 +216,59 @@ async function main() {
       if (!numbers.has(what)) numbers.set(what, { then: [], now: [] });
       numbers.get(what)[side.name].push(ms);
     };
+    const slower = ({ then, now }) => isSlower(median(now), median(then)) && isSlower(Math.min(...now), Math.min(...then));
+    const slowerOf = names => [...numbers].some(([what, of]) => names.some(name => what.startsWith(name)) && slower(of));
+    const FIRST = 'the first page, from the daemon\'s start';
     const visit = async (scene, side, kind) => {
       const tab = await openTab(send, onEvent, `${side.origin}${scene.path}`, sessionToken(side.daemon.secret), {
         width: 1288, height: 900, theme: 'light', expr: '1',
         prepare: async sp => {
-          if (kind === 'cold') await sp('Network.clearBrowserCache');
+          if (kind === 'cold' || kind === 'at once') await sp('Network.clearBrowserCache');
           await sp('Page.addScriptToEvaluateOnNewDocument', { source: WATCH });
         },
       });
       try {
         await send('Target.activateTarget', { targetId: tab.targetId });
         const opened = await tab.until(`window.__cbOpened && (${OPENED})`, 'the page drawn');
+        if (kind === 'at once') { keep(`${FIRST}: drawn`, side, side.startedMs + opened.drawn); return; }
+        if (kind === 'filling') return;
         keep(`${scene.name}, ${kind}: drawn`, side, opened.drawn);
-        if (kind === 'warm') keep(`${scene.name}, ${kind}: first byte`, side, opened.first);
-        if (kind === 'warm') for (const [what, n] of scene.flips || []) {
+        keep(`${scene.name}, ${kind}: first byte`, side, opened.first);
+        if (kind === 'warm') for (const [i, [what, n]] of (scene.flips || []).entries()) {
+          if (i) await tab.quiet();
           const ms = await tab.sp('Runtime.evaluate', { expression: `window.__cbFlip(${n})`, awaitPromise: true, returnByValue: true });
           keep(`${scene.name}, to ${what}`, side, ms.result.value);
-          await tab.quiet();
         }
       } finally {
         await tab.close();
       }
     };
 
-    // Cold: a daemon that has read nothing yet and a browser that holds nothing.
-    for (let run = 0; run < COLD; run += 1) {
-      for (const scene of scenes.slice(0, 3)) for (const side of run % 2 ? sides : [...sides].reverse()) {
-        await boot(side);
-        try { await visit(scene, side, 'cold'); } finally { await side.daemon.stop(); }
-      }
-    }
-    for (const side of sides) await boot(side);
+    const turns = run => (run % 2 ? sides : [...sides].reverse());
     try {
-      for (let run = -1; run < RUNS; run += 1) {
-        for (const scene of scenes) for (const side of run % 2 ? sides : [...sides].reverse()) await visit(scene, side, run < 0 ? 'unread' : 'warm');
+      const cold = [FIRST, ...scenes.slice(0, 3).map(scene => `${scene.name}, cold`)];
+      for (let run = 0; run < COLD || (run < COLD + MORE && slowerOf(cold)); run += 1) for (const side of turns(run)) {
+        await side.daemon?.stop();
+        await boot(side);
+        const three = scenes.slice(0, 3), first = three.splice(run % 3, 1)[0];
+        await visit(first, side, 'at once');
+        await sleep(SETTLED_MS);
+        for (const scene of three) await visit(scene, side, 'cold');
+      }
+      // The last cold page emptied the cache both versions share: one page a version fills it.
+      for (const side of sides) await visit(scenes[1], side, 'filling');
+      for (let run = 0; run < RUNS + MORE; run += 1) {
+        const due = run < RUNS ? scenes : scenes.filter(scene => slowerOf([`${scene.name}, warm`, `${scene.name}, to`]));
+        for (const scene of due) for (const side of turns(run)) await visit(scene, side, 'warm');
       }
     } finally {
-      for (const side of sides) await side.daemon.stop();
+      for (const side of sides) await side.daemon?.stop();
     }
 
     for (const [what, { then, now }] of numbers) {
-      if (what.includes(', unread')) continue;
       await row(what, note => {
         note(`${told(now)} ms, was ${told(then)}`);
-        const [was, is] = [median(then), median(now)];
-        assert.ok(!(isSlower(is, was) && isSlower(Math.min(...now), Math.min(...then))), `${Math.round(is)} ms, was ${Math.round(was)}`);
+        assert.ok(!slower({ then, now }), `${Math.round(median(now))} ms, was ${Math.round(median(then))}`);
       });
     }
   });

@@ -2,13 +2,15 @@
 // board outside a mission, and a search that shows the name it matched.
 
 import assert from 'node:assert/strict';
+import { mkdirSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import { startServer } from '../src/server.mjs';
 import { SECRET_HEADER } from '../src/secret.mjs';
 import { createBoard } from '../src/board.mjs';
 import { boardsLines, renderBoardsList } from '../src/boards-list.mjs';
 import { writeBoard, writeMission } from '../src/store.mjs';
 import { parseHTML } from './dom-stand-in.mjs';
-import { check, rawRequest, runMain, secretHome } from './support.mjs';
+import { check, rawRequest, runMain, secretHome, waitFor } from './support.mjs';
 
 const { home, secret: SECRET } = secretHome('claude-board-boards-list-');
 const CWD = '/Users/pm/work/garden';
@@ -114,6 +116,58 @@ async function main() {
     ]);
     const page = await get('/boards');
     assert.ok(page.includes(await rows('')), 'the page is served with the rows a poll answers');
+  });
+
+  await check('a daemon that starts reads every stored board ahead, no request made: the newest first, others free to run between two, and neither an unreadable file, a store changed meanwhile nor a stop does harm', async () => {
+    const kept = path.join(home, 'read-ahead');
+    const dir = path.join(kept, 'boards');
+    mkdirSync(dir, { recursive: true });
+    const put = (id, at, title) => {
+      const file = path.join(dir, `${id}.json`);
+      writeFileSync(file, title ? JSON.stringify({ ...createBoard({ title, blocks: [READ] }), id }) : '{"id":');
+      utimesSync(file, at, at);
+      return file;
+    };
+    put('b_torn_new', 4000);
+    put('b_ahead', 3000, 'As it was');
+    const gone = put('b_gone', 2000, 'Gone meanwhile');
+    put('b_torn_old', 1000);
+
+    const seen = [], warn = console.warn;
+    let onTorn = () => {};
+    console.warn = (...said) => {
+      const torn = /b_torn_\w+/.exec(said.join(' '))?.[0];
+      if (!torn) return warn(...said);
+      seen.push(torn);
+      onTorn(torn);
+    };
+    const run = () => startServer({ home: kept, port: 0, secret: SECRET });
+    const stop = s => new Promise(done => s.close(done));
+    try {
+      const stopped = await run();
+      await stop(stopped.server);
+      await new Promise(done => setTimeout(done, 50));
+      assert.deepEqual(seen, [], 'one stopped at once reads nothing');
+
+      onTorn = torn => {
+        if (torn !== 'b_torn_new') return;
+        put('b_ahead', 5000, 'As it is');
+        unlinkSync(gone);
+        setImmediate(() => seen.push('others'));
+      };
+      const started = await run();
+      try {
+        await waitFor(() => seen.includes('b_torn_old'), { what: 'the oldest file read with no request made' });
+        assert.deepEqual(seen, ['b_torn_new', 'others', 'b_torn_old']);
+        const { body } = await rawRequest(started.port, 'GET', '/api/index/rows', { headers: { [SECRET_HEADER]: SECRET } });
+        assert.deepEqual(read(JSON.parse(body).html), [['Boards outside a mission1', { title: 'As it is', href: '/b/b_ahead', pages: [], state: null }]]);
+        assert.equal(seen.length, 3, 'a request after it reads no file again');
+      } finally {
+        await stop(started.server);
+      }
+    } finally {
+      console.warn = warn;
+    }
   });
 
   await check('a finished mission stays off Flow', async () => {

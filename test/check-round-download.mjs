@@ -378,6 +378,34 @@ await check('a round that asks is saved with every question, each of its picture
   assert.deepEqual(mocks.map(body => body.textContent.trim()), ['Rows', 'LR, ink its own', 'As it is']);
 });
 
+await check('a mock is saved at its height with its pictures in, though it had told one before they came: the save asks until the mock has loaded', async () => {
+  const stubs = savingStubs('');
+  const parser = globalThis.DOMParser;
+  globalThis.DOMParser = class { parseFromString(html) { return parseHTML(html); } };
+  try {
+    const document = loadSaving(renderBoardPage(createBoard({ title: 'Shelves', blocks: [{ kind: 'html', html: '<img src="data:image/png;base64,AA==">' }, Q1] })), stubs);
+    const frame = document.querySelector('iframe.html-stage');
+    const tell = (height, loaded) => document.defaultView.dispatchEvent({
+      type: 'message', data: { cb: 'cb-stage', type: 'height', height, view: 320, loaded }, origin: 'null', source: frame.contentWindow });
+    let asked = 0;
+    frame.contentWindow.postMessage = message => {
+      if (message.type !== 'height') return;
+      asked += 1;
+      tell(asked < 3 ? 36 : 900, asked >= 3);
+    };
+    const make = document.createElement, copies = [];
+    document.createElement = tag => { const el = make(tag); if (tag === 'iframe') copies.push(el); return el; };
+    tell(36, false);
+    press(document.querySelector('.round-current .round-chips .round-download'));
+    await waitFor(() => stubs.saved.length && stubs.saved[0].name, { what: 'the round\'s file' });
+    assert.deepEqual(copies.map(copy => copy.style.height), ['902px'], 'the copy the file holds');
+    assert.equal(asked, 3, 'asked until it had loaded, and no more');
+  } finally {
+    globalThis.DOMParser = parser;
+    stubs.restore();
+  }
+});
+
 check('the kit\'s rules in a file name no page, window or Show of their own: each would match nothing where a stage stands in the file', () => {
   for (const page of ['go', 'landing']) {
     assert.deepEqual(kitFileStyle(kitFile, page, 'dark').match(/(?<=^|[\s,{}])(html|body|:root)\b.*|data-kit-show|@media \((min|max)-width.*|\d(vw|vh)/gm), null);

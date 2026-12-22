@@ -1861,6 +1861,7 @@
     frame.__cbStageMatched = h === frame.__cbStageContentH;
     frame.__cbStageContentH = h;
     frame.__cbStageView = Number.isFinite(data.view) ? data.view : 0;
+    frame.__cbStageLoaded = data.loaded !== false;
     if (isPageStage(frame) || frame.closest('.ask-pane')) { pictures.heard(frame); return; }
     scheduleStageHeight(frame);
     pictures.heard(frame);
@@ -6096,14 +6097,20 @@
 
   // A stage the reader never scrolled to has reported no height: the browser
   // lays out no frame it does not show. Each is asked for one, and asked
-  // again while it has not answered, since a frame just shown can measure
-  // before its new size reaches it and answer nothing; one that never does
-  // keeps the box it has.
+  // again while it has not answered, since a frame just shown answers nothing
+  // before its new size reaches it; one that never does keeps the box it has. A
+  // stage put in a moment ago can answer before its pictures are in, short by
+  // all of them, so it is asked until it has loaded, or for LOAD_WAIT_MS.
+  var LOAD_WAIT_MS = 5000;
   async function askStageHeights(section) {
     var unheard = function (frame) { return !(frame.__cbStageContentH > 0); };
-    var asked = qsa('iframe.html-stage', section).filter(unheard);
-    for (var i = 0; i < 10 && asked.some(unheard); i++) {
-      asked.filter(unheard).forEach(function (frame) { postToStage(frame, { type: 'height' }); });
+    var loading = function (frame) { return frame.__cbStageLoaded === false; };
+    var frames = qsa('iframe.html-stage', section);
+    var until = Date.now() + LOAD_WAIT_MS;
+    for (var i = 0; Date.now() < until; i++) {
+      var asked = frames.filter(function (frame) { return loading(frame) || (i < 10 && unheard(frame)); });
+      if (!asked.length) return;
+      asked.forEach(function (frame) { postToStage(frame, { type: 'height' }); });
       await new Promise(function (done) { setTimeout(done, 30); });
     }
   }
