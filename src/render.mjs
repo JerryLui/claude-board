@@ -632,7 +632,7 @@ function renderMarkdownBlock(block, folds = true) {
  * snippet beside its copy button. */
 function renderOptionImage(opt) {
   const image = opt.preview ? previewImage(opt.preview) : null;
-  return image ? `<img class="opt-preview opt-preview-img" src="${escAttr(image)}" alt="">` : '';
+  return image ? `<img class="opt-preview" src="${escAttr(image)}" alt="">` : '';
 }
 
 /** An option's snippet, under the option and never in it: a copy button cannot sit inside
