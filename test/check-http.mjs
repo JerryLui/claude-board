@@ -2579,12 +2579,12 @@ async function main() {
     }
   });
 
-  await check('every HTML response (Flow, Boards, a track page, a board) refuses to be framed and carries a deny-by-default CSP that names no external host', async () => {
+  await check('every HTML response (Flow, Boards, a front page, a board) refuses to be framed and carries a deny-by-default CSP that names no external host', async () => {
     // The index sorts live-first then newest, so a board posted through a CSRF hole is
     // deterministically the top row, with an attacker-chosen cwd as its label -- one
     // clickjacked click from loading a board whose html stage runs at this origin.
     assert.equal((await rawRequest(port, 'POST', '/api/mission/FRAMED', { headers: writeHeaders(SECRET), body: JSON.stringify({ title: 'Framed' }) })).status, 200);
-    for (const pathName of ['/', '/boards', '/flow', '/track/FRAMED', `/b/${boardId}`]) {
+    for (const pathName of ['/', '/boards', '/flow', '/track/FRAMED/front', `/b/${boardId}`]) {
       const r = await fetch(`${base}${pathName}`);
       assert.equal(r.headers.get('x-frame-options'), 'DENY', `${pathName} must not be framable`);
       assert.equal(r.headers.get('cross-origin-opener-policy'), 'same-origin', `a page that opens ${pathName} must not keep a handle on it`);
@@ -3080,7 +3080,7 @@ async function main() {
     ...['ensure', 'pause', 'resume', 'reset', 'settings', 'preview', 'notifyTest', 'forward', 'restart'].map(a => `POST /api/pomodoro/${a}`),
     ...['watch', 'unwatch', 'beat'].map(a => `POST /api/stream/:id/${a}`),
     ...['order', 'recheck'].map(a => `POST /api/mission/:key/${a}`),
-    'POST /api/mission/:key/step/:id/done', 'POST /api/session/:id/order', 'POST /api/store/prune',
+    'POST /api/mission/:key/step/:id/done', 'POST /api/store/prune',
   ]);
   const SECRET_READ_ROUTES = /^GET \/api\/(board\/:id\/(wait|read)|binding|mission\/:key)\b/;
   const OPEN_ON_LOOPBACK = /^GET \/(api\/health|signin\/)/;
@@ -3328,13 +3328,13 @@ async function main() {
     }
   });
 
-  await check('the session cookie opens every page (Flow, Boards, a track page, a board) from here and none from another site, whatever the tap cookie beside it opens', async () => {
+  await check('the session cookie opens every page (Flow, Boards, a front page, a board) from here and none from another site, whatever the tap cookie beside it opens', async () => {
     assert.equal((await rawRequest(port, 'POST', '/api/mission/TRACKED', { headers: writeHeaders(SECRET), body: JSON.stringify({ title: 'Tracked' }) })).status, 200);
     try {
       awayOn();
       for (const origin of ORIGINS) {
         const get = (pathName, headers) => rawRequest(port, 'GET', pathName, { host: origin.host, headers: { ...BROWSER_NAV, ...headers } });
-        const pages = ['/', '/boards', '/flow', '/track/TRACKED', `/b/${boardId}`];
+        const pages = ['/', '/boards', '/flow', '/track/TRACKED/front', `/b/${boardId}`];
         for (const [how, headers] of Object.entries(TAPS)) {
           const elsewhere = /cross-site|same-site/.test(headers['sec-fetch-site']);
           for (const pathName of pages) {
@@ -7317,7 +7317,7 @@ if (process.env.STUB_AFPLAY_DURATION_MS === 'until-killed') {
     assert.deepEqual(tabOf(before, 'tab-asks'), {
       id: 'tab-asks', kind: 'interactive', jobId: null, cwd: '/Users/pm/work/tab-repo', folder: 'tab-repo', login: '/Users/pm/.claude-a',
       name: '/grill the tab', command: '/grill', state: 'waiting', yourTurn: true, reason: null,
-      blockedOn: null, lastActiveAt: null, leavesAt: null, rounds: [], orders: [],
+      blockedOn: null, lastActiveAt: null, leavesAt: null, rounds: [],
     });
     assert.equal(before.watcher.up, true);
     assert.ok(Date.parse(before.watcher.lastAt) > Date.now() - 60_000, `lastAt is the snapshot's time: ${before.watcher.lastAt}`);
@@ -7381,29 +7381,12 @@ if (process.env.STUB_AFPLAY_DURATION_MS === 'until-killed') {
     assert.deepEqual((await missionsRead()).tabs.map(t => t.id), ['tab-hand']);
   });
 
-  await check('a tab card\'s stop and comment orders are taken with the cookie, acked once with the secret alone, and go with their session', async () => {
+  await check('a session no mission launched takes no Stop and no comment: posting it an order is a 404, with the secret too, and a 401 for a browser', async () => {
     await postSnapshot([tabSession({ id: 'tab-orders' })]);
-    const order = (body, headers = cookieWrite, id = 'tab-orders') => rawRequest(port, 'POST', `/api/session/${id}/order`, { headers, body: JSON.stringify(body) });
-    const stop = await order({ kind: 'stop' });
-    assert.equal(stop.status, 200, stop.body);
-    const stopOrder = JSON.parse(stop.body).order;
-    assert.match(stopOrder.id, /^o_[0-9a-f]{16}$/);
-    assert.deepEqual(Object.keys(stopOrder).sort(), ['at', 'id', 'kind']);
-    assert.equal((await order({ kind: 'comment', text: 'wrap up' })).status, 200);
-    assert.equal((await order({ kind: 'comment' })).status, 400, 'a comment needs its text');
-    assert.equal((await order({ kind: 'stop' }, cookieWrite, 'tab-nobody')).status, 404);
-    assert.deepEqual(tabOf(await missionsRead(), 'tab-orders').orders.map(o => [o.kind, o.text]), [['stop', undefined], ['comment', 'wrap up']]);
-
-    const ackPath = `/api/session/tab-orders/order/${stopOrder.id}/ack`;
-    assert.equal((await rawRequest(port, 'POST', ackPath, { headers: cookieWrite, body: '{}' })).status, 401, 'the ack is the Master Chief\'s');
-    const acked = JSON.parse((await rawRequest(port, 'POST', ackPath, { headers: writeHeaders(SECRET), body: '{}' })).body).order;
-    assert.ok(acked.relayedAt);
-    const again = JSON.parse((await rawRequest(port, 'POST', ackPath, { headers: writeHeaders(SECRET), body: '{}' })).body).order;
-    assert.equal(again.relayedAt, acked.relayedAt, 'a repeat keeps the first relayedAt');
-
-    await postSnapshot([]);
-    await postSnapshot([tabSession({ id: 'tab-orders' })]);
-    assert.deepEqual(tabOf(await missionsRead(), 'tab-orders').orders, [], 'a session that left the list took its orders');
+    for (const [headers, status] of [[cookieWrite, 401], [writeHeaders(SECRET), 404]]) {
+      const r = await rawRequest(port, 'POST', '/api/session/tab-orders/order', { headers, body: JSON.stringify({ kind: 'stop' }) });
+      assert.equal(r.status, status, r.body);
+    }
   });
 
   await check('a snapshot changing the tabs publishes missions on the daemon-wide stream and a repeat does not; two intervals with no snapshot read the watcher down, published, its cards gone', async () => {

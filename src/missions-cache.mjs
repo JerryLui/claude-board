@@ -27,7 +27,7 @@
 // The overview also carries the tab cards (src/sessions.mjs `deriveTabs`) when a session
 // list is given: `tabs`, and each tab counted in its state's `counts` entry (`live`, which
 // the launch caps read, never counts one).
-// The list's `version` joins the print, so a snapshot, an order or the watcher going down
+// The list's `version` joins the print, so a snapshot or the watcher going down
 // is read on the next call rather than up to a bound later. With no session listed nothing
 // more is read. With some, the tabs take the mission records the overview already read
 // (a retired mission's session is still not a tab) and each board summary's `boardLink`.

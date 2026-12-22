@@ -188,7 +188,7 @@ async function main() {
       assert.equal((await get(port, '/')).status, 200, 'no q: Flow');
     });
 
-    await check('Flow and a work\'s track page serve one bar, the timer\'s controls included, a track page on Flow\'s side of the switch', async () => {
+    await check('Flow and a mission\'s front page serve one bar, the timer\'s controls included, a front page on Flow\'s side of the switch', async () => {
       const write = async (route, body) => {
         const r = await rawRequest(port, 'POST', route, { headers: writeHeaders(SECRET), body: JSON.stringify(body) });
         assert.equal(r.status, 200, `setup: ${route} answered ${r.status}: ${r.body}`);
@@ -197,13 +197,13 @@ async function main() {
       await write('/api/mission/BAR_WORK', { title: 'One bar', state: 'working', phase: 'direct' });
       await write('/api/mission/BAR_WORK/track', { steps: [{ id: 'ship', label: 'Ship it', kind: 'deploy', holder: 'agent', state: 'now' }] });
       const bars = {};
-      for (const [view, href] of [['flow', '/'], ['track', '/track/BAR_WORK']]) {
+      for (const [view, href] of [['flow', '/'], ['front', '/track/BAR_WORK/front']]) {
         const page = await get(port, href);
         assert.equal(page.status, 200, href);
         bars[view] = page.body.match(BAR)[0];
         assert.ok(parseHTML(page.body).querySelector('header.board-head button#pomodoro-toggle'), `${view}: the timer's controls are in the bar`);
       }
-      assert.equal(bars.track, bars.flow);
+      assert.equal(bars.front, bars.flow);
     });
   } finally {
     server.close();

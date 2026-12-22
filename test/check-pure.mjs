@@ -7566,11 +7566,15 @@ function stripJsComments(src) {
 }
 
 check('every class the stylesheet rules on is a class something actually emits', () => {
-  const emitters = ['src/render.mjs', 'src/ui.mjs', 'src/indexpage.mjs', 'src/topbar.mjs', 'src/markdown.mjs', 'src/theme.mjs', 'src/pomodoro-widget.mjs', 'src/track-bar.mjs', 'src/mission-facts.mjs', 'src/trackpage.mjs', 'src/flow.mjs']
+  const emitters = ['src/render.mjs', 'src/ui.mjs', 'src/indexpage.mjs', 'src/topbar.mjs', 'src/markdown.mjs', 'src/theme.mjs', 'src/pomodoro-widget.mjs', 'src/track-bar.mjs', 'src/mission-facts.mjs', 'src/front-page.mjs', 'src/flow.mjs']
     .map(f => stripJsComments(readFileSync(path.join(repoRoot, f), 'utf8'))).join('\n');
   const ruled = new Set();
   for (const m of styles.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/\.([a-zA-Z][\w-]*)/g)) ruled.add(m[1]);
-  const orphans = [...ruled].filter(c => !emitters.includes(c));
+  // The diagram engine's own, on the graphs it draws.
+  const engine = ['nodeLabel', 'flowchart-link', 'edgePaths'];
+  const drawn = readFileSync(path.join(repoRoot, 'src/vendor/mermaid/mermaid.min.js'), 'utf8');
+  assert.deepEqual(engine.filter(c => !drawn.includes(c)), [], 'classes the engine no longer draws');
+  const orphans = [...ruled].filter(c => !emitters.includes(c) && !engine.includes(c));
   assert.deepEqual(orphans, [], `src/styles.mjs rules on classes nothing emits: ${orphans.join(', ')}`);
 });
 

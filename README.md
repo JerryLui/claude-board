@@ -270,7 +270,11 @@ work's sessions (a design interview, the build, the landing), keyed by a short n
 any agent writes it through the same server's `mission` tool, or a hook over HTTP
 ([PROTOCOL.md](PROTOCOL.md), "The missions routes"). It holds work names, phases, links
 and summaries, never the content of the work. A mission reads stalled when its session's
-process is gone, or it has been working and silent for fifteen minutes. **Boards** is the list of
+process is gone, or it has been working and silent for fifteen minutes. Opening a mission
+(`/track/<key>`) goes to the question that has waited longest on you, or to its **front page**
+(`/track/<key>/front`): what it is, what it waits on and what comes next, its steps, the plan's
+graph, its latest landing, its open question and its pull requests, with Stop and a comment for
+the session working on it. A session you started yourself has neither. **Boards** is the list of
 every board, with a filter.
 
 Both sit under one top bar: a switch between the two, how many things need you, and how many

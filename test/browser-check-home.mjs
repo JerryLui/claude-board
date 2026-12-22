@@ -65,7 +65,7 @@ async function main() {
         }
       });
 
-      for (const route of ['/', '/flow', '/track/HOME_WORK']) {
+      for (const route of ['/', '/flow', '/track/HOME_WORK/front']) {
         await row(`Boards, then ${route} opened, then a board: Home goes to Flow`, async note => {
           await open(`${origin}/boards`, 'document.title');
           await open(`${origin}${route}`, 'document.title');

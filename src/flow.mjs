@@ -105,7 +105,7 @@ export function flowParts(overview, opened, acts) {
     return out;
   }
 
-  // Where a click on `m`'s line goes: its board at the newest round, else its track page.
+  // Where a click on `m`'s line goes: its board at the newest round, else what opening it goes to.
   function lineHref(m) {
     return boardHref(m) || trackStops.href(m.key);
   }

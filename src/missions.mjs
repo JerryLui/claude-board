@@ -52,11 +52,11 @@ export const PR_STATES = ['draft', 'open', 'green', 'red', 'merged', 'closed'];
 const PR_ENDED = ['merged', 'closed'];
 /** A listed PR's state in the view before the first fact for it arrives. */
 export const PR_CHECKING = 'checking';
-/** What an order asks: a card's Stop or comment (`CARD_ORDER_KINDS`, the only kinds a card or
- * a tab's card may post), or `pm`, the PM's own words the Master Chief carries to the bound
+/** What an order asks: a Stop or comment from a mission's front page (`CARD_ORDER_KINDS`, the
+ * only kinds a page may post), or `pm`, the PM's own words the Master Chief carries to the bound
  * session word for word. */
 export const ORDER_KINDS = ['stop', 'comment', 'pm'];
-export const CARD_ORDER_KINDS = ['stop', 'comment'];
+const CARD_ORDER_KINDS = ['stop', 'comment'];
 
 /** The fields `POST /api/mission/:key` may write; anything else in its body is a 400. */
 export const MISSION_FIELDS = ['title', 'cwd', 'phase', 'state', 'summary', 'waitingOn', 'next', 'prs', 'handoff', 'fire', 'queue', 'retiredAt', 'hangs'];

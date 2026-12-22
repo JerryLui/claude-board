@@ -1,4 +1,4 @@
-// One store for the three track views (a round's page, the track page and Flow), seeded through the daemon's own routes: every stop reading on every view, a wait on
+// One store for the track views (a round's page, a mission's front page and Flow), seeded through the daemon's own routes: every stop reading on every view, a wait on
 // another work's step, a done step that waited on one, a wait on a released work's step, a
 // broken link, a free-text wait two works share, a work all done, a trackless work in Needs
 // you, PR chips naming repos too long for a done step's row, a hand-started work parked with
@@ -7,7 +7,7 @@
 // out of it, a step waiting by its GitHub link while its round is owed, a later step waiting by a
 // link elsewhere, an agent's step on a work owing a round, the PM's next step under a busy
 // session, an idle one and a launch queued, and the timer on. Test support for
-// test/browser-check-missions.mjs, not a check.
+// test/browser-check-missions.mjs and test/browser-check-front-page.mjs, not a check.
 
 import { deadPid } from './support.mjs';
 
@@ -34,7 +34,7 @@ const STEP_LINKS = { github: 'https://github.com/o/service/pull/90', other: 'htt
 export const SHARED_WAIT = 'The database move';
 
 // Repo names of 30 characters and more, whose PR chips are wider than a done step's row lets them be.
-export const LONG_REPO = 'sample-region-move-infrastructure';
+const LONG_REPO = 'sample-region-move-infrastructure';
 const LONG_TRACKLESS_REPO = 'sample-mail-template-rendering-kit';
 
 const K = TRACK_KEYS;

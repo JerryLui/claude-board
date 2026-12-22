@@ -1,4 +1,4 @@
-// The track bar's stops, drawn the same by every view: a round's page, the track page
+// The track bar's stops, drawn the same by every view: a round's page, a mission's front page
 // and Flow. makeTrackStops is self-contained ES5 so its
 // source travels into a page script whole (`trackStopsScript`) and the server and the browser
 // draw from one copy; its styles are the `.track-*` rules in src/styles.mjs. The bar's
@@ -61,7 +61,7 @@ export function makeTrackStops() {
     var to = step.link;
     if (to && to.key !== key) {
       var name = (to.title || to.key) + ', step ' + to.n;
-      return { form: 'step', text: 'after ' + name, name: name, href: href(to.key) + '#step-' + encodeURIComponent(to.id) };
+      return { form: 'step', text: 'after ' + name, name: name, href: front(to.key) + '#step-' + encodeURIComponent(to.id) };
     }
     if (to) return { form: 'own', text: 'after step ' + to.n };
     var date = DATE_WAIT.exec(text);
@@ -103,8 +103,14 @@ export function makeTrackStops() {
     return 'Step ' + step.n + ' of ' + count + ': ' + step.label + ', ' + said.charAt(0).toLowerCase() + said.slice(1) + (held ? ', ' + held.text : '');
   }
 
+  // Opening a mission: the round of it that waits on the PM, else its front page.
   function href(key) {
     return '/track/' + encodeURIComponent(key);
+  }
+
+  // A mission's front page itself, whatever waits. Each step is `#step-<id>` on it.
+  function front(key) {
+    return href(key) + '/front';
   }
 
   function reasonOf(current, key, nowMs) {
@@ -247,7 +253,7 @@ export function makeTrackStops() {
 
   return {
     bar: bar, plan: plan, currentOf: currentOf, line: line, wait: wait, day: day, chip: chip, chipLabel: chipLabel, esc: esc,
-    kindIcon: kindIcon, readingIcon: readingIcon, doneStack: function (count) { return stack('span', count, ''); }, href: href, cell: CELL, gap: GAP,
+    kindIcon: kindIcon, readingIcon: readingIcon, doneStack: function (count) { return stack('span', count, ''); }, href: href, front: front, cell: CELL, gap: GAP,
     stop: function (step, count, current) { return stop(step, count, current, ''); },
   };
 }
@@ -259,5 +265,6 @@ export const trackBar = kit.bar;
 export const trackLine = kit.line;
 export const holderChip = kit.chip;
 export const trackHref = kit.href;
+export const frontHref = kit.front;
 export const TRACK_CELL = kit.cell;
 export const TRACK_GAP = kit.gap;
