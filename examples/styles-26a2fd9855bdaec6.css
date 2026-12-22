@@ -2216,10 +2216,10 @@ section#flow h2 { margin: 0; font-size: 21px; line-height: 1.3; font-weight: 600
   .flow-legend > summary { min-height: 44px; margin-left: -13px; }
   .flow-keys { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 14px; }
   .flow-marks { flex-wrap: wrap; row-gap: 6px; }
-  .flow-mark { gap: 4px; padding: 0 7px; font-size: 12px; }
+  .flow-mark { gap: 3px; padding: 0 6px; font-size: 11.5px; }
   .flow-mark .track-ic { width: 12px; height: 12px; }
-  .flow-mark + .flow-mark { margin-left: 6px; }
-  .flow-mark + .flow-mark::before { width: 6px; }
+  .flow-mark + .flow-mark { margin-left: 4px; }
+  .flow-mark + .flow-mark::before { width: 4px; }
   .flow-open, .flow-done { min-height: 44px; }
 }
 
