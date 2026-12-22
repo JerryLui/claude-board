@@ -3451,7 +3451,9 @@ front page, another board on the round it showed). A tab that came from none of 
 answers" below). The daemon's pages send no referrer, so the tab's `sessionStorage` holds the views
 that led to the one on screen, the last 20 (`src/came-from.mjs`): each page adds its own address as
 the tab leaves it, and a board adds each round opened from another. The latest view to open a round
-is the one its Send goes back to, and no later Send goes back to a round just sent.
+is the one its Send goes back to, and no later Send goes back to a round just sent. The page stays
+instead, and the send bar says why, where leaving would lose what is not sent: a comment, a pick, a
+note or a picture the browser holds no copy of, or a comment whose block an amend took away.
 
 ### Full size
 

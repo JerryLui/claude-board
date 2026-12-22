@@ -30,6 +30,10 @@ export const DRAFT_IMAGE_BYTES = 200 * 1024 * 1024;
  * out nested blocks, as src/patch.mjs's ownContent does. */
 export function openDrafts(board, opts) {
   var keptComments = {};
+  // What this tab holds of each field but a comment, by key: `{ block, of, images }`, as kept
+  // or brought back; and the ids of the pictures it knows the browser has the bytes of.
+  var held = {};
+  var pictures = {};
   var prints = new WeakMap();
 
   function keyOf(round, kind, id) { return ['cb-draft', board().id, round, kind, id].join(':'); }
@@ -138,10 +142,17 @@ export function openDrafts(board, opts) {
     });
   }
 
+  function hold(key, block, of, value, images) {
+    if (!value || value.length === 0) delete held[key];
+    else held[key] = { block: block, of: of, images: images || [] };
+  }
+
   function putImages(list) {
     if (!list.length) return;
     inImages('readwrite', function (store) {
       list.forEach(function (img) { store.put({ id: img.id, name: img.name, size: img.size, data: img.data }); });
+    }).then(function () {
+      list.forEach(function (img) { pictures[img.id] = true; });
     }).catch(function () { /* kept in the tab alone */ });
   }
 
@@ -165,6 +176,9 @@ export function openDrafts(board, opts) {
     }
     return { v: v, images: commentImages(c) };
   }
+
+  /** The block a queued comment is kept under: its own, or the strip its screen left. */
+  function homeOf(c) { return blockAt(c.lostScreen ? c.lostScreen.strip : c.blockId); }
 
   /** Whether the board already holds queued comment `c` as sent, by another tab that
    * brought back the same one: a sent comment carries no queue id, so it is known by what
@@ -232,6 +246,7 @@ export function openDrafts(board, opts) {
       var home = blockAt(id);
       if (!home) return;
       var key = keyOf(home.round, kind, id);
+      hold(key, id, printOf(home.block), value);
       if (value == null) remove(key);
       else if (roundOpen(home.round)) put(key, { at: Date.now(), of: printOf(home.block), v: value });
     },
@@ -241,6 +256,7 @@ export function openDrafts(board, opts) {
       var home = blockAt(composer.split(':')[1]);
       if (!home) return;
       var key = keyOf(home.round, 'images', composer);
+      hold(key, composer.split(':')[1], null, list, list);
       if (!list.length) return remove(key);
       if (!roundOpen(home.round)) return;
       // The field first: sweep() deletes a picture no field names.
@@ -253,7 +269,7 @@ export function openDrafts(board, opts) {
       var queued = {};
       list.forEach(function (c) {
         queued[c.id] = true;
-        var home = blockAt(c.lostScreen ? c.lostScreen.strip : c.blockId);
+        var home = homeOf(c);
         if (!home || !roundOpen(home.round)) return;
         var field = commentField(c, home.top);
         var json = JSON.stringify(field);
@@ -272,6 +288,32 @@ export function openDrafts(board, opts) {
 
     settle: settle,
 
+    /** Whether the board holds block `id`, at any depth: the daemon drops a comment on none. */
+    holds: function (id) { return !!blockAt(id); },
+
+    /** What would be lost with this tab, null when nothing would: `{ comments }`, those of the
+     * queue `list` the store does not hold, none where it is a pick, a note, an open comment
+     * box or a picture. Read off the store itself: another tab may have made room by them. */
+    alone: function (list) {
+      function stands(key, images) {
+        try {
+          return window.localStorage.getItem(key) !== null && images.every(function (img) { return pictures[img.id]; });
+        } catch (e) { return false; }
+      }
+      var comments = list.filter(function (c) {
+        var home = homeOf(c);
+        return (c.text || (c.images || []).length > 0)
+          && !(home && roundOpen(home.round) && stands(keyOf(home.round, 'comment', c.id), c.images || []));
+      });
+      var fields = Object.keys(held).some(function (key) {
+        var home = blockAt(held[key].block);
+        // One of a round sent, or of a question that reads differently now, is no one's to send.
+        return home && roundOpen(home.round) && (!held[key].of || held[key].of === printOf(home.block))
+          && !stands(key, held[key].images);
+      });
+      return comments.length || fields ? { comments: comments } : null;
+    },
+
     undelivered: function (list) { return list.filter(function (c) { return !delivered(c); }); },
 
     /** Puts what is kept for this board into `state` (`selections`, `notes`, `deferred`,
@@ -288,12 +330,13 @@ export function openDrafts(board, opts) {
         if (f.kind === 'defer') state.deferred[f.id] = f.v;
         if (f.kind === 'form') state.forms[f.id] = f.v;
         if (f.kind === 'images') images.push({ key: f.id, refs: f.images });
+        if (f.kind !== 'comment') hold(f.key, f.kind === 'images' ? f.id.split(':')[1] : f.id, f.of, f.kind === 'images' || f.v);
         if (f.kind !== 'comment' || !f.v) return;
         var c = Object.assign({}, f.v, { images: [] });
         if (f.images.length) c.waiting = f.images;
         if (c.strip) c = opts.carry([c], { blocks: [c.strip] }, board())[0];
         delete c.strip;
-        var home = blockAt(c.lostScreen ? c.lostScreen.strip : c.blockId);
+        var home = homeOf(c);
         if (!home || delivered(c)) return remove(f.key);
         keptComments[c.id] = { key: f.key, json: JSON.stringify(commentField(c, home.top)) };
         comments.push(c);
@@ -312,7 +355,7 @@ export function openDrafts(board, opts) {
           return ids.map(function (id) { return store.get(id); });
         }).then(function (asked) {
           var found = {};
-          asked.forEach(function (r) { if (r.result) found[r.result.id] = r.result; });
+          asked.forEach(function (r) { if (r.result) { found[r.result.id] = r.result; pictures[r.result.id] = true; } });
           resolve(found);
         }, reject).then(function () { clearTimeout(timer); });
       });

@@ -4448,9 +4448,10 @@ export const ui = `
       // was refilled with the entry's own when it reopened (openCommentForm).
       var images = takeDraftImages('comment:' + blockId);
       if (editing) {
-        editing.anchor = anchor;
-        editing.text = text;
-        editing.images = images;
+        // A new entry, so a Send in flight with the old words does not take the new ones off the queue.
+        pendingComments = pendingComments.map(function (c) {
+          return c === editing ? Object.assign({}, c, { anchor: anchor, text: text, images: images, waiting: undefined }) : c;
+        });
       } else {
         pendingComments.push({ id: nextPendingId++, blockId: blockId, anchor: anchor, text: text, images: images });
       }
@@ -7006,11 +7007,12 @@ export const ui = `
    * A page that asks nothing has no Send of its own, so its comments ride the newest
    * unsent page's. Every other comment stays queued for its own page, and one whose
    * screen left its strip stays queued until deleted: the daemon drops a comment naming
-   * no block, so Send holds it back and says so (heldBackText). */
+   * no block, so Send holds it back and says so (heldBackText), as it does one whose block
+   * an amend took away (moveOnAfter). */
   function commentsSentFrom(n) {
     var newest = n === openRoundNumber();
     return pendingComments.filter(function (c) {
-      if (c.lostScreen) return false;
+      if (c.lostScreen || !drafts.holds(c.blockId)) return false;
       var round = roundOfBlockEl(c.blockId);
       return round === n || (newest && !roundOwesAnswer(roundEntry(round)));
     });
@@ -7123,10 +7125,9 @@ export const ui = `
       applyOwnSend(result);
       refreshPins(document);
       clearPendingMark();
-      if (sendStatus) {
-        sendStatus.textContent = sentText(action) + heldBackText();
-      }
-      moveOnAfter(round);
+      var said = sentText(action) + heldBackText();
+      if (sendStatus) sendStatus.textContent = said;
+      moveOnAfter(round, said);
       // Deliberately NOT re-enabled here: the round is out.
     }).catch(function (err) {
       submitInFlight = false;
@@ -7156,17 +7157,27 @@ export const ui = `
 
   /** Where the page goes once the PM's own Send or Discuss of round 'sent' went out: the
    * view that round was opened from, or Flow where the tab came from no view of the board,
-   * whatever else waits here. What is unsent stays in the browser (src/drafts.mjs). */
-  function moveOnAfter(sent) {
+   * whatever else waits here. What is unsent stays in the browser (src/drafts.mjs), so the page
+   * stays where this tab alone holds some of it, and says so after 'said'. */
+  function moveOnAfter(sent, said) {
     if (readonly) return;
     setTimeout(function () {
       if (currentRound !== sent) return;
-      var back = cameFrom.goBack();
+      var back = cameFrom.back();
       var round = (board.rounds || []).find(function (r) { return roundAddress(r.n) === back; });
+      var alone = round ? null : drafts.alone(pendingComments);
+      if (alone) { sayInSendBar(sent, said + aloneText(alone.comments)); return; }
+      cameFrom.goBack();
       if (!round) { location.href = back; return; }
       if (sendStatus) sendStatus.textContent = '';
       goToRound(round.n);
     }, MOVE_ON_MS);
+  }
+
+  /** Names the comments word for word: one whose block is gone is drawn nowhere else. */
+  function aloneText(comments) {
+    var words = comments.map(function (c) { return c.text ? '“' + c.text + '”' : 'a picture'; });
+    return ' This page stays, as it alone holds what you have not sent' + (words.length ? ': ' + words.join(', ') : '') + '.';
   }
 
   function sentText(action) {
@@ -7296,7 +7307,7 @@ export const ui = `
    * genuinely open at once (submitBoard filters the same way, through
    * commentsSentFrom). A page round carries exactly one block, so "this round's own
    * comments" and "this block's own comments" are the same set -- whatever is
-   * left over stays queued, exactly the AC 12 promise ("comments already left
+   * left over, one added while the Send is out included, stays queued, exactly the AC 12 promise ("comments already left
    * stay on screen and ride the thread's next packet") for a comment on some
    * OTHER round that has not gone out yet either. */
   function submitPageRound(roundN, action, pressed) {
@@ -7348,13 +7359,13 @@ export const ui = `
       return r.json();
     }).then(function (result) {
       if (result && result.alreadySent) return;
-      pendingComments = pendingComments.filter(function (c) { return c.blockId !== blockId; });
+      pendingComments = pendingComments.filter(function (c) { return mine.indexOf(c) === -1; });
       applyOwnSend(result);
       refreshPins(document);
       clearPendingMark();
       if (!pressed) return;
       sayInSendBar(roundN, sentText(action));
-      moveOnAfter(roundN);
+      moveOnAfter(roundN, sentText(action));
     }).catch(function () {
       // Nothing went out -- hand the controls back so the reviewer can retry,
       // the same recovery submitBoard's own catch performs. Except on a panel
