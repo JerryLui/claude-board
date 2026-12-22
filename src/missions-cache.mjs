@@ -31,12 +31,17 @@
 // is read on the next call rather than up to a bound later. With no session listed nothing
 // more is read. With some, the tabs take the mission records the overview already read
 // (a retired mission's session is still not a tab) and each board summary's `boardLink`.
+// Each view also carries `pages`, the addresses of its go page and its latest landing with
+// how many landings it has (src/mission-pages.mjs), and, with no steps, its `marks`
+// (src/mission-marks.mjs): both off the same board summaries.
 // Records and tabs are read once per print and bound, for the `all` and the plain answer
 // alike. The answer without `steps` is the one with them, each view less its `steps`, so
 // one print and bound work out one overview for each of `all` and the plain list.
 
 import { readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { missionMarks } from './mission-marks.mjs';
+import { missionPages } from './mission-pages.mjs';
 import { missionsOverview } from './missions.mjs';
 import { boardLink, deriveTabs } from './sessions.mjs';
 import { missionWatchMs } from './mission-watch.mjs';
@@ -72,6 +77,16 @@ function withTabs(overview, tabs) {
   return { ...overview, tabs, counts };
 }
 
+/** `view` with its `pages` and `marks`, `stored` being every board summary by id. */
+function withPages(view, stored) {
+  const pages = missionPages(view, (view.boards || []).map(b => stored.get(b.id)).filter(Boolean));
+  return {
+    ...view,
+    pages: { go: pages.go?.href ?? null, landing: pages.landings.at(-1)?.href ?? null, landings: pages.landings.length },
+    ...(view.track ? {} : { marks: missionMarks(view, pages) }),
+  };
+}
+
 /** The cache over `home`. `overview({ all, steps })` answers what `missionsOverview` would,
  * with `tabs` when `sessions` (src/sessions.mjs `createSessionList`) is given; `drop()` makes
  * the next `overview` read afresh. `now` is the clock the bound and the overview read. */
@@ -93,7 +108,9 @@ export function createMissionsCache({ home = boardHome(), now = Date.now, sessio
       if (read.answers.has(asked)) return read.answers.get(asked);
       const full = `${all}:true`;
       if (!read.answers.has(full)) {
-        const overview = missionsOverview({ home, now: t, all, steps: true, records: read.records, listed: sessions ? sessions.listed() : null });
+        const drawn = missionsOverview({ home, now: t, all, steps: true, records: read.records, listed: sessions ? sessions.listed() : null });
+        const stored = new Map(boards.map(b => [b.id, b]));
+        const overview = { ...drawn, missions: drawn.missions.map(m => withPages(m, stored)) };
         read.answers.set(full, sessions ? withTabs(overview, read.tabs) : overview);
       }
       if (!steps) {

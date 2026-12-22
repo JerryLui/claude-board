@@ -63,7 +63,7 @@ async function main() {
       assert.deepEqual([root.status, flow.status], [200, 200]);
       const doc = parseHTML(root.body);
       assert.ok(doc.querySelector('main#flow-view section#flow'), 'Flow is what / serves');
-      assert.equal(doc.querySelector('p.empty-state').textContent, 'No work has a track yet. A session sets one when its grill closes.');
+      assert.equal(doc.querySelector('p.empty-state').textContent, 'No missions yet. Work a session records as a mission shows up here.');
       assert.equal(flow.body, root.body);
     });
 

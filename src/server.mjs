@@ -3959,11 +3959,29 @@ function broadcastMissions(stream, key) {
 
 /** The overview a request answers: the cached one, each tab round and each mission's linked
  * board given its `url` off this request's origin (as `boardUrl` gives every board link it
- * hands back, so it is built per request and never cached), and the watcher's state and the
- * spin-down flag read now. */
-function overviewFor(req, overview, sessions, home) {
+ * hands back, so it is built per request and never cached), what is on the PM off the waiting
+ * `rows` (`onYouFor`), and the watcher's state and the spin-down flag read now. */
+function overviewFor(req, overview, { sessions, home, rows }) {
   const tabs = (overview.tabs || []).map(t => ({ ...t, rounds: t.rounds.map(r => ({ ...r, url: boardUrl(req, r.board) })) }));
-  return { ...overview, missions: overview.missions.map(m => missionFor(req, m)), tabs, watcher: sessions.watcher(), spinDown: spinDownBrief(home) };
+  return { ...overview, missions: overview.missions.map(m => missionFor(req, m)), tabs, onYou: onYouFor(overview, rows, home), watcher: sessions.watcher(), spinDown: spinDownBrief(home) };
+}
+
+/** The entries the bar counts (src/topbar.mjs `onPm`) as Flow draws them: a mission or a
+ * session by its key or id, a question by its round, with its board's title and how many
+ * questions it asks. */
+function onYouFor(overview, rows, home) {
+  return onPm(overview, rows).map(({ kind, mission, session, hang, board, round }) => {
+    if (kind !== 'question') return { kind, ...(mission ? { key: mission.key } : { id: session.id }), ...(hang ? { hang } : {}) };
+    const summary = boardSummary(board, home);
+    return {
+      kind,
+      board,
+      round,
+      title: summary?.title || folderName(summary?.cwd) || '(untitled)',
+      asks: (summary?.blocks || []).filter(q => q.round === round).length,
+      ...(session ? { id: session.id } : {}),
+    };
+  });
 }
 
 /** `GET /track/<key>`: the work's page drawn from the overview Flow reads, or from
@@ -4215,7 +4233,8 @@ export function createRequestHandler({ home = boardHome(), secret: pinnedSecret,
         // pomodoro-shaped reaches the reader one round trip later
         // (src/pomodoro-widget.mjs's own header comment).
         const pomodoroEnabled = readPomodoroDoc(home).settings.enabled !== false;
-        const counts = barCounts(missionsCache, waitingCache.rows());
+        const rows = waitingCache.rows();
+        const counts = barCounts(missionsCache, rows);
         if (url.pathname === '/' || url.pathname === '/flow') {
           // A missions store that cannot be read draws an empty Flow rather than failing the
           // landing page; the page's live re-read then gets `/api/missions`'s error.
@@ -4226,7 +4245,7 @@ export function createRequestHandler({ home = boardHome(), secret: pinnedSecret,
             console.error(`claude-board: the missions could not be read for the home page: ${(err && err.message) || err}`);
             overview = emptyMissionsOverview();
           }
-          overview = overviewFor(req, overview, sessions, home);
+          overview = overviewFor(req, overview, { sessions, home, rows });
           return sendHtml(res, 200, renderFlowPage({ counts, pomodoroEnabled, overview }), {
             'content-security-policy': INDEX_CSP,
           });
@@ -4393,7 +4412,7 @@ export function createRequestHandler({ home = boardHome(), secret: pinnedSecret,
       if (req.method === 'GET' && url.pathname === '/api/missions') {
         try {
           const asked = { all: url.searchParams.get('all') === '1', steps: url.searchParams.get('steps') === '1' };
-          return sendJson(res, 200, overviewFor(req, missionsCache.overview(asked), sessions, home));
+          return sendJson(res, 200, overviewFor(req, missionsCache.overview(asked), { sessions, home, rows: waitingCache.rows() }));
         } catch (err) {
           // Not an empty list: a reader told "no missions" would act on it. The page keeps
           // the columns it has on a failed read.
