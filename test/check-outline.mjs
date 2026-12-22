@@ -137,7 +137,7 @@ async function main() {
     assert.equal(row(root, 'landing').querySelector('small').textContent, '2 briefs');
     assert.deepEqual(inGroup(root, 'landing', 'outline-entries'), ['First brief', 'Brief 2']);
     assert.deepEqual([...group(root, 'pictures').querySelectorAll('a[data-picture]')].map(p => [said(p), p.getAttribute('href')]), [
-      ['Order of work', '#round:1'], ['How the roof goes on', `/b/${a}#round:3`],
+      ['Order of work', '#picture:1:m1'], ['How the roof goes on', `/b/${a}#picture:3:h1:1`],
     ]);
     assert.equal(row(root, 'questions').querySelector('small').textContent, '2 answered');
     assert.deepEqual([inGroup(root, 'questions', 'outline-waiting'), inGroup(root, 'questions', 'outline-entries')], [['One more question'], ['Which roof', 'Two questions']]);
