@@ -37,7 +37,7 @@ import { isPageRound, ROUND_OPEN_UNAWAITED_TITLE, PILL_READONLY_TITLE } from '..
 import { StandInEvent, parseHTML } from './dom-stand-in.mjs';
 import {
   boardDataOf, check, execFileAsync, freshLog, openSseClient, pageHarness, postBoard, rawRequest, renderedMarkup, runMain,
-  secretFetch, secretHome, sessionCookieHeader, sleep, spawnShim, waitForCount, withEnv, withTimeout, writeHeaders,
+  secretFetch, secretHome, sessionCookieHeader, sleep, spawnShim, waitFor, waitForCount, withEnv, withTimeout, writeHeaders,
   freePort, readJsonLines, repoRoot as checkoutRoot, writeStub, STUB_OSASCRIPT,
 } from './support.mjs';
 
@@ -411,7 +411,7 @@ async function main() {
     const pushed = await pushRes.json();
     assert.equal(pushed.round, 2);
 
-    await sleep(200);
+    await waitFor(() => [clientA, clientB].every(client => client.events.some(e => e.event === 'round')), { timeoutMs: 10_000, what: 'the round at both clients' });
 
     for (const client of [clientA, clientB]) {
       const roundEvent = client.events.find(e => e.event === 'round');
