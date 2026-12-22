@@ -2794,6 +2794,7 @@ export const ui = `
     var pct = document.createElement('span');
     pct.className = 'lens-pct';
     pct.textContent = '100%';
+    pct.title = '+ and - zoom, Shift and an arrow move the diagram';
     var tools = document.createElement('span');
     tools.className = 'lens-tools';
     tools.appendChild(pct);
@@ -3067,6 +3068,19 @@ export const ui = `
       var r = lensStageRect();
       lensView = lensZoomAt(lensView, x - r.left, y - r.top, factor, LENS_MIN_SCALE, LENS_MAX_SCALE);
     }
+    // The keyboard's own zoom and pan, wherever the focus is but in a field; the plain arrows
+    // are full size's (src/full-size.mjs).
+    var PAN = { ArrowLeft: [80, 0], ArrowRight: [-80, 0], ArrowUp: [0, 80], ArrowDown: [0, -80] };
+    document.addEventListener('keydown', function (ev) {
+      if (!lens.open || ev.metaKey || ev.ctrlKey || ev.altKey || (ev.target.closest && ev.target.closest('input, textarea'))) return;
+      var by = ev.shiftKey && PAN[ev.key];
+      var factor = ev.key === '+' || ev.key === '=' ? 1.25 : ev.key === '-' ? 0.8 : 0;
+      if (!by && !factor) return;
+      ev.preventDefault();
+      if (by) lensView = { x: lensView.x + by[0], y: lensView.y + by[1], s: lensView.s };
+      else { var r = lensStageRect(); zoomAtClient(r.left + r.width / 2, r.top + r.height / 2, factor); }
+      lensApply();
+    });
     stage.addEventListener('pointerdown', function (ev) {
       if (!lens.open || ev.button) return;
       lastPressTouch = ev.pointerType === 'touch';

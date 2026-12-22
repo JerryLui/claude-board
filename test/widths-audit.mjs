@@ -211,6 +211,8 @@ function install(CONTROLS) {
         const cursor = getComputedStyle(el).cursor;
         if (!/pointer|grab|zoom/.test(cursor) || getComputedStyle(el.parentElement).cursor === cursor) return false;
         if (getComputedStyle(el).pointerEvents === 'none') return false;
+        // A diagram at full size is dragged; its keys are full size's own (PROTOCOL.md, Full size).
+        if (el.matches('.fs-on .lens-stage')) return false;
         return !el.closest(CONTROLS) && !el.matches(CONTROLS) && !el.querySelector(CONTROLS) && !(el.closest('label') && el.closest('label').querySelector('input'));
       }).map(full);
     },

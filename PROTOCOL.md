@@ -3466,7 +3466,8 @@ option's card in a round's flow) opens that picture alone: no names, all else th
 - **The parts** of the picture in view are listed beside it, in a row under it below 1000px: a mock's
   `data-part` elements, else its `h1` to `h3` headings; a text's headings. Under two there is no list.
 - **Keys**, wherever the focus is, a mock included: left and right change picture and go round, up and
-  down go to the part before or after, `Esc` goes back. A field keeps its arrows, and no chord sends.
+  down go to the part before or after, `Esc` goes back. On a diagram `+` and `-` zoom, and Shift with an
+  arrow moves it. A field keeps its arrows, and no chord sends.
 - **The way back** is the same question, strip or block, the picture then in view, and the place in it.
 - **The pictures stand where they stood in the document.** Their box goes to the browser's top layer
   and the page round it is hidden, so no frame is moved or loaded twice: a mock keeps its state, and
