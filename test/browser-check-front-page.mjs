@@ -37,7 +37,7 @@ const LOOK = `(function () {
     small: texts.filter(function (el) { return parseFloat(getComputedStyle(el).fontSize) < 11.4; }).map(name),
     low: [].slice.call(page.querySelectorAll('.front-btn, .front-open, .front-card')).filter(shown).filter(function (el) { return el.getBoundingClientRect().height < 43.95; }).map(name),
     graph: svg ? { source: shown(graph.querySelector('pre')), across: svg.viewBox.baseVal.width > svg.viewBox.baseVal.height, scale: svg.getBoundingClientRect().width / svg.viewBox.baseVal.width,
-      scrolls: graph.scrollWidth > graph.clientWidth + 1, nodes: svg.querySelectorAll('.node').length,
+      scrolls: graph.scrollWidth > graph.clientWidth + 1, fades: getComputedStyle(graph).maskImage !== 'none', nodes: svg.querySelectorAll('.node').length,
       cut: [].slice.call(svg.querySelectorAll('.node, .edgeLabel')).filter(function (n) { var r = n.getBoundingClientRect(); return r.width && (r.left < box.left - 1 || r.right > box.right + 1); }).length } : null,
   };
 })()`;
@@ -69,6 +69,7 @@ async function main() {
               const held = seen.graph.scrolls && seen.graph.scale < 0.751;
               assert.deepEqual([seen.graph.source, seen.graph.nodes], [false, 7]);
               assert.ok(!seen.graph.scrolls || held, 'a graph scrolls only once its text is at its smallest');
+              assert.equal(seen.graph.fades, seen.graph.scrolls, 'an edge fades only where more lies beyond it');
               assert.ok(held || seen.graph.cut === 0, `${seen.graph.cut} nodes or labels past its edges`);
               assert.ok(seen.graph.scale >= 0.749 && seen.graph.across === (width >= 1288), JSON.stringify(seen.graph));
             } finally {

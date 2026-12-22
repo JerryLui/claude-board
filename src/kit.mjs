@@ -9,6 +9,7 @@
 // `kitFileStyle` and `graphInFile` into the page's own script, so each names nothing outside
 // itself.
 
+import { fadingEdges } from './fading-edges.mjs';
 import { hoodPalette, interFaces, palettes } from './styles.mjs';
 
 /** Inter as the board's own '@font-face' rules, for src/ui.mjs to send a kit stage. */
@@ -186,6 +187,7 @@ pre.mermaid[data-processed]:not([data-raw]){color:transparent;max-height:320px;o
 pre.mermaid[data-drawn]{max-height:none!important;color:inherit!important;white-space:normal;overflow:visible!important}
 pre.mermaid[data-raw]{position:relative;border-radius:14px;background:var(--tone);padding:16px 54px 16px 18px}
 .kit-drawn{overflow-x:auto;overflow-y:hidden;overflow-wrap:normal}
+${fadingEdges(':is(.kit-drawn,.kit-lines)')}
 .kit-drawn svg{display:block;margin:0 auto;max-width:none!important;font-family:Inter,system-ui,sans-serif!important}
 .kit-drawn .nodeLabel,.kit-drawn .edgeLabel,.kit-drawn foreignObject div{font:500 16px/1.35 Inter,system-ui,sans-serif!important;letter-spacing:-.008em}
 .kit-drawn p{margin:0;font-size:inherit;line-height:inherit;color:inherit}
@@ -419,7 +421,7 @@ export function graphDrawing(spacing) {
 
 /** The kit's half of a stage's script, called once by src/render.mjs's stageAgentScript
  * with the stage's own `marked` (the elements naming an attribute, the order
- * its `parts` report lists them in), `path` (src/anchor.mjs's `buildSteps` and `resolveSteps`, as `build` and `resolve`), `how`, graphDrawing's answer, and `drew()`, called as a graph
+ * its `parts` report lists them in), `path` (src/anchor.mjs's `buildSteps` and `resolveSteps`, as `build` and `resolve`), `watchEdges` (src/fading-edges.mjs), `how`, graphDrawing's answer, and `drew()`, called as a graph
  * is drawn anew. It adds a copy button
  * to every code block and draws every diagram, and answers what the agent script asks: `node`
  * and `text`, an element as
@@ -440,7 +442,7 @@ export function graphDrawing(spacing) {
  * library's own, by a directive in its source, the one setting that reaches the library
  * whichever side draws it. The first drawing waits for
  * Inter, a label measured in another font being the wrong size, but not for long. */
-export function kitClient(marked, how, path, drew) {
+export function kitClient(marked, how, path, watchEdges, drew) {
   var root = document.documentElement;
   var added = new WeakSet();
   var lines = new Map();
@@ -558,6 +560,7 @@ export function kitClient(marked, how, path, drew) {
       g.pre.textContent = '';
       g.pre.appendChild(g.box);
       g.pre.setAttribute('data-drawn', '');
+      g.look = watchEdges(g.box);
     }
     if (g.shown !== key) { g.box.innerHTML = svg; g.shown = key; drew(); }
   }
@@ -583,6 +586,7 @@ export function kitClient(marked, how, path, drew) {
     svg.style.width = view.width * scale + 'px';
     svg.style.height = view.height * scale + 'px';
     if (fits) g.box.removeAttribute('tabindex'); else g.box.setAttribute('tabindex', '0');
+    g.look();
     return fits;
   }
   async function draw(g, mine) {
@@ -667,6 +671,7 @@ export function kitClient(marked, how, path, drew) {
     [].slice.call(pre.childNodes).forEach(function (n) { box.insertBefore(n, null); });
     pre.insertBefore(box, null);
     lines.set(pre, box);
+    watchEdges(box);
     addCopy(pre);
   });
   if (graphs.length) {

@@ -53,6 +53,7 @@ import { boardPages, OUTLINE_BUTTON, outlineBootScript, outlineMarkup, outlineMo
 import { resolveComments, stripDaemonOnly } from './board.mjs';
 import { buildSteps, stepsToPath, pathToSteps, resolveSteps, videoIdentity, videoSecond } from './anchor.mjs';
 import { commentStops } from './comment-stops.mjs';
+import { watchEdges } from './fading-edges.mjs';
 import { graphDrawing, kitStyle, kitClient, GRAPH_SPACING, STAGE_KEYS } from './kit.mjs';
 import { SHOW_BUTTON, SHOW_ICON } from './show.mjs';
 import { nameOfRound, PAGE_NAMES } from './round-name.mjs';
@@ -3083,7 +3084,7 @@ export function stageAgentScript(page = null) {
     new MutationObserver(reportModal).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] });
   }
   window.addEventListener('resize', reportModal);
-${page ? `  kit = (${kitClient.toString()})(marked, (${graphDrawing.toString()})(${JSON.stringify(GRAPH_SPACING)}), { build: buildSteps, resolve: resolveSteps }, function () { if (commentMode) setCommentStops(true); });
+${page ? `  kit = (${kitClient.toString()})(marked, (${graphDrawing.toString()})(${JSON.stringify(GRAPH_SPACING)}), { build: buildSteps, resolve: resolveSteps }, ${watchEdges.toString()}, function () { if (commentMode) setCommentStops(true); });
 ` : ''}  // The board's own script is deferred and this one is not, so the first word may find nobody
   // listening: it is said again until the board answers with the mode. Unanswered, this page would
   // take no comment, and the board would not know of a full-size view open in it.

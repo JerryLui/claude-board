@@ -220,6 +220,30 @@ async function main() {
         });
       }
 
+      for (const [page, width, scrolling] of [['landing', 390, ['graph', 'code']], ['landing', 1288, ['code']]]) {
+        await row(`${page}, ${width}px: a graph and a code block fade at the edge more lies beyond, at neither end of the scroll, and not at all where they fit`, async () => {
+          const tab = await openTab(send, onEvent, urlOf(page), cookie, { width, height: 12000, theme: 'dark', expr: '1' });
+          try {
+            const stage = await (await stagesOf(send, onEvent, tab))('.graph');
+            await settled(() => stage(GRAPHS), 'the graphs');
+            const seen = await stage(`new Promise(function (done) {
+              var boxes = [].slice.call(document.querySelectorAll('.kit-drawn, .kit-lines'));
+              function edges(box) {
+                var mask = getComputedStyle(box).maskImage;
+                return (/90deg, rgba\\(0, 0, 0, 0\\)/.test(mask) ? 'left ' : '') + (/rgba\\(0, 0, 0, 0\\)\\)$/.test(mask) ? 'right' : '');
+              }
+              function next(fn) { requestAnimationFrame(function () { requestAnimationFrame(fn); }); }
+              function go(part, then) { boxes.forEach(function (b) { b.scrollLeft = part * (b.scrollWidth - b.clientWidth); }); next(then); }
+              function all() { return boxes.map(edges); }
+              go(0, function () { var start = all(); go(0.5, function () { var mid = all(); go(1, function () { var end = all();
+                done(boxes.map(function (b, i) { return { what: b.classList.contains('kit-lines') ? 'code' : 'graph', scrolls: b.scrollWidth > b.clientWidth + 1, fades: [start[i], mid[i], end[i]].map(function (e) { return e.trim(); }) }; })); }); }); });
+            })`, { awaitPromise: true });
+            assert.deepEqual([...new Set(seen.filter(b => b.scrolls).map(b => b.what))].sort(), [...scrolling].sort(), 'setup: what scrolls');
+            for (const b of seen) assert.deepEqual(b.fades, b.scrolls ? ['right', 'left right', 'left'] : ['', '', ''], JSON.stringify(b));
+          } finally { await tab.close(); }
+        });
+      }
+
       await row('the copy button copies the box\'s exact text in the frame', async () => {
         await send('Browser.grantPermissions', { permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] }).catch(() => {});
         const tab = await openTab(send, onEvent, urlOf('landing'), cookie, { width: 1288, height: 3000, theme: 'light', expr: '1' });

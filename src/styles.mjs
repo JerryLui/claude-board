@@ -21,6 +21,7 @@
 
 import { readFileSync } from 'node:fs';
 import { MERMAID_NODE_SELECTOR } from './anchor.mjs';
+import { fadingEdges } from './fading-edges.mjs';
 import { TRACK_CELL, TRACK_GAP } from './track-bar.mjs';
 import { FULL_CSS } from './full-size.mjs';
 import { SHOW_CSS } from './show.mjs';
@@ -3043,6 +3044,7 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
 .front-open:hover { background: var(--node-changed); }
 .front-open svg { flex: none; width: 16px; height: 16px; }
 .front-graph { margin-top: 18px; overflow-x: auto; }
+${fadingEdges('.front-graph')}
 .front-graph pre { margin: 0; font: 13.5px/1.65 ui-monospace, "SF Mono", Menlo, monospace; color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; }
 .front-graph[data-drawn] pre { display: none; }
 .front-graph svg { display: block; height: auto; margin: 0 auto; font-family: Inter, system-ui, sans-serif; }

@@ -6,6 +6,7 @@
 // ES5 that indexScript carries too, after src/mission-facts.mjs's kit and makeMissionActs.
 
 import { createHash } from 'node:crypto';
+import { watchEdges } from './fading-edges.mjs';
 import { strokeIcon } from './icon.mjs';
 import { GRAPH_SPACING, graphDrawing } from './kit.mjs';
 import { MERMAID_ASSET } from './vendor/mermaid/index.mjs';
@@ -219,7 +220,7 @@ ${frontParts({ view, pages, graph, now }).map(p => `<div class="front-part" data
 /** Draws the graph's source in its place with the board's engine, the ways and in the colours
  * `how` (src/kit.mjs's graphDrawing) gives a go page's own graphs, over again as the room for
  * it moves. A graph that cannot be drawn stays as its source. Runs in the page. */
-function makeFrontGraph(asset, how) {
+function makeFrontGraph(asset, how, watchEdges) {
   // Of the engine's 16px.
   var least = how.LEAST_TEXT / 16;
   var loading = null;
@@ -249,6 +250,7 @@ function makeFrontGraph(asset, how) {
     el.style.maxWidth = 'none';
     el.style.width = Math.max(scale, least) * width + 'px';
     if (scale < least) box.setAttribute('tabindex', '0'); else box.removeAttribute('tabindex');
+    drawn.look();
     return scale >= (whole ? 1 : least);
   }
 
@@ -257,7 +259,7 @@ function makeFrontGraph(asset, how) {
     if (!pre) return Promise.resolve();
     var mine = ++pass;
     var source = pre.textContent;
-    if (!drawn || drawn.box !== box) drawn = { box: box, svgs: {} };
+    if (!drawn || drawn.box !== box) drawn = { box: box, svgs: {}, look: watchEdges(box) };
     var svgs = drawn.svgs;
     var ways = how.ways(source, document.documentElement.clientWidth < how.NARROW);
     function render(way) {
@@ -297,7 +299,7 @@ var readFront = oneAtATime(function () {
     .then(paintFront);
 });
 var frontActs = makeMissionActs(postMissionJson, readFront, paintFrontSession);
-var drawFrontGraph = makeFrontGraph(${JSON.stringify(MERMAID_ASSET)}, (${graphDrawing.toString()})(${JSON.stringify(GRAPH_SPACING)}));
+var drawFrontGraph = makeFrontGraph(${JSON.stringify(MERMAID_ASSET)}, (${graphDrawing.toString()})(${JSON.stringify(GRAPH_SPACING)}), ${watchEdges.toString()});
 
 var makeOutline = ${makeOutline.toString()};
 var frontOutline = frontMount() ? makeOutline({
