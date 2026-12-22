@@ -407,12 +407,13 @@ export function flowParts(overview, opened, acts) {
       + (sending[ref] === true ? ' disabled aria-busy="true"' : sending[ref] !== undefined ? ' disabled' : '') + '>Done</button>';
   }
 
-  // One card of On you: its title, a row for each thing asked with its buttons, and a
-  // mission's steps or marks under them. `href` is where a click beside the buttons goes.
-  function card(kind, attrs, title, asks, foot) {
+  // One card of On you: its title, what is wrong with its session if anything (`wrong`), a row
+  // for each thing asked with its buttons, and a mission's steps or marks under them. `href` is where a click beside the buttons goes.
+  function card(kind, attrs, title, asks, foot, wrong) {
     var first = asks[0].href ? asks[0] : null;
     return '<li class="flow-ask" data-entry="' + kind + '"' + attrs + (first ? ' data-href="' + esc(first.href) + '"' + (first.blank ? ' data-blank=""' : '') : '') + '>'
       + '<h3 class="flow-ask-title" title="' + esc(title) + '">' + esc(title) + '</h3>'
+      + (wrong ? '<p class="flow-ask-line">' + esc(wrong) + '</p>' : '')
       + asks.map(function (a) {
         return '<div class="flow-ask-row"' + (a.href ? ' data-href="' + esc(a.href) + '"' + (a.blank ? ' data-blank=""' : '') : '') + '><p class="flow-ask-line" title="' + esc(plain(a.line)) + '">' + a.line + '</p>'
           + '<span class="flow-ask-acts">' + a.acts + '</span></div>' + (a.refusal ? '<p class="flow-refusal" role="alert">' + esc(a.refusal) + '</p>' : '');
@@ -436,7 +437,7 @@ export function flowParts(overview, opened, acts) {
     return card('mission', ' data-key="' + esc(m.key) + '"', title, asks, (stepsOf(m).length ? barOf(m, CARD_COLS, function (s) {
       var o = firstOpen['~' + s.id];
       return o ? { href: o.href, blank: o.kind === 'link' } : trackStops.front(m.key) + '#step-' + encodeURIComponent(s.id);
-    }) : marksOf(m)) + pageLinks(m));
+    }) : marksOf(m)) + pageLinks(m), m.gone && missionFacts.goneLine(m.gone, nowMs));
   }
 
   function entryCard(e) {
