@@ -44,8 +44,8 @@ was the only link between sessions, carrying merge orders and approvals across b
 A **local review service**: one always-on UI daemon on this machine, plus a thin MCP server every
 Claude Code session speaks to. The agent hands the daemon a **board** — an ordered list of blocks,
 some rendered content, some questions — and blocks on the answer. A browser page opens. The
-reviewer sees every question of the round with its real context beside it, answers them in any order,
-comments on any block, and submits once. The tool call returns the whole packet as structured data.
+reviewer sees the round's questions one at a time, each with its real context beside it, answers them
+in any order, comments on any mock or diagram, and submits once. The tool call returns the whole packet as structured data.
 
 Two modes, one primitive. A **question board**'s blocks are questions, replacing the
 `AskUserQuestion` loop for anything wider than a couple of questions. An **artifact review**'s
@@ -350,7 +350,8 @@ deferred.
 and only making it clickable (preserves exactly the ambiguity that prompted this) and a per-round
 chip switcher (honest and scalable, but pointless on a single-round board). Position is read off
 an IntersectionObserver rather than a scroll handler, and clicking jumps to the round that still
-needs an answer, because the badge's job is "take me to the thing that needs an answer".
+needs an answer, because the badge's job is "take me to the thing that needs an answer". [The badge is
+gone: an outline names every round, the ones that wait in amber (entry 173).]
 
 **A diagram zooms and pans at full size, and is commentable there.** Commenting while zoomed in is
 the point, not a bonus: a diagram big enough to need zooming is exactly the one you cannot comment on
@@ -449,7 +450,8 @@ a question's context stays bare prose in the panel; a titled one there wears the
 smaller scale. The look is the evidence card's, made the board's own so an evidence page is built
 from ordinary blocks and the two cannot drift (ADR 132 gives every block the fields). Rejected:
 flat sections, text set on the page with no card, which leaves two kinds of block. A round its post
-named a go page or a landing is the one exception, a page rather than a set of blocks (ADR 171).
+named a go page or a landing is one exception, a page rather than a set of blocks (ADR 171); a question
+on a page of its own is the other, standing on the page with its pictures beside it (ADR 174).
 
 **Cards in Linear's density, at every width** (ADR 138). A round page's cards share the home
 page's density: 13px card text, 14 by 16 padding, 8px corners (`--r-card`) and 8px between cards;
@@ -457,8 +459,8 @@ a card's title 13px semibold and a nested title 12.5px; the board's title 20px s
 option 13px with its description 12px; markdown headings 16, 14.5 and 13px.
 
 **From a 1440px window, one centred 1100px column** (ADR 138). Every card on a board page, the
-board's title and its meta line sit in one 1100px column (`--round-column`), centred on the window
-with `margin-inline: auto`, and the window either side is plain page; the send bar keeps the same
+board's title and its meta line sit in one 1100px column (`--round-column`), centred in the room the
+outline leaves with `margin-inline: auto`, and either side of it is plain page; the send bar keeps the same
 edges. The header keeps the shell's width, up to 2560px, so its mark, buttons, wash and condensed
 pill stay where they were; only its title block moves onto the column, by a margin that rides the
 condense down to nothing. At 1440px the header's buttons narrow the title box to about 1011px, its
@@ -752,7 +754,8 @@ board, where an artifact wants the viewport, and it would have been cheaper to s
 page board condensing while an ordinary board sat static reads as two designs in one product: the
 same chrome behaving by two rules depending on what the caller happened to pass. Uniform behaviour
 costs an ordinary board a reserved flow box for the header, which is the price recorded on the
-entry, and buys one header rather than two.
+entry, and buys one header rather than two. [A question page has since left this rule: its header
+stands in the page, and what stays in view is its bar of steps (entry 174).]
 
 **Why the ramp replaced a boolean flipped at 24px.** A reader resting on that offset flapped the
 entire header on and off, and it could not be animated away: `left: 0; right: 0` to `left: 50%;

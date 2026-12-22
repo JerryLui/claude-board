@@ -155,7 +155,8 @@ hint (names the per-option text this product deleted), cue (ADR 20 spends it on 
 naming).
 
 **Block**: the atomic piece of a board — markdown, code, mermaid, html, compare, strip, or question.
-Everything a board shows is one, drawn as a titled card. _Avoid_: section, element, card (the
+Everything a board shows is one, drawn as a titled card, save in a Named round and for the question on
+a Question page. _Avoid_: section, element, card (the
 look, not the thing).
 
 **Card fields**: the optional title, status chip, one-line summary and folded details any Block
@@ -266,7 +267,8 @@ the whole window, one at a time, with the names of the others, the parts of the 
 comments. The same elements as on the page, never a copy. _Avoid_: lens, overlay, lightbox, viewer.
 
 **Pull-out**: the always-visible control in the top-right corner of a Stage or a diagram, its way to
-Full size. _Avoid_: expand pill, expand button, pop-out, corner button.
+Full size. A Page board, a Named round's own Stage and a Picture beside its question have none.
+_Avoid_: expand pill, expand button, pop-out, corner button.
 
 **Packet**: what `ask` returns when a round closes — the round's answers, its comments, and a
 status. _Avoid_: response, result, reply.

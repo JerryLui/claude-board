@@ -3529,7 +3529,7 @@ A served board page saves two kinds of file, both made in the tab (`src/ui.mjs`,
 in `src/round-export.mjs`). A `file://` archive saves neither: its controls are hidden and off.
 
 **A round's file** is what Download round saves on a question round or a named one, sent or not,
-and what Pull-out's Download saves for one board diagram. It is a copy of the round as drawn: the
+and what Download saves for one board diagram at full size. It is a copy of the round as drawn: the
 decisions table, every question after the other with its answer, the pick marked and each picture
 under its name (`today` among them), each diagram as SVG, each image as a `data:` URL, and each
 mock inside the round as a still copy, its `srcdoc` with every script, inline handler and
@@ -3555,7 +3555,7 @@ disk it holds every round, under the outline of its own rounds: no other board o
 front page, no Flow. Questions step, pictures open at full size and Show runs as on the board;
 nothing can be answered, and nothing is read from the daemon or any host.
 
-**A mock's own file** is what Pull-out's Download saves for one mock (an `html` block, wherever
+**A mock's own file** is what Download saves for one mock at full size (an `html` block, wherever
 it sits in a round), and what Download round saves for a round drawn full page, which is one
 mock. It is the mock's page, not a copy of the board's:
 
