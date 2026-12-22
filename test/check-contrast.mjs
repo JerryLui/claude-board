@@ -11,6 +11,7 @@ import { styles, palettes } from '../src/styles.mjs';
 // never through a CSS var(), so `styles` alone can't see them referenced.
 const STYLES_SOURCE = readFileSync(new URL('../src/styles.mjs', import.meta.url), 'utf8');
 
+import { kitPalettes } from '../src/kit.mjs';
 import { check, finish } from './support.mjs';
 
 // --- WCAG 2.x relative luminance and contrast ratio -------------------------------
@@ -158,9 +159,7 @@ const TEXT_SITES = [
   ['--critical', '--critical-soft'],
   // `.comment-item .comment-lost` -- comment-item's own --panel-2 background.
   ['--critical', '--panel-2'],
-  // The Boards view's page links on their own fills, and a mission's state on the page.
-  ['--go', '--go-soft'],
-  ['--land', '--land-soft'],
+  // A mission's state on the Boards view.
   ['--warning', '--bg'],
   ['--critical', '--bg'],
   // A filled track stop's icon (src/track-bar.mjs): `.track-stop.reads-you` on --warning,
@@ -241,5 +240,36 @@ check('every palette token is referenced somewhere in the stylesheet, or by anot
   const orphans = Object.keys(palettes.dark).filter(k => !varRefs.has(k));
   assert.deepEqual(orphans, [], `declared in the palette but never referenced anywhere: ${orphans.join(', ')}`);
 });
+
+// --- the page kit (src/kit.mjs): each text color on every surface it is written on ---
+// The dark band ('hood') has a ground of its own; the other two stand on the board's.
+const KIT_TEXT = {
+  '--ink': ['--bg', '--band', '--tone', '--warning-soft', '--good-soft', '--node', '--go-node', '--land-node', '--node-stop'],
+  '--ink-2': ['--bg', '--band', '--tone', '--warning-soft', '--good-soft', '--raise', '--graph-ground'],
+  '--muted': ['--bg', '--band', '--tone'],
+  '--accent': ['--bg'],
+  '--good': ['--bg', '--tone', '--good-soft'],
+  '--warning': ['--bg', '--tone', '--warning-soft'],
+  '--critical': ['--bg', '--tone', '--critical-soft'],
+  '--go': ['--bg', '--go-soft'],
+  '--land': ['--bg', '--land-soft'],
+  '--on-go': ['--go'],
+  '--on-land': ['--land'],
+  '--on-fill': ['--fill'],
+};
+for (const [name, own] of Object.entries(kitPalettes)) {
+  const kit = { ...kitPalettes.light, ...own };
+  check(`the page kit's ${name} colors read at 4.5:1 or better on every surface they are written on`, () => {
+    const poor = [];
+    for (const [text, surfaces] of Object.entries(KIT_TEXT)) {
+      for (const surface of surfaces) {
+        const { r, g, b } = compositeOver(parseColor(kit[surface]), parseColor(kit['--bg']));
+        const ratio = contrastRatio(kit[text], `rgba(${r}, ${g}, ${b}, 1)`);
+        if (ratio < 4.5) poor.push(`${text} on ${surface}: ${ratio.toFixed(2)}`);
+      }
+    }
+    assert.deepEqual(poor, []);
+  });
+}
 
 finish('contrast');
