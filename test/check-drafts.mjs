@@ -32,9 +32,10 @@ globalThis.FileReader ??= class {
 };
 
 /** One origin's picture store: every request answers a tick later, as a browser's does,
- * and a transaction completes once its requests, and those they asked for, have. */
+ * and a transaction completes once its requests, and those they asked for, have. While
+ * `deaf`, a read of a picture never answers. */
 class FakePictureStore {
-  constructor() { this.rows = new Map(); }
+  constructor() { this.rows = new Map(); this.deaf = false; }
   open() {
     const opening = {};
     queueMicrotask(() => {
@@ -59,7 +60,7 @@ class FakePictureStore {
     };
     tx.objectStore = () => ({
       put: row => ask(() => { this.rows.set(row.id, structuredClone(row)); }),
-      get: id => ask(() => this.rows.get(id)),
+      get: id => (this.deaf ? {} : ask(() => this.rows.get(id))),
       getAllKeys: () => ask(() => [...this.rows.keys()]),
       delete: id => ask(() => { this.rows.delete(id); }),
     });
@@ -507,30 +508,38 @@ function editQueued(document, id, text, n = 0) {
   add(document, id);
 }
 const sendSays = document => document.getElementById('send-status').textContent;
-const ALONE = 'Sent. This page stays, as it alone holds what you have not sent';
+const STAYS = 'This page stays, as it alone holds what you have not sent';
+const TAKEN = '1 comment was not sent, as an update took away what it was on: “bigger button”.';
 
-for (const [what, made, set] of [
-  ['a comment a full browser kept no copy of', ': “bigger button”', () => {
+const withToday = today => ({ ...single('Ship it?'), today: { html: `<p>${today}</p>` } });
+/** Amends round `n` of `board` with `blocks`, each of `tabs` hearing the push. */
+function amendIn(board, n, blocks, ...tabs) {
+  const { blockIds } = amendRound(board, { blocks });
+  const push = JSON.stringify(buildRoundPushPayload(board, n, 'amend', blockIds));
+  for (const { es } of tabs) es.dispatch('round', push);
+}
+
+for (const [what, says, set] of [
+  ['a comment a full browser kept no copy of', `${STAYS}: “bigger button”.`, () => {
     const board = twoRounds();
     const chrome = browser({ storage: Object.assign(new StandInLocalStorage(), { setItem: throws }) });
     return { board, chrome, make: ({ document }) => comment(document, 'h1', 'bigger button') };
   }],
-  ['a note a browser with its storage off kept no copy of', '', () => ({
+  ['a note a browser with its storage off kept no copy of', `${STAYS}.`, () => ({
     board: twoRounds(), chrome: browser({ storage: null }), make: ({ document }) => type(note(document, 'q1'), 'not before Monday'),
   })],
-  ['a comment another tab made room by', ': “bigger button”', () => {
+  ['a comment another tab made room by', `${STAYS}: “bigger button”.`, () => {
     const chrome = browser();
     return { board: twoRounds(), chrome, make: ({ document }) => {
       comment(document, 'h1', 'bigger button');
       chrome.kept().forEach(key => chrome.storage.removeItem(key));
     } };
   }],
-  ['a comment whose mock an amend took away', ': “bigger button”', () => {
-    const asks = today => ({ ...single('Ship it?'), today: { html: `<p>${today}</p>` } });
-    const board = createBoard({ title: 'Amended', blocks: [asks('as it was')] });
-    return { board, chrome: browser(), make: ({ document, es }) => {
-      comment(document, board.blocks[0].today.id, 'bigger button');
-      es.dispatch('round', JSON.stringify(buildRoundPushPayload(board, 1, 'amend', amendRound(board, { blocks: [{ id: 'q1', ...asks('as it is') }] }).blockIds)));
+  ['a comment whose mock an amend took away', `${TAKEN} ${STAYS}.`, () => {
+    const board = createBoard({ title: 'Amended', blocks: [withToday('as it was')] });
+    return { board, chrome: browser(), make: tab => {
+      comment(tab.document, board.blocks[0].today.id, 'bigger button');
+      amendIn(board, 1, [{ id: 'q1', ...withToday('as it is') }], tab);
     } };
   }],
 ]) {
@@ -541,7 +550,7 @@ for (const [what, made, set] of [
     const body = await send(tab, board);
     assert.deepEqual(body.comments, [], 'none of it went out');
     assert.equal(tab.location.href, undefined);
-    assert.equal(sendSays(tab.document), `${ALONE}${made}.`);
+    assert.equal(sendSays(tab.document), `Sent. ${says}`);
   });
 }
 
@@ -556,6 +565,28 @@ await checkAsync('after a Send the page stays for a comment on a round another t
   tab.es.dispatch('submitted', JSON.stringify(buildSubmittedPushPayload(board, 1)));
   assert.equal((await send(tab, board)).round, 2, 'setup failure: the older round must be the one sent');
   assert.deepEqual([tab.location.href, queued(tab.document)], [undefined, ['bigger button']]);
+});
+
+await checkAsync('a comment whose mock an amend took away is named where its Send goes back to another round, and stays on its question, through a reload, until it is deleted', async () => {
+  const board = createBoard({ title: 'Taken away', blocks: [single('First?')] });
+  addRound(board, { title: 'Next', blocks: [withToday('as it was'), single('And this?')] });
+  addRound(board, { title: 'Last', blocks: [single('And that?')] });
+  board.rounds[2].status = 'abandoned';
+  const chrome = browser();
+  const tab = await chrome.open(board);
+  for (const n of [2, 1]) click(tab.document.querySelector(`.outline-nav a[data-round="${n}"]`));
+  const asked = board.blocks.find(b => b.today);
+  comment(tab.document, asked.today.id, 'bigger button');
+  amendIn(board, 2, [{ id: asked.id, ...withToday('as it is') }], tab);
+  assert.deepEqual((await send(tab, board)).comments, []);
+  assert.equal(tab.document.querySelector('.round-current').getAttribute('data-round'), '2', 'setup failure: the Send must go back to the round it was opened from');
+  assert.equal(sendSays(tab.document), TAKEN);
+
+  const back = (await chrome.open(board)).document;
+  const items = question(back, asked.id).querySelectorAll('.comment-pending');
+  assert.deepEqual(items.map(el => [el.childNodes[0].textContent, el.childNodes[1].textContent]), [['#1 · lost: an update took away what it was on', 'bigger button']]);
+  click(items[0].querySelector('.comment-delete'));
+  assert.deepEqual(queued((await chrome.open(board)).document), []);
 });
 
 for (const [what, blocks, id] of [
@@ -592,6 +623,7 @@ for (const [how, gone] of [
     openForm(document, 'h1');
     await paste(fieldOf(document, 'h1'), GIF, 'image/gif');
     add(document, 'h1');
+    await flush();
 
     await withSendClock(call => takeSubmit(board, call), async clock => {
       const back = gone(chrome).load(board).document;
@@ -626,6 +658,7 @@ for (const [what, texts, sent] of [
       if (text !== 'about the page') await paste(fieldOf(document, 'h1'), PNG, 'image/png');
       add(document, 'h1');
     }
+    await flush();
     chrome.pictures.rows.clear();
     board.rounds[0].awaitDeadline = new Date(Date.now() - 1000).toISOString();
     await withSendClock(() => ({ ok: true, status: 200, json: async () => ({}) }), async clock => {
@@ -633,6 +666,92 @@ for (const [what, texts, sent] of [
       assert.deepEqual(clock.posts.map(p => p.body.comments.map(c => c.text)), sent);
       assert.deepEqual(queued(back.document), ['a picture that could not be brought back']);
     });
+  });
+}
+
+for (const [button, action] of [['.page-send-btn', 'send'], ['.page-discuss-btn', 'discuss']]) {
+  await checkAsync(`a full-page mock's wait that ends while a press of its ${action} is held for a picture that does not come back sends the comments with words, and nothing where none has`, async () => {
+    for (const [texts, sent] of [[['about the page', ''], [[action, ['about the page']]]], [[''], []]]) {
+      const board = createBoard({ title: 'Page', blocks: [{ kind: 'html', html: '<p>a page</p>' }], wait: true });
+      const chrome = browser();
+      const { document } = await chrome.open(board);
+      for (const text of texts) {
+        formOf(document, 'h1').classList.add('open');
+        type(fieldOf(document, 'h1'), text);
+        if (!text) await paste(fieldOf(document, 'h1'), PNG, 'image/png');
+        add(document, 'h1');
+      }
+      await flush();
+      chrome.pictures.deaf = true;
+      const realNow = Date.now;
+      await withSendClock(call => takeSubmit(board, call), async clock => {
+        const back = chrome.load(board);
+        click(back.document.querySelector(button));
+        try {
+          Date.now = () => realNow() + 24 * 60 * 60 * 1000;
+          back.es.dispatch('awaitExpired', '{}');
+          assert.equal(back.document.querySelector('.page-comments').classList.contains('expired'), true, 'setup failure: the wait must end');
+          assert.equal(clock.posts.length, 0, 'setup failure: the press must still be held');
+          clock.elapse(3100);
+          await flush();
+        } finally {
+          Date.now = realNow;
+        }
+        assert.deepEqual(clock.posts.map(p => [p.body.action, p.body.comments.map(c => c.text)]), sent);
+      });
+    }
+  });
+}
+
+for (const [button, action] of [['send-btn', 'send'], ['discuss-btn', 'discuss']]) {
+  await checkAsync(`a press of ${action} held for a picture sends no other round, though the reader goes to one before it lands`, async () => {
+    const board = twoRounds();
+    const chrome = browser();
+    const { document } = await chrome.open(board);
+    answerSingle(question(document, 'q2'), 'Yes');
+    await paste(note(document, 'q2'), PNG, 'image/png');
+    await withSendClock(call => takeSubmit(board, call), async clock => {
+      const back = chrome.load(board).document;
+      click(back.getElementById(button));
+      click(back.querySelector('.outline-nav a[data-round="1"]'));
+      await flush();
+      assert.deepEqual(clock.posts.map(p => p.body.round), []);
+      assert.equal(back.getElementById(button).disabled, false, 'the press is over: the round on screen may be sent');
+    });
+  });
+}
+
+for (const [what, change, seen] of [
+  ['a queued comment reworded', async document => editQueued(document, 'h1', 'like this'), document => document.querySelector('.comment-pending')],
+  ['a comment box added', async document => {
+    type(fieldOf(document, 'h1'), 'like this');
+    add(document, 'h1');
+  }, document => document.querySelector('.comment-pending')],
+  ['a note given another', async document => paste(note(document, 'q1'), GIF, 'image/gif'), document => question(document, 'q1')],
+]) {
+  await checkAsync(`${what} while its picture has not come back keeps that picture for the next load`, async () => {
+    const board = createBoard({ title: 'Slow', blocks: [single('Ship it?'), { kind: 'html', html: '<p>a mock</p>' }] });
+    const chrome = browser();
+    const { document } = await chrome.open(board);
+    if (what === 'a note given another') await paste(note(document, 'q1'), PNG, 'image/png');
+    else {
+      type(openForm(document, 'h1'), 'see the shot');
+      await paste(fieldOf(document, 'h1'), PNG, 'image/png');
+      if (what === 'a queued comment reworded') add(document, 'h1');
+    }
+    await flush();
+    await withSendClock(() => { throw new Error('no daemon'); }, async clock => {
+      chrome.pictures.deaf = true;
+      const slow = chrome.load(board).document;
+      clock.elapse(3100);
+      await flush();
+      await change(slow);
+      await flush();
+    });
+    chrome.pictures.deaf = false;
+    const back = (await chrome.open(board)).document;
+    assert.deepEqual(seen(back).querySelectorAll('.thumb-img').map(i => i.getAttribute('src')), what === 'a note given another' ? [PNG_URL, GIF_URL] : [PNG_URL]);
+    if (what !== 'a note given another') assert.deepEqual(queued(back), ['like this']);
   });
 }
 
@@ -667,6 +786,54 @@ for (const [what, change, after, images] of [
     }
   });
 }
+
+for (const [what, texts, sent, says] of [
+  ['is not sent by the other in its old ones, which says so', ['x'.repeat(900)], [], 'Sent. 1 comment was not sent, as another tab holds its last words.'],
+  ['goes from the other in its last ones, once they fit', ['x'.repeat(900), 'much bigger button'], ['much bigger button'], 'Sent.'],
+]) {
+  await checkAsync(`a queued comment reworded in one tab in words a full browser has no room for ${what}`, async () => {
+    const board = createBoard({ title: 'Full', blocks: [single('Ship it?'), { kind: 'html', html: '<p>a mock</p>' }] });
+    const chrome = browser({ storage: new SmallStorage(700) });
+    const first = await chrome.open(board);
+    comment(first.document, 'h1', 'bigger button');
+    const second = await chrome.open(board);
+    assert.deepEqual(queued(second.document), ['bigger button'], 'setup failure: the words must fit at first');
+    for (const text of texts) editQueued(first.document, 'h1', text);
+    const { comments } = await send(second, board);
+    assert.deepEqual([comments.map(c => c.text), sendSays(second.document)], [sent, says]);
+    assert.deepEqual(queued(second.document), [], 'the old words wait for no other Send');
+    first.es.dispatch('submitted', JSON.stringify(buildSubmittedPushPayload(board, 1)));
+    assert.deepEqual(queued(first.document), sent.length ? [] : texts, 'the tab that holds them still does');
+  });
+}
+
+await checkAsync('the tab whose words a full browser refused stays after a Send, as it alone holds them', async () => {
+  const board = twoRounds();
+  const chrome = browser({ storage: new SmallStorage(700) });
+  const tab = await chrome.open(board);
+  comment(tab.document, 'h1', 'bigger button');
+  editQueued(tab.document, 'h1', 'x'.repeat(900));
+  await send(tab, board);
+  assert.deepEqual([tab.location.href, sendSays(tab.document)], [undefined, `Sent. ${STAYS}: “${'x'.repeat(900)}”.`]);
+});
+
+await checkAsync('a comment on a strip\'s screen reworded in one tab keeps those words in the other, which hears of the strip\'s update and not of them', async () => {
+  const strip = html => ({ kind: 'strip', title: 'Screens', shots: ['List', 'Settings'].map(title => ({ title, summary: title, after: { kind: 'html', html: `<p>${title} ${html}</p>` } })) });
+  const board = createBoard({ title: 'Strip', blocks: [strip('v1'), single('Ship it?')] });
+  const chrome = browser();
+  const first = await chrome.open(board);
+  comment(first.document, board.blocks[0].shots[1].after.id, 'bigger button');
+  const second = await chrome.open(board);
+  const amended = [{ id: board.blocks[0].id, ...strip('v2') }];
+  const { blockIds } = amendRound(board, { blocks: amended });
+  const push = JSON.stringify(buildRoundPushPayload(board, 1, 'amend', blockIds));
+  first.es.dispatch('round', push);
+  const now = board.blocks[0].shots[1].after.id;
+  editQueued(first.document, now, 'much bigger button');
+  second.es.dispatch('round', push);
+  assert.deepEqual(queued((await chrome.open(board)).document), ['much bigger button'], 'the store holds the last words');
+  assert.deepEqual((await send(second, board)).comments.map(c => [c.blockId, c.text]), [[now, 'much bigger button']]);
+});
 
 await checkAsync('a comment on a full-page mock is back in its tray after a reload, counted on its Send', async () => {
   const board = createBoard({ title: 'Page', blocks: [{ kind: 'html', html: '<p>a page</p>' }], wait: true });

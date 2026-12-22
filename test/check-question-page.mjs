@@ -318,6 +318,40 @@ async function main() {
     }
   });
 
+  await check('an amend that makes the round another kind of page waits for a picture being pasted there, and reads it again once the browser holds it', async () => {
+    const reader = globalThis.FileReader;
+    let land;
+    globalThis.FileReader = class { readAsDataURL() { land = () => { this.result = 'data:image/png;base64,iVBORw0KGgo='; this.onload(); }; } };
+    try {
+      const board = boardOf([pick('One?')]);
+      const location = { protocol: 'http:', count: 0, reload() { this.count++; } };
+      let keep;
+      const indexedDB = { open() {
+        const opening = {};
+        queueMicrotask(() => {
+          opening.result = { close() {}, transaction() {
+            const tx = { objectStore: () => ({ put() { keep = () => tx.oncomplete(); }, getAllKeys: () => ({}) }) };
+            return tx;
+          } };
+          opening.onsuccess();
+        });
+        return opening;
+      } };
+      const { document, es } = loadBoardWithEventSource(renderBoardPage(board), { location, storage: new StandInLocalStorage(), indexedDB });
+      document.querySelector('.question-block [data-note-for]').dispatchEvent(new StandInEvent('paste', { clipboardData: { files: [new File(['x'], 'shot.png', { type: 'image/png' })] } }));
+      es.dispatch('round', JSON.stringify(buildRoundPushPayload(board, 1, 'amend', amendRound(board, { blocks: [pick('Build it?', { action: 'fire' })] }).blockIds)));
+      assert.equal(location.count, 0, 'the picture is still being read');
+      land();
+      await flush();
+      assert.equal(location.count, 0, 'and then written');
+      keep();
+      await flush();
+      assert.equal(location.count, 1);
+    } finally {
+      globalThis.FileReader = reader;
+    }
+  });
+
   await check('an amend that names a round read as a go page, or names a page the other one, reads the page again; one that repeats the name does not', () => {
     const FIRE = pick('Build it?', { action: 'fire' });
     for (const [was, named, reloads] of [[null, 'go', 1], ['go', 'landing', 1], ['go', 'go', 0]]) {
