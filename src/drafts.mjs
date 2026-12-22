@@ -302,6 +302,7 @@ export function openDrafts(board, opts) {
       }
       var comments = list.filter(function (c) {
         var home = homeOf(c);
+        // A comment whose one picture is lost has nothing more to lose.
         return (c.text || (c.images || []).length > 0)
           && !(home && roundOpen(home.round) && stands(keyOf(home.round, 'comment', c.id), c.images || []));
       });

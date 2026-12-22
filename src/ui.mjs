@@ -1003,7 +1003,8 @@ export const ui = `
       ? 'lost: screen ' + lost.title + (lost.side === 'before' ? ' (before)' : '')
       : pendingAnchorTag(entry.anchor));
     item.appendChild(label);
-    item.appendChild(document.createTextNode(entry.text));
+    var lostPicture = entry.waiting && !(entry.images || []).length;
+    item.appendChild(document.createTextNode(entry.text || (lostPicture ? 'a picture that could not be brought back' : '')));
     // Its images, small and without a remove: deleting the comment is the way
     // to take one back.
     if (entry.images && entry.images.length) {
@@ -5239,6 +5240,10 @@ export const ui = `
       + megabytes(SEND_IMAGES_MAX_BYTES) + ' per Send.' + KEPT_LINE;
   }
 
+  /** Whether queued comment 'c' says anything: one that was a picture alone, which the
+   * browser could not hand back, does not, and no Send takes it off the queue as sent. */
+  function saysSomething(c) { return !!c.text || (c.images || []).length > 0; }
+
   /** Queued comments as a submit carries them: an 'images' list of data: URLs,
    * the key absent when there are none. */
   function wireComments(list) {
@@ -5296,7 +5301,8 @@ export const ui = `
   // Add, pressed while a pasted image is read is held until it lands, so the
   // image goes with it. Keyed, so a second press while held still sends once;
   // Send and Discuss share a key, and the first of the two pressed is the one
-  // held (heldWayOut, heldPageWayOut).
+  // held (heldWayOut, heldPageWayOut). A press that must not go once an image is lost
+  // gives its 'stop', which hands its buttons back.
   var imageReads = 0;
   var afterReads = {};
   var readingImages = {};
@@ -5304,10 +5310,20 @@ export const ui = `
   // heldWayOut for the awaited page's own two buttons. Up here because the page's
   // first repaint may send a lapsed round's kept queue (flushPendingOnExpiry).
   var heldPageWayOut = {};
-  function afterImageReads(key, fn) {
+  function afterImageReads(key, fn, stop) {
     if (!imageReads) return false;
-    afterReads[key] = fn;
+    afterReads[key] = { go: fn, stop: stop };
     return true;
+  }
+  /** An image is lost, so a Send or Discuss held for it would go without it: the press is
+   * dropped, and the next one is the reader's own answer to what they are told. */
+  function stopHeldWaysOut() {
+    Object.keys(afterReads).forEach(function (k) {
+      var stop = afterReads[k].stop;
+      if (!stop) return;
+      delete afterReads[k];
+      stop();
+    });
   }
   function imageReadDone() {
     if (--imageReads) return;
@@ -5316,7 +5332,7 @@ export const ui = `
     // Each on its own: one that throws must not keep the next from running, since
     // a held Send or Discuss hands its buttons back only inside its own.
     Object.keys(waiting).forEach(function (k) {
-      try { waiting[k](); } catch (e) { if (window.console) console.error('A press held for an image failed', e); }
+      try { waiting[k].go(); } catch (e) { if (window.console) console.error('A press held for an image failed', e); }
     });
   }
 
@@ -5362,6 +5378,7 @@ export const ui = `
       });
     })).then(function (imgs) {
       setDraftImages(key, (draftImages[key] || []).concat(imgs.filter(Boolean)));
+      if (unread.length) stopHeldWaysOut();
       if (unread.length) showImageRefusal(key, (refusal ? refusal + ' ' : '') + unread.join(', ') + ' could not be loaded.' + KEPT_LINE);
       reportActivity(from);
     }).then(settled, settled);
@@ -5407,7 +5424,8 @@ export const ui = `
 
   /** Brings back the pictures the browser kept (src/drafts.mjs), each to its composer or
    * its queued comment. They are read after the page is drawn, so a Send or an Add
-   * pressed first waits for them as it does for one still being pasted. */
+   * pressed first waits for them as it does for one still being pasted. A comment keeps
+   * the names of those that do not come back in 'waiting', and the next load asks again. */
   function loadKeptImages() {
     var ids = [];
     function ask(refs) { refs.forEach(function (ref) { ids.push(ref.id); }); }
@@ -5415,7 +5433,9 @@ export const ui = `
     pendingComments.forEach(function (c) { ask(c.waiting || []); });
     if (!ids.length) { drafts.sweep(); return; }
     function sayLost(n) {
-      if (n) sayInSendBar(currentRound, n + (n === 1 ? ' pasted image' : ' pasted images') + ' could not be brought back.');
+      if (!n) return;
+      stopHeldWaysOut();
+      sayInSendBar(currentRound, n + (n === 1 ? ' pasted image' : ' pasted images') + ' could not be brought back.');
     }
     imageReads++;
     drafts.readImages(ids).then(function (found) {
@@ -5430,9 +5450,9 @@ export const ui = `
       pendingComments.forEach(function (c) {
         if (!c.waiting) return;
         c.images = back(c.waiting).concat(c.images || []);
-        delete c.waiting;
+        c.waiting = c.waiting.filter(function (ref) { return !found[ref.id]; });
+        if (!c.waiting.length) delete c.waiting;
       });
-      pendingComments = pendingComments.filter(function (c) { return c.text || c.images.length; });
       refreshPins(document);
       sayLost(ids.filter(function (id) { return !found[id]; }).length);
       drafts.sweep();
@@ -7012,7 +7032,7 @@ export const ui = `
   function commentsSentFrom(n) {
     var newest = n === openRoundNumber();
     return pendingComments.filter(function (c) {
-      if (c.lostScreen || !drafts.holds(c.blockId)) return false;
+      if (c.lostScreen || !saysSomething(c) || !drafts.holds(c.blockId)) return false;
       var round = roundOfBlockEl(c.blockId);
       return round === n || (newest && !roundOwesAnswer(roundEntry(round)));
     });
@@ -7045,11 +7065,11 @@ export const ui = `
     if (readonly) return;
     if (isPageRound(blocksOfRound(currentRound), roundEntry(currentRound))) return;
     if (heldWayOut) return;
-    if (afterImageReads('send', function () {
+    function letGo() {
       heldWayOut = null;
       setSendBarEnabled(currentPageSendable());
-      submitBoard(action);
-    })) {
+    }
+    if (afterImageReads('send', function () { letGo(); submitBoard(action); }, letGo)) {
       heldWayOut = action;
       var other = action === 'discuss' ? sendBtn : discussBtn;
       if (other) other.disabled = true;
@@ -7320,17 +7340,20 @@ export const ui = `
     var blocks = blocksOfRound(roundN);
     if (!isPageRound(blocks, roundEntry(roundN))) return;
     if (heldPageWayOut[roundN]) return;
-    if (afterImageReads('page:' + roundN, function () {
+    function letGo() {
       delete heldPageWayOut[roundN];
       setPageWayOutHeld(roundN, action, false);
-      submitPageRound(roundN, action, pressed);
-    })) {
+    }
+    // The deadline's flush, which nobody pressed, goes whatever is lost: the words would
+    // else wait for a press on a panel that takes none.
+    if (afterImageReads('page:' + roundN, function () { letGo(); submitPageRound(roundN, action, pressed); }, pressed ? letGo : null)) {
       heldPageWayOut[roundN] = action;
       setPageWayOutHeld(roundN, action, true);
       return;
     }
     var blockId = blocks[0].id;
-    var mine = pendingComments.filter(function (c) { return c.blockId === blockId; });
+    var mine = pendingComments.filter(function (c) { return c.blockId === blockId && saysSomething(c); });
+    if (!pressed && !mine.length) return;
     var tooMuch = sendImagesRefusal([], mine);
     if (tooMuch) {
       showImageRefusal('comment:' + blockId, tooMuch);

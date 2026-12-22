@@ -3500,7 +3500,10 @@ change, so the later change to a field wins and neither erases the other's.
 **When it comes back**: text before the page is wired, through the variables a push re-renders from,
 so chips, counts, pins and the queue agree. Pictures land a moment later, and a Send or an Add
 pressed before then waits for them, three seconds at most. One the browser let go of is said in the
-send bar. A comment on a strip's screen follows that screen by its title, as it does in an open tab.
+send bar, and a Send or Discuss held for it does not go: the next press sends the words without it. A
+queued comment that was that picture alone stays queued. The deadline's own Send of a page round goes
+with every comment that has words. A comment on a strip's screen follows that screen by its title, as
+it does in an open tab.
 
 **When it is dropped**:
 - The round is sent, by this tab, another, or a relay. An `abandoned` round still takes a Send, so
