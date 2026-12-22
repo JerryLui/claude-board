@@ -239,6 +239,19 @@ check('an amend and a new round leave it open on its picture, with the parts the
   assert.deepEqual([p.on(), p.bar('pick').hidden], [true, true], 'a round sent from another tab takes no pick');
 });
 
+check('an amend that leaves the question no picture closes it at that question, in comment mode too', () => {
+  for (const commenting of [false, true]) {
+    const board = boardOf([DESIGNS]);
+    const p = open(board);
+    p.full('Rows');
+    if (commenting) click(p.bar('comment'));
+    const { blockIds } = amendRound(board, { blocks: [{ id: board.blocks[0].id, kind: 'question', prompt: 'Which page, in words?', widget: 'text' }] });
+    p.es.dispatch('round', JSON.stringify(buildRoundPushPayload(board, 1, 'amend', blockIds)));
+    assert.deepEqual([p.on(), p.document.querySelectorAll('.fs-bars, .fs-on').length, p.question().querySelector('.question-prompt').textContent],
+      [false, 0, 'Which page, in words?'], commenting ? 'in comment mode' : 'out of it');
+  }
+});
+
 await check('a mock and a diagram standing alone open the same way, one picture with no names: a mock\'s parts, a comment, up and down, and Esc is at its Pull-out', async () => {
   const p = open(boardOf([{ kind: 'markdown', text: 'x' }, { ...mock(HEADED), title: 'The rows' }, { kind: 'mermaid', text: 'flowchart LR\n  a --> b' }]), { mermaid: { initialize() {}, async run({ nodes }) { nodes.forEach(n => { n.innerHTML = '<svg></svg>'; }); } } });
   await flush();
@@ -266,6 +279,39 @@ await check('a mock and a diagram standing alone open the same way, one picture 
   assert.deepEqual([p.document.querySelector('.fs-on') === graph, p.parts().names, p.bar('comment').hidden, graph.querySelectorAll('.lens-stage').length], [true, [], false, 1]);
   p.press('Escape');
   assert.deepEqual([p.on(), graph.querySelectorAll('.lens-stage').length], [false, 0]);
+});
+
+check('a mock standing alone, amended while it is open, leaves no gap where it stood', () => {
+  const board = boardOf([{ kind: 'markdown', text: 'x' }, { ...mock(HEADED), title: 'The rows' }]);
+  const p = open(board);
+  click(p.document.querySelector('.html-block .pull-out'));
+  const holders = () => p.document.querySelector('.round-current').children.filter(el => el.tagName === 'DIV' && !el.className).length;
+  assert.deepEqual([p.on(), holders()], [true, 1], 'setup: one holds its place');
+  p.document.activeElement = p.document.body;
+  const { blockIds } = amendRound(board, { blocks: [{ id: board.blocks[1].id, title: 'The rows', ...mock('<main><h1>Fewer rows</h1></main>') }] });
+  p.es.dispatch('round', JSON.stringify(buildRoundPushPayload(board, 1, 'amend', blockIds)));
+  assert.deepEqual([p.on(), holders()], [true, 1]);
+  p.press('Escape');
+  assert.deepEqual([p.on(), holders()], [false, 0]);
+});
+
+check('a key the mock sends moves the picture and leaves Pick dead for a moment, so it cannot change what a press under way picks; the reader\'s own key does not', () => {
+  const p = open(boardOf([DESIGNS]));
+  p.full('Rows');
+  p.inFrame('ArrowRight');
+  assert.equal(p.bar('pick').textContent.trim(), 'Pick Covers');
+  click(p.bar('pick'));
+  assert.deepEqual([p.on(), p.picked()], [true, []]);
+  const { now } = Date;
+  try {
+    Date.now = () => now() + 700;
+    click(p.bar('pick'));
+  } finally { Date.now = now; }
+  assert.deepEqual([p.on(), p.picked()], [false, ['Covers']], 'and it picks again once that has passed');
+  p.full();
+  p.press('ArrowLeft');
+  click(p.bar('pick'));
+  assert.deepEqual([p.on(), p.picked()], [false, ['Rows']]);
 });
 
 check('nothing opens or moves while Show is open', () => {
