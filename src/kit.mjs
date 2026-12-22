@@ -540,7 +540,7 @@ export function kitClient(post, marked) {
     g.pre.setAttribute('data-raw', '');
     addCopy(g.pre);
   }
-  function inkNow() { return getComputedStyle(root).getPropertyValue('--ink'); }
+  function inkNow() { return typeof getComputedStyle === 'function' ? getComputedStyle(root).getPropertyValue('--ink') : ''; }
   function redraw(fresh) {
     if (!graphs.length || !began) return;
     var mine = ++pass;
