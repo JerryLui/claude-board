@@ -46,6 +46,7 @@ packet's `resolved`, redundant beside `lost`) is the shape of that exception.
 | `src/styles.mjs` | page CSS, exported as a string |
 | `src/kit.mjs` | the page kit: the colours, type, marks, copy buttons and graph style of a named round's stages ("The page kit"), and the keys a stage may send |
 | `src/stage-marks.mjs` | what a stage names in its own html (parts, Show steps, figures, graphs), read from the stored page, and the join of a stage's reported positions to those names |
+| `src/show.mjs` | Show: a named round one part at a time over the whole screen ("Show"): its button, what it walks, its page script and its rules |
 | `src/theme.mjs` | client-side theme selection: storage key, `THEME_CHANGE_EVENT`, the pre-paint boot script, the control's markup |
 | `src/patch.mjs` | pure board-JSON diff (added/changed block ids, rounds now sent), imported by the checks AND spliced verbatim into `src/ui.mjs` via `computeBoardPatch.toString()` |
 | `src/badge.mjs` | pure, DOM-free facts about a round: the badge's label, `isPageRound`/`questionBlocks`, and the whole *Awaited* predicate family (`roundIsAwaited`, `closeLapsedAwaitedRounds`, the countdown and pill text). Imported by the store, the server and the index AND spliced verbatim into `src/ui.mjs`, so both sides answer "is anyone listening" from one definition |
@@ -2906,7 +2907,7 @@ the page back. `step` is an index into the `steps` list of the stage's last `par
 element is never shown, and `data-own` elements inside a shown one are left out. Which steps to walk,
 those `own` or `hood` marks leave out included, is the board's choice, and so is the frame's size: a
 shown step fills whatever height the frame is given and scrolls inside it when it needs more. While a
-step is shown the stage sends no `parts`.
+step is shown the stage sends no `parts` and no `height`, so the board keeps those of the whole page.
 
 ### Links inside a stage
 
@@ -3085,8 +3086,9 @@ store's summaries use too. The board joins the positions to those names by place
 one, a number is not finite or a height is under zero. The joined lists, each mark
 `{ name, own, hood, top, height }`, stand on the frame as `__cbStageParts` and go out as a
 `cb-stage-parts` event on the window. `key` is taken only when it is one of the six and the frame that
-sent it is the one holding the page's focus, and goes out as `cb-stage-key`. The board does nothing
-else with either, so neither can pick, send, leave the page or hand over text.
+sent it is the one holding the page's focus, and goes out as `cb-stage-key`. Show, while it is open,
+moves by those keys and tells a stage that reports its parts afresh its step again; nothing else is
+done with either, so neither can pick, send, leave the page or hand over text.
 
 Checked by `test/check-kit.mjs`, `test/check-stage-isolation.mjs` and `test/check-click.mjs`'s malformed and
 hostile-message cases. `test/dom-stand-in.mjs`'s `StandInWindow` models a stage's `window.parent`
@@ -3105,7 +3107,7 @@ gets none of this and keeps the look it was posted in.
 The kit reaches a stage as a leading `<style>` in its `srcdoc` and a part of the stage's own script
 (`buildStageSrcdoc`, `src/render.mjs`); Inter follows by message (`kit`, below). Beside the stages a
 named round may hold a `strip`, questions and a `markdown` block for the fold; a block that is not a
-stage is a part of the page and a Show step under its own `title`. An `html` block's `title` is not
+stage is a part of the page under its own `title`, and a Show step unless it is a question or `markdown`. An `html` block's `title` is not
 drawn: it names the frame for a screen reader.
 
 What the kit adds to a page never moves a comment. It adds nothing but copy buttons and drawn
@@ -3301,6 +3303,30 @@ wide `<table>` goes in a `<div class="scroll">`.
 <div class="folds"><details class="fold"><summary>The checklist <small>14 lines</small></summary>
   <div class="text"><ul><li>…</li></ul></div></details></div>
 ```
+
+### Show
+
+A named round with a step to show has a **Show** button in the board's header, and in the corner menu
+on a phone; a round only read as a go page or a landing has none. Show fills the screen with one step
+at a time, the browser's full screen where it gives it and the whole window where not, on a served
+page and a saved one, sent or not.
+
+- **What it walks**, in page order over the round's blocks (`showSteps`, `src/show.mjs`): each stage's
+  `data-bit` elements, and a `strip` as one step. Left out are `data-own` elements, whole or inside a
+  step, the questions, `markdown` blocks, and every comment, fold and Pull-out control.
+- **The bar** names the steps and each name is a button; past seven, and on a phone, it names the
+  current one and draws the rest as marks.
+- **The keys.** Left and right, and the two buttons, are one walk: inside a strip they go through its
+  screens and then on, and coming back into one starts at its last screen. The strip's own arrows and
+  names move its screens alone. Where the screens stand stacked (560px and under) a strip is one
+  scrolling step. `T` adds the `data-hood` steps and lands on the first, and takes them out and
+  returns to where it stood. Up and down scroll a tall step. No other key reaches the page under it.
+- **The way back.** `Esc`, Leave, or leaving the full screen the browser's own way returns to the
+  exact scroll place, the strip to its screen, comment mode to what it was, and the focus to the button.
+- **A push while it is open** (an amend, a Send elsewhere, a new round) leaves it on its step, found
+  by name if it moved; a new round waits in the pager and is not flipped to.
+
+Checked by `test/check-show.mjs`, and in a real browser by `test/browser-check-show.mjs`.
 
 ## Unsent answers (the browser's own copy)
 
