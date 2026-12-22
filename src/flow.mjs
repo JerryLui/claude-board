@@ -88,13 +88,15 @@ export function flowParts(overview, opened, acts) {
   }
 
   // The one line under a mission's name: what is wrong with its session or how it was
-  // started, then its current step, or what it waits on, else what is next.
+  // started, then its current step, or what it waits on, else what is next, then what its
+  // session left running: last, since the line is cut at its end.
   function subOf(m) {
     var said = m.gone ? missionFacts.goneLine(m.gone, nowMs)
       : m.view === 'stalled' ? 'Silent for ' + (missionFacts.age(m.session && m.session.seenAt, nowMs) || 'a while')
         : m.view === 'queued' ? 'Queued' : m.retired ? 'Retired' : m.handStarted ? 'Started by hand' : '';
     var line = stepsOf(m).length ? trackStops.line(m.track, m.key, nowMs) : esc(m.waitingOn || m.next || m.summary || '');
-    return esc(said) + (said && line ? ' · ' : '') + line;
+    var runs = m.running ? trackStops.runs(m.running) : '';
+    return [esc(said), line, said || line ? runs : trackStops.capital(runs)].filter(Boolean).join(' · ');
   }
 
   function name(title, href, sub, pages) {
@@ -108,12 +110,12 @@ export function flowParts(overview, opened, acts) {
       + name(titleOf(m), trackStops.href(m.key), subOf(m), pageLinks(m)) + '<div class="flow-stops">' + at + '</div></div>';
   }
 
-  // A session no mission launched: its folder and how long it has been idle, with no page to
-  // open and nothing to send it.
+  // A session no mission launched: its folder and what it left running or how long it has been
+  // idle, with no page to open and nothing to send it.
   function handLine(t) {
     var facts = missionFacts.sessionFacts(t, nowMs);
     var idle = missionFacts.age(t.lastActiveAt, nowMs);
-    var stands = facts.ended ? facts.ended.charAt(0).toLowerCase() + facts.ended.slice(1) : (t.state === 'working' ? 'at work' : 'idle' + (idle && idle !== 'now' ? ' for ' + idle : ''));
+    var stands = facts.ended ? facts.ended.charAt(0).toLowerCase() + facts.ended.slice(1) : (t.state === 'working' ? (t.running ? trackStops.runs(t.running) : 'at work') : 'idle' + (idle && idle !== 'now' ? ' for ' + idle : ''));
     return '<div class="flow-line" data-session="' + esc(t.id) + '">' + name(facts.title, '', esc((facts.folder ? facts.folder + ', ' : '') + stands), '')
       + '<div class="flow-stops"><span class="flow-hand">' + trackStops.kindIcon('script') + 'Started by hand</span></div></div>';
   }

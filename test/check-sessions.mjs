@@ -75,7 +75,7 @@ async function main() {
     }
   });
 
-  await check('listed() answers the latest snapshot\'s time and each session\'s id, process, kind and status with when a snapshot first listed it so, a /clear or a resume listed afresh; null before any snapshot and while the watcher reads down', () => {
+  await check('listed() answers the latest snapshot\'s time and each session\'s id, process, kind, status and what it left running with when a snapshot first listed it so, a /clear or a resume listed afresh; null before any snapshot and while the watcher reads down', () => {
     const { clock, list } = rig();
     const first = session();
     try {
@@ -83,15 +83,16 @@ async function main() {
       list.replace({ intervalMs: 5_000, sessions: [first] });
       clock.t = T0 + 4_000;
       const cleared = session({ id: 'a1b2c3d4-0000-4000-8000-000000000002' });
-      const resumed = session({ id: 'a1b2c3d4-0000-4000-8000-000000000003', pid: 4343, kind: 'bg', status: 'busy' });
-      list.replace({ intervalMs: 5_000, sessions: [first, resumed] });
+      const resumed = session({ id: 'a1b2c3d4-0000-4000-8000-000000000003', pid: 4343, kind: 'bg', status: 'busy', running: { agents: 2, commands: 1 } });
+      list.replace({ intervalMs: 5_000, sessions: [{ ...first, running: { agents: 0, commands: 0 } }, resumed] });
+      assert.deepEqual(list.listed().sessions.map(s => s.running), [undefined, { agents: 2, commands: 1 }], 'a count of nothing is none');
       clock.t = T0 + 8_000;
       list.replace({ intervalMs: 5_000, sessions: [cleared, { ...resumed, pid: 4444, procStart: '2026-10-29T12:00:07Z' }] });
       assert.deepEqual(list.listed(), {
         at: T0 + 8_000,
         sessions: [
           { id: cleared.id, pid: 4242, procStart: first.procStart, kind: 'interactive', status: 'idle', since: T0 + 8_000 },
-          { id: resumed.id, pid: 4444, procStart: '2026-10-29T12:00:07Z', kind: 'bg', status: 'busy', since: T0 + 8_000 },
+          { id: resumed.id, pid: 4444, procStart: '2026-10-29T12:00:07Z', kind: 'bg', status: 'busy', since: T0 + 8_000, running: { agents: 2, commands: 1 } },
         ],
       });
       list.replace({ intervalMs: 5_000, sessions: [cleared] });
@@ -121,6 +122,9 @@ async function main() {
         ['an unknown blockedOn', { intervalMs: 30_000, sessions: [session({ status: 'blocked', blockedOn: CANARY })] }],
         ['a blockedOn on a session that is not blocked', { intervalMs: 30_000, sessions: [session({ blockedOn: 'usage-limit', name: CANARY })] }],
         ['a lastActiveAt with an offset, not UTC', { intervalMs: 30_000, sessions: [session({ lastActiveAt: '2026-10-29T13:10:15+02:00', name: CANARY })] }],
+        ['a running that is no object', { intervalMs: 30_000, sessions: [session({ running: CANARY })] }],
+        ['a running with an unknown field', { intervalMs: 30_000, sessions: [session({ running: { agents: 1, commands: 0, names: CANARY } })] }],
+        ['a running count that is no whole number of 0 or more', { intervalMs: 30_000, sessions: [session({ running: { agents: -1, commands: 0 }, name: CANARY })] }],
         ['a repeated id', { intervalMs: 30_000, sessions: [session({ name: CANARY }), session({ pid: 4343 })] }],
         ['an interval under a second', { intervalMs: 999, sessions: [] }],
         ['too many sessions', { intervalMs: 30_000, sessions: Array.from({ length: MAX_SESSIONS + 1 }, (_, i) => session({ id: `s${i}`, name: CANARY })) }],
@@ -176,20 +180,23 @@ async function main() {
     }
   });
 
-  await check('a tab reads working when busy, waiting with your turn when idle, needs-you with its reason when blocked, and its command is its name\'s leading /word', () => {
+  await check('a tab reads working when busy or idle with agents or commands of its own running, waiting with your turn when idle, needs-you with its reason when blocked whatever still runs, and its command is its name\'s leading /word', () => {
     const tabs = deriveTabs({
       sessions: [
         session({ id: 'busy', status: 'busy', name: 'fix the flaky test' }),
         session({ id: 'idle', status: 'idle', name: '  /house:pr open it' }),
-        session({ id: 'blocked', pid: null, procStart: null, kind: 'bg', jobId: 'bc01dc2a', status: 'blocked', reason: 'need you at browser', name: null }),
+        session({ id: 'blocked', pid: null, procStart: null, kind: 'bg', jobId: 'bc01dc2a', status: 'blocked', reason: 'need you at browser', name: null, running: { agents: 1, commands: 0 } }),
         session({ id: 'busy-reason', status: 'busy', reason: 'stale' }),
+        session({ id: 'agents', status: 'idle', running: { agents: 2, commands: 0 } }),
       ],
     });
+    assert.deepEqual(tabs.map(t => t.running), [null, null, null, null, { agents: 2, commands: 0 }]);
     assert.deepEqual(tabs.map(t => [t.id, t.state, t.yourTurn, t.reason, t.command, t.folder]), [
       ['busy', 'working', false, null, null, 'repo-a'],
       ['idle', 'waiting', true, null, '/house:pr', 'repo-a'],
       ['blocked', 'needs-you', false, 'need you at browser', null, 'repo-a'],
       ['busy-reason', 'working', false, null, '/grill', 'repo-a'],
+      ['agents', 'working', false, null, '/grill', 'repo-a'],
     ]);
   });
 

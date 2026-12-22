@@ -75,6 +75,10 @@ export function makeTrackStops() {
     return { form: 'text', text: text };
   }
 
+  function capital(text) {
+    return text.charAt(0).toUpperCase() + text.slice(1);
+  }
+
   function svg(glyph) {
     return '<svg class="track-ic" viewBox="0 0 16 16" aria-hidden="true">' + glyph + '</svg>';
   }
@@ -88,7 +92,16 @@ export function makeTrackStops() {
     return mark ? svg(MARK_GLYPHS[mark]) : kindIcon(step.kind);
   }
 
+  // What a session whose turn is over still has running, `{ agents, commands }`.
+  function runs(running) {
+    var agents = running.agents;
+    var commands = running.commands;
+    if (!agents) return 'waits on ' + (commands === 1 ? 'a command' : commands + ' commands') + ' it started';
+    return agents + (agents === 1 ? ' agent' : ' agents') + ' at work' + (commands ? ', ' + commands + (commands === 1 ? ' command' : ' commands') + ' running' : '');
+  }
+
   function chipOf(step) {
+    if (step.reads === 'preparing' && step.running) return [capital(runs(step.running)), 'agent'];
     if (step.reads === 'to-come') return LATER_CHIPS[step.holder] || LATER_CHIPS.other;
     return CHIPS[step.reads] || LATER_CHIPS.other;
   }
@@ -101,7 +114,7 @@ export function makeTrackStops() {
   function stopName(step, count) {
     var on = step.reads === 'held' || step.reads === 'clock' ? wait(step) : null;
     return 'Step ' + step.n + ' of ' + count + ': ' + step.label + ', held by ' + (HELD_BY[step.holder] || HELD_BY.other) + ', '
-      + (on ? on.text : SAID[step.reads] || SAID['to-come']);
+      + (on ? on.text : step.reads === 'preparing' && step.running ? runs(step.running) : SAID[step.reads] || SAID['to-come']);
   }
 
   function said(text, tips) {
@@ -269,7 +282,7 @@ export function makeTrackStops() {
   }
 
   return {
-    bar: bar, plan: plan, currentOf: currentOf, line: line, wait: wait, day: day, chipLabel: chipLabel, esc: esc,
+    bar: bar, plan: plan, currentOf: currentOf, line: line, wait: wait, day: day, chipLabel: chipLabel, runs: runs, capital: capital, esc: esc,
     kindIcon: kindIcon, readingIcon: readingIcon, markIcon: function (mark) { return svg(MARK_GLYPHS[mark]); }, doneStack: function (count) { return stack('span', count, ''); }, href: href, front: front, pageMark: pageMark, pageLink: pageLink, cell: CELL, gap: GAP,
     stop: function (step, count, current) { return stop(step, count, current, ''); },
   };

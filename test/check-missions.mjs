@@ -1915,8 +1915,9 @@ async function main() {
     assert.deepEqual(read.map(s => [s.id, s.open]), [['click', pr], ['cap', atCap], ['later', undefined], ['handed', pr]], 'a full read returns open as stored');
     assert.deepEqual(read[0].opens, [{ kind: 'link', href: pr, label: 'GitHub', host: 'github.com' }], 'setup: the read carries what the step opens');
     const stored = readMission('TRACK_OPEN', home).steps;
-    assert.equal((await setSteps('TRACK_OPEN', read)).status, 200, 'a full read writes back as read');
-    assert.deepEqual(readMission('TRACK_OPEN', home).steps, stored, 'its opens taken and dropped, the steps stored unchanged');
+    const preparing = read.map(s => (s.id === 'later' ? { ...s, running: { agents: 1, commands: 0 } } : s));
+    assert.equal((await setSteps('TRACK_OPEN', preparing)).status, 200, 'a full read writes back as read');
+    assert.deepEqual(readMission('TRACK_OPEN', home).steps, stored, 'its opens and what runs taken and dropped, the steps stored unchanged');
     const other = 'https://deploy.example.se/run/7';
     assert.equal((await setSteps('TRACK_OPEN', [
       step('click', { kind: 'click', holder: 'you', label: 'Renamed' }),
@@ -2125,14 +2126,16 @@ async function main() {
     const linked = (open = github) => step('go', { holder: 'you', state: 'waiting', reason: 'approve it', open });
     const plain = step('go', { holder: 'you' });
     const bound = (seenAgo = minutes(1)) => ({ pid, id: 's-read', startedAt: iso(now - minutes(60)), seenAt: iso(now - seenAgo) });
-    const listedAs = status => ({ at: now, sessions: [{ id: 's-read', pid, procStart: null, kind: 'bg', status, since: now }] });
+    const listedAs = (status, running) => ({ at: now, sessions: [{ id: 's-read', pid, procStart: null, kind: 'bg', status, since: now, ...(running ? { running } : {}) }] });
+    const AGENTS = { agents: 3, commands: 0 };
+    const COMMAND = { agents: 0, commands: 1 };
     const later = [step('after'), step('you-later', { holder: 'you' }), step('waits-later', { holder: 'you', state: 'waiting', reason: 'a yes' }), step('other-later', { holder: 'other' })];
     seed(dir, 'READ_UP', { steps: [step('up')] });
     const viewOf = (fields, { current = plain, steps = null, isAlive = () => true, listed = null } = {}) => missionView(
       { key: 'READ', title: 'Read', phase: 'direct', state: 'working', prs: [], boards: [], session: null, ...fields, steps: steps ?? [step('built', { state: 'done' }), current, ...later] },
       { home: dir, now, isAlive, listed, steps: true });
 
-    await check('the PM\'s current step reads you while a round of its work is owed or by its own https link, else what its session does: preparing while busy, or heard from inside the stall limit with the watcher down; queued; idle while open; nobody once ended, parked, silent, with no session or retired; every later step reads to come', () => {
+    await check('the PM\'s current step reads you while a round of its work is owed or by its own https link, else what its session does: preparing while busy, while agents or commands of its own still run, or heard from inside the stall limit with the watcher down; queued; idle while open; nobody once ended, parked, silent, with no session or retired; every later step reads to come', () => {
       const rows = [
         ['a round owed, no session', { boards: [owed] }, {}, 'you'],
         ['its round sent', { boards: [sent] }, {}, 'nobody'],
@@ -2145,6 +2148,12 @@ async function main() {
         ['stored waiting with its link in capitals and a space before it, as a record written before links were stored as URLs', {}, { current: linked(' HTTPS://GitHub.com/o/service/pull/7') }, 'you'],
         ['its session listed busy', { session: bound() }, { listed: listedAs('busy') }, 'preparing'],
         ['its session listed idle', { session: bound() }, { listed: listedAs('idle') }, 'idle'],
+        ['its session idle with agents at work', { session: bound() }, { listed: listedAs('idle', AGENTS) }, 'preparing'],
+        ['its session idle on a command it started', { session: bound() }, { listed: listedAs('idle', COMMAND) }, 'preparing'],
+        ['its session blocked, agents still listed', { session: bound() }, { listed: listedAs('blocked', AGENTS) }, 'idle'],
+        ['a round owed, its session\'s agents at work', { boards: [owed], session: bound() }, { listed: listedAs('idle', AGENTS) }, 'you'],
+        ['its session ended, agents still listed', { session: bound() }, { isAlive: () => false, listed: listedAs('idle', AGENTS) }, 'nobody'],
+        ['parked, agents still listed', { state: 'parked', session: bound() }, { listed: listedAs('idle', AGENTS) }, 'nobody'],
         ['stored waiting with no link and no round, its session open', { session: bound() }, { current: step('go',{ holder: 'you', state: 'waiting', reason: 'a yes' }), listed: listedAs('idle') }, 'idle'],
         ['the watcher down, heard from inside the stall limit', { session: bound(STALL_SILENCE_MS - minutes(1)) }, {}, 'preparing'],
         ['the watcher down, silent past the stall limit', { session: bound(STALL_SILENCE_MS + minutes(1)) }, {}, 'nobody'],
@@ -2164,6 +2173,33 @@ async function main() {
       assert.deepEqual(['open' in unlinked.steps[1], 'open' in unlinked.track.current], [false, false], 'an http link comes back on no step');
       const reasoned = viewOf({}, { current: step('go', { holder: 'you', state: 'waiting', reason: 'a yes' }) }).track.current;
       assert.deepEqual([reasoned.reads, reasoned.reason], ['nobody', 'a yes'], 'a step waiting with no link and no round keeps its reason');
+    });
+
+    await check('a work whose session has agents or commands of its own running reads working, stored waiting or started by hand too, and says what runs once the session\'s turn is over; a round owed, a parked, blocked, gone or retired one read as without them, and the caps count by the stored state', () => {
+      const rows = [
+        ['stored working, agents at work', {}, ['idle', AGENTS], 'working', AGENTS],
+        ['stored waiting, agents at work', { state: 'waiting' }, ['idle', AGENTS], 'working', AGENTS],
+        ['stored waiting on a command it started', { state: 'waiting' }, ['idle', COMMAND], 'working', COMMAND],
+        ['stored waiting, its session in a turn while its agents work', { state: 'waiting' }, ['busy', AGENTS], 'working', null],
+        ['stored waiting, nothing running', { state: 'waiting' }, ['idle'], 'waiting', null],
+        ['started by hand, agents at work', { state: 'waiting', handStarted: true }, ['idle', AGENTS], 'working', AGENTS],
+        ['a round owed', { state: 'waiting', boards: [owed] }, ['idle', AGENTS], 'needs-you', AGENTS],
+        ['parked', { state: 'parked' }, ['idle', AGENTS], 'parked', null],
+        ['its session blocked', { state: 'waiting' }, ['blocked', AGENTS], 'waiting', null],
+        ['its session gone', { state: 'waiting' }, ['idle', AGENTS], 'stalled', null, () => false],
+        ['started by hand, its session gone', { state: 'waiting', handStarted: true }, ['idle', AGENTS], 'parked', null, () => false],
+        ['retired', { state: 'working', retiredAt: iso(now - minutes(5)) }, ['idle', AGENTS], 'waiting', null],
+      ];
+      for (const [what, fields, listing, view, running, isAlive = () => true] of rows) {
+        const v = viewOf({ session: bound(), ...fields }, { listed: listedAs(...listing), isAlive });
+        assert.deepEqual([v.view, v.running], [view, running], what);
+        const said = v.track.current.reads === 'preparing' ? running ?? undefined : undefined;
+        assert.deepEqual([v.steps[1].running, v.track.current.running], [said, said], `${what}: its step`);
+      }
+      const caps = scratchHome('running-caps');
+      seed(caps, 'STORED_WAITING', { state: 'waiting', session: bound() });
+      const overview = missionsOverview({ home: caps, now, isAlive: () => true, listed: listedAs('idle', AGENTS) });
+      assert.deepEqual([overview.counts.working, overview.live], [1, { working: 0, alive: 1 }]);
     });
 
     await check('a step the PM holds stored waiting with its https link reads you wherever it sits, an agent\'s earlier step keeping its own reading, and a round owed yellows only the current step; on a retired work nothing reads you and the agent\'s current step reads nobody', () => {
