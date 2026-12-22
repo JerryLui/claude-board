@@ -30,8 +30,9 @@ export const SHOW_BARS = `<nav class="show-names" aria-label="Parts of this page
  * `step` the place among the stage's own `data-bit` elements, or null for a block shown whole.
  * A stage gives its steps, a strip is one, and so is any other titled block. Left out is what
  * is between the reader and the agent: a step in a `data-own` element, the questions, and the
- * settled text, which is a markdown block. A `data-hood` step is there only with `hood`. */
-export function showSteps(blocks, hood) {
+ * settled text, which is a markdown block. A `data-hood` step is there only with `hood`.
+ * `marksOf(id)` is what the stage in block `id` names (src/stage-marks.mjs), or null. */
+export function showSteps(blocks, hood, marksOf) {
   var steps = [];
   blocks.forEach(function (b) {
     if (b.kind === 'question' || b.kind === 'markdown') return;
@@ -40,7 +41,7 @@ export function showSteps(blocks, hood) {
       if (title) steps.push({ block: b.id, name: title, step: null, hood: false });
       return;
     }
-    ((b.marks && b.marks.steps) || []).forEach(function (s, i) {
+    ((marksOf(b.id) || {}).steps || []).forEach(function (s, i) {
       if (s.own || (s.hood && !hood)) return;
       steps.push({ block: b.id, name: s.name, step: i, hood: s.hood });
     });
@@ -50,7 +51,7 @@ export function showSteps(blocks, hood) {
 
 /** Show's half of the page's script. `page` is what it asks of src/ui.mjs: `steps` (showSteps),
  * `bars` (SHOW_BARS), `round()` the round on screen, `blocks()` its blocks where its post named
- * it and none elsewhere, `section(n)`, `block(section, id)`, `post(frame, message)`, `strip`
+ * it and none elsewhere, `marks(id)`, showSteps's `marksOf`, `section(n)`, `block(section, id)`, `post(frame, message)`, `strip`
  * (`count(el)`, `at(el)`, `show(el, n)`),
  * `comments` (`on()`, `set(on)`), `left()`, called once the page stands there again, and
  * `fillRow` and `holdPlace` (src/over-page.mjs).
@@ -69,6 +70,7 @@ export function showClient(page) {
   var st = null, bars = null, place = page.holdPlace();
 
   function part(selector) { return bars.querySelector(selector); }
+  function steps(hood) { return page.steps(page.blocks(), hood, page.marks); }
   function current() { return st.list[st.at]; }
   function elementOf(step) {
     var section = page.section(st.round);
@@ -116,7 +118,7 @@ export function showClient(page) {
     part('[data-show="back"]').disabled = st.at === 0 && !(count && at > 0);
     part('[data-show="next"]').disabled = st.at === st.list.length - 1 && !(count && at < count - 1);
     var hood = part('[data-show="hood"]');
-    hood.hidden = !st.hood && !page.steps(page.blocks(), true).some(function (s) { return s.hood; });
+    hood.hidden = !st.hood && !steps(true).some(function (s) { return s.hood; });
     hood.setAttribute('aria-pressed', st.hood ? 'true' : 'false');
     var said = (st.at + 1) + ' of ' + st.list.length + ': ' + step.name;
     if (part('p.show-said').textContent !== said) part('p.show-said').textContent = said;
@@ -167,7 +169,7 @@ export function showClient(page) {
   }
 
   function toggleHood() {
-    var all = page.steps(page.blocks(), !st.hood), was = current(), at = -1;
+    var all = steps(!st.hood), was = current(), at = -1;
     if (st.hood) {
       at = indexOf(all, was);
       if (at === -1 && st.stood) at = indexOf(all, st.stood);
@@ -183,7 +185,7 @@ export function showClient(page) {
   }
 
   function open() {
-    var list = page.steps(page.blocks(), false);
+    var list = steps(false);
     if (st || !list.length) return;
     place.drop();
     st = { round: page.round(), list: list, at: 0, hood: false, stood: null, told: null, screens: {}, full: false,
@@ -268,8 +270,8 @@ export function showClient(page) {
   }
 
   function refresh() {
-    var list = page.steps(page.blocks(), !!st && st.hood);
-    if (opener) opener.hidden = !page.steps(page.blocks(), false).length;
+    var list = steps(!!st && st.hood);
+    if (opener) opener.hidden = !steps(false).length;
     if (!st) return;
     if (page.round() !== st.round || !list.length) { leave(); return; }
     var at = indexOf(list, current());

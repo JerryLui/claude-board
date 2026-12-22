@@ -67,7 +67,7 @@ import { copyText, wireCopyButtons, withCopyButtons } from './copy.mjs';
 import { openSharedStream, boardVersion, STREAM_WORKER_URL } from './stream-worker.mjs';
 import { activityMinMs } from './activity.mjs';
 import { graphDrawing, graphInFile, GRAPH_SPACING, kitFaces, kitFile, kitFileStyle, kitPalettes, STAGE_KEYS } from './kit.mjs';
-import { joinStageMarks, stageMarksOf } from './stage-marks.mjs';
+import { joinStageMarks } from './stage-marks.mjs';
 import { showSteps, showClient, SHOW_BARS } from './show.mjs';
 import { FULL_BARS, fullSizeClient } from './full-size.mjs';
 import { fillRow, holdPlace } from './over-page.mjs';
@@ -1381,11 +1381,11 @@ export const ui = `
   var KIT_FACES = ${JSON.stringify(kitFaces)};
   var STAGE_KEYS = ${JSON.stringify(STAGE_KEYS)};
   var joinStageMarks = ${joinStageMarks.toString()};
-  var stageMarksOf = ${stageMarksOf.toString()};
+  function stageMarksOf(blockId) { return (board.marks || {})[blockId] || null; }
   var graphLabel = ${graphLabel.toString()};
 
   function handleStageParts(data, frame, blockId) {
-    var joined = joinStageMarks(stageMarksOf(board.blocks, blockId), data);
+    var joined = joinStageMarks(stageMarksOf(blockId), data);
     if (!joined) return;
     frame.__cbStageParts = joined;
     window.dispatchEvent(new CustomEvent('cb-stage-parts', { detail: { frame: frame, parts: joined.parts, steps: joined.steps } }));
@@ -1448,7 +1448,7 @@ export const ui = `
     // anchor's own 'time'.
     if (time !== null) hint += videoTimeSuffix(time);
     // A graph in a kit page is named as the board stored it, never by its source.
-    var marks = section.querySelector('.html-stage[data-kit]') ? stageMarksOf(board.blocks, blockId) : null;
+    var marks = section.querySelector('.html-stage[data-kit]') ? stageMarksOf(blockId) : null;
     var graph = marks && marks.graphs.filter(function (g) { return g.ref === data.ref; })[0];
     if (graph) hint = graphLabel(graph.name, extractHint(text));
     // No 'editing' argument, deliberately, and unlike every OTHER caller of
@@ -4100,6 +4100,7 @@ export const ui = `
     bars: ${JSON.stringify(SHOW_BARS)},
     round: function () { return currentRound; },
     blocks: function () { var r = roundEntry(currentRound); return r && r.page ? blocksOfRound(currentRound) : []; },
+    marks: stageMarksOf,
     section: roundSectionEl,
     block: findBlockEl,
     post: postToStage,
@@ -6582,7 +6583,7 @@ export const ui = `
     find: drawnBlock,
     section: function () { return roundSectionEl(currentRound); },
     figure: function (block, which) {
-      var marks = stageMarksOf(board.blocks, block);
+      var marks = stageMarksOf(block);
       var figure = marks && marks.figures[which - 1];
       return figure ? figure.ref : null;
     },

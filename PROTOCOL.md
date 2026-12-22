@@ -3157,8 +3157,8 @@ stage: a hint is composed via the same `buildHint`/`composeHint` every other cli
 `innerHTML`), and every anchor field reaches the comment form through
 `setAttribute`/`textContent`, never string-concatenated into markup.
 
-`parts` carries no text. The page's copy of a block that names parts, Show steps, figures or graphs holds
-them as `marks` in place of its html: `{ parts, steps, figures, graphs }`, a part or step
+`parts` carries no text. The page's copy of the board holds what each stage names, by block id, in `marks`
+beside its `blocks`: `{ parts, steps, figures, graphs }`, a part or step
 `{ name, own, hood }`, a figure or graph `{ ref, name }`, read from the stored html by `stageMarks` (`src/stage-marks.mjs`), the reader the
 store's summaries use too. The board joins the positions to those names by place
 (`joinStageMarks`), and drops the whole message when either list is not exactly as long as the stored

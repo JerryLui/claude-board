@@ -3327,9 +3327,11 @@ function mapStages(blocks, fn) {
  * bookkeeping (`stripDaemonOnly`, src/board.mjs, says why); and every html block's
  * `html`, which the page carries once, in the stage's frame. Nothing in src/ui.mjs
  * reads a stage's html off the board: the push diff (src/patch.mjs) sees a stage change through its `sha`, which stays. In its
- * place a stage that names parts, Show steps, figures or graphs carries `marks`, those names as
- * stored (src/stage-marks.mjs), which the page joins to the positions the stage reports. One
- * that names no part carries its headings there instead, the parts full size lists for it.
+ * place `marks` holds, by block id, what each stage that names parts, Show steps, figures or graphs
+ * names, as stored (src/stage-marks.mjs), which the page joins to the positions the stage reports. One
+ * that names no part has its headings there instead, the parts full size lists for it. Beside the
+ * blocks and never in one: a tab open across an update would read each such block as changed,
+ * and draw it again over what is being typed on it.
  *
  * `stageHtml` keeps the html: the copy a page script from before ADR 122 holds, whose
  * diff sees a stage change through its html, so a copy without it would read as every
@@ -3337,13 +3339,16 @@ function mapStages(blocks, fn) {
 export function boardForClient(board, resolvedComments, { stageHtml = false } = {}) {
   const { cwd: _cwd, ...client } = stripDaemonOnly({ ...board, comments: resolvedComments });
   if (!stageHtml) {
+    const named = {};
     client.blocks = mapStages(client.blocks, block => {
       const { html: _html, ...stage } = block;
-      const named = stageMarks(block);
-      const headings = !named.parts.length ? stageHeadings(block) : [];
-      const marks = headings.length ? { ...named, headings } : named;
-      return Object.values(marks).some(names => names.length) ? { ...stage, marks } : stage;
+      const own = stageMarks(block);
+      const headings = !own.parts.length ? stageHeadings(block) : [];
+      const marks = headings.length ? { ...own, headings } : own;
+      if (Object.values(marks).some(names => names.length)) named[block.id] = marks;
+      return stage;
     });
+    if (Object.keys(named).length) client.marks = named;
   }
   return client;
 }
