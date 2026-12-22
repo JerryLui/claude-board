@@ -157,16 +157,22 @@ async function main() {
         } finally { await tab.close(); }
       });
 
-      await row('a comment on a drawn graph lands on the source the page was sent with', async () => {
+      await row('a comment on a drawn graph names the graph and the node, not the source', async () => {
         const tab = await openTab(send, onEvent, urlOf('go'), cookie, { width: 1288, height: 6000, theme: 'light', expr: '1' });
         try {
           const stage = await (await stagesOf(send, onEvent, tab))('.graph');
           await settled(() => stage(GRAPHS), 'the graphs');
-          await tab.evalPage(`document.querySelector('#comment-mode-toggle').click(); window.__clicks = []; window.addEventListener('message', function (ev) { if (ev.data && ev.data.type === 'click') window.__clicks.push([ev.data.tag, ev.data.text.slice(0, 12)]); });`);
+          await tab.evalPage(`document.querySelector('#comment-mode-toggle').click()`);
+          const label = async (graph, on) => {
+            await stage(`document.querySelectorAll('.graph')[${graph}].querySelector('${on}').dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
+            await sleep(200);
+            return tab.evalPage(`document.querySelector('.comment-form.open').closest('.block').querySelector('.comment-target').textContent`);
+          };
           await sleep(200);
-          await stage(`document.querySelector('.kit-drawn .node').dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
-          await sleep(200);
-          assert.deepEqual(await tab.evalPage('window.__clicks'), [['PRE', 'flowchart LR']]);
+          assert.match(await label(0, '.node .nodeLabel'), /How a loan works: Ana asks for a shelf$/);
+          assert.match(await label(0, '.node rect'), /How a loan works: Ana asks for a shelf$/);
+          assert.match(await label(2, '.node .nodeLabel'), /What is stored: SHELF$/);
+          assert.match(await label(1, 'svg'), /The night run$/);
         } finally { await tab.close(); }
       });
 

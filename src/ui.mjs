@@ -42,7 +42,7 @@
 import { computeBoardPatch } from './patch.mjs';
 import {
   composeHint, parseMermaidDomId, MERMAID_NODE_SELECTOR,
-  findPendingCommentForAnchor, removePendingComment, carryPendingToStripShots, videoSecond, videoTimeSuffix,
+  graphLabel, findPendingCommentForAnchor, removePendingComment, carryPendingToStripShots, videoSecond, videoTimeSuffix,
 } from './anchor.mjs';
 import {
   roundPageLabel, roundNumberLabel, foldRounds, PAGER_GAP_LABEL, roundCountLabel, roundCountName, isPageRound, roundHasCommentable,
@@ -64,7 +64,8 @@ import { palettes } from './styles.mjs';
 import { MERMAID_ASSET } from './vendor/mermaid/index.mjs';
 import { openSharedStream, boardVersion, STREAM_WORKER_URL } from './stream-worker.mjs';
 import { activityMinMs } from './activity.mjs';
-import { kitFaces, STAGE_KEYS, stageMarks } from './kit.mjs';
+import { kitFaces, STAGE_KEYS } from './kit.mjs';
+import { joinStageMarks, stageMarksOf } from './stage-marks.mjs';
 import {
   EXPORT_CSS, PRINT_PAGE_H, decisionRows, exportDate, exportFileName, exportDocument, printScale,
   stageOwnSource, mockDocument, STAGE_MARGIN_RESET,
@@ -1369,23 +1370,23 @@ export const ui = `
     if (layer) requestStagePositions(frame, blockId, layer);
   }
 
-  // What a stage says of its own page: where its parts and Show steps are, and a
-  // navigation key pressed while it holds the focus. Neither does anything here but
-  // tell the page, as a 'cb-stage-parts' or 'cb-stage-key' event on the window with the
-  // frame in its detail, so what listens decides, and nothing a stage says picks,
-  // sends or leaves the page. The last good list stands on the frame.
+  // What a stage says of its own page: where its parts and Show steps are, joined here to
+  // the names the board stored, and a navigation key pressed while it holds the focus.
+  // Neither does anything here but tell the page, as a 'cb-stage-parts' or
+  // 'cb-stage-key' event on the window with the frame in its detail, so what listens
+  // decides, and nothing a stage says picks, sends or leaves the page. The last good
+  // list stands on the frame.
   var KIT_FACES = ${JSON.stringify(kitFaces)};
   var STAGE_KEYS = ${JSON.stringify(STAGE_KEYS)};
-  var STAGE_PARTS_MOST = 64;
-  var STAGE_STEPS_MOST = 128;
-  var stageMarks = ${stageMarks.toString()};
+  var joinStageMarks = ${joinStageMarks.toString()};
+  var stageMarksOf = ${stageMarksOf.toString()};
+  var graphLabel = ${graphLabel.toString()};
 
-  function handleStageParts(data, frame) {
-    var parts = stageMarks(data.parts, STAGE_PARTS_MOST);
-    var steps = stageMarks(data.steps, STAGE_STEPS_MOST);
-    if (!parts || !steps) return;
-    frame.__cbStageParts = { parts: parts, steps: steps };
-    window.dispatchEvent(new CustomEvent('cb-stage-parts', { detail: { frame: frame, parts: parts, steps: steps } }));
+  function handleStageParts(data, frame, blockId) {
+    var joined = joinStageMarks(stageMarksOf(board.blocks, blockId), data);
+    if (!joined) return;
+    frame.__cbStageParts = joined;
+    window.dispatchEvent(new CustomEvent('cb-stage-parts', { detail: { frame: frame, parts: joined.parts, steps: joined.steps } }));
   }
 
   // Only the frame the reader's focus is in can be the one a key was pressed in.
@@ -1444,6 +1445,10 @@ export const ui = `
     // The label names the second too ("Criterion 2 clip at 0:07"), beside the
     // anchor's own 'time'.
     if (time !== null) hint += videoTimeSuffix(time);
+    // A graph in a kit page is named as the board stored it, never by its source.
+    var marks = section.querySelector('.html-stage[data-kit]') ? stageMarksOf(board.blocks, blockId) : null;
+    var graph = marks && marks.graphs.filter(function (g) { return g.ref === data.ref; })[0];
+    if (graph) hint = graphLabel(graph.name, extractHint(text));
     // No 'editing' argument, deliberately, and unlike every OTHER caller of
     // openCommentForm on this page. The
     // second-click-edits behaviour is driven by matching a queued comment
@@ -2602,7 +2607,7 @@ export const ui = `
       return;
     }
     if (data.type === 'height') { handleStageHeight(data, frame); return; }
-    if (data.type === 'parts') { handleStageParts(data, frame); return; }
+    if (data.type === 'parts') { handleStageParts(data, frame, blockId); return; }
     if (data.type === 'key') { handleStageKey(data, frame); return; }
     if (data.type === 'mermaid') {
       // A stage asking this page to draw its diagrams -- the archive half of

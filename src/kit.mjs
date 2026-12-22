@@ -5,8 +5,7 @@
 // colours come in as the board's own values (`palettes`, src/styles.mjs) and Inter by
 // message (`kitFaces`), once per tab rather than once per stage.
 //
-// `kitClient` and the `stage...` functions are spliced into a page by `.toString()`, so
-// each names nothing outside itself.
+// `kitClient` is spliced into a stage by `.toString()`, so it names nothing outside itself.
 
 import { interFaces, palettes } from './styles.mjs';
 
@@ -366,8 +365,9 @@ export function kitStyle(page) {
  * with the stage's own `post` and `marked` (the elements naming an attribute, the order
  * its `parts` report lists them in). It adds a copy button to every code block and draws
  * every diagram, and answers what the agent script asks: `node` and `text`, an element as
- * the page was sent, which is what a comment's path and words are made of; `take`, a
- * message from the board.
+ * the page was sent, which is what a comment's path and words are made of; `graph`, for a
+ * graph's own `pre`, the words of the node that was clicked, and null for any other element;
+ * `take`, a message from the board.
  *
  * What it adds is added last inside a `pre`, so no element of the page's own moves, and
  * is known by identity (`added`), never by a mark a page could carry too.
@@ -391,6 +391,14 @@ export function kitClient(post, marked) {
     var out = el;
     for (var n = el; n && n !== document.body; n = n.parentElement) if (added.has(n)) out = n.parentElement;
     return out;
+  }
+  /** The words of the graph node `hit` stands in: its first label, or '' off every node. */
+  function nodeText(hit) {
+    var n = hit && hit.closest ? hit.closest('.node, .actor, text.actor') : null;
+    if (!n || !n.closest('.kit-drawn')) return '';
+    var group = n.closest('.node') ? n : n.parentElement;
+    var label = group.querySelector('.nodeLabel, text') || group;
+    return String(label.innerText || label.textContent || '').replace(/\s+/g, ' ').trim();
   }
   function text(n) {
     if (!n || added.has(n)) return '';
@@ -604,24 +612,8 @@ export function kitClient(post, marked) {
     post({ type: 'ready' });
   }, READY_MS);
 
-  return { node: node, text: text, take: take };
+  return { node: node, text: text, take: take, graph: function (el, hit) { return sources.has(el) ? nodeText(hit) : null; } };
 }
 
 /** The keys a stage may send the board, and the only ones the board takes. */
 export const STAGE_KEYS = Object.freeze(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Escape', 't']);
-
-/** The board's reading of one list of a `parts` message, or null for one that is not a
- * list of at most `most` marks. A stage is agent-written: a number that is not finite, a
- * height under zero, a name that is no text or a flag that is no boolean drops the list. */
-export function stageMarks(list, most) {
-  if (!Array.isArray(list) || list.length > most) return null;
-  var out = [];
-  for (var i = 0; i < list.length; i++) {
-    var m = list[i];
-    if (!m || typeof m !== 'object' || typeof m.name !== 'string' || !m.name || m.name.length > 120) return null;
-    if (!Number.isFinite(m.top) || !Number.isFinite(m.height) || m.height < 0) return null;
-    if (typeof m.own !== 'boolean' || typeof m.hood !== 'boolean') return null;
-    out.push({ name: m.name, top: m.top, height: m.height, own: m.own, hood: m.hood });
-  }
-  return out;
-}

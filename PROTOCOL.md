@@ -44,7 +44,8 @@ packet's `resolved`, redundant beside `lost`) is the shape of that exception.
 | `src/signin-link.mjs` | the sign-in link: its store, the checks on what it may start, the detached start, its two pages |
 | `src/ui.mjs` | client-side script for the board page, exported as a string |
 | `src/styles.mjs` | page CSS, exported as a string |
-| `src/kit.mjs` | the page kit: the colours, type, marks, copy buttons and graph style of a named round's stages ("The page kit"), and the board's reading of what a stage says of its parts and keys |
+| `src/kit.mjs` | the page kit: the colours, type, marks, copy buttons and graph style of a named round's stages ("The page kit"), and the keys a stage may send |
+| `src/stage-marks.mjs` | what a stage names in its own html (parts, Show steps, figures, graphs), read from the stored page, and the join of a stage's reported positions to those names |
 | `src/theme.mjs` | client-side theme selection: storage key, `THEME_CHANGE_EVENT`, the pre-paint boot script, the control's markup |
 | `src/patch.mjs` | pure board-JSON diff (added/changed block ids, rounds now sent), imported by the checks AND spliced verbatim into `src/ui.mjs` via `computeBoardPatch.toString()` |
 | `src/badge.mjs` | pure, DOM-free facts about a round: the badge's label, `isPageRound`/`questionBlocks`, and the whole *Awaited* predicate family (`roundIsAwaited`, `closeLapsedAwaitedRounds`, the countdown and pill text). Imported by the store, the server and the index AND spliced verbatim into `src/ui.mjs`, so both sides answer "is anyone listening" from one definition |
@@ -2719,7 +2720,7 @@ from anything else that might postMessage this window (an extension, devtools, a
 | `link` | `{ url }`, `{ top }` or `{ top, scrolled: true }` | `{ url }`: "the reviewer clicked this `http`/`https` address inside me", which the board opens in a new tab. `{ top }`, no `url`: "the reviewer clicked an in-page anchor I have nothing of my own to scroll to; its target sits this far down my viewport", which the board scrolls itself to. `{ top, scrolled: true }`: "I scrolled to an in-page anchor myself; its target now sits this far down my viewport", which the board scrolls to only if that spot is hidden: under its header, or within the same clearance of the window's bottom edge or past it (ADR 113 and 119, and "Links inside a stage" below) |
 | `positions` | `{ requestId, positions }` | response to `locate`: per requested ref, `{left, top}` in the frame's viewport coordinates (the element's own client rect), or `null` if the ref no longer resolves. Numbers and null only |
 | `height` | `{ height, view }` | the height this whole document needs to show with no vertical scrollbar, and `view`, its window's height when it measured (see below) |
-| `parts` | `{ parts, steps }` | where this page's parts (`data-part`) and Show steps (`data-bit`) stand: each a list of `{ name, top, height, own, hood }` in document order, `top` and `height` in this document's pixels, `own` and `hood` whether it sits in a `data-own` or `data-hood` element. Sent by any stage that names one, with the height report that finds the list changed, and again after each `mode` |
+| `parts` | `{ parts, steps }` | where this page's parts (`data-part`) and Show steps (`data-bit`) stand: each a list of `{ top, height }`, in document order and in this document's pixels. Positions alone: the names, and what sits in a `data-own` or `data-hood` element, the board reads from the page it stored. Sent by any stage that names one, with the height report that finds a position changed, and again after each `mode` |
 | `key` | `{ key }` | "this navigation key was pressed while I hold the focus": `ArrowLeft`, `ArrowRight`, `ArrowUp`, `ArrowDown`, `Escape` or `t`. Not sent from a field, a player or an open dialog, with a modifier, or once the page has taken the key itself |
 | `scroll` | `{ top }` | "I am at this offset". Deduplicated on the last reported value |
 | `modal` | `{ open }` | "a modal dialog of mine reaches into your top band" (`true`) or "none does any more" (`false`): a full-size view the mock opens over itself, whose own bar sits where a page board's top strip floats. Sent on each change, and only ever on a page board, since no other stage is told a band. The board marks the stage's block, and takes its top strip away while the mock on screen is marked. Known limit (ADR 152): the report is the stage's word, so a mock's script can post `open: true` with no dialog open and keep the strip hidden while its round is on screen. That costs the strip's own controls only: Send and the pager sit outside it, so the mock decides nothing by it |
@@ -3076,12 +3077,16 @@ stage: a hint is composed via the same `buildHint`/`composeHint` every other cli
 `innerHTML`), and every anchor field reaches the comment form through
 `setAttribute`/`textContent`, never string-concatenated into markup.
 
-`parts` is kept whole or dropped whole (`stageMarks`, `src/kit.mjs`): at most 64 parts and 128 steps,
-each name a non-empty string of at most 120 characters, each number finite, each flag a boolean. The
-names are the agent's own words, for a label written as text. `key` is taken only when it is one of
-the six and the frame that sent it is the one holding the page's focus. The board does nothing with
-either but dispatch a `cb-stage-parts` or `cb-stage-key` event on its window, so neither can pick,
-send, leave the page or hand over text to copy.
+`parts` carries no text. The page's copy of a block that names parts, Show steps or graphs holds them
+as `marks` in place of its html: `{ parts, steps, graphs }`, a part or step `{ name, own, hood }` and a
+graph `{ ref, name }`, read from the stored html by `stageMarks` (`src/stage-marks.mjs`), the reader the
+store's summaries use too. The board joins the positions to those names by place
+(`joinStageMarks`), and drops the whole message when either list is not exactly as long as the stored
+one, a number is not finite or a height is under zero. The joined lists, each mark
+`{ name, own, hood, top, height }`, stand on the frame as `__cbStageParts` and go out as a
+`cb-stage-parts` event on the window. `key` is taken only when it is one of the six and the frame that
+sent it is the one holding the page's focus, and goes out as `cb-stage-key`. The board does nothing
+else with either, so neither can pick, send, leave the page or hand over text.
 
 Checked by `test/check-kit.mjs`, `test/check-stage-isolation.mjs` and `test/check-click.mjs`'s malformed and
 hostile-message cases. `test/dom-stand-in.mjs`'s `StandInWindow` models a stage's `window.parent`
@@ -3104,8 +3109,10 @@ stage is a part of the page and a Show step under its own `title`. An `html` blo
 drawn: it names the frame for a screen reader.
 
 What the kit adds to a page never moves a comment. It adds nothing but copy buttons and drawn
-graphs, each last inside its own `<pre>`, and a click on either is a comment on the element of the
-page's own that holds it, in the words it was sent with.
+graphs, each last inside its own `<pre>`, and a click on what it adds is a comment on the element of the
+page's own that holds it. A comment anywhere on a graph is on the whole graph, and reads
+`<the graph's name>: <the text of the node that was clicked>`, or the name alone off every node, never
+the graph's source.
 
 ### The four attributes
 
@@ -3237,7 +3244,8 @@ built, side by side.
 
 **A graph** is a mermaid source in a `<pre class="mermaid">` inside `<figure class="graph">`. The
 figure **must carry an `aria-label`**: up to its first full stop that is the graph's name in the
-outline and the list of pictures, and a figure without one is listed in neither. The rest describes
+outline, in the list of pictures and on a comment, and a figure without one is listed in neither and
+commented on as Graph. The rest describes
 the graph to someone who cannot see it. A node takes `:::new`, `:::changed` or `:::stop`; no
 `classDef` and no `style`. Escape `&` and `<` in the source as in any HTML. Whatever direction a
 `flowchart` names, it draws left to right from 720px of page width and top to bottom under it, its

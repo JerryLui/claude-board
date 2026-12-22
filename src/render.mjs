@@ -50,6 +50,7 @@ import { resolveComments, stripDaemonOnly } from './board.mjs';
 import { buildSteps, stepsToPath, pathToSteps, resolveSteps, videoIdentity, videoSecond } from './anchor.mjs';
 import { kitStyle, kitClient, STAGE_KEYS } from './kit.mjs';
 import { nameOfRound, PAGE_NAMES } from './round-name.mjs';
+import { stageMarks } from './stage-marks.mjs';
 import { grammarFor, Prism } from './vendor/prism/index.mjs';
 import { MERMAID_ASSET } from './vendor/mermaid/index.mjs';
 import {
@@ -2309,6 +2310,8 @@ export function stageAgentScript(page = null) {
     if (!steps || !steps.length) return;
     clearHover();
     var click = { type: 'click', ref: stepsToPath(steps), tag: el.tagName, text: sentText(el) };
+    var node = kit ? kit.graph(el, ev.target) : null;
+    if (node !== null) click.text = node;
     if (isVideo(el)) {
       // A video comment carries the second it was paused at, and the video's
       // own name rather than its fallback text (videoIdentity). The click is
@@ -2393,20 +2396,20 @@ export function stageAgentScript(page = null) {
     });
   }
 
-  // The page's parts ('data-part') and Show steps ('data-bit'), each with where it
-  // stands in this document, reported with every height report that finds one moved.
+  // Where the page's parts ('data-part') and Show steps ('data-bit') stand in this
+  // document, reported with every height report that finds one moved. Positions alone, in
+  // document order: the board reads the names from the page it stored (src/stage-marks.mjs),
+  // so what counts as named here is what counts there.
   // While one step is shown alone the list stands still: the rest have no place then.
   var partsLast = '';
   function marked(attr) {
-    return [].filter.call(document.querySelectorAll('[' + attr + ']'), function (el) { return markName(el, attr); });
+    return [].filter.call(document.querySelectorAll('[' + attr + ']'), function (el) { return el.getAttribute(attr).trim(); });
   }
-  function markName(el, attr) { return String(el.getAttribute(attr) || '').replace(/\\s+/g, ' ').trim().slice(0, 120); }
   function marksOf(attr) {
     var from = window.pageYOffset || 0;
     return marked(attr).map(function (el) {
       var box = el.getBoundingClientRect();
-      return { name: markName(el, attr), top: Math.round(box.top + from), height: Math.round(box.height),
-        own: !!el.closest('[data-own]'), hood: !!el.closest('[data-hood]') };
+      return { top: Math.round(box.top + from), height: Math.round(box.height) };
     });
   }
   function reportParts(again) {
@@ -3132,14 +3135,21 @@ function mapStages(blocks, fn) {
  * bookkeeping (`stripDaemonOnly`, src/board.mjs, says why); and every html block's
  * `html`, which the page carries once, in the stage's frame. Nothing in src/ui.mjs
  * reads a stage's html off the board: the Lens copies the frame's own `srcdoc`, and
- * the push diff (src/patch.mjs) sees a stage change through its `sha`, which stays.
+ * the push diff (src/patch.mjs) sees a stage change through its `sha`, which stays. In its
+ * place a stage that names parts, Show steps or graphs carries `marks`, those names as
+ * stored (src/stage-marks.mjs), which the page joins to the positions the stage reports.
  *
  * `stageHtml` keeps the html: the copy a page script from before ADR 122 holds, whose
  * diff sees a stage change through its html, so a copy without it would read as every
  * stage changed (src/server.mjs serves it only to such a script). */
 export function boardForClient(board, resolvedComments, { stageHtml = false } = {}) {
   const { cwd: _cwd, ...client } = stripDaemonOnly({ ...board, comments: resolvedComments });
-  if (!stageHtml) client.blocks = mapStages(client.blocks, ({ html: _html, ...stage }) => stage);
+  if (!stageHtml) {
+    client.blocks = mapStages(client.blocks, ({ html, ...stage }) => {
+      const { parts, steps, graphs } = stageMarks(html);
+      return parts.length || steps.length || graphs.length ? { ...stage, marks: { parts, steps, graphs } } : stage;
+    });
+  }
   return client;
 }
 

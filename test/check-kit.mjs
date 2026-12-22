@@ -141,34 +141,71 @@ check('a named round\'s stage takes a tall height whole, and any other still fol
   assert.deepEqual(tall(null, 4000), ['600px', true]);
 });
 
-const MARK = { name: 'Top', top: 0, height: 40, own: false, hood: false };
+const NAMED = '<section data-part="Top &amp; tail"><div data-bit="One"></div><div data-own><p data-bit="Two"></p></div></section><section data-part=" "></section><section data-part="Under" data-hood data-bit="Three"></section>';
+const at = (...tops) => tops.map(top => ({ top, height: 40 }));
 
-check('a stage reports the parts and Show steps its page names, and the board keeps the list', () => {
-  const { frame, say } = mount(boardOf([{ kind: 'html', html: goBlocks()[0].html }, { kind: 'markdown', text: 'x' }], 'go'));
+check('the positions a stage reports carry no text, and the board joins them to the names of the page it stored', () => {
+  const { document, frame, say } = mount(boardOf([{ kind: 'html', html: NAMED }, { kind: 'markdown', text: 'x' }], 'go'));
+  const sent = [];
+  document.defaultView.addEventListener('message', ev => { if (ev.data && ev.data.type === 'parts') sent.push(ev.data); });
+  const heard = [];
+  document.defaultView.addEventListener('cb-stage-parts', ev => heard.push(ev.detail));
   say({ type: 'ready' });
-  const names = list => list.map(m => m.name);
-  assert.deepEqual(names(frame.__cbStageParts.parts), ['Top', 'What happens today', 'What you will see']);
-  assert.deepEqual(names(frame.__cbStageParts.steps), ['The idea', 'What happens today', 'What we decided', 'What you will see', 'What it does not do']);
+  assert.deepEqual(Object.keys(sent[0]).sort(), ['cb', 'parts', 'steps', 'type']);
+  assert.deepEqual([sent[0].parts.length, sent[0].steps.length], [2, 3]);
+  for (const mark of [...sent[0].parts, ...sent[0].steps]) {
+    assert.deepEqual(Object.entries(mark).map(([k, v]) => [k, typeof v]), [['top', 'number'], ['height', 'number']]);
+  }
+  say({ type: 'parts', parts: at(0, 90), steps: at(5, 50, 90) });
+  const joined = {
+    parts: [{ name: 'Top & tail', own: false, hood: false, top: 0, height: 40 }, { name: 'Under', own: false, hood: true, top: 90, height: 40 }],
+    steps: [{ name: 'One', own: false, hood: false, top: 5, height: 40 }, { name: 'Two', own: true, hood: false, top: 50, height: 40 }, { name: 'Three', own: false, hood: true, top: 90, height: 40 }],
+  };
+  assert.deepEqual(frame.__cbStageParts, joined);
+  const last = heard.at(-1);
+  assert.deepEqual({ parts: last.parts, steps: last.steps }, joined);
+  assert.equal(last.frame, frame);
 });
 
 check('a hostile "parts" message is dropped whole and leaves the last good list standing', () => {
-  const { document, frame, say } = mount(boardOf([{ kind: 'html', html: '<p>x</p>' }, { kind: 'markdown', text: 'x' }], 'go'));
+  const { document, frame, say } = mount(boardOf([{ kind: 'html', html: NAMED }, { kind: 'markdown', text: 'x' }], 'go'));
+  say({ type: 'parts', parts: at(0, 90), steps: at(5, 50, 90) });
+  const good = frame.__cbStageParts;
   const heard = [];
   document.defaultView.addEventListener('cb-stage-parts', ev => heard.push(ev.detail));
-  say({ type: 'parts', parts: [MARK], steps: [] });
-  assert.deepEqual(frame.__cbStageParts, { parts: [MARK], steps: [] });
-  assert.equal(heard.length, 1);
-  assert.equal(heard[0].frame, frame);
-  for (const [parts, steps] of [
-    [null, []], [[], undefined], ['Top', []], [{ length: 1, 0: MARK }, []], [[null], []],
-    [[{ ...MARK, name: 7 }], []], [[{ ...MARK, name: '' }], []], [[{ ...MARK, name: 'x'.repeat(121) }], []],
-    [[{ ...MARK, top: NaN }], []], [[{ ...MARK, top: '0' }], []], [[{ ...MARK, height: -1 }], []], [[{ ...MARK, height: Infinity }], []],
-    [[{ ...MARK, own: 'yes' }], []], [[], [MARK, { ...MARK, hood: 1 }]], [Array(65).fill(MARK), []], [[], Array(129).fill(MARK)],
-  ]) say({ type: 'parts', parts, steps });
-  assert.deepEqual(frame.__cbStageParts, { parts: [MARK], steps: [] });
-  assert.equal(heard.length, 1, 'and nothing is told of a dropped one');
-  say({ type: 'parts', parts: [{ ...MARK, copy: 'text to copy' }], steps: [] });
-  assert.deepEqual(frame.__cbStageParts.parts, [MARK], 'a field the board does not know is not carried on');
+  const steps = at(1, 2, 3);
+  for (const [parts, sentSteps] of [
+    [at(1), steps], [at(1, 2, 3), steps], [at(1, 2), at(1, 2)], [[], []], [null, steps], [at(1, 2), undefined], ['ab', steps],
+    [{ length: 2, 0: at(1)[0], 1: at(1)[0] }, steps], [[null, ...at(1)], steps],
+    [[{ top: NaN, height: 1 }, ...at(1)], steps], [[{ top: '0', height: 1 }, ...at(1)], steps],
+    [[{ top: 0, height: -1 }, ...at(1)], steps], [at(1, 2), [...at(1, 2), { top: 0, height: Infinity }]],
+  ]) say({ type: 'parts', parts, steps: sentSteps });
+  assert.equal(frame.__cbStageParts, good);
+  assert.deepEqual(heard, [], 'and nothing is told of a dropped one');
+  say({ type: 'parts', parts: at(1, 2).map(m => ({ ...m, name: 'Merge', own: true, copy: 'text to copy' })), steps });
+  assert.deepEqual(frame.__cbStageParts.parts[0], { name: 'Top & tail', own: false, hood: false, top: 1, height: 40 }, 'a name or a flag a stage sends is never read');
+});
+
+check('a comment on a kit page\'s graph reads its name and the node clicked, never its source, and holds against the stored page', () => {
+  const html = '<h2>Under</h2><figure aria-label="How a loan works. The check first."><pre class="mermaid">flowchart LR\n  a[Ana] --&gt; b[Bo]</pre></figure><div><pre class="mermaid">flowchart LR\n  c --&gt; d</pre></div>';
+  const blocks = [{ kind: 'html', html }, { kind: 'markdown', text: 'x' }];
+  const board = boardOf(blocks, 'go');
+  const { document, say } = mount(board);
+  enableCommentMode(document);
+  const id = board.blocks[0].id;
+  const target = document.getElementById(`comment-target-${id}`);
+  const labelOf = (ref, text) => { say({ type: 'click', ref, tag: 'PRE', text }); return target.textContent; };
+  for (const [ref, text, label] of [
+    ['2.1', 'Ana', 'How a loan works: Ana'], ['2.1', '', 'How a loan works'], ['3.1', 'c', 'Graph: c'], ['3.1', '', 'Graph'],
+  ]) {
+    assert.ok(labelOf(ref, text).endsWith(label), `${ref} "${text}" reads "${target.textContent}"`);
+    assert.equal(resolveDomAnchor(html, ref, label), true, `${label} resolves`);
+  }
+  assert.equal(resolveDomAnchor(html, '2.1', 'Another graph: Ana'), false);
+  applySubmit(board, { action: 'send', answers: [], comments: [{ blockId: id, anchor: { kind: 'dom', ref: '2.1', hint: 'How a loan works: Ana' }, text: 'Who is Ana?' }] }, 1);
+  const sent = loadBoard(renderBoardPage(board)).querySelector('.comment-anchor');
+  assert.deepEqual([sent.textContent, sent.classList.contains('comment-lost')], ['#1 · How a loan works: Ana', false], 'once sent it still stands on its graph');
+  assert.equal(resolveDomAnchor(html, '1', 'How a loan works: Ana'), false, 'only a graph answers to its name');
 });
 
 check('a "key" message is taken only from the frame that holds the focus, and only for a navigation key', () => {
