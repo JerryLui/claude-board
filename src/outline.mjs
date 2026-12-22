@@ -141,7 +141,7 @@ export function boardPages(board) {
   const questions = questionBlocks(board);
   const summary = {
     id: board.id,
-    rounds: roundFacts(board.rounds, board.blocks, questions),
+    rounds: roundFacts(board.rounds, board.blocks, questions, board.session),
     blocks: questions.map(q => ({ round: q.round, id: q.id, action: q.action, options: q.options || [] })),
     answers: board.answers || {},
   };

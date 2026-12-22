@@ -3,7 +3,7 @@
 // the store summarizes each board through `roundFacts`, and every view over a mission's
 // rounds reads `missionPages`.
 
-import { roundWantsAnswer } from './badge.mjs';
+import { owedRounds, roundWantsAnswer } from './badge.mjs';
 import { pictureFragment } from './picture-link.mjs';
 import { nameOfRound } from './round-name.mjs';
 import { stageMarks } from './stage-marks.mjs';
@@ -66,8 +66,11 @@ function roundContents(blocks) {
 /** Each of `rounds` as stored, with what a reader finds it by: `page` and `named`
  * (`nameOfRound`), `pictures` and `parts` (`roundContents`), and how it stands: `open` until
  * it is sent or abandoned, `answered` once sent, `waiting` while it still wants an answer
- * (`roundWantsAnswer`). `questions` are the board's, flattened. */
-export function roundFacts(rounds, blocks, questions) {
+ * (`roundWantsAnswer`), `owed` while that answer is owed (`owedRounds`): a round its session
+ * has asked past waits and is not owed. `questions` are the board's, flattened, and `session`
+ * its first poster. */
+export function roundFacts(rounds, blocks, questions, session) {
+  const owed = new Set(owedRounds({ board: { rounds, session }, questions }));
   const byRound = new Map(rounds.map(r => [r.n, []]));
   for (const b of Array.isArray(blocks) ? blocks : []) byRound.get(b?.round)?.push(b);
   return rounds.map(r => ({
@@ -76,6 +79,7 @@ export function roundFacts(rounds, blocks, questions) {
     open: r.status === 'open',
     answered: r.status === 'sent',
     waiting: roundWantsAnswer(r, questions),
+    owed: owed.has(r),
     ...roundContents(byRound.get(r.n)),
   }));
 }
@@ -109,7 +113,7 @@ function numberLandings(found) {
  *
  * `rounds` is each round of each board the mission links, once, in the order they were
  * posted: `{ board, n, href, title, postedAt, sentAt, page, named, open, answered, waiting,
- * asks, pictures, parts }`. The rest pick from it: `go` its newest go page or null,
+ * owed, asks, pictures, parts }`. The rest pick from it: `go` its newest go page or null,
  * `landings` its landings oldest first with `landing` and `brief` (`numberLandings`), so the
  * last is the latest and their number the count, `questions` the rounds that ask and are
  * neither, and `pictures` every picture with the `board` and `n` of its round and an `href`
@@ -132,6 +136,7 @@ export function missionPages(mission, summaries) {
       open: r.open,
       answered: r.answered,
       waiting: r.waiting,
+      owed: r.owed,
       asks: board.blocks.some(q => q.round === r.n),
       pictures: r.pictures,
       parts: r.parts,
@@ -147,8 +152,8 @@ export function missionPages(mission, summaries) {
   };
 }
 
-/** The round opening `view` goes to: of its `pages` (`missionPages`), the one that has waited
- * longest on the PM, or null while the mission does not wait on a round. */
+/** The round opening `view` goes to: of its `pages` (`missionPages`), the owed one that has
+ * waited longest on the PM, or null while the mission does not wait on a round. */
 export function openingRound(view, pages) {
-  return view.view === 'needs-you' && view.waiting ? pages.rounds.find(r => r.waiting) ?? null : null;
+  return view.view === 'needs-you' ? pages.rounds.find(r => r.owed) ?? null : null;
 }

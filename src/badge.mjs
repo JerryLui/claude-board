@@ -6,6 +6,8 @@
 // (render.mjs imports the client script, so the edge would be circular).
 // See PROTOCOL.md "Board document" for `rounds`.
 
+import { sessionMatches } from './proc-start.mjs';
+
 // "Round N", the half of a round's name that is only ever the number.
 export function roundNumberLabel(n) {
   return 'Round ' + n;
@@ -152,6 +154,38 @@ export function roundWantsAnswer(round, questions) {
   if (round.status !== 'open') return false;
   if (round.awaitDeadline) return true;
   return questions.some(q => q.round === round.n);
+}
+
+/** The newest round of each session that posted on `board`. A mission's board is shared
+ * (ADR 150), so one session's newer round never hides another's. Rounds are one session's
+ * by `sessionMatches`: its id, or its process to the second, so a resumed session or a
+ * start read with milliseconds is still one poster. A round from before rounds recorded
+ * their poster is the board's first poster's. */
+export function sessionsNewest(board) {
+  const newest = [];
+  for (const r of board.rounds || []) {
+    const poster = (r && r.session) || board.session || null;
+    // Matched against every poster a group holds, so a session read first by its process and
+    // later by its id, then resumed under that id in another process, stays one group.
+    const slot = newest.find(e => e.posters.some(p => p === poster || sessionMatches(p, poster)));
+    if (slot) {
+      slot.round = r;
+      if (!slot.posters.includes(poster)) slot.posters.push(poster);
+    } else newest.push({ posters: [poster], round: r });
+  }
+  return new Set(newest.map(e => e.round));
+}
+
+/** The rounds of `board` owed an answer, newest first: a session's newest round
+ * (`sessionsNewest`) when it still wants one, and every round a hand-over reopened
+ * (`reopenedAt`, ADR 151) that still does, whatever rounds its session posted since (ADR 155).
+ * They hold a mission at needs you and put a hand-started session on the PM. An older page a
+ * session left open, never reopened, is answered from its own page on the board. */
+export function owedRounds({ board, questions }) {
+  const newest = sessionsNewest(board);
+  return (board.rounds || [])
+    .filter(r => (r.reopenedAt || newest.has(r)) && roundWantsAnswer(r, questions))
+    .sort((a, b) => b.n - a.n);
 }
 
 // The other half of the flag above: `mintAwait` (src/board.mjs) stamps

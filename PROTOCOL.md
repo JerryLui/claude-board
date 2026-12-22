@@ -215,7 +215,9 @@ a landing, with a number, a short note after a comma or one in brackets behind i
 `missionPages(mission, summaries)` (`src/mission-pages.mjs`) reads every round of every board a
 mission links, each once, as `{ go, landings, pictures, questions, rounds }`. A round there has
 `board`, `n`, `href` (`/b/<board>#round:<n>`), `title`, `postedAt`, `sentAt`, `page`, `named`,
-`asks`, `open`, `answered`, `waiting`, `pictures` (`[{ name, block, at? }]`) and `parts` (`[name]`).
+`asks`, `open`, `answered`, `waiting`, `owed`, `pictures` (`[{ name, block, at? }]`) and `parts`
+(`[name]`). `waiting` is a round still open that asks; `owed` one of those whose answer is owed, its
+session's newest on the board or one a hand-over reopened (`owedRounds`, `src/badge.mjs`).
 `go` is the newest go page; `landings` run oldest first, each with `landing`, its number in the
 mission, and `brief`, its number in that landing: a brief whose title is numbered 2 or up, or one
 posted before the last landing on the same work got its yes, belongs to that landing. A part is a
@@ -865,9 +867,9 @@ GET  /boards?q=                     the Boards view, in four groups: what waits 
                                     id holds it, and each shows what matched: a go page or a
                                     landing first, then another round's title, then what is
                                     written on a board, under the lines a name matched
-GET  /track/:key                    opens a mission: a 302 to the round that has waited longest
-                                    on the PM, over every board it links, while the mission
-                                    reads needs-you by a round, else to its front page
+GET  /track/:key                    opens a mission: a 302 to the owed round that has waited
+                                    longest on the PM, over every board it links, while the
+                                    mission reads needs-you by a round, else to its front page
 GET  /track/:key/front              the front page: what the mission is, waits on and does
                                     next, its steps (each `#step-<id>`) or its phase, the
                                     first graph of its go page, its latest landing, open
@@ -2085,8 +2087,8 @@ Each view here also carries where its pages are, off its boards' rounds, and wit
 ```
 pages = { go, landing,             // `/b/<board>#round:<n>` of its go page and latest landing, else null
           landings,                // how many landings it has
-          opens }                  // { board, round } opening the mission goes to, the round that has
-                                   // waited longest on the PM; null while it waits on none
+          opens }                  // { board, round } opening the mission goes to, the owed round that
+                                   // has waited longest on the PM; null while it waits on none
 marks = [ { name: 'Questions' | 'Go page' | 'Build' | 'Landing',
             state: 'done' | 'lit' | 'to-come' } ]   // the last two alone when it began at its build
 ```

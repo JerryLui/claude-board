@@ -170,12 +170,12 @@ function landingName({ landings }) {
 function cardsPart({ view, pages, graph, nowMs }) {
   const card = (kind, href, name, about) => `<a class="front-card" data-card="${kind}" href="${esc(href)}"><span class="front-card-icon">${kind === 'question' ? QUESTION : trackStops.pageMark(kind)}</span>`
     + `<span><b>${esc(name)}</b><small>${esc(about)}</small></span>${CHEVRON}</a>`;
-  const stands = r => (r.waiting ? 'Waits on your answer' : r.sentAt ? `Answered ${dayOf(r.sentAt, nowMs)}` : `Posted ${dayOf(r.postedAt, nowMs)}`);
+  const stands = r => (r.owed ? 'Waits on your answer' : r.sentAt ? `Answered ${dayOf(r.sentAt, nowMs)}` : `Posted ${dayOf(r.postedAt, nowMs)}`);
   const cards = [];
   if (pages.go && !graph) cards.push(card('go', pages.go.href, 'Go page', stands(pages.go)));
   const landing = pages.landings.at(-1);
   if (landing) cards.push(card('landing', landing.href, landingName(pages), stands(landing)));
-  const open = view.retired || view.view === 'released' ? [] : pages.rounds.filter(r => r.waiting);
+  const open = view.retired || view.view === 'released' ? [] : pages.rounds.filter(r => r.owed);
   if (open.length) {
     const [{ board, n, title }] = open;
     cards.push(card('question', missionFacts.askHref({ actions: view.actions, waiting: { board, round: n } }),

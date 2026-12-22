@@ -34,9 +34,10 @@
 
 import { randomBytes } from 'node:crypto';
 import { readBoard, boardSummary, boardSummaries, boardExists, boardHome, readMission, writeMission, listMissions, assertMissionKey, SAFE_MISSION_KEY, MISSION_RETENTION_MS } from './store.mjs';
-import { questionBlocks, roundWantsAnswer } from './badge.mjs';
+import { owedRounds, questionBlocks, roundWantsAnswer, sessionsNewest } from './badge.mjs';
 export { roundWantsAnswer };
-import { processStartUtc } from './proc-start.mjs';
+import { processStartUtc, sameStart, sessionMatches } from './proc-start.mjs';
+export { sameStart, sessionMatches };
 import { prKey, factBound, stepDone, stepDoneAt, mergedSeenAt, hasOpenStep } from './step-done.mjs';
 
 export { SAFE_MISSION_KEY, assertMissionKey, MISSION_RETENTION_MS };
@@ -785,38 +786,6 @@ function linkedBoards(m, home) {
     if (board) linked.push({ board, questions: questionBlocks(board) });
   }
   return linked;
-}
-
-/** The newest round of each session that posted on `board`. A mission's board is shared
- * (ADR 150), so one session's newer round never hides another's. Rounds are one session's
- * by `sessionMatches`: its id, or its process to the second, so a resumed session or a
- * start read with milliseconds is still one poster. A round from before rounds recorded
- * their poster is the board's first poster's. */
-function sessionsNewest(board) {
-  const newest = [];
-  for (const r of board.rounds || []) {
-    const poster = (r && r.session) || board.session || null;
-    // Matched against every poster a group holds, so a session read first by its process and
-    // later by its id, then resumed under that id in another process, stays one group.
-    const slot = newest.find(e => e.posters.some(p => p === poster || sessionMatches(p, poster)));
-    if (slot) {
-      slot.round = r;
-      if (!slot.posters.includes(poster)) slot.posters.push(poster);
-    } else newest.push({ posters: [poster], round: r });
-  }
-  return new Set(newest.map(e => e.round));
-}
-
-/** The rounds of `board` that hold its mission at needs you, newest first: a session's
- * newest round (`sessionsNewest`) when it still wants an answer, and every round a hand-over
- * reopened (`reopenedAt`, ADR 151) that still does, whatever rounds its session posted since
- * (ADR 155). An older page a session left open, never reopened, is answered from its own
- * page on the board. */
-function owedRounds({ board, questions }) {
-  const newest = sessionsNewest(board);
-  return (board.rounds || [])
-    .filter(r => (r.reopenedAt || newest.has(r)) && roundWantsAnswer(r, questions))
-    .sort((a, b) => b.n - a.n);
 }
 
 /** The round `m`'s card opens, `{ entry, round }`, or null: the newest of its linked boards'
@@ -1581,23 +1550,6 @@ function sessionRef(body, { needId }) {
   }
   if (body.procStart !== undefined) ref.procStart = timestamp(body.procStart, 'procStart');
   return ref;
-}
-
-/** Two process starts name one second (`...:15Z`, `...:15.000Z` and `...:15.400Z` alike):
- * a watcher's reading and a shim's may differ in their milliseconds. Anything but two
- * strings is no match. */
-export function sameStart(a, b) {
-  if (typeof a !== 'string' || typeof b !== 'string') return false;
-  return Math.floor(Date.parse(a) / 1000) === Math.floor(Date.parse(b) / 1000);
-}
-
-/** `ref` names the session `s`: by its id, or by its process, the same pid with the same
- * process start. A pid alone names no one: the OS reuses a dead session's pid, and only the
- * start tells the two apart. */
-export function sessionMatches(s, ref) {
-  if (!s || !ref) return false;
-  if (s.id != null && ref.id != null && s.id === ref.id) return true;
-  return s.pid != null && s.pid === ref.pid && sameStart(s.procStart, ref.procStart);
 }
 
 /** `ref` is the session `m` records as ended: it left, was taken over, or a launch replaced

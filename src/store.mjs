@@ -617,7 +617,7 @@ function summarize(board, stamp) {
     updatedAt: board.updatedAt,
     session: board.session,
     mission: board.mission,
-    rounds: roundFacts(Array.isArray(board.rounds) ? board.rounds : [], board.blocks, questions),
+    rounds: roundFacts(Array.isArray(board.rounds) ? board.rounds : [], board.blocks, questions, board.session),
     blocks: questions.map(q => ({
       kind: 'question',
       id: q.id,
