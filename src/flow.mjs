@@ -612,7 +612,7 @@ function onFlowClick(e) {
   }
   var copies = t.closest('button[data-copy]');
   if (copies) {
-    flowCopy(copies);
+    copyWords(copies);
     return;
   }
   var stack = t.closest('button[data-fold]');
@@ -637,30 +637,14 @@ function onFlowClick(e) {
   else location.href = href;
 }
 
-// A page read over plain http on another device has no clipboard API: there a field is
-// selected and copied.
-function flowCopy(btn) {
-  var said = function (word) {
-    btn.textContent = word;
-    setTimeout(function () { btn.textContent = 'Copy'; }, 1200);
-  };
-  var text = btn.getAttribute('data-copy');
-  if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(text).then(function () { said('Copied'); }, function () { said('Not copied'); });
-    return;
-  }
-  var field = document.createElement('textarea');
-  field.value = text;
-  field.setAttribute('readonly', '');
-  field.style.position = 'fixed';
-  field.style.opacity = '0';
-  document.body.appendChild(field);
-  field.select();
-  var ok = false;
-  try { ok = document.execCommand('copy'); } catch (err) {}
-  field.remove();
-  btn.focus();
-  said(ok ? 'Copied' : 'Not copied');
+// Puts the words a button carries in data-copy on the clipboard, and says on it for a moment
+// whether they are there.
+function copyWords(btn) {
+  btn.copyLabel = btn.copyLabel || btn.textContent;
+  copyText(btn.getAttribute('data-copy'), btn.parentElement, function (ok) {
+    btn.textContent = ok ? 'Copied' : 'Not copied';
+    setTimeout(function () { btn.textContent = btn.copyLabel; }, 1200);
+  });
 }
 
 // One tip for every mark that carries data-tip, over it while the pointer or the focus is on
