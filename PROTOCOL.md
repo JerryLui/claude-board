@@ -49,7 +49,7 @@ packet's `resolved`, redundant beside `lost`) is the shape of that exception.
 | `src/ui.mjs` | client-side script for the board page, exported as a string |
 | `src/styles.mjs` | page CSS, exported as a string |
 | `src/kit.mjs` | the page kit: the colours, type, marks, copy buttons and graph style of a named round's stages ("The page kit"), and the keys a stage may send |
-| `src/stage-marks.mjs` | what a stage names in its own html (parts, Show steps, figures, graphs), read from the stored page, and the join of a stage's reported positions to those names |
+| `src/stage-marks.mjs` | what a stage names in its own html (parts, Show steps, figures, graphs, the source of its first graph), read from the stored page, and the join of a stage's reported positions to those names |
 | `src/show.mjs` | Show: a named round one part at a time over the whole screen ("Show"): its button, what it walks, its page script and its rules |
 | `src/full-size.mjs` | full size: a question's pictures or a strip's screens over the whole window ("Full size"): its controls, its page script and its rules |
 | `src/theme.mjs` | client-side theme selection: storage key, `THEME_CHANGE_EVENT`, the pre-paint boot script, the control's markup |

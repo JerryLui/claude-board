@@ -6,7 +6,6 @@
 // ES5 that indexScript carries too, after src/mission-facts.mjs's kit and makeMissionActs.
 
 import { createHash } from 'node:crypto';
-import { attrValue, decodeEntities } from './anchor.mjs';
 import { GRAPH_SPACING } from './kit.mjs';
 import { MERMAID_ASSET } from './vendor/mermaid/index.mjs';
 import { makeMissionActs } from './mission-acts.mjs';
@@ -14,39 +13,17 @@ import { hangsLeft, makeMissionFacts } from './mission-facts.mjs';
 import { missionMarks } from './mission-marks.mjs';
 import { HANG_OUTCOMES } from './missions.mjs';
 import { makeOutline, OUTLINE_BESIDE_PX, OUTLINE_GROUPS_KEY, OUTLINE_KEY } from './outline.mjs';
+import { firstGraph } from './stage-marks.mjs';
 import { frontHref, makeTrackStops } from './track-bar.mjs';
 
 const trackStops = makeTrackStops();
 const { esc } = trackStops;
 const missionFacts = makeMissionFacts(HANG_OUTCOMES, esc);
 
-const GRAPH_TAG = /<!--[\s\S]*?(?:-->|$)|<(script|style)(?![\w-])[\s\S]*?(?:<\/\1|$)|<(\/?[a-z][\w-]*)(?![\w-])((?:"[^"]*"|'[^']*'|[^><"'])*)>/gi;
-
-/** The first graph drawn in an html stage: the source in its first `mermaid` element, named
- * by the figure round it as `missionPages` names one. */
-function stageGraph(html) {
-  if (typeof html !== 'string' || !/\bmermaid\b/.test(html)) return null;
-  let label = null;
-  for (const m of html.matchAll(GRAPH_TAG)) {
-    const [whole, , tag, attrs] = m;
-    if (!tag) continue;
-    const name = tag.toLowerCase();
-    if (name === 'figure') label = attrValue(attrs, 'aria-label')?.trim() || null;
-    else if (name === '/figure') label = null;
-    else if (/(?:^|\s)mermaid(?:\s|$)/.test(attrValue(attrs, 'class') || '')) {
-      const from = m.index + whole.length;
-      const to = html.toLowerCase().indexOf(`</${name}`, from);
-      const source = decodeEntities(html.slice(from, to === -1 ? undefined : to)).trim();
-      if (source) return { name: label && label.split(/\.(?:\s|$)/)[0], source };
-    }
-  }
-  return null;
-}
-
 function blockGraph(b, name = null) {
   if (!b) return null;
   if (b.kind === 'mermaid') return b.text?.trim() ? { name: b.title || name, source: b.text.trim() } : null;
-  if (b.kind === 'html') return stageGraph(b.html);
+  if (b.kind === 'html') return firstGraph(b);
   const inside = b.kind === 'question' ? [...(b.context || []).map(c => [c]), ...(b.options || []).map(o => [o?.block, o?.label]), [b.today, 'Today']]
     : b.kind === 'compare' ? [b.left, b.right].map(side => [side?.block, side?.label]) : [];
   for (const [block, label] of inside) {

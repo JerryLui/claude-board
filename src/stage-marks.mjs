@@ -10,9 +10,9 @@
 import { attrValue, elementText, figureName, htmlBodyRootFrom, stepsToPath } from './anchor.mjs';
 
 // What was read of a stage's html, by its block's stored `sha`, which names the html: a page
-// view asks it of every stage of its board, megabytes to parse. Names alone are held, for so
-// many stages, then all are let go. Every reader is handed the same object, so none writes to it.
-const held = { marks: new Map(), headings: new Map() };
+// view asks it of every stage of its board, megabytes to parse. Names and one graph's source
+// are held, for so many stages, then all are let go. Every reader is handed the same object, so none writes to it.
+const held = { marks: new Map(), headings: new Map(), graphs: new Map() };
 const HELD_STAGES = 4096;
 
 function hold(what, sha, names) {
@@ -39,6 +39,27 @@ export function stageHeadings({ html, sha }) {
   const known = held.headings.get(sha);
   if (known) return known;
   return hold('headings', sha, typeof html === 'string' && /<h[1-3]/i.test(html) ? headingsIn(bodyOf(html)) : []);
+}
+
+/** The first graph drawn in html block `block`'s stage, `{ name, source }`: the source in its
+ * first `mermaid` element, whatever its tag, `name` its figure's (`figureName`) or null. Null
+ * for a stage that draws none. */
+export function firstGraph(block) {
+  if (held.graphs.has(block.sha)) return held.graphs.get(block.sha);
+  const { html } = block;
+  return hold('graphs', block.sha, typeof html === 'string' && /mermaid/.test(html) ? firstGraphIn(bodyOf(html)) : null);
+}
+
+function firstGraphIn(body) {
+  const open = body.map(node => ({ node, figure: '' })).reverse();
+  while (open.length) {
+    const { node, figure: around } = open.pop();
+    const figure = node.tag === 'figure' ? figureName(node) : around;
+    const source = node.cls?.includes('mermaid') ? elementText(node).trim() : '';
+    if (source) return { name: figure || null, source };
+    for (let i = node.children.length - 1; i >= 0; i--) open.push({ node: node.children[i], figure });
+  }
+  return null;
 }
 
 /** `html` parsed, its inlined images left out: they are most of a stage's bytes and name
