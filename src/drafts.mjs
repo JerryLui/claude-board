@@ -1,0 +1,314 @@
+// What a reviewer has made on a board and not sent yet, kept in the browser so a reload,
+// a closed tab or a visit to another board loses none of it. The picks, notes, defers,
+// queued comments and the comment still being typed go to `localStorage`, one key per
+// field; the bytes of pasted pictures, megabytes each, go to IndexedDB, and the fields
+// name them by id. PROTOCOL.md "Unsent answers (the browser's own copy)" is the contract.
+//
+// One key per field, written only when that field changes, is what lets two tabs on one
+// board share the store: the later change to a field wins and no tab ever writes back a
+// field it did not touch.
+//
+// Every read and write may fail (storage off, a private window, a full disk), and none
+// may break the page: what cannot be kept lives in the tab alone.
+
+/** A round's drafts go this many days after its last change. */
+export const DRAFT_DAYS = 30;
+/** The most characters of drafts kept across every board, the oldest rounds of other
+ * boards going first. A browser gives one origin about five million. */
+export const DRAFT_CHARS = 2_000_000;
+/** The most bytes of pasted pictures kept across every board, trimmed the same way. */
+export const DRAFT_IMAGE_BYTES = 200 * 1024 * 1024;
+
+/** The browser's copy of one board's drafts. `board()` answers the tab's board as it
+ * stands. `opts`: `version` (src/stream-worker.mjs's boardVersion), `carry`
+ * (src/anchor.mjs's carryPendingToStripShots), and the three limits above as `days`,
+ * `chars` and `imageBytes`.
+ *
+ * Spliced into the client script by `.toString()`, so it closes over nothing but
+ * `window`. An answer is kept with a print of the question it answers, and dropped once
+ * the question reads differently, as an amend drops it from an open tab: the print leaves
+ * out nested blocks, as src/patch.mjs's ownContent does. */
+export function openDrafts(board, opts) {
+  var keptComments = {};
+  var prints = new WeakMap();
+
+  function keyOf(round, kind, id) { return ['cb-draft', board().id, round, kind, id].join(':'); }
+
+  function isBlock(v) { return !!v && typeof v === 'object' && !!v.id && !!v.kind; }
+
+  function blockAt(id) {
+    var found = null;
+    function walk(node, top) {
+      if (found || !node || typeof node !== 'object') return;
+      if (isBlock(node) && node.id === id) { found = { block: node, top: top, round: top.round }; return; }
+      Object.keys(node).forEach(function (k) { walk(node[k], top); });
+    }
+    (board().blocks || []).forEach(function (b) { walk(b, b); });
+    return found;
+  }
+
+  function roundIs(n, sent) {
+    return (board().rounds || []).some(function (r) { return r.n === n && (r.status === 'sent') === sent; });
+  }
+  function roundOpen(n) { return roundIs(n, false); }
+
+  function printOf(block) {
+    if (!prints.has(block)) {
+      prints.set(block, opts.version(JSON.stringify(block, function (k, v) {
+        if (k === 'context') return undefined;
+        return k && isBlock(v) ? v.id : v;
+      })));
+    }
+    return prints.get(block);
+  }
+
+  function fields() {
+    var out = [];
+    try {
+      var s = window.localStorage;
+      for (var i = 0; i < s.length; i++) {
+        var key = s.key(i);
+        var m = /^cb-draft:([^:]+):([0-9]+):([a-z]+):(.+)$/.exec(key || '');
+        if (!m) continue;
+        var text = s.getItem(key) || '';
+        var f = null;
+        try { f = JSON.parse(text); } catch (e) { /* unreadable: dated 0, so it expires */ }
+        f = f && typeof f === 'object' ? f : {};
+        out.push({
+          key: key, board: m[1], round: Number(m[2]), kind: m[3], id: m[4],
+          at: f.at || 0, of: f.of, v: f.v, images: f.images || [], chars: key.length + text.length,
+        });
+      }
+    } catch (e) { return []; }
+    return out;
+  }
+
+  function mine() {
+    return fields().filter(function (f) { return f.board === board().id; });
+  }
+
+  function remove(key) {
+    try { window.localStorage.removeItem(key); } catch (e) { /* storage off */ }
+  }
+
+  function roundsOldestFirst() {
+    var by = {};
+    fields().forEach(function (f) {
+      var name = f.board + ':' + f.round;
+      var r = by[name] || (by[name] = { board: f.board, at: 0, chars: 0, bytes: 0, keys: [] });
+      r.at = Math.max(r.at, f.at);
+      r.chars += f.chars;
+      f.images.forEach(function (img) { r.bytes += img.size || 0; });
+      r.keys.push(f.key);
+    });
+    return Object.keys(by).map(function (name) { return by[name]; }).sort(function (a, b) { return a.at - b.at; });
+  }
+
+  function put(key, field) {
+    var text = JSON.stringify(field);
+    if (text.length > opts.chars) return;
+    for (;;) {
+      try { window.localStorage.setItem(key, text); return; } catch (e) {
+        var oldest = roundsOldestFirst().filter(function (r) { return r.board !== board().id; })[0];
+        if (!oldest) return;
+        oldest.keys.forEach(remove);
+        // A store that will not let go of a key would be asked for it for ever.
+        if (fields().some(function (f) { return f.key === oldest.keys[0]; })) return;
+      }
+    }
+  }
+
+  function inImages(mode, act) {
+    return new Promise(function (resolve, reject) {
+      var opening = window.indexedDB.open('cb-drafts', 1);
+      opening.onupgradeneeded = function () { opening.result.createObjectStore('images', { keyPath: 'id' }); };
+      opening.onerror = function () { reject(opening.error); };
+      opening.onsuccess = function () {
+        var db = opening.result;
+        function fail(e) { db.close(); reject(e); }
+        try {
+          var tx = db.transaction('images', mode);
+          var asked = act(tx.objectStore('images'));
+          tx.oncomplete = function () { db.close(); resolve(asked); };
+          tx.onabort = function () { fail(tx.error); };
+        } catch (e) { fail(e); }
+      };
+    });
+  }
+
+  function putImages(list) {
+    if (!list.length) return;
+    inImages('readwrite', function (store) {
+      list.forEach(function (img) { store.put({ id: img.id, name: img.name, size: img.size, data: img.data }); });
+    }).catch(function () { /* kept in the tab alone */ });
+  }
+
+  function refsOf(list) {
+    return (list || []).map(function (img) { return { id: img.id, name: img.name, size: img.size }; });
+  }
+
+  // A picture still being read back counts as the comment's own: a comment rewritten
+  // before it lands would otherwise be kept without it.
+  function commentImages(c) { return (c.waiting || []).concat(refsOf(c.images)); }
+
+  // Each of a strip's screens takes a new id when the strip is posted again, so a comment
+  // on one is kept with the strip's titles, by which opts.carry finds its screen.
+  function commentField(c, top) {
+    var v = { id: c.id, blockId: c.blockId, anchor: c.anchor, text: c.text };
+    if (c.lostScreen) v.lostScreen = c.lostScreen;
+    else if (top.kind === 'strip') {
+      v.strip = { id: top.id, kind: 'strip', shots: (top.shots || []).map(function (s) {
+        return { title: s.title, after: s.after && { id: s.after.id }, before: s.before && { id: s.before.id } };
+      }) };
+    }
+    return { v: v, images: commentImages(c) };
+  }
+
+  /** Whether the board already holds queued comment `c` as sent, by another tab that
+   * brought back the same one: a sent comment carries no queue id, so it is known by what
+   * it says, where, and being sent after `c` was made (its id is its time, src/ui.mjs). */
+  function delivered(c) {
+    var a = c.anchor || {};
+    return (board().comments || []).some(function (s) {
+      var b = s.anchor || {};
+      return s.blockId === c.blockId && s.text === c.text && a.kind === b.kind
+        && (a.ref || '') === (b.ref || '') && (a.time == null ? null : a.time) === (b.time == null ? null : b.time)
+        && (s.images || []).length === commentImages(c).length && Date.parse(s.createdAt) >= Math.floor(c.id / 1000);
+    });
+  }
+
+  /** Drops what can no longer be sent as it was made: every field of a round that went
+   * out, and an answer or an open comment box whose block changed or left the board. */
+  function settle() {
+    mine().forEach(function (f) {
+      if (roundIs(f.round, true)) return remove(f.key);
+      // A round this tab has not heard of yet is another tab's to settle.
+      if (f.kind === 'comment' || !roundOpen(f.round)) return;
+      var home = blockAt(f.kind === 'images' ? f.id.split(':')[1] : f.id);
+      if (!home || (f.kind !== 'images' && f.of !== printOf(home.block))) remove(f.key);
+    });
+  }
+
+  function trim() {
+    var chars = 0, bytes = 0;
+    var oldest = Date.now() - opts.days * 86400000;
+    var live = roundsOldestFirst().filter(function (r) {
+      if (r.at < oldest) { r.keys.forEach(remove); return false; }
+      chars += r.chars;
+      bytes += r.bytes;
+      return true;
+    });
+    live.forEach(function (r) {
+      if (r.board === board().id || (chars <= opts.chars && bytes <= opts.imageBytes)) return;
+      r.keys.forEach(remove);
+      chars -= r.chars;
+      bytes -= r.bytes;
+    });
+  }
+
+  return {
+    /** Keeps a question's `pick`, `note` or `defer`, or a block's open comment box
+     * (`form`), as it now stands; null drops it. */
+    keep: function (kind, id, value) {
+      var home = blockAt(id);
+      if (!home) return;
+      var key = keyOf(home.round, kind, id);
+      if (value == null) remove(key);
+      else if (roundOpen(home.round)) put(key, { at: Date.now(), of: printOf(home.block), v: value });
+    },
+
+    /** Keeps the pictures on one composer ('note:<id>', 'answer:<id>', 'comment:<id>'). */
+    keepImages: function (composer, list) {
+      var home = blockAt(composer.split(':')[1]);
+      if (!home) return;
+      var key = keyOf(home.round, 'images', composer);
+      if (!list.length) return remove(key);
+      if (!roundOpen(home.round)) return;
+      // The field first: sweep() deletes a picture no field names.
+      put(key, { at: Date.now(), images: refsOf(list) });
+      putImages(list);
+    },
+
+    /** Keeps the queue as it now stands, writing only the comments this tab changed. */
+    keepComments: function (list) {
+      var queued = {};
+      list.forEach(function (c) {
+        queued[c.id] = true;
+        var home = blockAt(c.lostScreen ? c.lostScreen.strip : c.blockId);
+        if (!home || !roundOpen(home.round)) return;
+        var field = commentField(c, home.top);
+        var json = JSON.stringify(field);
+        if (keptComments[c.id] && keptComments[c.id].json === json) return;
+        var key = keyOf(home.round, 'comment', c.id);
+        keptComments[c.id] = { key: key, json: json };
+        put(key, Object.assign({ at: Date.now() }, field));
+        putImages(c.images || []);
+      });
+      Object.keys(keptComments).forEach(function (id) {
+        if (queued[id]) return;
+        remove(keptComments[id].key);
+        delete keptComments[id];
+      });
+    },
+
+    settle: settle,
+
+    undelivered: function (list) { return list.filter(function (c) { return !delivered(c); }); },
+
+    /** Puts what is kept for this board into `state` (`selections`, `notes`, `deferred`,
+     * `forms`), and answers the queued comments and the composers' pictures, whose bytes
+     * readImages brings. */
+    restore: function (state) {
+      trim();
+      settle();
+      var comments = [];
+      var images = [];
+      mine().forEach(function (f) {
+        if (f.kind === 'pick') state.selections[f.id] = f.v;
+        if (f.kind === 'note') state.notes[f.id] = f.v;
+        if (f.kind === 'defer') state.deferred[f.id] = f.v;
+        if (f.kind === 'form') state.forms[f.id] = f.v;
+        if (f.kind === 'images') images.push({ key: f.id, refs: f.images });
+        if (f.kind !== 'comment' || !f.v) return;
+        var c = Object.assign({}, f.v, { images: [] });
+        if (f.images.length) c.waiting = f.images;
+        if (c.strip) c = opts.carry([c], { blocks: [c.strip] }, board())[0];
+        delete c.strip;
+        var home = blockAt(c.lostScreen ? c.lostScreen.strip : c.blockId);
+        if (!home || delivered(c)) return remove(f.key);
+        keptComments[c.id] = { key: f.key, json: JSON.stringify(commentField(c, home.top)) };
+        comments.push(c);
+      });
+      comments.sort(function (a, b) { return a.id - b.id; });
+      return { comments: comments, images: images };
+    },
+
+    /** The kept pictures under `ids`, by id; one no longer there is absent. Rejects when
+     * the store cannot be read, or has not answered in three seconds: a Send waits on it. */
+    readImages: function (ids) {
+      return new Promise(function (resolve, reject) {
+        var timer = setTimeout(function () { reject(new Error('the picture store did not answer')); }, 3000);
+        if (timer && typeof timer.unref === 'function') timer.unref();
+        inImages('readonly', function (store) {
+          return ids.map(function (id) { return store.get(id); });
+        }).then(function (asked) {
+          var found = {};
+          asked.forEach(function (r) { if (r.result) found[r.result.id] = r.result; });
+          resolve(found);
+        }, reject).then(function () { clearTimeout(timer); });
+      });
+    },
+
+    /** Deletes every stored picture no field of any board names. */
+    sweep: function () {
+      inImages('readwrite', function (store) {
+        var keys = store.getAllKeys();
+        keys.onsuccess = function () {
+          var named = {};
+          fields().forEach(function (f) { f.images.forEach(function (img) { named[img.id] = true; }); });
+          keys.result.forEach(function (id) { if (!named[id]) store.delete(id); });
+        };
+      }).catch(function () { /* no store, nothing to sweep */ });
+    },
+  };
+}

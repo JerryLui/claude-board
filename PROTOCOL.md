@@ -3061,6 +3061,42 @@ Checked by `test/check-stage-isolation.mjs` and `test/check-click.mjs`'s malform
 hostile-message cases. `test/dom-stand-in.mjs`'s `StandInWindow` models a stage's `window.parent`
 as an object exposing only `postMessage`, never `.document`, for the same reason.
 
+## Unsent answers (the browser's own copy)
+
+What a reviewer makes on a served board page and has not sent is kept in that browser as it is made
+(`src/drafts.mjs`), and stands there again after a reload, a closed tab or a visit to another board.
+Nothing of it reaches the daemon before Send, and no page asks before it is left. A `file://`
+archive keeps and reads none. Storage belongs to one address: the board opened over its away name
+keeps its own copy, apart from the one at `127.0.0.1`.
+
+**What is kept, one `localStorage` key per field**, `cb-draft:<board>:<round>:<kind>:<id>`, written
+when that field changes: `pick` (a choice, a list of them, a text answer or a rank order), `note` and
+`defer` by question id; `comment`, one queued comment, by its queue id; `form`, a comment box still
+open with text or a picture in it, its anchor included, by block id; `images`, by composer
+(`note:<id>`, `answer:<id>`, `comment:<id>`). The bytes of a pasted picture are a row in IndexedDB
+(`cb-drafts`, store `images`), named by id from the `images` or `comment` field holding it, and a row
+no field names is deleted at the next page load. Two tabs on one board write only the fields they
+change, so the later change to a field wins and neither erases the other's.
+
+**When it comes back**: text before the page is wired, through the variables a push re-renders from,
+so chips, counts, pins and the queue agree. Pictures land a moment later, and a Send or an Add
+pressed before then waits for them, three seconds at most. One the browser let go of is said in the
+send bar. A comment on a strip's screen follows that screen by its title, as it does in an open tab.
+
+**When it is dropped**:
+- The round is sent, by this tab, another, or a relay. An `abandoned` round still takes a Send, so
+  it keeps what was made on it.
+- An amend changes a question or a commented block: that block's pick, note, defer and open comment
+  box go, whether a tab was open or not. Queued comments and pictures stay, as in an open tab, and so
+  does the answer to a question whose context alone changed.
+- 30 days have passed since the last change on the round.
+- The browser holds over 2,000,000 characters or 200 MB of pictures across all boards: rounds of
+  other boards go, the longest untouched first. A write the browser refuses makes room the same way.
+
+Storage that is off, full or refused never breaks the page: what cannot be kept lives in the tab
+alone. A page round whose wait ended while no tab was open sends its kept comments when the page is
+next opened, as an open tab does at the deadline.
+
 ## Saved files (ADR 154)
 
 A served board page saves two kinds of file, both made in the tab (`src/ui.mjs`, the pure half

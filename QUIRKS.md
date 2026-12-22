@@ -271,6 +271,7 @@ attribute after its control.
 - [Real mermaid node ids are prefixed, and `^=` will not see them](#real-mermaid-node-ids-are-prefixed-and--will-not-see-them)
 - [`setPointerCapture` on pointerdown steals the click from what you clicked](#setpointercapture-on-pointerdown-steals-the-click-from-what-you-clicked)
 - [The stand-in has no layout: no `IntersectionObserver`](#the-stand-in-has-no-layout-no-intersectionobserver)
+- [The stand-in's `appendChild` copies a node it should move](#the-stand-ins-appendchild-copies-a-node-it-should-move)
 - [The stand-in's `querySelector` refuses the `>` child combinator](#the-stand-ins-queryselector-refuses-the--child-combinator)
 - [`.code-row` is an inline box, and `display: block` double-spaces the copy](#code-row-is-an-inline-box-and-display-block-double-spaces-the-copy)
 - [CSS `anchor()` needs its anchor earlier in the DOM, and failure computes `bottom: auto`](#css-anchor-needs-its-anchor-earlier-in-the-dom-and-failure-computes-bottom-auto)
@@ -366,6 +367,12 @@ here — rounds are pages now (ADR 42), decided by one class and one variable ra
 than an observed scroll position, which is what lets `test/check-round-pager.mjs`
 assert directly. When an observer is unavoidable, install `StandInIntersectionObserver`
 and fire its callback yourself, in both directions.
+
+### The stand-in's `appendChild` copies a node it should move
+
+A browser's `appendChild` takes a node out of the place it had. `test/dom-stand-in.mjs`'s pushes it
+and leaves the old place holding it too, so reordering a list's own rows with it lists some twice in
+a check and draws right in Chrome. `insertBefore(node, null)` moves in both.
 
 ### The stand-in's `querySelector` refuses the `>` child combinator
 
