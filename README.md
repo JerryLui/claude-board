@@ -3,8 +3,8 @@
 [![check](https://github.com/JerryLui/claude-board/actions/workflows/check.yml/badge.svg)](https://github.com/JerryLui/claude-board/actions/workflows/check.yml)
 
 A local review surface for Claude Code, Codex and OpenCode. Instead of answering
-questions one at a time in a terminal, the agent hands you a **board**: a browser page carrying every question
-at once, with its real context beside it. Rendered markdown, a diagram, a code
+questions one at a time in a terminal, the agent hands you a **board**: a browser page carrying every
+open question, each with its real context beside it. Rendered markdown, a diagram, a code
 reference, a side-by-side comparison. You answer in any order, click any rendered
 artifact to comment on it, and submit once. The tool call returns the whole packet as
 structured data.
@@ -24,11 +24,11 @@ tab. No Linux or Windows path exists or is planned.
 
 ## What it looks like
 
-![A reviewer working through round 2 of the sample board: they turn comment mode on and leave a comment on the mermaid flowchart, then answer all five widgets in turn - picking a single choice and typing a note, ticking two of four checkboxes, writing a free-text answer, dragging a rank row up so the list renumbers, and choosing between two rendered mocks - before scrolling to the send bar and stopping on Send.](examples/sample-board-session.gif)
+![A reviewer working through round 2 of the sample board: they turn comment mode on and leave a comment on the mermaid flowchart, then go through the five questions one page at a time, the bar on top filling in - picking a single choice and typing a note, ticking two of five checkboxes, writing a free-text answer, dragging a rank row up so the list renumbers, and choosing between two rendered mocks, the picked one shown beside its question - before stopping on Send.](examples/sample-board-session.gif)
 
-![Round 2 of the sample board, the block gallery it opens on: a markdown block with a comparison table, a mermaid flowchart carrying two comments, one on the whole block and one pinned to a node, a highlighted javascript block and a diff block, a before/after compare of two rendered mocks, and an answered single-choice question with its own context panel.](examples/sample-board.png)
+![Round 2 of the sample board, the page it opens on, the outline shrunk to icons at its left: a bar with the five answered questions, then the round's other blocks: a markdown block, a mermaid flowchart carrying two comments, one on the whole block and one pinned to a node, a highlighted javascript block and a diff block, a before/after compare of two rendered mocks, a strip of screens, and a button on to the questions.](examples/sample-board.png)
 
-![Round 1 of the same board, one round back: a full-viewport kitchen-display mock with no card or column around it, a numbered pin on its "Confirm" button, the comment it anchors floating over the artifact, and the round pager at the bottom naming both rounds.](examples/sample-board-comments.png)
+![Round 1 of the same board, one round back: a full-viewport kitchen-display mock with no card or column around it, a numbered pin on its "Confirm" button, the comment it anchors floating over the artifact, and the outline at the left listing the board's pictures, questions and rounds.](examples/sample-board-comments.png)
 
 All three show one fictional review:
 [`examples/sample-board.json`](examples/sample-board.json), every block kind and answer
@@ -233,12 +233,14 @@ starts a new board instead of adding a round to the one this conversation alread
 open; [`SKILL.md`](skills/claude-board/SKILL.md) has the exact rule for when to pass
 it. [PROTOCOL.md](PROTOCOL.md) is the wire format underneath.
 
-A tab opens on the first call. Answer what you want; unanswered comes back explicitly
+A tab opens on the first call. A round shows one question at a time, its pictures and context
+beside it. Answer what you want; unanswered comes back explicitly
 marked, never defaulted. Add a note beside any answer, or click **comment mode** and
 click any element of a rendered diagram or artifact to attach a comment to it. A ranking
 is put in order by dragging or with each row's up and down buttons. Then
-**Send**, which sends the page on screen. Follow-up rounds push into the same tab as new
-pages.
+**Send**, which sends the round on screen and takes you back to where you opened it from. What you
+have not sent stays in that browser through a reload, a closed tab or a visit to another board.
+Follow-up rounds push into the same tab as new pages.
 
 Two other ways out: **Discuss in chat** returns immediately with whatever is filled in,
 and a wall-clock cap (default 50 minutes) returns an explicit no-response. In Claude Code
@@ -276,8 +278,13 @@ process is gone, or it has been working and silent for fifteen minutes. Opening 
 (`/track/<key>`) goes to the question that has waited longest on you, or to its **front page**
 (`/track/<key>/front`): what it is, what it waits on and what comes next, its steps, the plan's
 graph, its latest landing, its open question and its pull requests, with Stop and a comment for
-the session working on it. A session you started yourself has neither. **Boards** is the list of
-every board, with a filter.
+the session working on it. A session you started yourself has neither. **Boards** lists every
+mission, finished ones too, and every board outside one, and finds any of their pages by name.
+
+Every page of a mission has the same **outline** at its left: its front page, its go page (the plan
+you sign off), its landings (the finished work before a merge), its pictures and its questions, over
+all its boards. A go page and a landing have a **Show** button, which puts one part at a time on the
+whole screen for a colleague, without what is between you and the agent.
 
 Both sit under one top bar: a switch between the two, how many things need you, and how many
 missions an agent is working on now. What needs you is a mission waiting on your answer or your
@@ -304,8 +311,8 @@ the round reaches you through its notification and the home page. `claude -p` an
 scripted runs are still refused.
 
 Every board post names the session it came from, the shim's parent process id and that
-process's start time, so a round left open by a session with no mission shows on that
-session's card too ([PROTOCOL.md](PROTOCOL.md), "`session: { pid, procStart }`").
+process's start time, so a round left open by a session with no mission shows on Flow
+with that session's name ([PROTOCOL.md](PROTOCOL.md), "`session: { pid, procStart }`").
 
 ### An example skill
 

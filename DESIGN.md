@@ -771,24 +771,15 @@ questions and fails outright on a round that fills the viewport: reaching the cu
 scrolling past every settled one, and two rounds on screen at once means neither has the room it
 was designed for. Paging is what a vertical stack degrades into once a single round is page-sized.
 
-**Why per-artifact boards and full round titles were dropped.** Giving each artifact its own board
+**Why per-artifact boards were dropped.** Giving each artifact its own board
 was tried first. It multiplies a thread's boards in the index, and it makes one `ask` call mean "a
-round here" or "a whole new board" depending on what the caller happened to include. The pager's
-first version printed each round's full title; titles are
-agent-supplied and `ask` requires one on every call, so a five-round thread rendered five ellipsed
-stubs that named nothing, and the clipping also swallowed the owed dot, which sits past the
-truncated text. Naming one round well beat naming five badly.
+round here" or "a whole new board" depending on what the caller happened to include.
 
-**Why the pager went.** An outline left of the page replaced it, on a phone behind a button. A number
-says nothing of what a round is, and one mission's rounds can sit on several boards, which a pager
-over one board cannot hold: a mission of 77 rounds on 8 boards had no list of its own pages. What
-follows is why the pager was shaped as it was.
-
-**Why a count on a phone.** At 390px the chevrons, 44px on a 16px margin, sat over the card text
-on both sides, the caption printed over the text above the pill, and the numerals with the
-arrows fitted six entries before wrapping. Moving the arrows into the pill and folding waiting
-rounds behind "…" still wrapped past about six entries; a count, `11 / 14`, is one line at any
-board length down to 320px, and the numbers are one press away on the count.
+**Why the pager went** (ADR 173). A row of numbers with an arrow at each side moved between rounds. A
+number says nothing of what a round is, and the first version, which printed each round's title,
+rendered five ellipsed stubs that named nothing. One mission's rounds can also sit on several boards,
+which a pager over one board cannot hold: a mission of 77 rounds on 8 boards had no list of its own
+pages. An outline at the left lists every page by what it is, on a phone behind a button.
 
 ### Entry 45 — an awaited page board, declared by the caller
 
@@ -814,188 +805,62 @@ anyone listening" a question five pieces of code answer independently — exactl
 return the moment one of the five drifted. Clearing the flag at `readBoard`, the one choke point
 every reader already passes through, makes all five correct without any of them knowing.
 
-### Entry 124: the home page is Missions
+### Entry 176: Flow is the home page
 
-**The page, top to bottom.** One top bar, then the view under it. The bar is the board page's own
-header, `.board-head` in the board page's `.board-shell`, rendered by one function for both home
-views: the mark at 30px linking home, the 20px title, the Missions and Boards tabs beside it, and
-on the right the timer, Comment and theme controls. The Boards tab carries the daemon's one waiting
-total, the same number on either view at the same moment. Under it, Missions draws a row of counts
-and then six columns, Needs you, Working, Waiting, Parked, Stalled and Released, as a grid of columns at
-least 200px wide that wraps on a narrow window. A card is a grey line with its key and phase and
-its age at the right, the title, the summary, what it waits on and what comes next, and a foot of
-small chips (Queued under Waiting, a tab card's tags, its PRs with a mark for their state) with
-Fire or Merge while asked, Merge a link to the brief at its merge question; while a merge waits
-the summary, the brief's digest, shows whole rather than clamped. The whole card opens its board, the round asking or else the latest.
-Stop sits over the age while a session is live, shown on the card's hover or keyboard focus,
-while its question is open, after Keep or Escape hands it the focus, and always on a screen with
-no hover, asking once before it sends, or sending at once on a Cmd-click.
-Boards is the list of Threads with its filter, the home page before Missions took `/`, now at the
-bar's full width (ADR 137): one panel at every width, a 38px line per board (its dot, the title
-cut with an ellipsis, the rounds-left chip, then folder, round count, last update and thread id as
-fixed columns, the folder and thread id hidden under 760px), the whole line the link. The lines
-are grouped "Waiting on you", the boards with a round waiting on the person (the dot's own fact),
-over "Earlier", each headed by its count and left out while empty, and a board moves group on the
-next repaint. Rejected: one ungrouped dense list by time, the card-per-line list from before
-Missions, and a grid of cards from 1440px.
+**What the Missions page was, and why it went.** Home was a grid of cards in six columns by state. It
+answered "what is in which state" and was read for its counts alone: a card's Fire was pressed for 2 of
+80 Fires, and the cards said in sentences what a line of steps shows. Flow, a tab beside it, drew the
+steps and left out each mission that had none. So Flow took the page's job: everything that waits on
+the PM first, whatever kind of thing it is, then a line for every other open mission.
 
-**A mission card is as tall as its text, in Linear's density** (ADR 137). A card is padded 10 by
-12 with 8px corners and no shadow, its title 13px medium, its grey key line 12px, showing the phase
-alone when the title is the key. It clamps its long fields: the title and the summary to 2 lines,
-waiting on to 2, next to 1, each ending in an ellipsis. One Show the rest fold per card shows every
-field whole; it takes no room while nothing is cut, and stays open across repaints. The whole card
-is the link: its title is a real `<a href>` whose box stretches over the card under its chips,
-buttons, fold and forms, so a click, Enter, a middle-click, a Cmd-click and the link's own menu all
-work as on any link, and with Comment on a press, the middle one included, opens the card's note
-instead. The key line stays under the link, so a press on it is the link's own, and the card's one
-tooltip (on the link, or on the card when it has no board) holds the whole title and the key line
-in full: a mission's exact update time, a tab's login path and folder. Lifting the key line's spans
-over the link was tried and dropped: Stop takes the age's place on hover, and a press re-sent from
-a span by script lost the browser's modifier and menu handling. It carries no Open
-board button; Fire and Merge stay shown, since they are calls (Merge's a call to read the brief), and Stop
-waits for hover or focus. An earlier build made the article itself a `role="link"` around its
-buttons, which had none of a link's middle-click, menu or hover address. A tab
-card with several rounds waiting opens the first, the rest reached through Boards. Rejected:
-the earlier card with only its forced height dropped (it kept the roomy type and padding the
-person called out), Open board and Stop always shown on every card, and relying on the agents that
-write a mission to keep `waitingOn` and `next` short, which no card can enforce.
+**The page, top to bottom.** One top bar, then the view. The bar is the board page's own header,
+`.board-head` in the board page's `.board-shell`, rendered by one function for every home view: the mark
+at 30px, the 20px title, the switch between Flow and Boards, two counts (what is on the PM in amber, the
+missions an agent works on), and at the right the timer and the theme control. Comment is off there. A
+line under the bar says when merges are paused or the session watcher is down. Then On you, a card per
+entry: its title, a row for each thing asked with its button (Answer, GitHub, Link, Open, Copy, and Done
+beside a link), and the mission's stops or marks under them. Then a line per mission: its name, one line
+of what it is on, its stops or marks, and its go page and latest landing at the end. Then the waiting,
+parked and stalled ones, each fold headed by its count and the first names in it. The legend is folded
+and holds ten marks.
 
-**The card is a bar and one line (amended 2026-12-14).** A work with a track shows, under its
-title, the folded track bar and one line, "<n> of <N> · <label>, <reason>", with the current
-step's holder, its PR and Merge or Fire in the foot; one without shows one line, what it waits on
-else what is next, its PRs and buttons. The one line, the reason falling back to what the step
-waits on, is the link to the work's track page on every card, in the card's text colour and
-lifted over the title's link as the bar is; a card with nothing else to say reads "Open the
-track ›" there. The summary (a merge's digest with it), Next, Resume,
-Waiting on and recovered hangs move to the work's track page; the fold now covers the title and
-the one line. The bar's stops are drawn by one renderer, `src/track-bar.mjs`, for every view, and
-its folded form drops stops into its "+N" as the card narrows (container queries, no script).
-Rejected: the segment bar, a now, next, then ladder, a second Then line, the bar alone.
+**Four marks for a mission with no steps.** Questions, Go page, Build and Landing are read from the
+stored phase, the phase history and the rounds, never stored. A mission that went straight to its build
+shows the last two alone.
 
-**Flow, the bar's third tab (2026-12-14).** The bar reads Missions, Flow, Boards. Flow, at
-`/flow`, puts "On you now" and "Moving without you" in two boxes with the columns' own heads,
-then one line a tracked open work: its title and "<n> of <N> · <phase>" pinned at the left,
-its steps as the full track bar's stops on a fixed 56px pitch, the current one labelled with
-its holder. The arrows between works and the dashed line of a shared free-text wait are one SVG
-layer drawn from that grid's arithmetic, so nothing is measured and a line's nth stop is in the
-same column on every line; the map scrolls sideways in its own box (amended 2026-12-15: at
-1000px or wider it never does, below). Works with no track are counted in one line under the map,
-linking Missions. Rejected: the render's plain dots, for the kit's stops.
+**One pitch, one renderer.** Every stop is drawn by `src/track-bar.mjs`, and every line shares one grid:
+a 34px cell and a 22px gap, a 56px pitch, so a step sits at the same offset on every line. Ten columns fit
+beside the names in a 1000px window. Done steps fold to a stack of green circles carrying their number,
+opened in place by click or keyboard and kept open across repaints; later steps past the room fold into
+"+N". A fold only where the line does not fit was rejected: a long green line shows no progress.
 
-**One pitch for every full bar (2026-12-14).** The bar on a round's page and on the track page
-takes Flow's pitch, defined once in `src/track-bar.mjs` (a 34px cell, a 22px gap): its stops
-packed from the left, never a connector stretched to the box, wrapping onto rows a cell tall and
-22px apart, so a step sits at the same offset in all three and the rows keep the pitch downward.
-A 20-step bar wraps its last stop in the round's 1100px column. At 560px and under the round's
-and the track page's bars close the gap to 10px (a 44px pitch, seven stops a row in a round's
-panel at 390), so a 13-step bar takes two rows and the question stays near the top of a phone;
-Flow keeps 22px, since its arrows are drawn from it and its map scrolls in its own box. On a phone a PR chip draws at a
-holder chip's 20px and takes its 44px touch height from an invisible hit area, as a linked stop
-does. Rejected: connectors stretched to the width, which spread a wrapped row's few stops across
-it.
+**Arrows run in lanes.** Since every line shares one grid, a vertical at a stop's own x cuts through the
+stops and captions of every line between. An arrow leaves and enters a stop at its top and runs at right
+angles with 6px rounded corners: across only in the channel kept clear above each line's stops, up or
+down only in a lane, the middle of a gap between two columns, the lane nearest its target that no caption
+on its way covers. A lane or a channel holds five slots 4px apart: arrows of one source share a slot, one
+trunk that forks, and runs of two sources never share one; a full lane sends the run to the next lane, and
+a full channel, having no other, puts a sixth source's run on its least-loaded slot. A free text several
+steps wait on is a dashed line of its own, from the first column to the furthest lane it uses. Under a
+narrow window the names stand above the stops and the arrows are drawn a second time for that grid.
+Rejected: curves and diagonals, which cross stops at any density, and routing measured in the browser,
+which the server's first paint cannot do.
 
-A card's PR chips that wrap on a phone sit 24px apart so their hit areas never overlap. A PR chip
-is never wider than its box: its repo name is cut with an ellipsis, its number kept. On the track
-page a row's chips and date take at most 40% of the row (`fit-content(40%)`), so a long PR
-leaves the label its room, and a done row's side stays one line, the chip giving way to the date.
+**Why Boards is a view of its own.** Boards are read on a different errand, finding a past page, and
+under a list that grows with the work they drift out of reach.
 
-**Flow's arrows run in lanes (2026-12-14).** Every line shares one grid, so a vertical at a
-stop's own x cut through the stops and captions of every line between. An arrow now leaves and
-enters a stop at its top and runs at right angles with 6px rounded corners: across only in the
-24px channel kept clear above each line's stops (the line pitch grew to 82px for it), up or down
-only in a lane, the middle of a gap between two columns, the lane nearest its target that no
-caption on its way covers; a shared wait rises from its dashed line the same way, the line
-running from its row's first column, where a line's first stop sits, to the furthest lane it
-uses (spanning only its lanes, two waiting steps in one lane left a stub at the far right, cut
-off from its name). A lane or a channel holds five slots 4px apart inside its clear band: arrows of one source share a slot, one
-trunk that forks, and runs of two sources never share one; a full lane sends the run to the next
-lane, and a full channel, having no other, puts a sixth source's run on its least-loaded slot. A
-caption is centred under its stop, at most five pitches (280px) wide, one line with an ellipsis
-(where centring would start it left of the line, under the names, it starts at the line's edge),
-so the lanes either side of its neighbours stay free; three pitches, the first cap, cut most
-real step labels, of 25 to 35 characters. The line's second line counts as the lists do,
-"<n> of <N>" by the current step, "<N> of <N> done" when no step is open. Rejected: curves and
-diagonals, which cross stops at any density, and routing measured in the browser, which the
-server's first paint cannot do.
+**Why the board page's own header.** A home bar of its own would be a second header for the eye to learn
+and a second set of edges, so going from a line to its board would move the logo, the timer and the theme
+control. Two measured traps sat under "moves nothing": the restyled scrollbar takes 11px even under
+overlay scrollbars, where the gutter rule reserves nothing on a page that does not scroll, so a short view
+and a long one differed by 11px until the home views scrolled their root always; and the first width read
+could predate the root's scrollbar (QUIRKS.md has both).
 
-**Yellow only with something to open (2026-12-15, ADR 168).** "On you now" had listed steps
-that were next and held by the PM with nothing to do: a merge whose PR did not exist yet, a round
-answered long ago, a GitHub approval with no link to it. A step now reads yellow only while a round
-of its work waits on the PM, on the PM's current step, or while it waits by a link its session
-stored on it (`open`), wherever it sits; the PM's current step with neither reads its session:
-blue "Agent preparing it" while the watcher reads the session busy, "Queued", else grey, "Agent
-idle, nothing asked" while the session is open and "No agent on it" once it ended, parked or went
-silent, in a third box, "Nobody on it", drawn only when it has rows. A retired work asks nothing:
-its current step reads "No agent on it" in that box whoever holds it, an agent, the clock or other
-work, and its later steps grey, so it never sits under "Moving without you". Every later step is grey whoever holds it, its holder kept in its hover text and accessible name.
-A yellow stop, its button and its row in "On you now" open the thing itself, the round or the
-link; a row carrying both shows both buttons, the link first. A button says only Board, GitHub
-(the host exactly github.com) or Link, the link's host in its hover text, and on the map it sits
-unfilled under its stop, centred, in place of the step's text. Done sits beside a link's button
-in "On you now" alone: the browser's one write to a track, so a line no longer stays yellow
-after the session that would tick it died. Waiting lines are yellow and lead the map. Every other
-click on a line, or a "Moving without you" row, opens the work's board at its newest round, a
-boardless work its track page; "<n> of <N>" and a "Nobody on it" row open the track page.
-Rejected: yellow on a green PR too; renaming the box; thin yellow rings or a dashed yellow "not
-ready" stop; blue while the session is merely open, at the cost that an agent waiting only on its
-own background command reads idle; the track page with an Open button; a yellow "Resume it" or
-leaving stopped work to Missions; a button alone with the lines kept in place; the stop turned
-into a filled button, a button beside the name or after the step's text; every outside click
-through a board round; the round before the step's own link; yellow only on the next step; only
-agents ticking a step; Done under the circle on the map too; a link counting on the Missions
-column alone or on Flow alone.
-
-**Done steps fold to a stack (2026-12-15, ADR 168).** Done steps always fold, on Flow and on the
-Missions card, to a stack of green circles carrying their number, so both tabs keep one mark. On
-Flow a click or the keyboard opens them in place, and the opened stack stays, hollow, as the
-button that folds them again; a live repaint keeps it open. Later steps past eleven columns (a
-939px map in a 1000px window) fold into "+N" at the line's end, and opening the done steps folds
-more of them, so at 1000px or wider the map never scrolls sideways; a yellow step never folds.
-An arrow to or from a folded step ends on its fold, and one from a done, folded step is not drawn.
-An idle stop shows the agent icon, so it differs from a later stop by more than colour.
-Rejected, against the recommendation: a fold only where the line does not fit, since the long
-green line no longer shows progress; the cards' soft green pill, which the cards gave up for the
-stack.
-
-**Flow as built, against the render (2026-12-15).** A line waiting on the PM drops its current
-stop's caption for the button, the step's words kept in "On you now" and the hover text. The
-yellow of a waiting line is `--warning-soft`. A button's 44px tap area is drawn on touch screens
-only. A row with two buttons reads GitHub or Link, then Board, then Done. "+N" opens nothing. A
-dashed shared wait takes its name from the first of its lines in map order. Every linked stop of a
-full bar names its step in `data-stop`, and a link off the board opens in a new tab.
-
-**A round's page has no bar.** The track bar that stood under a round's header went with the outline,
-whose head holds the mission's state and which step it is on, read off the session watcher's snapshot
-and read again on the `missions` event (`GET /b/<id>?outline`); the steps themselves are on the
-mission's own page.
-
-**Why columns.** Three layouts were mocked. A needs-you-first list puts the one urgent thing on
-top and buries the rest in one undifferentiated scroll, so "what is working" has no place to be
-read at a glance. A card per mission carrying its phase track (grill, direct, landing) answers
-"how far along" well and "what needs me" badly, since the urgent cards sit wherever their work
-happens to be. Columns by state answer the question the page is opened for, and the phase still
-rides on each card.
-
-**Why the boards moved out rather than down.** The first cut put the boards list below the missions
-on one page. Boards are read on a different errand, finding a past round, and below a column grid
-that grows with the work they drift out of reach; and the list was capped at 900px while a board
-page runs to 2560px, so the two never lined up. A tab each, under one bar, keeps both at one width.
-
-**Why the board page's own header.** A home bar of its own would be a second header for the eye to
-learn and a second set of edges, so going from a card to its board would move the logo, the timer
-and the theme control. Rendering both home views through the same header, at the same shell, means
-switching tabs or opening a board moves nothing in the bar. Two measured traps sat under "moves
-nothing": the restyled scrollbar takes 11px even under overlay scrollbars, where the gutter rule
-reserves nothing on a page that does not scroll, so a short view and a long one differed by 11px
-until the home views scrolled their root always; and the first width read could predate the
-root's scrollbar (QUIRKS.md has both).
-
-**Why the phone's top bar scrolls away too (amended 2026-11-25).** A board page's header on a phone
-became page text with the mark and ⋯ floating (entry 40), and the same reason holds here: the stacked
-bar took two rows before the first card. The home views take the same corner buttons, so going from a
-card to its board still moves nothing in the corners. The timer reaches ⋯ as its switch and its
-Settings; its countdown, Restart and Forward are not carried over, the cost entry 124 names. The settings panel opens as a sheet under ⋯, since the bar that anchors it on a
-wider window is not drawn.
+**Why the phone's top bar scrolls away too.** A board page's header on a phone is page text with the mark
+and ⋯ floating (entry 40), and the same reason holds here: a stacked bar took two rows before the first
+card. The counts stand on a second line. The timer reaches ⋯ as its switch and its Settings; its
+countdown, Restart and Forward are not carried over. The settings panel opens as a sheet under ⋯, since
+the bar that anchors it on a wider window is not drawn.
 
 ### Entry 102 — one copy of the mechanism
 

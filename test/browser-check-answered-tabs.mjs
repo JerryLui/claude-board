@@ -17,7 +17,7 @@
 //
 // Each away tab, once it reads answered, shows the round as the tab that sent it does: the
 // option picked there marked, the note typed there in its note field. The tab that sent goes
-// home a second later (ADR 160), so what it shows is read at once.
+// home a second later (ADR 175), so what it shows is read at once.
 //
 // Every tab of one browser shares one stream through a SharedWorker, and a frozen page's
 // message queue, a Web Lock and a dropped connection are browser behaviour the DOM

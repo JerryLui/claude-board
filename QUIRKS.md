@@ -2814,10 +2814,6 @@ Traps that have bitten once. A second bite moves the entry up into the section i
   Press and release alone opened the comment form in 2 of 10 fresh tabs; with a `mouseMoved`
   first, 11 of 14. In every miss the stage had reported ready and sent no hover or click. Send
   the move first (`clickAt` in `test/browser-support.mjs` does). First bite 2026-11-15.
-- **`node examples/screenshot.mjs` crashes with `ERR_HTTP_HEADERS_SENT` and orphans its Chrome.**
-  The page asks for `/api/stream/worker-<hash>.js`, which is not under `examples/`; the static
-  server writes the 200 header before `readFileSync` throws, then tries a 404. Stop the Chrome by
-  its pid. The README's sample image is not reshot until this is fixed. First bite 2026-11-15.
 - **`test/dom-stand-in.mjs` resolves neither `>` nor `:has()`.** A selector with either matches
   nothing (`parseCascadeCompound` returns null), so a rule behind one has no suite row: write a
   descendant selector in a check, and hold a `:has()` rule in a browser check. First bite 2026-11-15.
