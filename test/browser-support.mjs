@@ -328,7 +328,9 @@ export function getJson(urlStr, secret) {
 // flight, and its finite animations done. A home view's timer and counts land one fetch
 // after load, and an EventSource 'open' starts another round of them; a body read starts
 // in the microtask after its fetch settles, so a check made a task later sees one or the
-// other in flight until the page has painted what came back. `window.__cbQuiet()` answers
+// other in flight until the page has painted what came back. Everything `quiet()` reads pokes
+// when it ends: a weight first drawn after load starts another load of fonts, which a promise
+// taken before it does not wait for. `window.__cbQuiet()` answers
 // a promise for the next quiet moment; `window.__cbNet.requests` lists `METHOD path` for
 // every fetch the page made.
 const QUIET_SCRIPT = `(function () {
@@ -384,6 +386,7 @@ const QUIET_SCRIPT = `(function () {
   }
   window.addEventListener('load', poke);
   document.fonts.ready.then(poke);
+  document.fonts.addEventListener('loadingdone', poke);
   window.__cbQuiet = function () { return new Promise(function (r) { t.waiters.push(r); settle(); }); };
 })();`;
 
@@ -404,10 +407,11 @@ export async function openTab(send, onEvent, url, cookie, { width, height, theme
     if (r.exceptionDetails) throw new Error(`page eval threw: ${r.exceptionDetails.exception?.description || r.exceptionDetails.text}`);
     return r.result.value;
   });
+  // A promise the page never keeps ends as a command never answered, so it says what was waited for.
   const evalAwait = (e, what) => sp('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true }).then(r => {
     if (r.exceptionDetails) throw new Error(`${what}: ${r.exceptionDetails.exception?.description || r.exceptionDetails.text}`);
     return r.result.value;
-  });
+  }, err => { throw new Error(`${what}: ${err.message}`); });
   const quiet = () => evalAwait('window.__cbQuiet()', `the tab never went quiet: ${url}`);
   // Re-read until truthy: on every DOM change, and on a timer for what changes no DOM (a flag a
   // load event sets). The 15s a devtools command may take bounds it.

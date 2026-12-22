@@ -873,8 +873,9 @@ Shown again, the hidden-loaded frame must be below the bottom in its very first 
 window that layout put the wide mock's top at 955px in some runs and at 894px, 6px inside the
 window, in others (read in the click's own task, 2026-12-08). Those runs reported 1100, 2 of 10 at
 the verifier and 2 of 10 here, each after a `positions` message the mock sent from 894px. So the
-check flips back in a 600px window, waits for the diagram and the first mock's report, then
-restores 900: 10 of 10 read 0. A check that needs the report without a download calls
+check flips back in a 600px window, waits for the diagram, then restores 900: 10 of 10 read 0. It
+waited for the first mock's report there too, until 2026-12-22: that mock stands at 800px, under
+the 600, so its report ran the same race and about 1 run in 11 waited for good. A check that needs the report without a download calls
 `scrollIntoView()` on the block first.
 
 A stage that was `display: none` (a strip screen the viewer hides) reports nothing at all, and
@@ -886,6 +887,17 @@ A new box does not mean a new report. A mock sized by its content has nothing to
 frame grows, so it reports nothing, and the confirm repeat of its last report can land before or
 after the box moved. Two reports alone cannot say which box one was measured at: that is why a
 report carries `view` and the viewer asks after each growth (`holdStageEcho`, 2026-12-03).
+
+### `Runtime.evaluate never answered` is as often a wait as a frozen page
+
+`until` and `quiet` (test/browser-support.mjs) evaluate a promise, so one the page never keeps ends
+as a DevTools command that got no answer, the words a hung renderer would give. Tell them apart
+from outside: ask the same session for `1`, and read the renderers' CPU (`ps`, `sample`). In
+`browser-check-download.mjs`, 18 of 144 runs stood so for 9 s or more, four side by side on a loaded Mac
+(2026-12-22), each with every renderer asleep at 0% and the page answering at once: 13 waited for
+the height of a stage under the window's bottom (the entry above), which came 13 to 24 ms after it
+was scrolled to, and 5 for a quiet moment read while a weight of Inter was loading, the one state
+whose end told nobody. Both waits now name what they waited for.
 
 ### The stand-in has no `contains()`
 

@@ -935,7 +935,7 @@ async function main() {
         document.querySelector('.outline-nav a[data-round="1"]').click();
         return { top: document.querySelector('[data-block-id="h3"] iframe').getBoundingClientRect().top, windowBottom: window.innerHeight };
       })()`);
-      await board.until(`document.querySelector('.round[data-round="1"]').classList.contains('round-current') && document.querySelector('[data-block-id="m1"] pre.mermaid svg') && document.querySelector('[data-block-id="h1"] iframe').__cbStageContentH`, 'round 1 drawn in the short window');
+      await board.until(`document.querySelector('.round[data-round="1"]').classList.contains('round-current') && document.querySelector('[data-block-id="m1"] pre.mermaid svg')`, 'round 1 drawn in the short window');
       await board.quiet();
       await board.sp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
       await board.quiet();
@@ -956,7 +956,8 @@ async function main() {
         assert.ok(Math.abs(line.btn.mid - line.label.mid) <= 1, 'on the label\'s line');
       });
 
-      // The stage reports its own height a frame or two after it lays out.
+      // The stage reports its own height a frame or two after it lays out, which it need not do
+      // before the window was tall enough to hold its top.
       const stageH = await board.until(`document.querySelector('[data-block-id="h1"] iframe').__cbStageContentH`, 'the stage reporting its height');
 
       // Pull-out, the full-window view of one mock or one diagram, and its own Download.
