@@ -195,7 +195,7 @@ function missionHtml(line, q, now) {
     : round?.title && round.title !== line.title
       ? `<div class="line-sub"><span class="line-round">${escHtml(round.title)}</span><span class="line-day">${dayOf(round.postedAt, now)}</span></div>` : '';
   return `
-<div class="mission-line" data-mission="${escAttr(line.key)}" data-state="${escAttr(line.state)}">
+<div class="mission-line" data-state="${escAttr(line.state)}">
   <div class="line-main"><a class="mission-line-title" href="${escAttr(line.href)}">${marked(line.title, q)}</a>${sub}</div>
   <div class="line-pages">${pages}</div>
   <div class="line-state">${state}</div>
