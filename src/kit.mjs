@@ -5,7 +5,9 @@
 // colours come in as the board's own values (`palettes`, src/styles.mjs) and Inter by
 // message (`kitFaces`), once per tab rather than once per stage.
 //
-// `kitClient` is spliced into a stage by `.toString()`, so it names nothing outside itself.
+// `kitClient` and `graphDrawing` are spliced into a stage by `.toString()`, and `graphDrawing`,
+// `kitFileStyle` and `graphInFile` into the page's own script, so each names nothing outside
+// itself.
 
 import { interFaces, palettes } from './styles.mjs';
 
@@ -368,25 +370,67 @@ export const GRAPH_SPACING = {
 };
 
 const K = { go: 'go', landing: 'land' };
+const accentOf = page => `--k:var(--${K[page]});--on-k:var(--on-${K[page]});--k-soft:var(--${K[page]}-soft);--k-node:var(--${K[page]}-node)`;
+const glyphsOf = page => Object.entries({ ...GLYPHS, page: GLYPHS[page] }).map(([name, url]) => `--i-${name}:${url}`).join(';');
 
 /** The style a stage of a round named `page` is given. A frame's media query follows the
  * board's own theme (the frame inherits its `color-scheme`), so the first paint is right
  * before any message; the `data-theme` the board then sends says the same. */
 export function kitStyle(page) {
-  const k = K[page];
-  const accent = `--k:var(--${k});--on-k:var(--on-${k});--k-soft:var(--${k}-soft);--k-node:var(--${k}-node)`;
-  const glyphs = Object.entries({ ...GLYPHS, page: GLYPHS[page] }).map(([name, url]) => `--i-${name}:${url}`).join(';');
   const { light, dark } = kitPalettes;
-  return `<style>:root{color-scheme:light;${tokens(light)};${glyphs}}
+  const accent = accentOf(page), glyphs = glyphsOf(page);
+  return `<style data-kit>:root{color-scheme:light;${tokens(light)};${glyphs}}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;${tokens(dark)}}}
 :root[data-theme="dark"]{color-scheme:dark;${tokens(dark)}}
 :root,.hood{${accent}}${KIT_CSS}</style>`;
 }
 
+/** How a graph of a kit page is drawn, for a stage (kitClient) and for a saved round
+ * (src/ui.mjs) alike, `spacing` being GRAPH_SPACING. `ways` is the ways to try in order,
+ * each `{ name, dir, space, whole }`, `whole` one taken only at its full size; the last is
+ * taken where none fits, and scrolls. `turned` is the source laid out one of those ways, and
+ * `config` the library's settings, given what reads one of the page's colours by name. */
+export function graphDrawing(spacing) {
+  var FLOW = /^([ \t]*(?:flowchart|graph))(?:-elk)?(?:[ \t]+(?:LR|RL|TB|TD|BT))?(?=[ \t]*(?:;|$))/m;
+  var AS_SENT = { name: 'as sent' };
+  var ACROSS = { name: 'across', dir: 'LR', space: spacing.roomy, whole: true };
+  var CLOSER = { name: 'closer', dir: 'LR', space: spacing.tight };
+  var DOWN = { name: 'down', dir: 'TB', space: spacing.roomy };
+  return {
+    LEAST_TEXT: 12, NARROW: 720,
+    ways: function (source, narrow) { return !FLOW.test(source) ? [AS_SENT] : narrow ? [DOWN] : [ACROSS, CLOSER, DOWN, CLOSER]; },
+    turned: function (source, way) {
+      if (!way.dir) return source;
+      var out = source.replace(FLOW, '$1 ' + way.dir);
+      if (!/^\s*(?:---|%%\{)/.test(out)) out = '%%{init: ' + JSON.stringify({ flowchart: way.space }) + '}%%\n' + out;
+      return way.dir === 'TB' ? out.replace(/^([ \t]*direction)[ \t]+(?:LR|RL)/gm, '$1 TB') : out;
+    },
+    config: function (v) {
+      var ink = v('--ink'), fill = v('--node'), line = v('--node-line'), ground = v('--graph-ground');
+      return {
+        startOnLoad: false, suppressErrorRendering: true, theme: 'base',
+        themeVariables: {
+          fontFamily: 'Inter, system-ui, sans-serif', fontSize: '16px', background: ground,
+          primaryColor: fill, primaryTextColor: ink, primaryBorderColor: line, lineColor: line, textColor: ink,
+          secondaryColor: v('--k-node'), secondaryTextColor: ink, secondaryBorderColor: line,
+          tertiaryColor: ground, tertiaryTextColor: ink, tertiaryBorderColor: line,
+          mainBkg: fill, nodeBorder: line, nodeTextColor: ink, titleColor: ink, edgeLabelBackground: ground,
+          clusterBkg: ground, clusterBorder: line, noteBkgColor: v('--node-stop'), noteTextColor: ink, noteBorderColor: line,
+          actorBkg: fill, actorBorder: fill, actorTextColor: ink, actorLineColor: line, signalColor: line, signalTextColor: ink,
+          labelBoxBkgColor: fill, labelBoxBorderColor: line, labelTextColor: ink, loopTextColor: ink,
+          attributeBackgroundColorOdd: ground, attributeBackgroundColorEven: fill,
+          rowOdd: ground, rowEven: fill,
+        },
+      };
+    },
+  };
+}
+
 /** The kit's half of a stage's script, called once by src/render.mjs's stageAgentScript
  * with the stage's own `post` and `marked` (the elements naming an attribute, the order
- * its `parts` report lists them in), and `spacing`, GRAPH_SPACING. It adds a copy button to every code block and draws
- * every diagram, and answers what the agent script asks: `node` and `text`, an element as
+ * its `parts` report lists them in), and `how`, graphDrawing's answer. It adds a copy button
+ * to every code block and draws every diagram, and answers what the agent script asks: `node`
+ * and `text`, an element as
  * the page was sent, which is what a comment's path and words are made of; `graph`, for a
  * graph's own `pre`, the words of the node that was clicked, and null for any other element;
  * `take`, a message from the board.
@@ -403,11 +447,11 @@ export function kitStyle(page) {
  * Inter, a label measured in another font being the wrong size, but not for long.
  *
  * `ready` is repeated until the board answers: this script can run before the board's. */
-export function kitClient(post, marked, spacing) {
+export function kitClient(post, marked, how) {
   var root = document.documentElement;
   var added = new WeakSet();
   var sources = new Map();
-  var WAIT_MS = 500, READY_MS = 150, READY_TICKS = 80, LEAST_TEXT = 12, NARROW = 720;
+  var WAIT_MS = 500, READY_MS = 150, READY_TICKS = 80;
   var heard = false, drawing = Promise.resolve(), pass = 0, seq = 0, inked = '', look = 0, began = false;
 
   function node(el) {
@@ -472,45 +516,17 @@ export function kitClient(post, marked, spacing) {
     pre.appendChild(button);
   }
 
-  var FLOW = /^([ \t]*(?:flowchart|graph))(?:-elk)?(?:[ \t]+(?:LR|RL|TB|TD|BT))?(?=[ \t]*(?:;|$))/m;
-  var AS_SENT = { name: 'as sent' };
-  var ACROSS = { name: 'across', dir: 'LR', space: spacing.roomy, whole: true };
-  var CLOSER = { name: 'closer', dir: 'LR', space: spacing.tight };
-  var DOWN = { name: 'down', dir: 'TB', space: spacing.roomy };
-  function turned(source, way) {
-    if (!way.dir) return source;
-    var out = source.replace(FLOW, '$1 ' + way.dir);
-    if (!/^\s*(?:---|%%\{)/.test(out)) out = '%%{init: ' + JSON.stringify({ flowchart: way.space }) + '}%%\n' + out;
-    return way.dir === 'TB' ? out.replace(/^([ \t]*direction)[ \t]+(?:LR|RL)/gm, '$1 TB') : out;
-  }
   function engine() {
     var m = window.mermaid;
     return m && typeof m.render === 'function' && typeof m.initialize === 'function' ? m : null;
   }
   function config(g) {
     var css = getComputedStyle(g.pre);
-    var v = function (name) { return css.getPropertyValue(name).trim(); };
-    var ink = v('--ink'), fill = v('--node'), line = v('--node-line'), ground = v('--graph-ground');
-    return {
-      startOnLoad: false, suppressErrorRendering: true, theme: 'base',
-      themeVariables: {
-        fontFamily: 'Inter, system-ui, sans-serif', fontSize: '16px', background: ground,
-        primaryColor: fill, primaryTextColor: ink, primaryBorderColor: line, lineColor: line, textColor: ink,
-        secondaryColor: v('--k-node'), secondaryTextColor: ink, secondaryBorderColor: line,
-        tertiaryColor: ground, tertiaryTextColor: ink, tertiaryBorderColor: line,
-        mainBkg: fill, nodeBorder: line, nodeTextColor: ink, titleColor: ink, edgeLabelBackground: ground,
-        clusterBkg: ground, clusterBorder: line, noteBkgColor: v('--node-stop'), noteTextColor: ink, noteBorderColor: line,
-        actorBkg: fill, actorBorder: fill, actorTextColor: ink, actorLineColor: line, signalColor: line, signalTextColor: ink,
-        labelBoxBkgColor: fill, labelBoxBorderColor: line, labelTextColor: ink, loopTextColor: ink,
-        attributeBackgroundColorOdd: ground, attributeBackgroundColorEven: fill,
-        rowOdd: ground, rowEven: fill,
-      },
-    };
+    return how.config(function (name) { return css.getPropertyValue(name).trim(); });
   }
 
   var graphs = [].map.call(document.querySelectorAll('pre.mermaid'), function (pre) {
     var g = { pre: pre, source: pre.textContent, svgs: {}, box: null, shown: '' };
-    g.flow = FLOW.test(g.source);
     sources.set(pre, g.source);
     pre.setAttribute('data-processed', 'true');
     return g;
@@ -543,9 +559,9 @@ export function kitClient(post, marked, spacing) {
     // In Show a graph fills the width, unless that makes it taller than the screen.
     var most = root.hasAttribute('data-kit-show') ? Math.max(1, Math.min(1.5, window.innerHeight * 0.6 / view.height)) : 1;
     var scale = Math.min(most, room / view.width);
-    var fits = scale >= LEAST_TEXT / least;
+    var fits = scale >= how.LEAST_TEXT / least;
     if (whole && scale < 1) return false;
-    if (!fits) scale = LEAST_TEXT / least;
+    if (!fits) scale = how.LEAST_TEXT / least;
     svg.style.width = view.width * scale + 'px';
     svg.style.height = view.height * scale + 'px';
     if (fits) g.box.removeAttribute('tabindex'); else g.box.setAttribute('tabindex', '0');
@@ -553,8 +569,7 @@ export function kitClient(post, marked, spacing) {
   }
   async function draw(g, mine) {
     if (!(g.pre.clientWidth > 0) && g.shown) return;
-    // The last is where none fits: the picture scrolls.
-    var ways = !g.flow ? [AS_SENT] : root.clientWidth < NARROW ? [DOWN] : [ACROSS, CLOSER, DOWN, CLOSER];
+    var ways = how.ways(g.source, root.clientWidth < how.NARROW);
     for (var i = 0; i < ways.length; i++) {
       var way = ways[i];
       // A resize asks for a new pass, and drawing alone causes one where scrollbars take room
@@ -562,7 +577,7 @@ export function kitClient(post, marked, spacing) {
       var drawn = g.svgs;
       if (!drawn[way.name]) {
         engine().initialize(config(g));
-        var out = await engine().render('kit-graph-' + (++seq), turned(g.source, way));
+        var out = await engine().render('kit-graph-' + (++seq), how.turned(g.source, way));
         drawn[way.name] = out.svg;
         if (mine !== pass) return;
       }
@@ -648,6 +663,70 @@ export function kitClient(post, marked, spacing) {
   }, READY_MS);
 
   return { node: node, text: text, take: take, graph: function (el, hit) { return sources.has(el) ? nodeText(hit) : null; } };
+}
+
+// --- a named round saved as a file (src/round-export.mjs) ---
+//
+// The file has no script, so what kitClient does is done before it is written: each graph is
+// in the file drawn every way it may be, and rules show the one its room takes. A stage's page
+// stands in a tree of its own inside the file (`kitPage`), where nothing is `html`, `body` or a
+// window of its own, so the kit's rules are written over to the element that holds it.
+
+const FILE_CSS = KIT_CSS
+  .replace(/html:not\(\[data-kit-show\]\) /g, '')
+  .replace(/html\[data-kit-show\][^{}]*\{[^{}]*\}/g, '')
+  .replace(/@media \(min-width:[^)]*\)\{\s*\}/g, '')
+  .replace(/^html\{[^{}]*\}/m, '')
+  .replace(/^body\{/m, '.kit-body{')
+  .replaceAll('@media (max-width:', '@container kit-page (max-width:');
+
+/** What kitFileStyle puts together: `rules`, `pages` (each page's accent and glyphs) and
+ * `colours` per theme, all the text of declarations or rules. */
+export const kitFile = {
+  rules: `${FILE_CSS}
+.kit-body{container:kit-page/inline-size}
+.kit-room{container:kit-room/inline-size}
+.kit-way{display:none}
+.kit-way svg{width:min(100%,var(--w))!important;min-width:calc(var(--w)*var(--least));height:auto!important}
+.kit-paper{display:none}
+@media print{.kit-screen{display:none}.kit-paper{display:block}details::details-content{display:block;content-visibility:visible;height:auto}
+.graph,.cards>li,.picks>li,.points>li,.changes>li,.pr,.steps>li,.todo>li,.own,.diffs details,tr{break-inside:avoid}h2,h3,h4{break-after:avoid}}`,
+  pages: { go: `${glyphsOf('go')};${accentOf('go')}`, landing: `${glyphsOf('landing')};${accentOf('landing')}` },
+  hood: { go: accentOf('go'), landing: accentOf('landing') },
+  colours: { light: tokens(kitPalettes.light), dark: tokens(kitPalettes.dark) },
+};
+
+/** The kit's stylesheet for one stage of a saved round: `file` is kitFile, `theme` the one the
+ * round was read in. Paper is always light. */
+export function kitFileStyle(file, page, theme) {
+  return ':host{display:block;color-scheme:' + theme + ';' + file.colours[theme] + ';' + file.pages[page] + '}'
+    + (theme === 'dark' ? '@media print{:host{color-scheme:light;' + file.colours.light + '}}' : '')
+    + '.hood{' + file.hood[page] + '}' + file.rules;
+}
+
+/** One graph of a saved round. `svgs` is it drawn, by the name of the way; `ways` the ways a
+ * wide page tries and `narrow` the one a narrow page takes, all graphDrawing's (`drawing`).
+ * The rules choose as kitClient's `draw` does, by the room there is. `name` is the graph's own
+ * in its tree; `where` the class of one for the screen or for paper alone, or ''. */
+export function graphInFile(name, svgs, ways, narrow, drawing, where) {
+  var least = drawing.LEAST_TEXT / 16;
+  var names = Object.keys(svgs);
+  var wide = {};
+  names.forEach(function (n) {
+    var box = /viewBox="[-\d.]+[ ,]+[-\d.]+[ ,]+([\d.]+)/.exec(svgs[n]);
+    wide[n] = box ? Math.ceil(Number(box[1])) : 0;
+  });
+  var on = function (shown) {
+    return names.map(function (n, k) { return '.' + name + ' .kit-way-' + k + '{display:' + (n === shown ? 'block' : 'none') + '}'; }).join('');
+  };
+  var tried = ways.map(function (w) { return w.name; }).filter(function (n) { return names.indexOf(n) !== -1; });
+  var rules = on(tried[tried.length - 1]);
+  ways.slice().reverse().forEach(function (w) {
+    if (w.name in svgs) rules += '@container kit-room (min-width:' + Math.ceil(wide[w.name] * (w.whole ? 1 : least)) + 'px){' + on(w.name) + '}';
+  });
+  if (narrow.name in svgs) rules += '@container kit-page (max-width:' + (drawing.NARROW - 0.02) + 'px){' + on(narrow.name) + '}';
+  return '<div class="kit-drawn kit-room ' + name + (where ? ' ' + where : '') + '"><style>' + rules + '</style>'
+    + names.map(function (n, k) { return '<div class="kit-way kit-way-' + k + '" style="--w:' + wide[n] + 'px;--least:' + least + '">' + svgs[n] + '</div>'; }).join('') + '</div>';
 }
 
 /** The keys a stage may send the board, and the only ones the board takes. */

@@ -67,6 +67,7 @@ import { ui } from '../src/ui.mjs';
 import { styles } from '../src/styles.mjs';
 import { parseHTML, StandInEvent, StandInLocalStorage, resolveComputedProperty } from './dom-stand-in.mjs';
 import { check, finish, pageHarness } from './support.mjs';
+import { goBlocks, landingBlocks } from './fixtures/kit-pages.mjs';
 
 // test/support.mjs's `loadBoard` runs the in-memory `ui` export unless handed a
 // `script`: right for the minting session below (an ordinary live page, never
@@ -1028,26 +1029,74 @@ check('archive: keyboard focus reaching into the clipped part of a folded item o
   } finally { restore(); }
 });
 
-check('ADR 164: opened from disk, an archived board of several rounds shows an earlier round\'s stage at a flip, reading nothing', () => {
-  const rounds = createBoard({ title: 'Rounds archived', blocks: [{ kind: 'markdown', text: 'One' }, { kind: 'html', html: '<p>ARCHIVED-ROUND-ONE</p>' }] });
-  addRound(rounds, { blocks: [{ kind: 'markdown', text: 'Two' }, { kind: 'html', html: '<p>ARCHIVED-ROUND-TWO</p>' }] });
+/** `board` written to disk, read back and opened from there with its own script: `use` is given
+ * the document, the stylesheet's text beside it and how many reads the page has asked for. */
+function openedFromDisk(board, use) {
   const home = mkdtempSync(path.join(tmpdir(), 'claude-board-archive-rounds-'));
   const originalFetch = globalThis.fetch;
   let fetched = 0;
   globalThis.fetch = () => { fetched++; return Promise.reject(new Error('the archive must never call fetch')); };
   try {
-    const file = path.join(home, 'pages', `${rounds.id}.html`);
-    writePage(rounds.id, renderBoardPage(rounds), home);
+    const file = path.join(home, 'pages', `${board.id}.html`);
+    writePage(board.id, renderBoardPage(board), home);
     const bytes = readFileSync(file, 'utf8');
-    const document = loadBoard(bytes, { protocol: 'file:', script: namedScript(file, bytes) });
-    document.querySelector('.outline-nav a[data-round="1"]').dispatchEvent(new StandInEvent('click'));
-    assert.equal(document.querySelector('.round.round-current').getAttribute('data-round'), '1', 'setup failure: the outline did not flip');
-    assert.match(document.querySelector('.round[data-round="1"] iframe.html-stage').getAttribute('srcdoc') || '', /ARCHIVED-ROUND-ONE/, 'the earlier round\'s stage is in its frame');
-    assert.equal(fetched, 0, 'and nothing was read for it');
+    use(loadBoard(bytes, { protocol: 'file:', script: namedScript(file, bytes) }), namedStylesheet(file, bytes), () => fetched);
   } finally {
     globalThis.fetch = originalFetch;
     rmSync(home, { recursive: true, force: true });
   }
+}
+
+check('ADR 164: opened from disk, an archived board of several rounds shows an earlier round\'s stage at a flip, reading nothing', () => {
+  const rounds = createBoard({ title: 'Rounds archived', blocks: [{ kind: 'markdown', text: 'One' }, { kind: 'html', html: '<p>ARCHIVED-ROUND-ONE</p>' }] });
+  addRound(rounds, { blocks: [{ kind: 'markdown', text: 'Two' }, { kind: 'html', html: '<p>ARCHIVED-ROUND-TWO</p>' }] });
+  openedFromDisk(rounds, (document, css, fetched) => {
+    document.querySelector('.outline-nav a[data-round="1"]').dispatchEvent(new StandInEvent('click'));
+    assert.equal(document.querySelector('.round.round-current').getAttribute('data-round'), '1', 'setup failure: the outline did not flip');
+    assert.match(document.querySelector('.round[data-round="1"] iframe.html-stage').getAttribute('srcdoc') || '', /ARCHIVED-ROUND-ONE/, 'the earlier round\'s stage is in its frame');
+    assert.equal(fetched(), 0, 'and nothing was read for it');
+  });
+});
+
+check('opened from disk, an archived mission board has the outline of its own rounds and moves by it, a round that asks steps through its questions and pictures and opens one at full size, a go page is shown part by part, and nothing is read or offered to save', () => {
+  const named = (page, blocks) => blocks.map(({ id, ...b }, i) => (i ? b : { ...b, page }));
+  const mock = name => ({ kind: 'html', html: `<h1>${name}</h1>` });
+  const board = createBoard({ title: 'Shelves: ready to build', mission: 'SHELF', blocks: named('go', goBlocks()) });
+  applySubmit(board, { action: 'send', answers: [], comments: [] }, 1);
+  addRound(board, { title: 'Shelves: two questions', blocks: [
+    { kind: 'question', prompt: 'Which page?', widget: 'choose-between-rendered-variants', options: [{ label: 'Rows', block: mock('Rows') }, { label: 'Covers', block: mock('Covers') }], today: mock('As it is') },
+    { kind: 'question', prompt: 'When?', widget: 'single', options: [{ label: 'Now' }, { label: 'Later' }] }] });
+  applySubmit(board, { action: 'send', answers: [{ id: board.blocks.find(b => b.prompt === 'Which page?').id, status: 'answered', choice: 'Covers', note: '' }], comments: [] }, 2);
+  addRound(board, { title: 'Shelves: landing brief', blocks: named('landing', landingBlocks()) });
+  openedFromDisk(board, (document, css, fetched) => {
+    const click = sel => { const el = document.querySelector(sel); assert.ok(el && !el.disabled, `live: ${sel}`); el.dispatchEvent(new StandInEvent('click')); };
+    const current = () => document.querySelector('.round.round-current').getAttribute('data-round');
+    const rows = document.querySelectorAll('.outline-nav a[data-round]').filter(a => !a.hasAttribute('data-picture'));
+    assert.deepEqual([...new Set(rows.map(a => a.getAttribute('href')))].sort(), ['#round:1', '#round:2', '#round:3'], 'its rounds, each by its place in this file');
+    assert.equal(document.querySelectorAll('.outline-nav [data-group="front"]').length, 0, 'the front page is the daemon\'s');
+    assert.equal(resolveComputedProperty(css, document.querySelector('.outline-home'), true, 'display'), 'none', 'and so is Flow');
+
+    click('.outline-nav [data-group="questions"] a.outline-item');
+    assert.equal(current(), '2');
+    const pane = () => document.querySelector('.round-current .is-asked .is-shown');
+    assert.equal(pane().getAttribute('data-option'), 'Covers', 'the picture of the pick');
+    click('.is-asked .ask-tab[data-ask-picture="today"]');
+    assert.equal(pane().getAttribute('data-picture-key'), 'today');
+    click('.is-asked .ask-full');
+    assert.ok(document.querySelector('dialog.stage-lens').hasAttribute('open'), 'at full size');
+    click('dialog.stage-lens [data-lens="close"]');
+    click('.ask-step[data-ask-step="1"]');
+    assert.equal(document.querySelector('.round-current .is-asked .question-prompt').textContent.trim(), 'When?');
+    for (const btn of document.querySelectorAll('.round-download')) assert.equal(resolveComputedProperty(css, btn, true, 'display'), 'none', `no ${btn.className}`);
+
+    click('.outline-nav [data-group="go"] a.outline-item');
+    assert.equal(current(), '1');
+    click('button#show-open');
+    assert.ok(document.body.classList.contains('showing'));
+    click('[data-show="next"]');
+    assert.equal(document.querySelector('.show-names [aria-current]').textContent, 'What happens today');
+    assert.equal(fetched(), 0, 'nothing was read');
+  });
 });
 
 finish('archive');

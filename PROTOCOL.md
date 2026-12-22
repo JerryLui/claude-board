@@ -3481,13 +3481,32 @@ next opened, as an open tab does at the deadline.
 A served board page saves two kinds of file, both made in the tab (`src/ui.mjs`, the pure half
 in `src/round-export.mjs`). A `file://` archive saves neither: its controls are hidden and off.
 
-**A round's file** is what Download round saves on a question round, sent or not, and what
-Pull-out's Download saves for one board diagram. It is a copy of the round as drawn: the
-decisions table, every option with the pick marked, each diagram as the SVG the page drew, each
-image as a `data:` URL, and each mock inside the round as a still copy, its `srcdoc` with every
-script, inline handler and `javascript:` address removed, in a frame sandboxed with nothing
-allowed. The file's own policy is `default-src 'none'` with inline styles and `data:` images,
-fonts and media: no script runs in it and it fetches nothing.
+**A round's file** is what Download round saves on a question round or a named one, sent or not,
+and what Pull-out's Download saves for one board diagram. It is a copy of the round as drawn: the
+decisions table, every question after the other with its answer, the pick marked and each picture
+under its name (`today` among them), each diagram as SVG, each image as a `data:` URL, and each
+mock inside the round as a still copy, its `srcdoc` with every script, inline handler and
+`javascript:` address removed, in a frame sandboxed with nothing allowed. A diagram whose source
+stands in that `srcdoc` (`<pre class="mermaid">`) is drawn into the copy, in the library's own
+colours. The file's own policy is `default-src 'none'` with inline styles and `data:` images,
+fonts and media, no form and no `<base>`: no script runs in it and it fetches nothing.
+
+It opens in the theme the page was read in when it was saved, whatever the machine it is opened
+on is set to, and prints light: a diagram saved from a dark page is in the file in both.
+
+**A named round's file** is its page, under one line naming the board, the round and when it was
+sent. It has no decisions table: the pick is marked on the question where it stands. Each stage is
+written into the file itself, in a declarative shadow tree (`<template shadowrootmode="open">`)
+under the kit's stylesheet, so the file holds Inter once; a browser older than that (Chrome 111,
+Safari 16.4, Firefox 123) shows the stages empty. Each graph is in the file drawn every way "The
+page kit" tries, and container queries show the one the room takes. Folds open at a press and
+print open. A copy button needs a script, so there is none, and a graph the library cannot draw
+stays as its source.
+
+**A saved board** is its `pages/<id>.html` with the sibling files it names ("Paths"). Opened from
+disk it holds every round, under the outline of its own rounds: no other board of its mission, no
+front page, no Flow. Questions step, pictures open at full size and Show runs as on the board;
+nothing can be answered, and nothing is read from the daemon or any host.
 
 **A mock's own file** is what Pull-out's Download saves for one mock (an `html` block, wherever
 it sits in a round), and what Download round saves for a round drawn full page, which is one
