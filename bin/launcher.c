@@ -112,7 +112,7 @@
  * means "argv cannot be anything but a bare sound name" rather than "argv must be one of
  * N literal strings". For a row with a `format` (currently just "round"), argv[3] fills
  * that row's one format slot instead — the project folder name the daemon derives with
- * src/indexpage.mjs's `folderName` (ADR.md entry 56) — gated by is_safe_folder_name,
+ * src/boards-list.mjs's `folderName` (ADR.md entry 56) — gated by is_safe_folder_name,
  * shaped exactly like is_safe_cue_name for the identical reason: this binary holds the
  * reader's Documents grant and the plist that spawns it is user-writable, so the least
  * of what argv can put on screen is the goal, not the exception. An argument that fails
@@ -384,7 +384,7 @@ static int is_safe_mission_line(const char *s) {
  *
  * with the host set mirroring isLoopbackHost() there (localhost, 127.0.0.1, [::1], or
  * a subdomain of the reserved .localhost TLD), the path exactly one `/b/<id>` segment,
- * and the fragment the board page's own `#open-round` sentinel (src/indexpage.mjs) --
+ * and the fragment the board page's own `#open-round` sentinel (src/boards-list.mjs) --
  * which is what makes the click land on the round still waiting rather than on round 1.
  * Anything else is treated as no URL at all: the banner still fires, it just cannot be
  * clicked, the same degradation an unsafe folder name gets.
@@ -933,7 +933,7 @@ static const struct {
    * choosable sound for the board banner was never in scope, the cue pickers stay the
    * pomodoro clock's -- so this row always plays the system default sound
    * instead (main()'s dispatch below passes use_default_sound=1, cue_name=NULL for it).
-   * The folder is what src/indexpage.mjs's `folderName` derives from a board's cwd,
+   * The folder is what src/boards-list.mjs's `folderName` derives from a board's cwd,
    * crossing here exactly as a cue name always has: as argv[3], filtered before it
    * reaches this table at all. */
   { "round",     "Board",    NULL, "%s: a round is waiting.",   "A round is waiting." },

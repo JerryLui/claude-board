@@ -766,7 +766,7 @@ export function deleteBoard(id, home = boardHome()) {
  * sets; absent or unparseable only on a hand-edited or foreign-version file. A board that
  * states NEITHER answers `null`, and `pruneStore` below KEEPS it.
  *
- * That is the opposite of how src/indexpage.mjs's `stamp` treats an absent stamp (there,
+ * That is the opposite of how src/boards-list.mjs's `stamp` treats an absent stamp (there,
  * absent collates as oldest so it sorts last), and the difference is deliberate: sorting
  * has to put such a board somewhere, while deleting does not. "Older than the window" is
  * a claim, and a board that cannot state its age has not been shown to meet it. A
