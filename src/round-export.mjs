@@ -41,7 +41,7 @@ export const ROUND_DOWNLOAD_BUTTON = downloadButton('', 'Save this round as one 
  * the same. */
 export const HEAD_DOWNLOAD_BUTTON = downloadButton('head-download', 'Download round');
 
-/** The same control as an item of the phone header's ⋯ menu, for the round in
+/** The same control as an item of the ⋯ menu, for the round in
  * view; it stays open so a note on what it saved shows under it. */
 export const MENU_DOWNLOAD_BUTTON = downloadButton('corner-item', 'Download round', ' role="menuitem" data-keep-open');
 

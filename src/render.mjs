@@ -232,7 +232,8 @@ export function commentAndThemeItems() {
 
 /** The ⋯ button and its menu, which float in the top right corner at 560px
  * wide and under while the header scrolls away (src/styles.mjs), the header's
- * mark, '.back-to-index', floating in the left one. `items` is markup, each a
+ * mark, '.back-to-index', floating in the left one. Wider, a named page alone
+ * has them, last in its header. `items` is markup, each a
  * cornerItem or another role="menuitem" button; null draws a separator.
  * src/ui.mjs's wireCornerMenu wires it. */
 export function cornerMenu(items) {
@@ -3874,7 +3875,7 @@ export function renderRoundSection(board, roundN, commentsByBlock) {
   //
   // The label sits in the round's chip line, whose right end holds Download round
   // (src/round-export.mjs), sent or not: a round not yet sent saves a file that
-  // says so at its top.
+  // says so at its top. A named round has neither: both are in the corner menu.
   //
   // A named round draws its page's mark itself; one only read as a go page or a landing says
   // so here, and the header shows the mark for the round on screen (src/styles.mjs).
@@ -3882,7 +3883,7 @@ export function renderRoundSection(board, roundN, commentsByBlock) {
   const readAs = read && !named ? ` data-read="${read}"` : '';
   const asks = asksOnPages(round, blocksForRound);
   const lead = asks && blocksForRound.some(b => b.kind !== 'question');
-  const roundLabel = fullpage ? '' : `
+  const roundLabel = fullpage || page ? '' : `
   <div class="round-chips"><div class="round-label">${escHtml(label)}</div>${ROUND_DOWNLOAD_BUTTON}</div>`;
   return `
 <section class="round ${historical ? 'round-history' : 'round-open'}${current ? ' round-current' : ''}${page ? ' round-named' : ''}${asks ? ' round-asks' : ''}${lead ? ' asks-lead' : ''}"${page ? ` data-page="${page}"` : readAs} data-round="${roundN}" data-round-status="${historical ? 'sent' : 'open'}">${roundLabel}
@@ -4068,6 +4069,7 @@ export function renderBoardPage(board, { stageHtml = false, outline = null } = {
   const initialRoundOpenAwaited = roundIsAwaitedOpen(initialRound);
   const roundMeta = initialRoundOpenAwaited ? { text: '', title: '' }
     : pageBoardPillMeta(initialRound, NaN, fullpage, hasOpenRound(board));
+  const roundLine = `<span class="head-round-label">${escHtml(roundPageLabel(initialRoundInView, (initialRound && initialRound.title) || ''))}</span><span class="head-round-state">${escHtml(roundMeta.text)}</span>`;
   // Status alone, no `fullpage` and no clock -- the identical question
   // src/ui.mjs's refreshPages asks of `roundEntry(currentRound)` to toggle
   // `sent-page`, asked here so the class is on <body> in the served bytes
@@ -4155,7 +4157,7 @@ ${outlineShell(initialOutline)}
         ${namedMark('go')}${namedMark('landing')}
         <h1>${escHtml(board.title || 'Untitled board')}</h1>
         <div class="meta">${escHtml(board.thread)} · ${escHtml(board.id)}</div>
-        <div class="head-round"><span class="head-round-label">${escHtml(roundPageLabel(initialRoundInView, (initialRound && initialRound.title) || ''))}</span><span class="head-round-state">${escHtml(roundMeta.text)}</span></div>
+        <div class="head-round">${roundLine}</div>
       </div>
     </div>
     <div class="board-head-actions">
@@ -4171,6 +4173,7 @@ ${outlineShell(initialOutline)}
       ...commentAndThemeItems(),
       MENU_DOWNLOAD_BUTTON,
       null,
+      `<div class="corner-round" role="presentation">${roundLine}</div>`,
       cornerItem({ label: 'Board', copy: board.id }),
       cornerItem({ label: 'Thread', copy: board.thread }),
     ])}

@@ -3404,6 +3404,10 @@ wide `<table>` goes in a `<div class="scroll">`.
 
 ### Show
 
+The header over a named round has the board's title and its buttons alone: the board and thread ids, the
+round's number and title, and Download round stand in the corner menu, which such a round has at every
+width.
+
 A named round with a step to show has a **Show** button in the board's header, and in the corner menu
 on a phone; a round only read as a go page or a landing has none. Show fills the screen with one step
 at a time, the browser's full screen where it gives it and the whole window where not, on a served

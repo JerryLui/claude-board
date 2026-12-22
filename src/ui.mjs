@@ -166,7 +166,7 @@ export function trackDocWidth() {
   }
 }
 
-/** Wires the phone header's ⋯ menu (src/render.mjs's cornerMenu): ⋯ opens and
+/** Wires the ⋯ menu (src/render.mjs's cornerMenu): ⋯ opens and
  * closes it, calling `onOpen`, if given, each time it opens, by press or by key.
  * Arrow keys, Home and End move through its items as Tab does, Escape and a
  * press outside close it, and focus leaving it closes it. An item
@@ -6300,10 +6300,8 @@ export const ui = `
       var m = pageBoardPillMeta(cur, now, fullpage, !readonly && currentPageSendable());
       meta.textContent = m.text;
       meta.title = m.title;
-      var lineLabel = document.querySelector('span.head-round-label');
-      var lineState = document.querySelector('span.head-round-state');
-      if (lineLabel) lineLabel.textContent = roundPageLabel(currentRound, (cur && cur.title) || '');
-      if (lineState) lineState.textContent = m.text;
+      qsa('span.head-round-label').forEach(function (el) { el.textContent = roundPageLabel(currentRound, (cur && cur.title) || ''); });
+      qsa('span.head-round-state').forEach(function (el) { el.textContent = m.text; });
     }
     var asks = questionBlocks(board);
     outline.show(currentRound, function (n) {

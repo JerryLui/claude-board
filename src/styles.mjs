@@ -749,8 +749,7 @@ body.readonly .round-download, body.readonly [data-fs="download"] { display: non
    window: the stages carry theirs inside (src/kit.mjs, the same three widths), every
    other block takes them here. One soft light at the top wears the page's colour. */
 .round.round-named { gap: 0; container-type: inline-size; --page-gutter: 64px; margin-inline: calc(-1 * var(--space-5)); }
-.round-named > .round-chips { margin-inline: var(--space-5); }
-@media (min-width: 1440px) { .round.round-named { margin-inline: 0; } .round-named > .round-chips { margin-inline: 0; } }
+@media (min-width: 1440px) { .round.round-named { margin-inline: 0; } }
 .round-named[data-page="go"] { --page: var(--go); --page-soft: var(--go-soft); }
 .round-named[data-page="landing"] { --page: var(--land); --page-soft: var(--land-soft); }
 .round .block.bare, .round .block.bare:hover, .round .bare .block, .round .bare .block:hover { background: none; border: 0; border-radius: 0; padding: 0; box-shadow: none; }
@@ -766,7 +765,6 @@ body.readonly .round-download, body.readonly [data-fs="download"] { display: non
 .bare > .card-details > summary:hover { color: var(--page); }
 .bare-tools { position: absolute; z-index: 2; top: 12px; right: 12px; opacity: 0; pointer-events: none; }
 .bare-tools:focus-within, body.comment-mode .bare-tools { opacity: 1; pointer-events: auto; }
-.round-named .round-label { background: none; border: 0; padding: 0; letter-spacing: 0; text-transform: none; font-size: 13px; font-weight: 500; color: var(--muted); }
 .round-named .round-end .line { visibility: hidden; }
 body[data-round-page]::before { position: absolute; height: 560px; }
 body[data-round-page="go"]::before { background: radial-gradient(900px 460px at 14% -8%, var(--go-glow), transparent 72%); }
@@ -3248,9 +3246,41 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
 /* --- the phone header (ADR.md entries 40, 59, 152, 176): at 560px and under
    a round page's title and state line, and a home view's Flow and Boards
    switch, are page text that scrolls away, the mark and ⋯ float in the top
-   corners, and ⋯ holds the bar's controls. The state line and ⋯ draw nowhere
-   wider. --- */
+   corners, and ⋯ holds the bar's controls. Wider, the state line draws nowhere,
+   and ⋯ on a named page alone. --- */
 .head-round, .corner-more { display: none; }
+.head-round-state::before { content: "·"; padding: 0 5px; }
+.head-round-state:empty { display: none; }
+.corner-menu { z-index: 41; display: flex; flex-direction: column; padding: 4px; pointer-events: auto;
+  background: var(--panel); border: 1px solid var(--hairline); border-radius: var(--r-lg); box-shadow: var(--shadow-2); }
+.corner-menu[hidden], .corner-menu .corner-item[hidden] { display: none; }
+.corner-menu .corner-item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; margin: 0;
+  padding: 0 12px; font: inherit; font-size: 14px; font-weight: 500; line-height: 1.3; letter-spacing: 0;
+  text-align: left; color: var(--ink); background: none; border: 0; border-radius: var(--r-md); cursor: pointer; }
+.corner-menu .corner-item:hover, .corner-menu .corner-item:focus-visible { background: var(--panel-2); }
+.corner-menu .corner-item:disabled { opacity: 0.5; cursor: default; background: none; }
+.corner-menu .corner-item svg { flex: none; width: 16px; height: 16px; color: var(--ink-2); }
+.corner-menu .corner-item[aria-checked="true"], .corner-menu .corner-item[aria-checked="true"] svg { color: var(--accent); }
+.corner-menu .corner-item[aria-checked="true"]::after { content: "On"; margin-left: auto; font-size: 12px; font-weight: 600; }
+.corner-item-label { flex: none; }
+.corner-id-value { min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--muted); font: 12px ui-monospace, "SF Mono", Menlo, monospace; }
+.corner-sep { height: 1px; margin: 4px 8px; background: var(--hairline); }
+.corner-round { display: none; padding: 9px 12px; font-size: 13px; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
+
+/* a named page's header has the board's title and its buttons: what tells one round or
+   session from another stands in ⋯, at every width */
+body[data-round-page] .board-head .meta, body[data-round-page] .board-head .head-round { display: none; }
+body[data-round-page] .corner-more, body[data-round-page] .corner-round { display: block; }
+@media (width > 560px) {
+  body[data-round-page] .board-head-actions { margin-left: auto; }
+  .corner-more { position: relative; flex: none; }
+  .corner-more-btn { display: inline-flex; padding: 5px; color: var(--ink-2); background: var(--panel-2); border: 1px solid var(--hairline); border-radius: var(--r-pill); }
+  .corner-more-btn:hover, .corner-more-btn[aria-expanded="true"] { color: var(--ink); border-color: var(--hairline-2); }
+  .corner-menu { position: absolute; top: calc(100% + 8px); right: 0; width: 320px; }
+  /* the buttons these press stand beside it */
+  .corner-menu .corner-item[data-proxy] { display: none; }
+}
 @media (max-width: 560px) {
   :root { --head-clear: 64px; }
   /* a flip lands on the page's top, its title and state line in view */
@@ -3277,8 +3307,6 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
     color: var(--muted); font-size: 12px; line-height: 18px; white-space: nowrap; }
   .head-round-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .head-round-state { flex: none; }
-  .head-round-state::before { content: "·"; padding: 0 5px; }
-  .head-round-state:empty { display: none; }
   .board-head-actions { position: absolute; top: 0; right: 0; width: 1px; height: 1px; overflow: hidden; visibility: hidden; }
   body:not(.home-page) .round-chips { display: none; }
   body:not(.home-page):not(.page-board) .readonly-banner { margin-top: var(--space-2); margin-right: 44px; }
@@ -3303,23 +3331,8 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
   .corner-more { display: block; }
   .corner-more-btn { right: 8px; margin-right: env(safe-area-inset-right, 0px); cursor: pointer; }
   .corner-more-btn[aria-expanded="true"] { color: var(--ink); border-color: var(--hairline-2); }
-  .corner-menu { position: fixed; z-index: 41; top: 60px; right: 8px; display: flex; flex-direction: column;
-    margin-top: env(safe-area-inset-top, 0px); margin-right: env(safe-area-inset-right, 0px);
-    width: 248px; max-width: calc(100vw - 16px); padding: 4px; pointer-events: auto;
-    background: var(--panel); border: 1px solid var(--hairline); border-radius: var(--r-lg); box-shadow: var(--shadow-2); }
-  .corner-menu[hidden], .corner-menu .corner-item[hidden] { display: none; }
-  .corner-menu .corner-item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; margin: 0;
-    padding: 0 12px; font: inherit; font-size: 14px; font-weight: 500; line-height: 1.3; letter-spacing: 0;
-    text-align: left; color: var(--ink); background: none; border: 0; border-radius: var(--r-md); cursor: pointer; }
-  .corner-menu .corner-item:hover, .corner-menu .corner-item:focus-visible { background: var(--panel-2); }
-  .corner-menu .corner-item:disabled { opacity: 0.5; cursor: default; background: none; }
-  .corner-menu .corner-item svg { flex: none; width: 16px; height: 16px; color: var(--ink-2); }
-  .corner-menu .corner-item[aria-checked="true"], .corner-menu .corner-item[aria-checked="true"] svg { color: var(--accent); }
-  .corner-menu .corner-item[aria-checked="true"]::after { content: "On"; margin-left: auto; font-size: 12px; font-weight: 600; }
-  .corner-item-label { flex: none; }
-  .corner-id-value { min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    color: var(--muted); font: 12px ui-monospace, "SF Mono", Menlo, monospace; }
-  .corner-sep { height: 1px; margin: 4px 8px; background: var(--hairline); }
+  .corner-menu { position: fixed; top: 60px; right: 8px; width: 248px; max-width: calc(100vw - 16px);
+    margin-top: env(safe-area-inset-top, 0px); margin-right: env(safe-area-inset-right, 0px); }
 
   body.home-page .board-head { display: block; margin-bottom: var(--space-3);
     padding: calc(8px + env(safe-area-inset-top, 0px)) 44px var(--space-2); }
