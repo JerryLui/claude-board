@@ -3506,14 +3506,16 @@ send bar. A comment on a strip's screen follows that screen by its title, as it 
 - An amend changes a question or a commented block: that block's pick, note, defer and open comment
   box go, whether a tab was open or not. Queued comments and pictures stay, as in an open tab, and so
   does the answer to a question whose context alone changed.
-- 30 days have passed since the last change on the round.
-- The browser holds over 2,000,000 characters or 200 MB of pictures across all boards: rounds of
-  other boards go, the longest untouched first; over the pictures alone, only rounds that hold one.
-  A write the browser refuses makes room the same way.
+- 30 days have passed since the last change on the round, once a board, Flow, Boards or a front page
+  opens.
+- The browser holds over 2,000,000 characters or 200 MB of pictures across all boards when a board
+  opens: rounds of other boards go, the longest untouched first, and over the pictures alone only
+  rounds that hold one. A write the browser refuses makes room the same way.
 
 Storage that is off, full or refused never breaks the page: what cannot be kept lives in the tab
-alone, and the store's older copy of that field goes, so no reload brings back words since changed. A page round whose wait ended while no tab was open sends its kept comments when the page is
-next opened, as an open tab does at the deadline.
+alone, and the store's older copy of that field goes, so no reload brings back words since changed.
+A page round whose wait ended while no tab was open sends its kept comments when the page is next
+opened, as an open tab does at the deadline.
 
 ## Saved files (ADR 154)
 

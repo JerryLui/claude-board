@@ -6,6 +6,7 @@ import { faviconLink, markSvg } from './styles.mjs';
 import { STYLE_ASSET } from './assets.mjs';
 import { themeBootScript, themeToggle } from './theme.mjs';
 import { cameFromScript } from './came-from.mjs';
+import { tidyDraftsScript } from './drafts.mjs';
 import { BLANK_ICON, commentAndThemeItems, commentModeToggle, cornerMenu, cornerItem } from './render.mjs';
 import { trackDocWidth, wireCornerMenu, HOME_STORAGE_KEY } from './ui.mjs';
 import { copyText } from './copy.mjs';
@@ -1291,6 +1292,7 @@ ${faviconLink}
 <body class="home-page${outline ? ' has-outline' : ''}">
 ${outline ? `<div class="page-frame">\n${outlineShell(outline)}\n${shell}\n</div>` : shell}
 <script type="module">${indexScript}</script>
+<script>${tidyDraftsScript}</script>
 </body>
 </html>
 `;

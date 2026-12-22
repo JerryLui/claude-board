@@ -191,11 +191,13 @@ export function openDrafts(board, opts) {
     });
   }
 
+  /** Drops the rounds past their days, then the oldest of other boards past the limits;
+   * whether any went. */
   function trim() {
-    var chars = 0, bytes = 0;
+    var chars = 0, bytes = 0, went = false;
     var oldest = Date.now() - opts.days * 86400000;
     var live = roundsOldestFirst().filter(function (r) {
-      if (r.at < oldest) { r.keys.forEach(remove); return false; }
+      if (r.at < oldest) { r.keys.forEach(remove); went = true; return false; }
       chars += r.chars;
       bytes += r.bytes;
       return true;
@@ -206,7 +208,21 @@ export function openDrafts(board, opts) {
       r.keys.forEach(remove);
       chars -= r.chars;
       bytes -= r.bytes;
+      went = true;
     });
+    return went;
+  }
+
+  /** Deletes every stored picture no field of any board names. */
+  function sweep() {
+    inImages('readwrite', function (store) {
+      var keys = store.getAllKeys();
+      keys.onsuccess = function () {
+        var named = {};
+        fields().forEach(function (f) { f.images.forEach(function (img) { named[img.id] = true; }); });
+        keys.result.forEach(function (id) { if (!named[id]) store.delete(id); });
+      };
+    }).catch(function () { /* no store, nothing to sweep */ });
   }
 
   return {
@@ -302,16 +318,14 @@ export function openDrafts(board, opts) {
       });
     },
 
-    /** Deletes every stored picture no field of any board names. */
-    sweep: function () {
-      inImages('readwrite', function (store) {
-        var keys = store.getAllKeys();
-        keys.onsuccess = function () {
-          var named = {};
-          fields().forEach(function (f) { f.images.forEach(function (img) { named[img.id] = true; }); });
-          keys.result.forEach(function (id) { if (!named[id]) store.delete(id); });
-        };
-      }).catch(function () { /* no store, nothing to sweep */ });
-    },
+    sweep: sweep,
+
+    /** What a page that is no board does for the store: trims it, pictures too. */
+    tidy: function () { if (trim()) sweep(); },
   };
 }
+
+/** The whole script of a home page: what is past its days goes though no board is opened. The
+ * limits wait for a board page, which never trims the board it shows: a Send lands on a home
+ * page, and would lose there what waits on the board it left. */
+export const tidyDraftsScript = `(${openDrafts.toString()})(function () { return {}; }, { days: ${DRAFT_DAYS}, chars: Infinity, imageBytes: Infinity }).tidy();`;
