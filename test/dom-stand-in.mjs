@@ -1770,9 +1770,9 @@ export class StandInEventSource {
 
 // --- localStorage stand-in (src/theme.mjs) ---------------------------
 //
-// A plain Map-backed getItem/setItem/removeItem, string keys and values only --
-// the one thing src/theme.mjs's `themeBootScript` needs, and all it needs (it
-// never reads `.length`, iterates keys, or reacts to a 'storage' event). Belongs
+// A plain Map-backed getItem/setItem/removeItem, string keys and values only, which is
+// all src/theme.mjs's `themeBootScript` needs, with the `key`/`length` walk
+// src/drafts.mjs finds a board's drafts by. No 'storage' event. Belongs
 // here rather than inside one check file: another check needs the exact same
 // stand-in to prove a `file:` archive never touches it at all, and duplicating
 // it per check would risk the two copies drifting apart the way QUIRKS.md warns
@@ -1793,6 +1793,8 @@ export class StandInLocalStorage {
   getItem(key) { return this.map.has(key) ? this.map.get(key) : null; }
   setItem(key, value) { this.map.set(key, String(value)); }
   removeItem(key) { this.map.delete(key); }
+  key(i) { return [...this.map.keys()][i] ?? null; }
+  get length() { return this.map.size; }
   get size() { return this.map.size; }
 }
 

@@ -412,7 +412,7 @@ function isAttrSpace(c) {
  * stage's own getAttribute sees it. The first of a repeated name wins, as in a browser.
  * One pass: every index is visited once and a quoted value ends at an indexOf, so
  * nothing backtracks over attacker-supplied markup. */
-function attrValue(attrs, name) {
+export function attrValue(attrs, name) {
   if (!attrs) return null;
   const s = String(attrs);
   const n = s.length;

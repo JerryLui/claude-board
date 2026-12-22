@@ -28,9 +28,7 @@ const SHOTS = process.env.CLAUDE_BOARD_KIT_SHOTS || null;
 const WIDTHS = [390, 820, 1288, 1600];
 
 function boardNamed(page, blocks) {
-  const board = createBoard({ title: 'Lost books', blocks: blocks.map(({ id: _id, ...b }) => b) });
-  board.rounds[0].page = page;
-  return board;
+  return createBoard({ title: 'Lost books', blocks: blocks.map(({ id: _id, ...b }, i) => (i ? b : { ...b, page })) });
 }
 
 /** Runs `fn` with an `inStage(expr, more)` that reads the stage holding `selector`. */

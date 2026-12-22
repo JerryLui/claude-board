@@ -49,7 +49,7 @@ import { trackBar, trackLine, holderChip, trackHref } from './track-bar.mjs';
 import { resolveComments, stripDaemonOnly } from './board.mjs';
 import { buildSteps, stepsToPath, pathToSteps, resolveSteps, videoIdentity, videoSecond } from './anchor.mjs';
 import { kitStyle, kitClient, STAGE_KEYS } from './kit.mjs';
-import { nameOfRound } from './round-name.mjs';
+import { nameOfRound, PAGE_NAMES } from './round-name.mjs';
 import { grammarFor, Prism } from './vendor/prism/index.mjs';
 import { MERMAID_ASSET } from './vendor/mermaid/index.mjs';
 import {
@@ -3083,9 +3083,6 @@ export function buildStageSrcdoc(block, page = null) {
  * from JSON, posted or stored, can carry it: holdStages alone sets it, on a view of
  * the board built for one push. */
 const HELD_STAGE = Symbol('held stage');
-
-/** What a post can name its round. */
-const PAGE_NAMES = ['go', 'landing'];
 
 /** An html stage's frame. `data-sha` names its content by the block's stored `sha`
  * (src/board.mjs), and is what src/ui.mjs keys on to keep a live frame through a push

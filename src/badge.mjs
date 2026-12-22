@@ -195,6 +195,16 @@ export function roundIsAwaited(board, r) {
   return questionBlocks(board).some(q => q.round === r.n);
 }
 
+/** A round still waiting on the PM: open (neither sent nor abandoned) and one that asks for
+ * an answer, by a question in it or by a wait it was minted with. A round that only shows
+ * something stays open for good and asks nothing. A tab card reads needs-you by the same
+ * rule (src/sessions.mjs). */
+export function roundWantsAnswer(round, questions) {
+  if (round.status !== 'open') return false;
+  if (round.awaitDeadline) return true;
+  return questions.some(q => q.round === round.n);
+}
+
 // The other half of the flag above: `mintAwait` (src/board.mjs) stamps
 // `awaited: true` when the round is born, and THIS is what unstamps it when the
 // wait it describes dies of its own deadline. Without it `awaited` was write-once

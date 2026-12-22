@@ -19,9 +19,8 @@ const PICTURE = '<p>A picture of the shelf</p>';
 
 /** A board whose only round holds `blocks` and, with `page`, is named it. */
 function boardOf(blocks, page, title = 'Lost books') {
-  const board = createBoard({ title, blocks: posted(blocks) });
-  if (page) board.rounds[0].page = page;
-  return board;
+  const [first, ...rest] = posted(blocks);
+  return createBoard({ title, blocks: [page ? { ...first, page } : first, ...rest] });
 }
 const sectionOf = (board, n = 1) => renderRoundSection(board, n, groupCommentsByBlock([]));
 const parsed = html => parseHTML(`<!doctype html><html><body>${html}</body></html>`);

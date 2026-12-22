@@ -23,6 +23,8 @@ packet's `resolved`, redundant beside `lost`) is the shape of that exception.
 | `bin/menubar.m` | the bundle's `--menubar` mode: the macOS status item, forked beside the daemon as a second child of the launcher (ADR 72) |
 | `src/store.mjs` | board and mission JSON persistence: read, write, list, search, prune |
 | `src/board.mjs` | the model: id minting, block normalisation, rounds, packet assembly |
+| `src/round-name.mjs` | `nameOfRound`: whether a round is a go page or a landing, by the name its post gave it or, without one, by what it asks and how its title ends. Pure and self-contained, so a page's script can carry it |
+| `src/mission-pages.mjs` | what each round holds by name (pictures, parts, how it stands) for the board summaries, and `missionPages`: a mission's go page, landings, pictures, questions and rounds over every board it links. Pure |
 | `src/markdown.mjs` | markdown -> HTML + anchor extraction; runs in node and in the browser |
 | `src/anchor.mjs` | element-level (`dom`/`mermaid`) anchor path and hint logic, pure. `src/ui.mjs` carries a duplicate as plain functions, since the served page has no import graph at runtime |
 | `src/resolve.mjs` | content-by-reference resolution and sha snapshotting |
@@ -146,7 +148,7 @@ board = {
   cwd,                              // project directory of the session that owns the thread
   createdAt, updatedAt,             // ISO 8601
   state,                            // 'open' | 'submitted' | 'discuss' | 'timeout'
-  rounds: [ { n, postedAt, status, sentAt, title, action?, awaited, awaitDeadline, movingDeadline?, abandonedAt?, reopenedAt?, declined? } ],
+  rounds: [ { n, postedAt, status, sentAt, title, page?, action?, awaited, awaitDeadline, movingDeadline?, abandonedAt?, reopenedAt?, declined? } ],
                                      // status: 'open' | 'sent' | 'abandoned'
   blocks: [ Block ],                // every block of every round, in display order
   answers: { [questionBlockId]: Answer },
@@ -189,6 +191,28 @@ a non-empty one on every call. `createBoard` seeds round 1's from the board titl
 takes the post's (falling back to the board title), and `amendRound` may refine the open round's
 but never blanks it. `src/render.mjs` renders it in the round heading: `Round 2 · fix/some-branch`,
 plus ` · sent` once the round is out.
+
+**Round `page`** is `'go'` (a go page: the plan the reviewer signs off before a build) or
+`'landing'` (the finished work before its merge), stored when the post named its round and absent
+otherwise. On the wire it is a field of a block (`POST /api/board`, below), and no stored block
+keeps it. An amend that names no page keeps the round's; one that names a page sets it.
+
+A round that stores none is read, whenever it was posted (`nameOfRound`, `src/round-name.mjs`): it
+is a go page when a question in it carries `action: 'fire'`, a landing when one carries `'merge'`,
+and else by its title's end: `: ready to build` or `: building` for a go page, `landing brief` for
+a landing, with a number, a short note after a comma or one in brackets behind it (`landing brief
+2, your preview`). `named` is true only for a stored `page`, so a reader can tell the two apart.
+
+`missionPages(mission, summaries)` (`src/mission-pages.mjs`) reads every round of every board a
+mission links, each once, as `{ go, landings, pictures, questions, rounds }`. A round there has
+`board`, `n`, `href` (`/b/<board>#round:<n>`), `title`, `postedAt`, `sentAt`, `page`, `named`,
+`asks`, `open`, `answered`, `waiting`, `pictures` (`[{ name, block }]`) and `parts` (`[name]`).
+`go` is the newest go page; `landings` run oldest first, each with `landing`, its number in the
+mission, and `brief`, its number in that landing: a brief whose title is numbered 2 or up, or one
+posted before the last landing on the same work got its yes, belongs to that landing. A part is a
+stage's `data-part` or the title of a block that is no stage. A picture is a strip's shot, a
+diagram, a rendered option or compare side, a titled stage beside a question, or a `figure` with an
+`aria-label` in a stage, whose name ends at the label's first full stop.
 
 **Round `awaited` / `awaitDeadline`** (ADR 45, 47, 157; CONTEXT.md "Awaited"). `awaited` is a
 boolean, always present on a round minted by `createBoard` or `addRound`: `true` when the
@@ -1232,6 +1256,11 @@ amend never mints one, so `wait` on an amending post is inert (the round it woul
 already stamped `awaited` when it was first minted, per the paragraph above naming
 `awaited`/`awaitDeadline`). It sets `round.awaited` together with the question-block check
 already run on the same blocks: see "Round `awaited` / `awaitDeadline`" above.
+
+**`page` on a top-level block names the round** (`'go'` or `'landing'`, "Round `page`" above). It
+rides on a block, by custom the first, because every shim passes a block's fields on as it got
+them, so one started before the field posts a named page too. Any other value, or two different
+names in one post, is a **400** and nothing is written; the same name on several blocks is one name.
 
 **`mission` (a stored mission's key, either form) links the board to that mission** (ADR 123,
 169): the daemon appends `{ id, url, at }` to the mission's `boards`, `url` the one this post's
@@ -3259,6 +3288,42 @@ wide `<table>` goes in a `<div class="scroll">`.
 <div class="folds"><details class="fold"><summary>The checklist <small>14 lines</small></summary>
   <div class="text"><ul><li>…</li></ul></div></details></div>
 ```
+
+## Unsent answers (the browser's own copy)
+
+What a reviewer makes on a served board page and has not sent is kept in that browser as it is made
+(`src/drafts.mjs`), and stands there again after a reload, a closed tab or a visit to another board.
+Nothing of it reaches the daemon before Send, and no page asks before it is left. A `file://`
+archive keeps and reads none. Storage belongs to one address: the board opened over its away name
+keeps its own copy, apart from the one at `127.0.0.1`.
+
+**What is kept, one `localStorage` key per field**, `cb-draft:<board>:<round>:<kind>:<id>`, written
+when that field changes: `pick` (a choice, a list of them, a text answer or a rank order), `note` and
+`defer` by question id; `comment`, one queued comment, by its queue id; `form`, a comment box still
+open with text or a picture in it, its anchor included, by block id; `images`, by composer
+(`note:<id>`, `answer:<id>`, `comment:<id>`). The bytes of a pasted picture are a row in IndexedDB
+(`cb-drafts`, store `images`), named by id from the `images` or `comment` field holding it, and a row
+no field names is deleted at the next page load. Two tabs on one board write only the fields they
+change, so the later change to a field wins and neither erases the other's.
+
+**When it comes back**: text before the page is wired, through the variables a push re-renders from,
+so chips, counts, pins and the queue agree. Pictures land a moment later, and a Send or an Add
+pressed before then waits for them, three seconds at most. One the browser let go of is said in the
+send bar. A comment on a strip's screen follows that screen by its title, as it does in an open tab.
+
+**When it is dropped**:
+- The round is sent, by this tab, another, or a relay. An `abandoned` round still takes a Send, so
+  it keeps what was made on it.
+- An amend changes a question or a commented block: that block's pick, note, defer and open comment
+  box go, whether a tab was open or not. Queued comments and pictures stay, as in an open tab, and so
+  does the answer to a question whose context alone changed.
+- 30 days have passed since the last change on the round.
+- The browser holds over 2,000,000 characters or 200 MB of pictures across all boards: rounds of
+  other boards go, the longest untouched first. A write the browser refuses makes room the same way.
+
+Storage that is off, full or refused never breaks the page: what cannot be kept lives in the tab
+alone. A page round whose wait ended while no tab was open sends its kept comments when the page is
+next opened, as an open tab does at the deadline.
 
 ## Saved files (ADR 154)
 
