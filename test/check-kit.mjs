@@ -11,7 +11,7 @@ import { kitStyle, STAGE_KEYS } from '../src/kit.mjs';
 import { buildSteps, resolveDomAnchor, stepsToPath, extractHint } from '../src/anchor.mjs';
 import { parseHTML, StandInEvent } from './dom-stand-in.mjs';
 import { check, finish, pageHarness } from './support.mjs';
-import { goBlocks, landingBlocks, COMMAND } from './fixtures/kit-pages.mjs';
+import { goBlocks, landingBlocks, pictureStrip, COMMAND } from './fixtures/kit-pages.mjs';
 
 const { loadBoard, loadBoardWithEventSource, enableCommentMode, withFetchCapture, click, computed } = await pageHarness();
 const posted = blocks => blocks.map(({ id: _id, ...block }) => block);
@@ -62,13 +62,18 @@ check('a round only read as a go page from its title keeps, byte for byte, the m
   assert.equal(parsed(read).querySelectorAll('.bare, .round-named, [data-kit], [data-page]').length, 0);
 });
 
-check('the kit is in the top-level stages of a named round, in that page\'s colour, and in no other stage', () => {
+check('the kit is in the top-level stages of a named round and in its strip\'s pictures drawn with it, in that page\'s colour, and in no other stage', () => {
   const board = boardOf([{ kind: 'html', html: '<p>The page</p>' }, strip, asks], 'go');
   applySubmit(board, { action: 'send', answers: [], comments: [] }, 1);
   addRound(board, { title: 'Later', blocks: [{ kind: 'html', html: '<p>The page</p>' }, asks] });
   const kitted = n => srcdocs(parsed(sectionOf(board, n))).map(s => s.includes(kitStyle('go')));
-  assert.deepEqual(kitted(1), [true, false, false, false], 'the page itself, not the strip\'s pictures nor a question\'s');
+  assert.deepEqual(kitted(1), [true, false, false, false], 'the page itself, no screen that is no picture of the kit\'s, nor a question\'s');
   assert.deepEqual(kitted(2), [false, false]);
+  const shots = pictureStrip();
+  const pictures = page => parsed(sectionOf(boardOf([{ kind: 'html', html: '<p>The page</p>' }, shots], page)));
+  assert.deepEqual([...pictures('landing').querySelectorAll('.strip-shot iframe')].map(f => [f.hasAttribute('data-kit') && f.getAttribute('title'), f.getAttribute('srcdoc').includes(kitStyle('landing'))]),
+    [['The shelf', true], ['The shelf, before', true], [false, false]], 'a screen that draws itself keeps its own look');
+  assert.deepEqual(srcdocs(pictures(null)).filter(s => s.includes('<style data-kit>')), [], 'and a round with no name gives none');
   board.rounds[0].page = 'landing';
   assert.equal(srcdocs(parsed(sectionOf(board, 1)))[0].includes(kitStyle('landing')), true);
   assert.notEqual(kitStyle('go'), kitStyle('landing'));
@@ -290,7 +295,7 @@ check('a key pressed in a stage is reported, but not from a field, with a modifi
   assert.deepEqual(heard, ['ArrowLeft', 't']);
 });
 
-check('every class the protocol\'s kit samples use is one the kit draws, and no sample carries a style or a script', () => {
+check('every class the protocol\'s kit samples use is one the kit draws, and no sample carries a style but a mark\'s place, or a script', () => {
   const text = readFileSync(new URL('../PROTOCOL.md', import.meta.url), 'utf8');
   const kit = text.slice(text.indexOf('\n## The page kit\n'), text.indexOf('\n## Saved files'));
   const samples = [...kit.matchAll(/```html\n([\s\S]*?)```/g)].map(m => m[1]).join('\n');
@@ -298,7 +303,9 @@ check('every class the protocol\'s kit samples use is one the kit draws, and no 
   assert.ok(classes.size > 30, `the samples hold ${classes.size} classes`);
   const css = kitStyle('go');
   assert.deepEqual([...classes].filter(c => !new RegExp(`\\.${c}(?![\\w-])`).test(css)), []);
-  assert.doesNotMatch(samples, /\sstyle=|<style|<script/);
+  const marks = / class="(?:box|pointer (?:right|left))" style="(?:(?:left|top|width|height):[\d.]+%;?)+"/g;
+  assert.equal(samples.match(marks).length, 2, 'a mark on a picture says where it stands');
+  assert.doesNotMatch(samples.replace(marks, ''), /\sstyle=|<style|<script/);
 });
 
 finish('kit');

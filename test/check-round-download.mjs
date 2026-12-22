@@ -21,8 +21,8 @@ import { buildRoundPushPayload } from '../src/server.mjs';
 import { decisionRows, exportDocument, exportFileName, printScale, stageOwnSource, mockDocument, STAGE_MARGIN_RESET } from '../src/round-export.mjs';
 import { MERMAID_ASSET, MERMAID_SOURCE } from '../src/vendor/mermaid/index.mjs';
 import { parseHTML, StandInEvent } from './dom-stand-in.mjs';
-import { goBlocks, landingBlocks } from './fixtures/kit-pages.mjs';
-import { kitFile, kitFileStyle, kitPalettes } from '../src/kit.mjs';
+import { goBlocks, landingBlocks, pictureStrip } from './fixtures/kit-pages.mjs';
+import { kitFile, kitFileStyle, kitPalettes, kitStyle } from '../src/kit.mjs';
 import { interFaces } from '../src/styles.mjs';
 import { check, finish, flush, pageHarness, waitFor } from './support.mjs';
 
@@ -353,6 +353,27 @@ await check('a saved go page is its page: the board and the round on one line, n
     [[`LR, ${ink}`, `LR, ${ink}`, `TB, ${ink}`], [`LR, ${ink}`, `LR, ${ink}`, `TB, ${ink}`], [`as sent, ${ink}`]], 'drawn, none left as its source');
   assert.deepEqual([...new Set(html.match(/id="cb-kit-diagram-\d+"/g))].length, 7, 'each under an id of its own');
   assert.deepEqual([configs.length, configs.filter(config => 'securityLevel' in config)], [7, []], 'the engine\'s own strict one holds in the board\'s origin');
+});
+
+await check('a landing\'s pictures drawn with the kit are in its file as its stages are, a screen that draws itself in a frame; one saved alone keeps the kit\'s rules', async () => {
+  const board = namedBoard('landing', [landingBlocks()[0], pictureStrip()]);
+  const { file } = await savedRound(board, 'dark');
+  const shots = file.querySelectorAll('.strip-shot');
+  assert.deepEqual(shots.map(s => [s.querySelectorAll('.kit-page figure.shot img').length, s.querySelectorAll('iframe').length]), [[2, 0], [0, 1]]);
+  const marked = shots[0].querySelector('template');
+  assert.equal(marked.querySelector('style').textContent, kitFileStyle(kitFile, 'landing', 'dark'));
+  assert.equal(marked.querySelectorAll('.box, .pointer').length, 2, 'its marks with it');
+
+  const stubs = savingStubs('');
+  try {
+    const document = loadSaving(renderBoardPage(board), stubs);
+    press(document.querySelector('.strip-shot-current .pull-out'));
+    press(document.querySelector('.fs-bar [data-fs="download"]'));
+    await waitFor(() => stubs.saved.length && stubs.saved[0].name, { what: 'the picture\'s file' });
+    assert.equal(await stubs.saved[0].blob.text(), HEAD + kitStyle('landing') + pictureStrip().shots[0].after.html);
+  } finally {
+    stubs.restore();
+  }
 });
 
 await check('a graph on the page\'s own ground is in a dark file twice, in the page\'s ink for the screen and in the light one for paper, and in a light file once; one the library cannot draw stays as its source', async () => {

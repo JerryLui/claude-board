@@ -75,6 +75,16 @@ export const goBlocks = () => [
   question('go-ask', null, 'Start the build?', ['Fire', 'Hold']),
 ];
 
+const drawing = (width, height) => `data:image/svg+xml;base64,${Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="#fff"/></svg>`).toString('base64')}`;
+const shot = (caption, width, height, marks = '', more = '') => ({ kind: 'html', html: `<!doctype html><html lang="en"><head><title>The shelf</title></head><body><figure class="shot">${caption}<div class="frame"><img src="${drawing(width, height)}" alt="The shelf" width="${width}" height="${height}">${marks}</div>${more}</figure></body></html>` });
+
+/** A landing's strip of pictures drawn with the kit, the last screen a page with a look of its own. */
+export const pictureStrip = () => ({ id: 'land-pictures', kind: 'strip', title: 'Pictures', shots: [
+  { title: 'The shelf', after: shot('<figcaption><span class="tag k">Changed</span><b>After</b><span>The shelf, open</span></figcaption>', 1600, 800,
+    '<span class="box" style="left:10%;top:20%;width:50%;height:25%"></span><span class="pointer right" style="left:70%;top:50%;width:3%"></span>', '<p class="note">Taken on a copy of the shelf.</p>'), before: shot('', 1600, 800) },
+  { title: 'The desk', after: { kind: 'html', html: '<style>body{background:#ffffff;color:#111111}figure{margin:0}</style><figure class="lone"><p>The desk</p></figure>' } },
+] });
+
 export const landingBlocks = () => [
   html('land-top', 'The result', `<header class="hero" data-part="Top" data-bit="The result"><div><p class="kind">Landing <small>second brief</small></p><h1>A lost book no longer blocks the shelf</h1><p class="lead">It is built the way you agreed, with one change.</p></div>
   <ul class="verdicts"><li class="mine" data-own><b>1 thing only you can clear</b><p>The release, right below</p></li><li class="good"><b>All 3 examples shown</b><p>On a copy of every shelf</p></li><li class="warn"><b>1 thing changed</b><p>Since you said go</p></li><li class="bad"><b>1 check is red, not because of this</b><p>Another change fails the same way.</p></li></ul></header>
