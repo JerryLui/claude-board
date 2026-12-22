@@ -60,7 +60,7 @@ export function roundHasCommentable(blocks) {
     if (!b) return false;
     if (b.kind === 'html' || b.kind === 'mermaid') return true;
     if (b.kind === 'question') {
-      return (b.context || []).some(visit) || (b.options || []).some(o => visit(o.block));
+      return (b.context || []).some(visit) || (b.options || []).some(o => visit(o.block)) || visit(b.today);
     }
     if (b.kind === 'compare') {
       return visit(b.left && b.left.block) || visit(b.right && b.right.block);

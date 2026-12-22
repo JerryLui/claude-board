@@ -177,7 +177,7 @@ check('a push disarms the send guard, so the button can never keep naming a coun
   });
   const { document, es } = loadBoardWithEventSource(renderBoardPage(board));
   const sendBtn = document.getElementById('send-btn');
-  assert.equal(sendBtn.textContent, 'Send', 'setup failure: Send must start with its ordinary label');
+  assert.equal(sendBtn.textContent, 'Send 0 of 1', 'setup failure: Send must start with its ordinary label');
 
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({}) });
@@ -193,7 +193,7 @@ check('a push disarms the send guard, so the button can never keep naming a coun
     globalThis.fetch = originalFetch;
   }
 
-  assert.equal(sendBtn.textContent, 'Send', 'the amend added a question, so the armed label is a lie: it must be back to its ordinary state');
+  assert.equal(sendBtn.textContent, 'Send 0 of 2', 'the amend added a question, so the armed label is a lie: it must be back to its ordinary state');
   assert.equal(sendBtn.classList.contains('warn'), false, 'and the warning treatment must go with it');
   assert.equal(document.querySelectorAll('.flagged').length, 0, 'and the ring on the question it flagged');
 });

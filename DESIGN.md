@@ -466,7 +466,9 @@ left edge still on the column. Inside a card:
   the Defer row sit under them at that width, and its context panel takes the right half, tables at
   their natural width. A question with no panel keeps the same columns, the second empty, so every
   question's options read at one width. A question whose options or context hold a stage keeps one
-  full-width column, its context over its options (ADR 26).
+  full-width column, its context over its options (ADR 26). That holds in a go page's and a landing's
+  flow: any other round that asks takes the window instead, the question in a column of 340 to 440px
+  and its pictures in the rest, down to the window's foot (PROTOCOL.md "A round that asks").
 - A diagram narrower than its panel sits in its middle; a picture opens full size from its corner
   Pull-out (ADR 120).
 

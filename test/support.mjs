@@ -841,16 +841,18 @@ async function buildPageHarness() {
    * client's own `typeof` guard skips the stream), `theme` (run src/theme.mjs's
    * `themeBootScript` first, as the page does), `finish` (call `document.finishParsing()` after,
    * which wires anything waiting for the document to finish loading), `mermaid` (set as
-   * `window.mermaid`), `storage` (set as `window.localStorage`), `indexedDB` (set as
+   * `window.mermaid`), `storage` (set as `window.localStorage`), `session` (set as
+   * `window.sessionStorage`), `indexedDB` (set as
    * `window.indexedDB`), `script` (run instead of `ui`). */
   function loadBoard(html, opts = {}) {
     // A positional protocol ('file:') would destructure to nothing and load the LIVE page.
     assert.ok(opts && typeof opts === 'object', 'loadBoard takes an options object, as in loadBoard(html, { protocol: \'file:\' })');
-    const { protocol = 'http:', location, EventSource, theme = false, finish = false, mermaid, storage, indexedDB, script = ui } = opts;
+    const { protocol = 'http:', location, EventSource, theme = false, finish = false, mermaid, storage, session, indexedDB, script = ui } = opts;
     const document = parseHTML(html);
     const window = document.defaultView;
     if (mermaid) window.mermaid = mermaid;
     if (storage) window.localStorage = storage;
+    if (session) window.sessionStorage = session;
     if (indexedDB) window.indexedDB = indexedDB;
     const loc = location || { protocol };
     if (theme) new Function('document', 'window', 'location', 'EventSource', themeBootScript)(document, window, loc, undefined);

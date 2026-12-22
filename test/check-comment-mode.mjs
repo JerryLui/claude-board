@@ -1794,7 +1794,7 @@ check('comment mode: clicking a locked multi-select option and a locked variant 
   // for the variant widget -- see test/check-pure.mjs's
   // choose-between-rendered-variants checks for the same shape).
   const multiVariantBoard = createBoard({
-    title: 'Ticket 02 -- the Notice, on the other option widgets',
+    title: 'The Notice, on the other option widgets: ready to build',
     blocks: [
       { kind: 'question', prompt: 'Pick any', widget: 'multi', options: [{ label: 'Alpha' }, { label: 'Beta' }] },
       {

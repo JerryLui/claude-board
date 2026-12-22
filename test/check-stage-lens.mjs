@@ -35,6 +35,9 @@
 // frame carrying the same document, given a real box by the stylesheet, with no
 // rule making it inert -- and the last mile belongs to a browser.
 
+// The rounds here that ask are go pages by their title: a go page keeps its questions in its
+// flow, each picture folding there and each mock an option's own card. A round that asks and
+// is no such page is test/check-question-page.mjs's.
 import assert from 'node:assert/strict';
 import { createBoard, addRound, applySubmit } from '../src/board.mjs';
 import { renderBoardPage, renderRoundSection, groupCommentsByBlock } from '../src/render.mjs';
@@ -64,7 +67,7 @@ const MOCK = '<div class="mock" style="height: 2000px"><button>Send</button>'
 // exercises, the same way QUIRKS.md records it deciding which return path an
 // `ask` fixture exercises.
 const board = createBoard({
-  title: 'SPEC_STAGES -- the stage lens',
+  title: 'SPEC_STAGES -- the stage lens: ready to build',
   blocks: [{ kind: 'html', html: MOCK }, { kind: 'markdown', text: 'context, so this board is not a page board' }],
 });
 const blockId = board.blocks[0].id;
@@ -95,7 +98,7 @@ function openStageLens(document) {
  * by design and the lens is the only place it becomes usable. */
 function variantBoard() {
   return createBoard({
-    title: 'SPEC_STAGES -- a variant option opens in the lens',
+    title: 'SPEC_STAGES -- a variant option opens in the lens: ready to build',
     blocks: [{
       kind: 'question',
       prompt: 'Which mockup?',
@@ -129,7 +132,7 @@ function everyPlacementBoard() {
     right: { label: 'After', block: { kind: 'markdown', text: 'the after, in words' } },
   });
   return createBoard({
-    title: 'the Pull-out, everywhere a stage or a diagram can sit',
+    title: 'the Pull-out, everywhere a stage or a diagram can sit: ready to build',
     blocks: [
       { kind: 'html', html: MOCK },
       { kind: 'mermaid', text: DIAGRAM },
@@ -852,7 +855,7 @@ check('the standalone stage stays where it was rendered while the lens is open, 
 /** A two-option variants board, both options html so either can be opened. */
 function twoOptionBoard() {
   return createBoard({
-    title: 'SPEC_STAGES -- picking from the lens',
+    title: 'SPEC_STAGES -- picking from the lens: ready to build',
     blocks: [{
       kind: 'question',
       prompt: 'Which mockup?',
@@ -1031,7 +1034,7 @@ check('Show full height stays live in a read-only archive: not disabled, and it 
 
 check('Show full height stays live on a round that has just gone to history, while the round\'s answers lock (ablation: drop the stage-fold-toggle carve-out from staysLive and the sent-round pass disables it)', () => {
   const board = createBoard({
-    title: 'a stage on a sent round',
+    title: 'a stage on a sent round: ready to build',
     blocks: [{ kind: 'html', html: MOCK }, { kind: 'question', prompt: 'Ship it?', widget: 'single', options: [{ label: 'Yes' }, { label: 'No' }] }],
   });
   const { document, es: source } = loadBoardWithEventSource(renderBoardPage(board));

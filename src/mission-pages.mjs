@@ -10,7 +10,7 @@ import { stageMarks } from './stage-marks.mjs';
 /** The pictures and parts of one round's top-level `blocks`, in display order.
  *
  * A picture is `{ name, block }`, `block` the id of the block drawing it: a strip's shot, a
- * diagram, a rendered option or compare side, a titled stage beside a question, a named
+ * diagram, a rendered option or compare side, a question's `today`, a titled stage beside a question, a named
  * figure inside a stage. One nobody named is numbered by what it is ("Graph 2"). A part is a
  * name: a stage's own parts, or the title of a block that is no stage. */
 function roundContents(blocks) {
@@ -39,6 +39,7 @@ function roundContents(blocks) {
     if (b.kind === 'question') {
       for (const c of b.context || []) visit(c, false);
       for (const o of b.options || []) drawn(o?.block, o?.label);
+      drawn(b.today, 'Today');
     }
     if (b.kind === 'compare') {
       for (const side of [b.left, b.right]) drawn(side?.block, [b.title, side?.label].filter(Boolean).join(': '));

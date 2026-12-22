@@ -1843,7 +1843,7 @@ check('resolveComment: a dom anchor rooted at an html block\'s own SECTION (a cl
 
 check('a comment anchored on a question\'s answer state is reported lost, before and after the Send that answers it: the chip sits in the card head, which is chrome', () => {
   const board = createBoard({
-    title: 'U1',
+    title: 'U1: ready to build',
     blocks: [{ kind: 'question', prompt: 'Ship it?', widget: 'single', options: [{ label: 'Yes' }, { label: 'No' }] }],
   });
   const qid = board.blocks[0].id;
@@ -1872,7 +1872,7 @@ check('a comment anchored on a question\'s answer state is reported lost, before
 
 check('a rank re-order that moves a prefix-colliding option under a pinned ref reports the pin lost, never resolved onto the wrong option', () => {
   const board = createBoard({
-    title: 'U2',
+    title: 'U2: ready to build',
     blocks: [{ kind: 'question', prompt: 'Rank', widget: 'rank', options: [{ label: 'Ship it' }, { label: 'Ship it later' }, { label: 'Drop it' }] }],
   });
   const rid = board.blocks[0].id;
@@ -2320,11 +2320,11 @@ check('a page board neither strips nor rewrites the artifact -- same srcdoc byte
 
 check('a post carrying a question, or any second block, renders exactly as a board does today -- column, card, card head, lens control and send bar', () => {
   const withQuestion = createBoard({
-    title: 'artifact + question',
+    title: 'artifact + question: ready to build',
     blocks: [{ kind: 'html', html: PAGE_ARTIFACT }, { kind: 'question', prompt: 'Ship it?', widget: 'single', options: [{ label: 'Yes' }] }],
   });
   const { document, body, shell, head, frame, sendBar } = renderedPage(withQuestion);
-  assert.equal(body.className, '', 'an ordinary board carries no page-board class');
+  assert.equal(body.className, 'has-outline', 'an ordinary board carries no page-board class');
   assert.equal(resolveComputedProperty(styles, shell, true, 'max-width'), '2560px', 'the artifact is back in the column, which runs as wide as the window up to 2560px');
   assert.equal(resolveComputedProperty(styles, head, true, 'position'), 'sticky');
   assert.equal(resolveComputedProperty(styles, frame, true, 'height'), '320px', 'and the stage is back at its ordinary placeholder, to fit its content from its first report (ADR.md entry 119)');
@@ -2389,7 +2389,7 @@ function resolvedAtWindow(sheet, el, prop) {
 // rendered block, whose width is the whole point, is capped at either width.
 check("from a 1440px window a round's cards sit in one centred 1100px column and its prose fills them; under it prose keeps the old column's line -- a page board's Tray keeps its own width", () => {
   const board = createBoard({
-    title: 'measure',
+    title: 'measure: ready to build',
     blocks: [
       { kind: 'markdown', text: 'Prose.\n\n- an item\n\n1. a step\n\n> a quote\n\n## A heading\n\n##### A small heading\n\n###### A smaller heading\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\n```js\nconst x = 1;\n```\n\n---' },
       { kind: 'html', html: PAGE_ARTIFACT },
@@ -2876,7 +2876,7 @@ check('a sent round renders as history with its prompt, choice and note still re
   addRound(board, { blocks: [{ kind: 'question', prompt: 'Round 2 question', widget: 'single', options: [{ label: 'A' }, { label: 'B' }] }] });
 
   const markup = renderedMarkup(renderBoardPage(board));
-  assert.ok(/<section class="round round-history" data-round="1" data-round-status="sent">/.test(markup));
+  assert.ok(/<section class="round round-history round-asks" data-round="1" data-round-status="sent">/.test(markup));
   assert.ok(markup.includes('Round 1 question'), 'the sent round\'s prompt must still be readable');
   assert.ok(markup.includes('first round note'), 'the sent round\'s note must still be readable');
   // the answer is "still readable" specifically as the selected choice, not just
@@ -2886,7 +2886,7 @@ check('a sent round renders as history with its prompt, choice and note still re
 
   // The newest round also carries 'round-current': it is the page the board
   // opens on (ADR.md entry 42), and the stylesheet displays only that one.
-  assert.ok(/<section class="round round-open round-current" data-round="2" data-round-status="open">/.test(markup));
+  assert.ok(/<section class="round round-open round-current round-asks" data-round="2" data-round-status="open">/.test(markup));
   assert.ok(markup.includes('Round 2 question'), 'the still-open round must render live on the page the board opens on');
 });
 
@@ -2900,7 +2900,7 @@ check('interactive controls inside a history round are rendered disabled, so a l
   addRound(board, { blocks: [{ kind: 'markdown', text: '# more' }] });
 
   const html = renderBoardPage(board);
-  const historySection = /<section class="round round-history"[\s\S]*?<section class="round round-open/.exec(html)[0];
+  const historySection = /<section class="round round-history round-asks"[\s\S]*?<section class="round round-open/.exec(html)[0];
   // Ablation: rendering the round-1 widgets without `historical` (i.e. always
   // passing `false`) leaves this identical to the open-round markup and fails here.
   assert.ok(historySection.includes('disabled'), 'a sent round\'s answer controls must be disabled in the markup');
@@ -3313,7 +3313,7 @@ check('a mermaid-anchored comment renders its node id and number in the block\'s
 // counterpart, which still gets the old .question-context card unchanged.
 check('a question carrying non-markdown context kinds normalises and renders them inline, as prose once one of them is a rendered stage', () => {
   const board = createBoard({
-    title: 'Question with mixed context',
+    title: 'Question with mixed context: ready to build',
     blocks: [{
       kind: 'question',
       prompt: 'Which diagram is right?',
@@ -3349,7 +3349,7 @@ check('a question carrying non-markdown context kinds normalises and renders the
 
 check('a question whose OPTIONS carry a rendered stage (choose-between-rendered-variants) ALSO renders full width when it has unrelated context too', () => {
   const board = createBoard({
-    title: 'Stage in options, plain context',
+    title: 'Stage in options, plain context: ready to build',
     blocks: [{
       kind: 'question',
       prompt: 'Which mock is right?',
@@ -3368,7 +3368,7 @@ check('a question whose OPTIONS carry a rendered stage (choose-between-rendered-
 
 check('a question with no rendered stage in its options or context keeps the .question-context panel and its two columns', () => {
   const board = createBoard({
-    title: 'No stage anywhere',
+    title: 'No stage anywhere: ready to build',
     blocks: [{
       kind: 'question',
       prompt: 'Ship it?',
@@ -3390,7 +3390,7 @@ check('a question with no rendered stage in its options or context keeps the .qu
 
 check('a stage nested inside a compare side, inside a question\'s context, also counts as a rendered stage (blockCarriesStage recurses into compare)', () => {
   const board = createBoard({
-    title: 'Stage inside compare inside context',
+    title: 'Stage inside compare inside context: ready to build',
     blocks: [{
       kind: 'question',
       prompt: 'Before or after?',
@@ -3412,7 +3412,7 @@ check('a stage nested inside a compare side, inside a question\'s context, also 
 
 check('a stage-carrying question\'s context renders no card, no border-carrying wrapper and no kicker -- only prose, between the prompt and the options', () => {
   const board = createBoard({
-    title: 'No card, no kicker',
+    title: 'No card, no kicker: ready to build',
     blocks: [{
       kind: 'question',
       prompt: 'Read this note, then pick.',
@@ -3456,7 +3456,7 @@ check('a code block in a stage-carrying question\'s context renders through the 
   // "renderCodeLines is not defined" -- unreachable from every other fixture in
   // the suite, because a code context item only reaches it alongside a stage.
   const board = createBoard({
-    title: 'Code beside a stage',
+    title: 'Code beside a stage: ready to build',
     blocks: [{
       kind: 'question',
       prompt: 'Does the mock match the snippet?',
@@ -3510,7 +3510,7 @@ const questionSection = markup => {
 
 check('several markdown context items render as ONE panel -- no per-item card, no kind label, in posted order', () => {
   const board = createBoard({
-    title: 'Three notes',
+    title: 'Three notes: ready to build',
     blocks: [{
       kind: 'question',
       prompt: 'Ship it?',
@@ -3540,7 +3540,7 @@ check('several markdown context items render as ONE panel -- no per-item card, n
 
 check('AC 2: markdown and a mermaid diagram render in that same one panel, and the diagram keeps its comment control', () => {
   const board = createBoard({
-    title: 'Note and diagram',
+    title: 'Note and diagram: ready to build',
     blocks: [{
       kind: 'question',
       prompt: 'Does the flow match the note?',
@@ -3580,11 +3580,11 @@ check('a mock-carrying question renders its context THE SAME WAY, full width und
     { kind: 'mermaid', text: 'flowchart LR\n  A --> B' },
   ]);
   const ordinary = createBoard({
-    title: 'Ordinary',
+    title: 'Ordinary: ready to build',
     blocks: [{ kind: 'question', prompt: 'Ship it?', widget: 'single', options: [{ label: 'Yes' }, { label: 'No' }], context: context() }],
   });
   const mockCarrying = createBoard({
-    title: 'Mock-carrying',
+    title: 'Mock-carrying: ready to build',
     blocks: [{
       kind: 'question',
       prompt: 'Ship it?',
@@ -3623,7 +3623,7 @@ check('a mock-carrying question renders its context THE SAME WAY, full width und
 
 check('a question may carry an explainer -- prompt and explainer take the card\'s full head row, options and context panel sit under them', () => {
   const board = createBoard({
-    title: 'With an explainer',
+    title: 'With an explainer: ready to build',
     blocks: [{
       kind: 'question',
       prompt: 'Which wave carries these?',
@@ -3767,7 +3767,7 @@ function foldMarks(item) {
 }
 
 const questionWith = (context, extra = {}) => createBoard({
-  title: 'Fold',
+  title: 'Fold: ready to build',
   blocks: [{ kind: 'question', prompt: 'Ship it?', widget: 'single', options: [{ label: 'Yes' }, { label: 'No' }], context, ...extra }],
 });
 
@@ -3828,7 +3828,7 @@ check('the fold\'s trigger is a SOURCE count, and both halves fire on their own 
 
 check('prose folds the same way in the stage-carrying shape -- the fold rides on the item, so it does not care which wrapper the panel took', () => {
   const board = createBoard({
-    title: 'Fold beside a mock',
+    title: 'Fold beside a mock: ready to build',
     blocks: [{
       kind: 'question',
       prompt: 'Which one?',
@@ -6018,7 +6018,7 @@ check('choose-between-rendered-variants: a duplicate id across two options\' blo
 
 check('choose-between-rendered-variants: renders each option\'s nested block through the real renderBlock dispatch, inside a selectable div (not a button)', () => {
   const board = createBoard({
-    title: 'variants',
+    title: 'variants: ready to build',
     blocks: [{
       kind: 'question',
       prompt: 'Which mockup?',
@@ -6054,7 +6054,7 @@ check('choose-between-rendered-variants: renders each option\'s nested block thr
 
 check('choose-between-rendered-variants: an html-kind option carries the full-width modifier class, a non-html option does not (ablation: delete the stageModifier line in renderVariantOption and the first assertion fails)', () => {
   const board = createBoard({
-    title: 'variants',
+    title: 'variants: ready to build',
     blocks: [{
       kind: 'question',
       prompt: 'Which mockup?',
@@ -6134,7 +6134,7 @@ check('choose-between-rendered-variants: a mock the cap CLIPS scrolls under the 
   // reach is the whole decision path -- clipped or not, which end the reader is
   // at, the shape of the message, and that the real stage script acts on it.
   const board = createBoard({
-    title: 'variants',
+    title: 'variants: ready to build',
     blocks: [{
       kind: 'question', prompt: 'Which?', widget: 'choose-between-rendered-variants',
       options: [
@@ -6216,7 +6216,7 @@ check('choose-between-rendered-variants: a stage cannot hold the wheel hostage -
   // here reaches the whole decision path; that the release is visible on
   // screen is the demo board's half (QUIRKS.md "The DOM stand-in's ceilings").
   const board = createBoard({
-    title: 'hostile',
+    title: 'hostile: ready to build',
     blocks: [{
       kind: 'question', prompt: 'Which?', widget: 'choose-between-rendered-variants',
       options: [
@@ -6276,7 +6276,7 @@ check('choose-between-rendered-variants: a stage cannot hold the wheel hostage -
 
 check('choose-between-rendered-variants: an option with no block falls back to "no content", the same fallback a contentless compare side shows', () => {
   const board = createBoard({
-    title: 'variants',
+    title: 'variants: ready to build',
     blocks: [{ kind: 'question', prompt: 'Which?', widget: 'choose-between-rendered-variants', options: [{ label: 'Empty' }] }],
   });
   const markup = renderedMarkup(renderBoardPage(board));
@@ -6388,7 +6388,7 @@ function loadVariantBoard(board, protocol = 'http:') {
 
 check('choose-between-rendered-variants: clicking a card selects it and deselects its sibling (ablation: this must fail if selectVariant is never wired to \'.choice-variant\')', () => {
   const board = createBoard({
-    title: 'variants',
+    title: 'variants: ready to build',
     blocks: [{
       kind: 'question', prompt: 'Which?', widget: 'choose-between-rendered-variants',
       options: [
@@ -6410,7 +6410,7 @@ check('choose-between-rendered-variants: clicking a card selects it and deselect
 
 check('choose-between-rendered-variants: an open round\'s card is a role=button tab stop, Tab passes over it, and Enter or Space selects it -- the keyboard-operable half of a container that cannot be a real <button>', () => {
   const board = createBoard({
-    title: 'variants',
+    title: 'variants: ready to build',
     blocks: [{
       kind: 'question', prompt: 'Which?', widget: 'choose-between-rendered-variants',
       options: [
@@ -6434,7 +6434,7 @@ check('choose-between-rendered-variants: an open round\'s card is a role=button 
 
 check('choose-between-rendered-variants: a click on the option\'s own comment button opens the comment form and does NOT select the card', () => {
   const board = createBoard({
-    title: 'variants',
+    title: 'variants: ready to build',
     blocks: [{
       kind: 'question', prompt: 'Which?', widget: 'choose-between-rendered-variants',
       // An html option, not a markdown one: ADR.md entry 28 leaves a markdown
@@ -6455,7 +6455,7 @@ check('choose-between-rendered-variants: a click on the option\'s own comment bu
 
 check('choose-between-rendered-variants: a click on an option\'s Details fold selects nothing', () => {
   const board = createBoard({
-    title: 'variants',
+    title: 'variants: ready to build',
     blocks: [{
       kind: 'question', prompt: 'Which?', widget: 'choose-between-rendered-variants',
       options: [
@@ -6474,7 +6474,7 @@ check('choose-between-rendered-variants: a click on an option\'s Details fold se
 
 check('choose-between-rendered-variants: a historical (sent) round\'s card is served selected with its own content, stays selected, and ignores a click', () => {
   const board = createBoard({
-    title: 'variants',
+    title: 'variants: ready to build',
     blocks: [{
       kind: 'question', prompt: 'Which?', widget: 'choose-between-rendered-variants',
       options: [
@@ -7561,7 +7561,7 @@ function stripJsComments(src) {
 }
 
 check('every class the stylesheet rules on is a class something actually emits', () => {
-  const emitters = ['src/render.mjs', 'src/copy.mjs', 'src/ui.mjs', 'src/indexpage.mjs', 'src/boards-list.mjs', 'src/topbar.mjs', 'src/markdown.mjs', 'src/theme.mjs', 'src/pomodoro-widget.mjs', 'src/track-bar.mjs', 'src/mission-facts.mjs', 'src/front-page.mjs', 'src/flow.mjs', 'src/outline.mjs', 'src/show.mjs']
+  const emitters = ['src/render.mjs', 'src/copy.mjs', 'src/ui.mjs', 'src/indexpage.mjs', 'src/boards-list.mjs', 'src/topbar.mjs', 'src/markdown.mjs', 'src/theme.mjs', 'src/pomodoro-widget.mjs', 'src/track-bar.mjs', 'src/mission-facts.mjs', 'src/front-page.mjs', 'src/flow.mjs', 'src/outline.mjs', 'src/show.mjs', 'src/question-page.mjs']
     .map(f => stripJsComments(readFileSync(path.join(repoRoot, f), 'utf8'))).join('\n');
   const ruled = new Set();
   for (const m of styles.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/\.([a-zA-Z][\w-]*)/g)) ruled.add(m[1]);
@@ -10756,7 +10756,7 @@ check('ADR.md entry 117: diagram and reference failures are returned together', 
  * wherever a block sits. */
 function everyKindBoard() {
   const board = createBoard({
-    title: 'every kind',
+    title: 'every kind: ready to build',
     blocks: [
       { kind: 'markdown', text: '## Where the grill stands\n\nSettled: release steps run at merge.' },
       { kind: 'code', text: 'const x = 1;', lang: 'javascript' },

@@ -134,7 +134,7 @@ function boardBody() {
   const filler = Array.from({ length: 60 }, (_, i) =>
     `Filler paragraph ${i + 1}: room under the last stage, so the board can scroll a target up under its header.`).join('\n\n');
   return {
-    title: 'stage fold browser check',
+    title: 'stage fold browser check: ready to build',
     blocks: [
       { kind: 'markdown', text: "Every mock twice: in a question's context and at top level." },
       {
@@ -351,7 +351,7 @@ async function runStillRows({ send, onEvent, daemonPort, secret, bars }) {
   for (const [kind, html] of Object.entries(STILL)) {
     const name = `${kind}-still`;
     const posted = await postJson(`http://127.0.0.1:${daemonPort}/api/board`, {
-      title: 'still stage', blocks: [
+      title: 'still stage: ready to build', blocks: [
         { kind: 'markdown', text: 'Before.' }, { kind: 'html', html: html(name) }, { kind: 'markdown', text: 'After.' },
       ],
     }, secret);

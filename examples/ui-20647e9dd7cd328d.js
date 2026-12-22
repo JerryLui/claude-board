@@ -142,6 +142,7 @@
       // option's block would report nothing changed and the reviewer's stale
       // field state against the OLD option content would ride along.
       if (b.options) flattenBlocks(b.options.map(function (o) { return o.block; }).filter(Boolean), out);
+      if (b.today) flattenBlocks([b.today], out);
       if (b.shots) b.shots.forEach(function (s) { if (s) flattenBlocks([s.after, s.before].filter(Boolean), out); });
     });
     return out;
@@ -162,7 +163,7 @@
   function ownContent(block) {
     var copy = {};
     Object.keys(block).forEach(function (k) {
-      if (k === 'context' || k === 'left' || k === 'right' || k === 'options' || k === 'shots') return;
+      if (k === 'context' || k === 'left' || k === 'right' || k === 'options' || k === 'today' || k === 'shots') return;
       copy[k] = block[k];
     });
     if (block.shots) {
@@ -170,6 +171,7 @@
         return { title: s.title, summary: s.summary, afterId: s.after ? s.after.id : null, beforeId: s.before ? s.before.id : null };
       });
     }
+    if (block.today) copy.todayId = block.today.id;
     if (block.left) copy.leftLabel = block.left.label;
     if (block.right) copy.rightLabel = block.right.label;
     if (block.options) {
@@ -350,7 +352,7 @@
     if (!b) return false;
     if (b.kind === 'html' || b.kind === 'mermaid') return true;
     if (b.kind === 'question') {
-      return (b.context || []).some(visit) || (b.options || []).some(o => visit(o.block));
+      return (b.context || []).some(visit) || (b.options || []).some(o => visit(o.block)) || visit(b.today);
     }
     if (b.kind === 'compare') {
       return visit(b.left && b.left.block) || visit(b.right && b.right.block);
@@ -783,12 +785,16 @@
 
   /** The controls that stay live when everything else on a round is disabled:
    * the Pull-out on a stage or diagram (ADR.md entry 120), the fold's Show
-   * more, and a stage's Show full height bar (ADR.md entry 119). Read by both
+   * more, a stage's Show full height bar (ADR.md entry 119) and the way between a
+   * round's questions and their pictures. Read by both
    * the readonly pass below and the sent-round pass (markRoundHistory), so a
    * new read-only affordance is one edit, not two that drift apart silently. */
   function staysLive(el) {
     return !!(el.classList && (el.classList.contains('pull-out') || el.classList.contains('fold-toggle')))
-      || isStageFoldToggle(el) || isCornerControl(el) || isStripControl(el) || isCopyControl(el) || el.id === 'show-open';
+      || isStageFoldToggle(el) || isCornerControl(el) || isStripControl(el) || isCopyControl(el) || isAskControl(el) || el.id === 'show-open';
+  }
+  function isAskControl(el) {
+    return !!(el.closest && el.closest('.ask-steps, .ask-tabs, .ask-foot'));
   }
   function isCopyControl(el) {
     return !!(el.classList && el.classList.contains('copy-btn'));
@@ -1682,6 +1688,7 @@
     if (b.id === id) { found = b.marks || null; return; }
     (b.context || []).forEach(visit);
     (b.options || []).forEach(function (o) { if (o) visit(o.block); });
+    visit(b.today);
     [b.left, b.right].forEach(function (side) { if (side) visit(side.block); });
     (b.shots || []).forEach(function (s) { if (s) { visit(s.after); visit(s.before); } });
   }
@@ -1858,7 +1865,7 @@
     frame.__cbStageMatched = h === frame.__cbStageContentH;
     frame.__cbStageContentH = h;
     frame.__cbStageView = Number.isFinite(data.view) ? data.view : 0;
-    if (isPageStage(frame)) return;
+    if (isPageStage(frame) || frame.closest('.ask-pane')) return;
     scheduleStageHeight(frame);
   }
 
@@ -2225,6 +2232,8 @@
    * the Notice, which floats in the pill's place for five seconds and goes. */
   function boardFloor() {
     var floor = typeof window.innerHeight === 'number' ? window.innerHeight : Infinity;
+    // Where a round asks, the bar stands over the page and nothing is drawn at its foot.
+    if (askPage.asks(roundSectionEl(currentRound))) return floor;
     var pill = document.querySelector('.questions-left-pill');
     var lift = !!pill && !pill.classList.contains('visible') && outstandingBlocks().length > 0;
     if (lift) pill.classList.add('visible');
@@ -4094,14 +4103,14 @@
     var l = stageLens;
     l.actions.innerHTML = '';
     l.card = null;
-    var card = section.closest ? section.closest('.choice-variant') : null;
+    var card = section.closest ? section.closest('.choice-variant') || optionOfPicture(section) : null;
     if (!card || readonly) return;
     l.card = card;
     var pick = document.createElement('button');
     pick.type = 'button';
     pick.className = 'lens-btn lens-pick';
     pick.textContent = 'Pick ' + (card.getAttribute('data-choice') || 'this option');
-    if (commentMode || card.getAttribute('aria-disabled') === 'true') pick.disabled = true;
+    if (commentMode || card.disabled || card.getAttribute('aria-disabled') === 'true') pick.disabled = true;
     pick.addEventListener('click', function () {
       // The stand-in does not model a browser refusing to fire a click on a
       // disabled button (test/check-archive.mjs's own note on that), and this
@@ -4111,10 +4120,21 @@
       // selectVariant re-applies all three guards above on its own -- this
       // control is a caller, never an authority -- so a pick it refuses records
       // nothing and simply closes the lens.
-      if (l.card) selectVariant(l.card);
+      if (l.card && l.card.classList.contains('choice-variant')) selectVariant(l.card);
+      else if (l.card) selectSingle(l.card);
       stageLensClose();
     });
     l.actions.appendChild(pick);
+  }
+
+  /** The option's button beside the picture 'el' is drawn in, where that picture is an
+   * option's own; null for any other. */
+  function optionOfPicture(el) {
+    var picture = el.closest('.ask-picture');
+    if (!picture || !picture.hasAttribute('data-option')) return null;
+    return qsa('button[data-choice]', picture.closest('.ask-question')).find(function (btn) {
+      return btn.getAttribute('data-choice') === picture.getAttribute('data-option');
+    }) || null;
   }
 
   /** Undo everything stageLensOpen did, and hand focus back to the control that
@@ -4731,6 +4751,25 @@
     reportActivity(card);
   }
 
+  /** Picks the option 'btn' stands for, on its own press or the lens's. Comment mode's
+   * click-to-anchor listener owns a click made while it is on, and the Notice says why
+   * nothing was picked. */
+  function selectSingle(btn) {
+    if (readonly || commentMode) {
+      if (commentMode && !readonly) raiseLockedNotice();
+      return;
+    }
+    var qid = btn.getAttribute('data-question-id');
+    var choice = btn.getAttribute('data-choice');
+    selections[qid] = choice;
+    qsa('.choice-single[data-question-id="' + qid + '"]').forEach(function (b) {
+      b.classList.toggle('selected', b === btn);
+    });
+    drafts.keep('pick', qid, choice);
+    updateQuestionsLeftPill();
+    reportActivity(btn);
+  }
+
   // --- the fold: a long prose item is clipped with a Show more control ---------
   //
   // The SERVER decides which item folds, from a count of the item's markdown
@@ -4810,7 +4849,7 @@
   function stageDrawnWhole(frame) {
     if (inNamedRound(frame) || frame.closest('.strip-shot')) return true;
     var block = frame.closest('.html-block');
-    if (!block || !(frame.__cbStageContentH > 0) || isPageStage(frame)) return false;
+    if (!block || !(frame.__cbStageContentH > 0) || isPageStage(frame) || frame.closest('.ask-pane')) return false;
     return !block.classList.contains('stage-folded') && !block.classList.contains('stage-scrolls');
   }
 
@@ -5226,29 +5265,8 @@
   qsa('.strip-block', root).forEach(markStripViewing);
 
   qsa('.choice-single', root).forEach(function (btn) {
-    var qid = btn.getAttribute('data-question-id');
-    var choice = btn.getAttribute('data-choice');
-    if (selections[qid] === choice) btn.classList.add('selected');
-    btn.addEventListener('click', function () {
-      // commentMode: the generic click-to-anchor listener (below) owns
-      // this click instead -- see its own comment for why every ordinary widget
-      // handler stands down rather than firing alongside it. The Notice is
-      // what tells the reviewer why (raised by this exact blocked click,
-      // never by the toggle turning on) -- readonly stays silent, since a
-      // historical option is a native disabled <button> there and this
-      // handler never runs for a real click on one at all.
-      if (readonly || commentMode) {
-        if (commentMode && !readonly) raiseLockedNotice();
-        return;
-      }
-      selections[qid] = choice;
-      qsa('.choice-single[data-question-id="' + qid + '"]').forEach(function (b) {
-        b.classList.toggle('selected', b === btn);
-      });
-      drafts.keep('pick', qid, choice);
-      updateQuestionsLeftPill();
-      reportActivity(btn);
-    });
+    if (selections[btn.getAttribute('data-question-id')] === btn.getAttribute('data-choice')) btn.classList.add('selected');
+    btn.addEventListener('click', function () { selectSingle(btn); });
   });
 
   qsa('.choice-multi', root).forEach(function (btn) {
@@ -5679,7 +5697,7 @@
   // stage holds it, its scripts kept, under a policy that admits no file on the
   // reader's disk, with the diagram library's text written in where the mock
   // draws a diagram.
-  var EXPORT_CSS = "\nbody.round-export { min-height: 0; padding: 40px 24px; background: var(--bg); -webkit-print-color-adjust: exact; print-color-adjust: exact; }\nbody.round-export::before { display: none; }\n.export-doc { max-width: 1065px; margin: 0 auto; }\n.export-head { padding-bottom: 20px; border-bottom: 1px solid var(--hairline-2); margin-bottom: 28px; }\n.export-from { font-size: 11px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); margin-bottom: 10px; }\n.export-title { font-size: 22px; font-weight: 650; margin: 0 0 6px; letter-spacing: -0.01em; }\n.export-meta { font-size: 13px; color: var(--muted); display: flex; gap: 14px; flex-wrap: wrap; }\n.export-meta b { color: var(--ink-2); font-weight: 600; }\n.export-section { font-size: 15px; font-weight: 650; margin: 36px 0 14px; display: flex; align-items: center; gap: 10px; break-after: avoid; }\n.export-section::after { content: \"\"; flex: 1; height: 1px; background: var(--hairline-2); }\n.export-decisions { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 13px;\n  background: var(--panel); border: 1px solid var(--hairline); border-radius: var(--r-card); overflow: hidden; }\n.export-decisions th, .export-decisions td { text-align: left; vertical-align: top; padding: 12px 16px; border-bottom: 1px solid var(--hairline); overflow-wrap: anywhere; }\n.export-decisions tr:last-child td { border-bottom: none; }\n.export-decisions th { background: var(--panel-2); font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }\n.export-decisions th:first-child { width: 40%; }\n.export-q { color: var(--ink-2); }\n.export-pick { font-weight: 650; color: var(--ink); white-space: pre-wrap; }\n.export-note { color: var(--muted); font-style: italic; white-space: pre-wrap; }\n.export-empty { color: var(--muted); }\n.export-round { gap: 16px; }\n.export-round .round-history .block, .export-round .block { background: var(--panel); }\n.export-round .folded > .fold-body { max-height: none; overflow: visible; -webkit-mask-image: none; mask-image: none; }\n.export-round .card-choice { cursor: default; opacity: 1; }\n.export-round .opt-check { display: none; }\n.export-round .card-choice.selected, .export-round .variant-card.selected { border-color: var(--good); background: var(--good-soft); box-shadow: inset 3px 0 0 var(--good); }\n.export-round .card-choice.selected .opt-label::before, .export-round .variant-card.selected .opt-label::before { content: \"\\2713  \"; color: var(--good); }\n.export-unsent-note { margin: 0 0 24px; padding: 10px 14px; font-size: 13.5px; color: var(--ink); background: var(--panel-2);\n  border: 1.5px solid var(--ink-2); border-radius: var(--r-md); }\n.export-unsent .card-choice.selected, .export-unsent .variant-card.selected { border: 1px dashed var(--ink-2); background: var(--panel-2); box-shadow: none; }\n.export-unsent .card-choice.selected .opt-label::before, .export-unsent .variant-card.selected .opt-label::before { color: var(--ink-2); }\n.export-unsent .card-choice.selected .opt-label::after, .export-unsent .variant-card.selected .opt-label::after { content: \" \\00b7  picked, unsent\"; white-space: pre;\n  font-weight: 500; color: var(--muted); }\n.export-unsent .answer-status[data-status] { background: var(--panel-2); color: var(--muted); }\n.export-unsent .answer-status[data-status]::after { content: \", unsent\"; }\n.export-round .export-text { white-space: pre-wrap; font-size: 13px; color: var(--ink); background: var(--panel-2); border: 1px solid var(--hairline);\n  border-radius: var(--r-md); padding: 12px 14px; }\n.export-round .export-note-box { font-size: 12.5px; color: var(--ink-2); background: var(--accent-soft); border: 1px solid var(--hairline);\n  border-radius: var(--r-sm); padding: 8px 12px; white-space: pre-wrap; }\n.export-round .export-note-tag { display: block; font-weight: 650; font-size: 10.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin-bottom: 3px; }\n.export-round .html-stage { max-height: none; }\n.export-round .export-missing { color: var(--muted); font-style: italic; font-size: 12.5px; }\n.export-round .comment-list { display: block; }\n@media print {\n  body.round-export { padding: 0; background: #fff; }\n  .export-unsent-note { break-after: avoid; }\n  .export-round .block { box-shadow: none; }\n  .export-round .block, .export-round .question-block, .export-round .card-choice, .export-round .variant-card,\n  .export-round .stage-wrap, .export-round pre.mermaid, .export-round .comment-item, .export-decisions tr,\n  .export-round p, .export-round li, .export-round tr, .export-round .export-text, .export-round .export-note-box { break-inside: avoid; }\n  .export-round .card-head, .export-round .question-prompt { break-after: avoid; }\n  .export-round pre.mermaid svg { max-height: 960px; }\n  .export-round pre:not(.mermaid) { height: auto !important; max-height: none; overflow: visible; white-space: pre-wrap; overflow-wrap: anywhere; }\n  .export-round .stage-wrap { container-type: inline-size; }\n  .export-round .export-frame { break-inside: avoid; }\n  @supports (width: 1cqw) and (rotate: atan2(1px, 1px)) {\n    .export-round .export-fit { --export-fit: min(var(--export-scale), tan(atan2(100cqw, var(--export-w))));\n      height: calc(var(--export-h) * var(--export-fit)); overflow: hidden; }\n    .export-round .export-fit > iframe.html-stage { width: var(--export-w); max-width: none;\n      transform: scale(var(--export-fit)); transform-origin: 0 0; }\n  }\n}\n";
+  var EXPORT_CSS = "\nbody.round-export { min-height: 0; padding: 40px 24px; background: var(--bg); -webkit-print-color-adjust: exact; print-color-adjust: exact; }\nbody.round-export::before { display: none; }\n.export-doc { max-width: 1065px; margin: 0 auto; }\n.export-head { padding-bottom: 20px; border-bottom: 1px solid var(--hairline-2); margin-bottom: 28px; }\n.export-from { font-size: 11px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); margin-bottom: 10px; }\n.export-title { font-size: 22px; font-weight: 650; margin: 0 0 6px; letter-spacing: -0.01em; }\n.export-meta { font-size: 13px; color: var(--muted); display: flex; gap: 14px; flex-wrap: wrap; }\n.export-meta b { color: var(--ink-2); font-weight: 600; }\n.export-section { font-size: 15px; font-weight: 650; margin: 36px 0 14px; display: flex; align-items: center; gap: 10px; break-after: avoid; }\n.export-section::after { content: \"\"; flex: 1; height: 1px; background: var(--hairline-2); }\n.export-decisions { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 13px;\n  background: var(--panel); border: 1px solid var(--hairline); border-radius: var(--r-card); overflow: hidden; }\n.export-decisions th, .export-decisions td { text-align: left; vertical-align: top; padding: 12px 16px; border-bottom: 1px solid var(--hairline); overflow-wrap: anywhere; }\n.export-decisions tr:last-child td { border-bottom: none; }\n.export-decisions th { background: var(--panel-2); font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }\n.export-decisions th:first-child { width: 40%; }\n.export-q { color: var(--ink-2); }\n.export-pick { font-weight: 650; color: var(--ink); white-space: pre-wrap; }\n.export-note { color: var(--muted); font-style: italic; white-space: pre-wrap; }\n.export-empty { color: var(--muted); }\n.export-round { gap: 16px; }\n.export-round .round-history .block, .export-round .block { background: var(--panel); }\n.export-round .folded > .fold-body { max-height: none; overflow: visible; -webkit-mask-image: none; mask-image: none; }\n.export-round .card-choice { cursor: default; opacity: 1; }\n.export-round .opt-check { display: none; }\n.export-round .card-choice.selected, .export-round .variant-card.selected { border-color: var(--good); background: var(--good-soft); box-shadow: inset 3px 0 0 var(--good); }\n.export-round .card-choice.selected .opt-label::before, .export-round .variant-card.selected .opt-label::before { content: \"\\2713  \"; color: var(--good); }\n.export-unsent-note { margin: 0 0 24px; padding: 10px 14px; font-size: 13.5px; color: var(--ink); background: var(--panel-2);\n  border: 1.5px solid var(--ink-2); border-radius: var(--r-md); }\n.export-unsent .card-choice.selected, .export-unsent .variant-card.selected { border: 1px dashed var(--ink-2); background: var(--panel-2); box-shadow: none; }\n.export-unsent .card-choice.selected .opt-label::before, .export-unsent .variant-card.selected .opt-label::before { color: var(--ink-2); }\n.export-unsent .card-choice.selected .opt-label::after, .export-unsent .variant-card.selected .opt-label::after { content: \" \\00b7  picked, unsent\"; white-space: pre;\n  font-weight: 500; color: var(--muted); }\n.export-unsent .answer-status[data-status] { background: var(--panel-2); color: var(--muted); }\n.export-unsent .answer-status[data-status]::after { content: \", unsent\"; }\n.export-round .export-text { white-space: pre-wrap; font-size: 13px; color: var(--ink); background: var(--panel-2); border: 1px solid var(--hairline);\n  border-radius: var(--r-md); padding: 12px 14px; }\n.export-round .export-note-box { font-size: 12.5px; color: var(--ink-2); background: var(--accent-soft); border: 1px solid var(--hairline);\n  border-radius: var(--r-sm); padding: 8px 12px; white-space: pre-wrap; }\n.export-round .export-note-tag { display: block; font-weight: 650; font-size: 10.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin-bottom: 3px; }\n.export-round .html-stage { max-height: none; }\n.export-round .export-missing { color: var(--muted); font-style: italic; font-size: 12.5px; }\n.export-round .comment-list { display: block; }\n@media print {\n  body.round-export { padding: 0; background: #fff; }\n  .export-unsent-note { break-after: avoid; }\n  .export-round .block { box-shadow: none; }\n  .export-round .block, .export-round .question-block, .export-round .card-choice, .export-round .opt-code, .export-round .variant-card,\n  .export-round .stage-wrap, .export-round pre.mermaid, .export-round .comment-item, .export-decisions tr,\n  .export-round p, .export-round li, .export-round tr, .export-round .export-text, .export-round .export-note-box { break-inside: avoid; }\n  .export-round .card-head, .export-round .question-prompt, .export-round .card-choice:has(+ .opt-code), .export-round .ask-picture-name { break-after: avoid; }\n  .export-round pre.mermaid svg { max-height: 960px; }\n  .export-round pre:not(.mermaid) { height: auto !important; max-height: none; overflow: visible; white-space: pre-wrap; overflow-wrap: anywhere; }\n  .export-round .stage-wrap { container-type: inline-size; }\n  .export-round .export-frame { break-inside: avoid; }\n  @supports (width: 1cqw) and (rotate: atan2(1px, 1px)) {\n    .export-round .export-fit { --export-fit: min(var(--export-scale), tan(atan2(100cqw, var(--export-w))));\n      height: calc(var(--export-h) * var(--export-fit)); overflow: hidden; }\n    .export-round .export-fit > iframe.html-stage { width: var(--export-w); max-width: none;\n      transform: scale(var(--export-fit)); transform-origin: 0 0; }\n  }\n}\n";
   var EXPORT_MERMAID_VARS = {"darkMode":false,"background":"transparent","fontFamily":"Inter, -apple-system, BlinkMacSystemFont, system-ui, sans-serif","fontSize":"13px","primaryColor":"#f5f6fb","primaryTextColor":"#171c2a","primaryBorderColor":"#3251c9","secondaryColor":"#e2e6f0","tertiaryColor":"#ffffff","lineColor":"#515c76","textColor":"#3c4459","mainBkg":"#f5f6fb","nodeBorder":"#3251c9","clusterBkg":"rgba(50, 81, 201, 0.06)","clusterBorder":"rgba(0, 0, 0, 0.18)","edgeLabelBackground":"#ffffff"};
   var decisionRows = function decisionRows(questions, answers) {
   return (questions || []).map(function (q) {
@@ -5783,7 +5801,7 @@
   // said. The round's chip line goes too: the file's own head names the round.
   var EXPORT_DROP = '.round-chips, .round-end, .comment-btn, .comment-form, .comment-target, .pin-layer, '
     + '.pull-out, .stage-fold, .fold-toggle, .btn-defer, .rank-grip, .rank-moves, .question-picks, .note-head, '
-    + '.paste-hint, .thumb-remove, .strip-bar, .copy-btn, '
+    + '.paste-hint, .thumb-remove, .strip-bar, .copy-btn, .ask-tabs, .ask-foot, '
     + 'script, noscript, source, object, embed, base, meta';
   var nextExportDiagramId = 0;
 
@@ -7222,6 +7240,26 @@
     var count = outstandingBlocks().length;
     questionsLeftPill.textContent = count + (count === 1 ? ' question left' : ' questions left');
     questionsLeftPill.classList.toggle('visible', count > 0 && !railIntersecting);
+    var total = pageQuestionBlocks().length;
+    var asks = total > 0 && askPage.asks(roundSectionEl(currentRound));
+    askPage.refresh();
+    if (!sendBtn) return;
+    var label = asks ? 'Send ' + (total - count) + ' of ' + total : 'Send';
+    if (sendArmed && sendArmed.btn === sendBtn) sendArmed.label = label;
+    else sendBtn.textContent = label;
+    sendBtn.classList.toggle('all-answered', asks && count === 0);
+  }
+
+  /** Where the answer to question 'qid' stands, as '{ status, choice }': what went out on a
+   * sent round, else what this tab holds. */
+  function answerStands(qid, widget) {
+    var round = roundEntry(roundOfBlockEl(qid));
+    if (round && round.status === 'sent') {
+      var sent = (board.answers || {})[qid];
+      return { status: sent ? sent.status : 'unanswered', choice: sent ? sent.choice : null };
+    }
+    var result = currentAnswer(qid, widget);
+    return { status: answerStatus(qid, result), choice: result.choice };
   }
 
   /** Each open question's chip, in its card head, says where the answer stands
@@ -7508,8 +7546,26 @@
     if (sentPage && commentMode) setCommentMode(false);
     if (!submitInFlight) setSendBarEnabled(currentPageSendable());
 
+    askPage.refresh();
+    var asks = askPage.asks(roundSectionEl(currentRound));
+    placeSendBar(asks);
+    // The question and its pictures take the width, asked for as the page opens alone: a
+    // reader who widens the outline beside it keeps it wide.
+    if (shrunkFor !== currentRound) outline.shrink(asks);
+    shrunkFor = currentRound;
+
     refreshAwaitDisplay();
     show.refresh();
+  }
+
+  /** The bar stands over a round that asks and under any other, in the document as on
+   * screen, so the keyboard meets it where the eye does. */
+  function placeSendBar(over) {
+    var blocks = document.querySelector('div#blocks');
+    if (!sendBar || !blocks || sendBar.parentElement !== blocks.parentElement) return;
+    var order = Array.prototype.slice.call(sendBar.parentElement.children);
+    if ((order.indexOf(sendBar) < order.indexOf(blocks)) === over) return;
+    sendBar.parentElement.insertBefore(sendBar, over ? blocks : null);
   }
 
   /** Flip to round 'n'. The one writer of currentRound.
@@ -7590,8 +7646,280 @@
     if (flipped) { railIntersecting = false; setupSendBarDock(); }
     updateQuestionsLeftPill();
     refreshPins(document);
-    if (scroll !== false && section.scrollIntoView) section.scrollIntoView({ block: 'start' });
+    var top = askPage.asks(section) ? document.querySelector('div.board-shell') : section;
+    if (scroll !== false && top && top.scrollIntoView) top.scrollIntoView({ block: 'start' });
   }
+
+  // --- a round that asks shows one question at a time (src/question-page.mjs) ---
+
+  var shrunkFor = null;
+  var ASK_KEPT = 'cb-ask:' + boardId;
+  var askKept = null;
+  try { askKept = readonly ? null : JSON.parse(window.sessionStorage.getItem(ASK_KEPT)); } catch (e) { /* storage off */ }
+  // The round each round was opened from, for the way back after a Send.
+  var openedFrom = (askKept && askKept.opened) || {};
+  function keepAsk(state) {
+    askKept = { at: state.at, seen: state.seen, opened: openedFrom };
+    if (readonly) return;
+    try { window.sessionStorage.setItem(ASK_KEPT, JSON.stringify(askKept)); } catch (e) { /* storage off: a reload opens on the first */ }
+  }
+
+  var nameOfRound = function nameOfRound(round, blocks) {
+  if (round.page === 'go' || round.page === 'landing') return { page: round.page, named: true };
+  var actions = [];
+  function visit(b) {
+    if (!b) return;
+    if (b.kind === 'question') {
+      if (b.action) actions.push(b.action);
+      (b.context || []).forEach(visit);
+      (b.options || []).forEach(function (o) { visit(o && o.block); });
+    }
+    if (b.kind === 'compare') {
+      visit(b.left && b.left.block);
+      visit(b.right && b.right.block);
+    }
+  }
+  (blocks || []).forEach(function (b) { if (b && b.round === round.n) visit(b); });
+  var title = String(round.title || '').trim();
+  var page = null;
+  if (actions.indexOf('fire') !== -1) page = 'go';
+  else if (actions.indexOf('merge') !== -1) page = 'landing';
+  else if (/: (?:ready to build|building)$/i.test(title)) page = 'go';
+  else if (/(?:^|\s)landing brief(?: \d+)?(?:, [^:]{1,60}| \([^()]{1,60}\))?$/i.test(title)) page = 'landing';
+  return { page: page, named: false };
+};
+  var asksOnPages = function asksOnPages(round, blocks) {
+  if (!round || nameOfRound(round, blocks).page) return false;
+  return (blocks || []).some(b => b && b.round === round.n && b.kind === 'question');
+};
+  var makeQuestionPage = function makeQuestionPage(opts) {
+  var nav = document.querySelector('nav.ask-steps');
+  // The step on screen of each round, `{ id, i }`: by id, else by place, since an amend that
+  // names no ids mints a question a new one.
+  var at = (opts.kept && opts.kept.at) || {};
+  var seen = (opts.kept && opts.kept.seen) || {};
+
+  function all(sel, from) { return Array.prototype.slice.call(from.querySelectorAll(sel)); }
+  function asks(section) { return !!section && section.classList.contains('round-asks'); }
+  function roundOf(section) { return section.getAttribute('data-round'); }
+  function idOf(step) { return step ? step.getAttribute('data-block-id') : 'lead'; }
+  function has(el, name) { return !!el.classList && el.classList.contains(name); }
+
+  /** The round's steps in order: null for the blocks before the questions, when it has any,
+   * then each question. */
+  function stepsOf(section) {
+    var blocks = Array.prototype.slice.call(section.children).filter(function (el) { return has(el, 'block'); });
+    var asked = blocks.filter(function (el) { return has(el, 'ask-question'); });
+    return (asked.length < blocks.length ? [null] : []).concat(asked);
+  }
+
+  function placeOf(section, steps) {
+    var kept = at[roundOf(section)];
+    if (!kept) return 0;
+    for (var i = 0; i < steps.length; i++) if (idOf(steps[i]) === kept.id) return i;
+    return Math.max(0, Math.min(kept.i, steps.length - 1));
+  }
+
+  function keep() { opts.keep({ at: at, seen: seen }); }
+
+  function pictureShown(question) {
+    var pictures = all('.ask-picture', question);
+    var want = seen[idOf(question)];
+    var kept = pictures.filter(function (p) { return p.getAttribute('data-picture-key') === want; })[0];
+    if (kept) return kept;
+    var picked = [].concat(opts.stands(idOf(question), question.getAttribute('data-widget')).choice || []);
+    return pictures.filter(function (p) { return p.hasAttribute('data-option') && picked.indexOf(p.getAttribute('data-option')) !== -1; })[0] || pictures[0];
+  }
+
+  function paintPictures(question) {
+    var shown = pictureShown(question);
+    if (!shown) return;
+    all('.ask-picture', question).forEach(function (p) { p.classList.toggle('is-shown', p === shown); });
+    all('.ask-tab', question).forEach(function (tab) {
+      if (tab.getAttribute('data-ask-picture') === shown.getAttribute('data-picture-key')) tab.setAttribute('aria-current', 'true');
+      else tab.removeAttribute('aria-current');
+    });
+    var full = question.querySelector('.ask-full');
+    if (full) full.disabled = !shown.hasAttribute('data-full');
+  }
+
+  function said(stand, widget) {
+    if (stand.status === 'deferred') return 'Deferred';
+    if (stand.status !== 'answered') return '';
+    if (widget === 'text') return 'Written';
+    var picked = [].concat(stand.choice || []);
+    if (widget === 'multi' && picked.length > 1) return picked.length + ' picked';
+    return String(picked[0] || '');
+  }
+
+  function drawNav(steps, i) {
+    if (!nav) return;
+    var first = steps[0] ? 1 : 0;
+    var buttons = all('.ask-step', nav);
+    while (buttons.length > steps.length) buttons.pop().remove();
+    while (buttons.length < steps.length) {
+      var made = document.createElement('button');
+      made.type = 'button';
+      made.className = 'ask-step';
+      made.innerHTML = '<b></b><span></span>';
+      nav.appendChild(made);
+      buttons.push(made);
+    }
+    steps.forEach(function (step, k) {
+      var btn = buttons[k];
+      var widget = step ? step.getAttribute('data-widget') : '';
+      var pick = step ? said(opts.stands(idOf(step), widget), widget) : '';
+      var prompt = step ? step.querySelector('.question-prompt') : null;
+      var name = step ? 'Question ' + (k + first) + (prompt ? ': ' + prompt.textContent : '') : 'What the questions are about';
+      btn.setAttribute('data-ask-step', String(k));
+      btn.classList.toggle('is-lead', !step);
+      btn.classList.toggle('is-done', !!pick);
+      btn.querySelector('b').textContent = step ? String(k + first) : 'Read first';
+      btn.querySelector('span').textContent = pick;
+      btn.setAttribute('title', name + (pick ? ' (' + pick + ')' : ''));
+      btn.setAttribute('aria-label', name + (pick ? ', ' + pick : ''));
+      if (k === i) btn.setAttribute('aria-current', 'step');
+      else btn.removeAttribute('aria-current');
+    });
+    var on = buttons[i];
+    if (!on || !on.getBoundingClientRect) return;
+    var row = nav.getBoundingClientRect();
+    var box = on.getBoundingClientRect();
+    if (box.left < row.left) nav.scrollLeft -= row.left - box.left;
+    else if (box.right > row.right) nav.scrollLeft += box.right - row.right;
+  }
+
+  function paint(section) {
+    var steps = stepsOf(section);
+    if (!steps.length) return;
+    var i = placeOf(section, steps);
+    var on = steps[i];
+    at[roundOf(section)] = { id: idOf(on), i: i };
+    section.classList.toggle('asks-lead', !on);
+    steps.forEach(function (step) {
+      if (!step) return;
+      step.classList.toggle('is-asked', step === on);
+      paintPictures(step);
+    });
+    all('.ask-move', on || section).forEach(function (btn) {
+      var to = i + Number(btn.getAttribute('data-ask-move'));
+      btn.disabled = to < 0 || to >= steps.length;
+    });
+    if (section !== opts.section()) return;
+    document.body.classList.toggle('asks-split', !!on && has(on, 'has-pictures'));
+    drawNav(steps, i);
+  }
+
+  function refresh() {
+    var section = opts.section();
+    var on = asks(section);
+    document.body.classList.toggle('asks-page', on);
+    if (on) paint(section);
+    else document.body.classList.remove('asks-split');
+  }
+
+  function goTo(section, i) {
+    var steps = stepsOf(section);
+    if (i < 0 || i >= steps.length) return;
+    at[roundOf(section)] = { id: idOf(steps[i]), i: i };
+    keep();
+    paint(section);
+    opts.moved(steps[i] || section);
+  }
+
+  function see(question, picture) {
+    seen[idOf(question)] = picture.getAttribute('data-picture-key');
+    keep();
+    paintPictures(question);
+  }
+
+  function reveal(el) {
+    var section = el && el.closest ? el.closest('.round') : null;
+    if (!asks(section)) return;
+    var step = el;
+    while (step && step.parentElement !== section) step = step.parentElement;
+    if (!step) return;
+    var steps = stepsOf(section);
+    var question = steps.indexOf(step) !== -1 ? step : null;
+    at[roundOf(section)] = { id: idOf(question), i: Math.max(0, steps.indexOf(question)) };
+    var picture = question && el.closest('.ask-picture');
+    if (picture) seen[idOf(question)] = picture.getAttribute('data-picture-key');
+    keep();
+    paint(section);
+  }
+
+  document.addEventListener('click', function (ev) {
+    var hit = ev.target && ev.target.closest ? ev.target.closest('.ask-step, .ask-move, .ask-tab, .ask-full, [data-choice]') : null;
+    if (!hit || hit.disabled) return;
+    var section = has(hit, 'ask-step') ? opts.section() : hit.closest('.round');
+    if (!asks(section)) return;
+    if (has(hit, 'ask-step')) { goTo(section, Number(hit.getAttribute('data-ask-step'))); return; }
+    if (has(hit, 'ask-move')) { goTo(section, placeOf(section, stepsOf(section)) + Number(hit.getAttribute('data-ask-move'))); return; }
+    var question = hit.closest('.ask-question');
+    if (!question) return;
+    if (has(hit, 'ask-full')) { opts.full(pictureShown(question), hit); return; }
+    var tab = has(hit, 'ask-tab');
+    var want = hit.getAttribute(tab ? 'data-ask-picture' : 'data-choice');
+    var picture = all('.ask-picture', question).filter(function (p) { return p.getAttribute(tab ? 'data-picture-key' : 'data-option') === want; })[0];
+    if (picture) see(question, picture);
+  });
+
+  return { refresh: refresh, reveal: reveal, asks: asks, split: function () { return document.body.classList.contains('asks-split'); } };
+};
+  var askPage = makeQuestionPage({
+    section: function () { return roundSectionEl(currentRound); },
+    stands: answerStands,
+    moved: function (el) {
+      if (sendArmed) disarmSend();
+      var section = el.closest('.round');
+      if (askPage.split()) {
+        var left = el.querySelector('.ask-left');
+        if (left) left.scrollTop = 0;
+      } else if (section.getBoundingClientRect().top < headClear() && section.scrollIntoView) {
+        section.scrollIntoView({ block: 'start', behavior: 'instant' });
+      }
+      el.setAttribute('tabindex', '-1');
+      if (el.focus) el.focus({ preventScroll: true });
+    },
+    full: function (picture, btn) {
+      var block = picture.querySelector('[data-block-id]');
+      var id = block && block.getAttribute('data-block-id');
+      var svg = picture.querySelector('pre.mermaid svg');
+      if (svg) lensOpen(block, id, svg);
+      else if (block) stageLensOpen(block, id, btn);
+    },
+    kept: askKept,
+    keep: keepAsk,
+  });
+
+  /** Goes to round 'n' at the reader's own press, so its Send goes back to the round they
+   * pressed it on; 'picture' is the block of a picture there to land on. */
+  function openRound(n, picture) {
+    if (n !== currentRound && roundSectionEl(n)) {
+      openedFrom[n] = currentRound;
+      keepAsk(askKept || { at: {}, seen: {} });
+    }
+    goToRound(n);
+    var el = picture && drawnBlock(picture);
+    if (el) askPage.reveal(el);
+  }
+
+  var cameFrom = (function keepCameFrom(key, at) {
+  function pathOf(address) { return String(address).split(/[?#]/)[0]; }
+  function cameFrom() {
+    var kept = null;
+    try { kept = JSON.parse(window.sessionStorage.getItem(key)); } catch (e) { /* storage off */ }
+    if (!kept) return null;
+    var from = pathOf(kept.at) === pathOf(at()) ? kept.from : kept.at;
+    return typeof from === 'string' && /^\/(?!\/)/.test(from) ? from : null;
+  }
+  window.addEventListener('pagehide', function () {
+    try { window.sessionStorage.setItem(key, JSON.stringify({ at: at(), from: cameFrom() })); } catch (e) { /* storage off */ }
+  });
+  return cameFrom;
+})("cb-came-from", function () {
+    return '/b/' + encodeURIComponent(boardId) + '#round:' + currentRound;
+  });
 
   /** The send bar drops its blur scrim and docks flush
    * the instant the page on screen's own end scrolls into view (.round-end --
@@ -7692,7 +8020,6 @@
   var stored = opts.kept;
   var current = null;
   var waits = null;
-  var slim = root.getAttribute('data-outline') === 'slim';
   var asked = false;
   var kept = {};
   // The group holding the page on screen, open whatever is kept until it is closed there.
@@ -7705,6 +8032,8 @@
 
   function all(sel, from) { return Array.prototype.slice.call((from || aside).querySelectorAll(sel)); }
   function read(key) { try { return stored ? window.localStorage.getItem(key) : null; } catch (e) { return null; } }
+  // The reader's own choice alone: a page that wants the room is drawn shrunk as served.
+  var slim = read(opts.keys.slim) === 'slim';
   function keep(key, value) {
     try {
       if (!stored) return;
@@ -7943,7 +8272,7 @@
       if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button > 0) return;
       ev.preventDefault();
       if (drawerOpen()) draw(false);
-      opts.go(Number(hit.getAttribute('data-round')));
+      opts.go(Number(hit.getAttribute('data-round')), hit.getAttribute('data-picture'));
     });
     if (opener) opener.addEventListener('click', function () { draw(!drawerOpen()); });
     if (shade) shade.addEventListener('click', function () { draw(false); });
@@ -7980,7 +8309,7 @@
     kept: !readonly,
     url: readonly ? null : '/b/' + encodeURIComponent(boardId) + '?outline',
     board: boardId,
-    go: goToRound,
+    go: openRound,
     spots: partSpots,
     clear: headClear,
     scrollTo: function (top) { scrollBoardSo(top, headClear()); },
@@ -8266,10 +8595,10 @@
   }
 
   /** The round a block sits in, read off the page section holding it, so a block
-   * nested in a question's option or a comparison side answers too; null when no
-   * section on the page holds it. */
+   * nested in a question or a comparison side answers too, a card of its own or not;
+   * null when no section on the page holds it. */
   function roundOfBlockEl(id) {
-    var el = findBlockEl(document, id);
+    var el = drawnBlock(id);
     var section = el && el.closest('.round');
     var n = section ? parseInt(section.getAttribute('data-round'), 10) : NaN;
     return isFinite(n) ? n : null;
@@ -8403,27 +8732,24 @@
 
   var MOVE_ON_MS = 1000;
 
-  /** ADR 160: where the page goes once the PM's own Send or Discuss of round 'sent'
-   * went out. The oldest other round that waits takes the page; with none, the page
-   * goes where the Home mark goes, unless a queued comment is still unsent. */
+  /** Where the page goes once the PM's own Send or Discuss of round 'sent' went out: the
+   * view that round was opened from, or Flow where the tab came from no view of the board,
+   * whatever else waits here. What is unsent stays in the browser (src/drafts.mjs). */
   function moveOnAfter(sent) {
     if (readonly) return;
     setTimeout(function () {
       if (currentRound !== sent) return;
-      var now = Date.now();
-      var next = null;
-      (board.rounds || []).forEach(function (r) {
-        if (next === null && r.n !== sent && roundWaits(r, now)) next = r.n;
-      });
-      if (next !== null) {
+      var back = openedFrom[sent];
+      if (back !== undefined && roundSectionEl(back)) {
+        // Two rounds opened from each other would send the reader to and fro.
+        if (openedFrom[back] === sent) delete openedFrom[back];
+        delete openedFrom[sent];
+        keepAsk(askKept);
         if (sendStatus) sendStatus.textContent = '';
-        goToRound(next);
-        sayInSendBar(next, roundNumberLabel(next) + ' still waits');
+        goToRound(back);
         return;
       }
-      if (pendingComments.length) return;
-      var home = document.querySelector('a.back-to-index');
-      location.href = (home && home.getAttribute('href')) || '/';
+      location.href = cameFrom() || '/';
     }, MOVE_ON_MS);
   }
 
@@ -8437,12 +8763,6 @@
     return held === 1
       ? ' 1 comment was not sent, as its screen left the strip: it is still listed there.'
       : ' ' + held + ' comments were not sent, as their screens left the strip: they are still listed there.';
-  }
-
-  /** ADR 160's waiting round, as move-on asks it. */
-  function roundWaits(r, now) {
-    if (!r || r.status === 'sent') return false;
-    return roundOwesAnswer(r) || roundIsCurrentlyAwaited(r, now) || commentsSentFrom(r.n).length > 0 || holdsUnaddedComment(r.n);
   }
 
   function holdsUnaddedComment(n) {
@@ -8717,6 +9037,7 @@
       flaggedBlock = outstanding[0];
       flaggedBlock.classList.add('flagged');
     }
+    askPage.reveal(target);
     if (target.scrollIntoView) target.scrollIntoView({ block: 'center' });
     var asked = sendGuardLabel(outstanding.length, drafts) + (btn === sendBtn || btn.classList.contains('page-send-btn') ? ' — send anyway?' : ' — discuss anyway?');
     sendArmed = { btn: btn, round: n, label: btn.textContent, asked: asked };
@@ -8757,6 +9078,7 @@
   function focusNoteField(block) {
     var el = block && block.querySelector ? block.querySelector('[data-note-for]') : null;
     if (!el) return;
+    askPage.reveal(el);
     el.focus();
     if (el.scrollIntoView) el.scrollIntoView({ block: 'center' });
   }
@@ -8780,6 +9102,7 @@
    * DOM stand-in missing either method still runs this without throwing. */
   function goToQuestion(block) {
     if (!block) return;
+    askPage.reveal(block);
     block.setAttribute('tabindex', '-1');
     if (block.scrollIntoView) block.scrollIntoView({ block: 'start' });
     if (block.focus) block.focus({ preventScroll: true });
@@ -9315,6 +9638,12 @@
     qsa('.rank-list li[draggable]', section).forEach(function (li) { li.removeAttribute('draggable'); });
   }
 
+  /** The element block 'id' is drawn in, a question's own picture among them, which is no
+   * '.block'. */
+  function drawnBlock(id) {
+    return qsa('.block, .context-item').find(function (el) { return el.getAttribute('data-block-id') === id; }) || null;
+  }
+
   /** Find a block element by id without splicing the (potentially caller-chosen,
    * though src/board.mjs now rejects a malformed one at mint time) id into a CSS
    * attribute-selector string -- an id containing a double-quote would otherwise
@@ -9609,6 +9938,18 @@
     return false;
   }
 
+  /** The reader is at a question: a round that asks, on screen and unsent, whose agent still
+   * waits or which holds an answer or a note. A round arriving then takes no page. */
+  function answering() {
+    var round = roundEntry(currentRound);
+    if (!round || round.status === 'sent' || !askPage.asks(roundSectionEl(currentRound))) return false;
+    return roundIsCurrentlyAwaited(round, Date.now()) || pageQuestionBlocks().some(function (qb) {
+      var qid = qb.getAttribute('data-block-id');
+      var widget = qb.getAttribute('data-widget');
+      return !!notes[qid] || (widget !== 'rank' && answerStands(qid, widget).status !== 'unanswered');
+    });
+  }
+
   function applyRoundPush(data) {
     pushGeneration++;
     lensClose();
@@ -9679,7 +10020,7 @@
     var newestBefore = pagesBefore.length
       ? parseInt(pagesBefore[pagesBefore.length - 1].getAttribute('data-round'), 10)
       : null;
-    var followTheRound = data.mode === 'new-round' && currentRound === newestBefore && !show.on();
+    var followTheRound = data.mode === 'new-round' && currentRound === newestBefore && !answering() && !show.on();
 
     if (data.mode === 'new-round') {
       var container = document.querySelector('div#blocks');
@@ -9726,7 +10067,7 @@
         // is still in 'board', so the next resync re-renders its owner properly.
         // Before the rail, not after it: .round-end closes an open round, and a
         // block appended past it renders outside the round it belongs to.
-        var rail = roundSection.querySelector('.round-end');
+        var rail = roundSection.querySelector('.ask-lead-foot, .round-end');
         // What is in the document once each block has landed: a block that kept a
         // stage is its old element made over (swapKeepingStages), so the diagrams
         // to draw are looked for there, not in the fragment it came in.
@@ -9750,6 +10091,9 @@
           placed.push(blockEl);
         });
         placed.forEach(function (el) { renderMermaidBlocks(el); });
+        // An amend can turn the round into a page of another kind (a go page's Fire joins the
+        // questions), which its blocks alone do not redraw. The picks are kept (src/drafts.mjs).
+        if (askPage.asks(roundSection) !== asksOnPages(roundEntry(data.round), board.blocks) && typeof location.reload === 'function') location.reload();
       }
     }
 
@@ -10067,6 +10411,7 @@
         if (b.left && b.left.block) walkOwners([b.left.block], top);
         if (b.right && b.right.block) walkOwners([b.right.block], top);
         if (b.options) walkOwners(b.options.map(function (o) { return o.block; }).filter(Boolean), top);
+        if (b.today) walkOwners([b.today], top);
         if (b.shots) b.shots.forEach(function (s) { if (s) walkOwners([s.after, s.before].filter(Boolean), top); });
       });
     })(fresh.blocks, null);

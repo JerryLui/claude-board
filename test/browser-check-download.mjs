@@ -63,7 +63,7 @@ if (!existsSync(CHROME)) skipFile('browser-check-download', `browser-check-downl
 
 guardRun('browser-check-download', { deadlineMs: 180000 });
 
-const TITLE = 'Download fixture';
+const TITLE = 'Download fixture: ready to build';
 const STAGE_PX = 760; // past the board's 600px stage cap, so the page folds it and the file must not
 const PRINT_W = 739; // Letter less Chrome's default 0.4in margins, at 96px an inch
 const PRINT_H = 979;
@@ -96,7 +96,7 @@ const ROUND_1 = [
   { id: 'q5', kind: 'question', prompt: 'Park this?', widget: 'single', options: [{ label: 'Park' }, { label: 'Keep' }] },
 ];
 // The second board: everything here is taller than a printed page.
-const TALL_TITLE = 'Tall fixture';
+const TALL_TITLE = 'Tall fixture: ready to build';
 const TALL_MOCK_PX = 2400;
 const TALL_ROUND_1 = [
   { id: 'h2', kind: 'html', html: `<div style="height:${TALL_MOCK_PX}px;box-sizing:border-box;border:4px solid #3251c9;background:linear-gradient(#eef,#fee)">Tall mock</div>` },
@@ -117,7 +117,7 @@ const TALL_ROUND_2 = [
   { id: 'm2', kind: 'mermaid', text: 'flowchart TD\n' + Array.from({ length: 24 }, (_, i) => `  n${i}[Step ${i}] --> n${i + 1}[Step ${i + 1}]`).join('\n') },
   { id: 'q7', kind: 'question', prompt: 'Which of the many?', widget: 'single',
     // An option's label and description are one box no page can part, so each carries a
-    // snippet under them, which one can.
+    // snippet under them, which one can and which is measured here.
     options: Array.from({ length: 14 }, (_, i) => ({ label: `Option ${i}`, description: SENTENCE.repeat(2 + i % 3).trim(),
       preview: Array.from({ length: 6 + (i * 3) % 5 }, (_, k) => `option${i}.step(${k});`).join('\n') })) },
   { id: 'q9', kind: 'question', prompt: 'Why this one?', widget: 'text',
@@ -132,7 +132,7 @@ const TALL_ROUND_3 = [
   { id: 'h4', kind: 'html', html: `<style>html, body { height: 100%; margin: 0; }</style><div style="height:${PINNED_PX}px;box-sizing:border-box;border:4px solid #3251c9;background:linear-gradient(#efe,#eef)">Pinned body, spilling content</div>` },
 ];
 // The third board: one artifact, shown and never sent, since it asks nothing.
-const STRIP_TITLE = 'Strip fixture';
+const STRIP_TITLE = 'Strip fixture: ready to build';
 const STRIP_SHOT_W = 1280;
 const STRIP_SHOT_H = 2400;
 // Each screen has a Before. The reader opens only the second (STRIP_OPENED), so the
@@ -147,7 +147,7 @@ const STRIP_ROUND_1 = [
 // HOLD_DECODE holds the round's measure on that picture (inlineImage decodes a picture
 // that did not load) until the check lets it go, so the reader can act, and a push land,
 // while the strip is measured.
-const HELD_TITLE = 'Held strip fixture';
+const HELD_TITLE = 'Held strip fixture: ready to build';
 const HELD_STRIP = { id: 's1', kind: 'strip', title: 'Pictures', shots: [1, 2, 3].map(n => ({ title: `Screen ${n}`,
   after: { kind: 'html', html: `<div style="aspect-ratio:${STRIP_SHOT_W}/${STRIP_SHOT_H};background:#dbe3f1">Screen ${n}</div>` },
   before: { kind: 'html', html: `<div style="aspect-ratio:${STRIP_SHOT_W}/${STRIP_SHOT_H};background:#f1e3db">Before ${n}</div>` } })) };
@@ -172,7 +172,7 @@ const HELD_BEFORES = `[].slice.call(document.querySelectorAll('.strip-block deta
   return { open: d.open, shown: d.querySelector('.block').checkVisibility({ visibilityProperty: true }) };
 })`;
 const HELD_MEASURING = `document.querySelectorAll('.strip-measuring, .strip-before-measuring').length`;
-const SHOWN_TITLE = 'Shown fixture';
+const SHOWN_TITLE = 'Shown fixture: ready to build';
 const SHOWN_ROUND_1 = [
   { id: 'h5', kind: 'html', html: '<div style="height:1800px;box-sizing:border-box;border:4px solid #3251c9;background:linear-gradient(#eef,#efe)">Shown mock</div>' },
 ];
@@ -185,7 +185,7 @@ const ICON_ROUND_1 = [
 // the diagram library the way one of the two render templates does, and notes in
 // 'reached' every address it asks for one at. The first, in a question round, uses a
 // library already on the window, else loads a file beside the page, else one off a CDN.
-const DRAWN_TITLE = 'Drawn fixture';
+const DRAWN_TITLE = 'Drawn fixture: ready to build';
 const CDN = 'https://cdn.jsdelivr.net/npm/mermaid@11.16.1/dist';
 const LOADER_MOCK = `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>Loader page</title>
@@ -570,7 +570,7 @@ const pagesExpr = width => `(function () {
   return {
     pieces: [].concat(all('section.export-round pre.mermaid svg', 'diagram'), all('section.export-round iframe', 'mock'),
       all('section.export-round .export-frame', 'frame'),
-      all('section.export-round .card-choice', 'option'), all('section.export-round .comment-item', 'comment'),
+      all('section.export-round .opt-code', 'option'), all('section.export-round .comment-item', 'comment'),
       all('section.export-round .md-content > p', 'paragraph'), all('section.export-round .md-content li', 'list item'),
       all('section.export-round .export-text', 'answer'), all('section.export-round .export-note-box', 'note')),
     cardPages: [].slice.call(document.querySelectorAll('section.export-round .block')).map(function (b) {
@@ -807,7 +807,7 @@ async function main() {
         { width: 1280, height: 900, theme: 'dark', expr: UNSENT_EXPR, prepare: offline });
       await row('an unsent round\'s file opens offline on a Not sent line, above its head, and names the round unsent', note => {
         note(`${unsentDownload.files.join(', ')}: ${unsent.note} | ${unsent.meta} | ${unsent.sections.join(' > ')}`);
-        assert.deepEqual(unsentDownload.files, ['download-fixture-round-2.html']);
+        assert.deepEqual(unsentDownload.files, ['download-fixture-ready-to-build-round-2.html']);
         assert.equal(unsent.first, 'export-unsent-note', 'the first thing in the file');
         assert.equal(unsent.note, 'Not sent: these picks are a draft, not a decision.');
         assert.equal(unsent.noteAboveHead, true, 'drawn, above the board\'s title');
@@ -835,9 +835,9 @@ async function main() {
       const fill = await withTimeout(fillPaused, 15000, 'round 1\'s stage fill never asked');
       await board.evalPage(`document.querySelector('.outline-nav a[data-round="2"]').click()`);
       await board.until(`document.querySelector('.round[data-round="2"]').classList.contains('round-current')`, 'the flip back to round 2');
-      await board.evalPage(`document.querySelector('[data-block-id="h3"] iframe').addEventListener('load', function () { window.__wideLoaded = true; })`);
+      await board.evalPage(`document.querySelector('[data-block-id="h3"] iframe').addEventListener('load', function () { document.documentElement.setAttribute('data-wide-loaded', ''); })`);
       await board.sp('Fetch.continueRequest', { requestId: fill });
-      await board.until(`window.__wideLoaded`, 'the wide mock loaded while its round was off screen');
+      await board.until(`document.documentElement.hasAttribute('data-wide-loaded')`, 'the wide mock loaded while its round was off screen');
       await board.sp('Fetch.disable');
       await board.sp('Emulation.setDeviceMetricsOverride', { width: 1280, height: SHORT_WINDOW_PX, deviceScaleFactor: 1, mobile: false });
       const shownAgain = await board.evalPage(`(function () {
@@ -890,7 +890,7 @@ async function main() {
         const bytes = readFileSync(mockDownload.file, 'utf8');
         note(`${mockBar.join(' | ')}; ${mockDownload.files.join(', ')}, ${bytes.length} bytes; its script wrote "${oneMock.late}"`);
         assert.deepEqual(mockBar.slice(-2), ['download', 'close']);
-        assert.deepEqual(mockDownload.files, ['download-fixture-round-1-mock-h1.html']);
+        assert.deepEqual(mockDownload.files, ['download-fixture-ready-to-build-round-1-mock-h1.html']);
         assert.ok(bytes === SAVED_HEAD + ROUND_1.find(b => b.id === 'h1').html, 'the mock\'s source as posted: no diagram, so no library, and nothing of the board\'s');
         assert.equal(oneMock.late, 'ran', 'its own script ran');
         assert.deepEqual({ frames: oneMock.frames, mode: oneMock.mode, fetched: oneMock.fetched }, { frames: 0, mode: 'CSS1Compat', fetched: [] },
@@ -900,7 +900,7 @@ async function main() {
         const bytes = readFileSync(diagramDownload.file, 'utf8');
         note(`${diagramBar.join(' | ')}; ${diagramDownload.files.join(', ')}, ${bytes.length} bytes, the diagram ${oneDiagram.svg && Math.round(oneDiagram.svg.width)}x${oneDiagram.svg && Math.round(oneDiagram.svg.height)}`);
         assert.deepEqual(diagramBar.slice(-4), ['fit', '1:1', 'download', 'close']);
-        assert.deepEqual(diagramDownload.files, ['download-fixture-round-1-diagram-m1.html']);
+        assert.deepEqual(diagramDownload.files, ['download-fixture-ready-to-build-round-1-diagram-m1.html']);
         assert.doesNotMatch(bytes, /<script/i);
         assert.deepEqual(oneDiagram.meta, ['Round 1', 'One diagram']);
         assert.deepEqual({ frames: oneDiagram.frames, svgs: oneDiagram.svgs }, { frames: 0, svgs: 1 }, 'the diagram and no mock');
@@ -924,13 +924,13 @@ async function main() {
         note(savedTypes.join(' | '));
         assert.deepEqual(savedTypes, ['text/html;charset=utf-8', 'application/octet-stream', 'text/html;charset=utf-8', 'text/html;charset=utf-8'],
           'the unsent round, the mock, the diagram, the sent round');
-        assert.deepEqual(mockDownload.files, ['download-fixture-round-1-mock-h1.html']);
+        assert.deepEqual(mockDownload.files, ['download-fixture-ready-to-build-round-1-mock-h1.html']);
         assert.deepEqual({ late: oneMock.late, mode: oneMock.mode }, { late: 'ran', mode: 'CSS1Compat' }, 'opened from disk it is a page, its script run');
       });
 
       await row('Download round saves one HTML file named for the board and the round', note => {
         note(files.join(', '));
-        assert.deepEqual(files, ['download-fixture-round-1.html']);
+        assert.deepEqual(files, ['download-fixture-ready-to-build-round-1.html']);
       });
       const file = path.join(downloads, files[0]);
       if (process.env.CLAUDE_BOARD_DOWNLOAD_KEEP) copyFileSync(file, path.join(process.env.CLAUDE_BOARD_DOWNLOAD_KEEP, files[0]));
@@ -978,7 +978,7 @@ async function main() {
         { width: 1280, height: 900, theme: 'dark', expr: EXPORT_EXPR, prepare: offline });
       await row('at 390 by 844 ⋯ › Download round saves the round in view, its head and decisions as a wide window saves them', note => {
         note(`${menuDownload.files.join(', ')}: ${fromMenu.meta.join(' | ')}`);
-        assert.deepEqual(menuDownload.files, ['download-fixture-round-1.html']);
+        assert.deepEqual(menuDownload.files, ['download-fixture-ready-to-build-round-1.html']);
         assert.deepEqual([fromMenu.title, fromMenu.meta, fromMenu.rows], [m.title, m.meta, m.rows]);
       });
 
@@ -1115,7 +1115,7 @@ async function main() {
       await row('once the artifact has scrolled under the header, the strip\'s Download round is still drawn and its click still saves the mock as its own page', note => {
         note(scrolledDownload.files.join(', '));
         assert.deepEqual(stripScrolled, { hit: true, drawn: true, inWindow: true, scrolled: true });
-        assert.deepEqual(scrolledDownload.files, ['tall-fixture-round-1.html']);
+        assert.deepEqual(scrolledDownload.files, ['tall-fixture-ready-to-build-round-1.html']);
       });
 
       const mockBand = await evalIn(send, tallFrame, BAND_EXPR);
@@ -1124,7 +1124,7 @@ async function main() {
       await row('a sent full-page mock round\'s Download saves the mock as its own page, as tall as the mock, with none of the room the board pads it by and none of the comments made on it', note => {
         const bytes = readFileSync(pageDownload.file, 'utf8');
         note(`${pageDownload.files.join(', ')}, ${bytes.length} bytes; the artifact is ${TALL_MOCK_PX}px tall, padded ${mockBand}px on the board under ${railComments} comments; the file's page is ${pageFile.height}px tall, padded ${pageFile.pad}px`);
-        assert.deepEqual(pageDownload.files, ['tall-fixture-round-1.html']);
+        assert.deepEqual(pageDownload.files, ['tall-fixture-ready-to-build-round-1.html']);
         assert.ok(mockBand > 0, 'setup: the board pads the artifact for its own chrome');
         assert.equal(railComments, TALL_PAGE_COMMENTS.length, 'setup: the board lists the comments made on the mock');
         assert.ok(bytes === SAVED_HEAD + TALL_ROUND_1[0].html, 'the mock\'s source as posted, and nothing of the board\'s: no comment, no stage script');
@@ -1212,7 +1212,7 @@ async function main() {
         assert.equal(shownTab.measured, 'open', 'setup: drawn full page, and not sent');
         assert.deepEqual(shownAtRest, { hit: true, drawn: true, inWindow: true, scrolled: false });
         assert.deepEqual(shownScrolled, { hit: true, drawn: true, inWindow: true, scrolled: true });
-        assert.deepEqual(shownDownload.files, ['shown-fixture-round-1.html']);
+        assert.deepEqual(shownDownload.files, ['shown-fixture-ready-to-build-round-1.html']);
         assert.deepEqual({ text: shownFile.text, frames: shownFile.frames }, { text: 'Shown mock', frames: 0 }, 'the mock as its own page');
       });
 
@@ -1225,7 +1225,7 @@ async function main() {
       });
       await row('pressed again with the read allowed, Download round reads the held mock in, saves it as its own page and says nothing more', note => {
         note(heldDownload.files.join(', '));
-        assert.deepEqual(heldDownload.files, ['shown-fixture-round-1.html']);
+        assert.deepEqual(heldDownload.files, ['shown-fixture-ready-to-build-round-1.html']);
         assert.ok(readFileSync(heldDownload.file, 'utf8') === SAVED_HEAD + SHOWN_ROUND_1[0].html, 'the mock\'s source as posted');
         assert.deepEqual(heldAfter, { held: false, noteGone: true, label: null, text: 'Download round', name: 'Download round' });
       });
@@ -1305,7 +1305,7 @@ async function main() {
         assert.match(String(libraryRefused.note), /diagram library, so nothing was saved/);
         assert.equal(libraryRefused.label, libraryRefused.note, 'the control\'s own label says the same');
         assert.deepEqual({ live: libraryRefused.live, drawn: libraryRefused.drawn, under: libraryRefused.under }, { live: true, drawn: true, under: true });
-        assert.deepEqual(loaderDownload.files, ['drawn-fixture-round-1-mock-h6.html']);
+        assert.deepEqual(loaderDownload.files, ['drawn-fixture-ready-to-build-round-1-mock-h6.html']);
         assert.equal(libraryNoteGone, true);
       });
       await row('a saved mock\'s script that asks for a script and an image by file: address loads neither, while its own inline script ran and its diagram is drawn, nothing else asked for', note => {
@@ -1320,7 +1320,7 @@ async function main() {
       });
       await row('a mock that is a diagram\'s source and no script, saved from its Pull-out and opened offline, is drawn by the written-in library\'s own start, nothing fetched', note => {
         note(`${bareDownload.files.join(', ')}; diagrams: ${bareFile.diagrams.join(', ') || 'none'}`);
-        assert.deepEqual(bareDownload.files, ['drawn-fixture-round-1-mock-h8.html']);
+        assert.deepEqual(bareDownload.files, ['drawn-fixture-ready-to-build-round-1-mock-h8.html']);
         assert.ok(readFileSync(bareDownload.file, 'utf8') === SAVED_HEAD + SAVED_LIBRARY + BARE_MOCK, 'the head, the library, the diagram\'s source: no script of the board\'s');
         assert.deepEqual({ diagrams: bareFile.diagrams, fetched: bareFile.fetched, frames: bareFile.frames }, { diagrams: ['3 nodes'], fetched: [], frames: 0 });
       });
@@ -1328,7 +1328,7 @@ async function main() {
       const savedLine = (download, file) => `${download.files.join(', ')}, ${readFileSync(download.file, 'utf8').length} bytes; diagrams: ${file.diagrams.join(', ') || 'none'}; contents: ${file.contents.join(', ') || 'none'}; reached for: ${(file.reached || []).join(', ') || 'nothing'}`;
       await row('a mock that draws a diagram, saved from its Pull-out and opened offline, shows the diagram drawn, its contents list filled and its control live, having asked no address for the library', note => {
         note(savedLine(loaderDownload, loaderFile));
-        assert.deepEqual(loaderDownload.files, ['drawn-fixture-round-1-mock-h6.html']);
+        assert.deepEqual(loaderDownload.files, ['drawn-fixture-ready-to-build-round-1-mock-h6.html']);
         assert.deepEqual(loaderFile.diagrams, ['3 nodes'], 'drawn by the mock\'s own script');
         assert.deepEqual(loaderFile.contents, ['The flow', 'The quiz']);
         assert.equal(loaderFile.revealed, true, 'its Reveal control answers a click');

@@ -174,7 +174,7 @@ check('Escape disarms the click-armed Send, restoring its label, color, and the 
 
   const calls = withFetchCapture(() => document.body.dispatchEvent(new StandInEvent('keydown', { key: 'Escape' })));
 
-  assert.equal(sendBtn.textContent, 'Send', 'Escape must restore Send\'s original label');
+  assert.equal(sendBtn.textContent, 'Send 0 of 3', 'Escape must restore Send\'s original label');
   assert.equal(sendBtn.classList.contains('warn'), false, 'Escape must remove the warning treatment');
   assert.equal(flagged.classList.contains('flagged'), false, 'Escape must remove the ring from the flagged question');
   assert.equal(document.getElementById('send-status').textContent, '', 'Escape must clear the "jumped to" status the guard set');
@@ -190,7 +190,7 @@ check('a third state is not reachable: after Escape disarms, Send behaves exactl
   const calls = withFetchCapture(() => sendBtn.dispatchEvent(new StandInEvent('click'))); // must re-arm, not send
 
   assert.equal(calls.length, 0, 'a click after Escape must arm again, not fall through to a send');
-  assert.notEqual(sendBtn.textContent, 'Send', 'the re-click must re-arm the button');
+  assert.notEqual(sendBtn.textContent, 'Send 0 of 3', 'the re-click must re-arm the button');
 });
 
 // === one shared armed state (not two independently tracked ones) ===============
@@ -289,7 +289,7 @@ check('the send guard never engages in a read-only (file://) archive', () => {
   const calls = withFetchCapture(() => sendBtn.dispatchEvent(new StandInEvent('click')));
 
   assert.equal(calls.length, 0, 'a read-only archive must never submit anything');
-  assert.equal(sendBtn.textContent, 'Send', 'a read-only archive must never arm Send');
+  assert.equal(sendBtn.textContent, 'Send 0 of 3', 'a read-only archive must never arm Send');
   assert.equal(sendBtn.classList.contains('warn'), false, 'a read-only archive must never apply the warning treatment');
   assert.equal(blocks.some(b => b.classList.contains('flagged')), false, 'a read-only archive must never ring any question');
 });
@@ -459,8 +459,8 @@ check('a drop renumbers a rank and moves its disabled buttons as a press does', 
 
 check('a rank arriving in a round pushed over SSE is answered by the order it shows too', () => {
   const board = createBoard({ title: 'Rank over SSE', blocks: [singleSpec()] });
+  applySubmit(board, { action: 'send', answers: [], comments: [] }, 1);
   const { document, es: captured } = loadBoardWithEventSource(renderBoardPage(board));
-  answerSingle(openBlocks(document)[0], 'Yes');
 
   const round2 = addRound(board, { blocks: [rankSpec(['D', 'E'])] });
   const pushedRankId = board.blocks[1].id;
@@ -512,7 +512,7 @@ check('a rank on a round already sent is never re-collected by a later Send', ()
 check('the fold\'s Show more control stays live on a round that has just gone to history, while every other control in it is disabled', () => {
   const longProse = Array.from({ length: 20 }, (_, i) => `- a point worth reading, number ${i + 1}`).join('\n');
   const board = createBoard({
-    title: 'Fold on a sent round',
+    title: 'Fold on a sent round: ready to build',
     blocks: [{ ...singleSpec(), context: [{ kind: 'markdown', text: longProse }] }],
   });
   const { document, es: captured } = loadBoardWithEventSource(renderBoardPage(board));
@@ -646,7 +646,7 @@ await checkAsync('Send on the newest page covers that page alone: an earlier ope
   assert.equal(pill.textContent, '0 questions left', 'page 2 is complete; page 1\'s blank is not on screen');
   const sent = press();
   assert.equal(sent.length, 1, 'Send on a complete page posts on the first press, with no ask about another page');
-  assert.equal(sendBtn.textContent, 'Send', 'and never relabels to the unanswered ask');
+  assert.equal(sendBtn.textContent, 'Send 3 of 3', 'and never relabels to the unanswered ask');
   assert.equal(block(p1b).classList.contains('flagged'), false, 'nor rings the earlier page\'s blank');
   assert.equal(sent[0].body.round, round2, 'the body names the page on screen');
   assert.deepEqual(sent[0].body.answers.map(a => [a.id, a.status, a.choice]),
@@ -680,7 +680,7 @@ check('an armed Send does not carry across a page flip: Send on the arriving pag
   sendBtn.dispatchEvent(new StandInEvent('click'));
   assert.equal(sendBtn.textContent, '1 question unanswered — send anyway?', 'setup: page 2\'s blank arms Send');
   document.querySelector('.outline-nav a[data-round="1"]').dispatchEvent(new StandInEvent('click'));
-  assert.equal(sendBtn.textContent, 'Send', 'leaving the page disarms');
+  assert.equal(sendBtn.textContent, 'Send 0 of 1', 'leaving the page disarms');
   const calls = withFetchCapture(() => sendBtn.dispatchEvent(new StandInEvent('click')));
   assert.equal(calls.length, 0, 'page 1\'s own blank arms instead of sending');
   assert.equal(document.querySelector(`.question-block[data-block-id="${board.blocks[0].id}"]`).classList.contains('flagged'), true);
@@ -985,7 +985,7 @@ await checkAsync('Escape disarms a Send armed by a comment box alone: the label,
   const calls = withFetchCapture(() => document.dispatchEvent(new StandInEvent('keydown', { key: 'Escape' })));
 
   assert.equal(calls.length, 0);
-  assert.deepEqual([sendBtn.textContent, sendBtn.classList.contains('warn'), document.getElementById('send-status').textContent], ['Send', false, '']);
+  assert.deepEqual([sendBtn.textContent, sendBtn.classList.contains('warn'), document.getElementById('send-status').textContent], ['Send 1 of 1', false, '']);
   assert.equal(input.value, 'typed, never added', 'Escape keeps the typed text');
 });
 
@@ -1002,7 +1002,7 @@ await checkAsync('Send with a question unanswered and a comment box holding text
   assert.equal(openBlocks(document)[0].classList.contains('flagged'), true);
   assert.equal(document.getElementById('send-status').textContent, 'jumped to the first unanswered');
   document.dispatchEvent(new StandInEvent('keydown', { key: 'Escape' }));
-  assert.equal(sendBtn.textContent, 'Send');
+  assert.equal(sendBtn.textContent, 'Send 0 of 1');
   assert.equal(sendBtn.classList.contains('warn'), false);
 });
 
@@ -1165,7 +1165,7 @@ for (const [way, action, idle, load] of WAYS_OUT) {
       const first = withFetchCapture(() => btn.dispatchEvent(new StandInEvent('click')));
       assert.equal(first.length, 0, 'a way out that would empty the comment box must ask first');
       assert.deepEqual([btn.textContent, btn.classList.contains('warn'), status()], [label, true, 'jumped to the comment not added']);
-      assert.equal(document.getElementById('send-btn').textContent, 'Send', 'the main Send is not the button asking');
+      assert.equal(document.getElementById('send-btn').classList.contains('warn') && document.getElementById('send-btn') !== btn, false, 'the main Send is not the button asking');
 
       const second = withFetchCapture(() => btn.dispatchEvent(new StandInEvent('click')));
       assert.equal(second.length, 1, 'the second press of the same button is the confirmation and goes');

@@ -278,8 +278,9 @@ check('a board stored before block type captions were dropped still resolves its
   assert.deepEqual(packet.comments.map(c => [c.n, c.lost]), [[1, undefined], [2, undefined]], 'neither stored comment reports lost');
 
   // The same elements, not merely some element: each ref, read through the
-  // captioned view, lands on the very node today's page shows at that spot.
-  const today = block => sectionRootFrom(renderBlock(block, titledFixture, new Map(), false));
+  // captioned view, lands on the very node today's markup holds at that spot.
+  // A question is read as a round's flow draws it, whatever page it stands on.
+  const today = block => sectionRootFrom(renderBlock(block.kind === 'question' ? { ...block, round: undefined } : block, titledFixture, new Map(), false));
   const mdRoot = today(md);
   const body = mdRoot.children.find(c => (c.cls || []).includes('md-content'));
   const paragraph = resolveSteps(legacySectionRoot(mdRoot), pathToSteps('2.2'));

@@ -5,6 +5,7 @@
 import { faviconLink, markSvg } from './styles.mjs';
 import { STYLE_ASSET } from './assets.mjs';
 import { themeBootScript, themeToggle } from './theme.mjs';
+import { cameFromScript } from './came-from.mjs';
 import { BLANK_ICON, commentAndThemeItems, commentModeToggle, cornerMenu, cornerItem } from './render.mjs';
 import { trackDocWidth, wireCornerMenu, HOME_STORAGE_KEY } from './ui.mjs';
 import { copyText } from './copy.mjs';
@@ -1282,7 +1283,8 @@ ${body}
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>${escHtml(title)}</title>
 ${faviconLink}
-<script>${themeBootScript}</script>${outline ? `\n<script>${outlineBootScript}</script>` : ''}
+<script>${themeBootScript}</script>
+<script>${cameFromScript}</script>${outline ? `\n<script>${outlineBootScript}</script>` : ''}
 <script type="speculationrules">${BOARD_PREFETCH_RULES}</script>
 <link rel="stylesheet" href="/b/${STYLE_ASSET}">
 </head>

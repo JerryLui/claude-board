@@ -31,6 +31,9 @@
 // a broken version of each property looks like and that check-stage-isolation.mjs
 // actually catches it; the anchoring slice 10 log records the transcripts.
 
+// The rounds here that ask are go pages by their title: a go page keeps its questions in its
+// flow, each picture folding there and each mock an option's own card. A round that asks and
+// is no such page is test/check-question-page.mjs's.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -466,7 +469,7 @@ check('S2: renderBoardPage emits a <meta http-equiv="Content-Security-Policy"> c
 
 function variantsBoard(mocks) {
   return createBoard({
-    title: 'isolation: variants',
+    title: 'isolation: variants: ready to build',
     blocks: [{
       kind: 'question',
       prompt: 'Which mockup?',
@@ -496,7 +499,7 @@ const FRAME_EDGE = 2;
  * is not a page board. */
 function placements(html) {
   const board = createBoard({
-    title: 'stage sizing',
+    title: 'stage sizing: ready to build',
     blocks: [
       { kind: 'html', html },
       { kind: 'question', prompt: 'Which?', widget: 'single', options: [{ label: 'A' }, { label: 'B' }], context: [{ kind: 'html', html }] },
@@ -931,7 +934,7 @@ check('stage sizing: a stage the server rendered opened (it holds a comment) tak
   for (const [height, box, opened] of [[4000, `${4000 + FRAME_EDGE}px`, true], [450, `${450 + FRAME_EDGE}px`, false]]) {
     const html = `<body data-standin-scroll-height="${height}"><p>a mock</p></body>`;
     const board = createBoard({
-      title: 'opened by a comment',
+      title: 'opened by a comment: ready to build',
       blocks: [
         { kind: 'html', html },
         { kind: 'question', prompt: 'Which?', widget: 'single', options: [{ label: 'A' }, { label: 'B' }], context: [{ kind: 'html', html }] },
@@ -1081,7 +1084,7 @@ check('stage sizing: a variant option clips at 600px and never folds (ablation: 
  * a stored comment, so the server renders both opened. */
 function commentedPlacements(html) {
   const board = createBoard({
-    title: 'opened by a comment',
+    title: 'opened by a comment: ready to build',
     blocks: [
       { kind: 'html', html },
       { kind: 'question', prompt: 'Which?', widget: 'single', options: [{ label: 'A' }, { label: 'B' }], context: [{ kind: 'html', html }] },
@@ -1289,7 +1292,7 @@ check('The existing element-level comment-anchor gesture into an html option\'s 
  * and a page board carries no Pull-out to open the lens with. */
 function openLensOn(mockHtml) {
   const board = createBoard({
-    title: 'isolation: the stage lens',
+    title: 'isolation: the stage lens: ready to build',
     blocks: [{ kind: 'html', html: mockHtml }, { kind: 'markdown', text: 'not a page board' }],
   });
   const document = loadBoard(renderBoardPage(board));
@@ -1318,7 +1321,7 @@ check('S1: with no sandbox attribute to copy, the lens refuses to open at all ra
   // in the daemon's own origin, i.e. S1 with the fix removed; opening nothing is
   // a visibly broken control, which is the direction to fail in.
   const board = createBoard({
-    title: 'isolation: the lens fails closed',
+    title: 'isolation: the lens fails closed: ready to build',
     // Two blocks, so this is an ordinary board with a Pull-out -- see
     // openLensOn above.
     blocks: [{ kind: 'html', html: '<div class="mock"><button>Send</button></div>' }, { kind: 'markdown', text: 'not a page board' }],
@@ -1392,7 +1395,7 @@ check('S1: the lens copy is sent the board\'s theme and nothing else -- one mode
   // window's own 'message' listeners.
   const HEARS = '<script>window.__heard = []; window.addEventListener("message", function (e) { window.__heard.push(e.data); });</script>';
   const board = createBoard({
-    title: 'isolation: what the lens copy is sent',
+    title: 'isolation: what the lens copy is sent: ready to build',
     blocks: [{ kind: 'html', html: '<div class="mock"><button>Send</button></div>' + HEARS }, { kind: 'markdown', text: 'not a page board' }],
   });
   const blockId = board.blocks[0].id;
@@ -1463,7 +1466,7 @@ check('S1: the lens copy is sent the board\'s theme and nothing else -- one mode
  * which is also what pins the teardown that empties it. */
 function pickBoard(mocks = ['<div class="mock"><button>A</button></div>', '<div class="mock"><button>B</button></div>'], labels = ['Card A', 'Card B']) {
   const board = createBoard({
-    title: 'isolation: the lens pick control',
+    title: 'isolation: the lens pick control: ready to build',
     blocks: [
       {
         kind: 'question', prompt: 'Which mockup?', widget: 'choose-between-rendered-variants',
@@ -1680,7 +1683,7 @@ check('Every html-stage srcdoc -- a standalone stage, each variant option\'s, a 
       selector: '.choice-variant .html-stage',
       mocks: ['<div class="mock">A</div>', '<div class="mock">B</div>'],
       board: createBoard({
-        title: 'gutter: variant option stage',
+        title: 'gutter: variant option stage: ready to build',
         blocks: [{
           kind: 'question', prompt: 'Which mockup?', widget: 'choose-between-rendered-variants',
           options: [
@@ -1695,7 +1698,7 @@ check('Every html-stage srcdoc -- a standalone stage, each variant option\'s, a 
       selector: '.compare-side .html-stage',
       mocks: ['<div class="mock">new</div>'],
       board: createBoard({
-        title: 'gutter: compare side stage',
+        title: 'gutter: compare side stage: ready to build',
         blocks: [{
           kind: 'compare',
           left: { label: 'Old', block: { kind: 'markdown', markdown: 'old copy' } },

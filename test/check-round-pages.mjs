@@ -134,24 +134,23 @@ check('criterion 19 + ADR 42: the layout follows the PAGE -- an artifact round f
 // Criterion 20: a page already sent is read-only.
 // =====================================================================================
 
-check('criterion 20: flipping back to a sent page takes the send bar away, returning to the open round brings it back, and an abandoned round is not a sent page (ADR 114)', () => {
+check('criterion 20: flipping back to a sent page takes Send away, returning to the open round brings it back, and an abandoned round is not a sent page (ADR 114)', () => {
   const document = loadBoard(renderBoardPage(threeRounds()));
   const sendBtn = document.querySelector('button#send-btn');
   const discussBtn = document.querySelector('button#discuss-btn');
-  const sendBar = document.querySelector('.send-bar');
   assert.equal(sendBtn.disabled, false, 'setup: the open round\'s own page can be sent');
 
   flipTo(document, 2);
   assert.equal(document.body.classList.contains('sent-page'), true);
-  assert.equal(resolveComputedProperty(styles, sendBar, true, 'display'), 'none',
-    'the send bar is hidden on a sent page the same way body.readonly hides it -- one rule, the whole bar');
+  assert.deepEqual([sendBtn, discussBtn].map(btn => resolveComputedProperty(styles, btn, true, 'display')), ['none', 'none'],
+    'a sent page that asked keeps the bar\'s way between its questions and no way to send');
   assert.equal(sendBtn.disabled, true,
     'and hard-disabled as well: the bar lives OUTSIDE every round section, so nothing that disables a sent round\'s widgets reaches it (QUIRKS.md "Readonly is locked twice")');
   assert.equal(discussBtn.disabled, true, 'Discuss is irreversible, so it gets the same lock');
 
   flipTo(document, 3);
   assert.equal(document.body.classList.contains('sent-page'), false);
-  assert.notEqual(resolveComputedProperty(styles, sendBar, true, 'display'), 'none');
+  assert.notEqual(resolveComputedProperty(styles, sendBtn, true, 'display'), 'none');
   assert.equal(sendBtn.disabled, false, 'the open round is still sendable -- the lock is about the PAGE, not about the board');
 
   // ADR 114: a round closed as abandoned (its conversation declared a boundary

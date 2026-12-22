@@ -151,26 +151,13 @@ check("the multi question carries a None option, rendered as one of its choices"
     'the rendered choices do not match the multi question\'s options, in order');
 });
 
-// The sample holds both placements (ADR.md entry 26): a context that carries a mock sits at the
-// card's full width above the options, one with none is the panel beside them.
-check("a question's context renders as one panel of its items, in posted order", () => {
+check("a question's context stands beside it, a mock and a text alike, each item a picture of its own in posted order", () => {
   const withContext = questionBlocks(committedBoard).filter(b => Array.isArray(b.context) && b.context.length > 0);
-  const placements = withContext.map(q => (q.context.some(c => c.kind === 'html') ? '.question-context-prose' : '.question-context'));
-  assert.deepEqual([...new Set(placements)].sort(), ['.question-context', '.question-context-prose'],
+  assert.deepEqual([true, false].map(mock => withContext.some(q => q.context.some(c => c.kind === 'html') === mock)), [true, true],
     'the committed board no longer shows both a mock-carrying context and a mock-free one');
-  for (const [n, q] of withContext.entries()) {
-    const section = document.querySelector(`.question-block[data-block-id="${q.id}"]`);
-    assert.ok(section, `question ${q.id} does not render`);
-    const panels = [...section.querySelectorAll('.question-context, .question-context-prose')];
-    assert.equal(panels.length, 1, `question ${q.id} renders ${panels.length} context panels, expected one`);
-    const panel = section.querySelector(placements[n]);
-    assert.ok(panel, `question ${q.id} does not render its context as one ${placements[n]} panel`);
-    const items = [...panel.querySelectorAll('.context-item')];
-    assert.equal(items.length, q.context.length, `question ${q.id} renders ${items.length} context items, posted ${q.context.length}`);
-    for (const [i, item] of items.entries()) {
-      assert.equal(item.getAttribute('data-block-kind'), q.context[i].kind,
-        `context item ${i} of question ${q.id} renders out of posted order`);
-    }
+  for (const q of withContext) {
+    const items = document.querySelectorAll(`.question-block[data-block-id="${q.id}"] .ask-picture .context-item`);
+    assert.deepEqual(items.slice(0, q.context.length).map(item => item.getAttribute('data-block-id')), q.context.map(c => c.id), `question ${q.id}`);
   }
 });
 
@@ -271,10 +258,9 @@ check('round 2 is sent, and every widget renders its recorded answer, non-editab
     assert.ok(section, `round 2's question ${q.id} (${q.widget}) does not render`);
 
     // Every widget's own shape of "disabled" (src/render.mjs's renderWidget):
-    // a native `disabled` attribute for single/multi/text, `draggable="false"`
-    // for rank (a plain <li>, no native disabled state), `aria-disabled="true"`
-    // for choose-between-rendered-variants (a plain <div role="button">).
-    if (q.widget === 'single' || q.widget === 'multi') {
+    // a native `disabled` attribute for the picks and the text, `draggable="false"`
+    // for rank (a plain <li>, no native disabled state).
+    if (['single', 'multi', 'choose-between-rendered-variants'].includes(q.widget)) {
       const choices = [...section.querySelectorAll('.card-choice')];
       assert.ok(choices.length > 0, `round 2's ${q.widget} question renders no choices`);
       for (const c of choices) assert.equal(c.disabled, true, `a ${q.widget} choice is not disabled on a sent round`);
@@ -290,11 +276,6 @@ check('round 2 is sent, and every widget renders its recorded answer, non-editab
       for (const li of items) assert.equal(li.getAttribute('draggable'), 'false', 'a rank item is still draggable on a sent round');
       assert.deepEqual(items.map(li => li.getAttribute('data-choice')), answer.choice,
         'the rank order rendered does not match the recorded answer');
-    } else if (q.widget === 'choose-between-rendered-variants') {
-      const cards = [...section.querySelectorAll('.choice-variant')];
-      assert.ok(cards.length > 0, 'round 2\'s variant question renders no cards');
-      for (const c of cards) assert.equal(c.getAttribute('aria-disabled'), 'true', 'a variant card is not aria-disabled on a sent round');
-      assert.ok(cards.some(c => c.classList.contains('selected')), 'no variant card renders as selected');
     }
   }
 });

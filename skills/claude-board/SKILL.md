@@ -57,9 +57,9 @@ ask({ title, blocks, wait, fresh, mission })
 - **A board whose blocks are one `html` block and nothing else is a page board**: the stage renders at viewport size instead of in the content column, and anything beside it silently costs it that layout. **A page board is for an artifact nothing is asked about**; a mock with questions goes up in their round ("Question blocks" below).
 - **An artifact is one self-contained file: every script, style, font and image inline or a `data:` URI.** A stage renders in a sandboxed opaque-origin frame, where a relative reference resolves against the board page's URL and silently never loads. One exception: a stage carrying a mermaid class marker gets the board's engine as `window.mermaid` before its scripts run, so it bundles none. Fonts, images and styles stay inline.
 - **A video goes inline too**: `<video controls>` with a `data:` source, or a `blob:` URL the stage's own script builds from inlined bytes. An `http(s)` or relative source never loads. Write the `<video>` and its `aria-label` in the markup and have a script set only `src`, or every comment on the video is lost. A stage may carry up to the post's 25 MB, clips and images included; every other block keeps 512 KiB.
-- **A stage sizes itself from its own content, never from the viewport**, so no `100vh` anywhere. Outside a page board the frame's height is derived from what the stage reports: it fits the artifact from 120px up to 600px; past that it folds, scrolling inside at 600px under a Show full height bar. A rendered-variant option clips at 600px with no bar.
-- **A stage spans its card, and from a 1440px window every card is one centred 1100px column**: about 1065px at top level or in a question's context, half that in a compare side; under 1440px a card takes the window's width less its margins. Lay a mock out to fill the width it gets, never at one fixed width.
-- **Every diagram, and every stage outside a page board, carries a Pull-out** button about 36px square in its top-right corner, opening it at full viewport size: keep anything the reviewer must read or press out of that corner.
+- **A stage sizes itself from its own content, never from the viewport**, so no `100vh` anywhere. Outside a page board the frame's height is derived from what the stage reports: it fits the artifact from 120px up to 600px; past that it folds, scrolling inside at 600px under a Show full height bar. Beside a question it fills the pane and scrolls inside.
+- **A stage spans its card, and from a 1440px window every card is one centred 1100px column**: about 1065px at top level, half that in a compare side, and beside a question the pane's width; under 1440px a card takes the window's width less its margins. Lay a mock out to fill the width it gets, never at one fixed width.
+- **Every diagram, and every stage outside a page board and a question's pane, carries a Pull-out** button about 36px square in its top-right corner, opening it at full viewport size: keep anything the reviewer must read or press out of that corner.
 - An `http` or `https` link in a stage opens in a new tab at once; an in-page anchor brings its target into view.
 - **Give each `<video>` an `aria-label` naming it.** A comment on a video carries the second it was paused at, as `anchor.time`, and reads like `"Criterion 2 clip at 0:07"`.
 - **The board sets `data-theme` (`light` or `dark`) on the stage's document, and the stage sits on a light artboard in both themes.** A colorless stage reads in either. To follow the board, condition colors on `data-theme` and paint both halves: a dark palette sets its own background and `color-scheme: dark`, since light text on the artboard cannot be read. `prefers-color-scheme` always reads light inside a stage.
@@ -73,7 +73,8 @@ ask({ title, blocks, wait, fresh, mission })
   explainer: 'The route holds one HTTP connection open for the whole wait.',
   widget: 'single',
   options: [{ label: '50m (Recommended)', description: 'matches the wall-clock cap' }, { label: '2h' }],
-  context: [{ kind: 'code', source: { path: 'src/server.mjs', lines: [40, 72] } }]
+  context: [{ kind: 'code', title: 'The wait route', source: { path: 'src/server.mjs', lines: [40, 72] } }]
+  // today: { source: { path } }   how the thing asked about looks now
 }
 ```
 
@@ -81,11 +82,17 @@ ask({ title, blocks, wait, fresh, mission })
 - `multi`: whenever more than one option can be true. Always carry a None option ("None of these", labelled "(Recommended)" when it is): a multi with nothing ticked reads back as `unanswered`.
 - `text`: free text, for genuinely open questions; the only widget with no options.
 - `rank`: the reviewer orders the options by dragging or with each row's up and down buttons, shown in your recommended order. It is answered by the order it shows, so Defer is the only way to leave it open.
-- `choose-between-rendered-variants`: the reviewer clicks a rendered block. Each option carries `block` instead of `preview`; `choice` comes back as its `label`.
+- `choose-between-rendered-variants`: the options are designs to look at. Each option carries `block` instead of `preview`; `choice` comes back as its `label`.
 
 Two to four options read best, and every answer carries a free-text note. **Every option commits to an answer**: never offer a "your call" or "you decide" option, which leaves every recommended pick ambiguous between agreement and delegation.
 
-`explainer` is one to three sentences of markdown under the prompt; `context` is what the reviewer looks up: one panel beside the options, or the full card width above them when it holds a mock. **A mock and the questions about it share one round**: the mock sits in its question's own `context`, or is the options themselves (`choose-between-rendered-variants`), never a description or a pointer to another round. A page a render skill builds (`/explain`, `/visualize`) is a mock too: when you will ask about it, have the skill hold its own post before it runs, then post its file and your questions as one round yourself (the render skill's own instructions say how to hold its post). Attach `code` only to a question about the code.
+`explainer` is one to three sentences of markdown under the prompt; `context` is what the reviewer looks up.
+
+**A round that asks shows one question at a time**: the round's other blocks first, then each question on the left with its pictures on the right, one at a time by name: each `context` item, then each option's `block` or `preview`, then `today`. So title each context item, since its title is its name there, and post nothing beside the questions that belongs to only one of them. A mock gets the pane's width, about 800px on a laptop, and opens at full size.
+
+**`today` is how the thing looks now**: `today: { source: { path } }` or `{ html }` on any question, shown under the name Today and never an option. Send it whenever the options redesign something that exists, in place of a "keep it as it is" option's picture.
+
+**A mock and the questions about it share one round**: the mock sits in its question's own `context`, or is the options themselves (`choose-between-rendered-variants`), never a description or a pointer to another round. A page a render skill builds (`/explain`, `/visualize`) is a mock too: when you will ask about it, have the skill hold its own post before it runs, then post its file and your questions as one round yourself (the render skill's own instructions say how to hold its post). Attach `code` only to a question about the code.
 
 ## What comes back
 

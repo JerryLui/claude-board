@@ -134,14 +134,17 @@ async function main() {
             const tab = await open(`${origin}/b/${a}`, view);
             try {
               for (const n of [4, 2, 3, 1]) {
-                const wide = await flip(tab, n);
-                assert.equal(wide.round, String(n), 'setup: the round flipped to');
-                const slim = await press(tab, '.outline-shrink');
-                await keep(tab, `round-${n}-${view.width}-${view.theme}-slim`);
-                const back = await press(tab, '.outline-shrink');
-                await keep(tab, `round-${n}-${view.width}-${view.theme}`);
+                // A round that asks opens with it shrunk, any other as the reader keeps it.
+                const asks = [4, 1].includes(n);
+                const opened = await flip(tab, n);
+                assert.equal(opened.round, String(n), 'setup: the round flipped to');
+                await keep(tab, `round-${n}-${view.width}-${view.theme}${asks ? '-slim' : ''}`);
+                const pressed = await press(tab, '.outline-shrink');
+                await keep(tab, `round-${n}-${view.width}-${view.theme}${asks ? '' : '-slim'}`);
+                const back = asks ? null : await press(tab, '.outline-shrink');
+                const [wide, slim] = asks ? [pressed, opened] : [opened, pressed];
                 note(`round ${n}: page from ${wide.shell.x} wide, ${slim.shell.x} shrunk; ${wide.texts} texts`);
-                for (const [m, width] of [[wide, WIDE], [slim, SLIM], [back, WIDE]]) {
+                for (const [m, width] of [[wide, WIDE], [slim, SLIM], ...(back ? [[back, WIDE]] : [])]) {
                   clean(m);
                   assert.deepEqual([m.aside.x, m.aside.y, m.aside.w, m.aside.h], [0, 0, width, view.height]);
                   assert.equal(m.opener, null, 'no Outline button beside it');
@@ -239,7 +242,7 @@ async function main() {
 
       await row('a kept shrunk outline is drawn shrunk on the next page, before its script runs', async () => {
         const view = { width: 1288, height: 900, theme: 'dark' };
-        const first = await open(`${origin}/b/${a}`, view);
+        const first = await open(`${origin}/b/${b}`, view);
         assert.equal((await press(first, '.outline-shrink')).slim, true);
         await first.close();
         const next = await openTab(send, onEvent, `${origin}/b/${b}`, cookie, { ...view, expr: '1',

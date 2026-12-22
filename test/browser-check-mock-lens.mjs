@@ -198,10 +198,10 @@ async function main() {
     const sentPage = await post({ title: 'A full-page mock, sent', blocks: [{ id: 'h1', kind: 'html', html: MOCK }] });
     await submit(sentPage.boardId, []);
     await post({ boardId: sentPage.boardId, title: 'A full-page mock, sent', blocks: NEXT });
-    const asked = await post({ title: 'A mock in a question', blocks: QUESTION });
-    const sentAsked = await post({ title: 'A mock in a question, sent', blocks: QUESTION });
+    const asked = await post({ title: 'A mock in a question: ready to build', blocks: QUESTION });
+    const sentAsked = await post({ title: 'A mock in a question, sent: ready to build', blocks: QUESTION });
     await submit(sentAsked.boardId, [{ id: 'q1', status: 'answered', choice: 'A', note: '' }]);
-    await post({ boardId: sentAsked.boardId, title: 'A mock in a question, sent', blocks: NEXT });
+    await post({ boardId: sentAsked.boardId, title: 'A mock in a question, sent: ready to build', blocks: NEXT });
 
     await withChrome({ tag: 'cb-mock-lens' }, async ({ send, onEvent }) => {
       const cookie = sessionToken(daemon.secret);
