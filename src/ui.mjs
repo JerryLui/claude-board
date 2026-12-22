@@ -5331,8 +5331,7 @@ export const ui = `
     Object.keys(waiting).forEach(function (k) {
       try { waiting[k].go(); } catch (e) { if (window.console) console.error('A press held for an image failed', e); }
     });
-    // A press just gone is a Send on its way, which a new read of the page would cut off.
-    if (!Object.keys(waiting).length) readRecast();
+    readRecast();
   }
 
   /** The image files in a clipboard or a drop, in order. */
@@ -6233,6 +6232,8 @@ export const ui = `
    * Send button back (setSendBarEnabled is otherwise driven purely by which page
    * you are on). submitBoard owns both edges of this. */
   var submitInFlight = false;
+  // How many page rounds' own Sends are out (submitPageRound), which leave the send bar alone.
+  var pageSubmitsOut = 0;
 
   // What is said of each round whose held press was over before it went, for the return to it.
   var leftUnsent = {};
@@ -6644,10 +6645,11 @@ export const ui = `
   /** Reads the page again where that is the round on screen, which its address keeps, and what is
    * typed and picked there too (src/drafts.mjs); not while this tab alone holds some of it, a
    * picture is being read or a Send is out. Show and full size are not cut short: each comes here
-   * as it closes, and so does a picture once it is read and once it is kept. */
+   * as it closes, and so does a picture once it is read and once it is kept, and a Send once it
+   * is answered. */
   function readRecast() {
     if (!recast[currentRound] || show.on() || full.on() || typeof location.reload !== 'function') return;
-    if (imageReads || submitInFlight || drafts.alone(pendingComments)) return;
+    if (imageReads || submitInFlight || pageSubmitsOut || drafts.alone(pendingComments)) return;
     delete recast[currentRound];
     keepPlace();
     location.reload();
@@ -7194,7 +7196,7 @@ export const ui = `
       // Nothing went out, so the page on screen gets its Send back for a retry --
       // unless a flip mid-flight left a page Send cannot answer on screen.
       setSendBarEnabled(currentPageSendable());
-    });
+    }).then(readRecast);
   }
 
   /** The tab that sent closes its round from its own Send's answer: 'stages: held' in
@@ -7432,6 +7434,7 @@ export const ui = `
     // can never fire this twice.
     if (pageSendBtn) pageSendBtn.disabled = true;
     if (pageDiscussBtn) pageDiscussBtn.disabled = true;
+    pageSubmitsOut++;
     fetch('/api/board/' + boardId + '/submit', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -7464,6 +7467,9 @@ export const ui = `
       if (pageFrozen(roundN)) return;
       if (pageSendBtn) pageSendBtn.disabled = false;
       if (pageDiscussBtn) pageDiscussBtn.disabled = false;
+    }).then(function () {
+      pageSubmitsOut--;
+      readRecast();
     });
   }
 
