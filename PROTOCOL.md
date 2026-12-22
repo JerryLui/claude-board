@@ -2013,7 +2013,9 @@ not, ADR 134, unless a hand-over reopened it, ADR 155), or a step waits by its l
 by its `open`, "The track" below, ADR 168), whatever its session is doing (ADR 140); else `parked` while stored parked (a
 mission stopped at a spin-down, its session ended on purpose); else `stalled` when its session is gone (a
 bound `pid` that no longer exists, or a reservation no `pid` or `id` bound within 5 minutes) or it
-is stored `working` and has not been heard from for 15 minutes; else the stored `state`. A session
+is stored `working` and has not been heard from for 15 minutes; else `working` while stored `waiting`
+with agents or commands of its session's own still running (`running` in the snapshot, in the
+session's turn or after it, never on a `blocked` one); else the stored `state`. A session
 is heard from at its last heartbeat (`session.seenAt`) and at the time of the session watcher's
 latest snapshot that lists it, by its `id` or by its `pid` and `procStart` ("The session routes",
 ADR 36): a director idle while its owners work, or a session whose hooks a `/clear` dropped, never
@@ -2025,6 +2027,9 @@ waiting on the PM, or by a step waiting by its link, so that work holds no worki
 later round or still its session's newest, its session working on (ADR 155). `waiting` is the
 round the card opens, `{ board, round, postedAt }` by board id, round number and posting time, the
 newest round that holds the mission at needs you, else `null`. `listedAt` is that snapshot's time while it lists the bound session, else `null`.
+`running` is `{ agents, commands }`, what the bound session left running, while the snapshot lists it
+`idle`, else `null`: a session in its turn, blocked, gone, parked or stalled, a retired work, or
+nothing running.
 `retired` is whether its `retiredAt` parses.
 `gone` is `{ lastSeenAt }`, the session's `seenAt`, while that session is gone and the mission has
 neither recorded its end, retired nor parked, else `null`. `rejoin` is `{ reason, since, id }` while the snapshot lists the bound
@@ -2043,7 +2048,7 @@ holds the mission (ADR 129): bound or reserved, not gone, and the mission has no
 (stored `released`, or phase `grill` with `fire` set); silence frees only a session with no `pid`.
 `track` is `{ count, done, current }` for a work with a track, else `null`: its step count, how many
 read done, and `current`, the first step not done, as `{ n, id, label, kind, holder, reads, reason,
-pr, waitsOn }` (absent fields `null`) with its `open`, `opens` and `link` when it carries them, or
+pr, waitsOn }` (absent fields `null`) with its `open`, `opens`, `link` and `running` when it carries them, or
 `null` once every step is done. The stored `steps` come back only with `?steps=1` ("The track" below). `actions` lists the card's buttons (ADR 125):
 
 ```js
@@ -2070,7 +2075,8 @@ latest fact is neither `merged` nor `closed` (no fact yet counts as open), or a 
 `GET /api/mission/:key` still answers it until the prune deletes it, 30 days after `retiredAt`.
 `tabs` and `watcher` are "The session routes"' below. `counts` are per `view` over the
 missions listed, each tab added to its `state`'s count; `live` counts every mission holding a
-live session, `working` those of them stored `working` and not `asking`, so one that reads stalled
+live session, `working` those of them stored `working` and not `asking`, so one stored `waiting` whose
+agents still run counts as alive alone, and one that reads stalled
 or works on while a reopened round is owed counts, save one whose bound session the
 watcher lists `interactive` in its own process: a tab the PM runs holds no slot (ADR 149).
 `slotFree` is true while `live` sits under both caps, so a launch would not queue: a reader
@@ -2315,7 +2321,7 @@ its URL. The list holds a PR when an entry has its URL, or its number in a repo 
 differ (`acme/api#26` and `other/api#26` are two PRs). A `prs` write on the work keeps each PR a merge step names, unless
 it lists that PR under another name: then the steps naming it, and its held facts, move to the
 name the write gives, so a merge step read done stays done at its first time. `n`, `reads`,
-`link` and a `doneAt` beside a state other than done, which a full read carries, are taken and
+`link`, `opens`, `running` and a `doneAt` beside a state other than done, which a full read carries, are taken and
 dropped, so a list read writes back as read.
 
 `step` moves one step: `waiting` needs its `reason`; a move to `done` or `now` without one drops the
@@ -2385,7 +2391,8 @@ it is https, and `reads`, derived on every read and never stored, the first rule
 - `held`: a link to another work's step not done.
 - `clock`: a date not yet begun, local time; or holder `clock` and no date to wait on.
 - the current step, holder `you`, asking nothing: `preparing`
-  while a session holds the work and the session watcher's snapshot lists it `busy` (with the
+  while a session holds the work and the session watcher's snapshot lists it `busy`, or not `blocked`
+  with agents or commands of its own still running (`running`; with the
   watcher down, heard from inside the 15-minute silence limit); else `queued` while its launch is
   queued; else `idle` while a session holds it, neither parked nor stalled; else `nobody` (no
   session, ended, parked or stalled).
@@ -2404,6 +2411,10 @@ A step reading `you` by its link puts its work at `needs-you` on Flow and in the
 notification, as an owed round does, and Done (`POST /api/mission/:key/step/:id/done`, above)
 ticks it, the browser's one write to a track. The PM's current step stored waiting with no `open`
 and no round owed reads as its session does, its `reason` kept for the view to show.
+
+A step reading `preparing` whose session's turn is over carries `running`, the view's own, on every
+read and track answer: what the session left running, which the views say in place of "Agent
+preparing it" (`3 agents at work`, `waits on a command it started`).
 
 A step whose `waitsOn` is a `step:` form also carries `link`, resolved by the server so no reader
 parses the wait again; one waiting on a date, on free text or on nothing carries no `link` field:
@@ -2480,6 +2491,9 @@ Session = {
                       // 'browser-sign-in' | 'question' (an ask it still holds for the
                       // person), else null or absent; only on status 'blocked'
   lastActiveAt?,      // when the session last did anything (UTC ISO-8601), or null or absent
+  running?,           // { agents: <n>, commands: <n> }, both given: what the session started that
+                      // still runs, whatever its own turn does; null or absent when nothing does or
+                      // it is not known. `status` stays the session's own turn
 }
 ```
 
@@ -2487,10 +2501,11 @@ A full snapshot, replacing the list whole; secret only, never the cookie. `inter
 600000) is how often the watcher posts. At most 100 sessions, ids unique. A malformed snapshot is
 a **400** naming the field and the entry's index, never a value, and leaves the list as it was. No
 snapshot for two intervals (counted from the last, or from the daemon's start, assuming 30 s, when
-none came) reads the watcher down and drops the list.
+none came) reads the watcher down and drops the list. A board older than a field refuses it as
+unknown, so a watcher answered 400 for `running` posts without it until it restarts.
 
 The same snapshot is what a mission's liveness reads beside its heartbeats ("The missions routes":
-`listedAt`, `rejoin`, ADR 36): its ids, pids and process starts only, and when each session in its
+`listedAt`, `rejoin`, ADR 36): its ids, pids, process starts, `kind`, `status` and `running`, never a name, and when each session in its
 process was first listed, counted from the daemon's start.
 
 `GET /api/missions` (above) carries the list as `tabs`, and the watcher as `watcher`:
@@ -2501,6 +2516,7 @@ tabs: [ { id, kind, jobId, cwd, folder, login, name, command,
           yourTurn,    // true while waiting
           reason,      // a blocked job's, else null
           blockedOn, lastActiveAt,  // the snapshot's, else null
+          running,     // the snapshot's on an idle session, else null
           leavesAt,    // an ended tab's: lastActiveAt plus 24 hours; else null
           rounds: [ { board, round, url } ] } ]
 watcher: { up, lastAt }  // lastAt: the last snapshot's time, or null since the daemon started
@@ -2523,7 +2539,7 @@ round that wants its answer (open and asking, as a mission's needs-you reads a r
 round of the board, not only its newest) sits on a board of no mission whose
 `session.id` is the tab's, or whose `session.id` is null or names no listed session, with the tab's
 pid and process start (a session resumed in its own process lists under a new id), or while the
-session is `blocked`; else `working` while busy, else `waiting`. A process start matches to the
+session is `blocked`; else `working` while busy or with `running`, else `waiting`. A process start matches to the
 second. `rounds` are those rounds, `url` on the origin the request came in on. Each tab adds one to its
 `state`'s entry in `counts` (`needsYou`, `working`, `waiting`, an ended one `released`), so `/api/waiting`'s `missions`
 counts match `GET /api/missions`; the launch caps' `live` counts no tab.
