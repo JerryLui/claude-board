@@ -239,6 +239,7 @@ const REFERENCED_FENCE_HELP = 'fix the file, or post the section by value with t
 function diagramPositionSuffix(position) {
   if (!position) return '';
   if (position.kind === 'question') {
+    if (position.slot === 'today') return ` in \`today\` of question ${position.questionId}`;
     return ` in ${position.slot} ${position.index} of question ${position.questionId}`;
   }
   if (position.kind === 'compare') {
@@ -669,6 +670,7 @@ function normalizeBlockContent(raw, round, counters, cwd, ids, { topLevel = true
       if (widget !== 'text' && options.length === 0) {
         throw new Error(`question widget '${widget}' requires at least one option`);
       }
+      const today = raw.today === undefined || raw.today === null ? null : htmlBlockOf(raw.today, `question ${id}: \`today\``, round, counters, cwd, ids, { kind: 'question', questionId: id, slot: 'today' });
       // ADR.md entry 111: the one or two sentences a caller writes ahead of the
       // options had no home but `context`, which lays out BESIDE the options
       // rather than ahead of them. `explainer` is that home -- markdown by
@@ -695,6 +697,7 @@ function normalizeBlockContent(raw, round, counters, cwd, ids, { topLevel = true
         context,
         widget,
         options,
+        ...(today ? { today } : {}),
         ...(raw.action != null ? { action: raw.action } : {}),
       };
     }
@@ -794,6 +797,15 @@ function refuseBlankOptionLabel(options, questionPlace) {
 
 const MAX_STRIP_SHOTS = 60;
 
+/** The html block a field takes that holds no other kind: a strip's screens, a question's
+ * `today`. Its `kind` may be left out. `field` names it in a refusal. */
+function htmlBlockOf(raw, field, round, counters, cwd, ids, position) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || (raw.kind !== undefined && raw.kind !== 'html')) {
+    throw new Error(`${field} must be an html block { kind: 'html', source | html }, not ${raw && typeof raw === 'object' && !Array.isArray(raw) ? `a ${JSON.stringify(raw.kind)} block` : typeName(raw)}`);
+  }
+  return normalizeBlock({ ...raw, kind: 'html' }, round, counters, cwd, ids, { topLevel: false, position });
+}
+
 function normalizeStripShot(shot, n, stripId, round, counters, cwd, ids) {
   const where = `shot ${n} of strip block ${stripId}`;
   if (!shot || typeof shot !== 'object' || Array.isArray(shot)) {
@@ -812,13 +824,7 @@ function normalizeStripShot(shot, n, stripId, round, counters, cwd, ids) {
   }
   if (shot.after === undefined || shot.after === null) throw new Error(`${where}: needs \`after\`, an html block`);
   const side = (raw, name) => {
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw) || (raw.kind !== undefined && raw.kind !== 'html')) {
-      throw new Error(`${where}: \`${name}\` must be an html block { kind: 'html', source | html }, not ${raw && typeof raw === 'object' && !Array.isArray(raw) ? `a ${JSON.stringify(raw.kind)} block` : typeName(raw)}`);
-    }
-    return normalizeBlock({ ...raw, kind: 'html' }, round, counters, cwd, ids, {
-      topLevel: false,
-      position: { kind: 'strip', stripId, shot: n, side: name },
-    });
+    return htmlBlockOf(raw, `${where}: \`${name}\``, round, counters, cwd, ids, { kind: 'strip', stripId, shot: n, side: name });
   };
   out.after = side(shot.after, 'after');
   out.before = shot.before === undefined || shot.before === null ? null : side(shot.before, 'before');
@@ -860,6 +866,7 @@ function countersFromBoard(board) {
       // it as a context block or a compare side's block already does -- see
       // this widget's own comment in normalizeBlock above.
       (blk.options || []).forEach(o => { if (o.block) visit(o.block); });
+      if (blk.today) visit(blk.today);
     }
     if (blk.kind === 'compare') {
       if (blk.left?.block) visit(blk.left.block);
@@ -893,6 +900,7 @@ function idLedgerFromBoard(board, replaceRound = null) {
       // silent-id-collision failure mode resolveBlockId's own comment warns
       // about, just reached through a path this function used to miss.
       (blk.options || []).forEach(o => visit(o.block));
+      visit(blk.today);
     }
     if (blk.kind === 'compare') {
       visit(blk.left?.block);
@@ -1295,6 +1303,7 @@ function roundBlocks(board, n) {
     if (b.kind === 'question') {
       for (const c of b.context || []) visit(c);
       for (const o of b.options || []) visit(o.block);
+      visit(b.today);
     }
     if (b.kind === 'compare') {
       visit(b.left?.block);
@@ -1368,6 +1377,8 @@ export function findBlock(board, blockId) {
         const hit = search(o.block);
         if (hit) return hit;
       }
+      const today = search(b.today);
+      if (today) return today;
     }
     if (b.kind === 'compare') {
       const hit = search(b.left?.block) || search(b.right?.block);

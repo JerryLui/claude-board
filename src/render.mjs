@@ -3148,7 +3148,7 @@ function stageFrame(block, page = null) {
 }
 
 /** `blocks` with `fn` applied to every html block, wherever it sits: top level, a
- * question's context, a compare side, a rendered-variant option (the tree
+ * question's context or `today`, a compare side, a rendered-variant option (the tree
  * src/patch.mjs's flattenBlocks walks). Every block is a copy; keys keep their order,
  * so the JSON of what `fn` leaves alone is byte for byte the stored block's. */
 function mapStages(blocks, fn) {
@@ -3159,6 +3159,7 @@ function mapStages(blocks, fn) {
     if (b.left && b.left.block) out.left = { ...b.left, block: visit(b.left.block) };
     if (b.right && b.right.block) out.right = { ...b.right, block: visit(b.right.block) };
     if (Array.isArray(b.options)) out.options = b.options.map(o => (o && o.block ? { ...o, block: visit(o.block) } : o));
+    if (b.today) out.today = visit(b.today);
     if (Array.isArray(b.shots)) out.shots = b.shots.map(s => (s ? { ...s, after: visit(s.after), before: visit(s.before) } : s));
     return out;
   };

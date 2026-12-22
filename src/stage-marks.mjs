@@ -49,6 +49,7 @@ export function stageMarksOf(blocks, id) {
     if (b.id === id) { found = b.marks || null; return; }
     (b.context || []).forEach(visit);
     (b.options || []).forEach(function (o) { if (o) visit(o.block); });
+    visit(b.today);
     [b.left, b.right].forEach(function (side) { if (side) visit(side.block); });
     (b.shots || []).forEach(function (s) { if (s) { visit(s.after); visit(s.before); } });
   }
