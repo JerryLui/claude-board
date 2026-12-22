@@ -1,5 +1,5 @@
 // Flow, the board's home page (`GET /`): On you, one card for each thing only the PM can move
-// with the button that moves it; then a line for every other open mission and every session
+// with the button that moves it; then a line for every open mission with no card there and every session
 // started by hand, its steps or its four marks beside its name and its go page and latest
 // landing at the end; then the waiting, parked and stalled missions, folded under their counts.
 // A step that waits on another mission's has an arrow from it, or words where that mission
@@ -421,6 +421,15 @@ export function flowParts(overview, opened, acts) {
       }).join('') + (foot ? '<div class="flow-ask-foot">' + foot + '</div>' : '') + '</li>';
   }
 
+  // Where a mission stands and its pages, under its card's asks: the one place Flow says it for
+  // a mission with a card. `firstOpen` holds what a step of it opens, by `~` and its id.
+  function standsOf(m, firstOpen) {
+    return (stepsOf(m).length ? barOf(m, CARD_COLS, function (s) {
+      var o = firstOpen['~' + s.id];
+      return o ? { href: o.href, blank: o.kind === 'link' } : trackStops.front(m.key) + '#step-' + encodeURIComponent(s.id);
+    }) : marksOf(m)) + pageLinks(m);
+  }
+
   function missionCard(m) {
     var title = titleOf(m);
     var firstOpen = {};
@@ -435,10 +444,7 @@ export function flowParts(overview, opened, acts) {
         refusal: a.step ? refused[m.key + '/' + a.step.id] : '',
       };
     });
-    return card('mission', ' data-key="' + esc(m.key) + '"', title, asks, (stepsOf(m).length ? barOf(m, CARD_COLS, function (s) {
-      var o = firstOpen['~' + s.id];
-      return o ? { href: o.href, blank: o.kind === 'link' } : trackStops.front(m.key) + '#step-' + encodeURIComponent(s.id);
-    }) : marksOf(m)) + pageLinks(m), m.gone && missionFacts.goneLine(m.gone, nowMs));
+    return card('mission', ' data-key="' + esc(m.key) + '"', title, asks, standsOf(m, firstOpen), m.gone && missionFacts.goneLine(m.gone, nowMs));
   }
 
   function entryCard(e) {
@@ -460,9 +466,10 @@ export function flowParts(overview, opened, acts) {
     if (!m) return '';
     if (e.kind === 'mission') return missionCard(m);
     var key = ' data-key="' + esc(m.key) + '"';
-    if (e.kind === 'rejoin') return card('rejoin', key, titleOf(m), [{ line: esc(missionFacts.rejoinLine(m.rejoin, nowMs)), acts: copyButton('/mission ' + m.key, titleOf(m)) }]);
+    var foot = standsOn['~' + m.key] === e ? standsOf(m, {}) : '';
+    if (e.kind === 'rejoin') return card('rejoin', key, titleOf(m), [{ line: esc(missionFacts.rejoinLine(m.rejoin, nowMs)), acts: copyButton('/mission ' + m.key, titleOf(m)) }], foot);
     var page = trackStops.front(m.key);
-    return card('hang', key, titleOf(m), [{ line: esc(missionFacts.hangLine(e.hang, nowMs)), href: page, acts: openButton({ kind: 'page', href: page, label: 'Open' }, titleOf(m)) }]);
+    return card('hang', key, titleOf(m), [{ line: esc(missionFacts.hangLine(e.hang, nowMs)), href: page, acts: openButton({ kind: 'page', href: page, label: 'Open' }, titleOf(m)) }], foot);
   }
 
   // The command that opens session `t` in a terminal: its login's own when it has one.
@@ -482,12 +489,14 @@ export function flowParts(overview, opened, acts) {
     return m.view === 'queued' ? 'waiting' : m.view;
   }
 
+  // The one card of each mission that says where it stands: its own ask's, else its first.
+  var standsOn = {};
   var ownCard = {};
   entries.forEach(function (e) {
-    if (e.kind === 'mission') ownCard['~' + e.key] = true;
+    if (e.key && (e.kind === 'mission' || !standsOn['~' + e.key])) standsOn['~' + e.key] = e;
     if (e.kind === 'session' || e.kind === 'question') ownCard['#' + e.id] = true;
   });
-  var listed = missions.filter(function (m) { return m.view !== 'released' && !ownCard['~' + m.key]; });
+  var listed = missions.filter(function (m) { return m.view !== 'released' && !standsOn['~' + m.key]; });
   var moving = listed.filter(function (m) { return FOLDS.indexOf(columnOf(m)) === -1; });
   var hand = tabs.filter(function (t) { return !ownCard['#' + t.id]; });
 
