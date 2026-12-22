@@ -3041,7 +3041,8 @@ new tab. It is a trust boundary like every other handler here:
   the gesture, and Chrome's own hover bubble already names the target. That click also gives the
   ancestor document its user activation, which is what keeps the open out of the popup blocker.
   The callback token is a fixed literal, so a stage's own script can post a `link` with no
-  reviewer gesture behind it; with no activation to spend, that one meets the blocker.
+  reviewer gesture behind it: it opens nothing unless the page's focus is in that very frame, so a
+  press elsewhere on the board lends it nothing.
   `SECURITY.md`, "The one outbound path a stage has", carries the risk this accepts.
 
 A `link` with no `url` goes to `handleStageAnchor` instead, which scrolls the board and opens

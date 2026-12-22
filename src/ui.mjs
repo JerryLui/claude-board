@@ -2488,10 +2488,11 @@ export const ui = `
     return url.href;
   }
 
-  /** A stage asking the board to open an address. A refused one changes
-   * nothing at all -- nothing opens, nothing navigates, no trace. */
-  function handleStageLink(data) {
-    var url = stageLinkAddress(data.url);
+  /** A stage asking the board to open an address, which only the reader inside it may ask for:
+   * a press anywhere on the board lets the browser open a tab for some seconds, whoever asks. A
+   * refused one changes nothing at all -- nothing opens, nothing navigates, no trace. */
+  function handleStageLink(data, frame) {
+    var url = document.activeElement === frame ? stageLinkAddress(data.url) : null;
     if (!url) return;
     window.open(url, '_blank', 'noopener');
   }
@@ -2573,7 +2574,7 @@ export const ui = `
       // itself is one this page will open at all. One with no 'url' is an
       // in-page anchor, which the board may have to scroll to
       // (handleStageAnchor).
-      if (data.url !== undefined) handleStageLink(data);
+      if (data.url !== undefined) handleStageLink(data, frame);
       else handleStageAnchor(data, frame);
       return;
     }
