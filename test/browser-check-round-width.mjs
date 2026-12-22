@@ -867,7 +867,7 @@ async function runRows({ column, at, evidence, scrollbar, pageBoard, round }) {
     try {
       const was = await page.evalPage(`document.querySelector('.round-current > .html-block .html-stage').getBoundingClientRect().width`);
       await page.evalPage(`document.querySelector('.round-current > .html-block > .stage-wrap > .pull-out').click()`);
-      await page.quiet();
+      await sleep(300);
       const full = await page.evalPage(`(function () {
         var r = document.querySelector('.fs-on .html-stage').getBoundingClientRect();
         return { w: r.width, h: r.height, innerW: innerWidth, innerH: innerHeight };
