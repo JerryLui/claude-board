@@ -92,14 +92,14 @@ async function main() {
         }
       });
 
-      for (const [says, from, selector, to] of [
-        ['a wait on another mission\'s step lands on that step', `/track/${FRONT.full}/front`, '#step-bind .front-step-wait a', '/track/BINDING/front#step-glue'],
-        ['opening a mission lands on the round that waits on the PM', '/', `a.flow-sub[href="/track/${FRONT.full}"]`, `/b/${boardId}#round:4`],
+      for (const [says, from, act, to] of [
+        ['a wait on another mission\'s step lands on that step', `/track/${FRONT.full}/front`, `document.querySelector('#step-bind .front-step-wait a').click()`, '/track/BINDING/front#step-glue'],
+        ['opening a mission lands on the round that waits on the PM', '/', `location.href = '/track/${FRONT.full}'`, `/b/${boardId}#round:4`],
       ]) {
         await row(says, async note => {
           const tab = await open(from, 1288, 'light');
           try {
-            await tab.evalPage(`document.querySelector(${JSON.stringify(selector)}).click(); 1`);
+            await tab.evalPage(`${act}; 1`);
             let at = '';
             for (let i = 0; i < 100 && at !== to; i++) {
               await new Promise(resolve => setTimeout(resolve, 50));

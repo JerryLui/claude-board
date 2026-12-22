@@ -10,6 +10,7 @@ import { attrValue, decodeEntities } from './anchor.mjs';
 import { MERMAID_ASSET } from './vendor/mermaid/index.mjs';
 import { makeMissionActs } from './mission-acts.mjs';
 import { hangsLeft, makeMissionFacts } from './mission-facts.mjs';
+import { missionMarks } from './mission-marks.mjs';
 import { HANG_OUTCOMES } from './missions.mjs';
 import { frontHref, makeTrackStops } from './track-bar.mjs';
 
@@ -74,11 +75,7 @@ const KINDS = { merge: 'Merge', apply: 'Apply', deploy: 'Deploy', script: 'Scrip
 const ORDINALS = ['', '', 'second', 'third', 'fourth', 'fifth'];
 
 const icon = paths => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
-const ICONS = {
-  go: icon('<path d="M5 21V4M5 4.5c4-2.4 8 2.4 14 0v9.5c-6 2.4-10-2.4-14 0"/>'),
-  landing: icon('<circle cx="6" cy="5" r="2.5"/><circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="13" r="2.5"/><path d="M6 7.5v9M6 8c0 4 4 5 9.5 5"/>'),
-  question: icon('<path d="M9 9a3 3 0 1 1 4.6 2.5c-1 .7-1.6 1.2-1.6 2.5M12 17.6v.1"/>'),
-};
+const QUESTION = icon('<path d="M9 9a3 3 0 1 1 4.6 2.5c-1 .7-1.6 1.2-1.6 2.5M12 17.6v.1"/>');
 const CHEVRON = icon('<path d="M9.5 6l6 6-6 6"/>');
 
 function dayOf(iso, nowMs) {
@@ -143,13 +140,6 @@ function stepsPart({ view, pages, nowMs }) {
   return `<h3 class="front-hd">Steps <small>${view.track.done} of ${view.track.count} done</small></h3><ol class="front-steps">${steps.map(row).join('')}</ol>`;
 }
 
-/** Where a mission with no steps stands: four named marks, each `{ name, state }`, `state`
- * one of `done`, `lit` and `to-come`. */
-function missionMarks(view, pages) {
-  const lit = { direct: 2, landing: 3 }[view.phase] ?? (pages.rounds.at(-1)?.page === 'go' ? 1 : 0);
-  return ['Questions', 'Go page', 'Build', 'Landing'].map((name, i) => ({ name, state: i < lit ? 'done' : i === lit ? 'lit' : 'to-come' }));
-}
-
 function phasePart(view, pages) {
   const said = { done: 'Done', lit: 'Now', 'to-come': 'To come' };
   const marks = missionMarks(view, pages).map(({ name, state }) => ({ name, state: view.view === 'released' ? 'done' : state }));
@@ -161,7 +151,7 @@ function planPart({ view, pages, graph, nowMs }) {
   if (!pages.go || !graph) return '';
   const from = [graph.name, `from the go page, ${dayOf(pages.go.postedAt, nowMs)}`].filter(Boolean).join(', ');
   return `<section class="front-plan"><div class="front-plan-head"><div><h3>${view.view === 'released' ? 'What we built' : 'What we’re building'}</h3><p>${esc(from.charAt(0).toUpperCase() + from.slice(1))}</p></div>`
-    + `<a class="front-open" href="${esc(pages.go.href)}">${ICONS.go}Open the go page</a></div>`
+    + `<a class="front-open" href="${esc(pages.go.href)}">${trackStops.pageMark('go')}Open the go page</a></div>`
     + `<div class="front-graph" role="img" aria-label="${esc(graph.name || 'The first graph of the go page')}"><pre>${esc(graph.source)}</pre></div></section>`;
 }
 
@@ -174,7 +164,7 @@ function landingName({ landings }) {
 /** Links to the pages a mission is read by: its go page where no graph of it is drawn, its
  * latest landing, and the question open on the PM, the one waiting longest named. */
 function cardsPart({ view, pages, graph, nowMs }) {
-  const card = (kind, href, name, about) => `<a class="front-card" data-card="${kind}" href="${esc(href)}"><span class="front-card-icon">${ICONS[kind]}</span>`
+  const card = (kind, href, name, about) => `<a class="front-card" data-card="${kind}" href="${esc(href)}"><span class="front-card-icon">${kind === 'question' ? QUESTION : trackStops.pageMark(kind)}</span>`
     + `<span><b>${esc(name)}</b><small>${esc(about)}</small></span>${CHEVRON}</a>`;
   const stands = r => (r.waiting ? 'Waits on your answer' : r.sentAt ? `Answered ${dayOf(r.sentAt, nowMs)}` : `Posted ${dayOf(r.postedAt, nowMs)}`);
   const cards = [];

@@ -63,7 +63,7 @@ async function main() {
       assert.deepEqual([root.status, flow.status], [200, 200]);
       const doc = parseHTML(root.body);
       assert.ok(doc.querySelector('main#flow-view section#flow'), 'Flow is what / serves');
-      assert.equal(doc.querySelector('p.empty-state').textContent, 'No work has a track yet. A session sets one when its grill closes.');
+      assert.equal(doc.querySelector('p.empty-state').textContent, 'No missions yet. Work a session records as a mission shows up here.');
       assert.equal(flow.body, root.body);
     });
 
@@ -142,9 +142,10 @@ async function main() {
           await postBoard(port, SECRET, { title: 'Tab asks', blocks: [QUESTION('Tab?')], session: here, wait: true });
         }, [4, 0]],
         ['an idle session, and one at work, are not on the PM', () => list(session('tab-idle', { pid: 50001, procStart: start, kind: 'interactive', jobId: null, status: 'busy' })), [4, 0]],
-        ['a hung call left for the PM, one entry a mission, none for a call an agent recovered', async () => {
+        ['a hung call left for the PM, one entry a mission, none for a call an agent recovered or moved on from', async () => {
           await mission('HUNG', { state: 'waiting', hangs: [hung('reported'), hung('reported')] });
           await mission('RECOVERED', { state: 'waiting', hangs: [hung('resumed')] });
+          await mission('MOVED_ON', { state: 'waiting', hangs: [hung('reported'), hung('replaced')] });
         }, [5, 0]],
         ['a released mission asks nothing', () => mission('HUNG', { state: 'released' }), [4, 0]],
       ];

@@ -2012,13 +2012,13 @@ await checkAsync('the expired Send label survives the flush it announces (ablati
   const FIRST = {
     href: '/track/ROUND_TRACK',
     stops: [
-      'Step 1 of 4: Deployed to test, done',
-      'Step 2 of 4: Merge the fix, waits on you',
-      'Step 3 of 4: Apply on production, you, later',
-      'Step 4 of 4: Delete the old instance, on the clock',
+      'Step 1 of 4: Deployed to test, held by an agent, done',
+      'Step 2 of 4: Merge the fix, held by you, waits on you',
+      'Step 3 of 4: Apply on production, held by you, later',
+      'Step 4 of 4: Delete the old instance, held by the clock, after 1 Jan 2099',
     ],
     done: 1,
-    current: ['Step 2 of 4: Merge the fix, waits on you'],
+    current: ['Step 2 of 4: Merge the fix, held by you, waits on you'],
     chip: 'Waits on you',
     line: '2 of 4 · Merge the fix, pick the review depth',
     open: ['Open the track ›', '/track/ROUND_TRACK'],
@@ -2149,13 +2149,13 @@ await checkAsync('the expired Send label survives the flush it announces (ablati
       assert.deepEqual(trackOf(open.document), {
         ...FIRST,
         stops: [
-          'Step 1 of 4: Deployed to test, done',
-          'Step 2 of 4: Merge the fix, done',
-          'Step 3 of 4: Apply on production, waits on you',
-          'Step 4 of 4: Delete the old instance, on the clock',
+          'Step 1 of 4: Deployed to test, held by an agent, done',
+          'Step 2 of 4: Merge the fix, held by you, done',
+          'Step 3 of 4: Apply on production, held by you, waits on you',
+          'Step 4 of 4: Delete the old instance, held by the clock, after 1 Jan 2099',
         ],
         done: 2,
-        current: ['Step 3 of 4: Apply on production, waits on you'],
+        current: ['Step 3 of 4: Apply on production, held by you, waits on you'],
         line: '3 of 4 · Apply on production',
       });
 

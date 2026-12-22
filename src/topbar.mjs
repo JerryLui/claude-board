@@ -7,7 +7,8 @@ import { hangsLeft } from './mission-facts.mjs';
 
 /** Everything only the PM can move, one entry each, off `overview` (src/missions.mjs's
  * missionsOverview with its `tabs`) and `rounds`, the store's waiting rounds, each `{ boardId,
- * round, mission }` (src/server.mjs's createWaitingRows):
+ * round, mission }` (src/server.mjs's createWaitingRows). The bar counts these entries and
+ * Flow's On you draws them, one each:
  *
  *  - `mission`: a mission that reads needs-you;
  *  - `rejoin`: a mission whose session needs `/mission` again;
@@ -15,10 +16,14 @@ import { hangsLeft } from './mission-facts.mjs';
  *    `hang` being the newest;
  *  - `session`: a session no mission launched, stopped at what the PM clears. One stopped at
  *    a round it posted, or at a question while such a round waits, is that round's entry;
- *  - `question`: a waiting round on a board outside any mission. */
+ *  - `question`: a waiting round no mission's entry stands for, with the `session` that asked
+ *    when it is listed: on a board outside any mission, or on a released or deleted
+ *    mission's, where an agent still waits on the answer. A retired mission's asks nothing
+ *    (ADR 147). */
 export function onPm(overview, rounds = []) {
   const entries = [];
-  for (const mission of overview.missions || []) {
+  const missions = overview.missions || [];
+  for (const mission of missions) {
     if (mission.view === 'needs-you') entries.push({ kind: 'mission', mission });
     if (mission.retired || mission.view === 'released') continue;
     if (mission.rejoin) entries.push({ kind: 'rejoin', mission });
@@ -26,13 +31,17 @@ export function onPm(overview, rounds = []) {
     if (hang) entries.push({ kind: 'hang', mission, hang });
   }
   const loose = new Map();
-  const ask = (board, round) => loose.set(`${board}#${round}`, { kind: 'question', board, round });
+  const ask = (board, round, session = null) => {
+    const at = `${board}#${round}`;
+    if (!loose.has(at)) loose.set(at, { kind: 'question', board, round, session });
+  };
   for (const session of overview.tabs || []) {
     if (session.state !== 'needs-you') continue;
     if (!session.rounds.length || (session.blockedOn && session.blockedOn !== 'question')) entries.push({ kind: 'session', session });
-    for (const r of session.rounds) ask(r.board, r.round);
+    for (const r of session.rounds) ask(r.board, r.round, session);
   }
-  for (const r of rounds) if (r.mission == null) ask(r.boardId, r.round);
+  const spokenFor = new Set([...(overview.retired || []), ...missions.filter(m => m.view !== 'released').map(m => m.key)]);
+  for (const r of rounds) if (!spokenFor.has(r.mission)) ask(r.boardId, r.round);
   return [...entries, ...loose.values()];
 }
 

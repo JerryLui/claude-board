@@ -166,6 +166,14 @@ const TEXT_SITES = [
   // `.track-stop.reads-done` on --good.
   ['--panel', '--warning'],
   ['--panel', '--good'],
+  // Flow (src/flow.mjs): a card of On you, its button and its refusal, and the links to a
+  // go page and a landing.
+  ['--ink', '--warning-soft'],
+  ['--ink-2', '--warning-soft'],
+  ['--ask-ink', '--ask'],
+  ['--critical', '--warning-soft'],
+  ['--go', '--go-soft'],
+  ['--land', '--land-soft'],
 ];
 
 for (const [themeName, palette] of Object.entries(palettes)) {

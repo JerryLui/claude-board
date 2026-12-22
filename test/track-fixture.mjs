@@ -1,6 +1,6 @@
 // One store for the track views (a round's page, a mission's front page and Flow), seeded through the daemon's own routes: every stop reading on every view, a wait on
 // another work's step, a done step that waited on one, a wait on a released work's step, a
-// broken link, a free-text wait two works share, a work all done, a trackless work in Needs
+// broken link, a free-text wait works share, a work all done, a trackless work in Needs
 // you, PR chips naming repos too long for a done step's row, a hand-started work parked with
 // a wait and no reason on its current step, a 14-step track long enough that its
 // Flow line drops stops into a "+N", with a wait into that fold and one
@@ -30,7 +30,7 @@ export const TRACK_KEYS = {
 // The links the PM's waiting steps give, one on GitHub and one elsewhere.
 const STEP_LINKS = { github: 'https://github.com/o/service/pull/90', other: 'https://console.example.com/billing' };
 
-// The free text two works wait on, spelled differently by each.
+// The free text several works wait on, not spelled alike by all.
 export const SHARED_WAIT = 'The database move';
 
 // Repo names of 30 characters and more, whose PR chips are wider than a done step's row lets them be.
@@ -159,7 +159,7 @@ export async function seedTrackFixture(post) {
   ] });
 
   // The PM's next step under a session the watcher lists busy, one it lists idle, and a launch queued.
-  const mine = (id, label) => [st(id, label, 'click', 'you', { reason: 'nothing asked yet' }), st(`${id}-after`, 'Ship it', 'deploy', 'agent')];
+  const mine = (id, label) => [st(id, label, 'click', 'you', { reason: 'nothing asked yet' }), st(`${id}-after`, 'Ship it', 'deploy', 'agent', { waitsOn: SHARED_WAIT })];
   const sessions = [];
   for (const [key, title, status] of [[K.preparing, 'Search tuning', 'busy'], [K.idle, 'PDF export', 'idle']]) {
     await post(`/api/mission/${key}`, { title, state: 'working', phase: 'direct' });

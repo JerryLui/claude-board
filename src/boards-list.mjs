@@ -6,7 +6,7 @@ import path from 'node:path';
 import { roundIsAwaited } from './badge.mjs';
 import { missionPages, openingRound } from './mission-pages.mjs';
 import { missionEndedAt } from './store.mjs';
-import { trackHref } from './track-bar.mjs';
+import { pageLink, trackHref } from './track-bar.mjs';
 
 const escHtml = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const escAttr = s => escHtml(s).replace(/"/g, '&quot;');
@@ -177,15 +177,6 @@ function formatDate(iso) {
   }
 }
 
-const icon = body => `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
-const FLAG = icon('<path d="M5 21V4M5 4.5c4-2.4 8 2.4 14 0v9.5c-6 2.4-10-2.4-14 0"/>');
-const MERGE = icon('<circle cx="6" cy="5" r="2.5"/><circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="13" r="2.5"/><path d="M6 7.5v9M6 8c0 4 4 5 9.5 5"/>');
-
-function pageLink(page, entry, label, inside) {
-  const said = entry.title ? `${label}: ${entry.title}` : label;
-  return `<a class="line-page" data-page="${page}" href="${escAttr(entry.href)}" aria-label="${escAttr(said)}" title="${escAttr(said)}">${inside}</a>`;
-}
-
 /** What the search matched, under the title. A mission's line links it; a board's whole line
  * is that link already. */
 function matchHtml(line, q, now) {
@@ -200,8 +191,8 @@ function matchHtml(line, q, now) {
 function missionHtml(line, q, now) {
   const { go, landing, landings, round } = line;
   const pages = [
-    go && pageLink('go', go, 'Go page', FLAG),
-    landing && pageLink('landing', landing, `Latest landing of ${landings}`, `${MERGE}<span>${landings}</span>`),
+    go && pageLink('go', go.href, 'Go page', go.title),
+    landing && pageLink('landing', landing.href, landings > 1 ? `Latest of ${landings} landings` : 'Landing', landing.title, landings),
   ].filter(Boolean).join('');
   const day = line.finishedAt ? dayOf(line.finishedAt, now) : '';
   const state = line.state === 'finished'

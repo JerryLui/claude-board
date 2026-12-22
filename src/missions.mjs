@@ -1090,7 +1090,8 @@ export function handStartedListed(m, { home = boardHome(), now = Date.now(), rec
  * listed by no read but one by key (ADR 147).
  * `records` are the stored records when the caller has read them already
  * (src/missions-cache.mjs); a step's link to another work reads from them. `steps` gives each
- * view its full track (`missionView`). */
+ * view its full track (`missionView`). `retired` holds the key of every retired mission, the
+ * ones on no list included. */
 export function missionsOverview({ home = boardHome(), now = Date.now(), all = false, isAlive = pidAlive, records = null, listed = null, steps = false } = {}) {
   const stored = records ?? listMissions(home);
   const lookup = recordLookup(home, stored);
@@ -1100,7 +1101,7 @@ export function missionsOverview({ home = boardHome(), now = Date.now(), all = f
   const counts = { needsYou: 0, working: 0, waiting: 0, stalled: 0, released: 0, queued: 0, parked: 0 };
   for (const v of missions) counts[v.view === 'needs-you' ? 'needsYou' : v.view] += 1;
   const live = liveCounts(views, listed);
-  return { missions, counts, live, slotFree: slotFree(live), now: iso(now) };
+  return { missions, counts, live, slotFree: slotFree(live), retired: views.filter(v => v.retired).map(v => v.key), now: iso(now) };
 }
 
 /** `GET /api/mission/:key`: the view, its full track with `steps`, or a 404. */
