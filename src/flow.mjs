@@ -94,7 +94,7 @@ export function flowParts(overview, opened, acts) {
     var said = m.gone ? missionFacts.goneLine(m.gone, nowMs)
       : m.view === 'stalled' ? 'Silent for ' + (missionFacts.age(m.session && m.session.seenAt, nowMs) || 'a while')
         : m.view === 'queued' ? 'Queued' : m.retired ? 'Retired' : m.handStarted ? 'Started by hand' : '';
-    var line = stepsOf(m).length ? trackStops.line(m.track, m.key, nowMs) : esc(m.waitingOn || m.next || m.summary || '');
+    var line = stepsOf(m).length ? trackStops.line(m.track, m.key, nowMs) : esc(trackStops.phrase(m.waitingOn || m.next || m.summary, nowMs));
     var runs = m.running ? trackStops.runs(m.running) : '';
     return [esc(said), line, said || line ? runs : trackStops.capital(runs)].filter(Boolean).join(' · ');
   }
@@ -369,7 +369,7 @@ export function flowParts(overview, opened, acts) {
     var round = missionFacts.askHref(m);
     var answer = { kind: 'board', href: round, label: 'Answer' };
     var steps = stepsOf(m);
-    var words = esc(m.waitingOn || m.next || '');
+    var words = esc(trackStops.phrase(m.waitingOn || m.next, nowMs));
     var out = [];
     var carried = false;
     steps.forEach(function (s) {

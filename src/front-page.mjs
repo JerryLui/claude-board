@@ -75,10 +75,10 @@ function alertsPart({ view, nowMs }) {
     ? `<ul class="front-alerts">${lines.map(([text, title, copy]) => `<li title="${esc(title)}">${esc(text)}${copy}</li>`).join('')}</ul>` : '';
 }
 
-function nowPart({ view }) {
+function nowPart({ view, nowMs }) {
   const facts = [['waiting', 'Waits on', view.waitingOn], ['next', view.state === 'parked' ? 'Resume' : 'Next', view.next]].filter(([, , text]) => text);
   return facts.length
-    ? `<dl class="front-now">${facts.map(([name, label, text]) => `<div data-fact="${name}"><dt>${label}</dt><dd>${esc(text)}</dd></div>`).join('')}</dl>` : '';
+    ? `<dl class="front-now">${facts.map(([name, label, text]) => `<div data-fact="${name}"><dt>${label}</dt><dd>${esc(trackStops.phrase(text, nowMs))}</dd></div>`).join('')}</dl>` : '';
 }
 
 function stepWait(step, key, nowMs) {

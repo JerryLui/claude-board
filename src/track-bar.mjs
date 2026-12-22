@@ -47,6 +47,7 @@ export function makeTrackStops() {
   var GAP = 22;
   var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   var DATE_WAIT = /^date:(\d{4})-(\d{2})-(\d{2})$/;
+  var DAY_ALONE = /^\s*(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])\s*$/;
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -59,6 +60,18 @@ export function makeTrackStops() {
     if (isNaN(d.getTime())) return '';
     var year = d.getFullYear();
     return d.getDate() + ' ' + MONTHS[d.getMonth()] + (year === new Date(isFinite(nowMs) ? nowMs : Date.now()).getFullYear() ? '' : ' ' + year);
+  }
+
+  // A mission's own words, `waitingOn` or `next`: a day that is all of them reads as every
+  // other day, one inside a sentence stays as its session wrote it.
+  function phrase(text, nowMs) {
+    var day = DAY_ALONE.exec(text || '');
+    return day ? calendarDay(day, nowMs) : text || '';
+  }
+
+  // The day a `YYYY-MM-DD` match names, by this Mac's clock.
+  function calendarDay(match, nowMs) {
+    return dayOf(new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])), nowMs);
   }
 
   // What `step` of work `key` waits on, worded the same in every view: `{ form, text }`, a
@@ -75,7 +88,7 @@ export function makeTrackStops() {
     }
     if (to) return { form: 'own', text: 'after step ' + to.n };
     var date = DATE_WAIT.exec(text);
-    if (date) return { form: 'date', text: 'after ' + dayOf(new Date(Number(date[1]), Number(date[2]) - 1, Number(date[3])), nowMs) };
+    if (date) return { form: 'date', text: 'after ' + calendarDay(date, nowMs) };
     return { form: 'text', text: text };
   }
 
@@ -276,7 +289,7 @@ export function makeTrackStops() {
   }
 
   return {
-    bar: bar, plan: plan, line: line, wait: wait, dayOf: dayOf, chipLabel: chipLabel, runs: runs, capital: capital, esc: esc,
+    bar: bar, plan: plan, line: line, wait: wait, dayOf: dayOf, phrase: phrase, chipLabel: chipLabel, runs: runs, capital: capital, esc: esc,
     kindIcon: kindIcon, markIcon: function (mark) { return svg(MARK_GLYPHS[mark]); }, doneStack: function (count) { return stack('span', count, ''); }, href: href, front: front, pageMark: pageMark, pageLink: pageLink, cell: CELL, gap: GAP,
     stop: function (step, count, current) { return stop(step, count, current, ''); },
   };
