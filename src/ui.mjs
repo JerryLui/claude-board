@@ -66,7 +66,7 @@ import { MERMAID_ASSET } from './vendor/mermaid/index.mjs';
 import { copyText, wireCopyButtons, withCopyButtons } from './copy.mjs';
 import { openSharedStream, boardVersion, STREAM_WORKER_URL } from './stream-worker.mjs';
 import { activityMinMs } from './activity.mjs';
-import { graphDrawing, graphInFile, kitFaces, kitFile, kitFileStyle, kitPalettes, STAGE_KEYS } from './kit.mjs';
+import { graphDrawing, graphInFile, GRAPH_SPACING, kitFaces, kitFile, kitFileStyle, kitPalettes, STAGE_KEYS } from './kit.mjs';
 import { joinStageMarks, stageMarksOf } from './stage-marks.mjs';
 import { showSteps, showClient, SHOW_BARS } from './show.mjs';
 import {
@@ -4437,7 +4437,20 @@ export const ui = `
   function refreshStrips() {
     var counts = commentCountsByBlock();
     qsa('.strip-viewing').forEach(function (strip) { drawStrip(strip, counts); });
+    groundStripBars();
   }
+
+  /** Marks each strip whose controls stand over its screen, stuck under the header. */
+  function groundStripBars() {
+    qsa('.strip-viewing').forEach(function (strip) {
+      var bar = strip.querySelector('.strip-bar');
+      var row = strip.querySelector('.strip-row');
+      if (!bar || !row) return;
+      strip.classList.toggle('strip-over', bar.getBoundingClientRect().bottom > row.getBoundingClientRect().top);
+    });
+  }
+  // Captured, since in Show the strip scrolls inside its own block, not the window.
+  document.addEventListener('scroll', groundStripBars, { capture: true, passive: true });
 
   function showStripShot(strip, at) {
     var count = qsa('.strip-shot', strip).length;
@@ -4980,7 +4993,7 @@ export const ui = `
   var graphInFile = ${graphInFile.toString()};
   var KIT_FILE = ${JSON.stringify(kitFile)};
   var KIT_COLOURS = ${JSON.stringify(kitPalettes)};
-  var graphs = (${graphDrawing.toString()})();
+  var graphDraw = (${graphDrawing.toString()})(${JSON.stringify(GRAPH_SPACING)});
   var stageOwnSource = ${stageOwnSource.toString()};
   var mockDocument = ${mockDocument.toString()};
   var STAGE_MARGIN_RESET = ${JSON.stringify(STAGE_MARGIN_RESET)};
@@ -5047,20 +5060,24 @@ export const ui = `
       // The hood is one colour in both themes, and so are its graphs.
       var hood = pre.closest('.hood');
       var themes = theme === 'dark' && !hood ? ['dark', 'light'] : [theme];
-      var ways = graphs.ways(source, false);
-      var down = graphs.ways(source, true)[0];
-      return { pre: pre, sets: themes.map(function (t, i) {
+      var ways = graphDraw.ways(source, false);
+      var narrow = graphDraw.ways(source, true)[0];
+      return { pre: pre, ways: ways, narrow: narrow, sets: themes.map(function (t, i) {
         var colours = Object.assign({}, KIT_COLOURS[t], hood ? KIT_COLOURS.hood : null);
-        var config = graphs.config(function (name) { return colours[name === '--k-node' ? (page === 'go' ? '--go-node' : '--land-node') : name] || ''; });
-        return { where: themes.length < 2 ? '' : i === 0 ? 'kit-screen' : 'kit-paper',
-          ways: ways.map(function (way) { return { down: way === down, job: jobs.push({ source: graphs.turned(source, way), config: config }) - 1 }; }) };
+        var config = graphDraw.config(function (name) { return colours[name === '--k-node' ? (page === 'go' ? '--go-node' : '--land-node') : name] || ''; });
+        var set = { where: themes.length < 2 ? '' : i === 0 ? 'kit-screen' : 'kit-paper', jobs: {} };
+        ways.concat(narrow).forEach(function (way) {
+          if (!(way.name in set.jobs)) set.jobs[way.name] = jobs.push({ source: graphDraw.turned(source, way), config: config, kit: true }) - 1;
+        });
+        return set;
       }) };
     });
     var svgs = await drawForFile(jobs);
     plans.forEach(function (plan, g) {
       var drawn = plan.sets.map(function (set, i) {
-        var ways = set.ways.filter(function (w) { return svgs[w.job]; }).map(function (w) { return { svg: svgs[w.job], down: w.down }; });
-        return ways.length ? graphInFile('kit-graph-' + g + '-' + i, ways, graphs, set.where) : '';
+        var own = {};
+        Object.keys(set.jobs).forEach(function (name) { if (svgs[set.jobs[name]]) own[name] = svgs[set.jobs[name]]; });
+        return Object.keys(own).length ? graphInFile('kit-graph-' + g + '-' + i, own, plan.ways, plan.narrow, graphDraw, set.where) : '';
       });
       if (!drawn[0]) { plan.pre.setAttribute('data-raw', ''); return; }
       plan.pre.innerHTML = drawn.join('');
@@ -5101,7 +5118,8 @@ export const ui = `
   }
 
   // Each of 'jobs', a diagram's 'source' under 'config', drawn through the one queue
-  // every mermaid pass shares; null for one that cannot be.
+  // every mermaid pass shares; null for one that cannot be. The library measures a
+  // label in this page, under an id src/styles.mjs knows a kit page's graph by.
   function drawForFile(jobs) {
     var out = jobs.map(function () { return null; });
     if (!jobs.length) return Promise.resolve(out);
@@ -5112,7 +5130,7 @@ export const ui = `
           if (!jobs[i].source) continue;
           try {
             engine.initialize(jobs[i].config);
-            out[i] = (await engine.render('cb-export-diagram-' + (nextExportDiagramId++), jobs[i].source)).svg;
+            out[i] = (await engine.render((jobs[i].kit ? 'cb-kit-diagram-' : 'cb-export-diagram-') + (nextExportDiagramId++), jobs[i].source)).svg;
           } catch (e) { out[i] = null; }
         }
       } catch (e) { /* no engine: a copy of what the page drew, or the source, stays */ }
@@ -5221,7 +5239,7 @@ export const ui = `
       if (page) d.removeAttribute('open'); else d.setAttribute('open', '');
     });
     qsa('.folded, .stage-folded, .stage-opened, .stage-scrolls, .strip-viewing, .strip-before-measuring', copy).forEach(function (el) {
-      el.classList.remove('folded', 'stage-folded', 'stage-opened', 'stage-scrolls', 'strip-viewing', 'strip-measuring', 'strip-before-measuring');
+      el.classList.remove('folded', 'stage-folded', 'stage-opened', 'stage-scrolls', 'strip-viewing', 'strip-over', 'strip-measuring', 'strip-before-measuring');
     });
     qsa('.note-field', copy).forEach(function (field) {
       if (!field.textContent.trim() && !field.querySelector('img')) field.remove();

@@ -220,7 +220,7 @@ for (const [themeName, palette] of Object.entries(palettes)) {
 
 check(`a mission's plan: its text, its graph's nodes and its links clear ${MIN_RATIO}:1 on the one dark ground both themes give it`, () => {
   for (const [text, surface] of [['--ink', '--bg'], ['--ink-2', '--bg'], ['--muted', '--bg'], ['--ink', '--node'], ['--ink', '--node-changed'],
-    ['--ink', '--node-stop'], ['--accent-ink', '--accent']]) assertClears('plan', planPalette, text, surface);
+    ['--ink', '--node-stop'], ['--accent-ink', '--accent'], ['--critical', '--bg']]) assertClears('plan', planPalette, text, surface);
 });
 
 check('dark and light palettes declare exactly the same key set', () => {
