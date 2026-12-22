@@ -67,11 +67,8 @@ export function flowParts(overview, opened, acts) {
   // A mission's go page and its latest landing, that with how many landings it has.
   function pageLinks(m) {
     var pages = m.pages || {};
-    var link = function (cls, href, icon, said, more) {
-      return href ? '<a class="flow-page ' + cls + '" href="' + esc(href) + '" aria-label="' + esc(said + ': ' + titleOf(m)) + '" data-tip="' + esc(said) + '">' + icon + more + '</a>' : '';
-    };
-    return '<span class="flow-pages">' + link('flow-go', pages.go, trackStops.markIcon('flag'), 'Go page', '')
-      + link('flow-land', pages.landing, trackStops.kindIcon('merge'), pages.landings > 1 ? 'Latest of ' + pages.landings + ' landings' : 'Landing', '<b>' + pages.landings + '</b>') + '</span>';
+    return '<span class="flow-pages">' + (pages.go ? trackStops.pageLink('go', pages.go, 'Go page', titleOf(m), 0, true) : '')
+      + (pages.landing ? trackStops.pageLink('landing', pages.landing, pages.landings > 1 ? 'Latest of ' + pages.landings + ' landings' : 'Landing', titleOf(m), pages.landings, true) : '') + '</span>';
   }
 
   // The four named marks of a mission with no steps (src/mission-marks.mjs).
@@ -86,7 +83,7 @@ export function flowParts(overview, opened, acts) {
 
   function barOf(m, cols, stopHref) {
     return trackStops.bar(m.steps, { fold: { key: m.key, open: isOpen(m.key), max: cols }, tips: true, stopHref: stopHref || function (s) {
-      return trackStops.href(m.key) + '#step-' + encodeURIComponent(s.id);
+      return trackStops.front(m.key) + '#step-' + encodeURIComponent(s.id);
     } });
   }
 
@@ -436,7 +433,7 @@ export function flowParts(overview, opened, acts) {
     });
     return card('mission', ' data-key="' + esc(m.key) + '"', title, asks, (stepsOf(m).length ? barOf(m, CARD_COLS, function (s) {
       var o = firstOpen['~' + s.id];
-      return o ? { href: o.href, blank: o.kind === 'link' } : trackStops.href(m.key) + '#step-' + encodeURIComponent(s.id);
+      return o ? { href: o.href, blank: o.kind === 'link' } : trackStops.front(m.key) + '#step-' + encodeURIComponent(s.id);
     }) : marksOf(m)) + pageLinks(m));
   }
 
@@ -460,7 +457,7 @@ export function flowParts(overview, opened, acts) {
     if (e.kind === 'mission') return missionCard(m);
     var key = ' data-key="' + esc(m.key) + '"';
     if (e.kind === 'rejoin') return card('rejoin', key, titleOf(m), [{ line: esc(missionFacts.rejoinLine(m.rejoin, nowMs)), acts: copyButton('/mission ' + m.key, titleOf(m)) }]);
-    var page = trackStops.href(m.key);
+    var page = trackStops.front(m.key);
     return card('hang', key, titleOf(m), [{ line: esc(missionFacts.hangLine(e.hang, nowMs)), href: page, acts: openButton({ kind: 'page', href: page, label: 'Open' }, titleOf(m)) }]);
   }
 

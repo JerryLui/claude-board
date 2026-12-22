@@ -78,7 +78,7 @@ const read = html => parseHTML(`<main>${html}</main>`).querySelectorAll('div.thr
     return {
       title: text(title || l.querySelector('.thread-title')),
       href: (title || l).getAttribute('href'),
-      pages: l.querySelectorAll('a.line-page').map(a => [a.getAttribute('data-page'), a.getAttribute('href'), text(a)]),
+      pages: l.querySelectorAll('a.page-link').map(a => [a.getAttribute('data-page'), a.getAttribute('href'), text(a)]),
       state: text(l.querySelector('.line-state')),
     };
   }),
