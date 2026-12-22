@@ -3540,7 +3540,9 @@ open with text or a picture in it, its anchor included, by block id; `images`, b
 no field names is deleted at the next page load. Two tabs on one board write only the fields they
 change, so the later change to a field wins and neither erases the other's. A queued comment one tab
 rewords or deletes is reworded or gone in the others, as the browser tells them and again at a Send;
-`{ gone: true }` stands under a deleted one's key, since a key that is only missing says nothing.
+`{ gone: true }` stands under a deleted one's key, since a key that is only missing says nothing. So
+does `{ reworded: true }` where a full browser had no room for the new words: they stand in that tab
+alone, and the others hold the comment back from their Sends and say so.
 
 **When it comes back**: text before the page is wired, through the variables a push re-renders from,
 so chips, counts, pins and the queue agree. Pictures land a moment later, and a Send or an Add

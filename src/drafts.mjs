@@ -288,6 +288,7 @@ export function openDrafts(board, opts) {
       var queued = {};
       list.forEach(function (c) {
         queued[c.id] = true;
+        if (c.elsewhere) return;
         var home = homeOf(c);
         if (!home || !roundOpen(home.round)) return;
         c.under = home.top.id;
@@ -295,7 +296,10 @@ export function openDrafts(board, opts) {
         var json = JSON.stringify(field);
         if (keptComments[c.id] && keptComments[c.id].json === json) return;
         var key = keyOf(home.round, 'comment', c.id);
+        var was = stored(key) !== null;
         put(key, Object.assign({ at: Date.now() }, field));
+        // No room for the new words: a tab that brought the old ones back hears they are old.
+        if (was && stored(key) === null) put(key, { at: Date.now(), reworded: true });
         keptComments[c.id] = { key: key, json: json, text: stored(key) };
         putImages(c.images || []);
       });
@@ -312,8 +316,9 @@ export function openDrafts(board, opts) {
 
     /** The queue `list` as the other tabs of this board have left it: a comment one of them
      * reworded since this tab read it reads as it does there, `waiting` naming the pictures
-     * whose bytes this tab lacks, and one deleted there is gone. `list` itself when no tab
-     * changed any. */
+     * whose bytes this tab lacks, and one deleted there is gone. One reworded there in words
+     * the store had no room for is `elsewhere`: they stand in that tab alone, and these are
+     * old. `list` itself when no tab changed any. */
     fromOtherTabs: function (list) {
       var changed = false;
       var now = [];
@@ -322,16 +327,21 @@ export function openDrafts(board, opts) {
         var text = kept ? stored(kept.key) : null;
         if (text === null || text === kept.text) { now.push(c); return; }
         var f = JSON.parse(text);
-        if (f.gone) { delete keptComments[c.id]; changed = true; return; }
+        changed = true;
+        if (f.gone) { delete keptComments[c.id]; return; }
+        if (!f.v) {
+          keptComments[c.id] = { key: kept.key, json: kept.json, text: text };
+          now.push(Object.assign({}, c, { elsewhere: true }));
+          return;
+        }
         var here = {};
         (c.images || []).forEach(function (img) { here[img.id] = img; });
-        var next = Object.assign({}, c, { anchor: f.v.anchor, text: f.v.text, waiting: undefined });
+        var next = Object.assign({}, c, { anchor: f.v.anchor, text: f.v.text, waiting: undefined, elsewhere: undefined });
         next.images = f.images.map(function (ref) { return here[ref.id]; }).filter(Boolean);
         var lacking = f.images.filter(function (ref) { return !here[ref.id]; });
         if (lacking.length) next.waiting = lacking;
         // As this tab would write it, so it does not write back what it just read.
         keptComments[c.id] = { key: kept.key, json: jsonOf(next), text: text };
-        changed = true;
         now.push(next);
       });
       return changed ? now : list;
@@ -351,9 +361,9 @@ export function openDrafts(board, opts) {
       }
       var comments = list.filter(function (c) {
         var kept = keptComments[c.id];
-        // A comment whose one picture is lost has nothing more to lose.
-        return (c.text || (c.images || []).length > 0)
-          && !(kept && roundOpen(roundOf(kept.key)) && stands(kept.key, c.images || []));
+        // A comment whose one picture is lost has nothing more to lose, nor has one in old words.
+        return !c.elsewhere && (c.text || (c.images || []).length > 0)
+          && !(kept && roundOpen(roundOf(kept.key)) && stands(kept.key, c.images || []) && !JSON.parse(stored(kept.key)).reworded);
       });
       var fields = Object.keys(held).some(function (key) {
         var home = blockAt(held[key].block);
@@ -364,7 +374,13 @@ export function openDrafts(board, opts) {
       return comments.length || fields ? { comments: comments } : null;
     },
 
-    undelivered: function (list) { return list.filter(function (c) { return !delivered(c); }); },
+    /** `list` without what went out: a comment the board holds as sent, and the old words of
+     * one another tab reworded, once their round is sent. */
+    undelivered: function (list) {
+      return list.filter(function (c) {
+        return !delivered(c) && !(c.elsewhere && roundIs(roundOf(keptComments[c.id].key), true));
+      });
+    },
 
     /** Puts what is kept for this board into `state` (`selections`, `notes`, `deferred`,
      * `forms`), and answers the queued comments and the composers' pictures, whose bytes

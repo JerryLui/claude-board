@@ -1009,7 +1009,8 @@ export const ui = `
     label.className = 'comment-anchor' + (lost || blockTaken(entry) ? ' comment-lost' : '');
     label.textContent = '#' + n + ' · ' + (lost
       ? 'lost: screen ' + lost.title + (lost.side === 'before' ? ' (before)' : '')
-      : blockTaken(entry) ? 'lost: an update took away what it was on' : pendingAnchorTag(entry.anchor));
+      : blockTaken(entry) ? 'lost: an update took away what it was on' : pendingAnchorTag(entry.anchor)
+        + (entry.elsewhere ? ' · reworded in another tab' : ''));
     item.appendChild(label);
     var lostPicture = entry.waiting && !(entry.images || []).length;
     item.appendChild(document.createTextNode(entry.text || (lostPicture ? 'a picture that could not be brought back' : '')));
@@ -4435,7 +4436,7 @@ export const ui = `
         // A new entry, so a Send in flight with the old words does not take the new ones off the queue.
         // A picture that has not come back was never shown in the box, so nobody took it off.
         pendingComments = pendingComments.map(function (c) {
-          return c === editing ? Object.assign({}, c, { anchor: anchor, text: text, images: images, waiting: waiting || c.waiting }) : c;
+          return c === editing ? Object.assign({}, c, { anchor: anchor, text: text, images: images, waiting: waiting || c.waiting, elsewhere: undefined }) : c;
         });
       } else {
         pendingComments.push({ id: nextPendingId++, blockId: blockId, anchor: anchor, text: text, images: images, waiting: waiting });
@@ -5235,6 +5236,9 @@ export const ui = `
    * browser could not hand back, does not, and no Send takes it off the queue as sent. */
   function saysSomething(c) { return !!c.text || (c.images || []).length > 0; }
 
+  /** Whether a Send may take queued comment 'c': it says something, and in its last words. */
+  function goesOut(c) { return saysSomething(c) && !c.elsewhere; }
+
   /** Queued comments as a submit carries them: an 'images' list of data: URLs,
    * the key absent when there are none. */
   function wireComments(list) {
@@ -5430,6 +5434,7 @@ export const ui = `
     }
     imageReads++;
     drafts.readImages(ids).then(function (found) {
+      takeFromOtherTabs(); // a comment given its pictures is written anew
       function back(refs) { return refs.map(function (ref) { return found[ref.id]; }).filter(Boolean); }
       rows.forEach(function (row) {
         var here = draftImages[row.key] || [];
@@ -7037,7 +7042,7 @@ export const ui = `
   function commentsSentFrom(n) {
     var newest = n === openRoundNumber();
     return pendingComments.filter(function (c) {
-      if (c.lostScreen || !saysSomething(c) || blockTaken(c)) return false;
+      if (c.lostScreen || !goesOut(c) || blockTaken(c)) return false;
       var round = roundOfBlockEl(c.blockId);
       return round === n || (newest && !roundOwesAnswer(roundEntry(round)));
     });
@@ -7218,16 +7223,21 @@ export const ui = `
     return action === 'discuss' ? 'Handed over to chat.' : 'Sent.';
   }
 
-  /** What a Send of any round leaves queued because the daemon would drop it, '' for none. */
+  /** What a Send of any round leaves queued because the daemon would drop it, or because
+   * another tab alone holds its last words; '' for none. */
   function heldBackText() {
     var held = pendingComments.filter(function (c) { return c.lostScreen; }).length;
     var taken = pendingComments.filter(function (c) { return blockTaken(c) && saysSomething(c); });
+    var elsewhere = pendingComments.filter(function (c) { return c.elsewhere && !blockTaken(c); }).length;
     return (!held ? '' : held === 1
       ? ' 1 comment was not sent, as its screen left the strip: it is still listed there.'
       : ' ' + held + ' comments were not sent, as their screens left the strip: they are still listed there.')
       + (!taken.length ? '' : (taken.length === 1
         ? ' 1 comment was not sent, as an update took away what it was on: '
-        : ' ' + taken.length + ' comments were not sent, as an update took away what they were on: ') + wordsOf(taken) + '.');
+        : ' ' + taken.length + ' comments were not sent, as an update took away what they were on: ') + wordsOf(taken) + '.')
+      + (!elsewhere ? '' : elsewhere === 1
+        ? ' 1 comment was not sent, as another tab holds its last words.'
+        : ' ' + elsewhere + ' comments were not sent, as another tab holds their last words.');
   }
 
   function holdsUnaddedComment(n) {
@@ -7380,7 +7390,7 @@ export const ui = `
       return;
     }
     var blockId = blocks[0].id;
-    var mine = pendingComments.filter(function (c) { return c.blockId === blockId && saysSomething(c); });
+    var mine = pendingComments.filter(function (c) { return c.blockId === blockId && goesOut(c); });
     if (!pressed && !mine.length) return;
     var tooMuch = sendImagesRefusal([], mine);
     if (tooMuch) {
@@ -8433,6 +8443,8 @@ export const ui = `
     // with no guard at all -- the two controls must never disagree.
     disarmSend();
     var patch = computeBoardPatch(board, data.board);
+    // First, as a comment that follows its screen is written anew, over another tab's words.
+    takeFromOtherTabs();
     pendingComments = carryPendingToStripShots(pendingComments, board, data.board);
     // Advance the closure's board to the post-push state now, BEFORE any DOM
     // work below: the pin rendering wireRoot and renderMermaidBlocks drive reads
@@ -8832,6 +8844,7 @@ export const ui = `
     var patch = computeBoardPatch(board, fresh);
     // Before adoptClosedRounds takes the board to the snapshot, which would
     // leave the replays' carry comparing the board with itself.
+    takeFromOtherTabs(); // see applyRoundPush above
     pendingComments = carryPendingToStripShots(pendingComments, board, fresh);
     // A deadline moved while this tab's stream was down (ADR 145): the snapshot
     // is the only place this tab hears of it, and a patch that changes no block
