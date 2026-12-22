@@ -13,8 +13,8 @@
 //
 //   node test/browser-check-widths.mjs
 //   CLAUDE_BOARD_WIDTHS_SHOTS=/tmp/shots node test/browser-check-widths.mjs   (and keep pictures)
-//   CLAUDE_BOARD_WIDTHS_ONLY=landing node test/browser-check-widths.mjs       (pages so named)
-//   CLAUDE_BOARD_WIDTHS_VIEW='820 light' node test/browser-check-widths.mjs    (that view alone)
+//   CLAUDE_BOARD_WIDTHS_ONLY=landing node test/browser-check-widths.mjs       (pages so named, by comma)
+//   CLAUDE_BOARD_WIDTHS_VIEW='820 light' node test/browser-check-widths.mjs    (that view alone; or several, by comma)
 //   CLAUDE_BOARD_WIDTHS_PAGES=/tmp/pages node test/browser-check-widths.mjs   (each .json there,
 //     a post's `{ title, blocks }`, as a page of its own: a builder's real output)
 
@@ -39,7 +39,7 @@ const ONLY = process.env.CLAUDE_BOARD_WIDTHS_ONLY || '';
 const PAGES = process.env.CLAUDE_BOARD_WIDTHS_PAGES || null;
 const AT_ONCE = Number(process.env.CLAUDE_BOARD_WIDTHS_TABS) || 8;
 const VIEWS = [390, 820, 1288, 1600].flatMap(width => ['light', 'dark'].map(theme => ({ width, height: width === 390 ? 844 : 900, theme })))
-  .filter(v => `${v.width} ${v.theme}`.includes(process.env.CLAUDE_BOARD_WIDTHS_VIEW || ''));
+  .filter(v => `${v.width} ${v.theme}`.includes(process.env.CLAUDE_BOARD_WIDTHS_VIEW || '') || (process.env.CLAUDE_BOARD_WIDTHS_VIEW || '').split(',').includes(`${v.width} ${v.theme}`));
 
 // --- the rounds ---------------------------------------------------------------------
 
@@ -133,7 +133,10 @@ function pagesOf(at, origin) {
   const folds = [async (tab, view, follow) => { await openAll(tab); await inStages(tab, await follow.frames(), `[].forEach.call(document.querySelectorAll('details'), function (d) { d.open = true; }), 1`); }, 'every fold open', true];
   const shows = [];
   for (let i = 0; i < 10; i++) shows.push([async tab => {
-    if (i === 0) { await tab.evalPage(`document.querySelector('#show-open').click()`); await tab.until(`document.body.classList.contains('showing')`, 'Show'); await pressKey(tab, 't'); await click(tab, '.show-names button', 0); } else await pressKey(tab, 'ArrowRight');
+    if (i === 0) { await tab.evalPage(`document.querySelector('#show-open').click()`); await tab.until(`document.body.classList.contains('showing')`, 'Show'); await pressKey(tab, 't'); await click(tab, '.show-names button', 0); } else {
+      assert.equal(await tab.evalPage(`document.body.classList.contains('showing')`), true, 'setup: still in Show');
+      await pressKey(tab, 'ArrowRight');
+    }
     await sleep(250);
   }, `Show ${i + 1}`, i === 0]);
   const unshow = [async tab => { await pressKey(tab, 'Escape'); await tab.until(`!document.body.classList.contains('showing')`, 'Show left'); }, null];
@@ -159,7 +162,7 @@ function pagesOf(at, origin) {
   const full = [];
   for (const [step, count] of [[1, 4], [2, 5]]) {
     full.push([async tab => { await click(tab, '.ask-step', step); await click(tab, '.is-asked .ask-full'); }, `full size, question ${step}`, step === 1]);
-    for (let i = 1; i < count; i++) full.push([async tab => { await pressKey(tab, 'ArrowRight'); }, `full size, question ${step}, picture ${i + 1}`, false]);
+    for (let i = 1; i < count; i++) full.push([async tab => { assert.equal(await tab.evalPage(`document.body.classList.contains('full-size')`), true, 'setup: still at full size'); await pressKey(tab, 'ArrowRight'); }, `full size, question ${step}, picture ${i + 1}`, false]);
     full.push([async tab => { await pressKey(tab, 'Escape'); }, null]);
   }
   const alone = [];
@@ -196,11 +199,12 @@ function pagesOf(at, origin) {
     board('artifact, alone', [plain]),
     board('sample', [plain, ...asks.slice(0, 5)]),
     ...Object.keys(at).filter(n => n.startsWith('built: ')).map(n => board(n, [plain, folds, ...shows, unshow])),
-    { name: 'refusal', url: `${origin}/b/none`, steps: [plain], stranger: true },
+    // By the other loopback name, whose cookies are not the signed-in tabs'.
+    { name: 'refusal', url: `${origin.replace('127.0.0.1', 'localhost')}/b/none`, steps: [[async tab => { assert.match(await tab.evalPage('document.title'), /claude-board/); }, 'as it opens', true]], stranger: true },
     { name: 'sign-in link, spent', url: `${origin}/signin/none`, steps: [plain], stranger: true },
     { name: 'sign-in, away', url: standalone(renderSignInPage()), steps: [plain] },
     { name: 'sent here from elsewhere', url: standalone(renderListFromElsewherePage(`${origin}/boards`)), steps: [plain] },
-  ].filter(p => p.name.includes(ONLY));
+  ].filter(p => !ONLY || ONLY.split(',').some(part => p.name.includes(part)));
 }
 
 // --- the run --------------------------------------------------------------------------

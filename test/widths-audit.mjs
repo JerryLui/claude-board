@@ -478,7 +478,8 @@ export async function walkTab(tab, follow) {
   const { missed, bad, got } = await tab.evalPage('window.__audit.end()');
   missed.forEach(s => faults.push(`Tab never reaches ${s}`));
   bad.forEach(s => faults.push(`focus: ${s}`));
-  await pressKey(tab, 'Escape');
+  // Flow's tip goes with the focus. No Escape: it would leave Show or full size, which the next
+  // step goes on from.
   await tab.evalPage('document.activeElement && document.activeElement.blur()');
   let stops = got;
   for (const f of kits) {
