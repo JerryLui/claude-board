@@ -3432,7 +3432,7 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
 .ask-move[data-ask-move="1"] { color: var(--accent-ink); background: var(--accent); }
 .ask-move:hover:not(:disabled) { filter: brightness(1.08); }
 .ask-move:disabled { opacity: 0.45; }
-.ask-lead-foot { display: none; }
+.ask-lead-foot { display: none; margin-top: 0; }
 .ask-lead-foot .ask-move { flex: none; }
 .ask-picture { margin-top: var(--space-4); }
 .ask-picture-name { margin: 0 0 var(--space-2); font-size: 14.5px; font-weight: 600; color: var(--ink-2); overflow-wrap: anywhere; }
@@ -3534,6 +3534,9 @@ body.asks-page .round-asks:not(.asks-lead) > .block:not(.ask-question) { positio
 .asks-page .ask-picture > .html-block > .context-tools { margin: 8px 0 0; }
 
 @media (min-width: 1000px) {
+  /* both, so the body clips what a library leaves under the page and the window has none to scroll */
+  :root:has(body.asks-split), body.asks-split { overflow: hidden; }
+  body.asks-split { position: relative; height: 100vh; height: 100dvh; min-height: 0; }
   body.asks-split:not(.page-board) .board-shell { height: 100vh; height: 100dvh; padding-bottom: 0; overflow: hidden; }
   body.asks-page .round-asks > .ask-question.has-pictures { display: grid; grid-template-columns: clamp(340px, 26vw, 440px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); align-items: stretch; gap: 28px; }
   body.asks-page .round-asks > .ask-question.has-pictures .ask-pane { height: calc(100vh - 150px); margin: 0; }

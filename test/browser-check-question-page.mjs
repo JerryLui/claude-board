@@ -1,0 +1,208 @@
+// Real-browser check for a round that asks (src/question-page.mjs), at 390, 820, 1288 and
+// 1600px in the light and the dark theme: from 1000px a question stands beside its pictures
+// in one window, the pane down to the window's foot and scrolling inside; under that it
+// stands over them and Send stays on screen. Nothing scrolls sideways, every text of the page
+// clears 4.5:1 on what is drawn under it, a phone's targets are 44px, and a picture not on
+// screen is laid out at the size it is shown at. The outline opens shrunk and the reader's own
+// choice is kept; a diagram and a mock open at full size and hand the page back; and a Send
+// goes back through the tab's own history of views. Layout, a real page load and a real
+// `pagehide` are what the DOM stand-in has none of (QUIRKS.md "The DOM stand-in's ceilings"):
+// test/check-question-page.mjs holds which round, which question and which picture.
+//
+// NOT wired into test/run.mjs's `checks` array, on purpose: that suite has to pass on a
+// machine with no Chrome installed. Run this one by hand, with CLAUDE_BOARD_QUESTION_KEEP set
+// to a folder to keep a screenshot of every view:
+//
+//   node test/browser-check-question-page.mjs
+
+import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { SECRET_HEADER, sessionToken } from '../src/secret.mjs';
+import { readBoard } from '../src/store.mjs';
+import { runMain, waitFor } from './support.mjs';
+import { guardRun, openPhone, openTab, postJson, requireChrome, row, startScratchDaemon, withChrome } from './browser-support.mjs';
+
+guardRun('browser-check-question-page', { deadlineMs: 300000 });
+
+const VIEWS = [390, 820, 1288, 1600].flatMap(width => ['light', 'dark'].map(theme => ({ width, height: width === 390 ? 844 : 900, theme })));
+const BESIDE = 1000;
+
+const mock = (name, colour) => ({ kind: 'html', html: `<style>body{margin:0;font:16px system-ui;background:${colour};color:#123}main{padding:32px;height:2400px}</style><main><h1>${name}</h1><p id="lede">A shelf with a lost atlas.</p></main>` });
+const LONG = 'A book is late, then very late, then lost, and each step has its own letter. ';
+const BLOCKS = [
+  { kind: 'markdown', title: 'What this is about', text: LONG.repeat(60) },
+  { kind: 'question', prompt: 'Which shelf page should the library open on?', explainer: 'A borrower lands here from the **search**.', widget: 'choose-between-rendered-variants',
+    options: [{ label: 'A. A list of rows', description: 'Every copy on a row of its own.', block: mock('Rows', '#e8f0ff') }, { label: 'B. A wall of covers with a long name of its own', block: mock('Covers', '#fff0e0') },
+      { label: 'C. A diagram', block: { kind: 'mermaid', text: 'flowchart TD\n  a[Search] --> b[Shelf]\n  b --> c[Loan]' } }],
+    today: { html: mock('Today', '#eeeeee').html } },
+  { kind: 'question', prompt: 'When is a book lost?', widget: 'single', options: [{ label: 'After 30 days', description: 'As the city library does.' }, { label: 'After 60 days' }],
+    context: [{ kind: 'markdown', text: `# The three cases\n\n${LONG.repeat(80)}` }, { kind: 'code', lang: 'js', text: Array.from({ length: 80 }, (_, i) => `const day${i} = ${i};`).join('\n') }] },
+  { kind: 'question', prompt: `${LONG}Which reminders go out, to whom, and who reads the answers that come back?`, widget: 'multi', options: [{ label: 'After a week' }, { label: 'After a month', description: 'By letter.' }] },
+  { kind: 'question', prompt: 'What comes first?', widget: 'rank', options: [{ label: 'The search' }, { label: 'The shelf' }] },
+  { kind: 'question', prompt: 'What have we missed?', widget: 'text' },
+];
+const QUESTIONS = 5;
+
+const READ = `(function () {
+  function box(el) { var r = el.getBoundingClientRect(); return { x: r.left, y: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; }
+  function shown(el) { return !!el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden'; }
+  function all(sel, from) { return [].slice.call((from || document).querySelectorAll(sel)).filter(shown); }
+  var probe = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  function over(base, css) { probe.fillStyle = 'rgb(' + base.join(',') + ')'; probe.fillRect(0, 0, 1, 1); probe.fillStyle = css; probe.fillRect(0, 0, 1, 1); return [].slice.call(probe.getImageData(0, 0, 1, 1).data, 0, 3); }
+  function under(el) { var up = []; for (var n = el; n; n = n.parentElement) up.unshift(getComputedStyle(n).backgroundColor); return up.reduce(over, [255, 255, 255]); }
+  function lum(c) { var v = c.map(function (x) { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; }
+  function ratio(el) { var bg = under(el), fg = over(bg, getComputedStyle(el).color), a = lum(fg), b = lum(bg); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); }
+  var texts = all('.ask-step b, .ask-step span, .ask-tab span, .ask-full, .ask-move, .is-asked .question-prompt, .is-asked .question-explainer p, .is-asked .question-picks, .is-asked .opt-label, .is-asked .opt-desc, .is-asked .note-head label, .is-asked .btn-defer, .btn-send, .btn-discuss, .questions-left-pill, .head-round-label, .round-meta')
+    .filter(function (el) { return el.textContent.trim() && !el.disabled; });
+  var q = document.querySelector('.round-current .is-asked');
+  var on = document.querySelector('.round-current.asks-lead') ? null : q;
+  var pane = on && on.querySelector('.ask-pane');
+  var seen = pane && all('.ask-picture', pane)[0];
+  return {
+    scrollW: document.documentElement.scrollWidth, clientW: document.documentElement.clientWidth,
+    scrollH: document.documentElement.scrollHeight, win: window.innerHeight,
+    step: on ? on.querySelector('.question-prompt').textContent : 'lead',
+    questions: all('.ask-question').length,
+    left: on && box(on.querySelector('.ask-left')), pane: pane && box(pane), picture: seen && box(seen),
+    scrolls: seen && seen.scrollHeight > seen.clientHeight + 1, pictureSideways: seen && seen.scrollWidth > seen.clientWidth + 1,
+    frames: pane ? [].slice.call(pane.querySelectorAll('iframe.html-stage')).map(function (f) { var r = f.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; }) : [],
+    svg: !!(pane && pane.querySelector('pre.mermaid svg')),
+    send: box(document.getElementById('send-btn')), bar: box(document.querySelector('.send-bar')),
+    low: texts.filter(function (el) { return ratio(el) < 4.5; }).map(function (el) { return el.className + ' ' + el.textContent.trim().slice(0, 30) + ' ' + ratio(el).toFixed(2); }), texts: texts.length,
+    small: all('.ask-step, .ask-tab, .ask-full, .ask-move, .is-asked .card-choice, .is-asked .rank-move, .is-asked .btn-defer, .btn-send, .btn-discuss').map(function (el) { var r = box(el); return [el.className, Math.round(r.w), Math.round(r.h)]; }).filter(function (t) { return t[1] < 44 || t[2] < 44; }),
+    cut: on ? all('.question-prompt, .card-choice, .rank-list li, .note-field textarea, .ask-move', on).filter(function (el) { var r = el.getBoundingClientRect(); return r.left < -0.5 || r.right > window.innerWidth + 0.5; }).length : 0,
+    slim: document.documentElement.getAttribute('data-outline'), outline: shown(document.querySelector('aside.outline')) ? box(document.querySelector('aside.outline')).w : 0,
+  };
+})()`;
+
+/** Waits until `expression` holds in `tab`, across the page loads on the way there. */
+const landed = (tab, expression) => waitFor(() => tab.evalPage(expression).catch(() => false), { what: expression });
+
+async function main() {
+  requireChrome('browser-check-question-page');
+  const daemon = await startScratchDaemon('cb-question');
+  try {
+    const origin = `http://127.0.0.1:${await daemon.port()}`;
+    const post = (route, body) => postJson(`${origin}${route}`, body, daemon.secret);
+    await post('/api/mission/SHELF', { title: 'A lost book no longer blocks the shelf', state: 'working' });
+    const { boardId } = await post('/api/board', { title: 'Shelves: the grill', mission: 'SHELF', fresh: true, blocks: BLOCKS });
+    const cookie = sessionToken(daemon.secret);
+    await withChrome({ tag: 'cb-question', classicScrollbars: true }, async ({ send, onEvent }) => {
+      const open = (url, view) => (view.width === 390
+        ? openPhone(send, onEvent, url, cookie, { theme: view.theme })
+        : openTab(send, onEvent, url, cookie, { ...view, expr: '1' }));
+      const read = async tab => { await tab.quiet(); return tab.evalPage(READ); };
+      const press = async (tab, sel, n = 0) => { await tab.evalPage(`document.querySelectorAll(${JSON.stringify(sel)})[${n}].click()`); return read(tab); };
+      const keep = async (tab, name) => {
+        const dir = process.env.CLAUDE_BOARD_QUESTION_KEEP;
+        if (!dir) return;
+        mkdirSync(dir, { recursive: true });
+        const { data } = await tab.sp('Page.captureScreenshot', { format: 'png' });
+        writeFileSync(path.join(dir, `${name}.png`), Buffer.from(data, 'base64'));
+      };
+
+      for (const view of VIEWS) {
+        const beside = view.width >= BESIDE;
+        await row(`at ${view.width} ${view.theme}: the lead, then each question ${beside ? 'beside its pictures in one window' : 'over its pictures'}, Send on screen, nothing cut, nothing sideways, every text readable`, async note => {
+          const tab = await open(`${origin}/b/${boardId}`, view);
+          try {
+            for (let step = 0; step <= QUESTIONS; step++) {
+              const m = step === 0 ? await read(tab) : await press(tab, '.ask-step', step);
+              await keep(tab, `${view.width}-${view.theme}-${step}`);
+              const at = `step ${step}`;
+              assert.equal(m.step, step === 0 ? 'lead' : BLOCKS[step].prompt, 'setup: the step on screen');
+              assert.equal(m.questions, step === 0 ? 0 : 1, `${at}: one question on screen`);
+              assert.ok(m.scrollW <= m.clientW, `${at}: the page scrolls sideways: ${m.scrollW}px in ${m.clientW}px`);
+              assert.equal(m.cut, 0, `${at}: something is cut at the window's edge`);
+              assert.deepEqual(m.low, [], `${at}: text under 4.5:1`);
+              if (view.width === 390) assert.deepEqual(m.small, [], `${at}: a target under 44px`);
+              if (m.pane) {
+                assert.equal(m.pictureSideways, false, `${at}: the picture scrolls sideways`);
+                assert.ok(m.frames.every(([w, h]) => w === m.frames[0][0] && w > m.pane.w - 4 && h > 200), `${at}: a picture off screen has another size: ${JSON.stringify(m.frames)}`);
+              }
+              if (m.pane && beside) {
+                assert.ok(m.pane.x >= m.left.r && m.pane.y <= m.left.y + 2, `${at}: the pane is not beside the question`);
+                assert.ok(m.scrollH <= m.win, `${at}: the page itself scrolls`);
+                assert.ok(m.pane.b <= m.win && m.pane.b > m.win - 40, `${at}: the pane ends at ${m.pane.b} of ${m.win}`);
+              }
+              if (m.pane && !beside) assert.ok(m.pane.y >= m.left.b - 1, `${at}: the pane is not under the question`);
+              if (step > 0 && !m.pane && beside) assert.ok(Math.abs((m.left.x + m.left.r) / 2 - (m.bar.x + m.bar.r) / 2) <= 1, `${at}: a question alone is not in the middle`);
+              await tab.evalPage(`window.scrollTo({ top: 1e6, behavior: 'instant' })`);
+              const low = await read(tab);
+              assert.ok(low.send.y >= 0 && low.send.b <= low.win && low.send.x >= 0 && low.send.r <= low.clientW, `${at}: Send leaves the window when the page is scrolled to its end`);
+              await tab.evalPage(`window.scrollTo({ top: 0, behavior: 'instant' })`);
+            }
+            const text = await press(tab, '.ask-step', 2);
+            assert.equal(text.scrolls, true, 'a long text scrolls in the pane');
+            if (beside) note(`question ${Math.round(text.left.w)}px, picture ${Math.round(text.pane.w)}px by ${Math.round(text.picture.h)}px`);
+          } finally { await tab.close(); }
+        });
+      }
+
+      await row('the outline opens shrunk on a round that asks, from the first paint, and the reader\'s own choice stays wide', async () => {
+        const tab = await open(`${origin}/b/${boardId}`, { width: 1288, height: 900, theme: 'light' });
+        try {
+          const m = await read(tab);
+          assert.deepEqual([m.slim, m.outline], ['slim', 66]);
+          const served = await (await fetch(`${origin}/b/${boardId}`, { headers: { [SECRET_HEADER]: daemon.secret } })).text();
+          assert.match(served, /<html[^>]*data-outline="slim"/);
+          assert.equal(await tab.evalPage(`localStorage.getItem('cb-outline')`), null);
+        } finally { await tab.close(); }
+      });
+
+      await row('a mock and a diagram open at full size from the pane, the diagram drawn while it was off screen, and closing comes back to the same question and picture', async () => {
+        const tab = await open(`${origin}/b/${boardId}`, { width: 1288, height: 900, theme: 'dark' });
+        try {
+          await press(tab, '.ask-step', 1);
+          await tab.until(`!!document.querySelector('.is-asked .ask-picture:not(.is-shown) pre.mermaid svg')`, 'the diagram drawn off screen');
+          for (const [n, lens] of [[1, '.stage-lens'], [2, '.diagram-lens']]) {
+            await press(tab, '.is-asked .ask-tab', n);
+            await press(tab, '.is-asked .ask-full');
+            assert.equal(await tab.evalPage(`document.querySelector('${lens}').open`), true, lens);
+            await keep(tab, `full-${n}`);
+            await press(tab, `${lens} [data-lens="close"]`);
+            assert.deepEqual(await tab.evalPage(`[document.querySelector('${lens}').open, document.querySelector('.is-asked .question-prompt').textContent, document.querySelector('.is-asked .ask-tab[aria-current]').textContent]`),
+              [false, BLOCKS[1].prompt, BLOCKS[1].options[n].label]);
+          }
+        } finally { await tab.close(); }
+      });
+
+      await row('a comment typed on a picture is listed under it, in the pane, the mock keeping most of the room', async () => {
+        const tab = await open(`${origin}/b/${boardId}`, { width: 1288, height: 900, theme: 'light' });
+        try {
+          await press(tab, '.ask-step', 1);
+          await press(tab, '.is-asked .ask-picture.is-shown .comment-btn');
+          await tab.evalPage(`(function () { var f = document.querySelector('.is-asked .ask-picture.is-shown .comment-form'); f.querySelector('input[type=text]').value = 'Keep the atlas'; f.requestSubmit(); })()`);
+          const m = await read(tab);
+          await keep(tab, 'comment');
+          const item = await tab.evalPage(`(function () { var r = document.querySelector('.is-asked .ask-picture.is-shown .comment-item').getBoundingClientRect(); return [r.top, r.bottom, r.height]; })()`);
+          assert.ok(item[2] > 0 && item[0] >= m.pane.y && item[1] <= m.pane.b + 1, `the comment is on screen in the pane: ${item}`);
+          assert.ok(m.frames[0][1] > 300, 'and leaves the mock most of it');
+        } finally { await tab.close(); }
+      });
+
+      await row('a Send goes back to Boards, with its search, when the round was opened from there, a reload between them', async () => {
+        const { boardId: asked } = await post('/api/board', { title: 'Loans: one question', fresh: true, blocks: [{ kind: 'question', prompt: 'Which?', widget: 'single', options: [{ label: 'This' }, { label: 'That' }] }] });
+        const tab = await open(`${origin}/boards?q=loans`, { width: 1288, height: 900, theme: 'light' });
+        try {
+          await tab.evalPage(`location.assign('/b/${asked}')`);
+          await landed(tab, `document.readyState === 'complete' && !!document.querySelector('.is-asked')`);
+          await tab.evalPage(`window.__cbBefore = true`);
+          await tab.sp('Page.reload');
+          await landed(tab, `!window.__cbBefore && document.readyState === 'complete' && !!document.querySelector('.is-asked')`);
+          await press(tab, '.is-asked .choice-single');
+          await tab.evalPage(`document.getElementById('send-btn').click()`);
+          await landed(tab, `location.pathname === '/boards'`);
+          assert.equal(await tab.evalPage(`location.search`), '?q=loans');
+          assert.equal(readBoard(asked, daemon.home).rounds[0].status, 'sent');
+        } finally { await tab.close(); }
+      });
+    });
+  } finally {
+    await daemon.stop();
+  }
+}
+
+await runMain(null, main, { failText: n => `${n} row(s) FAILED` });
+console.log('\nall rows ok');

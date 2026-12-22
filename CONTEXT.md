@@ -171,14 +171,24 @@ row above the options and the context, saying what is being decided and what it 
 context (what the reviewer looks up), note (the reviewer's).
 
 **Context**: what a question carries beside its options for the reviewer to look up — the
-section under discussion, the code it constrains, a diagram — rendered as one panel of plain
-prose, items in posted order, no kind label per item, and a Card head only on an item with a
-title or a chip. _Avoid_: context block (see
+section under discussion, the code it constrains, a diagram — each item one of the question's
+Pictures on a Question page, and one panel of plain prose, items in posted order, in a go page's or
+a landing's flow. _Avoid_: context block (see
 Content block), attachment, sidebar.
+
+**Question page**: how a round that asks and is no go page or landing reads: its other blocks
+first, then one question at a time with its Pictures beside it, and a bar on top with a step per
+question. _Avoid_: wizard, slide.
+
+**Picture** (of a question): one thing shown beside a question by its name, one at a time: a
+Context item, an option's own block or preview, or Today. _Avoid_: tab, preview.
+
+**Today**: a question's picture of how the thing asked about looks now, the question's `today`
+field; never an option. _Avoid_: before (a Strip's or a comparison's), current design.
 
 **Fold**: a prose item clipped at about a dozen lines under a fade, opened in place by Show
 the rest — per item, wherever the item sits, decided by a count of its source. A Stage outside a
-page board or a variant option folds too, past 600px: it scrolls inside at that height, and
+page board, a variant option or a Question page's pane folds too, past 600px: it scrolls inside at that height, and
 Show full height under the frame opens it in place. A code
 excerpt keeps its own scroll box, and a diagram does not fold. _Avoid_: collapse, truncate, clamp.
 

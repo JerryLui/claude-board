@@ -300,7 +300,7 @@ written once at post time and never re-read.
 { kind: 'html',     source: Ref|null, html, sha, error? } // path-only source: `lines`/`section` refused
 { kind: 'compare',  left: { label, block }, right: { label, block } }
 { kind: 'strip',    title, shots: [Shot] }   // top level only; 1 to 60 shots; drawn as a viewer
-{ kind: 'question', prompt, explainer?, explainerHtml?, context: [ContentBlock], widget, options: [Option], action? }
+{ kind: 'question', prompt, explainer?, explainerHtml?, context: [ContentBlock], widget, options: [Option], today?: HtmlBlock, action? }
 
 Ref    = { path, section?, lines? }               // lines is [from, to], 1-based inclusive
 Option = { label, description?, preview? }                  // every widget except the one below
@@ -378,8 +378,14 @@ prompt and ahead of the options. A caller sends `explainer`; the board stores th
 and stores the rendered markup beside it as `explainerHtml`, the same `text`/`html` pair a
 `markdown` block keeps. Both fields are absent, not empty, on a question that carries none, and
 that question renders with the prompt alone on its head row. It is a separate field from `context`
-because the two sit in different places: the explainer takes the card's full row with the prompt,
-while `context` is what the reviewer looks up, laid out beside the options.
+because the two sit in different places: the explainer stands under the prompt, while `context` is
+what the reviewer looks up, shown beside the question ("A round that asks" below).
+
+**`today`** is how the thing asked about looks now: an html block, its `kind` optional, posted as
+`{ source: { path } }` or `{ html }` and stored like an option's own block: a block id, a `sha`,
+the post's 25 MB counted with every other stage's. The page shows it with the question's other
+pictures under the name Today. It is never an option, so no answer names it, and it is commentable.
+Any other kind is a 400 naming the question, and a question that sends none stores no field.
 
 **Card fields** give any block the shared card look: a title line, a status chip at the card's
 right edge, one line of summary under the title and a details body folded closed. Each is
@@ -435,9 +441,12 @@ ledger a post's other blocks compete against, so it mints a real, unique block i
 inert string, and renders through the same dispatch. The answer shape does not change: `choice` is
 still the picked option's `label`, a plain string, identical to `single`.
 
-An option's `html` stage is rendered non-interactive (`pointer-events: none`), so a click over the
-visible mock reaches only the card around it, which is the sole thing that can record a pick
-(`SECURITY.md`). One consequence: an `html` option's element-level comment-anchor gesture is
+Where a round shows its questions one at a time, an option is a plain button and its block a picture
+beside the question, no part of anything a click could pick, so a mock there scrolls and takes a
+comment on any element. In a go page's or a landing's flow the option is a card around its block:
+its `html` stage is rendered non-interactive (`pointer-events: none`), so a click over the
+visible mock reaches only that card, which is the sole thing that can record a pick
+(`SECURITY.md`). One consequence there: an `html` option's element-level comment-anchor gesture is
 unreachable too, the way its click is; a `mermaid` option's is not, since a diagram renders inline
 with no iframe. The whole-block comment control renders in the parent document,
 so an `html` or `mermaid`
@@ -2835,8 +2844,10 @@ No stage reports a width: a frame is as wide as the box it sits in. The board's 
 wide as the window, up to 2560px (`.board-shell`, `src/styles.mjs`), and from a 1440px window
 every card under its header sits in one 1100px column centred on the window, the window either
 side plain page (ADR 138); below 1440px every card takes the shell's width. A top-level stage,
-diagram or compare spans its card less the card's padding, and so does a stage in a question's
-context, since a question carrying one lays out in one column (ADR 26). From 1440px a question's
+diagram or compare spans its card less the card's padding, and so does a stage in the context of a
+question in a page's flow, since a question carrying one lays out in one column (ADR 26). A question on
+a page of its own keeps none of this: its pictures fill the pane beside it ("A round that asks"
+below). From 1440px a question's
 options take the card's left half, never under 523px, with its note and Defer row under them at
 that width, and a diagram or compare in its context panel gets the right half. A compare side gets
 half; an `html` variant option takes a whole row, other variant kinds share one. Below a 1440px
@@ -3367,6 +3378,34 @@ page and a saved one, sent or not.
   by name if it moved; a new round waits in the pager and is not flipped to.
 
 Checked by `test/check-show.mjs`, and in a real browser by `test/browser-check-show.mjs`.
+
+## A round that asks
+
+A round that asks a question at its top level, and is no go page or landing (`nameOfRound`,
+`src/round-name.mjs`), shows one question at a time (`src/question-page.mjs`), old rounds, sent ones
+and saved files included. Nothing on the wire says so, and every question and picture is in the
+page's markup. A go page or a landing keeps its questions in its flow.
+
+- **The order**: the round's other blocks first, together, then each question in posted order. Back
+  and Next go between them, and the bar on top goes to any: a step per question with its number and
+  its pick, `Discuss in chat`, and Send with how many are answered or deferred ("Send 2 of 5").
+- **A question** has its prompt, explainer, options, note and Defer on the left and its pictures on
+  the right, one shown at a time by name; under a 1000px window the pictures stand under it. One with
+  no picture stands alone in the middle.
+- **The pictures**, in order: each item of `context`, then each option's `block` or `preview`, then
+  `today`. A `compare` gives one per side. A context item is named by its `title`, else a text's
+  opening heading, a file's name, or its kind; an option's picture by its label. Picking an option
+  shows its picture; showing a picture picks nothing. A stage fills the pane and scrolls inside.
+- **What lands on its question**: `#question:<round>:<id>`, the questions left, a Send stopped by a
+  question unanswered or a comment never added, and Cmd+Enter. An amend, a reload in the same tab and
+  a round arriving while a question waits or holds an answer keep the question on screen.
+
+After a Send or Discuss the page goes back, about a second later, to the view its round was opened
+from: another round of the board, or the address the tab came from (Flow, Boards with its search, a
+front page, another board on the round it showed). A tab that came from none of them goes to Flow at
+`/`. Whatever else waits on the board, and what is typed there, stays in the browser ("Unsent
+answers" below). The daemon's pages send no referrer, so each page writes its own address to the
+tab's `sessionStorage` as the tab leaves it (`src/came-from.mjs`).
 
 ## Unsent answers (the browser's own copy)
 

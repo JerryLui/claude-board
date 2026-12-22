@@ -745,6 +745,12 @@ const ASK_TOOL = {
               required: ['label', 'tone'],
             },
             summary: { type: 'string', description: 'A short summary under the title, markdown, 1 to 600 characters.' },
+            today: {
+              type: 'object',
+              description:
+                'On a question only: how the thing asked about looks now, an html block, { source: { path } } or { html }. The page ' +
+                'shows it beside the options\' pictures under the name Today; it is never an option, and it takes comments.',
+            },
             details: { type: 'string', description: 'Markdown folded closed under the card, opened on a click.' },
             detailsLabel: { type: 'string', description: 'The details fold\'s label, 1 to 60 characters, only with details; default "Details".' },
             shots: {

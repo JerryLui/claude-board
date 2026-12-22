@@ -7661,6 +7661,34 @@
     try { window.sessionStorage.setItem(ASK_KEPT, JSON.stringify(askKept)); } catch (e) { /* storage off: a reload opens on the first */ }
   }
 
+  var nameOfRound = function nameOfRound(round, blocks) {
+  if (round.page === 'go' || round.page === 'landing') return { page: round.page, named: true };
+  var actions = [];
+  function visit(b) {
+    if (!b) return;
+    if (b.kind === 'question') {
+      if (b.action) actions.push(b.action);
+      (b.context || []).forEach(visit);
+      (b.options || []).forEach(function (o) { visit(o && o.block); });
+    }
+    if (b.kind === 'compare') {
+      visit(b.left && b.left.block);
+      visit(b.right && b.right.block);
+    }
+  }
+  (blocks || []).forEach(function (b) { if (b && b.round === round.n) visit(b); });
+  var title = String(round.title || '').trim();
+  var page = null;
+  if (actions.indexOf('fire') !== -1) page = 'go';
+  else if (actions.indexOf('merge') !== -1) page = 'landing';
+  else if (/: (?:ready to build|building)$/i.test(title)) page = 'go';
+  else if (/(?:^|\s)landing brief(?: \d+)?(?:, [^:]{1,60}| \([^()]{1,60}\))?$/i.test(title)) page = 'landing';
+  return { page: page, named: false };
+};
+  var asksOnPages = function asksOnPages(round, blocks) {
+  if (!round || nameOfRound(round, blocks).page) return false;
+  return (blocks || []).some(b => b && b.round === round.n && b.kind === 'question');
+};
   var makeQuestionPage = function makeQuestionPage(opts) {
   var nav = document.querySelector('nav.ask-steps');
   // The step on screen of each round, `{ id, i }`: by id, else by place, since an amend that
@@ -10060,6 +10088,9 @@
           placed.push(blockEl);
         });
         placed.forEach(function (el) { renderMermaidBlocks(el); });
+        // An amend can turn the round into a page of another kind (a go page's Fire joins the
+        // questions), which its blocks alone do not redraw. The picks are kept (src/drafts.mjs).
+        if (askPage.asks(roundSection) !== asksOnPages(roundEntry(data.round), board.blocks) && typeof location.reload === 'function') location.reload();
       }
     }
 

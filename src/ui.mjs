@@ -78,7 +78,8 @@ import {
 // refusal and a daemon refusal always agree. Spliced into the `ui` template
 // literal by value, same discipline as MERMAID_ASSET above.
 import { MAX_IMAGE_BYTES, MAX_SEND_IMAGE_BYTES, megabytes } from './post-limit.mjs';
-import { makeQuestionPage } from './question-page.mjs';
+import { asksOnPages, makeQuestionPage } from './question-page.mjs';
+import { nameOfRound } from './round-name.mjs';
 import { CAME_FROM_KEY, keepCameFrom } from './came-from.mjs';
 import { makeOutline, OUTLINE_KEY, OUTLINE_GROUPS_KEY, OUTLINE_BESIDE_PX } from './outline.mjs';
 import { openDrafts, DRAFT_DAYS, DRAFT_CHARS, DRAFT_IMAGE_BYTES } from './drafts.mjs';
@@ -6836,6 +6837,8 @@ export const ui = `
     try { window.sessionStorage.setItem(ASK_KEPT, JSON.stringify(askKept)); } catch (e) { /* storage off: a reload opens on the first */ }
   }
 
+  var nameOfRound = ${nameOfRound.toString()};
+  var asksOnPages = ${asksOnPages.toString()};
   var makeQuestionPage = ${makeQuestionPage.toString()};
   var askPage = makeQuestionPage({
     section: function () { return roundSectionEl(currentRound); },
@@ -8758,6 +8761,9 @@ export const ui = `
           placed.push(blockEl);
         });
         placed.forEach(function (el) { renderMermaidBlocks(el); });
+        // An amend can turn the round into a page of another kind (a go page's Fire joins the
+        // questions), which its blocks alone do not redraw. The picks are kept (src/drafts.mjs).
+        if (askPage.asks(roundSection) !== asksOnPages(roundEntry(data.round), board.blocks) && typeof location.reload === 'function') location.reload();
       }
     }
 
