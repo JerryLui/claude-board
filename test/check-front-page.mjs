@@ -324,7 +324,7 @@ async function main() {
       }
     });
 
-    await check('an open front page redraws on the stream\'s missions event with one read of its own address, and only the parts that moved', async () => {
+    await check('an open front page redraws on the stream\'s missions event with one read of its own address, only the parts that moved, and the outline beside it with them', async () => {
       await store('DRAWS', { next: 'first' });
       await round('DRAWS', 'Loans: ready to build', [{ kind: 'mermaid', text: FLOW }]);
       const tab = await openTab('DRAWS');
@@ -333,12 +333,15 @@ async function main() {
       globalThis.fetch = (url, opts) => { reads.push(String(url)); return harnessFetch(url, opts); };
       try {
         const source = tab.document.querySelector('div.front-graph pre');
-        await store('DRAWS', { next: 'second' });
+        const beside = () => ['.outline-head b', '.outline-item.is-current', '.outline-group[data-group="go"] .outline-label'].map(sel => text(tab.document.querySelector(sel)));
+        assert.deepEqual(beside(), ['Work DRAWS', 'Front page', 'Go page']);
+        await store('DRAWS', { next: 'second', title: 'Loans that draw' });
         reads.length = 0;
         tab.stream.dispatch('missions', '{}');
         await settler.settle();
         assert.deepEqual([facts(tab.document), reads.filter(u => u !== '/api/waiting')], [[['Next', 'second']], ['/track/DRAWS/front?parts']]);
         assert.ok(tab.document.querySelector('div.front-graph pre') === source, 'the graph is not drawn again');
+        assert.deepEqual(beside(), ['Loans that draw', 'Front page', 'Go page']);
       } finally {
         globalThis.fetch = harnessFetch;
         tab.restoreFetch();

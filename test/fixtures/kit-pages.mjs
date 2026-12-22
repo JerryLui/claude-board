@@ -28,7 +28,7 @@ export const FLOW = `flowchart LR
   compare -->|no| lend[Lend as today]
   compare -->|yes| aside[Set the book aside]:::new
   aside --> note[Write it on the list]:::changed
-  note --> lend
+  note --> lend --> tell[Tell Bo what was set aside] --> close[Close the day's report]
   compare -->|can't tell| stop[Refuse, and say why]:::stop
   stop --> hold[Lock the whole shelf]:::removed`;
 

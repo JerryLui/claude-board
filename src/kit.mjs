@@ -359,6 +359,14 @@ html[data-kit-show] .story .kit-cur h2{font-size:28px}html[data-kit-show] .story
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 `;
 
+/** How close a flow graph is laid out: `roomy` where it fits at full size, `tight` where it has
+ * to be brought into the room across. A label never breaks inside a word: the node holding a
+ * longer one is wider. */
+export const GRAPH_SPACING = {
+  roomy: { nodeSpacing: 28, rankSpacing: 26, wrappingWidth: 150, padding: 12 },
+  tight: { nodeSpacing: 22, rankSpacing: 18, wrappingWidth: 92, padding: 8 },
+};
+
 const K = { go: 'go', landing: 'land' };
 
 /** The style a stage of a round named `page` is given. A frame's media query follows the
@@ -377,7 +385,7 @@ export function kitStyle(page) {
 
 /** The kit's half of a stage's script, called once by src/render.mjs's stageAgentScript
  * with the stage's own `post` and `marked` (the elements naming an attribute, the order
- * its `parts` report lists them in). It adds a copy button to every code block and draws
+ * its `parts` report lists them in), and `spacing`, GRAPH_SPACING. It adds a copy button to every code block and draws
  * every diagram, and answers what the agent script asks: `node` and `text`, an element as
  * the page was sent, which is what a comment's path and words are made of; `graph`, for a
  * graph's own `pre`, the words of the node that was clicked, and null for any other element;
@@ -395,7 +403,7 @@ export function kitStyle(page) {
  * Inter, a label measured in another font being the wrong size, but not for long.
  *
  * `ready` is repeated until the board answers: this script can run before the board's. */
-export function kitClient(post, marked) {
+export function kitClient(post, marked, spacing) {
   var root = document.documentElement;
   var added = new WeakSet();
   var sources = new Map();
@@ -465,18 +473,14 @@ export function kitClient(post, marked) {
   }
 
   var FLOW = /^([ \t]*(?:flowchart|graph))(?:-elk)?(?:[ \t]+(?:LR|RL|TB|TD|BT))?(?=[ \t]*(?:;|$))/m;
-  function spaced(node, rank, wrap, pad) {
-    return '%%{init: {"flowchart": {"nodeSpacing": ' + node + ', "rankSpacing": ' + rank + ', "wrappingWidth": ' + wrap + ', "padding": ' + pad + '}}}%%\n';
-  }
-  var ROOMY = spaced(28, 26, 150, 12), TIGHT = spaced(22, 18, 92, 8);
   var AS_SENT = { name: 'as sent' };
-  var ACROSS = { name: 'across', dir: 'LR', space: ROOMY, whole: true };
-  var CLOSER = { name: 'closer', dir: 'LR', space: TIGHT };
-  var DOWN = { name: 'down', dir: 'TB', space: ROOMY };
+  var ACROSS = { name: 'across', dir: 'LR', space: spacing.roomy, whole: true };
+  var CLOSER = { name: 'closer', dir: 'LR', space: spacing.tight };
+  var DOWN = { name: 'down', dir: 'TB', space: spacing.roomy };
   function turned(source, way) {
     if (!way.dir) return source;
     var out = source.replace(FLOW, '$1 ' + way.dir);
-    if (!/^\s*(?:---|%%\{)/.test(out)) out = way.space + out;
+    if (!/^\s*(?:---|%%\{)/.test(out)) out = '%%{init: ' + JSON.stringify({ flowchart: way.space }) + '}%%\n' + out;
     return way.dir === 'TB' ? out.replace(/^([ \t]*direction)[ \t]+(?:LR|RL)/gm, '$1 TB') : out;
   }
   function engine() {
@@ -553,11 +557,14 @@ export function kitClient(post, marked) {
     var ways = !g.flow ? [AS_SENT] : root.clientWidth < NARROW ? [DOWN] : [ACROSS, CLOSER, DOWN, CLOSER];
     for (var i = 0; i < ways.length; i++) {
       var way = ways[i];
-      if (!g.svgs[way.name]) {
+      // A resize asks for a new pass, and drawing alone causes one where scrollbars take room
+      // (the engine measures in the page): what was drawn is kept for the next, or none ends.
+      var drawn = g.svgs;
+      if (!drawn[way.name]) {
         engine().initialize(config(g));
         var out = await engine().render('kit-graph-' + (++seq), turned(g.source, way));
+        drawn[way.name] = out.svg;
         if (mine !== pass) return;
-        g.svgs[way.name] = out.svg;
       }
       put(g, g.svgs[way.name], way.name + ' ' + look);
       if (fit(g, way.whole)) return;

@@ -8,17 +8,16 @@
 //
 // Then the track views, on a store of their own (test/track-fixture.mjs), at 1440, 2560 and
 // 390 in the light and the dark theme, a row a view and a cell: on Flow
-// and a round's page nothing scrolls sideways, every stop, chip and one line is drawn
+// nothing scrolls sideways, every stop, chip and one line is drawn
 // inside the window, stops and chips clear 4.5:1 on their own computed background, and no two
 // readings differ by colour alone; the home bar on the same
-// pixels on `/`, `/boards` and a mission's front page; Flow's cards two abreast, one on a phone, each
+// pixels on `/` and `/boards`; Flow's cards two abreast, one on a phone, each
 // button inside its card and clear of the words; its lines, their arrows ending on their
 // stops' tops and touching no other stop, drawn for the layout on screen alone; its folds; a
 // 1480px column from 1600px, the lines scrolling in their own box on a phone with the names
-// held; every word on it at 4.5:1; the round's bar between the header and the round,
-// gone on a full-page round, the header and pager as without it; one pitch for every bar
-// (56px, 44px on the round's page at 560px and under, 34px rows); chips
-// 20px tall with a 44px hit area; and a step moved through the daemon redrawing
+// held; every word on it at 4.5:1; one pitch for every bar
+// (56px, 34px rows); a linked
+// stop's hit area 44px; and a step moved through the daemon redrawing
 // Flow live. At 820, 1000, 1288 and 1600px, light and dark: Flow scrolls
 // sideways nowhere, and Enter and a click on a line's stack open and fold its done steps, a
 // live repaint keeping them open. A step's tip shows over it on hover and on focus, inside the
@@ -457,16 +456,14 @@ async function main() {
 }
 
 // ---------------------------------------------------------------------------
-// The track views, on a store of their own (test/track-fixture.mjs):
-// Flow and the round's bar, each at 1440, 2560 and 390 in the light
+// Flow, on a store of its own (test/track-fixture.mjs), at 1440, 2560 and 390 in the light
 // and the dark theme, a row a view and a cell.
 
 const T = TRACK_KEYS;
 const CELLS = [1440, 2560, 390].flatMap(width => THEMES.map(theme => ({ width, theme, name: `${width} ${theme}` })));
 const CELL = 34; // a bar's stop cell
 const PITCH = 56; // a cell and the 22px gap after it
-const PHONE_PITCH = 44; // the 10px gap the bars outside Flow close to at 560px and under
-// Each work's one line, on the round's page and on Flow.
+// Each work's one line on Flow.
 const LINES = {
   [T.you]: '9 of 13 · Merge the sweep fix, pick the review depth',
   [T.agent]: '9 of 11 · Memory fix for the production copy, building it on a copy of the production database, then it waits for your access window on Thursday',
@@ -495,7 +492,7 @@ const PAGE_KIT = `
   function centre(el) { var r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, h: r.height }; }
   function named(el) {
     var cls = typeof el.className === 'string' ? el.className.trim().split(' ').filter(Boolean).join('.') : '';
-    var at = el.closest('[data-mission-key], li.flow-ask, .flow-line[data-key], .round-track, .flow-legend');
+    var at = el.closest('[data-mission-key], li.flow-ask, .flow-line[data-key], .flow-legend');
     var where = !at ? '' : at.getAttribute('data-mission-key') || at.getAttribute('data-key') || at.id || at.className.split(' ')[0];
     return el.tagName.toLowerCase() + '.' + cls + (where ? ' in ' + where : '') + ' "' + (el.getAttribute('title') || el.textContent || '').trim().slice(0, 40) + '"';
   }
@@ -559,7 +556,7 @@ const PAGE_KIT = `
       return x >= -0.5 && x + r.width <= sc.scrollWidth + 0.5 && s.left >= -0.5 && s.right <= W + 0.5;
     }
     var sigs = [];
-    [['stops', '.track-stop'], ['chips', '.track-chip, .mission-pr, .track-done b'], ['lines', lineSel]].forEach(function (set) {
+    [['stops', '.track-stop'], ['chips', '.mission-pr, .track-done b'], ['lines', lineSel]].forEach(function (set) {
       [].slice.call(document.querySelectorAll(set[1])).forEach(function (el) {
         out.count[set[0]] += 1;
         var r = el.getBoundingClientRect();
@@ -594,12 +591,6 @@ const PAGE_KIT = `
         return (el.id || (el.matches('.view-tab') ? 'tab ' + el.firstChild.textContent.trim() : el.tagName.toLowerCase() + '.' + el.classList[0])) + ' ' + [r.left, r.top, r.width, r.height].map(function (n) { return Math.round(n * 100) / 100; }).join(',');
       }),
     };
-  }
-  function chips() {
-    var out = [].slice.call(document.querySelectorAll('.track-chip')).filter(shown).map(function (c) {
-      return { name: named(c), h: c.getBoundingClientRect().height };
-    });
-    return out;
   }
   function linkedStops() {
     var out = [].slice.call(document.querySelectorAll('.track-bar a.track-stop')).filter(shown).map(function (s) {
@@ -660,25 +651,10 @@ const FLOW_EXPR = `(function () { ${PAGE_KIT}
     layouts: all('svg.flow-arrows', map).filter(shown).map(function (v) { return v.getAttribute('class'); }),
     dim: all('#flow *').filter(function (el) { return words(el) && shown(el); }).map(function (el) { return [named(el), contrast(el)]; }).filter(function (c) { return c[1] < 4.5; })
       .map(function (c) { return c[0] + ' ' + c[1].toFixed(2) + ':1'; }),
-    chips: chips(), linked: linkedStops() };
+    linked: linkedStops() };
   map.scrollLeft = 200;
   out.map = { scrollW: map.scrollWidth, clientW: map.clientWidth, w: map.getBoundingClientRect().width, by: map.scrollLeft, nameMoved: name.getBoundingClientRect().left - nameAt };
   map.scrollLeft = 0;
-  return out;
-})()`;
-
-/** A round's page as it stands: the round on screen, the header, the pager dock, the bar and
- * the round's box; with `full`, the every-view faults and the chips too. */
-const roundRead = full => `(function () { ${PAGE_KIT}
-  scrollTo(0, 0);
-  function size(el) { if (!shown(el)) return null; var r = el.getBoundingClientRect(); return { w: r.width, h: r.height, top: r.top, bottom: r.bottom }; }
-  var cur = document.querySelector('section.round.round-current'), track = document.querySelector('.round-track');
-  var bar = track && track.querySelector('.track-bar');
-  var out = { round: cur ? cur.getAttribute('data-round') : null, page: document.body.classList.contains('page-board'),
-    head: size(document.querySelector('header.board-head')), dock: size(document.querySelector('.round-pager-dock')),
-    track: size(track), content: size(cur), bar: bar ? [bar.tagName.toLowerCase(), bar.getAttribute('href')] : null,
-    line: track ? track.querySelector('.round-track-line').textContent : null, pitch: pitch(bar) };
-  ${full ? "out.faults = viewFaults('.round-track-line'); out.chips = chips();" : ''}
   return out;
 })()`;
 
@@ -718,37 +694,14 @@ async function trackViews() {
         await tab.close();
         return tab.measured;
       };
-      const flipTo = async (tab, n) => {
-        await tab.evalPage(`document.querySelector('.round-page[data-round="${n}"]').click()`);
-        await tab.until(`document.querySelector('section.round[data-round="${n}"]').classList.contains('round-current')`, `the flip to round ${n}`);
-        await tab.quiet();
-      };
-      // Rounds 3 (asking), 1 (ordinary), 2 (full page) and 3 again.
-      const rounds = async (boardId, cell) => {
-        const tab = await open(`/b/${boardId}`, cell, roundRead(true));
-        try {
-          const seen = [tab.measured];
-          for (const n of [1, 2, 3]) {
-            await flipTo(tab, n);
-            seen.push(await tab.evalPage(roundRead(false)));
-          }
-          return seen;
-        } finally {
-          await tab.close();
-        }
-      };
-
       for (const cell of CELLS) {
         const v = {
           boards: await measure('/boards', cell, BOARDS_EXPR),
-          front: await measure(`/track/${T.you}/front`, cell, BOARDS_EXPR),
           flow: await measure('/', cell, FLOW_EXPR),
-          round: await rounds(boards.tracked, cell),
-          plain: await rounds(boards.untracked, cell),
         };
         const at = `at ${cell.name}`;
         const phone = cell.width === 390;
-        const views = [['Flow', v.flow.faults], ['the round\'s page', v.round[0].faults]];
+        const views = [['Flow', v.flow.faults]];
 
         for (const [view, f] of views) {
           await row(`${view}, ${at}: nothing scrolls sideways; every stop, chip and one line is drawn inside the window; stops and chips clear 4.5:1 on their own background; no two readings differ by colour alone`, note => {
@@ -765,11 +718,10 @@ async function trackViews() {
           assert.deepEqual(v.flow.faults.readings, ['agent', 'broken', 'clock', 'held', 'idle', 'nobody', 'preparing', 'queued', 'to-come', 'you'], 'the done ones in their stacks');
         });
 
-        await row(`home bar, ${at}: its switch, counts and controls on the same pixels on /, /boards and a front page`, note => {
+        await row(`home bar, ${at}: its switch, counts and controls on the same pixels on / and /boards`, note => {
           note(v.flow.head.boxes.join('; '));
           assert.deepEqual(v.flow.head.tabs, ['Flow', 'Boards']);
           assert.deepEqual(v.boards, v.flow.head, 'Boards');
-          assert.deepEqual(v.front, v.flow.head, 'a front page');
         });
 
         await row(`Flow, ${at}: a card for each thing on the PM, a line for each other open mission, the waiting and parked ones in their folds, each line's words its step`, note => {
@@ -823,52 +775,16 @@ async function trackViews() {
           assert.ok(Math.abs(map.w - column.w) <= 0.5, 'the lines span the column');
         });
 
-        const [r3, r1, r2, back] = v.round;
-        await row(`round's page, ${at}: the bar sits between the header and the round on rounds 3 and 1, opens the mission and reads the one line; it leaves the full-page round 2 and is back on round 3`, note => {
-          note(`round 3: header to ${px(r3.head.bottom)}, bar ${px(r3.track.top)} to ${px(r3.track.bottom)}, round from ${px(r3.content.top)}`);
-          assert.deepEqual([r3.round, r1.round, r2.round, back.round], ['3', '1', '2', '3']);
-          for (const r of [r3, r1, back]) {
-            assert.ok(r.track, `round ${r.round}: the bar shows`);
-            assert.ok(r.head.bottom <= r.track.top + 0.5 && r.track.bottom <= r.content.top + 0.5, `round ${r.round}: between the header and the round`);
-          }
-          assert.deepEqual([r2.page, r2.track], [true, null], 'round 2 is drawn full page, with no bar');
-          assert.deepEqual(r3.bar, ['a', `/track/${T.you}`]);
-          assert.equal(r3.line, LINES[T.you]);
-        });
-
-        await row(`round's page, ${at}: the header and the pager dock measure as on the same board linked to no work, which draws no bar`, note => {
-          const plain = v.plain;
-          assert.deepEqual(plain.map(r => r.track), [null, null, null, null]);
-          const wrong = [];
-          v.round.forEach((r, i) => {
-            for (const part of ['head', 'dock']) {
-              const a = r[part], b = plain[i][part];
-              if (!a || !b || Math.abs(a.w - b.w) > 0.5 || Math.abs(a.h - b.h) > 0.5) wrong.push(`round ${r.round} ${part}: ${a && `${px(a.w)}x${px(a.h)}`} with the bar, ${b && `${px(b.w)}x${px(b.h)}`} without`);
-            }
-          });
-          note(`header ${px(r3.head.w)}x${px(r3.head.h)}, dock ${r3.dock && `${px(r3.dock.w)}x${px(r3.dock.h)}`}`);
-          assert.deepEqual(wrong, []);
-        });
-
-        const step = phone ? PHONE_PITCH : PITCH;
-        await row(`one pitch, the round's page, ${at}: stop i of the bar centred ${step}·i + 17px from its left, rows ${step}px apart and one cell tall`, note => {
-          const got = pitchFaults(r3.pitch, step);
-          note(`${r3.pitch.stops.length} stops, ${got.perRow} a row, ${got.rows} row(s)`);
-          if (phone) assert.ok(got.rows > 1, 'setup: the bar wraps');
-          assert.deepEqual(got.wrong, []);
-        });
         await row(`one pitch, Flow, ${at}: stop i of every line centred 56·i + 17px from its left, one row a cell tall`, note => {
           const wrong = v.flow.lines.flatMap(l => (l.pitch ? pitchFaults(l.pitch, PITCH).wrong : []).map(w => `${l.key}: ${w}`));
           note(`${v.flow.lines.length} lines, ${v.flow.lines.reduce((s, l) => s + l.cols, 0)} stops`);
           assert.deepEqual(wrong, []);
         });
 
-        await row(`chips and tap areas, ${at}: every holder chip 20px tall on every view; every linked stop a hit area of 44px or more`, note => {
-          const all = [['Flow', v.flow.chips], ['the round\'s page', r3.chips]].flatMap(([view, list]) => list.map(c => ({ ...c, view })));
+        await row(`tap areas, ${at}: every linked stop a hit area of 44px or more`, note => {
           const { linked } = v.flow;
-          note(`${all.length} holder chips, ${linked.length} linked stops, smallest hit ${linked.length ? `${px(Math.min(...linked.map(s => s.w)))}x${px(Math.min(...linked.map(s => s.h)))}` : '-'}`);
-          assert.ok(all.length > 0 && linked.length > 0, 'setup: chips and linked stops');
-          assert.deepEqual(all.filter(c => Math.abs(c.h - 20) > 0.5).map(c => `${c.view}: ${c.name} ${px(c.h)}`), []);
+          note(`${linked.length} linked stops, smallest hit ${linked.length ? `${px(Math.min(...linked.map(s => s.w)))}x${px(Math.min(...linked.map(s => s.h)))}` : '-'}`);
+          assert.ok(linked.length > 0, 'setup: linked stops');
           assert.deepEqual(linked.filter(s => s.w < 43.95 || s.h < 43.95 || !s.centre).map(s => `${s.name} ${px(s.w)}x${px(s.h)}${s.centre ? '' : ', its centre not its own'}`), []);
         });
       }
@@ -899,11 +815,6 @@ async function trackViews() {
             await tab.close();
           }
         };
-        await row(`a press at ${width}px on the round's bar opens the mission, at the round it owes`, async note => {
-          const bar = await go(`/b/${boards.tracked}`, '.round-track .track-current');
-          note(`bar to ${bar.landed}`);
-          assert.equal(bar.landed, `/b/${boards.tracked}#round:3`);
-        });
         await row(`a press at ${width}px on a line of Flow opens the mission, on a stop of it that step, on a card's words what waits, and on its landing's mark that page`, async note => {
           const line = await go('/flow', `.flow-line[data-key="${T.held}"] .track-gap`);
           const card = await go('/flow', `.flow-ask[data-key="${T.you}"] .flow-ask-title`);

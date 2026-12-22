@@ -388,7 +388,7 @@ const QUIET_SCRIPT = `(function () {
  * request interception the tab must load under), waits for load and then for the tab to go quiet (see
  * QUIET_SCRIPT), and reads `expr`. Answers the tab's own `sp(method, params)`,
  * `evalPage(expr)`, `quiet()` (the next quiet moment), `until(expr, what)` (the first truthy
- * value of `expr`, re-read on every DOM change) and `close()`, `targetId` (for
+ * value of `expr`, re-read on every DOM change and every 100 ms) and `close()`, `targetId` (for
  * `Target.activateTarget`: every tab opens in the one window, the newest in front), and
  * `measured`, what `expr` read once quiet. The tab is closed if it never loads or never goes quiet. */
 export async function openTab(send, onEvent, url, cookie, { width, height, theme, expr, prepare = null }) {
@@ -404,15 +404,17 @@ export async function openTab(send, onEvent, url, cookie, { width, height, theme
     return r.result.value;
   });
   const quiet = () => evalAwait('window.__cbQuiet()', `the tab never went quiet: ${url}`);
-  // Re-read on every DOM change until truthy; the 15s a devtools command may take bounds it.
+  // Re-read until truthy: on every DOM change, and on a timer for what changes no DOM (a flag a
+  // load event sets). The 15s a devtools command may take bounds it.
   const until = (e, what) => evalAwait(`new Promise(function (resolve) {
     function read() { return (${e}); }
     var first = read();
     if (first) return resolve(first);
-    var obs = new MutationObserver(function () {
+    function again() {
       var v = read();
-      if (v) { obs.disconnect(); resolve(v); }
-    });
+      if (v) { obs.disconnect(); clearInterval(timer); resolve(v); }
+    }
+    var obs = new MutationObserver(again), timer = setInterval(again, 100);
     obs.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
   })`, `${what} never happened`);
   const close = () => send('Target.closeTarget', { targetId });
@@ -571,7 +573,7 @@ export async function phoneFaults(tab, expected = []) {
       var chrome = null;
       for (var i = 0; i <= 4 && !chrome; i++) for (var j = 0; j <= 4 && !chrome; j++) {
         var hit = document.elementFromPoint(r.left + 1 + (r.width - 2) * i / 4, r.top + 1 + (r.height - 2) * j / 4);
-        chrome = hit && !hit.closest('.round-current') && hit.closest('.send-bar, .board-head, .round-pager-dock');
+        chrome = hit && !hit.closest('.round-current') && hit.closest('.send-bar, .board-head');
       }
       if (chrome) out.covered.push(name(el) + ' under ' + chrome.className);
     });

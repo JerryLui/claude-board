@@ -280,7 +280,7 @@ await check('a tab registering again on a fresh port to the same worker, its fir
   assert.deepEqual(b.started[0].posts, ['watch', 'watch', 'unwatch'], 'the first registration\'s Watcher stayed on the daemon');
 });
 
-await check('a daemon-wide missions event reaches a board tab beside the tabs with no board, so a round\'s page repaints its track bar; every other daemon-wide event reaches only the tabs with no board', async () => {
+await check('a daemon-wide missions event reaches a board tab beside the tabs with no board, so a round\'s page reads its outline again; every other daemon-wide event reaches only the tabs with no board', async () => {
   const b = browser();
   const heard = { board: [], index: [] };
   for (const [name, board] of [['board', 'b_board'], ['index', null]]) {

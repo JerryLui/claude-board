@@ -17,7 +17,7 @@ A board is a browser page carrying a round of questions with their context besid
 ask({ title, blocks, wait, fresh, mission })
 ```
 
-- `title`: `<work>: <this round>`, the work named the same way every round. Round 1's title names the board for good; the pager adds `Round N` itself.
+- `title`: `<work>: <this round>`, the work named the same way every round. Round 1's title names the board for good; the page adds `Round N` itself, and the outline lists the round by what follows the colon.
 - `blocks`: the ordered array the page shows. Each call posts one round to this conversation's board, which surfaces itself.
 - **A round carries at most 6 questions or about 4,000 characters of prompts, explainers and options**, whichever comes first. Post a branch's questions together and split a branch too big for one round across rounds; only a question whose shape depends on an answer in this round waits for the next.
 - `fresh` (default `false`) declares **you have posted no board in this conversation**. Pass it on your first `ask` whenever no board URL of yours is visible further up, and always after a `/clear`; never on later rounds, or each round gets its own board. It closes any open round on the board it leaves and names that board (`Abandoned board: <url>`) for `read`.

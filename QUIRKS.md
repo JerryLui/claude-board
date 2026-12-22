@@ -25,7 +25,6 @@ Tooling traps in this repo. Read before fighting something; append when somethin
 - [A backtick inside a template-literal payload ends the whole file](#a-backtick-inside-a-template-literal-payload-ends-the-whole-file)
 - [Readonly is locked twice — CSS and JS — and reusing chrome inherits both](#readonly-is-locked-twice--css-and-js--and-reusing-chrome-inherits-both)
 - [`100vw` is wider than the page whenever the page actually scrolls](#100vw-is-wider-than-the-page-whenever-the-page-actually-scrolls)
-- [`button[data-step]` belongs to the round pager, page-wide](#buttondata-step-belongs-to-the-round-pager-page-wide)
 
 ### The stylesheet and the markup are checked against each other
 
@@ -254,15 +253,6 @@ cosmetic-gap tradeoff are commented at the call site). Verify anything using thi
 trick in a real browser, on a page long enough to actually need a scrollbar — the
 one case that matters is also the one no automated check here can produce.
 
-### `button[data-step]` belongs to the round pager, page-wide
-
-`src/ui.mjs` wires every `button[data-step]` in the document as a round flip
-(`stepRound`) and re-disables each one by the round's position on every pager
-refresh. A new control that names its own direction `data-step` flips rounds on
-click and goes dead at the first or last round, with no error. The strip's
-viewer hit it (2026-12-03); its buttons carry `data-strip-step`. Name a step
-attribute after its control.
-
 ---
 
 ## The DOM stand-in's ceilings, and what needs a real browser
@@ -364,7 +354,7 @@ anything decided *inside* the callback is untested by default.
 
 Prefer explicit state over measured position for anything that has to be checkable
 here — rounds are pages now (ADR 42), decided by one class and one variable rather
-than an observed scroll position, which is what lets `test/check-round-pager.mjs`
+than an observed scroll position, which is what lets `test/check-round-pages.mjs`
 assert directly. When an observer is unavoidable, install `StandInIntersectionObserver`
 and fire its callback yourself, in both directions.
 
@@ -405,17 +395,16 @@ is written above the `.code-row` rules in `src/styles.mjs`.
 ### CSS `anchor()` needs its anchor earlier in the DOM, and failure computes `bottom: auto`
 
 `anchor()` positioning requires the anchor to precede the positioned element in
-DOM order. The round pager's dock renders after `.blocks`, and the floating
-comment panel is nested inside a block within `.blocks`, so the panel can never
-anchor to the dock -- and with that worked around it still failed on a separate
+DOM order. The round pager's dock, since deleted, rendered after `.blocks`, and the
+floating comment panel is nested inside a block within `.blocks`, so the panel could
+never anchor to the dock -- and with that worked around it still failed on a separate
 containing-block requirement, the computed value quietly falling back to
 `bottom: auto`. Confirmed in a real browser; the stand-in has no layout, so
 every check stays green while the panel sits in the wrong place.
 
 The shape that survives is the `ResizeObserver` entry above, applied: measure
-the dock's real box yourself, write it to `--round-pager-dock-h`, and let the
-live custom property recompute `bottom` (`setupPagerDockHeightTracking`,
-`src/ui.mjs`).
+the anchor's real box yourself, write it to a custom property, and let the live
+property recompute `bottom` (`--doc-w`, `measureDocWidth`, `src/ui.mjs`).
 
 ### The cascade resolver cannot see an interaction pseudo-class
 
@@ -431,8 +420,7 @@ computes a different value, because the rule never applies in the stand-in.
 
 Assert the invariant structurally instead of by computed value: parse every rule
 whose selector mentions the control at all, whatever state it's gated on, and assert
-none sets `display: none` / `visibility: hidden` / `opacity: 0`
-(`test/check-round-pager.mjs`, "DISABLED is not hidden") — the inverse of asserting a
+none sets `display: none` / `visibility: hidden` / `opacity: 0` — the inverse of asserting a
 rule exists by its spelling, which can match a rule that selects nothing (see the
 mermaid-selector entry above): asserting a class of rule does NOT exist can't be
 fooled the same way. Keep computing the property too for states that DO have a class
@@ -531,7 +519,7 @@ unchanged `top` even if one did. So anything the parent derived from a scroll re
 (`src/ui.mjs`'s `stage-scrolled`, the back-to-top control) has to be **derived from a
 remembered value on the way back in**, never cleared on the way out and waited on:
 the stage will not speak again. `refreshStageChrome` is that derivation, and
-`test/check-round-pager.mjs` drives a flip away and back to pin it.
+`test/check-round-pages.mjs` drives a flip away and back to pin it.
 
 Gecko/WebKit untested, though Gecko has explicit scroll save/restore across frame
 reconstruction. A `visibility`-based hide would not have the problem at all; the code
@@ -926,8 +914,7 @@ repaint can show: write, push the stream's `missions` event, then read the line.
 `check-header-condense` takes everything from the sheet's first `@media (max-width: 560px)` to its
 end as the narrow block, so phone rules go in it or in a later 560px block after it (the phone header's own sits last). The pinned fixed chrome is
 matched by the text of its `left`, `right` and `bottom`, so a `env(safe-area-inset-*)` goes in as
-margin or padding, never into those. `check-round-pager` refuses a rule that hides a round-page
-class: hide an entry with the `hidden` attribute. And a `flex-wrap` row in a `left: 50%` fixed box
+margin or padding, never into those. A `flex-wrap` row in a `left: 50%` fixed box
 wraps at half the window unless it has `width: max-content`.
 
 ### A client script that parses is not a client script that is on the page
@@ -2600,7 +2587,7 @@ Traps that have bitten once. A second bite moves the entry up into the section i
   straight after it (`node test/x.mjs > .x.log 2>&1; echo "exit $?"`), then grep the log and
   delete it before committing.
 - **The stand-in's default `getBoundingClientRect` is an 18px box, never a zero one.** A row
-  that measures page chrome (`.send-bar`, `.round-pager-dock`) declares every box the code
+  that measures page chrome (`.send-bar`, `.questions-left-pill`) declares every box the code
   reads, a zero one for what the page hides, or an undeclared element counts as showing.
 - **A text swap over `test/` also rewrites child programs held in template literals**
   (2026-10-12). Several checks write a child script or stub to disk from a string
@@ -2724,9 +2711,14 @@ Traps that have bitten once. A second bite moves the entry up into the section i
   alone, and tolerate that one error on the press and on the read
   (`test/browser-check-missions.mjs`'s `landedAt`, `test/browser-support.mjs`'s `pressKey`).
 
-- **A full-page shot of a scrolling board paints the send bar and the pager over its foot.**
+- **Every worktree shares one record of resolved conflicts** (2026-12-22). With `rerere` on, a
+  merge in one worktree replays how another worktree resolved the same hunk, with no marker left and
+  only a "Recorded resolution" line: here it brought in a check file another branch had yet to
+  commit. After a merge, diff each file git names as conflicted against both parents
+  (`git diff HEAD^1 -- <file>`), marked or not.
+- **A full-page shot of a scrolling board paints the send bar over its foot.**
   `Page.captureScreenshot` with `captureBeyondViewport` and a clip taller than the window lays the
-  page out at the window's height, so the fixed send bar and round pager land over whatever sits at
+  page out at the window's height, so the sticky send bar lands over whatever sits at
   the window's foot, here the last compare card's pictures. Open the tab taller than the board and
   clip to the last card's bottom (`test/browser-check-compare-head.mjs`'s `--shot`).
 

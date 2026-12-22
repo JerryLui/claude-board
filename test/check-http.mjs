@@ -4208,8 +4208,8 @@ async function main() {
     // its comment surface floating over the frame), round 2 as an
     // ordinary round in the column.
     const markup = renderedMarkup(await (await fetch(`${base}/b/${first.boardId}`)).text());
-    const r1 = markup.indexOf('data-round="1"');
-    const r2 = markup.indexOf('data-round="2"');
+    const r1 = markup.indexOf('data-round="1" data-round-status');
+    const r2 = markup.indexOf('data-round="2" data-round-status');
     assert.ok(r1 !== -1 && r2 > r1, 'setup failure: the page must render both round sections, in order');
     const page1 = markup.slice(r1, r2);
     const page2 = markup.slice(r2);

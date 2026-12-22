@@ -45,7 +45,8 @@ import {
   graphLabel, findPendingCommentForAnchor, removePendingComment, carryPendingToStripShots, videoSecond, videoTimeSuffix,
 } from './anchor.mjs';
 import {
-  roundPageLabel, roundNumberLabel, foldRounds, PAGER_GAP_LABEL, roundCountLabel, roundCountName, isPageRound, roundHasCommentable,
+  roundPageLabel, roundNumberLabel, isPageRound, roundHasCommentable,
+  roundWantsAnswer,
   questionBlocks, roundIsAwaited,
   roundIsAwaitedOpen, roundIsCurrentlyAwaited, roundCountdownText, pageBoardPillMeta,
   roundDeadlineMoves,
@@ -77,6 +78,7 @@ import {
 // refusal and a daemon refusal always agree. Spliced into the `ui` template
 // literal by value, same discipline as MERMAID_ASSET above.
 import { MAX_IMAGE_BYTES, MAX_SEND_IMAGE_BYTES, megabytes } from './post-limit.mjs';
+import { makeOutline, OUTLINE_KEY, OUTLINE_GROUPS_KEY, OUTLINE_BESIDE_PX } from './outline.mjs';
 import { openDrafts, DRAFT_DAYS, DRAFT_CHARS, DRAFT_IMAGE_BYTES } from './drafts.mjs';
 
 // Mermaid variable -> CSS token, read at call time from the live computed style
@@ -406,8 +408,8 @@ export const ui = `
   var videoSecond = ${videoSecond.toString()};
   var videoTimeSuffix = ${videoTimeSuffix.toString()};
 
-  // Two pure round facts from src/badge.mjs, spliced the same way: the
-  // pager names a round with the SAME function src/render.mjs printed that
+  // Two pure round facts from src/badge.mjs, spliced the same way: the page
+  // names a round with the SAME function src/render.mjs printed that
   // round's own label with, and it asks whether the page it is flipping to is a
   // full-viewport artifact with the SAME function that decided how the server
   // rendered it. Both are the "one implementation, embedded not copied" rule --
@@ -415,13 +417,9 @@ export const ui = `
   // screen, and nothing would catch it.
   var roundNumberLabel = ${roundNumberLabel.toString()};
   var roundPageLabel = ${roundPageLabel.toString()};
-  var foldRounds = ${foldRounds.toString()};
-  var PAGER_GAP_LABEL = ${JSON.stringify(PAGER_GAP_LABEL)};
-  var roundCountLabel = ${roundCountLabel.toString()};
-  var roundCountName = ${roundCountName.toString()};
   var isPageRound = ${isPageRound.toString()};
   // ADR 98: whether the round on screen has anything the comment-mode toggle
-  // could ever anchor to -- spliced the same way, so refreshPager's own
+  // could ever anchor to -- spliced the same way, so refreshPages' own
   // round-uncommentable toggle (below, this file) and src/render.mjs's
   // first-paint decision can never disagree about which rounds qualify.
   var roundHasCommentable = ${roundHasCommentable.toString()};
@@ -438,6 +436,7 @@ export const ui = `
   // roundIsAwaited's own dependency (its legacy fallback), spliced for the same
   // reason, not because anything else here calls it directly.
   var questionBlocks = ${questionBlocks.toString()};
+  var roundWantsAnswer = ${roundWantsAnswer.toString()};
   var roundIsAwaited = ${roundIsAwaited.toString()};
 
   // The waiting signal, spliced the same way and in
@@ -1893,9 +1892,8 @@ export const ui = `
   /** How far down the window the board's page is in plain sight: the top edge
    * of the highest bottom chrome drawn over it, or the window's own bottom
    * edge with none. Each box is measured where it stands, never a copied
-   * height: the sticky send bar, the questions-left pill floating above it,
-   * and the round pager's dock, fixed at the bottom centre. One the page is
-   * not showing has no box and does not count (a sent round and an archive
+   * height: the sticky send bar and the questions-left pill floating above it.
+   * One the page is not showing has no box and does not count (a sent round and an archive
    * hide the send bar, and the pill inside it).
    *
    * The pill is the exception to "showing". It comes and goes with the
@@ -1912,7 +1910,7 @@ export const ui = `
     var pill = document.querySelector('.questions-left-pill');
     var lift = !!pill && !pill.classList.contains('visible') && outstandingBlocks().length > 0;
     if (lift) pill.classList.add('visible');
-    qsa('.send-bar, .questions-left-pill, .round-pager-dock', document).forEach(function (el) {
+    qsa('.send-bar, .questions-left-pill', document).forEach(function (el) {
       var box = el.getBoundingClientRect();
       if (box && box.height > 0 && box.top < floor) floor = box.top;
     });
@@ -2184,8 +2182,8 @@ export const ui = `
 
   /** ADR.md entry 59: the board clears its own chrome band, the artifact
    * does not. This measures the two bands the board's own floating chrome
-   * occupies on a page board -- the header at rest, and the round pager dock
-   * plus its own clearance -- and hands them to the CURRENT round's stage over
+   * occupies on a page board -- the header at rest, and the comment rail at the
+   * foot while it carries anything -- and hands them to the CURRENT round's stage over
    * the same postMessage channel every other stage fact travels on
    * (stageAgentScript's 'band' handler tops its own padding up to whichever is
    * larger, never adds the two, which is what keeps criterion 2 true without
@@ -2205,28 +2203,16 @@ export const ui = `
    * variable and resent on every later call, including ones a mid-scroll
    * resize fires.
    *
-   * The bottom band is the dock's own clearance (--space-4 + the dock's real
-   * measured height + --space-3, the same arithmetic '.page-comments''s
-   * 'bottom' offset already uses, src/styles.mjs) PLUS the comment rail's own
-   * height on top of it, when the rail is actually carrying chrome. The dock
-   * term alone is only "clear of the dock" -- '.page-comments' floats ABOVE
-   * that offset and is 'position: fixed' with a 'max-height' that can run to
-   * nearly the full viewport (the rail is named
-   * separately from the dock precisely because it is not bounded by the
-   * dock's own size), so an artifact's last element sits under the rail
-   * whenever the rail holds a form, a comment or the send bar --
-   * '.page-comments:has(...)' is the same three-selector test this mirrors in
-   * JS, since 'querySelector' is what a stand-in without ':has()' support can
-   * still answer. A rail with none of the three contributes nothing: it is
-   * either not rendered at all (no page round, ADR.md entry 45) or rendered
-   * empty (a page round that is not awaited and has no comments on record),
-   * and an empty '.page-comments' reserves no chrome of its own.
+   * The bottom band is the comment rail ('.page-comments'), which floats over the
+   * artifact's foot at '--space-4' from the window's edge: its height, that offset and
+   * '--space-3' of air, so the artifact's last element can always be scrolled clear of it.
+   * A rail holding no form, comment or send bar draws nothing and takes nothing.
    *
    * Re-observed on every call rather than wired once at boot: the rail's own
    * height changes as comments are queued or the compose form opens, with no
    * resize, scroll or round flip in the picture, so its ResizeObserver has to
    * be re-pointed at whichever round's rail is current right now -- the same
-   * reasoning 'frame'/'head'/'dock' above are re-derived fresh on every call,
+   * reasoning 'frame'/'head' above are re-derived fresh on every call,
    * not cached from the first one. */
   var lastTopBand = 0;
   var bandRailObserver = null;
@@ -2256,18 +2242,14 @@ export const ui = `
       lastTopBand = head.getBoundingClientRect().height;
     }
     var bottom = 0;
-    var dock = document.querySelector('.round-pager-dock');
-    if (dock && dock.getBoundingClientRect) {
+    var rail = document.querySelector('.round-current .page-comments');
+    if (rail && rail.getBoundingClientRect && railHasChrome(rail)) {
       var cs = typeof getComputedStyle === 'function' ? getComputedStyle(document.documentElement) : null;
       var space4 = cs ? parseFloat(cs.getPropertyValue('--space-4')) : NaN;
       var space3 = cs ? parseFloat(cs.getPropertyValue('--space-3')) : NaN;
-      bottom = dock.getBoundingClientRect().height
+      bottom = rail.getBoundingClientRect().height
         + (isFinite(space4) ? space4 : 16)
         + (isFinite(space3) ? space3 : 12);
-    }
-    var rail = document.querySelector('.round-current .page-comments');
-    if (rail && rail.getBoundingClientRect && railHasChrome(rail)) {
-      bottom += rail.getBoundingClientRect().height;
     }
     if (typeof ResizeObserver === 'function') {
       if (!bandRailObserver) bandRailObserver = new ResizeObserver(reportStageBand);
@@ -4512,7 +4494,7 @@ export const ui = `
       show: showStripShot,
     },
     comments: { on: function () { return commentMode; }, set: setCommentMode },
-    left: fitPager,
+    left: function () { outline.placed(); },
   });
 
   // --- wiring, factored so it can run once at hydrate (root = document) and again
@@ -6308,7 +6290,7 @@ export const ui = `
   // a sent round's blocks are already recorded and their controls are disabled
   // server-side (see src/render.mjs renderRoundSection), so Send can never
   // silently rewrite an answer that already went out. Another open page keeps
-  // what was typed on it, and its pager dot, and sends from its own page: the
+  // what was typed on it, and its mark in the outline, and sends from its own page: the
   // daemon stores only the answers of the round a submit names (applySubmit,
   // src/board.mjs), so collecting it here would post answers that are dropped.
 
@@ -6466,10 +6448,8 @@ export const ui = `
 
   // --- rounds are the board's pages -------------------------------------------
   //
-  // ADR.md entry 42: a thread keeps its single board and its rounds become that
-  // board's pages -- edge chevrons to flip, a pill at the bottom numbering them
-  // (full name on hover) and dotting the one that still owes an answer, landing
-  // on the newest. Exactly
+  // A thread keeps its single board and its rounds become that board's pages,
+  // landing on the newest and reached from the outline (src/outline.mjs). Exactly
   // one '.round' section carries 'round-current' and the stylesheet displays
   // only that one, so "which round am I on" is EXPLICIT STATE here, written in
   // one place, rather than a scroll position measured against the header.
@@ -6482,10 +6462,10 @@ export const ui = `
   // band has nothing to measure, and the observer is deleted rather than left
   // running against a layout it can no longer describe.
   //
-  // Everything that names a round now reads currentRound: the pager's own
-  // current entry and its dot, the chevrons' disabled ends, whether <body> is
+  // Everything that names a round now reads currentRound: the outline's
+  // current entry, whether <body> is
   // laid out as a page board, whether <body> is a sent page, and whether the
-  // send bar may be used at all. refreshPager is the single place that writes
+  // send bar may be used at all. refreshPages is the single place that writes
   // them all, and goToRound is the single place that moves currentRound, so
   // they cannot drift out of step with each other.
   var sendBarDockObserver = null;
@@ -6550,7 +6530,7 @@ export const ui = `
    * reader's own clock -- '#round-meta' (the page board's own pill/meta slot,
    * for whichever round is CURRENT) and '#round-countdown' (the ordinary send
    * bar's, for whichever round is OPEN, page board or not). Called from
-   * refreshPager (every flip and every push), from a periodic tick (so a round
+   * refreshPages (every flip and every push), from a periodic tick (so a round
    * left open on screen counts down and can revert on its own, with nobody
    * touching anything), and the instant an 'awaitExpired' SSE push says a
    * round's wait just died (below) -- never later than a real signal saying it
@@ -6582,7 +6562,7 @@ export const ui = `
     // 'pageUncommentable' is the render-time half): the comment-mode toggle has
     // to go on a page board that was never awaited AND on one whose wait dies
     // while the reviewer is reading it -- so this asks the clock, which is why it
-    // lives here rather than in refreshPager (which calls this on every flip
+    // lives here rather than in refreshPages (which calls this on every flip
     // anyway, so the class is correct on both routes).
     document.body.classList.toggle('page-uncommentable',
       fullpage && !roundIsCurrentlyAwaited(cur, now));
@@ -6601,13 +6581,12 @@ export const ui = `
       if (lineLabel) lineLabel.textContent = roundPageLabel(currentRound, (cur && cur.title) || '');
       if (lineState) lineState.textContent = m.text;
     }
-    var pillCount = document.querySelector('button#round-pill-count');
-    if (pillCount) {
-      var rounds = board.rounds || [];
-      var waits = rounds.some(function (r) { return r.n !== currentRound && roundWaits(r, now); });
-      pillCount.setAttribute('aria-label', roundCountName(currentRound, rounds.length, waits));
-      pillCount.classList.toggle('round-pill-count-owed', waits);
-    }
+    var asks = questionBlocks(board);
+    outline.show(currentRound, function (n) {
+      var r = roundEntry(n);
+      return !!r && r.status !== 'sent'
+        && (roundWantsAnswer(r, asks) || commentsSentFrom(n).length > 0 || holdsUnaddedComment(n));
+    });
     var cd = document.querySelector('span#round-countdown');
     if (cd) {
       // The newest unsent page's wait, shown only on that page: Send answers the
@@ -6666,68 +6645,13 @@ export const ui = `
 
   /** Repaint every control that names a round, from currentRound and 'board'.
    * Called on every flip AND after every push that changes what the rounds are
-   * (a new one arriving, an earlier one going sent), so the pager, the body's
+   * (a new one arriving, an earlier one going sent), so the outline, the body's
    * layout classes and the send bar are always one consistent statement about
    * the same page.
    *
-   * Entries are created once and updated in place, never rebuilt wholesale:
-   * rounds are only ever appended (src/board.mjs never removes one), and a
-   * rebuild would drop keyboard focus out of the control the reviewer is
-   * tabbing through.
-   *
-   * The explicit 'disabled = false' is the pager's carve-out from the read-only
-   * hydrate pass at the top of this file, which hard-disables every button on
-   * the page: an archive's rounds are pages too, and flipping between them is
-   * navigation, not editing (the same carve-out .pull-out and #theme-toggle
-   * already have, made here rather than there because this function has to write
-   * these buttons' disabled state anyway). */
-  function refreshPager() {
-    var rounds = board.rounds || [];
-    var nav = pagerNav();
-    if (nav) {
-      rounds.forEach(function (r) {
-        var btn = nav.querySelector('.round-page[data-round="' + r.n + '"]');
-        if (!btn) {
-          btn = document.createElement('button');
-          btn.setAttribute('type', 'button');
-          btn.setAttribute('data-round', String(r.n));
-          nav.appendChild(btn);
-        }
-        btn.className = 'round-page'
-          + (r.n === currentRound ? ' round-page-current' : '')
-          + (roundOwesAnswer(r) ? ' round-page-owed' : '');
-        // Numeral on the face, full name as the accessible name and the hover
-        // title -- the same split roundPagerMarkup renders at first paint (see
-        // roundNumberLabel).
-        var full = roundPageLabel(r.n, r.title || '');
-        btn.textContent = String(r.n);
-        btn.setAttribute('title', full);
-        btn.setAttribute('aria-label', full);
-        if (r.n === currentRound) btn.setAttribute('aria-current', 'page');
-        else btn.removeAttribute('aria-current');
-        btn.disabled = false;
-      });
-    }
-    var caption = document.querySelector('div#round-pager-caption');
-    if (caption) {
-      var cur = null;
-      rounds.forEach(function (r) { if (r.n === currentRound) cur = r; });
-      caption.textContent = roundPageLabel(currentRound, (cur && cur.title) || '');
-    }
-    var rns = rounds.map(function (r) { return r.n; });
-    var first = rns.length ? rns[0] : 1;
-    var last = rns.length ? rns[rns.length - 1] : 1;
-    // Disabled at the ends, never hidden: a control that disappears at round 1
-    // is a control the reviewer has to find again at round 2.
-    qsa('button[data-step]').forEach(function (btn) {
-      btn.disabled = Number(btn.getAttribute('data-step')) < 0 ? currentRound <= first : currentRound >= last;
-    });
-    var pillCount = document.querySelector('button#round-pill-count');
-    if (pillCount) {
-      pillCount.textContent = roundCountLabel(currentRound, rounds.length);
-      pillCount.disabled = false;
-    }
-
+   * The outline's entries are the daemon's (src/outline.mjs's outlineMarkup):
+   * this marks the one on screen and what waits, and a push reads them again. */
+  function refreshPages() {
     // The layout follows the PAGE, not the board (entry 42: "a page-board round
     // is one page, filling the viewport; a question round is another"). This is
     // what lets one thread hold both -- the artifact keeps the full-viewport
@@ -6751,7 +6675,7 @@ export const ui = `
     // the "answers locked" Notice at them for good, which is ADR 98's own
     // Context, reached by a flip rather than a first paint. setCommentMode(false)
     // is the JS half: it turns the STATE off, not merely the control that
-    // would have. Reachable from every refreshPager caller, including the SSE
+    // would have. Reachable from every refreshPages caller, including the SSE
     // catch-up/push paths, not only goToRound.
     if (roundUncommentable && commentMode) setCommentMode(false);
 
@@ -6774,120 +6698,7 @@ export const ui = `
     if (!submitInFlight) setSendBarEnabled(currentPageSendable());
 
     refreshAwaitDisplay();
-    fitPager();
     show.refresh();
-  }
-
-  var pagerOpen = false;
-
-  function pagerNav() {
-    return document.querySelector('nav#round-pager');
-  }
-
-  function pagerEntry(nav, n) {
-    return nav.querySelector('.round-page[data-round="' + n + '"]');
-  }
-
-  function showPagerItems(nav, items) {
-    qsa('.round-gap', nav).forEach(function (gap) { gap.replaceWith(); });
-    qsa('.round-page', nav).forEach(function (btn) {
-      var at = items.indexOf(parseInt(btn.getAttribute('data-round'), 10));
-      if (at === -1) { btn.setAttribute('hidden', ''); return; }
-      btn.removeAttribute('hidden');
-      if (items[at - 1] !== 'gap') return;
-      var gap = document.createElement('button');
-      gap.setAttribute('type', 'button');
-      gap.className = 'round-gap';
-      gap.textContent = '…';
-      gap.setAttribute('title', PAGER_GAP_LABEL);
-      gap.setAttribute('aria-label', PAGER_GAP_LABEL);
-      nav.insertBefore(gap, btn);
-    });
-  }
-
-  /** The row wraps rather than overflows, so it fits while its last entry is on
-   * its first one's line. */
-  function pagerOnOneLine(nav) {
-    var shown = qsa('.round-page', nav).filter(function (btn) { return !btn.hasAttribute('hidden'); });
-    return shown.length < 2 || !(shown[shown.length - 1].offsetTop > shown[0].offsetTop);
-  }
-
-  /** Fold the pager to what its row can hold, measured on the page as it is now:
-   * every number while they fit, or while the reviewer has them open. */
-  function fitPager() {
-    var nav = pagerNav();
-    if (!nav) return;
-    var active = document.activeElement;
-    var focused = active && active.closest && active.closest('nav#round-pager') ? active : null;
-    var narrow = !!(narrowWindow && narrowWindow.matches);
-    var lede = nav.querySelector('.round-pager-lede');
-    if (lede && narrow) lede.setAttribute('hidden', '');
-    else if (lede) lede.removeAttribute('hidden');
-
-    var rounds = board.rounds || [];
-    var numbers = rounds.map(function (r) { return r.n; });
-    showPagerItems(nav, numbers);
-    if (narrow || pagerOnOneLine(nav)) pagerOpen = false;
-    else if (!pagerOpen) {
-      showPagerItems(nav, foldRounds({
-        rounds: numbers,
-        current: currentRound,
-        owed: rounds.filter(roundOwesAnswer).map(function (r) { return r.n; }),
-      }));
-    }
-
-    var current = pagerEntry(nav, currentRound);
-    if (focused && (!focused.parentElement || focused.hasAttribute('hidden'))) {
-      var heir = (focused.classList.contains('round-gap') && nav.querySelector('.round-gap')) || current;
-      if (heir) heir.focus({ preventScroll: true });
-    }
-    if (current) {
-      var row = nav.getBoundingClientRect();
-      var box = current.getBoundingClientRect();
-      if (box.top < row.top) nav.scrollTop -= row.top - box.top;
-      else if (box.bottom > row.bottom) nav.scrollTop += box.bottom - row.bottom;
-    }
-    liftSendBar();
-  }
-
-  function setPillListOpen(open) {
-    var dock = document.querySelector('div.round-pager-dock');
-    var count = document.querySelector('button#round-pill-count');
-    if (!dock || !count) return;
-    dock.classList.toggle('round-pager-open', open);
-    count.setAttribute('aria-expanded', open ? 'true' : 'false');
-    if (!open) return;
-    fitPager();
-    var current = pagerEntry(pagerNav(), currentRound);
-    if (current) current.focus({ preventScroll: true });
-  }
-
-  function pillListOpen() {
-    var dock = document.querySelector('div.round-pager-dock');
-    return !!dock && dock.classList.contains('round-pager-open');
-  }
-
-  function openPager() {
-    var nav = pagerNav();
-    var revealed = qsa('.round-page', nav).filter(function (btn) { return btn.hasAttribute('hidden'); })[0];
-    pagerOpen = true;
-    fitPager();
-    if (revealed) revealed.focus({ preventScroll: true });
-  }
-
-  /** Where the dock reaches across to Send or Discuss, the bar holds them above it.
-   * Sideways only, which lifting them does not change. */
-  function liftSendBar() {
-    var dock = document.querySelector('div.round-pager-dock');
-    if (readonly || !sendBar || !dock) return;
-    var reach = dock.getBoundingClientRect();
-    var lifted = qsa('.btn-discuss, .btn-send', sendBar).some(function (btn) {
-      var box = btn.getBoundingClientRect();
-      return box.width > 0 && box.left < reach.right && reach.left < box.right;
-    });
-    if (lifted === sendBar.classList.contains('lifted')) return;
-    sendBar.classList.toggle('lifted', lifted);
-    redockSendBar();
   }
 
   /** Flip to round 'n'. The one writer of currentRound.
@@ -6917,6 +6728,10 @@ export const ui = `
     // What the top strip's and the ⋯ menu's Download said of the round being left (sayByDownload).
     if (flipped) qsa('.head-download, .round-download.corner-item').forEach(function (btn) { sayByDownload(btn, null); });
     currentRound = n;
+    // An address naming a round follows the page, so a reload lands on what was being read.
+    if (flipped && /^#round:[0-9]+$/.test(location.hash || '') && window.history && typeof window.history.replaceState === 'function') {
+      window.history.replaceState(null, '', '#round:' + n);
+    }
     qsa('.round').forEach(function (s) { s.classList.toggle('round-current', s === section); });
     // The arriving page's diagrams are drawn now, not at load: a diagram drawn
     // while its round was the hidden page is blank (mermaidNodeOnScreen), so
@@ -6926,10 +6741,10 @@ export const ui = `
     // The arriving page's stages, held when the page was served (ADR 164), are read now,
     // in one read with any others still held on it.
     if (flipped) fillHeldStages();
-    refreshPager();
+    refreshPages();
     // ADR.md entry 40's chrome belongs to the page that earned it, so it is
     // re-derived here from whatever the page flipped TO last reported -- after
-    // refreshPager, which is what puts (or takes) 'page-board' on <body>.
+    // refreshPages, which is what puts (or takes) 'page-board' on <body>.
     //
     // Derived, never cleared, and that is the whole fix for the return flip: an
     // arriving page whose stage was left scrolled halfway down comes back at that
@@ -6939,7 +6754,7 @@ export const ui = `
     // happened to scroll again. Reading the record instead makes the flip in and
     // the flip out the same computation.
     //
-    // Derived here on the flip and NOT in refreshPager: that function is a
+    // Derived here on the flip and NOT in refreshPages: that function is a
     // repaint, called on hydrate and on an SSE catch-up as well as from here, and
     // an earlier version that cleared there wiped the condensed header out from
     // under a reviewer who was still scrolled into the artifact and had not
@@ -6965,17 +6780,6 @@ export const ui = `
     updateQuestionsLeftPill();
     refreshPins(document);
     if (scroll !== false && section.scrollIntoView) section.scrollIntoView({ block: 'start' });
-  }
-
-  /** One step either way, clamped at both ends. Shared by the chevrons and the
-   * arrow keys, so a step means the same thing however it was asked for. */
-  function stepRound(delta) {
-    var rns = (board.rounds || []).map(function (r) { return r.n; });
-    var i = rns.indexOf(currentRound);
-    if (i === -1) return;
-    var target = rns[i + delta];
-    if (target == null) return;
-    goToRound(target);
   }
 
   /** The send bar drops its blur scrim and docks flush
@@ -7029,7 +6833,7 @@ export const ui = `
     // screen AND above the bar", and until then the bar keeps its gradient
     // scrim, which is the treatment for content still running on underneath.
     // Measured at observe time rather than hardcoded, for the same reason
-    // '--round-pager-dock-h' is measured: the bar grows a row on narrow
+    // '--doc-w' is measured: the bar grows a row on narrow
     // windows (the 560px breakpoint near the end of src/styles.mjs).
     var barHeight = sendBarDockHeight = Math.round(sendBar.getBoundingClientRect().height);
     sendBarDockObserver = new IntersectionObserver(function (entries) {
@@ -7050,83 +6854,49 @@ export const ui = `
     if (Math.round(sendBar.getBoundingClientRect().height) !== sendBarDockHeight) setupSendBarDock();
   }
 
-  /** '.page-comments' (a page board's Tray) has to clear
-   * '.round-pager-dock', the round pager's fixed bottom-centre box. A
-   * ResizeObserver on the dock is the mechanism that survives: it measures the
-   * dock's REAL box, independent of where either element sits in the tree, and
-   * writes it to '--round-pager-dock-h' (src/styles.mjs's '.page-comments'),
-   * which recomputes its 'bottom' every time the property changes -- CSS custom
-   * properties are live, so no second call is needed to push the new value into
-   * layout. Observed rather than measured once at load, so a change to the dock's
-   * own font size, padding or row count carries with it.
-   *
-   * A number typed into the stylesheet cannot do this: the dock's height changes
-   * with its own content ('2379f12' grew it from one row to two and broke exactly
-   * that kind of number). CSS anchor positioning ('anchor()') was tried and
-   * reverted -- it requires the anchor to precede the positioned element in DOM
-   * order, which the dock does not (it renders after '.blocks', and
-   * '.page-comments' is nested inside a block within '.blocks'), and it hit a
-   * second, separate containing-block failure even after that was worked around:
-   * confirmed wrong in a real browser (computed 'bottom: auto'), a class of
-   * failure this repo's DOM stand-in cannot see at all (QUIRKS.md "The stand-in
-   * has no layout" -- no ResizeObserver either, hence the guard below). */
-  function setupPagerDockHeightTracking() {
-    var dock = document.querySelector('div.round-pager-dock');
-    if (!dock) return;
-    // Both writers report the same box. 'contentRect' is the CONTENT box and
-    // this measurement is the BORDER box; they agree only while the dock has no
-    // padding or border, which is exactly the assumption the comment below
-    // refuses to make about its own future ("a future change to the dock's own
-    // font size, padding or row count"). A zero is never written: a dock that
-    // measures 0 at hydrate (display:none on a board that has not painted it
-    // yet) would otherwise replace the stylesheet's 84px fallback with nothing,
-    // and on the no-ResizeObserver path nothing would ever correct it.
-    function write(h) {
-      if (!(h > 0)) return;
-      document.documentElement.style.setProperty('--round-pager-dock-h', h + 'px');
-    }
-    // Measured once here, and only THEN observed -- the same correction
-    // measurePillHalf's own wiring carries, for the identical reason: measured in
-    // Chrome, a ResizeObserver on an element already laid out and never resized
-    // again delivers nothing at all. Without this explicit first measure, a board
-    // whose dock loads at its final size (most of them) leaves the property unset
-    // for the whole session, and every rule that reads it -- '.page-comments''s
-    // clearance and the sent round's own bottom reservation, both in
-    // src/styles.mjs -- silently runs on its 84px fallback instead of the real
-    // 63.4px. Not a crash: a too-large fallback over-reserves rather than
-    // overlapping, so it reads as slightly loose spacing.
-    // reportStageBand reads the dock's own box again rather than this property
-    // (the stand-in's getComputedStyle cannot see a runtime
-    // .style.setProperty write, only a static stylesheet, so the bottom band is
-    // measured straight off the element every time, same as write() does here),
-    // and is called alongside write() so the two never drift apart on which dock
-    // height is current.
-    write(dock.getBoundingClientRect().height);
-    reportStageBand();
-    if (typeof ResizeObserver !== 'function') return;
-    // The entry is deliberately unread: its 'contentRect' is the content box,
-    // and write() wants the border box on both paths (see its comment). The
-    // observer here is a trigger, not a source of the measurement.
-    var ro = new ResizeObserver(function () {
-      write(dock.getBoundingClientRect().height);
-      reportStageBand();
-      liftSendBar();
-      redockSendBar();
+  /** Where the parts of the round on screen stand, in window coordinates, in page order: a
+   * block that is no stage is one part under its title, and a stage names its own, which it
+   * reports ('cb-stage-parts') once it has laid itself out. */
+  function partSpots() {
+    var section = roundSectionEl(currentRound);
+    var spots = [];
+    blocksOfRound(currentRound).forEach(function (b) {
+      var el = section && findBlockEl(section, b.id);
+      if (!el) return;
+      var frame = b.kind === 'html' ? el.querySelector('iframe.html-stage') : null;
+      if (frame) {
+        var top = frame.getBoundingClientRect().top;
+        (frame.__cbStageParts ? frame.__cbStageParts.parts : []).forEach(function (p) { spots.push({ name: p.name, top: top + p.top }); });
+      } else if (b.kind !== 'html' && b.title) spots.push({ name: b.title, top: el.getBoundingClientRect().top });
     });
-    ro.observe(dock);
-    if (sendBar) qsa('.btn-discuss, .btn-send', sendBar).forEach(function (btn) { ro.observe(btn); });
+    return spots;
   }
 
+  var makeOutline = ${makeOutline.toString()};
+  var outline = makeOutline({
+    keys: { slim: ${JSON.stringify(OUTLINE_KEY)}, groups: ${JSON.stringify(OUTLINE_GROUPS_KEY)} },
+    beside: ${OUTLINE_BESIDE_PX},
+    kept: !readonly,
+    url: readonly ? null : '/b/' + encodeURIComponent(boardId) + '?outline',
+    board: boardId,
+    go: goToRound,
+    spots: partSpots,
+    clear: headClear,
+    scrollTo: function (top) { scrollBoardSo(top, headClear()); },
+    resized: function () { refreshPins(document); reportStageBand(); },
+  });
+  window.addEventListener('cb-stage-parts', outline.placed);
+
   setupSendBarDock();
-  setupPagerDockHeightTracking();
+  if (sendBar && typeof ResizeObserver === 'function') new ResizeObserver(redockSendBar).observe(sendBar);
   // The page is already painted on the right round (renderBoardPage), so this
   // only brings the CONTROLS up to it -- no flip, no scroll. It is also what
-  // re-enables the pager in a read-only archive, after the blanket disable pass
-  // at the top of this file (see refreshPager's own comment), and (via
+  // re-enables the outline in a read-only archive, after the blanket disable pass
+  // at the top of this file, and (via
   // refreshAwaitDisplay) fills in the real countdown figure this page's own
   // first paint deliberately left for the client to compute (badge.mjs's
   // header comment on why -- no 'Date.now()' at render time).
-  refreshPager();
+  refreshPages();
   // The pill's first paint is the open round's whole question count
   // (openRoundQuestionCount, src/render.mjs): "nothing is answered yet
   // server-side while a round is open" held for every widget until a rank list
@@ -7155,7 +6925,7 @@ export const ui = `
   // A round left open on screen
   // has to count down and can revert to read-only entirely on its own, with
   // nobody touching anything -- the periodic half of refreshAwaitDisplay,
-  // beside the flip-triggered call in refreshPager and the 'awaitExpired' SSE
+  // beside the flip-triggered call in refreshPages and the 'awaitExpired' SSE
   // nudge below. Skipped in a read-only archive: there is no live board for
   // any of this to change. 'unref'd, same discipline as
   // src/pomodoro.mjs's own timer and src/server.mjs's SSE heartbeat -- a
@@ -7166,44 +6936,6 @@ export const ui = `
     var awaitTickTimer = setInterval(refreshAwaitDisplay, 20000);
     if (awaitTickTimer && typeof awaitTickTimer.unref === 'function') awaitTickTimer.unref();
   }
-
-  // The three round controls, all wired to the same two functions. The pill is
-  // delegated at the <nav> rather than per entry, so an entry created later by
-  // refreshPager (a round arriving over SSE) is live the moment it exists,
-  // with no second wiring pass and no chance of a double-registered listener.
-  qsa('button[data-step]').forEach(function (btn) {
-    btn.addEventListener('click', function () { stepRound(Number(btn.getAttribute('data-step'))); });
-  });
-  var roundPagerNav = pagerNav();
-  if (roundPagerNav) {
-    roundPagerNav.addEventListener('click', function (ev) {
-      if (!ev.target || !ev.target.closest) return;
-      if (ev.target.closest('.round-gap')) { openPager(); return; }
-      var btn = ev.target.closest('.round-page');
-      if (!btn) return;
-      pagerOpen = false;
-      var picked = pillListOpen();
-      setPillListOpen(false);
-      var n = parseInt(btn.getAttribute('data-round'), 10);
-      if (isFinite(n)) goToRound(n);
-      if (picked) roundPillCountBtn.focus({ preventScroll: true });
-    });
-  }
-  var roundPillCountBtn = document.querySelector('button#round-pill-count');
-  if (roundPillCountBtn) {
-    roundPillCountBtn.addEventListener('click', function () { setPillListOpen(!pillListOpen()); });
-    document.addEventListener('click', function (ev) {
-      if (!pillListOpen() || (ev.target && ev.target.closest && ev.target.closest('.round-pager-dock'))) return;
-      setPillListOpen(false);
-    });
-    document.addEventListener('keydown', function (ev) {
-      if (ev.key !== 'Escape' || !pillListOpen()) return;
-      setPillListOpen(false);
-      roundPillCountBtn.focus({ preventScroll: true });
-    });
-  }
-  window.addEventListener('resize', fitPager);
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitPager);
 
   /** Go to the round that still needs an answer -- now a page flip, not a
    * scroll (ADR.md entry 42). Inert exactly when that page is already the one
@@ -7217,7 +6949,7 @@ export const ui = `
    * the reviewer saying "take me to the thing that needs an answer", just
    * naming a different "thing". One implementation per meaning, so neither can
    * drift into disagreeing with itself about where that is -- and this one
-   * routes through goToRound, so it cannot drift from the pager either.
+   * routes through goToRound, so it cannot drift from the outline either.
    *
    * ADR.md entry 42: the header's own round badge used to be a third caller,
    * deferring to this same function on click rather than navigating on its
@@ -7401,7 +7133,7 @@ export const ui = `
    *
    * Narrow on purpose: it is the PAGE that refuses, not the board. A thread
    * whose first round is an artifact and whose second asks something has one
-   * page of each (entry 42), and refreshPager calls this on every flip, so
+   * page of each (entry 42), and refreshPages calls this on every flip, so
    * flipping to the question page hands Send straight back. */
   function setSendBarEnabled(on) {
     if (readonly) return;
@@ -7451,7 +7183,7 @@ export const ui = `
    * the disabled button setSendBarEnabled leaves behind: this is the only
    * function that posts, so a route that reaches it without going through the
    * button's state at all -- a forced press on a disabled control, a future
-   * caller, a push path that re-enables the bar before refreshPager corrects it
+   * caller, a push path that re-enables the bar before refreshPages corrects it
    * -- still cannot send an artifact's round. Both gates stay independently
    * checked (test/check-page-board.mjs asserts the button IS disabled as well as
    * that nothing posts), so neither can quietly carry the other. */
@@ -7481,7 +7213,7 @@ export const ui = `
     }
     setSendBarEnabled(false);
     // Held until the response lands, so that flipping to another page and back
-    // mid-flight cannot hand the button back (refreshPager enables the bar
+    // mid-flight cannot hand the button back (refreshPages enables the bar
     // purely from which page you are on, and would otherwise re-arm a submit
     // that is already in the air).
     submitInFlight = true;
@@ -7527,7 +7259,7 @@ export const ui = `
           entry.status = 'sent';
           sentElsewhere[round] = true;
         }
-        refreshPager();
+        refreshPages();
         return;
       }
       // What went out leaves the queue first, then the pin layers re-render: those
@@ -7606,7 +7338,7 @@ export const ui = `
       : ' ' + held + ' comments were not sent, as their screens left the strip: they are still listed there.';
   }
 
-  /** ADR 160's waiting round, asked by move-on and the pill's dot alike. */
+  /** ADR 160's waiting round, as move-on asks it. */
   function roundWaits(r, now) {
     if (!r || r.status === 'sent') return false;
     return roundOwesAnswer(r) || roundIsCurrentlyAwaited(r, now) || commentsSentFrom(r.n).length > 0 || holdsUnaddedComment(r.n);
@@ -7800,7 +7532,7 @@ export const ui = `
     });
   }
 
-  // Delegated at the document, the same idiom the round pager's own nav uses
+  // Delegated at the document, the same idiom the outline uses
   // (and for the same reason): a page round's send control can arrive well
   // after hydrate (a fresh awaited page round pushed over SSE), and delegation
   // means it is live the instant it exists, with no second wiring pass and no
@@ -7972,38 +7704,21 @@ export const ui = `
 
   document.addEventListener('keydown', function (ev) {
     if (show.key(ev)) return;
-    // Flip a page with the arrow keys -- the chevrons' keyboard twin (ADR.md
-    // entry 42). Nothing else on this page handles an arrow key, so this
-    // collides with nothing; what it DOES need is the guard nothing here has
-    // needed before, since every other document-level key this file handles is
-    // either Escape or modified. An unmodified ArrowLeft in a textarea is the
-    // caret moving, not a page flip, so a key landing in a field is left alone
-    // -- read off the target's own tag rather than a selector, so no DOM
-    // stand-in's selector engine is in the path of a correctness guard.
-    // Modified arrows are the platform's (browser back/forward, word-wise
-    // motion, extend-selection) and are never intercepted.
+    // The arrow keys move a strip's screens and nothing else on the page: a round is
+    // reached from the outline. A key landing in a field moves its caret, and a
+    // modified arrow is the platform's (browser back and forward, word-wise motion).
     if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') {
       if (ev.metaKey || ev.ctrlKey || ev.altKey || ev.shiftKey) return;
       var focused = ev.target;
       var tag = focused && focused.tagName ? String(focused.tagName).toUpperCase() : '';
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (focused && focused.isContentEditable) return;
-      // An open lens is a modal reading of ONE block, and a flip underneath it
-      // swaps the page that block belongs to while the reviewer is still looking
-      // at it. showModal() does not stop a key bubbling to the document -- this
-      // file already relies on that for the lens's own Escape handler ("a press
-      // with focus anywhere in the parent document counts"), and showModal puts
-      // focus on the lens's close <button>, which sails straight through the tag
-      // guard above. Refuse rather than close: the arrow key is the reviewer
-      // reading, not the reviewer leaving, and no flip path closes a lens.
+      // An open lens is a modal reading of one block: nothing under it moves.
       if ((lens && lens.open) || (stageLens && stageLens.open)) return;
       var strip = stripViewerAt(focused);
-      if (strip) {
-        ev.preventDefault();
-        showStripShot(strip, stripView(strip).at + (ev.key === 'ArrowLeft' ? -1 : 1));
-        return;
-      }
-      stepRound(ev.key === 'ArrowLeft' ? -1 : 1);
+      if (!strip) return;
+      ev.preventDefault();
+      showStripShot(strip, stripView(strip).at + (ev.key === 'ArrowLeft' ? -1 : 1));
       return;
     }
     if (ev.key === 'Escape') {
@@ -8706,7 +8421,7 @@ export const ui = `
 
   /** True when 'frame' sits in the round on screen, or in no round: the page as served
    * holds every round's stages but that one's (src/render.mjs's holdRoundsOffScreen,
-   * ADR 164), and a round's are read when the pager shows it (goToRound). */
+   * ADR 164), and a round's are read when it is shown (goToRound). */
   function stageOnScreen(frame) {
     var round = frame.closest('.round[data-round]');
     return !round || round === roundSectionEl(currentRound);
@@ -8727,7 +8442,7 @@ export const ui = `
    * page as served holds every other round's stages, a tab that missed a push holds a
    * stage older than the one a later push sends held, or none at all, and a catch-up
    * holds every stage it brings in. A held frame in a round off screen waits for the
-   * pager to show its round (goToRound). It reads those stages' frames alone ('?stages=' naming their shas, src/server.mjs's
+   * page to show its round (goToRound). It reads those stages' frames alone ('?stages=' naming their shas, src/server.mjs's
    * handleGetPage) and puts each stage into the held frames that name its sha, never
    * into a frame by its block: a push that made the frame over under another sha
    * while the read was out has put another stage there.
@@ -8840,7 +8555,7 @@ export const ui = `
     // own (ADR.md entry 42), so the artifact keeps the full-viewport page it was
     // rendered as and the arriving round is simply another page beside it. The
     // page-board class, entry 40's condensed chrome and the sent-page lock all
-    // follow whichever page is current, and refreshPager (called by goToRound
+    // follow whichever page is current, and refreshPages (called by goToRound
     // below) is the one place that writes them.
     //
     // The send bar was only ever CSS-hidden on a page board, never dropped (see
@@ -8852,7 +8567,7 @@ export const ui = `
     // decided BEFORE the DOM changes (ADR.md entry 42). A round arriving is
     // what the reviewer at the front of the board is waiting for, so they are
     // carried to it; a reviewer who has deliberately flipped back to an earlier
-    // page is not yanked off it -- the tab mark and the pager's own dot are how
+    // page is not yanked off it -- the tab mark and the outline's own mark are how
     // they learn a new one exists. Nor is one whose page is open in Show. "At the front" is "on what was, until this
     // push, the newest page", which covers the ordinary case exactly: the board
     // opened on its newest round, and the round this push is about to send is
@@ -8966,10 +8681,10 @@ export const ui = `
     updateQuestionsLeftPill();
 
     // The pages this push changed: a fresh one exists, an earlier one has gone
-    // sent, and both the pager's entries and the badge's M are stale until this
+    // sent, and the outline's entries are stale until this
     // runs. goToRound when the reviewer was at the front (see followTheRound
     // above) -- which also lands the page-board/sent-page layout classes and the
-    // send bar on the round that just arrived; refreshPager alone otherwise, so
+    // send bar on the round that just arrived; refreshPages alone otherwise, so
     // a reviewer reading an earlier page keeps it and only sees the new entry
     // appear, dotted, in the pill. Either way exactly one section is current,
     // whatever 'round-current' the pushed markup happened to carry.
@@ -9083,7 +8798,7 @@ export const ui = `
     // out. goToRound above has already said exactly this (the bar is live only
     // on an unsent round's own page); this is the same call kept explicit,
     // because "a sent round is never submittable twice" is not a fact that
-    // should depend on the pager's internals.
+    // should depend on what a flip does.
     setSendBarEnabled(currentPageSendable());
     fillHeldStages();
   }
@@ -9139,7 +8854,7 @@ export const ui = `
   }
 
   /** Take on a snapshot in which a round closed unsent, and restate the surfaces
-   * that were describing it as live. refreshPager is the whole repaint: the
+   * that were describing it as live. refreshPages is the whole repaint: the
    * countdown, the send bar and (through refreshAwaitDisplay) the page panel's
    * freeze are all written from 'board' alone, which is the only thing this
    * changed. */
@@ -9149,9 +8864,9 @@ export const ui = `
     // which ADR 114 turned into a lie: the queue rides the Send that is still live,
     // and the pill's own hover text (ROUND_OPEN_UNAWAITED_TITLE) is where the promise
     // now lives. A page board, whose panel really does freeze, flushes its queue
-    // instead (refreshAwaitDisplay, called through refreshPager below).
+    // instead (refreshAwaitDisplay, called through refreshPages below).
     board = fresh;
-    refreshPager();
+    refreshPages();
     refreshPins(document);
   }
 
@@ -9166,7 +8881,7 @@ export const ui = `
    * come off together, the class and the disabled sweep, and refreshPins puts the
    * Send control back to counting what is queued. A page round this tab drew
    * already closed has no composer or Send to hand back, so its panel is the
-   * snapshot's. refreshPager's repaint hands back the countdown. */
+   * snapshot's. refreshPages's repaint hands back the countdown. */
   function adoptReopenedRounds(fresh, doc) {
     var now = Date.now();
     var reopened = false;
@@ -9199,7 +8914,7 @@ export const ui = `
       panel.replaceWith(live);
     });
     if (!reopened) return;
-    refreshPager();
+    refreshPages();
     refreshPins(document);
   }
 
@@ -9273,11 +8988,11 @@ export const ui = `
       board = fresh;
       clearFieldState(patch.changedBlockIds);
       applySentRounds(nowSent, fresh, doc);
-      // The pager states everything this branch changed -- the badge, the dot
+      // The repaint states everything this branch changed -- the mark
       // on a round that no longer owes an answer, and the send bar, which a
       // round going sent while this client was away must take away even though
       // the reviewer never left the page it was on.
-      refreshPager();
+      refreshPages();
       refreshPins(document);
       return;
     }
@@ -9323,66 +9038,11 @@ export const ui = `
     });
   }
 
-  /** The linked work's track bar as a read of the daemon drew it, 'fresh' (null where it
-   * drew none), read when 'stamp' (trackReads) was: this page's replaced by it, added above
-   * the rounds when the work gained a track, removed when the read draws none. A read issued
-   * before the bar now shown leaves it. */
-  function applyRoundTrack(fresh, stamp) {
-    if (stamp < trackShown) return;
-    trackShown = stamp;
-    var shown = document.querySelector('div.round-track');
-    if (!fresh) {
-      if (shown) shown.replaceWith();
-      return;
-    }
-    var copy = fresh.cloneNode(true);
-    if (shown) shown.replaceWith(copy);
-    else {
-      var rounds = document.querySelector('div#blocks');
-      if (rounds) rounds.parentElement.insertBefore(copy, rounds);
-    }
-  }
-
-  // How many reads of the track bar this tab has issued, a catch-up's included, and the
-  // stamp of the one it shows: the two paths answer out of order, and a bar read earlier
-  // never replaces one read later.
-  var trackReads = 0;
-  var trackShown = 0;
-  var trackInFlight = false;
-  var trackPending = false;
-
-  /** Reads the linked work's track bar alone (src/server.mjs's handleGetPage, '?track')
-   * and draws it (applyRoundTrack): on each 'missions' event for this board's work or the
-   * session watcher, and on a connect that skips the catch-up, so a send, a step that moves
-   * and a session that starts or stops working each redraw it without a reload, missed or
-   * not. One read at a time; an event while one is out reads
-   * once more after it. */
-  function refreshRoundTrack() {
-    if (readonly) return;
-    if (trackInFlight) { trackPending = true; return; }
-    trackInFlight = true;
-    var stamp = ++trackReads;
-    fetch('/b/' + encodeURIComponent(boardId) + '?track').then(function (r) {
-      if (!r.ok) throw new Error('track read failed: ' + r.status);
-      return r.text();
-    }).then(function (text) {
-      var wrap = document.createElement('div');
-      wrap.innerHTML = text;
-      applyRoundTrack(wrap.querySelector('div.round-track'), stamp);
-    }).catch(function () {
-      // The bar stays as drawn; the next event or connect reads it again.
-    }).then(function () {
-      trackInFlight = false;
-      if (!trackPending) return;
-      trackPending = false;
-      refreshRoundTrack();
-    });
-  }
-
-  /** A 'missions' event's 'key' touches this page's bar: on a board linked to a work, that
-   * work's key or null (the session watcher or a tab card); on a board linked to none yet,
-   * any key, which a hand-started work's first track write may link. */
-  function touchesRoundTrack(data) {
+  /** A 'missions' event's 'key' touches this page's outline: on a board linked to a
+   * mission, that mission's key (any board it links changed, or its state did) or null (the
+   * session watcher or a tab card); on a board linked to none yet, any key, which a
+   * hand-started work's first track write may link. */
+  function touchesOutline(data) {
     var key = data && typeof data.key === 'string' ? data.key : null;
     return board.mission ? key === null || key === board.mission : key !== null;
   }
@@ -9413,7 +9073,6 @@ export const ui = `
     // whichever happens to land second (dropping by arrival would throw away the
     // FRESHER snapshot whenever the older one answered first).
     var issued = ++resyncIssued;
-    var trackStamp = ++trackReads;
     // With every stage held (src/server.mjs's handleGetPage): this tab holds its
     // stages already, so reading them again would load the page twice. A stage the
     // catch-up brings in that this tab does not hold is filled by fillHeldStages,
@@ -9435,7 +9094,7 @@ export const ui = `
       var node = doc.querySelector('script#board-data[type="application/json"]');
       if (!node) return;
       var fresh = JSON.parse(node.textContent);
-      applyRoundTrack(doc.querySelector('div.round-track'), trackStamp);
+      outline.refresh();
       if (drawnBoard) board = drawnBoard;
       applyResync(fresh, doc);
       drawnBoard = null;
@@ -9474,7 +9133,7 @@ export const ui = `
     // the same missed nothing: a load or a Back/Forward restore reads the board once,
     // not twice. One with no version, from a daemon before it, catches up, and so does
     // a tab a push threw partway on (drawnBoard), whose copy matches what it never drew.
-    // A board linked to a work still reads its track bar alone on a connect that skips the
+    // A board linked to a work still reads its outline alone on a connect that skips the
     // catch-up: the daemon replays no 'missions' event the tab missed while it was away.
     es.addEventListener('watcher', function (ev) {
       var joined = null;
@@ -9482,15 +9141,15 @@ export const ui = `
       if (joined) { attendedWatcherId = joined.id; reportAttended(); }
       if (!drawnBoard && joined && typeof joined.version === 'string' && joined.version === boardVersion(JSON.stringify(board))) {
         fillHeldStages();
-        if (board.mission) refreshRoundTrack();
+        if (board.mission) outline.refresh();
       } else resync();
     });
     // A daemon-wide event a board tab hears (src/stream-worker.mjs's BOARD_TAB_DAEMON_EVENTS):
-    // a work changed, so the bar is read again when it may be this board's.
+    // a work changed, so the outline is read again when it may be this board's.
     es.addEventListener('missions', function (ev) {
       var data = null;
       try { data = JSON.parse(ev.data); } catch (e) { /* unreadable: no key, so a board linked to a work reads its bar again and an unlinked one does not */ }
-      if (touchesRoundTrack(data)) refreshRoundTrack();
+      if (touchesOutline(data)) outline.refresh();
     });
     // A push that cannot be read or throws partway never breaks the page: the board as
     // drawn before it is kept for the next catch-up (drawnBoard), and a 'submitted' push
@@ -9506,8 +9165,8 @@ export const ui = `
         if (apply === applySubmittedPush && data) delete submittedApplied[data.round];
       }
     }
-    es.addEventListener('round', function (ev) { takePush(applyRoundPush, ev); });
-    es.addEventListener('submitted', function (ev) { takePush(applySubmittedPush, ev); });
+    es.addEventListener('round', function (ev) { takePush(applyRoundPush, ev); outline.refresh(); });
+    es.addEventListener('submitted', function (ev) { takePush(applySubmittedPush, ev); outline.refresh(); });
     // AC 12: "when a wait dies while the page is open, the page is told over
     // SSE". src/server.mjs's handleWait broadcasts this the instant its own
     // /wait call times out, which is genuinely earlier than the periodic tick

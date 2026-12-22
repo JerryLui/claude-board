@@ -49,13 +49,14 @@ for (const [page, blocks] of [['go', [...goBlocks(), strip]], ['landing', [...la
   });
 }
 
-check('a round only read as a go page from its title keeps, byte for byte, the markup any other title gets', () => {
+check('a round only read as a go page from its title keeps, byte for byte, the markup any other title gets, and says what it reads as', () => {
   const blocks = [...goBlocks(), strip, asks];
   const name = 'Lost books: ready to build';
   const board = boardOf(blocks, null, name);
   const read = sectionOf(board);
   board.rounds[0].title = 'Lost books, a question';
-  assert.equal(read.replaceAll(name, 'Lost books, a question'), sectionOf(board));
+  assert.equal(read.replaceAll(name, 'Lost books, a question').replace(' data-read="go"', ''), sectionOf(board));
+  assert.equal(parsed(read).querySelector('.round').getAttribute('data-read'), 'go');
   const stages = srcdocs(parsed(read));
   assert.equal(stages[0], STAGE_MARGIN_RESET + blocks[0].html + stageAgentScript(), 'its stages carry the agent script alone');
   assert.equal(parsed(read).querySelectorAll('.bare, .round-named, [data-kit], [data-page]').length, 0);

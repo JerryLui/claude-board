@@ -15,6 +15,7 @@ import { renderBoardsList } from './boards-list.mjs';
 import { missionFactsScript } from './mission-facts.mjs';
 import { barNotices, barStats } from './topbar.mjs';
 import { frontPageBody, frontPageScript } from './front-page.mjs';
+import { OUTLINE_BUTTON, outlineBootScript, outlineShell } from './outline.mjs';
 // formatCountdown only -- src/pomodoro.mjs's document shape, HTTP surface and
 // clock are owned by other tickets and stay untouched here (this file consumes
 // the API, it does not extend it). Reused rather than reimplemented in
@@ -1227,7 +1228,7 @@ function rememberHomeView() {
  * (src/server.mjs's barCounts), null when the missions could not be read; indexScript keeps
  * them live. Nothing on these views waits on a comment, so Comment is drawn disabled, in its
  * place (ADR 46, 98). */
-export function renderTopBar({ active, counts = null, pomodoroEnabled = true } = {}) {
+export function renderTopBar({ active, counts = null, pomodoroEnabled = true, outline = false } = {}) {
   const tab = (view, href, label) => {
     const on = view === active;
     return `<a class="view-tab${on ? ' on' : ''}" href="${href}"${on ? ' aria-current="page"' : ''}>${label}</a>`;
@@ -1240,7 +1241,8 @@ export function renderTopBar({ active, counts = null, pomodoroEnabled = true } =
       <div class="bar-stats">${barStats(counts)}</div>
     </div>
     <div class="board-head-actions">
-      ${pomodoroWidget({ enabled: pomodoroEnabled })}
+      ${outline ? `${OUTLINE_BUTTON}
+      ` : ''}${pomodoroWidget({ enabled: pomodoroEnabled })}
       ${commentModeToggle({ inert: true })}
       ${themeToggle()}
     </div>
@@ -1264,8 +1266,15 @@ export const BOARD_PREFETCH_RULES = JSON.stringify({
 
 /** A home view's page: the top bar over `body`, in the board page's own shell
  * (`.board-shell`, the window's width up to 2560px), so the bar sits on the same
- * edges a board page's header does. `underBar` is markup between the two. */
-function renderHomePage({ active, view = active, title, body, counts, pomodoroEnabled, underBar = '' }) {
+ * edges a board page's header does. `underBar` is markup between the two, `outline` the
+ * outline's own (src/outline.mjs), which only a front page has. */
+function renderHomePage({ active, view = active, title, body, counts, pomodoroEnabled, underBar = '', outline = '' }) {
+  const shell = `<div class="board-shell">
+  ${renderTopBar({ active, counts, pomodoroEnabled, outline: Boolean(outline) })}${underBar}
+  <main class="home-view" id="${view}-view">
+${body}
+  </main>
+</div>`;
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -1273,17 +1282,12 @@ function renderHomePage({ active, view = active, title, body, counts, pomodoroEn
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>${escHtml(title)}</title>
 ${faviconLink}
-<script>${themeBootScript}</script>
+<script>${themeBootScript}</script>${outline ? `\n<script>${outlineBootScript}</script>` : ''}
 <script type="speculationrules">${BOARD_PREFETCH_RULES}</script>
 <link rel="stylesheet" href="/b/${STYLE_ASSET}">
 </head>
-<body class="home-page">
-<div class="board-shell">
-  ${renderTopBar({ active, counts, pomodoroEnabled })}${underBar}
-  <main class="home-view" id="${view}-view">
-${body}
-  </main>
-</div>
+<body class="home-page${outline ? ' has-outline' : ''}">
+${outline ? `<div class="page-frame">\n${outlineShell(outline)}\n${shell}\n</div>` : shell}
 <script type="module">${indexScript}</script>
 </body>
 </html>
@@ -1300,11 +1304,12 @@ export function renderFlowPage({ counts = null, pomodoroEnabled = true, overview
 }
 
 /** A mission's front page (`GET /track/<key>/front`), a page of Flow, its side of the switch
- * on: src/front-page.mjs's body for `view`, `pages` and `graph`, which indexScript keeps live. */
-export function renderFrontPage({ view, pages, graph = null, counts = null, pomodoroEnabled = true } = {}) {
+ * on: src/front-page.mjs's body for `view`, `pages` and `graph` beside the mission's `outline`,
+ * both of which indexScript keeps live. */
+export function renderFrontPage({ view, pages, graph = null, outline = '', counts = null, pomodoroEnabled = true } = {}) {
   const body = frontPageBody({ view, pages, graph });
   return renderHomePage({
-    active: 'flow', view: 'front', title: `${view.title || view.key} - claude-board`, body, counts, pomodoroEnabled,
+    active: 'flow', view: 'front', title: `${view.title || view.key} - claude-board`, body, counts, pomodoroEnabled, outline,
   });
 }
 

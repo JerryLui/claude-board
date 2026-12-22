@@ -335,51 +335,19 @@ check('.send-bar is .board-shell\'s own last element child -- nothing rendered a
     '.send-bar must be .board-shell\'s last element child for a zero bottom padding to actually land the bar\'s own lower edge on the document\'s lower edge');
 });
 
-// This check used to forbid an archive ANY bottom padding ("one rule answers
-// both endings, live and archived"). That promise predated the round pager's
-// floating dock, and outlived its own truth: body.readonly hides the send bar
-// on every archive, and renderRoundSection prints the dock on every board --
-// including a one-round one -- so what "flush" bought an archive was its last
-// block underneath a fixed box, not a clean bottom edge. The invariant is
-// rewritten rather than dropped: an archive reserves, and reserves BY THE SAME
-// EXPRESSION the comment panel clears the dock with, so the two can never
-// drift apart into a gap or an overlap.
-check('a read-only file:// archive (send bar hidden, dock still on screen) reserves the dock\'s own measured height -- by the same expression .page-comments clears it with, not a number of its own', () => {
-  const board = createBoard({ title: 'Flush bottom - archive', blocks: [Q1] });
-  const html = renderBoardPage(board);
-  const dir = mkdtempSync(path.join(tmpdir(), 'claude-board-flush-bottom-archive-'));
-  const file = path.join(dir, 'board.html');
-  writeFileSync(file, html, 'utf8');
-  const fileBytes = readFileSync(file, 'utf8');
-  const document = loadBoard(fileBytes, { protocol: 'file:' });
+check('where the send bar is hidden, on a sent round and in every archive, the last block gets air at the foot of the page', () => {
+  const board = createBoard({ title: 'Foot of the page', blocks: [Q1] });
+  const document = loadBoard(renderBoardPage(board), { protocol: 'file:' });
   assert.equal(document.body.classList.contains('readonly'), true, 'setup failure: opening from file:// must add body.readonly');
   const shell = document.querySelector('.board-shell');
-  assert.ok(shell, 'setup failure: no .board-shell in the archive\'s DOM');
-  // Setup, and the reason this reservation is unconditional: one round, no
-  // round ever sent, and the dock is on the page regardless.
-  assert.ok(document.querySelector('.round-pager-dock'),
-    'setup failure: the dock must render on a one-round archive too -- if it stopped, this reservation is dead weight and should go with it');
-
-  // The longhand, directly. The shorthand cannot see this rule: it arrives from
-  // a different selector and the resolver does not fold longhands into the
-  // shorthand -- which is exactly how the band this check once forbade got back
-  // on screen with the old assertion still green.
-  const reserved = resolveComputedProperty(styles, shell, true, 'padding-bottom');
-  assert.ok(reserved.includes('var(--round-pager-dock-h'),
-    'the archive must clear the dock by its MEASURED height, not a pixel literal sized for today\'s dock');
-
-  // The anti-drift assertion, and the point of the whole check: token for token
-  // the same expression as the panel's, read off the page board's own rendered
-  // panel rather than copied into this file as a string.
-  const pageBoard = parseHTML(renderBoardPage(createBoard({ title: 'Rendered artifact', blocks: [{ kind: 'html', html: '<p>hello</p>' }] })));
-  const panel = pageBoard.querySelector('.page-comments');
-  assert.ok(panel, 'setup failure: expected a page board to render .page-comments');
-  assert.equal(reserved, resolveComputedProperty(styles, panel, true, 'bottom'),
-    'the shell\'s reservation and the panel\'s clearance must stay the same expression -- if one grows a term the other does not, an archive gets a gap or an overlap');
-
-  document.body.classList.add('sent-page');
-  assert.equal(resolveComputedProperty(styles, shell, true, 'padding-bottom'), reserved,
-    'an archived board whose round in view is sent carries both classes, and both selectors must land the same value -- not one stacked on the other');
+  // The longhand, which the resolver never folds into the shorthand.
+  const foot = () => resolveComputedProperty(styles, shell, true, 'padding-bottom');
+  for (const state of ['readonly', 'sent-page', 'readonly sent-page']) {
+    document.body.className = state;
+    assert.equal(foot(), 'var(--space-6)', state);
+    document.body.className = `${state} page-board`;
+    assert.equal(foot(), '', `${state}: a page board's frame is the window's height and takes none`);
+  }
 });
 
 check('a live board with its round still open keeps the flush bottom -- the send bar is the floor there, so reserving on top of it would band the page', () => {
@@ -571,7 +539,7 @@ check('with two pages open, the dock and the pill watch the end of the page on s
     watching(2)[0]._setIntersecting(railOf(2), true);
     assert.equal(pill.classList.contains('visible'), false, 'reaching the end of the page on screen hides the pill');
 
-    document.querySelector('.round-page[data-round="1"]').dispatchEvent(new StandInEvent('click'));
+    document.querySelector('.outline-nav a[data-round="1"]').dispatchEvent(new StandInEvent('click'));
     assert.deepEqual([watching(1).length, watching(2).length], [1, 0], 'a flip watches the arriving page\'s end instead');
     assert.equal(pill.classList.contains('visible'), true, 'off the end of page 1, its blank shows the pill');
   } finally {

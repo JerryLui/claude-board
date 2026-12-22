@@ -1118,15 +1118,6 @@ function trackRead(m, home, now, isAlive = pidAlive, listed = null) {
   return trackOf(m, recordLookup(home), now, () => readContext(m, waitingOf(linkedBoards(m, home)), now, alive, listed));
 }
 
-/** The track of the work stored under `key` as a round's page draws it: `trackOf`'s
- * `{ count, done, current, steps }` with the work's `key`, or null when no record is stored
- * under `key` or it holds no steps. */
-export function workTrack(key, { home = boardHome(), now = Date.now(), isAlive = pidAlive, listed = null } = {}) {
-  const m = readMission(key, home);
-  const track = m && trackRead(m, home, now, isAlive, listed);
-  return track ? { key: m.key, ...track } : null;
-}
-
 /** What a track write or a step move answers: `{ key, track }`, `track` as a view reads it
  * (`missionView`) off the same `isAlive` and snapshot `listed`, never the list. */
 function trackAnswer(m, home, now, isAlive, listed) {
