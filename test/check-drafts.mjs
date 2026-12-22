@@ -8,9 +8,11 @@
 import assert from 'node:assert/strict';
 import { createBoard, addRound, amendRound, applySubmit, abandonOpenRounds } from '../src/board.mjs';
 import { renderBoardPage } from '../src/render.mjs';
+import { renderFlowPage, renderIndexPage } from '../src/indexpage.mjs';
 import { buildRoundPushPayload, buildSubmittedPushPayload } from '../src/server.mjs';
 import { DRAFT_CHARS, DRAFT_DAYS, DRAFT_IMAGE_BYTES } from '../src/drafts.mjs';
-import { StandInEvent, StandInLocalStorage } from './dom-stand-in.mjs';
+import { StandInEvent, StandInLocalStorage, parseHTML } from './dom-stand-in.mjs';
+import { withSendClock } from './send-clock.mjs';
 import { check, checkAsync, finish, flush, pageHarness } from './support.mjs';
 
 const { loadBoard, loadBoardWithEventSource, answerSingle, click, deferBlock } = await pageHarness();
@@ -65,15 +67,27 @@ class FakePictureStore {
   }
 }
 
+/** A browser's storage holding `most` characters: a write past them is refused. */
+class SmallStorage extends StandInLocalStorage {
+  constructor(most) { super(); this.most = most; }
+  setItem(key, value) {
+    const others = [...this.map].reduce((sum, [k, v]) => sum + (k === key ? 0 : k.length + v.length), 0);
+    if (others + key.length + String(value).length > this.most) throw new DOMException('full', 'QuotaExceededError');
+    super.setItem(key, value);
+  }
+}
+
 /** A browser: its storage outlives any one page. `open(board)` loads the board's page in
- * it, as a reload, a new tab or a visit does, and lets the kept pictures land. */
+ * it, as a reload, a new tab or a visit does, and lets the kept pictures land; `load` leaves
+ * them on their way. */
 function browser({ storage = new StandInLocalStorage(), pictures = new FakePictureStore() } = {}) {
   return {
     storage,
     pictures,
     kept: () => [...storage.map.keys()].filter(k => k.startsWith('cb-draft:')),
-    async open(board) {
-      const tab = loadBoardWithEventSource(renderBoardPage(board), { storage, indexedDB: pictures });
+    load: (board, opts) => loadBoardWithEventSource(renderBoardPage(board), { storage, indexedDB: pictures, ...opts }),
+    async open(board, opts) {
+      const tab = this.load(board, opts);
       await flush();
       return tab;
     },
@@ -102,31 +116,34 @@ function openForm(document, id) {
 const add = (document, id) => formOf(document, id).dispatchEvent(new StandInEvent('submit'));
 const queued = document => document.querySelectorAll('.comment-item.comment-pending').map(el => el.childNodes[1].textContent);
 
-/** Presses Send (twice where the guard asks) with the daemon's own answer: `board` takes
- * the submit and the tab hears of it as it would. Answers the body posted. */
-async function send(tab, board) {
-  const original = globalThis.fetch;
-  const bodies = [];
-  globalThis.fetch = (url, opts) => {
-    if (!String(url).endsWith('/submit')) return Promise.reject(new Error('no daemon'));
-    const body = JSON.parse(opts.body);
-    bodies.push(body);
-    applySubmit(board, { ...body, answers: body.answers.map(({ images, ...a }) => a), comments: body.comments.map(({ images, ...c }) => c) }, body.round);
-    const submitted = JSON.parse(JSON.stringify(buildSubmittedPushPayload(board, body.round)));
-    return Promise.resolve({ ok: true, status: 200, json: async () => ({ ok: true, submitted }) });
-  };
-  try {
-    const btn = tab.document.querySelector('.page-board .page-send-btn') || tab.document.getElementById('send-btn');
-    click(btn);
-    if (!bodies.length && btn.classList.contains('warn')) click(btn);
-    await flush();
-  } finally {
-    globalThis.fetch = original;
-  }
-  assert.equal(bodies.length, 1, 'setup failure: Send must post once');
-  return bodies[0];
+/** The daemon's answer to a submit `call`: `board` takes it, and the tab hears of it. */
+function takeSubmit(board, call) {
+  if (!String(call.url).endsWith('/submit')) throw new Error('no daemon');
+  const { body } = call;
+  applySubmit(board, { ...body, answers: body.answers.map(({ images, ...a }) => a), comments: body.comments.map(({ images, ...c }) => c) }, body.round);
+  const submitted = JSON.parse(JSON.stringify(buildSubmittedPushPayload(board, body.round)));
+  return { ok: true, status: 200, json: async () => ({ ok: true, submitted }) };
 }
 
+/** Presses Send (twice where the guard asks) with the daemon's own answer, and lets the
+ * second after it pass. `meanwhile` runs while the Send is out. Answers the body posted. */
+function send(tab, board, meanwhile = () => {}) {
+  return withSendClock(call => {
+    const answer = takeSubmit(board, call);
+    meanwhile();
+    return answer;
+  }, async clock => {
+    const btn = tab.document.querySelector('.page-board .page-send-btn') || tab.document.getElementById('send-btn');
+    click(btn);
+    if (!clock.posts.length && btn.classList.contains('warn')) click(btn);
+    await flush();
+    clock.elapse(1100);
+    assert.equal(clock.posts.length, 1, 'setup failure: Send must post once');
+    return clock.posts[0].body;
+  });
+}
+
+const throws = () => { throw new DOMException('denied', 'SecurityError'); };
 const options = (...labels) => labels.map(label => ({ label }));
 const single = (prompt, extra) => ({ kind: 'question', prompt, widget: 'single', options: options('Yes', 'No'), ...extra });
 const EVERY_KIND = [
@@ -335,7 +352,6 @@ await checkAsync('with two tabs on one board the later change to a field wins, n
   assert.deepEqual(queued(right.document), ['in the right tab alone']);
 });
 
-const throws = () => { throw new DOMException('denied', 'SecurityError'); };
 for (const [what, storage, pictures] of [
   ['refuses every call', { getItem: throws, setItem: throws, removeItem: throws, key: throws, get length() { return throws(); } }, { open: throws }],
   ['is full', Object.assign(new StandInLocalStorage(), { setItem: throws }), new FakePictureStore()],
@@ -381,8 +397,276 @@ await checkAsync('drafts go 30 days after their round\'s last change, and past t
   assert.deepEqual(await boardsKept(), ['b_new'], 'over the characters, the oldest go until it fits');
 
   keep('b_pictures', 1, { images: [{ id: 'p', size: DRAFT_IMAGE_BYTES + 1 }] });
-  assert.deepEqual(await boardsKept(), [], 'and over the pictures\' bytes');
+  assert.deepEqual(await boardsKept(), ['b_new'], 'over the pictures\' bytes a round with none stays: its words free nothing');
 });
+
+await checkAsync('the board on screen is never trimmed, however much it holds: another board\'s newer round goes in its place', async () => {
+  const chrome = browser();
+  const board = createBoard({ title: 'Long', blocks: [single('Ship it?'), single('And the docs?')] });
+  const words = 'x'.repeat(DRAFT_CHARS * 0.6);
+  const { document } = await chrome.open(board);
+  for (const id of ['q1', 'q2']) type(note(document, id), words);
+  chrome.storage.setItem('cb-draft:b_other:1:note:q1', JSON.stringify({ at: Date.now() + 1000, v: 'x' }));
+  const back = await chrome.open(board);
+  assert.deepEqual(['q1', 'q2'].map(id => note(back.document, id).value.length), [words.length, words.length]);
+  assert.equal(chrome.storage.getItem('cb-draft:b_other:1:note:q1'), null);
+});
+
+await checkAsync('a write the browser refuses makes room by the longest untouched round of another board, and no more than it needs', async () => {
+  const chrome = browser({ storage: new SmallStorage(3000) });
+  const other = (id, at) => chrome.storage.setItem(`cb-draft:${id}:1:note:q1`, JSON.stringify({ at, v: 'x'.repeat(1000) }));
+  other('b_newer', Date.now() - 1000);
+  other('b_older', Date.now() - 2000);
+  const board = createBoard({ title: 'Full', blocks: [single('Ship it?')] });
+  const { document } = await chrome.open(board);
+  type(note(document, 'q1'), 'y'.repeat(1200));
+  assert.deepEqual(chrome.kept().map(k => k.split(':')[1]).sort(), ['b_newer', board.id].sort());
+  const back = await chrome.open(board);
+  assert.equal(note(back.document, 'q1').value, 'y'.repeat(1200));
+});
+
+for (const [what, storage, more] of [
+  ['longer than the browser keeps', new StandInLocalStorage(), DRAFT_CHARS],
+  ['that a full browser has no room for', new SmallStorage(500), 500],
+]) {
+  await checkAsync(`a note ${what} is not kept, and a reload brings back none of its older words as if they stood`, async () => {
+    const chrome = browser({ storage });
+    const board = createBoard({ title: 'Too long', blocks: [single('Ship it?')] });
+    const { document } = await chrome.open(board);
+    type(note(document, 'q1'), 'ship it');
+    type(note(document, 'q1'), `do not ship it ${'x'.repeat(more)}`);
+    assert.equal(note((await chrome.open(board)).document, 'q1').value, '');
+  });
+}
+
+await checkAsync('what was typed under a question an amend took away goes, and the rest of its round stays', async () => {
+  const asks = nested => ({ kind: 'question', prompt: 'Ship it?', widget: 'text', options: [], context: [{ kind: 'question', prompt: nested, widget: 'text', options: [] }] });
+  const board = createBoard({ title: 'Nested', blocks: [asks('On Monday?'), single('And the docs?')] });
+  const nested = board.blocks[0].context[0].id;
+  const chrome = browser();
+  const { document } = await chrome.open(board);
+  for (const id of ['q1', nested]) type(note(document, id), `note on ${id}`);
+  assert.equal(chrome.kept().length, 2, 'setup failure: both notes are kept');
+  amendRound(board, { blocks: [{ id: 'q1', ...asks('On Tuesday?') }] });
+  assert.notEqual(board.blocks[0].context[0].id, nested, 'setup failure: the amend must take the nested question away');
+  await chrome.open(board);
+  assert.deepEqual(chrome.kept(), [`cb-draft:${board.id}:1:note:q1`]);
+});
+
+for (const [name, html] of [['Flow', renderFlowPage()], ['Boards', renderIndexPage()]]) {
+  await checkAsync(`${name} drops what 30 days have passed over, its picture too, and nothing newer, however much is kept`, async () => {
+    const chrome = browser();
+    const keep = (board, days, id, size) => {
+      chrome.storage.setItem(`cb-draft:${board}:1:images:note:q1`, JSON.stringify({ at: Date.now() - days * 24 * 60 * 60 * 1000, images: [{ id, size }] }));
+      chrome.pictures.rows.set(id, { id });
+    };
+    keep('b_expired', DRAFT_DAYS + 1, 'old', 1);
+    keep('b_fresh', DRAFT_DAYS - 1, 'new', DRAFT_IMAGE_BYTES + 1);
+    for (const script of parseHTML(html).querySelectorAll('script')) {
+      if (script.getAttribute('type') || script.getAttribute('src')) continue;
+      loadBoard(html, { storage: chrome.storage, session: new StandInLocalStorage(), indexedDB: chrome.pictures, location: { pathname: '/', search: '' }, script: script.textContent });
+    }
+    await flush();
+    assert.deepEqual([chrome.kept().map(k => k.split(':')[1]), [...chrome.pictures.rows.keys()]], [['b_fresh'], ['new']]);
+  });
+}
+
+await checkAsync('a push reads no other board\'s answers out of the store', async () => {
+  const chrome = browser();
+  const board = createBoard({ title: 'Reads', blocks: [single('Ship it?')] });
+  const { document, es } = await chrome.open(board);
+  type(note(document, 'q1'), 'mine');
+  chrome.storage.setItem('cb-draft:b_other:1:note:q1', JSON.stringify({ at: Date.now(), v: 'theirs' }));
+  const read = [];
+  const getItem = chrome.storage.getItem.bind(chrome.storage);
+  chrome.storage.getItem = key => { read.push(key); return getItem(key); };
+  es.dispatch('round', JSON.stringify(buildRoundPushPayload(board, 1, 'amend', amendRound(board, { blocks: [single('And the docs?')] }).blockIds)));
+  assert.deepEqual(read.filter(k => k.startsWith('cb-draft:b_other:')), []);
+  assert.ok(read.some(k => k.startsWith(`cb-draft:${board.id}:`)), 'setup failure: the push must settle this board\'s own');
+});
+
+// --- what the store does not hold keeps the page after a Send ---
+
+/** Round 1 with a question and a mock, round 2 with a question, both open, on round 2. */
+function twoRounds() {
+  const board = createBoard({ title: 'Two rounds', blocks: [single('Ship it?'), { kind: 'html', html: '<p>a mock</p>' }] });
+  addRound(board, { title: 'Next', blocks: [single('And this?')] });
+  return board;
+}
+function comment(document, id, text) {
+  formOf(document, id).classList.add('open');
+  type(fieldOf(document, id), text);
+  add(document, id);
+}
+/** Reopens queued comment `n` on block `id` and adds it again as `text`. */
+function editQueued(document, id, text, n = 0) {
+  const form = formOf(document, id);
+  form.setAttribute('data-editing-id', document.querySelectorAll('.comment-pending')[n].getAttribute('data-pending-id'));
+  form.classList.add('open');
+  type(fieldOf(document, id), text);
+  add(document, id);
+}
+const sendSays = document => document.getElementById('send-status').textContent;
+const ALONE = 'Sent. This page stays, as it alone holds what you have not sent';
+
+for (const [what, made, set] of [
+  ['a comment a full browser kept no copy of', ': “bigger button”', () => {
+    const board = twoRounds();
+    const chrome = browser({ storage: Object.assign(new StandInLocalStorage(), { setItem: throws }) });
+    return { board, chrome, make: ({ document }) => comment(document, 'h1', 'bigger button') };
+  }],
+  ['a note a browser with its storage off kept no copy of', '', () => ({
+    board: twoRounds(), chrome: browser({ storage: null }), make: ({ document }) => type(note(document, 'q1'), 'not before Monday'),
+  })],
+  ['a comment another tab made room by', ': “bigger button”', () => {
+    const chrome = browser();
+    return { board: twoRounds(), chrome, make: ({ document }) => {
+      comment(document, 'h1', 'bigger button');
+      chrome.kept().forEach(key => chrome.storage.removeItem(key));
+    } };
+  }],
+  ['a comment whose mock an amend took away', ': “bigger button”', () => {
+    const asks = today => ({ ...single('Ship it?'), today: { html: `<p>${today}</p>` } });
+    const board = createBoard({ title: 'Amended', blocks: [asks('as it was')] });
+    return { board, chrome: browser(), make: ({ document, es }) => {
+      comment(document, board.blocks[0].today.id, 'bigger button');
+      es.dispatch('round', JSON.stringify(buildRoundPushPayload(board, 1, 'amend', amendRound(board, { blocks: [{ id: 'q1', ...asks('as it is') }] }).blockIds)));
+    } };
+  }],
+]) {
+  await checkAsync(`after a Send the page stays where it alone holds ${what}, and says so`, async () => {
+    const { board, chrome, make } = set();
+    const tab = await chrome.open(board);
+    make(tab);
+    const body = await send(tab, board);
+    assert.deepEqual(body.comments, [], 'none of it went out');
+    assert.equal(tab.location.href, undefined);
+    assert.equal(sendSays(tab.document), `${ALONE}${made}.`);
+  });
+}
+
+await checkAsync('after a Send the page stays for a comment on a round another tab sent meanwhile, which no Send of this page took', async () => {
+  const board = twoRounds();
+  addRound(board, { title: 'Last', blocks: [single('And that?')] });
+  const chrome = browser();
+  const tab = await chrome.open(board, { location: { protocol: 'http:', hash: '#round:2' } });
+  tab.window.dispatchEvent(new StandInEvent('load'));
+  comment(tab.document, 'h1', 'bigger button');
+  applySubmit(board, { action: 'send', answers: [], comments: [] }, 1);
+  tab.es.dispatch('submitted', JSON.stringify(buildSubmittedPushPayload(board, 1)));
+  assert.equal((await send(tab, board)).round, 2, 'setup failure: the older round must be the one sent');
+  assert.deepEqual([tab.location.href, queued(tab.document)], [undefined, ['bigger button']]);
+});
+
+for (const [what, blocks, id] of [
+  ['a question round', [single('Ship it?'), { kind: 'html', html: '<p>a mock</p>' }], 'h1'],
+  ['a full-page mock', [{ kind: 'html', html: '<p>a page</p>' }], 'h1'],
+]) {
+  await checkAsync(`a comment added or reworded while the Send of ${what} is out stays queued as it reads, and the page with it`, async () => {
+    const board = createBoard({ title: 'In flight', blocks, wait: true });
+    const tab = await browser().open(board);
+    comment(tab.document, id, 'first words');
+    const body = await send(tab, board, () => {
+      editQueued(tab.document, id, 'second words');
+      comment(tab.document, id, 'one more');
+    });
+    assert.deepEqual(body.comments.map(c => c.text), ['first words']);
+    assert.deepEqual(queued(tab.document), ['second words', 'one more']);
+    assert.equal(tab.location.href, undefined);
+  });
+}
+
+// --- a picture that does not come back ---
+
+for (const [how, gone] of [
+  ['the browser let go of', chrome => { chrome.pictures.rows.clear(); return chrome; }],
+  ['the browser has not handed back in three seconds', chrome => browser({ storage: chrome.storage, pictures: { open: () => ({}) } })],
+]) {
+  await checkAsync(`a Send held for a picture ${how} does not go: the loss is said, both buttons are back, and the next press sends the words`, async () => {
+    const board = createBoard({ title: 'Lost', blocks: [single('Ship it?'), { kind: 'html', html: '<p>a mock</p>' }] });
+    const chrome = browser();
+    const { document } = await chrome.open(board);
+    answerSingle(question(document, 'q1'), 'Yes');
+    type(note(document, 'q1'), 'see the shot');
+    await paste(note(document, 'q1'), PNG, 'image/png');
+    openForm(document, 'h1');
+    await paste(fieldOf(document, 'h1'), GIF, 'image/gif');
+    add(document, 'h1');
+
+    await withSendClock(call => takeSubmit(board, call), async clock => {
+      const back = gone(chrome).load(board).document;
+      const [sendBtn, discussBtn] = ['send-btn', 'discuss-btn'].map(id => back.getElementById(id));
+      click(sendBtn);
+      assert.equal(discussBtn.disabled, true, 'setup failure: the press must be held for the pictures');
+      await flush();
+      clock.elapse(3100);
+      await flush();
+      assert.equal(clock.posts.length, 0, 'it does not go without them');
+      assert.deepEqual([sendBtn.disabled, discussBtn.disabled], [false, false]);
+      assert.equal(sendSays(back), '2 pasted images could not be brought back.');
+      assert.deepEqual(queued(back), ['a picture that could not be brought back'], 'the comment that was a picture alone is still there');
+      click(sendBtn);
+      await flush();
+      assert.deepEqual(clock.posts.map(p => [p.body.answers[0].note, p.body.comments]), [['see the shot', []]]);
+    });
+  });
+}
+
+for (const [what, texts, sent] of [
+  ['sends every comment with words', ['about the page', 'with a picture', ''], [['about the page', 'with a picture']]],
+  ['sends nothing where no comment has words', [''], []],
+]) {
+  await checkAsync(`the end of a full-page mock's wait ${what}, and keeps a comment that was only a picture the browser let go of`, async () => {
+    const board = createBoard({ title: 'Page', blocks: [{ kind: 'html', html: '<p>a page</p>' }], wait: true });
+    const chrome = browser();
+    const { document } = await chrome.open(board);
+    for (const text of texts) {
+      formOf(document, 'h1').classList.add('open');
+      type(fieldOf(document, 'h1'), text);
+      if (text !== 'about the page') await paste(fieldOf(document, 'h1'), PNG, 'image/png');
+      add(document, 'h1');
+    }
+    chrome.pictures.rows.clear();
+    board.rounds[0].awaitDeadline = new Date(Date.now() - 1000).toISOString();
+    await withSendClock(() => ({ ok: true, status: 200, json: async () => ({}) }), async clock => {
+      const back = await chrome.open(board);
+      assert.deepEqual(clock.posts.map(p => p.body.comments.map(c => c.text)), sent);
+      assert.deepEqual(queued(back.document), ['a picture that could not be brought back']);
+    });
+  });
+}
+
+// --- a queued comment another tab changes ---
+
+for (const [what, change, after, images] of [
+  ['reworded', async document => editQueued(document, 'h1', 'much bigger button'), ['much bigger button'], [undefined]],
+  ['given a picture', async document => {
+    formOf(document, 'h1').setAttribute('data-editing-id', document.querySelector('.comment-pending').getAttribute('data-pending-id'));
+    formOf(document, 'h1').classList.add('open');
+    type(fieldOf(document, 'h1'), 'like this');
+    await paste(fieldOf(document, 'h1'), PNG, 'image/png');
+    add(document, 'h1');
+  }, ['like this'], [[PNG_URL]]],
+  ['deleted', async document => click(document.querySelector('.comment-pending .comment-delete')), [], []],
+]) {
+  await checkAsync(`a queued comment ${what} in one tab is so in the other, on screen and in what it sends, whether or not the browser told it`, async () => {
+    for (const told of [true, false]) {
+      const board = createBoard({ title: 'Two tabs', blocks: [single('Ship it?'), { kind: 'html', html: '<p>a mock</p>' }] });
+      const chrome = browser();
+      const first = await chrome.open(board);
+      comment(first.document, 'h1', 'bigger button');
+      const second = await chrome.open(board);
+      await change(first.document);
+      if (told) {
+        for (const key of chrome.kept()) second.window.dispatchEvent(new StandInEvent('storage', { key }));
+        await flush();
+        assert.deepEqual(queued(second.document), after);
+      }
+      const { comments } = await send(second, board);
+      assert.deepEqual([comments.map(c => c.text), comments.map(c => c.images)], [after, images], `told: ${told}`);
+    }
+  });
+}
 
 await checkAsync('a comment on a full-page mock is back in its tray after a reload, counted on its Send', async () => {
   const board = createBoard({ title: 'Page', blocks: [{ kind: 'html', html: '<p>a page</p>' }], wait: true });
