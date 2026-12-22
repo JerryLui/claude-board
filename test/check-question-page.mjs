@@ -318,6 +318,87 @@ async function main() {
     }
   });
 
+  await check('an amend that makes the round another kind of page waits for a picture being pasted there, and reads it again once the browser holds it', async () => {
+    const reader = globalThis.FileReader;
+    let land;
+    globalThis.FileReader = class { readAsDataURL() { land = () => { this.result = 'data:image/png;base64,iVBORw0KGgo='; this.onload(); }; } };
+    try {
+      const board = boardOf([pick('One?')]);
+      const location = { protocol: 'http:', count: 0, reload() { this.count++; } };
+      let keep;
+      const indexedDB = { open() {
+        const opening = {};
+        queueMicrotask(() => {
+          opening.result = { close() {}, transaction() {
+            const tx = { objectStore: () => ({ put() { keep = () => tx.oncomplete(); }, getAllKeys: () => ({}) }) };
+            return tx;
+          } };
+          opening.onsuccess();
+        });
+        return opening;
+      } };
+      const { document, es } = loadBoardWithEventSource(renderBoardPage(board), { location, storage: new StandInLocalStorage(), indexedDB });
+      document.querySelector('.question-block [data-note-for]').dispatchEvent(new StandInEvent('paste', { clipboardData: { files: [new File(['x'], 'shot.png', { type: 'image/png' })] } }));
+      es.dispatch('round', JSON.stringify(buildRoundPushPayload(board, 1, 'amend', amendRound(board, { blocks: [pick('Build it?', { action: 'fire' })] }).blockIds)));
+      assert.equal(location.count, 0, 'the picture is still being read');
+      land();
+      await flush();
+      assert.equal(location.count, 0, 'and then written');
+      keep();
+      await flush();
+      assert.equal(location.count, 1);
+    } finally {
+      globalThis.FileReader = reader;
+    }
+  });
+
+  for (const [what, blocks, amend, button] of [
+    ['a question round', [pick('One?')], pick('Build it?', { action: 'fire' }), '#send-btn'],
+    ['a full-page mock', [mock('a page')], pick('One?'), '.page-send-btn'],
+  ]) {
+    await check(`an amend that makes ${what} another kind of page waits while its Send is out, and reads it again once that Send has failed`, async () => {
+      const board = createBoard({ title: 'Shelves', blocks, wait: true });
+      const location = { protocol: 'http:', count: 0, reload() { this.count++; } };
+      const { document, es } = loadBoardWithEventSource(renderBoardPage(board), { location, storage: new StandInLocalStorage() });
+      await withSendClock(call => {
+        if (call.method !== 'POST') throw new Error('no daemon');
+        es.dispatch('round', JSON.stringify(buildRoundPushPayload(board, 1, 'amend', amendRound(board, { blocks: [amend] }).blockIds)));
+        assert.equal(location.count, 0, 'the Send is out');
+        return { ok: false, status: 500, json: async () => ({}) };
+      }, async clock => {
+        const btn = document.querySelector(button);
+        click(btn);
+        if (!clock.posts.length) click(btn);
+        await flush();
+        assert.equal(clock.posts.length, 1, 'setup failure: Send must post once');
+      });
+      assert.equal(location.count, 1);
+    });
+  }
+
+  await check('an amend that makes the round another kind of page reads it again after an Add held for a picture that could not be read', async () => {
+    const reader = globalThis.FileReader;
+    let fail;
+    globalThis.FileReader = class { readAsDataURL() { fail = () => this.onerror(); } };
+    try {
+      const board = boardOf([pick('One?'), mock('a')]);
+      const location = { protocol: 'http:', count: 0, reload() { this.count++; } };
+      const { document, es } = loadBoardWithEventSource(renderBoardPage(board), { location, storage: new StandInLocalStorage() });
+      const form = document.querySelector('.comment-form');
+      const field = form.querySelector('input[type=text]');
+      field.value = 'a remark';
+      field.dispatchEvent(new StandInEvent('paste', { clipboardData: { files: [new File(['x'], 'shot.png', { type: 'image/png' })] } }));
+      form.dispatchEvent(new StandInEvent('submit'));
+      es.dispatch('round', JSON.stringify(buildRoundPushPayload(board, 1, 'amend', amendRound(board, { blocks: [pick('Build it?', { action: 'fire' })] }).blockIds)));
+      assert.equal(location.count, 0, 'the picture is still being read');
+      fail();
+      await flush();
+      assert.deepEqual([document.querySelectorAll('.comment-pending').length, location.count], [1, 1]);
+    } finally {
+      globalThis.FileReader = reader;
+    }
+  });
+
   await check('an amend that names a round read as a go page, or names a page the other one, reads the page again; one that repeats the name does not', () => {
     const FIRE = pick('Build it?', { action: 'fire' });
     for (const [was, named, reloads] of [[null, 'go', 1], ['go', 'landing', 1], ['go', 'go', 0]]) {

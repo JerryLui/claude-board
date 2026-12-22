@@ -3488,7 +3488,9 @@ that led to the one on screen, the last 20 (`src/came-from.mjs`): each page adds
 the tab leaves it, and a board adds each round opened from another. The latest view to open a round
 is the one its Send goes back to, and no later Send goes back to a round just sent. The page stays
 instead, and the send bar says why, where leaving would lose what is not sent: a comment, a pick, a
-note or a picture the browser holds no copy of, or a comment whose block an amend took away.
+note or a picture the browser holds no copy of. A comment a Send held back is named in the send bar,
+on the round the page goes back to as well: the daemon drops a comment on a block the board no longer
+holds, so one whose screen left its strip, or whose block an amend took away, is not sent.
 
 ### Full size
 
@@ -3516,7 +3518,7 @@ option's card in a round's flow) opens that picture alone: no names, all else th
 - **An amend that makes the round another kind of page** (a Fire joins its questions, or a post names
   it) has the page read again, on the round and with what was typed: at once where it is on screen,
   when it is opened where it is not, never under Show or full size but as they close, and not while
-  this tab alone holds something unsent.
+  this tab alone holds something unsent, a pasted picture is on its way or a Send is out.
 
 Checked by `test/check-full-size.mjs`, and
 in a real browser by `test/browser-check-full-size.mjs`.
@@ -3538,14 +3540,18 @@ open with text or a picture in it, its anchor included, by block id; `images`, b
 no field names is deleted at the next page load. Two tabs on one board write only the fields they
 change, so the later change to a field wins and neither erases the other's. A queued comment one tab
 rewords or deletes is reworded or gone in the others, as the browser tells them and again at a Send;
-`{ gone: true }` stands under a deleted one's key, since a key that is only missing says nothing.
+`{ gone: true }` stands under a deleted one's key, since a key that is only missing says nothing. So
+does `{ reworded: true }` where a full browser had no room for the new words: they stand in that tab
+alone, and the others hold the comment back from their Sends and say so.
 
 **When it comes back**: text before the page is wired, through the variables a push re-renders from,
 so chips, counts, pins and the queue agree. Pictures land a moment later, and a Send or an Add
 pressed before then waits for them, three seconds at most. One the browser let go of is said in the
 send bar, and a Send or Discuss held for it does not go: the next press sends the words without it. A
-queued comment that was that picture alone stays queued. The deadline's own Send of a page round goes
-with every comment that has words. A comment on a strip's screen follows that screen by its title, as
+queued comment that was that picture alone stays queued. One not back within the three seconds keeps
+its place, through a rewording or another picture beside it, and the next load asks for it again. The
+deadline's own Send of a page round goes with every comment that has words, a press then held for a
+picture too. A comment on a strip's screen follows that screen by its title, as
 it does in an open tab.
 
 **When it is dropped**:
@@ -3553,7 +3559,9 @@ it does in an open tab.
   it keeps what was made on it.
 - An amend changes a question or a commented block: that block's pick, note, defer and open comment
   box go, whether a tab was open or not. Queued comments and pictures stay, as in an open tab, and so
-  does the answer to a question whose context alone changed.
+  does the answer to a question whose context alone changed. A comment whose own block is gone (an
+  amended question's pictures take new ids) is listed as lost on the top-level block it sat in, its
+  `under`, until it is deleted or its round is sent.
 - 30 days have passed since the last change on the round, once a board, Flow, Boards or a front page
   opens.
 - The browser holds over 2,000,000 characters or 200 MB of pictures across all boards when a board
