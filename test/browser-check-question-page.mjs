@@ -21,7 +21,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { SECRET_HEADER, sessionToken } from '../src/secret.mjs';
 import { readBoard } from '../src/store.mjs';
-import { runMain, waitFor } from './support.mjs';
+import { runMain, sleep, waitFor } from './support.mjs';
 import { clickAt, guardRun, openPhone, openTab, postJson, pressKey, requireChrome, row, startScratchDaemon, withChrome } from './browser-support.mjs';
 
 guardRun('browser-check-question-page', { deadlineMs: 300000 });
@@ -149,19 +149,32 @@ async function main() {
         });
       }
 
-      for (const view of [{ width: 390, height: 844, theme: 'light' }, { width: 1288, height: 900, theme: 'light' }]) {
-        const beside = view.width >= BESIDE;
-        await row(`at ${view.width} the Tab key goes through a question the way it reads: ${beside ? 'the options, the note and the way on, then the pictures' : 'the names of the pictures, then the options, the note and the way on'}`, async () => {
-          const tab = await open(`${origin}/b/${boardId}`, view);
+      for (const [width, height] of [[390, 844], [1288, 900], [1600, 900]]) {
+        await row(`at ${width} the Tab key, from the page's top, reaches every control of a question once each, in the order of the markup: the names, the picture, the options, the note and the way on`, async note => {
+          const tab = await open(`${origin}/b/${boardId}`, { width, height, theme: 'light' });
           try {
-            await press(tab, '.ask-step', 2);
-            const stops = [];
-            for (let i = 0; i < 14; i++) {
-              await pressKey(tab, 'Tab');
-              stops.push(await tab.evalPage(`(function () { var a = document.activeElement; return !a.closest('.is-asked') ? null : a.closest('.ask-tabs') ? 'names' : a.closest('.options') ? 'options' : a.closest('.note-field') ? 'note' : a.closest('.ask-foot') ? 'way on' : null; })()`));
+            await tab.sp('Emulation.setFocusEmulationEnabled', { enabled: true });
+            for (const step of [1, 2]) {
+              await press(tab, '.ask-step', step);
+              const owed = await tab.evalPage(`(function () {
+                window.scrollTo(0, 0);
+                var top = document.createElement('span'); top.tabIndex = -1; document.body.prepend(top); top.focus(); top.remove();
+                window.__owed = [].filter.call(document.querySelectorAll('.is-asked :is(button, textarea, input, iframe)'), function (el) { return !el.disabled && el.checkVisibility({ checkVisibilityCSS: true }); });
+                return window.__owed.map(function (el) { return el.tagName.toLowerCase() + ' ' + (el.getAttribute('aria-label') || el.textContent || el.placeholder || '').trim().slice(0, 30); });
+              })()`);
+              assert.ok(owed.length >= 8, `setup: ${owed.length} controls`);
+              const walked = [];
+              for (let i = 0, out = 0; i < 80 && out < 3; i++) {
+                await pressKey(tab, 'Tab');
+                await sleep(40);
+                const at = await tab.evalPage(`document.activeElement === document.body ? null : window.__owed.indexOf(document.activeElement)`);
+                out = at === null ? out + 1 : 0;
+                if (walked.includes(at) && at !== walked.at(-1)) break;
+                if (at !== null && at !== -1 && at !== walked.at(-1)) walked.push(at);
+              }
+              note(`question ${step}: ${walked.length} controls`);
+              assert.deepEqual(walked.map(k => owed[k]), owed, `question ${step}`);
             }
-            const answer = ['options', 'note', 'way on'];
-            assert.deepEqual(stops.filter((s, i) => s && s !== stops[i - 1]), beside ? [...answer, 'names'] : ['names', ...answer]);
           } finally { await tab.close(); }
         });
       }

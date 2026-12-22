@@ -3338,9 +3338,7 @@ body.asks-page .round-asks:not(.asks-lead) > .block:not(.ask-question) { positio
   :root:has(> body.asks-split), body.asks-split { overflow: hidden; }
   body.asks-split { position: relative; height: 100vh; height: 100dvh; min-height: 0; }
   body.asks-split:not(.page-board) .board-shell { height: 100vh; height: 100dvh; padding-bottom: 0; overflow: hidden; }
-  body.asks-page .round-asks > .ask-question.has-pictures { display: grid; grid-template-columns: clamp(340px, 26vw, 440px) minmax(0, 1fr); grid-template-rows: fit-content(50%) minmax(0, 1fr); align-items: stretch; gap: 8px 28px;
-    /* the Tab key goes down the left column, then into the pictures, as the eye does */
-    reading-flow: grid-columns; }
+  body.asks-page .round-asks > .ask-question.has-pictures { display: grid; grid-template-columns: clamp(340px, 26vw, 440px) minmax(0, 1fr); grid-template-rows: fit-content(50%) minmax(0, 1fr); align-items: stretch; gap: 8px 28px; }
   body.asks-page .round-asks > .has-pictures > .question-head { grid-area: 1 / 1; }
   body.asks-page .round-asks > .has-pictures > .ask-answer { grid-area: 2 / 1; margin-top: 0; }
   body.asks-page .round-asks > .ask-question.has-pictures .ask-pane { grid-area: 1 / 2 / -1; grid-template-rows: auto minmax(0, 1fr); height: calc(100vh - 150px); margin: 0; }

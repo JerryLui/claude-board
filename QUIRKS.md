@@ -274,6 +274,14 @@ The cause was not found. `src/fading-edges.mjs` reads the scroll by script inste
 It first looked harmless: this Mac asks for less motion, headless Chrome takes that over, and the
 page's own `* { animation: none !important }` had switched the fade off unseen.
 
+### `reading-flow` on a grid of controls can lose the Tab key
+
+`reading-flow: grid-columns` on the question page's grid, to have the Tab key go down the left
+column before the pictures, made Tab from the top of the page skip every control of the question,
+open or sent, at 1288 and 1600px (Chrome 155 headless, 2026-12-22). A walk that began with the
+focus already inside the question went through all of them, so a check that starts there stays
+green. The keyboard follows the markup instead, and a Tab row starts at the page's top.
+
 ## The DOM stand-in's ceilings, and what needs a real browser
 
 - [`ResizeObserver` does not necessarily deliver an initial observation](#resizeobserver-does-not-necessarily-deliver-an-initial-observation)

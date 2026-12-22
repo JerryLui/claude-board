@@ -83,7 +83,7 @@ function opensOn(pictures, choice) {
   return pictures.find(p => p.option !== undefined && picked.includes(p.option)) || pictures[0];
 }
 
-/** One question's page, in the order it is read on a narrow window and by a keyboard there:
+/** One question's page, in the order it is read on a narrow window and by a keyboard on any:
  * what is asked (`head`), its pictures, then the answer (`answer`: options, note, Defer) and
  * the way on. A wide window stands the pictures beside both. `pictures` is its `picturesOf`, each with the
  * `html` it is drawn as and `framed` true where what it holds brings its own box; `choice` is
