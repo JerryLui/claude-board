@@ -84,15 +84,7 @@ export const landingBlocks = () => [
 <section class="part" data-part="Shown working"><div data-bit="Shown working"><h2>What you will see working</h2><ol class="cards"><li><h3>Ana lends from the shelf</h3><p class="result good">It works.</p><p class="proof"><b>set aside</b> a lost atlas<br><i>not seen</i> Bo's name</p></li><li><h3>An old list is used</h3><p class="result bad">It was accepted.</p></li></ol></div></section>`),
   html('land-hood', 'Under the hood', hood(`<figure class="graph" aria-label="How a loan works"><pre class="mermaid">${FLOW}</pre></figure>
   <figure class="graph" aria-label="A refusal"><pre class="mermaid">graph TD
-  desk[The desk] --> why[The reason]:::changed --> ana[Ana]</pre></figure>
-  <figure class="graph" aria-label="One loan, start to finish"><pre class="mermaid">sequenceDiagram
-  actor Ana
-  participant Desk as The desk
-  participant Shelf as The shelf list
-  Ana->>Desk: Asks for a shelf
-  Desk->>Shelf: Reads what is on it
-  Shelf-->>Desk: One book is lost
-  Desk-->>Ana: Lends the rest</pre></figure>`, `<div data-bit="The pull requests"><h3>The pull requests</h3><div class="prs"><article class="pr"><div><p class="from"><a href="https://example.com/pull/12">shelf-service #12</a> Keeps the shelves</p><h4>A lost book is set aside, not deleted</h4><p class="size"><progress max="100" value="29"></progress> 364 new lines in 13 files, 71% of them tests</p>
+  desk[The desk] --> why[The reason]:::changed --> ana[Ana]</pre></figure>`, `<div data-bit="The pull requests"><h3>The pull requests</h3><div class="prs"><article class="pr"><div><p class="from"><a href="https://example.com/pull/12">shelf-service #12</a> Keeps the shelves</p><h4>A lost book is set aside, not deleted</h4><p class="size"><progress max="100" value="29"></progress> 364 new lines in 13 files, 71% of them tests</p>
   <ul class="changes"><li class="new"><b>A set-aside list</b><br><em class="tag warn">Built differently</em></li></ul></div><pre class="code">shelf check
   read the shelf     look at every book on it, and say which were lost since the last count
   read the list      a book with no label stays, and is named to whoever looks after the shelf

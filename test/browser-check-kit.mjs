@@ -27,6 +27,18 @@ guardRun('browser-check-kit', { deadlineMs: 420000 });
 const SHOTS = process.env.CLAUDE_BOARD_KIT_SHOTS || null;
 const WIDTHS = [390, 820, 1288, 1600];
 
+/** A graph of a loan too wide for a phone at 12px, which no way of drawing it can fold. */
+const WIDE_GRAPH = `<figure class="graph" aria-label="One loan, start to finish"><pre class="mermaid">sequenceDiagram
+  actor Ana
+  participant Desk as The desk
+  participant Shelf as The shelf list
+  Ana->>Desk: Asks for a shelf
+  Desk->>Shelf: Reads what is on it
+  Shelf-->>Desk: One book is lost
+  Desk-->>Ana: Lends the rest</pre></figure>`;
+/** The landing with that graph after its own two. */
+const landingWithWide = () => landingBlocks().map(b => (b.id === 'land-hood' ? { ...b, html: b.html.replace('<ol class="points">', `${WIDE_GRAPH}<ol class="points">`) } : b));
+
 function boardNamed(page, blocks) {
   return createBoard({ title: 'Lost books', blocks: blocks.map(({ id: _id, ...b }, i) => (i ? b : { ...b, page })) });
 }
@@ -118,7 +130,7 @@ async function copiedText(send, tab) {
 
 async function main() {
   requireChrome('browser-check-kit');
-  const boards = { go: boardNamed('go', goBlocks()), landing: boardNamed('landing', landingBlocks()) };
+  const boards = { go: boardNamed('go', goBlocks()), landing: boardNamed('landing', landingWithWide()) };
   const daemon = await startScratchDaemon('kit-check');
   try {
     const port = await daemon.port();
