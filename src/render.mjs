@@ -2422,8 +2422,9 @@ export function stageAgentScript(page = null) {
     });
   });
 
-  // A page that scrolls in its frame and holds no control has nothing for the Tab key to land on,
-  // and the arrow keys scroll only what has the focus. Asked again as the page is laid out
+  // A page that scrolls in its frame and shows no control has nothing for the Tab key to land on,
+  // and the arrow keys scroll only what has the focus. One it holds and does not show, in a part
+  // another Show step stands alone without, is none. Asked again as the page is laid out
   // (heightObserver, below): a frame may load before it has a size, and no 'resize' always
   // follows. A stop that stands is left alone, since taking it away takes the focus with it.
   var scrollStop = false;
@@ -2431,7 +2432,9 @@ export function stageAgentScript(page = null) {
     var root = document.documentElement;
     if (root.hasAttribute('tabindex') && !scrollStop) return;
     var wants = root.scrollHeight > window.innerHeight + 1
-      && !document.querySelector('a[href], button, input, select, textarea, summary, [tabindex]:not(html), video[controls]');
+      && ![].some.call(document.querySelectorAll('a[href], button, input, select, textarea, summary, [tabindex]:not(html), video[controls]'), function (el) {
+        return !el.checkVisibility || el.checkVisibility({ visibilityProperty: true });
+      });
     if (wants === scrollStop) return;
     scrollStop = wants;
     if (wants) root.setAttribute('tabindex', '0');
@@ -2956,7 +2959,7 @@ export function stageAgentScript(page = null) {
       if (kit) kit.take(data);
       return;
     }
-    if (kit && (data.type === 'kit' || data.type === 'show')) { kit.take(data); return; }
+    if (kit && (data.type === 'kit' || data.type === 'show')) { kit.take(data); keepScrollStop(); return; }
     if (data.type === 'full') { setFullSize(data.on === true); return; }
     if (data.type === 'part') {
       if (Number.isInteger(data.at)) goToPart(data.of, data.at, data.now === true);
