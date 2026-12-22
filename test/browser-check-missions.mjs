@@ -13,24 +13,21 @@
 // readings differ by colour alone; the track page's head, rows, "You are here",
 // dated done rows, a link to another work's step, a trackless work's fields, its labels on one
 // edge, its open rows stacked and its done rows one line on a phone; the home bar on the same
-// pixels on `/`, `/boards` and the track page; Flow's lines,
-// lists of one item shape, arrows ending on their stops' tops and touching no other stop or
-// caption, captions centred and at most five pitches, a shared wait's line from the first
-// column, a long PR chip cut inside its row, labels over the arrows on the panel's
-// background, a 1480px column from 1600px, the map scrolling in its own box on a phone; the
-// round's bar between the header and the round,
+// pixels on `/`, `/boards` and the track page; Flow's cards two abreast, one on a phone, each
+// button inside its card and clear of the words; its lines, their arrows ending on their
+// stops' tops and touching no other stop, drawn for the layout on screen alone; its folds; a
+// 1480px column from 1600px, the lines scrolling in their own box on a phone with the names
+// held; every word on it at 4.5:1; the round's bar between the header and the round,
 // gone on a full-page round, the header and pager as without it; one pitch for every bar
 // (56px, 44px on the round's page and the track page at 560px and under, 34px rows); chips
 // 20px tall with a 44px hit area; and a step moved through the daemon redrawing the
-// track page and Flow live. At 1000px, light and dark: Flow scrolls sideways nowhere, its long
-// line folding later steps into "+N", its readings' colours as the legend's, and Enter and a
-// click on a line's stack opening and folding its done steps, a live repaint keeping them
-// open. Flow's lines that wait on the PM come first and yellow, an unfilled button centred under
-// each stop that waits, the three boxes side by side and their buttons on the title's line; a
-// press on a line opens its board at the owed round, on its "n of N" and on a row of Nobody on
-// it the track page, and Done beside a link ticks the step live. Layout and a real press, which the DOM stand-in has none of
-// (QUIRKS.md "The DOM stand-in's ceilings"): test/check-missions-view.mjs holds the markup and
-// the requests.
+// track page and Flow live. At 820, 1000, 1288 and 1600px, light and dark: Flow scrolls
+// sideways nowhere, and Enter and a click on a line's stack open and fold its done steps, a
+// live repaint keeping them open. A step's tip shows over it on hover and on focus, inside the
+// window. A press on a line opens the mission, on a card what waits, and Done beside a link
+// ticks the step live. Layout and a real press, which the DOM stand-in has none of
+// (QUIRKS.md "The DOM stand-in's ceilings"): test/check-flow.mjs and
+// test/check-missions-view.mjs hold the markup and the requests.
 //
 // NOT wired into test/run.mjs's `checks` array, on purpose: that suite has to pass on a
 // machine with no Chrome installed. Run this one by hand:
@@ -467,13 +464,11 @@ async function main() {
 // and the dark theme, a row a view and a cell.
 
 const T = TRACK_KEYS;
-// The width of each button under a stop that the Flow map's arrow lanes keep clear of (src/flow.mjs).
-const OPEN_WIDTHS = { GitHub: 84, Board: 76, Link: 68 };
 const CELLS = [1440, 2560, 390].flatMap(width => THEMES.map(theme => ({ width, theme, name: `${width} ${theme}` })));
 const CELL = 34; // a bar's stop cell
 const PITCH = 56; // a cell and the 22px gap after it
 const PHONE_PITCH = 44; // the 10px gap the bars outside Flow close to at 560px and under
-// Each work's one line, the round's page's and the Flow lists'.
+// Each work's one line, on the round's page and on Flow.
 const LINES = {
   [T.you]: '9 of 13 · Merge the sweep fix, pick the review depth',
   [T.agent]: '9 of 11 · Memory fix for the production copy, building it on a copy of the production database, then it waits for your access window on Thursday',
@@ -483,15 +478,10 @@ const LINES = {
   [T.allDone]: '3 of 3 · all steps done',
   [T.long]: '3 of 14 · Table 3 copied',
   [T.hand]: '2 of 2 · Prune the branches, the release window',
-  [T.trackless]: 'round 2 of the grill',
   [T.preparing]: '1 of 2 · Approve the search tuning, nothing asked yet',
   [T.idle]: '1 of 2 · Approve the pdf export, nothing asked yet',
   [T.queued]: '1 of 2 · Read the audit brief, nothing asked yet',
 };
-// The one line of the later step of the clock's work that waits on the PM by its link.
-const CONFIRM_LINE = '4 of 4 · Confirm the bill, approve it in the console';
-// How many steps of each tracked work are not done.
-const OPEN = { [T.you]: 5, [T.agent]: 3, [T.held]: 3, [T.clock]: 3, [T.broken]: 3, [T.allDone]: 0, [T.long]: 12, [T.hand]: 1, [T.preparing]: 2, [T.idle]: 2, [T.queued]: 2 };
 const TITLES = { [T.you]: 'Preview copies and the capacity plan', [T.hand]: 'Local cleanup', [T.trackless]: 'Mail templates',
   [T.agent]: 'Numbered SQL files before each deploy', [T.held]: 'Everything moves to the new region', [T.broken]: 'Roles and permissions',
   [T.long]: 'Data migration, table by table', [T.clock]: 'Old test instance cleanup', [T.preparing]: 'Search tuning', [T.idle]: 'PDF export', [T.queued]: 'Audit log' };
@@ -507,7 +497,7 @@ const PAGE_KIT = `
   function centre(el) { var r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, h: r.height }; }
   function named(el) {
     var cls = typeof el.className === 'string' ? el.className.trim().split(' ').filter(Boolean).join('.') : '';
-    var at = el.closest('[data-mission-key], .flow-line[data-key], li.track-step, .round-track, .flow-legend, .flow-list');
+    var at = el.closest('[data-mission-key], li.flow-ask, .flow-line[data-key], li.track-step, .round-track, .flow-legend');
     var where = !at ? '' : at.getAttribute('data-mission-key') || at.getAttribute('data-key') || at.id || at.className.split(' ')[0];
     return el.tagName.toLowerCase() + '.' + cls + (where ? ' in ' + where : '') + ' "' + (el.getAttribute('title') || el.textContent || '').trim().slice(0, 40) + '"';
   }
@@ -544,7 +534,7 @@ const PAGE_KIT = `
     d.remove();
     return c;
   })();
-  function fill(el) { var bg = getComputedStyle(el).backgroundColor, c = rgba(bg); return c.a === 0 || bg === PANEL ? 'none' : c.a < 1 ? 'soft' : 'solid'; }
+  function fill(el) { var cs = getComputedStyle(el), bg = cs.backgroundColor, c = rgba(bg); return cs.backgroundImage !== 'none' ? 'soft' : c.a === 0 || bg === PANEL ? 'none' : c.a < 1 ? 'soft' : 'solid'; }
   function reading(el) { var m = / reads-([a-z-]+) /.exec(' ' + el.className + ' '); return m ? m[1] : null; }
   ${hitBox.toString()}
   function pitch(bar) {
@@ -571,7 +561,7 @@ const PAGE_KIT = `
       return x >= -0.5 && x + r.width <= sc.scrollWidth + 0.5 && s.left >= -0.5 && s.right <= W + 0.5;
     }
     var sigs = [];
-    [['stops', '.track-stop'], ['chips', '.track-chip, .mission-pr, .track-done'], ['lines', lineSel]].forEach(function (set) {
+    [['stops', '.track-stop'], ['chips', '.track-chip, .mission-pr, .track-done b'], ['lines', lineSel]].forEach(function (set) {
       [].slice.call(document.querySelectorAll(set[1])).forEach(function (el) {
         out.count[set[0]] += 1;
         var r = el.getBoundingClientRect();
@@ -678,101 +668,53 @@ const TRACK_EXPR = `(function () { ${PAGE_KIT}
     chips: chips(), linked: linkedStops(), prs: prChips('li.track-step, .track-fact dd') };
 })()`;
 
-/** Flow: the every-view faults, the home bar, its lines and arrows, labels, lists. */
+/** Flow with its folds and its legend open: the every-view faults, the home bar, its cards,
+ * lines and arrows, and every run of words under 4.5:1. */
 const FLOW_EXPR = `(function () { ${PAGE_KIT}
-  var faults = viewFaults('.flow-item-line');
-  var map = document.querySelector('.flow-map');
+  [].slice.call(document.querySelectorAll('#flow details')).forEach(function (d) { d.open = true; });
+  var faults = viewFaults('.flow-sub, .flow-ask-line');
+  var map = document.querySelector('.flow-map[data-map="moving"]');
+  function all(sel, root) { return [].slice.call((root || document).querySelectorAll(sel)); }
   function at(el, x, y) { var p = new DOMPoint(x, y).matrixTransform(el.getScreenCTM()); return { x: p.x, y: p.y }; }
   function stopAt(ref) {
     var k = ref.split('/'), line = '.flow-line[data-key="' + k[0] + '"] ';
     var a = document.querySelector(line + 'a.track-stop[data-stop="' + k[1] + '"]') || document.querySelector(line + '[data-holds~="' + k[1] + '"]');
     return a ? centre(a) : null;
   }
-  var arrows = [].slice.call(document.querySelectorAll('svg.flow-arrows g.flow-arrow')).map(function (g) {
-    var p = g.querySelector('path'), a = p.getPointAtLength(0), z = p.getPointAtLength(p.getTotalLength());
-    var from = g.getAttribute('data-from'), to = g.getAttribute('data-to');
-    return { from: from, to: to, wait: g.getAttribute('data-wait'), done: g.classList.contains('is-done'),
-      start: at(p, a.x, a.y), end: at(p, z.x, z.y), fromStop: from ? stopAt(from) : null, toStop: stopAt(to) };
+  function words(el) { return [].some.call(el.childNodes, function (n) { return n.nodeType === 3 && n.textContent.trim(); }); }
+  var arrows = all('g.flow-arrow', map).filter(shown).map(function (g) {
+    var p = g.querySelector('path'), len = p.getTotalLength(), points = [];
+    for (var d = 0; d <= len; d += 2) { var q = p.getPointAtLength(d); points.push(at(p, q.x, q.y)); }
+    var z = p.getPointAtLength(len), from = g.getAttribute('data-from');
+    return { from: from, to: g.getAttribute('data-to'), wait: g.getAttribute('data-wait'), start: points[0], end: at(p, z.x, z.y), points: points,
+      fromStop: from ? stopAt(from) : null, toStop: stopAt(g.getAttribute('data-to')) };
   });
-  var waitLines = [].slice.call(document.querySelectorAll('svg.flow-arrows line.flow-wait-line')).map(function (l) {
+  var waitLines = all('line.flow-wait-line', map).filter(shown).map(function (l) {
     return { wait: l.getAttribute('data-wait'), a: at(l, l.x1.baseVal.value, l.y1.baseVal.value), b: at(l, l.x2.baseVal.value, l.y2.baseVal.value) };
   });
-  function list(kind) {
-    var s = document.querySelector('section.flow-list[data-list="' + kind + '"]');
-    return { box: rect(s), items: [].slice.call(s.querySelectorAll('.flow-item')).map(function (i) {
-      return [i.querySelector('.flow-item-work').textContent, i.querySelector('.flow-item-line').textContent]; }) };
-  }
-  var name = document.querySelector('.flow-name'), nameAt = name.getBoundingClientRect().left;
-  map.scrollLeft = 200;
-  var scrolled = { by: map.scrollLeft, nameMoved: name.getBoundingClientRect().left - nameAt };
-  map.scrollLeft = 0;
-  var trackless = document.querySelector('.flow-trackless a');
-  var routes = [].slice.call(document.querySelectorAll('svg.flow-arrows g.flow-arrow')).map(function (g) {
-    var p = g.querySelector('path'), len = p.getTotalLength(), pts = [];
-    for (var d = 0; d <= len; d += 2) { var q = p.getPointAtLength(Math.min(d, len)); pts.push(at(p, q.x, q.y)); }
-    return { to: g.getAttribute('data-to'), points: pts };
-  });
-  var boxes = [].slice.call(document.querySelectorAll('.flow-line .track-stop, .flow-line .track-done, .flow-line .track-later, .flow-label, .flow-label .track-chip, .flow-opens .flow-open')).map(function (el) {
-    return { name: named(el), r: rect(el) };
-  });
-  var captions = [].slice.call(document.querySelectorAll('.flow-label')).map(function (l) {
-    var line = l.closest('.flow-line'), cur = line.querySelector('.track-current');
-    return { key: line.getAttribute('data-key'), lineLeft: line.querySelector('.track-bar').getBoundingClientRect().left, box: rect(l), stop: centre(cur), stopBox: rect(cur),
-      lineH: parseFloat(getComputedStyle(l).lineHeight) };
-  });
-  var items = [].slice.call(document.querySelectorAll('.flow-item')).map(function (li) {
-    var link = li.querySelector('.flow-item-link'), work = li.querySelector('.flow-item-work'), chip = li.querySelector('.track-chip'), line = li.querySelector('.flow-item-line');
-    return { name: work.textContent, link: rect(link), work: rect(work), chip: chip ? rect(chip) : null, line: rect(line),
-      workLh: parseFloat(getComputedStyle(work).lineHeight), lineLh: parseFloat(getComputedStyle(line).lineHeight) };
-  });
-  var column = rect(document.querySelector('section#flow'));
-  var warning = (function () { var d = document.createElement('i'); d.style.color = 'var(--warning)'; document.body.appendChild(d); var c = getComputedStyle(d).color; d.remove(); return c; })();
-  var opens = [].slice.call(document.querySelectorAll('.flow-opens')).map(function (g) {
-    var line = g.closest('.flow-line'), stop = line.querySelector('.track-stop[data-stop="' + g.getAttribute('data-stop') + '"]'), lr = line.getBoundingClientRect();
-    return { key: line.getAttribute('data-key'), box: rect(g), stop: centre(stop), stopBox: rect(stop), lineLeft: line.querySelector('.track-bar').getBoundingClientRect().left, lineBottom: lr.bottom,
-      buttons: [].slice.call(g.querySelectorAll('.flow-open')).map(function (b) { var cs = getComputedStyle(b); return [b.textContent, cs.backgroundColor, cs.borderTopColor, cs.color === warning, b.getBoundingClientRect().width]; }) };
-  });
-  var rowOpens = [].slice.call(document.querySelectorAll('section.flow-list[data-list="you"] .flow-item-opens')).map(function (o) {
-    var li = o.closest('.flow-item');
-    return { name: li.querySelector('.flow-item-work').textContent, box: rect(o), row: rect(li.querySelector('.flow-item-link')), work: rect(li.querySelector('.flow-item-work')),
-      buttons: [].slice.call(o.children).map(function (b) { return b.textContent; }) };
-  });
-  var order = [].slice.call(document.querySelectorAll('.flow-line[data-key]')).map(function (l) { return [l.getAttribute('data-key'), l.classList.contains('flow-on-you'), l.getBoundingClientRect().top]; });
-  return { faults: faults, head: head(), routes: routes, boxes: boxes, captions: captions, items: items, column: column, viewW: document.documentElement.clientWidth,
-    mapBox: rect(map),
-    lines: [].slice.call(document.querySelectorAll('.flow-line[data-key]')).map(function (l) {
-      return { key: l.getAttribute('data-key'), sub: l.querySelector('.flow-sub').textContent, pitch: pitch(l.querySelector('.track-bar')),
-        current: !!l.querySelector('.track-current') }; }),
-    waitRows: [].slice.call(document.querySelectorAll('.flow-line.flow-wait')).map(function (l) { return l.getAttribute('data-wait'); }),
-    arrows: arrows, waitLines: waitLines, firstColumn: document.querySelector('.flow-line[data-key] .track-bar .track-row').getBoundingClientRect().left,
-    labels: [].slice.call(document.querySelectorAll('.flow-label')).map(function (l) {
-      var t = l.querySelector('.flow-label-text'), cs = getComputedStyle(l);
-      return { text: t.textContent, title: l.getAttribute('title'), cut: t.scrollWidth > t.clientWidth, z: cs.zIndex, bg: cs.backgroundColor }; }),
-    arrowsZ: getComputedStyle(document.querySelector('svg.flow-arrows')).zIndex, nameZ: getComputedStyle(name).zIndex,
-    mapBg: getComputedStyle(map).backgroundColor, map: { scrollW: map.scrollWidth, clientW: map.clientWidth, scrolled: scrolled },
-    you: list('you'), moving: list('moving'), nobody: list('nobody'), opens: opens, rowOpens: rowOpens, order: order, warning: warning, trackless: trackless ? [trackless.getAttribute('href'), trackless.textContent] : null,
-    chips: chips(), linked: linkedStops() };
-})()`;
-
-/** Flow at 1000px: the page's and the map's widths, each line's columns and "+N", and the
- * colours the legend's stops, the map's later stops and the theme's tokens compute to. */
-const FLOW_NARROW_EXPR = `(function () { ${PAGE_KIT}
-  var map = document.querySelector('.flow-map');
-  function token(v) { var d = document.createElement('i'); d.style.color = 'var(' + v + ')'; document.body.appendChild(d); var c = getComputedStyle(d).color; d.remove(); return c; }
-  var legend = {};
-  [].slice.call(document.querySelectorAll('.flow-legend .track-stop')).forEach(function (s) { var cs = getComputedStyle(s); legend[reading(s)] = { edge: cs.borderTopColor, ink: cs.color }; });
-  var later = {};
-  [].slice.call(document.querySelectorAll('.flow-line .track-stop.reads-to-come')).forEach(function (s) {
-    var holder = / holder-([a-z]+)/.exec(s.className)[1];
-    later[holder + ' ' + getComputedStyle(s).borderTopColor + ' ' + getComputedStyle(s).color] = true;
-  });
-  return { page: { scrollW: document.documentElement.scrollWidth, clientW: document.documentElement.clientWidth }, map: { scrollW: map.scrollWidth, clientW: map.clientWidth },
-    lines: [].slice.call(document.querySelectorAll('.flow-line[data-key]')).map(function (l) {
-      var more = l.querySelector('.track-later');
-      return { key: l.getAttribute('data-key'), cols: l.querySelectorAll('.track-row > :not(.track-gap)').length, later: more ? [more.textContent, more.getAttribute('data-holds')] : null };
+  var name = map.querySelector('.flow-name'), nameAt = name.getBoundingClientRect().left;
+  var boxes = all('.track-stop, .track-done, .track-later, .flow-after', map).map(function (el) { return { name: named(el), r: rect(el) }; });
+  var out = { faults: faults, head: head(), viewW: document.documentElement.clientWidth, column: rect(document.querySelector('section#flow')),
+    cards: all('li.flow-ask').map(function (c) {
+      return { entry: c.getAttribute('data-entry'), key: c.getAttribute('data-key'), title: c.querySelector('h3').textContent, box: rect(c),
+        rows: all('.flow-ask-row', c).map(function (o) { return { line: o.querySelector('.flow-ask-line').textContent, words: rect(o.querySelector('.flow-ask-line')), acts: rect(o.querySelector('.flow-ask-acts')),
+          buttons: all('a, button', o).map(function (b) { return b.textContent; }) }; }),
+        foot: c.querySelector('.flow-ask-foot') ? all('.track-row > *, .flow-mark, .flow-page', c.querySelector('.flow-ask-foot')).map(rect) : [] };
     }),
-    tokens: { warning: token('--warning'), accent: token('--accent'), muted: token('--muted'), hairline: token('--hairline-2') },
-    legend: legend, later: Object.keys(later) };
+    lines: all('.flow-line[data-key]').map(function (l) {
+      var bar = l.querySelector('.track-bar'), fold = l.closest('details');
+      return { key: l.getAttribute('data-key'), sub: l.querySelector('.flow-sub').textContent, pitch: bar ? pitch(bar) : null, cols: bar ? bar.querySelectorAll('.track-row > :not(.track-gap)').length : 0,
+        fold: fold ? fold.getAttribute('data-fold-name') : null, nameBox: rect(l.querySelector('.flow-name')), stops: rect(l.querySelector('.flow-stops')), pages: rect(l.querySelector('.flow-pages')) };
+    }),
+    boxes: boxes, arrows: arrows, waitLines: waitLines, firstColumn: map.querySelector('.track-row').getBoundingClientRect().left,
+    layouts: all('svg.flow-arrows', map).filter(shown).map(function (v) { return v.getAttribute('class'); }),
+    dim: all('#flow *').filter(function (el) { return words(el) && shown(el); }).map(function (el) { return [named(el), contrast(el)]; }).filter(function (c) { return c[1] < 4.5; })
+      .map(function (c) { return c[0] + ' ' + c[1].toFixed(2) + ':1'; }),
+    chips: chips(), linked: linkedStops() };
+  map.scrollLeft = 200;
+  out.map = { scrollW: map.scrollWidth, clientW: map.clientWidth, w: map.getBoundingClientRect().width, by: map.scrollLeft, nameMoved: name.getBoundingClientRect().left - nameAt };
+  map.scrollLeft = 0;
+  return out;
 })()`;
 
 /** A round's page as it stands: the round on screen, the header, the pager dock, the bar and
@@ -873,7 +815,7 @@ async function trackViews() {
         }
 
         await row(`setup ${at}: every reading is on screen, on the track page and Flow`, () => {
-          assert.deepEqual(v.flow.faults.readings, ['agent', 'broken', 'clock', 'done', 'held', 'idle', 'nobody', 'preparing', 'queued', 'to-come', 'you'], 'the map\'s and the legend\'s');
+          assert.deepEqual(v.flow.faults.readings, ['agent', 'broken', 'clock', 'held', 'idle', 'nobody', 'preparing', 'queued', 'to-come', 'you'], 'the done ones in their stacks');
           assert.deepEqual(v.track.faults.readings, ['clock', 'done', 'to-come', 'you']);
         });
 
@@ -929,145 +871,55 @@ async function trackViews() {
           assert.deepEqual(long.filter(c => c.done && (c.share > 0.4 + 0.005 || c.label < 0.3)).map(c => `${c.name}: ${Math.round(c.share * 100)}%, label ${Math.round(c.label * 100)}%`), []);
         });
 
-        await row(`Flow, ${at}: one line a tracked open work, the shared wait's line, On you now, Moving without you and Nobody on it, the trackless count linking to /`, note => {
+        await row(`Flow, ${at}: a card for each thing on the PM, a line for each other open mission, the waiting and parked ones in their folds, each line's words its step`, note => {
           const f = v.flow;
-          note(`lines ${f.lines.map(l => l.key).join(', ')}; waits ${f.waitRows.join(', ')}`);
-          assert.deepEqual(f.lines.map(l => l.key).sort(), Object.keys(OPEN).sort());
-          assert.deepEqual(f.waitRows.map(w => w.toLowerCase()), [SHARED_WAIT.toLowerCase()], 'named as the first line to wait on it spells it');
-          assert.deepEqual(f.you.items.slice(0, -1).sort(), [[TITLES[T.you], LINES[T.you]], [TITLES[T.agent], LINES[T.agent]], [TITLES[T.clock], CONFIRM_LINE]].sort());
-          assert.deepEqual(f.you.items[f.you.items.length - 1], [TITLES[T.trackless], LINES[T.trackless]]);
-          assert.deepEqual(f.moving.items.sort(), [T.held, T.broken, T.long, T.preparing, T.queued].map(k => [TITLES[k], LINES[k]]).sort());
-          assert.deepEqual(f.nobody.items.sort(), [T.hand, T.idle].map(k => [TITLES[k], LINES[k]]).sort());
-          assert.deepEqual(f.trackless, ['/', '1 work has no track']);
+          note(`cards ${f.cards.map(c => c.key || c.title).join(', ')}; lines ${f.lines.map(l => `${l.key}${l.fold || ''}`).join(', ')}`);
+          assert.deepEqual(f.cards.map(c => [c.entry, c.key]).sort(), [['mission', T.agent], ['mission', T.clock], ['mission', T.trackless], ['mission', T.you], ['question', null]].sort());
+          assert.deepEqual(f.lines.map(l => [l.key, l.fold]).sort(), [...[T.held, T.broken, T.long, T.allDone, T.preparing, T.idle].map(k => [k, null]), [T.queued, '~waiting'], [T.hand, '~parked']].sort());
+          const said = { [T.queued]: 'Queued · ', [T.hand]: 'Started by hand · ' };
+          assert.deepEqual(f.lines.filter(l => l.sub !== (said[l.key] || '') + LINES[l.key]).map(l => `${l.key}: ${l.sub}`), []);
+          assert.deepEqual(f.dim, [], 'words under 4.5:1');
         });
 
-        await row(`Flow, ${at}: every arrow's two ends land on its two stops' top edges, or a folded step's fold's, a shared wait's start on its line, within 2px; a step held by a released work or by a done step in its stack draws none`, note => {
+        await row(`Flow, ${at}: the cards ${phone ? 'one under another' : 'two or more abreast'}, each row's buttons inside its card and clear of its words, the steps and marks under them inside it too`, note => {
           const f = v.flow;
-          assert.deepEqual(f.arrows.map(a => [a.from || a.wait, a.to]).sort(),
-            [[`${T.agent}/ledger`, `${T.held}/search`], [`${T.agent}/ledger`, `${T.long}/t14`], [`${T.long}/t12`, `${T.broken}/deploy`],
-              [f.waitRows[0], `${T.you}/wave`], [f.waitRows[0], `${T.clock}/drop`]].sort());
+          note(f.cards.map(c => `${c.title}: ${c.rows.map(o => o.buttons.join(' ')).join(' / ')}`).join('; '));
+          assert.deepEqual(f.cards.flatMap(c => c.rows.map(o => o.buttons)).sort(), [['Answer'], ['Answer'], ['Answer'], ['GitHub', 'Answer'], ['Link', 'Done']].sort(), 'no Done beside a merge step naming a PR');
+          assert.equal(Math.abs(f.cards[1].box.y - f.cards[0].box.y) < 1, !phone);
+          const inside = (r, box) => r.x >= box.x && r.r <= box.r + 0.5 && r.y >= box.y && r.b <= box.b + 0.5;
+          assert.deepEqual(f.cards.flatMap(c => [...c.rows.flatMap(o => [...(inside(o.acts, c.box) ? [] : [`${c.title}: a button outside`]), ...(o.words.r <= o.acts.x ? [] : [`${c.title}: a button on the words`])]),
+            ...c.foot.filter(b => !inside(b, c.box)).map(() => `${c.title}: a mark outside`)]), []);
+        });
+
+        await row(`Flow, ${at}: a line's name, stops and page links share no room; the arrows are drawn for this layout alone, each end on its stop's top edge, or its fold's, a shared wait's on its line, within 2px, and none through another stop or a caption`, note => {
+          const f = v.flow;
+          const apart = (a, b) => a.r <= b.x + 0.5 || b.r <= a.x + 0.5 || a.b <= b.y + 0.5 || b.b <= a.y + 0.5;
+          assert.deepEqual(f.lines.filter(l => !apart(l.nameBox, l.stops) || !apart(l.nameBox, l.pages) || !apart(l.stops, l.pages)).map(l => l.key), []);
+          assert.deepEqual(f.layouts, [`flow-arrows flow-arrows-${phone ? 'narrow' : 'wide'}`]);
+          assert.deepEqual(f.arrows.map(a => [(a.from || a.wait).toLowerCase(), a.to]).sort(),
+            [[`${T.long}/t12`.toLowerCase(), `${T.broken}/deploy`], [SHARED_WAIT.toLowerCase(), `${T.preparing}/weights-after`], [SHARED_WAIT.toLowerCase(), `${T.idle}/weights-after`]].sort());
           const wrong = [];
           for (const a of f.arrows) {
             note(`${a.from || a.wait} to ${a.to}: ${px(a.start.x)},${px(a.start.y)} to ${px(a.end.x)},${px(a.end.y)}`);
-            if (!onStop(a.end, a.toStop)) wrong.push(`${a.to}: ends at ${px(a.end.x)},${px(a.end.y)}, its stop at ${a.toStop && `${px(a.toStop.x)},${px(a.toStop.y)}`}`);
-            if (a.from && !onStop(a.start, a.fromStop)) wrong.push(`${a.from}: starts at ${px(a.start.x)},${px(a.start.y)}, its stop at ${a.fromStop && `${px(a.fromStop.x)},${px(a.fromStop.y)}`}`);
+            if (!onStop(a.end, a.toStop)) wrong.push(`${a.to}: ends at ${px(a.end.x)},${px(a.end.y)}`);
+            if (a.from && !onStop(a.start, a.fromStop)) wrong.push(`${a.from}: starts at ${px(a.start.x)},${px(a.start.y)}`);
             const line = a.wait && f.waitLines.find(l => l.wait === a.wait);
-            if (a.wait && !(line && Math.abs(a.start.y - line.a.y) <= 2 && a.start.x >= line.a.x - 2 && a.start.x <= line.b.x + 2)) wrong.push(`${a.to}: starts off its wait's line`);
-          }
-          assert.deepEqual(wrong, []);
-        });
-
-        await row(`Flow, ${at}: a shared wait's dashed line starts at the line's first column, where every line's first stop sits, and runs to its arrows`, note => {
-          const f = v.flow;
-          const line = f.waitLines.find(l => l.wait === f.waitRows[0]);
-          const starts = f.arrows.filter(a => a.wait === f.waitRows[0]).map(a => a.start.x);
-          note(`from ${px(line.a.x)} to ${px(line.b.x)}; the lines' first column at ${px(f.firstColumn)}; arrows rise at ${starts.map(px).join(', ')}`);
-          assert.ok(Math.abs(line.a.x - f.firstColumn) <= 1, `starts at ${px(line.a.x)}, the first column at ${px(f.firstColumn)}`);
-          assert.ok(starts.length === 2 && starts.every(x => x > line.a.x && x < line.b.x), 'each arrow rises from the line');
-        });
-
-        await row(`Flow, ${at}: a current stop's label paints above the arrows (2 over 1, the names 3) on the panel's own background, and a cut label keeps the step's whole label in its title`, note => {
-          const f = v.flow;
-          const cut = f.labels.filter(l => l.cut);
-          note(`labels z ${[...new Set(f.labels.map(l => l.z))]}, arrows z ${f.arrowsZ}, names z ${f.nameZ}; ${cut.length} cut; panel ${f.mapBg}`);
-          assert.deepEqual([[...new Set(f.labels.map(l => l.z))], f.arrowsZ, f.nameZ], [['2'], '1', '3']);
-          assert.deepEqual(f.labels.filter(l => l.bg !== f.mapBg).map(l => `${l.text}: ${l.bg}`), []);
-          assert.ok(cut.length > 0, 'setup: a label is cut');
-          const tail = s => s.slice(s.indexOf(': ') + 2);
-          assert.deepEqual(cut.filter(l => tail(l.title) !== tail(l.text)).map(l => `${l.text} / ${l.title}`), []);
-        });
-
-        await row(`Flow, ${at}: ${phone ? 'the map scrolls in its own box with the names pinned, the three boxes stacked' : 'the three boxes side by side over the map'}`, note => {
-          const f = v.flow;
-          note(`map ${f.map.scrollW}px in ${f.map.clientW}px, scrolled ${f.map.scrolled.by}px, names moved ${px(f.map.scrolled.nameMoved)}; boxes at ${px(f.you.box.y)}, ${px(f.moving.box.y)} and ${px(f.nobody.box.y)}`);
-          if (phone) {
-            assert.ok(f.map.scrollW > f.map.clientW && f.map.scrolled.by > 0, 'the map scrolls sideways');
-            assert.ok(Math.abs(f.map.scrolled.nameMoved) <= 0.5, 'the names stay put');
-            assert.ok(f.moving.box.y >= f.you.box.b - 0.5 && f.nobody.box.y >= f.moving.box.b - 0.5, 'each box under the one before');
-          } else {
-            assert.ok(Math.abs(f.moving.box.y - f.you.box.y) <= 0.5 && f.moving.box.x >= f.you.box.r, 'Moving without you beside On you now');
-            assert.ok(Math.abs(f.nobody.box.y - f.you.box.y) <= 0.5 && f.nobody.box.x >= f.moving.box.r, 'Nobody on it beside them');
-          }
-        });
-
-        await row(`Flow, ${at}: no arrow touches a stop that is not one of its ends, a caption or a caption's chip, measured along its drawn path every 2px`, note => {
-          const f = v.flow;
-          const wrong = [];
-          for (const route of f.routes) {
+            if (a.wait && !(line && Math.abs(a.start.y - line.a.y) <= 2 && a.start.x >= line.a.x - 2 && a.start.x <= line.b.x + 2 && Math.abs(line.a.x - f.firstColumn) <= 1)) wrong.push(`${a.to}: starts off its wait's line`);
             for (const b of f.boxes) {
-              const hit = route.points.find(p => p.x > b.r.x + 1 && p.x < b.r.r - 1 && p.y > b.r.y + 1 && p.y < b.r.b - 1);
-              if (hit) wrong.push(`${route.to} at ${px(hit.x)},${px(hit.y)}: ${b.name}`);
+              const hit = a.points.find(q => q.x > b.r.x + 1 && q.x < b.r.r - 1 && q.y > b.r.y + 1 && q.y < b.r.b - 1);
+              if (hit) wrong.push(`${a.to} at ${px(hit.x)},${px(hit.y)}: ${b.name}`);
             }
           }
-          note(`${f.routes.length} arrows, ${f.routes.reduce((s, r) => s + r.points.length, 0)} points, ${f.boxes.length} boxes`);
-          assert.ok(f.routes.length >= 3, 'setup: the arrows');
           assert.deepEqual(wrong, []);
         });
 
-        await row(`Flow, ${at}: a current stop's caption is centred under it, never left of its line (near the line's start it starts at the line's edge), one line, at most five pitches wide, clear of its stop`, note => {
-          const f = v.flow;
-          const wrong = f.captions.flatMap(c => {
-            const out = [];
-            const mid = c.box.x + c.box.w / 2;
-            const want = Math.max(c.lineLeft, c.stop.x - c.box.w / 2);
-            if (Math.abs(c.box.x - want) > 1) out.push(`${c.key}: from ${px(c.box.x)} (centre ${px(mid)}), not ${px(want)}, its stop at ${px(c.stop.x)}, its line from ${px(c.lineLeft)}`);
-            if (c.box.w > 5 * PITCH + 0.5) out.push(`${c.key}: ${px(c.box.w)} wide`);
-            if (c.box.h > c.lineH + 0.5) out.push(`${c.key}: ${px(c.box.h)} tall`);
-            if (c.box.y < c.stopBox.b) out.push(`${c.key}: overlaps its stop`);
-            return out;
-          });
-          note(f.captions.map(c => `${c.key} ${px(c.box.w)}`).join(', '));
-          assert.ok(f.captions.length >= 5, 'setup: the captions');
-          assert.ok(f.captions.some(c => c.box.w > 3 * PITCH + 0.5), 'setup: a caption wider than three pitches');
-          assert.deepEqual(wrong, []);
-        });
-
-        await row(`Flow, ${at}: every list item one shape: the title one line with its chip at that line's right end, the one line under it at most two lines${phone ? '' : '; the three boxes one height'}`, note => {
-          const f = v.flow;
-          const wrong = f.items.flatMap(i => {
-            const out = [];
-            if (i.work.h > i.workLh + 0.5) out.push(`${i.name}: title ${px(i.work.h)} tall`);
-            if (i.chip && (Math.abs(i.chip.r - i.link.r) > 0.5 || Math.abs((i.chip.y + i.chip.h / 2) - (i.work.y + i.work.h / 2)) > 1)) out.push(`${i.name}: chip off the title line's right end`);
-            if (i.line.y < i.work.b - 0.5 || (i.chip && i.line.y < i.chip.b - 0.5)) out.push(`${i.name}: the one line not under the title`);
-            if (i.line.h > 2 * i.lineLh + 0.5) out.push(`${i.name}: the one line ${px(i.line.h)} tall`);
-            return out;
-          });
-          note(`${f.items.length} items, ${f.items.filter(i => i.chip).length} chips; boxes ${px(f.you.box.h)}, ${px(f.moving.box.h)} and ${px(f.nobody.box.h)} tall`);
-          assert.ok(f.items.some(i => i.line.h > 1.5 * i.lineLh), 'setup: an item whose one line wraps');
-          assert.deepEqual(wrong, []);
-          if (!phone) assert.ok(Math.abs(f.you.box.h - f.moving.box.h) <= 0.5 && Math.abs(f.you.box.h - f.nobody.box.h) <= 0.5, 'the three boxes one height');
-        });
-
-        await row(`Flow, ${at}: the lines that wait on the PM yellow and above the rest; under each stop that waits an unfilled button as wide as the arrows' lanes keep clear of, centred on it (from the line's edge near its start) inside its line; in On you now the buttons at the title line's right end inside the row`, note => {
-          const f = v.flow;
-          const yellow = f.order.filter(o => o[1]).map(o => o[0]);
-          note(`yellow ${yellow.join(', ')}; ${f.opens.length} button groups; rows ${f.rowOpens.map(r => `${r.name}: ${r.buttons.join(' ')}`).join('; ')}`);
-          assert.deepEqual(yellow.slice().sort(), [T.you, T.agent, T.clock].sort());
-          const lastYellow = Math.max(...f.order.filter(o => o[1]).map(o => o[2]));
-          assert.ok(f.order.filter(o => !o[1]).every(o => o[2] > lastYellow), 'every yellow line above the rest');
-          assert.deepEqual(f.opens.map(g => [g.key, g.buttons.map(b => b[0])]).sort(), [[T.agent, ['Board']], [T.clock, ['Link']], [T.you, ['GitHub', 'Board']]].sort());
-          const wrong = f.opens.flatMap(g => {
-            const out = [];
-            const want = Math.max(g.lineLeft, g.stop.x - g.box.w / 2);
-            if (Math.abs(g.box.x - want) > 1) out.push(`${g.key}: from ${px(g.box.x)}, not ${px(want)}, its stop at ${px(g.stop.x)}`);
-            if (g.box.y < g.stopBox.b || g.box.b > g.lineBottom + 0.5) out.push(`${g.key}: ${px(g.box.y)} to ${px(g.box.b)}, its stop to ${px(g.stopBox.b)}, its line to ${px(g.lineBottom)}`);
-            g.buttons.forEach(b => { if (b[1] !== 'rgba(0, 0, 0, 0)' || b[2] !== f.warning || !b[3]) out.push(`${g.key} ${b[0]}: fill ${b[1]}, edge ${b[2]}`); });
-            g.buttons.forEach(b => { if (Math.abs(b[4] - OPEN_WIDTHS[b[0]]) > 0.5) out.push(`${g.key} ${b[0]}: ${px(b[4])} wide, not the ${OPEN_WIDTHS[b[0]]}px its lanes keep clear`); });
-            return out;
-          });
-          assert.deepEqual(wrong, []);
-          assert.deepEqual(f.rowOpens.map(r => r.buttons).sort(), [['Board'], ['Link', 'Done'], ['GitHub', 'Board']].sort(), 'no Done beside the merge step naming a PR, which its merge alone moves');
-          assert.deepEqual(f.rowOpens.filter(r => r.box.r > r.row.r + 0.5 || r.box.x < r.work.r - 0.5 || Math.abs((r.box.y + r.box.h / 2) - (r.work.y + r.work.h / 2)) > 1)
-            .map(r => `${r.name}: ${px(r.box.x)} to ${px(r.box.r)} in ${px(r.row.x)} to ${px(r.row.r)}`), []);
-        });
-
-        await row(`Flow, ${at}: ${cell.width >= 1600 ? 'the content one centred column 1480px wide, the map as wide' : 'the content as wide as the page, the map as wide'}`, note => {
-          const f = v.flow;
-          note(`column ${px(f.column.x)} to ${px(f.column.r)} in ${f.viewW}px; map ${px(f.mapBox.w)}`);
-          if (cell.width >= 1600) {
-            assert.ok(Math.abs(f.column.w - 1480) <= 0.5 && Math.abs(f.column.x - (f.viewW - f.column.r)) <= 1, 'centred, 1480px');
-          }
-          assert.ok(Math.abs(f.mapBox.w - f.column.w) <= 0.5, 'the map spans the column');
+        await row(`Flow, ${at}: ${phone ? 'the lines scroll in their own box, the names held' : 'the lines take the content\'s width and scroll nowhere'}${cell.width >= 1600 ? ', one centred column 1480px wide' : ''}`, note => {
+          const { map, column, viewW } = v.flow;
+          note(`lines ${map.scrollW}px in ${map.clientW}px, scrolled ${map.by}px, names moved ${px(map.nameMoved)}; column ${px(column.x)} to ${px(column.r)} in ${viewW}px`);
+          if (phone) assert.deepEqual([map.scrollW > map.clientW && map.by > 0, Math.abs(map.nameMoved) <= 0.5], [true, true]);
+          else assert.equal(map.by, 0);
+          if (cell.width >= 1600) assert.ok(Math.abs(column.w - 1480) <= 0.5 && Math.abs(column.x - (viewW - column.r)) <= 1, 'centred, 1480px');
+          assert.ok(Math.abs(map.w - column.w) <= 0.5, 'the lines span the column');
         });
 
         await row(`track page, ${at}: every row's label, "You are here" and what it waits on${phone ? ', and an open row\'s chips row under them,' : ''} start on one edge`, note => {
@@ -1134,8 +986,8 @@ async function trackViews() {
           });
         }
         await row(`one pitch, Flow, ${at}: stop i of every line centred 56·i + 17px from its left, one row a cell tall`, note => {
-          const wrong = v.flow.lines.flatMap(l => pitchFaults(l.pitch, PITCH).wrong.map(w => `${l.key}: ${w}`));
-          note(`${v.flow.lines.length} lines, ${v.flow.lines.reduce((s, l) => s + l.pitch.stops.length, 0)} stops`);
+          const wrong = v.flow.lines.flatMap(l => (l.pitch ? pitchFaults(l.pitch, PITCH).wrong : []).map(w => `${l.key}: ${w}`));
+          note(`${v.flow.lines.length} lines, ${v.flow.lines.reduce((s, l) => s + l.cols, 0)} stops`);
           assert.deepEqual(wrong, []);
         });
 
@@ -1150,6 +1002,18 @@ async function trackViews() {
           if (phone) assert.deepEqual(all.filter(c => c.pr && !(c.above && c.below)).map(c => `${c.view}: ${c.name} above ${c.above}, below ${c.below}`), []);
         });
       }
+
+      await row('at 390 a full Flow, its folds and legend open, holds every control at 44px or more', async note => {
+        const tab = await open('/', { width: 390, theme: 'light' }, `[].slice.call(document.querySelectorAll('#flow details')).forEach(function (d) { d.open = true; })`);
+        try {
+          const expected = ['.flow-open', '.flow-done', '.flow-page', '.flow-title', '.track-stop', '.track-done', '.track-later', '.flow-legend > summary', '.flow-fold > summary'];
+          const faults = await phoneFaults(tab, expected);
+          note(`${faults.count} controls`);
+          assertPhone(faults, expected);
+        } finally {
+          await tab.close();
+        }
+      });
 
       for (const width of [1440, 2560, 390]) {
         const cell = { width, theme: 'light' };
@@ -1176,37 +1040,55 @@ async function trackViews() {
           assert.equal(got.landed, `/track/${T.agent}#step-ledger`);
           assert.notEqual(got.what, null, 'the step\'s row is on screen');
         });
-        await row(`a press at ${width}px on the round's bar opens the track page, and on Flow's trackless count Flow itself`, async note => {
+        await row(`a press at ${width}px on the round's bar opens the track page`, async note => {
           const bar = await go(`/b/${boards.tracked}`, '.round-track .track-current');
-          const count = await go('/flow', '.flow-trackless a');
-          note(`bar to ${bar.landed}, count to ${count.landed}`);
-          assert.deepEqual([bar.landed, count.landed], [`/track/${T.you}`, '/']);
+          note(`bar to ${bar.landed}`);
+          assert.equal(bar.landed, `/track/${T.you}`);
         });
-        await row(`a press at ${width}px on a Flow line opens its board at the round it owes, on its "n of N" its track page, and on a row of Nobody on it that work's track page`, async note => {
-          const gap = await go('/flow', `.flow-line[data-key="${T.you}"] .track-gap`);
-          const count = await go('/flow', `.flow-line[data-key="${T.you}"] a.flow-sub`);
-          const nobody = await go('/flow', `section.flow-list[data-list="nobody"] a.flow-item-link[href="/track/${T.hand}"]`);
-          note(`line to ${gap.landed}, its count to ${count.landed}, Nobody on it to ${nobody.landed}`);
-          assert.deepEqual([gap.landed, count.landed, nobody.landed], [`/b/${boards.tracked}#round:3`, `/track/${T.you}`, `/track/${T.hand}`]);
+        await row(`a press at ${width}px on a line of Flow opens the mission, on a card's words what waits, and on its landing's mark that page`, async note => {
+          const line = await go('/flow', `.flow-line[data-key="${T.held}"] .track-gap`);
+          const card = await go('/flow', `.flow-ask[data-key="${T.you}"] .flow-ask-title`);
+          const landing = await go('/flow', `.flow-ask[data-key="${T.you}"] a.flow-land`);
+          note(`line to ${line.landed}, card to ${card.landed}, landing to ${landing.landed}`);
+          assert.deepEqual([line.landed, landing.landed], [`/track/${T.held}`, `/b/${boards.tracked}#round:3`]);
+          assert.equal(card.landed, '/flow', 'the card opens its link in a new tab');
         });
       }
 
       for (const theme of THEMES) {
         const narrow = { width: 1000, theme };
-        await row(`Flow at 1000px ${theme}: neither the page nor the map scrolls sideways; every line at most eleven columns, the 14-step line folding its later steps into "+3"; an agent's readings blue, a later step grey whoever holds it, yellow only for a step on the PM`, async note => {
-          const m = await measure('/flow', narrow, FLOW_NARROW_EXPR);
-          note(`page ${m.page.scrollW}px in ${m.page.clientW}px; map ${m.map.scrollW}px in ${m.map.clientW}px; columns ${m.lines.map(l => `${l.key} ${l.cols}`).join(', ')}`);
-          assert.ok(m.page.scrollW <= m.page.clientW, 'the page scrolls sideways');
-          assert.ok(m.map.scrollW <= m.map.clientW, 'the map scrolls sideways');
-          assert.deepEqual(m.lines.filter(l => l.cols > 11).map(l => `${l.key}: ${l.cols}`), []);
-          assert.deepEqual(m.lines.find(l => l.key === T.long).later, ['+3', 't12 t13 t14']);
-          const { warning, accent, muted, hairline } = m.tokens;
-          const want = { you: [warning, null], agent: [accent, accent], preparing: [accent, accent], queued: [accent, accent], idle: [muted, muted], nobody: [muted, muted], 'to-come': [hairline, muted] };
-          assert.deepEqual(Object.fromEntries(Object.keys(want).map(k => [k, m.legend[k] && [m.legend[k].edge, want[k][1] === null ? null : m.legend[k].ink]])), want);
-          assert.deepEqual(Object.entries(m.legend).filter(([k, c]) => k !== 'you' && (c.edge === warning || c.ink === warning)).map(([k]) => k), [], 'yellow on no other reading');
-          note(`later stops: ${m.later.join('; ')}`);
-          assert.ok(new Set(m.later.map(l => l.split(' ')[0])).size > 1, 'setup: later stops of more than one holder');
-          assert.deepEqual(m.later.filter(l => !l.endsWith(` ${hairline} ${muted}`)), [], 'every later stop one grey edge and ink, whoever holds it');
+        for (const width of [820, 1000, 1288, 1600]) {
+          await row(`Flow at ${width}px ${theme}: nothing scrolls sideways, every word clears 4.5:1, and the names, stops and links of a line share no room, the 14-step line ending in "+N"`, async note => {
+            const f = await measure('/flow', { width, theme }, FLOW_EXPR);
+            note(`page ${f.faults.scrollW}px in ${f.faults.clientW}px; lines ${f.map.scrollW}px in ${f.map.clientW}px; layout ${f.layouts}`);
+            assert.ok(f.faults.scrollW <= f.faults.clientW, 'the page scrolls sideways');
+            assert.equal(f.map.by, 0, 'the lines scroll sideways');
+            assert.deepEqual([f.dim, f.faults.outside], [[], []]);
+            const apart = (a, b) => a.r <= b.x + 0.5 || b.r <= a.x + 0.5 || a.b <= b.y + 0.5 || b.b <= a.y + 0.5;
+            assert.deepEqual(f.lines.filter(l => !apart(l.nameBox, l.stops) || !apart(l.nameBox, l.pages) || !apart(l.stops, l.pages) || l.nameBox.w < 200).map(l => l.key), []);
+            assert.deepEqual(f.lines.filter(l => l.cols > 10).map(l => l.key), []);
+          });
+        }
+
+        await row(`Flow at 1000px ${theme}: a step's words show over it on hover and on focus, inside the window, and go with the pointer`, async note => {
+          const tab = await open('/flow', narrow, '1');
+          const tip = `(function () { var t = document.querySelector('#flow-tip'); if (!t || t.hidden) return null; var r = t.getBoundingClientRect(); return { text: t.textContent, x: r.left, r: r.right, y: r.top, b: r.bottom }; })()`;
+          try {
+            for (const sel of [`.flow-line[data-key="${T.long}"] a.track-stop`, `.flow-line[data-key="${T.long}"] .track-later`]) {
+              const mark = await tab.evalPage(`(function () { var m = document.querySelector('${sel}'); m.scrollIntoView({ block: 'center' }); var r = m.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, top: r.top, tip: m.getAttribute('data-tip') }; })()`);
+              await tab.sp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: mark.x, y: mark.y });
+              const over = await tab.until(tip, 'the words on hover');
+              await tab.sp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 4, y: 4 });
+              assert.equal(await tab.evalPage(tip), null, 'gone with the pointer');
+              await tab.evalPage(`document.querySelector('${sel}').focus()`);
+              const focused = await tab.evalPage(tip);
+              note(`"${over.text.split('\n')[0]}" ${px(over.x)} to ${px(over.r)}, ${px(mark.top - over.b)} over its mark`);
+              assert.deepEqual([over.text, focused.text], [mark.tip, mark.tip]);
+              assert.ok(over.x >= 0 && over.r <= 1000 && over.y >= 0 && over.b <= mark.top, 'over its mark, inside the window');
+            }
+          } finally {
+            await tab.close();
+          }
         });
 
         await row(`Flow at 1000px ${theme}: Enter on a line's stack opens its done steps in place, its "+N" holding more and the map still not scrolling; a live repaint keeps them open with the focus on the stack; a click folds them again`, async note => {
@@ -1223,7 +1105,7 @@ async function trackViews() {
             await pressKey(tab, 'Enter');
             const opened = await when(`v.open === 'true'`, 'Enter opening the stack');
             note(`opened: ${opened.done} done stops, ${opened.later}, map over by ${opened.map}px`);
-            assert.deepEqual([opened.done, opened.later, opened.focus, opened.map <= 0, opened.page <= 0], [2, '+5', true, true, true]);
+            assert.deepEqual([opened.done, opened.later, opened.focus, opened.map <= 0, opened.page <= 0], [2, '+6', true, true, true]);
             await post(`/api/mission/${T.long}/step/t3`, { state: 'done' });
             const repainted = await when('v.done === 3', 'the repaint after a step moved');
             assert.deepEqual([repainted.open, repainted.focus, repainted.map <= 0], ['true', true, true], 'still open, the focus on the stack');
@@ -1231,7 +1113,7 @@ async function trackViews() {
             await when('v.done === 2', 'the repaint after the step moved back');
             await press(tab, `${line} button.track-done`);
             const folded = await when(`v.open === 'false'`, 'a click folding the stack');
-            assert.deepEqual([folded.done, folded.later], [0, '+3']);
+            assert.deepEqual([folded.done, folded.later], [0, '+4']);
           } finally {
             await tab.close();
           }
@@ -1251,23 +1133,22 @@ async function trackViews() {
           await tab.close();
         }
       };
-      await row('Done, pressed beside a link in On you now, ticks that step with no reload: its row leaves and its line stops being yellow', async note => {
+      await row('Done, pressed beside a link on a card, ticks that step with no reload: the card gives way to the mission\'s line', async note => {
         const tab = await open('/flow', live, '1');
         try {
           await tab.evalPage('window.__mark = 1');
-          await press(tab, `section.flow-list[data-list="you"] button.flow-done[data-done="${T.clock}"]`);
+          await press(tab, `button.flow-done[data-done="${T.clock}"]`);
           const seen = await tab.until(`(function () {
             var l = document.querySelector('.flow-line[data-key="${T.clock}"]');
-            return l && !l.classList.contains('flow-on-you') && !document.querySelector('button.flow-done[data-done="${T.clock}"]') ? l.className : null;
+            return l && !document.querySelector('.flow-ask[data-key="${T.clock}"]') ? l.closest('details').getAttribute('data-fold-name') : null;
           })()`, 'the repaint after Done');
-          note(`the line now "${seen}"`);
-          assert.equal(seen, 'flow-line');
+          note(`the line now under ${seen}`);
           assert.equal(await tab.evalPage('window.__mark'), 1, 'the page did not reload');
         } finally {
           await tab.close();
         }
       });
-      await row('live: a step moved through the daemon\'s route redraws the track page and the Flow line, its arrows leaving with it into the stack, with no reload', async note => {
+      await row('live: a step moved through the daemon\'s route redraws the track page and Flow, the words that said what waited on it leaving, with no reload', async note => {
         await post(`/api/mission/${T.agent}/step/memory`, { state: 'done' });
         const onPage = await moved(`/track/${T.agent}`, 'access', `(function () {
           var done = document.querySelector('li#step-access.is-done'), now = document.querySelector('li#step-ledger.is-current');
@@ -1275,12 +1156,12 @@ async function trackViews() {
         })()`, 'the track page\'s repaint');
         note(`track page: "${onPage}"`);
         const onFlow = await moved('/flow', 'ledger', `(function () {
-          var line = document.querySelector('.flow-line[data-key="${T.agent}"]'), arrow = document.querySelector('g.flow-arrow[data-from="${T.agent}/ledger"]');
-          return line && !line.querySelector('.track-current') && !arrow ? line.querySelector('.flow-sub').textContent : null;
+          var foot = document.querySelector('.flow-ask[data-key="${T.agent}"] .track-bar'), after = document.querySelector('.flow-line[data-key="${T.held}"] .flow-after');
+          return foot && !foot.querySelector('.track-current') ? (after ? after.textContent : '') : null;
         })()`, 'the Flow line\'s repaint');
-        note(`Flow: "${onFlow}", its arrows gone with the step into its stack`);
+        note(`the held line now says "${onFlow}"`);
         assert.equal(onPage, '10 of 11 done');
-        assert.equal(onFlow, '11 of 11 done · landing');
+        assert.equal(onFlow, 'Step 7 after Old search index, step 2');
       });
     });
   } finally {

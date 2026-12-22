@@ -32,8 +32,8 @@
 // more is read. With some, the tabs take the mission records the overview already read
 // (a retired mission's session is still not a tab) and each board summary's `boardLink`.
 // Each view also carries `pages`, the addresses of its go page and its latest landing with
-// how many landings it has (src/mission-pages.mjs), and, with no steps, its `marks`
-// (src/mission-marks.mjs): both off the same board summaries.
+// how many landings it has, and, with no steps, its `marks`: `withPages`, off the same
+// board summaries.
 // Records and tabs are read once per print and bound, for the `all` and the plain answer
 // alike. The answer without `steps` is the one with them, each view less its `steps`, so
 // one print and bound work out one overview for each of `all` and the plain list.

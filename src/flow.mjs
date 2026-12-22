@@ -102,7 +102,7 @@ export function flowParts(overview, opened, acts) {
 
   function name(title, href, sub, pages) {
     return '<div class="flow-head"><div class="flow-name">'
-      + (href ? '<a class="flow-title" href="' + esc(href) + '">' + esc(title) + '</a>' : '<span class="flow-title">' + esc(title) + '</span>')
+      + (href ? '<a class="flow-title" href="' + esc(href) + '">' : '<span class="flow-title">') + '<span title="' + esc(title) + '">' + esc(title) + '</span>' + (href ? '</a>' : '</span>')
       + '<span class="flow-sub" title="' + esc(plain(sub)) + '">' + sub + '</span></div>' + pages + '</div>';
   }
 
@@ -337,7 +337,7 @@ export function flowParts(overview, opened, acts) {
       });
       if (!out) return '';
       var height = (tracked.length + shared.length) * grid.row;
-      return '<svg class="flow-arrows flow-arrows-' + layout + '" width="' + reach + '" height="' + height + '" viewBox="0 0 ' + reach + ' ' + height + '" role="group" aria-label="Waits between missions">'
+      return '<svg class="flow-arrows ' + (layout === 'wide' ? 'flow-arrows-wide' : 'flow-arrows-narrow') + '" width="' + reach + '" height="' + height + '" viewBox="0 0 ' + reach + ' ' + height + '" role="group" aria-label="Waits between missions">'
         + '<defs>' + arrowHead(head, false) + arrowHead(head + '-done', true) + '</defs>' + out + '</svg>';
     }
 

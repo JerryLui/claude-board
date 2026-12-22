@@ -154,8 +154,7 @@ const DARK = {
   '--warning-border-strong': 'rgba(229, 176, 77, 0.45)',
   '--warning-ring': 'rgba(229, 176, 77, 0.5)',
   '--warning-fade': 'rgba(229, 176, 77, 0)',
-  // The two pages of a mission: a go page is blue, a landing violet. The page kit
-  // (src/kit.mjs) reads them too, so a mark and the page it names never part.
+  // The two pages of a mission: a go page is blue, a landing violet.
   '--go': '#62cdf2',
   '--go-soft': 'rgba(98, 205, 242, 0.14)',
   '--land': '#bba6ff',
@@ -2215,6 +2214,7 @@ button.track-done[aria-expanded="true"] b { background: var(--panel); color: var
 .track-bar .track-done { z-index: 1; margin: 0; }
 .track-later { position: relative; z-index: 1; display: inline-grid; place-items: center; box-sizing: border-box; min-width: 24px; height: 24px; padding: 0 5px;
   border: 1px solid var(--hairline-2); border-radius: var(--r-pill); background: var(--panel); color: var(--muted); font-size: 11.5px; font-weight: 600; line-height: 1; }
+.track-later[tabindex]::before { content: ""; position: absolute; inset: -11px; }
 .track-stop { flex: none; display: inline-grid; place-items: center; box-sizing: border-box; width: 24px; height: 24px; border-radius: 50%;
   border: 1px solid var(--hairline-2); color: var(--muted); background: var(--panel); }
 .track-stop.track-current { width: ${TRACK_CELL}px; height: ${TRACK_CELL}px; border-width: 2px; }
@@ -2302,8 +2302,8 @@ section#flow h2 { margin: 0; font-size: 21px; line-height: 1.3; font-weight: 600
 .flow-line:hover .flow-title { text-decoration: underline; }
 .flow-head { display: contents; }
 .flow-name { grid-area: 1 / 1; align-self: center; min-width: 0; }
-.flow-title, .flow-sub { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.flow-title { font-size: 16px; font-weight: 600; line-height: 21px; letter-spacing: -0.012em; color: var(--ink); text-decoration: none; border-radius: var(--r-sm); }
+.flow-title > span, .flow-sub { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flow-title { position: relative; display: block; font-size: 16px; font-weight: 600; line-height: 21px; letter-spacing: -0.012em; color: var(--ink); text-decoration: none; border-radius: var(--r-sm); }
 .flow-sub { font-size: 14px; line-height: 20px; color: var(--muted); }
 .flow-pages { grid-area: 1 / 3; align-self: center; display: flex; justify-content: flex-end; gap: 8px; }
 .flow-page { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 5px; box-sizing: border-box; min-width: 34px; height: 34px; padding: 0 8px;
@@ -2316,6 +2316,7 @@ section#flow h2 { margin: 0; font-size: 21px; line-height: 1.3; font-weight: 600
 .flow-stops { grid-area: 1 / 2; position: relative; min-width: 0; padding-top: var(--flow-top, 18px); }
 .flow-stops .track-bar .track-row, .flow-ask .track-bar .track-row { grid-template-columns: none; grid-auto-flow: column;
   grid-auto-columns: var(--track-cell) var(--track-gap); height: var(--track-cell); }
+:is(.flow-ask, .flow-fold, .flow-keys) .track-stop:is(.reads-agent, .reads-preparing, .reads-queued) { background: linear-gradient(var(--accent-soft), var(--accent-soft)) var(--panel); }
 .flow-after { position: absolute; z-index: 2; top: calc(var(--flow-top) + var(--track-cell) + 2px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-size: 12.5px; line-height: 18px; color: var(--muted); }
 .flow-hand { display: inline-flex; align-items: center; gap: 8px; min-height: 34px; font-size: 14.5px; font-weight: 600; color: var(--ink-2); }
@@ -2359,7 +2360,8 @@ section#flow h2 { margin: 0; font-size: 21px; line-height: 1.3; font-weight: 600
   .flow-name { flex: 1 1 auto; }
   .flow-name > * { width: fit-content; max-width: 100%; background: var(--flow-ground, var(--bg)); }
   .flow-pages { flex: none; padding-right: 4px; }
-  .flow-stops { width: var(--flow-width); padding-top: 8px; }
+  a.flow-title::before { content: ""; position: absolute; inset: -2px 0 -21px; min-width: 44px; }
+  .flow-stops { width: calc(var(--flow-width) + 12px); padding-top: 8px; }
   .flow-grid .flow-stops { padding-top: calc(var(--flow-top) - 44px); }
   .flow-after { top: calc(var(--flow-top) - 44px + var(--track-cell) + 2px); }
   .flow-arrows { left: 0; }
