@@ -4,21 +4,28 @@
 // rounds reads `missionPages`.
 
 import { roundWantsAnswer } from './badge.mjs';
+import { pictureFragment } from './picture-link.mjs';
 import { nameOfRound } from './round-name.mjs';
 import { stageMarks } from './stage-marks.mjs';
 
 /** The pictures and parts of one round's top-level `blocks`, in display order.
  *
- * A picture is `{ name, block }`, `block` the id of the block drawing it: a strip's shot, a
- * diagram, a rendered option or compare side, a question's `today`, a titled stage beside a question, a named
- * figure inside a stage. One nobody named is numbered by what it is ("Graph 2"). A part is a
- * name: a stage's own parts, or the title of a block that is no stage. */
+ * A picture is `{ name, block }`, `block` the id of the block holding it: a diagram, a
+ * rendered option or compare side, a question's `today`, a titled stage beside a question;
+ * or `{ name, block, at }`, the screen `at` of a strip or the named figure `at` of a stage,
+ * from 1. One nobody named is numbered by what it is ("Graph 2"), and a name the round
+ * already has takes a number too ("Today 2"). A part is a name: a stage's own parts, or the
+ * title of a block that is no stage. */
 function roundContents(blocks) {
   const pictures = [];
   const parts = [];
   const unnamed = { Graph: 0, Picture: 0 };
-  const add = (name, block) => {
-    if (!pictures.some(p => p.name === name && p.block === block)) pictures.push({ name, block });
+  const taken = new Set();
+  const add = (name, block, at) => {
+    let own = name;
+    for (let i = 2; taken.has(own); i += 1) own = `${name} ${i}`;
+    taken.add(own);
+    pictures.push({ name: own, block, ...(at ? { at } : {}) });
   };
   const drawn = (b, name) => {
     if (!b) return;
@@ -33,9 +40,9 @@ function roundContents(blocks) {
       const names = stageMarks(b.html);
       if (topLevel) parts.push(...names.parts.map(p => p.name));
       else if (b.title) add(b.title, b.id);
-      for (const name of names.figures) add(name, b.id);
+      names.figures.forEach((f, i) => { if (topLevel || f.name !== b.title) add(f.name, b.id, i + 1); });
     }
-    if (b.kind === 'strip') for (const s of b.shots || []) add(s.title, s.after.id);
+    if (b.kind === 'strip') (b.shots || []).forEach((s, i) => add(s.title, b.id, i + 1));
     if (b.kind === 'question') {
       for (const c of b.context || []) visit(c, false);
       for (const o of b.options || []) drawn(o?.block, o?.label);
@@ -105,8 +112,9 @@ function numberLandings(found) {
  * asks, pictures, parts }`. The rest pick from it: `go` its newest go page or null,
  * `landings` its landings oldest first with `landing` and `brief` (`numberLandings`), so the
  * last is the latest and their number the count, `questions` the rounds that ask and are
- * neither, and `pictures` every picture with the `board`, `n` and `href` of its round. A
- * board linked to no mission reads the same way as `{ boards: [{ id }] }`. */
+ * neither, and `pictures` every picture with the `board` and `n` of its round and an `href`
+ * that shows the picture itself (src/picture-link.mjs). A board linked to no mission reads
+ * the same way as `{ boards: [{ id }] }`. */
 export function missionPages(mission, summaries) {
   const stored = new Map(summaries.map(s => [s.id, s]));
   const boards = [...new Set((mission.boards || []).map(b => b.id))].map(id => stored.get(id)).filter(Boolean);
@@ -133,7 +141,7 @@ export function missionPages(mission, summaries) {
   return {
     go: rounds.findLast(r => r.page === 'go') ?? null,
     landings: numberLandings(found.filter(f => f.entry.page === 'landing')),
-    pictures: rounds.flatMap(({ board, n, href, pictures }) => pictures.map(p => ({ ...p, board, n, href }))),
+    pictures: rounds.flatMap(({ board, n, pictures }) => pictures.map(p => ({ ...p, board, n, href: `/b/${board}${pictureFragment(n, p)}` }))),
     questions: rounds.filter(r => r.asks && !r.page),
     rounds,
   };

@@ -48,6 +48,7 @@ import { IMAGE_NAME } from './images.mjs';
 import { themeBootScript, themeToggle } from './theme.mjs';
 import { withCopyButtons, COPY_SCRIPT } from './copy.mjs';
 import { ASK_STEPS, asksOnPages, LEAD_FOOT, picturesOf, questionLayout } from './question-page.mjs';
+import { ringForAMoment } from './picture-link.mjs';
 import { boardPages, OUTLINE_BUTTON, outlineBootScript, outlineMarkup, outlineModel, outlineShell, namedMark } from './outline.mjs';
 import { resolveComments, stripDaemonOnly } from './board.mjs';
 import { buildSteps, stepsToPath, pathToSteps, resolveSteps, videoIdentity, videoSecond } from './anchor.mjs';
@@ -1934,6 +1935,7 @@ export function stageAgentScript(page = null) {
 
   var buildSteps = ${buildSteps.toString()};
   var stepsToPath = ${stepsToPath.toString()};
+  var ringForAMoment = ${ringForAMoment.toString()};
   var pathToSteps = ${pathToSteps.toString()};
   var resolveSteps = ${resolveSteps.toString()};
   var videoIdentity = ${videoIdentity.toString()};
@@ -2240,7 +2242,11 @@ export function stageAgentScript(page = null) {
       // decoded, which is how a browser matches one too.
       try { el = elementWithId(decodeURIComponent(id)); } catch (e) { /* malformed escape: no such target */ }
     }
-    if (!el || typeof el.getBoundingClientRect !== 'function') return;
+    if (el) bringToTop(el, 'smooth');
+  }
+
+  function bringToTop(el, behavior) {
+    if (typeof el.getBoundingClientRect !== 'function') return;
     var box = el.getBoundingClientRect();
     if (!box || !isFinite(box.top)) return;
     var boxes = frameScrollBoxes(el);
@@ -2250,8 +2256,18 @@ export function stageAgentScript(page = null) {
     // before it: the walk the browser's own scroll-into-view makes, stopped at
     // this frame's edge.
     var moved = 0;
-    for (var i = 0; i < boxes.length; i++) moved += scrollBoxTo(boxes[i], box.top - moved);
+    for (var i = 0; i < boxes.length; i++) moved += scrollBoxTo(boxes[i], box.top - moved, behavior);
     post({ type: 'link', top: box.top - moved, scrolled: true });
+  }
+
+  /** The figure a press on its name asks for: whatever it is folded into opened, then the
+   * walk an in-page anchor takes, at once, since the board may ask again as things settle. */
+  function showPicture(ref, ring) {
+    var el = resolveRef(ref);
+    if (!el) return;
+    for (var up = el.parentElement; up; up = up.parentElement) if (up.tagName === 'DETAILS') up.open = true;
+    if (ring) ringForAMoment(el, '-3px');
+    bringToTop(el, 'instant');
   }
 
   /** The boxes inside this frame that can scroll vertically toward 'el',
@@ -2292,7 +2308,7 @@ export function stageAgentScript(page = null) {
    * target never sits a fraction above 'bandTop', and so what this returns is
    * where the browser actually stops. Feature-detected with 'scrollTop' as the
    * floor, the same shape as scrollTo below. */
-  function scrollBoxTo(box, top) {
+  function scrollBoxTo(box, top, behavior) {
     var root = document.scrollingElement || document.documentElement;
     var visibleTop = 0;
     if (box !== root) visibleTop = box.getBoundingClientRect().top + (box.clientTop || 0);
@@ -2301,7 +2317,7 @@ export function stageAgentScript(page = null) {
     var to = Math.floor(Math.min(max, Math.max(0, from + top - visibleTop - bandTop)));
     if (typeof box.scrollTo === 'function') {
       try {
-        box.scrollTo({ top: to, behavior: 'smooth' });
+        box.scrollTo({ top: to, behavior: behavior });
         return to - from;
       } catch (e) { /* no options form: the floor below */ }
     }
@@ -2859,6 +2875,10 @@ export function stageAgentScript(page = null) {
       reportHeight();
       return;
     }
+    if (data.type === 'picture') {
+      if (typeof data.ref === 'string') showPicture(data.ref, data.ring === true);
+      return;
+    }
     if (data.type === 'locate') {
       if (typeof data.requestId !== 'string' || !Array.isArray(data.refs)) return;
       // Answered in THIS FRAME'S VIEWPORT coordinates: the element's own client
@@ -3234,7 +3254,7 @@ function mapStages(blocks, fn) {
  * `html`, which the page carries once, in the stage's frame. Nothing in src/ui.mjs
  * reads a stage's html off the board: the Lens copies the frame's own `srcdoc`, and
  * the push diff (src/patch.mjs) sees a stage change through its `sha`, which stays. In its
- * place a stage that names parts, Show steps or graphs carries `marks`, those names as
+ * place a stage that names parts, Show steps, figures or graphs carries `marks`, those names as
  * stored (src/stage-marks.mjs), which the page joins to the positions the stage reports.
  *
  * `stageHtml` keeps the html: the copy a page script from before ADR 122 holds, whose
@@ -3244,8 +3264,8 @@ export function boardForClient(board, resolvedComments, { stageHtml = false } = 
   const { cwd: _cwd, ...client } = stripDaemonOnly({ ...board, comments: resolvedComments });
   if (!stageHtml) {
     client.blocks = mapStages(client.blocks, ({ html, ...stage }) => {
-      const { parts, steps, graphs } = stageMarks(html);
-      return parts.length || steps.length || graphs.length ? { ...stage, marks: { parts, steps, graphs } } : stage;
+      const marks = stageMarks(html);
+      return Object.values(marks).some(named => named.length) ? { ...stage, marks } : stage;
     });
   }
   return client;
