@@ -7055,7 +7055,9 @@ export const ui = `
       heldWayOut = null;
       setSendBarEnabled(currentPageSendable());
     }
-    if (afterImageReads('send', function () { letGo(); submitBoard(action); }, letGo)) {
+    // The page on screen is the one sent, so a press is over once another is there.
+    var pressedOn = currentRound;
+    if (afterImageReads('send', function () { letGo(); if (currentRound === pressedOn) submitBoard(action); }, letGo)) {
       heldWayOut = action;
       var other = action === 'discuss' ? sendBtn : discussBtn;
       if (other) other.disabled = true;
@@ -7284,6 +7286,11 @@ export const ui = `
     submitPageRound(roundN, 'send');
   }
 
+  function pageFrozen(roundN) {
+    var section = roundSectionEl(roundN);
+    return !!section && !!section.querySelector('.page-comments.expired');
+  }
+
   /** Turns off the button beside the page round's held 'action', or with 'held'
    * false hands it back, unless the round has closed meanwhile (sent, or frozen at
    * its deadline). */
@@ -7292,7 +7299,7 @@ export const ui = `
     var other = section && section.querySelector(action === 'discuss' ? '.page-send-btn' : '.page-discuss-btn');
     if (!other) return;
     var round = roundEntry(roundN);
-    var closed = !round || round.status === 'sent' || !!section.querySelector('.page-comments.expired');
+    var closed = !round || round.status === 'sent' || pageFrozen(roundN);
     if (held) other.disabled = true;
     else if (!closed) other.disabled = false;
   }
@@ -7331,9 +7338,13 @@ export const ui = `
       delete heldPageWayOut[roundN];
       setPageWayOutHeld(roundN, action, false);
     }
-    // The deadline's flush, which nobody pressed, goes whatever is lost: the words would
-    // else wait for a press on a panel that takes none.
-    if (afterImageReads('page:' + roundN, function () { letGo(); submitPageRound(roundN, action, pressed); }, pressed ? letGo : null)) {
+    // Once the deadline has frozen the panel no press can follow, so what goes then goes whatever
+    // is lost: its own flush, and a press it came upon, which goes on as that flush.
+    function lost() {
+      letGo();
+      if (pageFrozen(roundN)) submitPageRound(roundN, action);
+    }
+    if (afterImageReads('page:' + roundN, function () { letGo(); submitPageRound(roundN, action, pressed); }, pressed ? lost : null)) {
       heldPageWayOut[roundN] = action;
       setPageWayOutHeld(roundN, action, true);
       return;
@@ -7383,8 +7394,7 @@ export const ui = `
       // is over, retrying is not on offer, and re-enabling would leave a control
       // that CSS has already hidden still live to a keyboard -- exactly the
       // "locked twice" rule QUIRKS.md states for every other read-only surface.
-      var frozen = section && section.querySelector('.page-comments.expired');
-      if (frozen) return;
+      if (pageFrozen(roundN)) return;
       if (pageSendBtn) pageSendBtn.disabled = false;
       if (pageDiscussBtn) pageDiscussBtn.disabled = false;
     });
