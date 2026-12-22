@@ -122,7 +122,8 @@ const colsSaid = (doc, key) => colsIn(lineOf(doc, key)).map(c => c.getAttribute(
  * stylesheet reads them, its arrows with their routes as corners, and its captions. */
 function mapIn(doc, layout) {
   const grid = doc.querySelector('div.flow-grid');
-  const px = name => Number(new RegExp(`--${layout}-${name}:(\\d+)px`).exec(grid.getAttribute('style'))[1]);
+  const set = grid.closest('div.flow-map').getAttribute('style') + ';' + grid.getAttribute('style');
+  const px = name => Number(new RegExp(`--${layout}-${name}:(\\d+)px`).exec(set)[1]);
   const lines = grid.querySelectorAll('div.flow-line');
   const arrows = grid.querySelectorAll(`svg.flow-arrows-${layout} g.flow-arrow`).map(g => {
     const parts = g.querySelector('path').getAttribute('d').match(/[A-Za-z]|-?\d+(\.\d+)?/g);
@@ -445,6 +446,10 @@ async function main() {
       await post('/api/mission/ASKS_GONE/session', { pid: await deadPid() });
       await bothPaints(doc => assert.deepEqual(cardOf(doc, 'mission', 'data-key', 'ASKS_GONE').querySelectorAll('p.flow-ask-line').map(p => p.textContent),
         ['Session gone, last seen just now', '1 of 2 · Step g1, the window', '2 of 2 · Step g2, the switch']));
+      await mission('HUNG_GONE', { state: 'working', hangs: [{ agent: 'Build it', at: ago(90), outcome: 'reported' }] });
+      await post('/api/mission/HUNG_GONE/session', { pid: await deadPid() });
+      await bothPaints(doc => assert.deepEqual(cardOf(doc, 'hang', 'data-key', 'HUNG_GONE').querySelectorAll('p.flow-ask-line').map(p => p.textContent),
+        ['Session gone, last seen just now', 'Hung: Build it, 1 h ago, left for the PM']));
     });
 
     await check('a question an agent still waits on, on a released mission\'s board or a deleted one\'s, is on the PM; a retired mission\'s is not', async () => {
