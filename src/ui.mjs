@@ -6112,7 +6112,9 @@ export const ui = `
   /** Where the answer to question 'qid' stands, as '{ status, choice }': what went out on a
    * sent round, else what this tab holds. */
   function answerStands(qid, widget) {
-    var round = roundEntry(roundOfBlockEl(qid));
+    // Off the board, not the page: a key press asks this once per question of the round.
+    var block = (board.blocks || []).find(function (b) { return b.id === qid; });
+    var round = block && roundEntry(block.round);
     if (round && round.status === 'sent') {
       var sent = (board.answers || {})[qid];
       return { status: sent ? sent.status : 'unanswered', choice: sent ? sent.choice : null };
