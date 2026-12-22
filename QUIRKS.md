@@ -897,7 +897,13 @@ from outside: ask the same session for `1`, and read the renderers' CPU (`ps`, `
 (2026-12-22), each with every renderer asleep at 0% and the page answering at once: 13 waited for
 the height of a stage under the window's bottom (the entry above), which came 13 to 24 ms after it
 was scrolled to, and 5 for a quiet moment read while a weight of Inter was loading, the one state
-whose end told nobody. Both waits now name what they waited for.
+whose end told nobody. Such a wait now names what it waited for.
+
+It can also be a fault of the page that looks like a hang: once in the 144 runs after those two were
+mended, and in 2 of 1,440 loads of the same board, a strip's screen stood at 320px for good. Its
+stage had said its height before the board's script listened, and nothing had it say so again.
+Holding `ui-*.js` back 1.5 s (`Fetch.enable`) showed it 3 times of 3, where a loop would have needed
+hundreds of runs.
 
 ### The stand-in has no `contains()`
 

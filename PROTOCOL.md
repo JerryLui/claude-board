@@ -2826,7 +2826,7 @@ from anything else that might postMessage this window (an extension, devtools, a
 | `click` | `{ ref, tag, text, time? }` | step path plus **raw** tag/text, never a composed hint. On a `<video>`, `text` is its identity (`aria-label`, else `title`, else empty) and `time` the whole second it shows |
 | `link` | `{ url }`, `{ top }` or `{ top, scrolled: true }` | `{ url }`: "the reviewer clicked this `http`/`https` address inside me", which the board opens in a new tab. `{ top }`, no `url`: "the reviewer clicked an in-page anchor I have nothing of my own to scroll to; its target sits this far down my viewport", which the board scrolls itself to. `{ top, scrolled: true }`: "I scrolled to an in-page anchor myself; its target now sits this far down my viewport", which the board scrolls to only if that spot is hidden: under its header, or within the same clearance of the window's bottom edge or past it (ADR 113 and 119, and "Links inside a stage" below) |
 | `positions` | `{ requestId, positions }` | response to `locate`: per requested ref, `{left, top}` in the frame's viewport coordinates (the element's own client rect), or `null` if the ref no longer resolves. Numbers and null only |
-| `height` | `{ height, view, loaded }` | the height this whole document needs to show with no vertical scrollbar, `view`, its window's height when it measured (see below), and `loaded`, false while its pictures are still coming in. None is sent from a frame with no width, one inside a closed fold say |
+| `height` | `{ height, view, loaded }` | the height this whole document needs to show with no vertical scrollbar, `view`, its window's height when it measured (see below), and `loaded`, false while its pictures are still coming in. None is sent from a frame with no width, one inside a closed fold say. One sent before the first `mode` came is sent again then, and so is an open `modal`: nobody may have been listening |
 | `parts` | `{ parts, steps, headings? }` | where this page's parts (`data-part`) and Show steps (`data-bit`) stand: each a list of `{ top, height }`, in document order and in this document's pixels. Positions alone: the names, and what sits in a `data-own` or `data-hood` element, the board reads from the page it stored. `headings` is there only where no element is a part: the same for each `h1`, `h2` and `h3` with words in it. Sent by any stage that names one or has a heading, with the height report that finds a position changed, and again after each `mode` |
 | `key` | `{ key }` | "this navigation key was pressed while I hold the focus": `ArrowLeft`, `ArrowRight`, `ArrowUp`, `ArrowDown`, `Escape` or `t`. Not sent from a field, a player or an open dialog, with a modifier, or once the page has taken the key itself |
 | `scroll` | `{ top }` | "I am at this offset". Deduplicated on the last reported value |
@@ -3118,9 +3118,9 @@ a `requestId` already in flight for that frame** — never queueing it twice (wh
 the same figure twice) and never answering it twice (a refusal racing the real reply would
 latch failure onto a figure about to be drawn). The id is released once its answer is posted.
 
-The same race exists for `ready` above, unfixed: a stage that announces itself before the
-parent listens is never wired for comment mode, pins or the chrome band. It predates stage
-mermaid and is not closed here.
+The same race exists for everything else a stage says on its own. `ready` is repeated until the
+first `mode` answers it, and that answer has the stage say its height, its parts and an open modal
+again (`test/browser-check-download.mjs`, the board's script held back).
 
 The parent side is a trust boundary, and every rule below is load-bearing:
 

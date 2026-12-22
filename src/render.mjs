@@ -2916,7 +2916,14 @@ export function stageAgentScript(page = null) {
     var data = ev.data;
     if (!data || typeof data !== 'object' || data.cb !== CB || typeof data.type !== 'string') return;
     if (data.type === 'mode') {
-      answered = true;
+      // What was said before the board listened was heard by nobody, and is not said again of
+      // itself: a height only as it changes, an open view only as it opens. A mock left at the
+      // height it starts at would stay cut there, with no bar to scroll it by (applyWhole).
+      if (!answered) {
+        answered = true;
+        if (heightLast !== -1) { heightLast = -1; reportHeight(); }
+        if (modalOpen) post({ type: 'modal', open: true });
+      }
       reportParts(true);
       commentMode = !!data.commentMode;
       // 'sentRefs' widens this message (still 'mode',

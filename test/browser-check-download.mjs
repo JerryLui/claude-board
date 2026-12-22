@@ -58,7 +58,7 @@ import { pathToFileURL } from 'node:url';
 import { sessionToken } from '../src/secret.mjs';
 import { STAGE_MARGIN_RESET } from '../src/round-export.mjs';
 import { MERMAID_SOURCE } from '../src/vendor/mermaid/index.mjs';
-import { runMain, skipFile, waitFor, withTimeout } from './support.mjs';
+import { runMain, skipFile, sleep, waitFor, withTimeout } from './support.mjs';
 import { goBlocks, landingBlocks } from './fixtures/kit-pages.mjs';
 import {
   CHROME, clickAt, copyArchive, evalIn, guardRun, measureTab, openPhone, openTab, postJson, row, scratchDir, startScratchDaemon, withChrome,
@@ -1567,6 +1567,20 @@ async function main() {
         var r = document.querySelector('.strip-shot-current iframe.html-stage').getBoundingClientRect();
         return Math.abs(r.height - 2 - (r.width - 2) * ${STRIP_SHOT_H / STRIP_SHOT_W}) <= 2;
       })()`;
+      // The board's own script held back until the stage has long said its height.
+      const lateTab = await openTab(send, onEvent, heldUrl, cookie, { width: 1280, height: 900, theme: 'light', expr: 'true', prepare: async (sp, sessionId) => {
+        await sp('Fetch.enable', { patterns: [{ urlPattern: '*/ui-*.js' }] });
+        const off = onEvent(msg => {
+          if (msg.method !== 'Fetch.requestPaused' || msg.sessionId !== sessionId) return;
+          off();
+          sleep(1500).then(() => sp('Fetch.continueRequest', { requestId: msg.params.requestId }));
+        });
+      } });
+      await row('a mock drawn before the board\'s script listens is given its own height once it does, not the 320px it starts at', async () => {
+        await lateTab.until(heldDrawn, 'the shown screen drawn at its own height, the script late');
+      });
+      await lateTab.close();
+
       const clickTab = await openTab(send, onEvent, heldUrl, cookie, { width: 1280, height: 900, theme: 'light', expr: 'true' });
       await clickTab.until(heldDrawn, 'the shown screen drawn at its own height');
       await clickTab.evalPage(HOLD_DECODE);
