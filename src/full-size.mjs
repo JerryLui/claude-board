@@ -50,7 +50,7 @@ export const FULL_BARS = `<div class="fs-bar" role="toolbar" aria-label="Full si
 export function fullSizeClient(page) {
   var JUMP_MS = 900, STEERED_MS = 600, NEAR = 60, AIR = 12;
   var st = null, bars = null;
-  var place = page.holdPlace(function () { if (st) st.partUntil = 0; });
+  var place = page.holdPlace(function (ev) { if (st && ev.key !== 'Escape') st.partUntil = 0; });
 
   function all(sel, from) { return [].slice.call(from.querySelectorAll(sel)); }
   function isStrip(host) { return host.classList.contains('strip-block'); }
@@ -117,7 +117,8 @@ export function fullSizeClient(page) {
     return on;
   }
 
-  function goToPart(i) {
+  /** Goes to part `i`, `now` without the way there. */
+  function goToPart(i, now) {
     var host = hostNow(), el = inView(host), part = partsOf(host, el)[i];
     if (!part) return;
     st.part = i;
@@ -125,8 +126,8 @@ export function fullSizeClient(page) {
     st.partUntil = Date.now() + JUMP_MS;
     place.drop();
     var scroller = scrollerOf(host, el);
-    if (scroller) scroller.scrollTo({ top: scroller.scrollTop + part.top - AIR, behavior: 'smooth' });
-    else page.post(frameOf(el), { type: 'part', of: part.of, at: part.at });
+    if (scroller) scroller.scrollTo({ top: scroller.scrollTop + part.top - AIR, behavior: now ? 'instant' : 'smooth' });
+    else page.post(frameOf(el), { type: 'part', of: part.of, at: part.at, now: !!now });
     drawParts();
   }
 
@@ -269,6 +270,8 @@ export function fullSizeClient(page) {
 
   function leave() {
     var was = st, host = hostNow();
+    // Left on the way to a part, the picture comes back at that part and not halfway.
+    if (host && st.part !== null && Date.now() < st.partUntil) goToPart(st.part, true);
     var strip = !!host && isStrip(host), shot = strip ? inView(host) : null;
     var body = host && bodyOf(host);
     var depth = strip ? share(shot, body.getBoundingClientRect().top) : 0;

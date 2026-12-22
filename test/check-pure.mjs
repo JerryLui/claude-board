@@ -783,7 +783,7 @@ check('the comment-mode toggle wears the exact same glyph as the whole-block com
     'the toggle and the whole-block comment button must share the exact same glyph -- one source (COMMENT_ICON), not two spellings of "comment"');
 });
 
-check('ADR.md entry 42: no #round-badge/.round-badge element renders anywhere, on an ordinary board or a page board, and the header names the round only in its phone state line', () => {
+check('ADR.md entry 42: no #round-badge/.round-badge element renders anywhere, on an ordinary board or a page board, and the header names the round only in its phone state line and in the corner menu of a page its post named', () => {
   const ordinary = createBoard({ title: 'AC 12 ordinary', blocks: [{ kind: 'markdown', text: '# hi' }] });
   addRound(ordinary, { blocks: [{ kind: 'markdown', text: '# second round' }] });
   const ordinaryHtml = renderBoardPage(ordinary);
@@ -801,17 +801,22 @@ check('ADR.md entry 42: no #round-badge/.round-badge element renders anywhere, o
   // condensed state. The live scroll-driven transition itself, on a page
   // board, is exercised in test/check-page-board.mjs.
 
-  // The header names no round: the outline does. The one exception is the phone header's state line (ADR.md entry 40), drawn
-  // at 560px and under only, where the header scrolls away with the page.
+  // The header names no round: the outline does. The two exceptions are the phone header's state line (ADR.md entry 40), drawn
+  // at 560px and under only, where the header scrolls away with the page, and the line in the corner menu,
+  // drawn on a named page only, which has no label over its blocks (test/check-kit.mjs).
   const headerMatch = ordinaryHtml.match(/<header class="board-head">[\s\S]*?<\/header>/);
   assert.ok(headerMatch, 'setup failure: no <header class="board-head"> found');
   const phoneLine = /<div class="head-round">[\s\S]*?<\/div>/;
   assert.match(headerMatch[0], phoneLine, 'setup failure: no phone state line found');
-  assert.doesNotMatch(headerMatch[0].replace(phoneLine, ''), /round\s*\d/i,
+  const menuLine = /<div class="corner-round"[\s\S]*?<\/div>/;
+  assert.match(headerMatch[0], menuLine, 'setup failure: no line in the corner menu found');
+  assert.doesNotMatch(headerMatch[0].replace(phoneLine, '').replace(menuLine, ''), /round\s*\d/i,
     'the header itself must name no round by number, at rest (AC 12)');
   const doc = parseHTML(ordinaryHtml);
   assert.equal(resolveComputedProperty(styles, doc.querySelector('.head-round'), true, 'display'), 'none',
     'and the state line that does is drawn on a phone only');
+  assert.equal(resolveComputedProperty(styles, doc.querySelector('.corner-round'), true, 'display'), 'none',
+    'and the menu\'s line not at all on a round that says it over its blocks');
 });
 
 // The waiting signal, src/badge.mjs's own two-

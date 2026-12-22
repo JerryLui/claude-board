@@ -26,11 +26,11 @@ export function fillRow(row, count, at, said, draw) {
 /** Keeps a place on the page while what stands round it settles: `hold(stand, longer)` calls
  * `stand` now and on every frame for a second and a half, and after that for as long as
  * `longer()` says so. It ends when another is held, at `drop()`, or when the reader moves,
- * which `moved` hears of; `on()` is whether nothing has ended the last one. */
+ * which `moved` hears of with the event; `on()` is whether nothing has ended the last one. */
 export function holdPlace(moved) {
   var HOLD_MS = 1500, held = null;
   ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach(function (name) {
-    window.addEventListener(name, function () { held = null; if (moved) moved(); }, { capture: true, passive: true });
+    window.addEventListener(name, function (ev) { held = null; if (moved) moved(ev); }, { capture: true, passive: true });
   });
   return {
     on: function () { return !!held; },

@@ -10,6 +10,7 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { startServer } from '../src/server.mjs';
 import { createBoard, addRound, applySubmit } from '../src/board.mjs';
+import { oneAtATime } from '../src/one-at-a-time.mjs';
 import { makeOutline, OUTLINE_GROUPS_KEY, OUTLINE_KEY, outlineBootScript } from '../src/outline.mjs';
 import { renderBoardPage, renderRoundSection, groupCommentsByBlock } from '../src/render.mjs';
 import { boardVersionOf } from '../src/browser-stream.mjs';
@@ -390,7 +391,7 @@ async function main() {
     document.defaultView.localStorage = kept;
     const made = new Function('document', 'window', 'location', 'EventSource', `return (${makeOutline.toString()});`)(document, document.defaultView, { protocol: 'http:' }, undefined);
     const resized = [];
-    const it = made({ keys: { slim: OUTLINE_KEY, groups: OUTLINE_GROUPS_KEY }, beside: 1000, kept: true, url: '/x', board: a, go() {}, spots: () => [], clear: () => 0, scrollTo() {}, resized: () => resized.push(1) });
+    const it = made({ keys: { slim: OUTLINE_KEY, groups: OUTLINE_GROUPS_KEY }, beside: 1000, kept: true, url: '/x', oneAtATime, board: a, go() {}, spots: () => [], clear: () => 0, scrollTo() {}, resized: () => resized.push(1) });
     const slim = () => document.documentElement.getAttribute('data-outline') === 'slim';
     const seen = [];
     for (const act of [() => it.shrink(true), () => it.shrink(false), () => it.shrink(true), () => click(outline(document).querySelector('button.outline-shrink')), () => it.shrink(false)]) {
@@ -458,12 +459,16 @@ async function main() {
     const board = createBoard({ title: 'Shed', blocks: [PICK] });
     addRound(board, { title: 'Shed: a question', blocks: [note('The yard', { title: 'What we know' }), PICK] });
     const document = loadBoard(renderBoardPage(board));
+    const moves = [];
+    // The part stands a little over 300px down the stand-in's page: in the window, under no bar.
+    Object.assign(document.defaultView, { innerHeight: 800, scrollTo: to => moves.push(to) });
+    document.defaultView.dispatchEvent(new StandInEvent('scroll'));
     const seen = () => [document.querySelector('.round-current').classList.contains('asks-lead'), outline(document).querySelectorAll('.outline-part.is-on').map(p => p.textContent)];
     assert.deepEqual(seen(), [true, ['What we know']]);
     click(document.querySelectorAll('button.ask-step')[1]);
     assert.deepEqual(seen(), [false, []]);
     click(outline(document).querySelector('button.outline-part'));
-    assert.deepEqual(seen(), [true, ['What we know']]);
+    assert.deepEqual([seen(), moves.length], [[true, ['What we know']], 1], 'marked at once: a page already at its top does not scroll');
   });
 
   await check('a day of another year than the newest round\'s carries its year', () => {

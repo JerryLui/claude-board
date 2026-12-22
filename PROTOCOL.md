@@ -2819,7 +2819,7 @@ from anything else that might postMessage this window (an extension, devtools, a
 
 | type | payload | meaning |
 | --- | --- | --- |
-| `ready` | — | listeners attached. Sent once, unconditionally, at the end of the agent script; a stage given the page kit repeats it until its first `mode` arrives, since it can run before the board's own script listens |
+| `ready` | — | listeners attached. Sent at the end of the agent script, and again every 150 ms, for 12 seconds at most, until the first `mode` arrives, since the stage can run before the board's own script listens |
 | `hover` | `{ ref, tag, text }` | innermost element under the cursor, or `ref: null` on mouseout. The stage also applies its own outline locally |
 | `click` | `{ ref, tag, text, time? }` | step path plus **raw** tag/text, never a composed hint. On a `<video>`, `text` is its identity (`aria-label`, else `title`, else empty) and `time` the whole second it shows |
 | `link` | `{ url }`, `{ top }` or `{ top, scrolled: true }` | `{ url }`: "the reviewer clicked this `http`/`https` address inside me", which the board opens in a new tab. `{ top }`, no `url`: "the reviewer clicked an in-page anchor I have nothing of my own to scroll to; its target sits this far down my viewport", which the board scrolls itself to. `{ top, scrolled: true }`: "I scrolled to an in-page anchor myself; its target now sits this far down my viewport", which the board scrolls to only if that spot is hidden: under its header, or within the same clearance of the window's bottom edge or past it (ADR 113 and 119, and "Links inside a stage" below) |
@@ -2932,7 +2932,7 @@ the parent cannot observe it short of being told.
 | `diagrams` | `{ requestId, svgs }` | response to `mermaid`: one entry per requested source, in the same order — the rendered SVG as a string, or `null` for one the board could not draw |
 | `kit` | `{ faces }` | Inter, as the board's own `@font-face` rules, sent to a named round's stage when it announces itself: a sealed frame loads no font, and one message per frame is lighter than a copy in every `srcdoc` |
 | `full` | `{ on }` | "you are the picture at full size", or no longer. While it is on, and the page has two parts or more, the stage keeps up and down from scrolling it, since the board answers them with `part` |
-| `part` | `{ of, at }` | "scroll to this part": the place `at` in the last report's `parts` or `headings`, `of` saying which. The stage scrolls whatever box of its own holds it, an inner pane included, and never the board |
+| `part` | `{ of, at, now? }` | "scroll to this part", at once with `now` (full size was left on the way there): the place `at` in the last report's `parts` or `headings`, `of` saying which. The stage scrolls whatever box of its own holds it, an inner pane included, and never the board |
 | `show` | `{ step, hood }` | "show this one step alone", or the whole page again at `step: null` (below) |
 
 `scroll` and `height` are the two bidirectional types on this channel: inbound, `height` asks for
@@ -3068,8 +3068,8 @@ new tab. It is a trust boundary like every other handler here:
   the gesture, and Chrome's own hover bubble already names the target. That click also gives the
   ancestor document its user activation, which is what keeps the open out of the popup blocker.
   The callback token is a fixed literal, so a stage's own script can post a `link` with no
-  reviewer gesture behind it: it opens nothing unless the page's focus is in that very frame, so a
-  press elsewhere on the board lends it nothing.
+  reviewer gesture behind it: it opens nothing unless the page's focus is in that very frame. A frame
+  that takes the focus by its own script, within the seconds a press on the board lends, can open one tab.
   `SECURITY.md`, "The one outbound path a stage has", carries the risk this accepts.
 
 A `link` with no `url` goes to `handleStageAnchor` instead, which scrolls the board and opens

@@ -12,7 +12,7 @@ import { buildRoundPushPayload, buildSubmittedPushPayload } from '../src/server.
 import { styles } from '../src/styles.mjs';
 import { StandInEvent, StandInHistory, StandInLocalStorage, parseHTML, resolveComputedProperty } from './dom-stand-in.mjs';
 import { sentAnswer, withSendClock } from './send-clock.mjs';
-import { check, flush, pageHarness, runMain, waitFor } from './support.mjs';
+import { check, connectStream, flush, pageHarness, runMain, waitFor } from './support.mjs';
 
 const { loadBoard, loadBoardWithEventSource, click, answerSingle, deferBlock, withFetchCapture, enableCommentMode } = await pageHarness();
 
@@ -407,6 +407,27 @@ async function main() {
       const { es } = loadBoardWithEventSource(renderBoardPage(board), { location });
       es.dispatch('round', JSON.stringify(buildRoundPushPayload(board, 1, 'amend', amendRound(board, { blocks: [{ ...NOTE, id: board.blocks[0].id, page: named }] }).blockIds)));
       assert.equal(location.count, reloads, `${was} named ${named}`);
+    }
+  });
+
+  await check('an amend missed while the stream was down that only names the page reads it again on the reconnect, and a reconnect that missed no name does not', async () => {
+    const original = { fetch: globalThis.fetch, parser: globalThis.DOMParser };
+    globalThis.DOMParser = class { parseFromString(text) { return parseHTML(text); } };
+    try {
+      for (const [named, reloads] of [['go', 1], [null, 0]]) {
+        const board = boardOf([NOTE, pick('Build it?', { action: 'fire' })]);
+        const location = { protocol: 'http:', count: 0, reload() { this.count++; } };
+        const { es } = loadBoardWithEventSource(renderBoardPage(board), { location });
+        amendRound(board, { blocks: [{ ...NOTE, id: board.blocks[0].id, ...(named ? { page: named } : {}) }] });
+        let reads = 0;
+        globalThis.fetch = async url => { if (String(url).endsWith('?stages=held')) reads++; return { ok: true, status: 200, text: async () => renderBoardPage(board) }; };
+        connectStream(es, 'another version');
+        await flush();
+        assert.deepEqual([reads, location.count], [1, reloads], String(named));
+      }
+    } finally {
+      globalThis.fetch = original.fetch;
+      globalThis.DOMParser = original.parser;
     }
   });
 

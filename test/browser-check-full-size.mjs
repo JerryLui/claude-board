@@ -257,6 +257,31 @@ async function main() {
         } finally { await tab.close(); }
       });
 
+      await row('Esc while a mock is still on its way to a part comes back with that part at its top', async note => {
+        const tab = await open(`${origin}/b/${boardId}`, wide);
+        try {
+          for (const delay of [0, 120, 300]) {
+            await press(tab, '.is-asked .ask-full');
+            await middle(tab);
+            await waitFor(async () => (await inMock('Rows', 'innerWidth')) > 1000, { what: 'the mock at full size' });
+            await inMock('Rows', `window.scrollTo({ top: 0, behavior: 'instant' })`);
+            await settle(tab, now => now.part === 'Rows', 'the mock at its top');
+            await key(tab, 'ArrowDown');
+            await key(tab, 'ArrowDown');
+            await key(tab, 'ArrowDown');
+            const { part } = await read(tab);
+            assert.equal(part, 'Part 3', 'setup: the third part is asked for');
+            await new Promise(res => setTimeout(res, delay));
+            await pressKey(tab, 'Escape');
+            await waitFor(async () => (await inMock('Rows', 'innerWidth')) < 1000, { what: 'the mock back beside its question' });
+            await new Promise(res => setTimeout(res, 400));
+            const back = await inMock('Rows', TOP);
+            note(`Esc ${delay} ms on: ${back[0]} ${back[1]}px down`);
+            assert.deepEqual([back[0], Math.abs(back[1] - 12) <= 2], ['Part 3', true]);
+          }
+        } finally { await tab.close(); }
+      });
+
       await row('a part follows the reader\'s own wheel, and a text keeps its place both ways', async () => {
         const tab = await open(`${origin}/b/${boardId}`, wide);
         const top = `(function () { var p = document.querySelector('.is-asked .ask-picture.is-shown'), at = p.getBoundingClientRect().top; return [].slice.call(p.querySelectorAll('p:not(.ask-picture-name), h2')).map(function (e) { return [e.textContent.slice(0, 12), Math.round(e.getBoundingClientRect().top - at)]; }).filter(function (e) { return e[1] > -5; })[0]; })()`;

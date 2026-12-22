@@ -1904,6 +1904,7 @@ export function stageAgentScript(page = null) {
   // stylesheets, one palette" already documents for HOVER_CLASS -- two
   // separate documents, one name).
   var SENT_CLASS = 'cb-anchor-sent';
+  var answered = false;
   var commentMode = false;
   var hovered = null;
   var styleInjected = false;
@@ -2588,12 +2589,28 @@ export function stageAgentScript(page = null) {
   function setFullSize(on) {
     if (on === fullSize) return;
     fullSize = on;
+    if (on) landing = null;
     reportParts(true);
   }
-  function goToPart(of, at) {
+  function goToPart(of, at, now) {
+    if (now && strayed) return;
+    strayed = false;
     var el = (of === 'parts' ? marked('data-part') : headings())[at];
-    if (el) bringTo(frameScrollBoxes(el), el.getBoundingClientRect().top - 12, 'smooth');
+    landing = now && el ? { el: el, until: Date.now() + LANDING_MS } : null;
+    if (el) bringTo(frameScrollBoxes(el), el.getBoundingClientRect().top - 12, now ? 'instant' : 'smooth');
   }
+  // The part full size was on its way to as the reader left it keeps the top while this frame takes
+  // its old size, a moment later: Chrome puts the smooth scroll it broke off back where that stood. A
+  // reader who moved on their own since the board asked for the part keeps the place they took.
+  var LANDING_MS = 1000, landing = null, strayed = false;
+  function keepLanded() {
+    if (landing && Date.now() < landing.until) bringTo(frameScrollBoxes(landing.el), landing.el.getBoundingClientRect().top - 12, 'instant');
+  }
+  window.addEventListener('resize', keepLanded);
+  document.addEventListener('scroll', keepLanded, true);
+  ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach(function (name) {
+    document.addEventListener(name, function (ev) { if (ev.key !== 'Escape') { landing = null; strayed = true; } }, { capture: true, passive: true });
+  });
 
   // A navigation key pressed while this frame holds the focus: the board's own listener
   // never hears it. Not from a field or a player, which use these keys themselves, nor
@@ -2893,6 +2910,7 @@ export function stageAgentScript(page = null) {
     var data = ev.data;
     if (!data || typeof data !== 'object' || data.cb !== CB || typeof data.type !== 'string') return;
     if (data.type === 'mode') {
+      answered = true;
       reportParts(true);
       commentMode = !!data.commentMode;
       // 'sentRefs' widens this message (still 'mode',
@@ -2928,7 +2946,7 @@ export function stageAgentScript(page = null) {
     if (kit && (data.type === 'kit' || data.type === 'show')) { kit.take(data); return; }
     if (data.type === 'full') { setFullSize(data.on === true); return; }
     if (data.type === 'part') {
-      if (Number.isInteger(data.at)) goToPart(data.of, data.at);
+      if (Number.isInteger(data.at)) goToPart(data.of, data.at, data.now === true);
       return;
     }
     if (data.type === 'scroll') {
@@ -3065,8 +3083,19 @@ export function stageAgentScript(page = null) {
     new MutationObserver(reportModal).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] });
   }
   window.addEventListener('resize', reportModal);
-${page ? `  kit = (${kitClient.toString()})(post, marked, (${graphDrawing.toString()})(${JSON.stringify(GRAPH_SPACING)}), function () { if (commentMode) setCommentStops(true); });
-` : ''}  post({ type: 'ready' });
+${page ? `  kit = (${kitClient.toString()})(marked, (${graphDrawing.toString()})(${JSON.stringify(GRAPH_SPACING)}), function () { if (commentMode) setCommentStops(true); });
+` : ''}  // The board's own script is deferred and this one is not, so the first word may find nobody
+  // listening: it is said again until the board answers with the mode. Unanswered, this page would
+  // take no comment, and the board would not know of a full-size view open in it.
+  var askedTimes = 0, asking = 0;
+  post({ type: 'ready' });
+  if (!answered && typeof setInterval === 'function') {
+    asking = setInterval(function () {
+      if (answered || ++askedTimes > 80) { clearInterval(asking); return; }
+      post({ type: 'ready' });
+    }, 150);
+    if (asking && typeof asking.unref === 'function') asking.unref();
+  }
 })();</script>`;
 }
 
@@ -3180,13 +3209,9 @@ export function stageCarriesMermaid(html) {
  *    parse; giving up releases every claim so the figures read as their own raw
  *    source rather than staying claimed forever.
  *
- * The same race exists, unfixed, for `stageAgentScript`'s own `ready` message
- * one function up -- a stage that announces itself before the parent listens is
- * never wired for comment mode, pins or the chrome band. It predates this and
- * is not this function's to fix; a shared handshake would not close it either,
- * since a parent broadcast can land on the `about:blank` window a `srcdoc`
- * frame holds before its own navigation commits. The honest fix there is the
- * same one used here, applied to that script. */
+ * `stageAgentScript`'s own `ready` runs the same race and repeats itself the same way. A
+ * word from the board first would not close it: that can land on the `about:blank` window a
+ * `srcdoc` frame holds before its own navigation commits. */
 export function stageMermaidPrelude() {
   return `<script src="${MERMAID_ASSET}"></script><script>(function () {
   var CB = 'cb-stage', pending = {}, seq = 0, config = {}, timer = null, ticks = 0;

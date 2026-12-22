@@ -326,6 +326,21 @@ check('an amend that turns the round into a go page leaves a picture open, and t
   assert.deepEqual([p.on(), location.count], [false, 1]);
 });
 
+check('Esc on the way to a part puts the mock at that part at once; one the reader moved in since stays where they took it', () => {
+  for (const [strays, moves] of [[false, ['smooth', 'instant']], [true, ['smooth']]]) {
+    const p = open(boardOf([DESIGNS]));
+    p.full('Covers');
+    const doc = p.frame().contentDocument, seen = [];
+    doc.documentElement.setAttribute('data-standin-scroll-height', '4000');
+    doc.documentElement.setAttribute('data-standin-client-height', '800');
+    doc.documentElement.scrollTo = to => seen.push(to.behavior);
+    p.inFrame('ArrowDown');
+    if (strays) doc.body.dispatchEvent(new StandInEvent('wheel'));
+    p.inFrame('Escape');
+    assert.deepEqual([p.on(), seen], [false, moves], strays ? 'moved since' : 'on the way');
+  }
+});
+
 check('nothing opens or moves while Show is open', () => {
   const p = open(boardOf([{ ...mock('<header data-part="Top" data-bit="Top"><h1>Go</h1></header>'), page: 'go' }, STRIP]));
   click(p.document.querySelector('button#show-open'));

@@ -350,6 +350,8 @@ export function makeOutline(opts) {
     var on = null;
     var spots = opts.spots().filter(function (s) { return !s.show; });
     spots.forEach(function (s) { if (s.top <= line) on = plain(s.name); });
+    // Under a page's own head the first part is the one in view, though it has yet to reach the line.
+    if (on === null && spots.length && spots[0].top < window.innerHeight) on = plain(spots[0].name);
     var end = window.innerHeight + window.pageYOffset >= root.scrollHeight - 4;
     if (end && window.pageYOffset > 0 && spots.length) on = plain(spots[spots.length - 1].name);
     buttons.forEach(function (b) {
@@ -364,7 +366,7 @@ export function makeOutline(opts) {
   function toPart(name) {
     function find() { return opts.spots().filter(function (s) { return plain(s.name) === name; })[0]; }
     var spot = find();
-    if (spot && spot.show) { spot.show(); spot = find(); }
+    if (spot && spot.show) { spot.show(); spy(); spot = find(); }
     wanted = spot ? null : name;
     if (spot) opts.scrollTo(spot.top);
   }

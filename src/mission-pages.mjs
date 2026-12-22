@@ -10,17 +10,17 @@ import { stageMarks } from './stage-marks.mjs';
 
 const FENCED_GRAPH = /<pre class="mermaid">/g;
 
-/** The pictures and parts of one round's top-level `blocks`, in display order, `page` being
- * what the round reads as (`nameOfRound`).
+/** The pictures and parts of one round's top-level `blocks`, in display order, `named` whether
+ * its post named it a go page or a landing (`nameOfRound`).
  *
  * A picture is `{ name, block }`, `block` the id of the block holding it: a diagram, a
  * rendered option or compare side, a question's `today`, a titled stage beside a question or
- * on its own, but not one that is the page itself (a go page's, a landing's, one marking
+ * on its own, but not one that is the page itself (a named round's, one marking
  * parts); or `{ name, block, at }`, the screen `at` of a strip, the figure or loose graph `at`
  * of a stage or the graph `at` drawn in a text, from 1. One nobody named is numbered by what
  * it is ("Graph 2"), and a name the round already has takes a number too ("Today 2"). A part
  * is a name: a stage's own parts, or the title of a block that is no stage. */
-function roundContents(blocks, page) {
+function roundContents(blocks, named) {
   const pictures = [];
   const parts = [];
   const unnamed = { Graph: 0, Picture: 0 };
@@ -43,7 +43,7 @@ function roundContents(blocks, page) {
     if (b.kind === 'html') {
       const names = stageMarks(b);
       if (topLevel) parts.push(...names.parts.map(p => p.name));
-      const whole = b.title && !(topLevel && (page || names.parts.length));
+      const whole = b.title && !(topLevel && (named || names.parts.length));
       if (whole) add(b.title, b.id);
       names.figures.forEach((f, i) => { if (!whole || f.name !== b.title) add(f.name || numbered('Graph'), b.id, i + 1); });
     }
@@ -88,7 +88,7 @@ export function roundFacts(rounds, blocks, questions, session) {
       answered: r.status === 'sent',
       waiting: roundWantsAnswer(r, questions),
       owed: owed.has(r),
-      ...roundContents(byRound.get(r.n), name.page),
+      ...roundContents(byRound.get(r.n), name.named),
     };
   });
 }

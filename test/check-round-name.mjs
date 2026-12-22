@@ -213,6 +213,15 @@ async function main() {
     assert.deepEqual(picturesOf([{ ...stage, title: undefined }, note(`First\n\n${fence}\n\nthen\n\n${fence}`), { kind: 'html', title: 'The yard', html: '<p>yard</p>' }]),
       [...inside, ['Graph 3', 1, 1], ['Graph 4', 1, 2], ['The yard', 2, undefined]]);
   });
+
+  await check('a titled mock on a page only read as a go page or a landing is a picture; on one its post named, it is the page', () => {
+    for (const [title, page, pictures] of [['Shed: ready to build', null, ['The yard']], ['Shed: landing brief', null, ['The yard']], ['Shed', 'go', []], ['Shed', 'landing', []]]) {
+      const board = createBoard({ title, blocks: [{ kind: 'html', title: 'The yard', html: '<p>yard</p>', ...(page ? { page } : {}) }, note('Built')] });
+      writeBoard(board, home);
+      const [round] = boardSummaries(home).find(s => s.id === board.id).rounds;
+      assert.deepEqual([round.page !== null, round.pictures.map(p => p.name)], [true, pictures], `${title}, ${page}`);
+    }
+  });
 }
 
 await runMain('check-round-name', main, {
