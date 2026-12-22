@@ -213,14 +213,15 @@ a landing, with a number, a short note after a comma or one in brackets behind i
 2, your preview`). `named` is true only for a stored `page`, so a reader can tell the two apart.
 
 `missionPages(mission, summaries)` (`src/mission-pages.mjs`) reads every round of every board a
-mission links, each once, as `{ go, landings, pictures, questions, rounds }`. A round there has
+mission links, each once, as `{ go, landings, landingCount, pictures, questions, rounds }`. A round there has
 `board`, `n`, `href` (`/b/<board>#round:<n>`), `title`, `postedAt`, `sentAt`, `page`, `named`,
 `asks`, `open`, `answered`, `waiting`, `owed`, `pictures` (`[{ name, block, at? }]`) and `parts`
 (`[name]`). `waiting` is a round still open that asks; `owed` one of those whose answer is owed, its
 session's newest on the board or one a hand-over reopened (`owedRounds`, `src/badge.mjs`).
 `go` is the newest go page; `landings` run oldest first, each with `landing`, its number in the
 mission, and `brief`, its number in that landing: a brief whose title is numbered 2 or up, or one
-posted before the last landing on the same work got its yes, belongs to that landing. A part is a
+posted before the last landing on the same work got its yes, belongs to that landing. `landingCount`
+is how many landings those briefs are of. A part is a
 stage's `data-part` or the title of a block that is no stage. A picture is a strip's shot, a
 diagram, a rendered option or compare side, a titled stage beside a question, or a `figure` with an
 `aria-label` in a stage, whose name ends at the label's first full stop. `block` is the block
@@ -2086,7 +2087,7 @@ Each view here also carries where its pages are, off its boards' rounds, and wit
 
 ```
 pages = { go, landing,             // `/b/<board>#round:<n>` of its go page and latest landing, else null
-          landings,                // how many landings it has
+          landings,                // how many landings it has, a landing's later briefs not counted
           opens }                  // { board, round } opening the mission goes to, the owed round that
                                    // has waited longest on the PM; null while it waits on none
 marks = [ { name: 'Questions' | 'Go page' | 'Build' | 'Landing',

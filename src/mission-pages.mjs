@@ -109,14 +109,15 @@ function numberLandings(found) {
 }
 
 /** Every page of `mission`, read from the board `summaries` handed in, which `boardSummaries`
- * makes and which may hold any other board too: `{ go, landings, pictures, questions, rounds }`.
+ * makes and which may hold any other board too: `{ go, landings, landingCount, pictures,
+ * questions, rounds }`.
  *
  * `rounds` is each round of each board the mission links, once, in the order they were
  * posted: `{ board, n, href, title, postedAt, sentAt, page, named, open, answered, waiting,
  * owed, asks, pictures, parts }`. The rest pick from it: `go` its newest go page or null,
- * `landings` its landings oldest first with `landing` and `brief` (`numberLandings`), so the
- * last is the latest and their number the count, `questions` the rounds that ask and are
- * neither, and `pictures` every picture with the `board` and `n` of its round and an `href`
+ * `landings` every brief of its landings, oldest first, with `landing` and `brief`
+ * (`numberLandings`), so the last is the latest, `landingCount` how many landings those briefs
+ * are of, `questions` the rounds that ask and are neither, and `pictures` every picture with the `board` and `n` of its round and an `href`
  * that shows the picture itself (src/picture-link.mjs). A board linked to no mission reads
  * the same way as `{ boards: [{ id }] }`. */
 export function missionPages(mission, summaries) {
@@ -143,9 +144,11 @@ export function missionPages(mission, summaries) {
     },
   }))).sort((a, b) => Date.parse(a.entry.postedAt) - Date.parse(b.entry.postedAt));
   const rounds = found.map(f => f.entry);
+  const landings = numberLandings(found.filter(f => f.entry.page === 'landing'));
   return {
     go: rounds.findLast(r => r.page === 'go') ?? null,
-    landings: numberLandings(found.filter(f => f.entry.page === 'landing')),
+    landings,
+    landingCount: new Set(landings.map(r => r.landing)).size,
     pictures: rounds.flatMap(({ board, n, pictures }) => pictures.map(p => ({ ...p, board, n, href: `/b/${board}${pictureFragment(n, p)}` }))),
     questions: rounds.filter(r => r.asks && !r.page),
     rounds,

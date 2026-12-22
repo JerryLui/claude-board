@@ -101,10 +101,9 @@ export function outlineModel(view, pages, { title = '' } = {}) {
     entries: goes.slice(0, -1).reverse().map(r => entryOf(r, 'Earlier go page')),
   });
 
-  const count = new Set(landings.map(r => r.landing)).size;
-  add('landing', count > 1 ? 'Landings' : 'Landing', landings, landings.length === 1
+  add('landing', pages.landingCount > 1 ? 'Landings' : 'Landing', landings, landings.length === 1
     ? { entry: landings[0], note: dayOf(landings[0].postedAt) }
-    : { note: count > 1 ? String(count) : `${landings.length} briefs`, entries: landings.length ? landingEntries(landings) : [] });
+    : { note: pages.landingCount > 1 ? String(pages.landingCount) : `${landings.length} briefs`, entries: landings.length ? landingEntries(landings) : [] });
 
   const pictured = rounds.filter(r => r.pictures.length);
   const pictures = noted([...pictured].reverse().flatMap(r => r.pictures.map(p => ({ ...p, round: r }))));

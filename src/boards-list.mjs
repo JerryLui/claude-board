@@ -41,7 +41,7 @@ function finishedAt(m) {
 function missionLine(m, view, boards) {
   const finished = !view || view.view === 'released';
   const pages = missionPages(m, boards);
-  const { go, landings, rounds } = pages;
+  const { go, landings, landingCount, rounds } = pages;
   const owed = view ? openingRound(view, pages) : null;
   return {
     kind: 'mission',
@@ -54,7 +54,7 @@ function missionLine(m, view, boards) {
     activeAt: boards.reduce((max, b) => (stamp(b) > max ? stamp(b) : max), '') || String(m.updatedAt ?? ''),
     go,
     landing: landings.at(-1) ?? null,
-    landings: landings.length,
+    landings: landingCount,
     round: owed || rounds.at(-1) || null,
     boards: boards.map(b => b.id),
     names: [['Name', m.key], ['Folder', m.cwd], ...boards.flatMap(b => [['Folder', b.cwd], ['Session', b.thread]])],

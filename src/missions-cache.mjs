@@ -85,7 +85,7 @@ function withPages(view, stored) {
   return {
     ...view,
     pages: {
-      go: pages.go?.href ?? null, landing: pages.landings.at(-1)?.href ?? null, landings: pages.landings.length,
+      go: pages.go?.href ?? null, landing: pages.landings.at(-1)?.href ?? null, landings: pages.landingCount,
       opens: opens && { board: opens.board, round: opens.n },
     },
     ...(view.track ? {} : { marks: missionMarks(view, pages) }),
