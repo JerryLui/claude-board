@@ -681,11 +681,24 @@ function flowTipOn(e) {
   flowTipFor = mark;
   tip.textContent = mark.getAttribute('data-tip');
   tip.hidden = false;
-  if (!mark.getBoundingClientRect) return;
-  var at = mark.getBoundingClientRect();
+  if (mark.getBoundingClientRect) flowTipPlace(tip, mark.getBoundingClientRect());
+}
+
+function flowTipPlace(tip, at) {
   var room = document.documentElement.clientWidth - tip.offsetWidth - 8;
   tip.style.left = Math.max(8, Math.min(at.left + at.width / 2 - tip.offsetWidth / 2, room)) + 'px';
   tip.style.top = (at.top - tip.offsetHeight - 9 < 8 ? at.bottom + 9 : at.top - tip.offsetHeight - 9) + 'px';
+}
+
+// The tip stands in the window and its mark scrolls: it goes with the mark, and is hidden while
+// the mark is out of the window or under what stands over the page.
+function flowTipFollow() {
+  var tip = flowTip();
+  if (!tip || !flowTipFor) return;
+  var at = flowTipFor.getBoundingClientRect();
+  var top = document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2);
+  tip.hidden = !flowTipFor.contains(top);
+  if (!tip.hidden) flowTipPlace(tip, at);
 }
 
 (function () {
@@ -697,7 +710,7 @@ function flowTipOn(e) {
   mount.addEventListener('mouseleave', flowTipOff);
   mount.addEventListener('focusin', flowTipOn);
   mount.addEventListener('focusout', flowTipOff);
-  mount.addEventListener('scroll', flowTipOff, true);
+  document.addEventListener('scroll', flowTipFollow, { capture: true, passive: true });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') flowTipOff(); });
 })();
 `;
