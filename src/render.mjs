@@ -45,7 +45,7 @@ import { ROUND_DOWNLOAD_BUTTON, HEAD_DOWNLOAD_BUTTON, MENU_DOWNLOAD_BUTTON, STAG
 import { MAX_IMAGE_BYTES, megabytes } from './post-limit.mjs';
 import { IMAGE_NAME } from './images.mjs';
 import { themeBootScript, themeToggle } from './theme.mjs';
-import { boardPages, OUTLINE_BUTTON, outlineBootScript, outlineMarkup, outlineModel, outlineShell, pageMark } from './outline.mjs';
+import { boardPages, OUTLINE_BUTTON, outlineBootScript, outlineMarkup, outlineModel, outlineShell, namedMark } from './outline.mjs';
 import { resolveComments, stripDaemonOnly } from './board.mjs';
 import { buildSteps, stepsToPath, pathToSteps, resolveSteps, videoIdentity, videoSecond } from './anchor.mjs';
 import { kitStyle, kitClient, STAGE_KEYS } from './kit.mjs';
@@ -3937,7 +3937,7 @@ ${outlineShell(initialOutline)}
     <div class="board-head-title">
       <a class="back-to-index" href="/" aria-label="Home" title="Home">${markSvg(30)}</a>
       <div class="board-head-ident">
-        ${pageMark('go')}${pageMark('landing')}
+        ${namedMark('go')}${namedMark('landing')}
         <h1>${escHtml(board.title || 'Untitled board')}</h1>
         <div class="meta">${escHtml(board.thread)} · ${escHtml(board.id)}</div>
         <div class="head-round"><span class="head-round-label">${escHtml(roundPageLabel(initialRoundInView, (initialRound && initialRound.title) || ''))}</span><span class="head-round-state">${escHtml(roundMeta.text)}</span></div>

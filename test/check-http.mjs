@@ -907,26 +907,10 @@ async function main() {
     const emptyRes = await (await fetch(`${base}/api/search?q=${encodeURIComponent('completely-unrelated-xyz')}`)).json();
     assert.equal(emptyRes.results.filter(r => r.boardId === posted.boardId).length, 0);
 
-    // The index UI is a FILTER over the session list, not a second view of the
-    // full-text results above: `GET /boards` matches on session identity only (title,
-    // project folder, cwd, thread id) and narrows the thread rows in place. The
-    // full-text surface asserted above lives entirely at /api/search.
-    const uiHtml = await (await fetch(`${base}/boards?q=${encodeURIComponent('checkout redesign')}`)).text();
-    assert.ok(uiHtml.includes(`data-thread-id="${posted.thread}"`), 'a query matching a session title must leave that session in the filtered list');
-    assert.ok(uiHtml.includes(`href="/b/${posted.boardId}"`), 'the surviving row must still link to the board');
-    assert.ok(!uiHtml.includes('Should we ship the checkout redesign?'), 'the index must NOT render block-level result cards any more -- what was asked inside a session is /api/search\'s answer, not this list\'s');
+    // The Boards view's own search is test/check-boards-list.mjs's.
 
-    // ...and identity-only means identity-only: a phrase that appears only INSIDE
-    // the board (this one is the answer note) is a hit at /api/search and must not
-    // be one here. Ablation: restore the old searchBoards call behind GET /boards and
-    // this row comes back.
-    const insideHtml = await (await fetch(`${base}/boards?q=${encodeURIComponent('validated in staging')}`)).text();
-    assert.ok(!insideHtml.includes(`data-thread-id="${posted.thread}"`), 'matching on a board\'s CONTENTS must not filter the session list -- the box names sessions, not what was said in them');
-    assert.ok(insideHtml.includes('No sessions match'), 'a query that matches no session must say so, rather than falling back to the empty-store message');
-
-    // ...and the box a REAL browser uses to get here must actually submit. Every
-    // assertion above fetches `/boards?q=` directly, which is not what a user does and does
-    // not feel the CSP at all -- under `form-action 'none'` the whole search UI was
+    // The search box a real browser submits: fetching `/boards?q=` does not feel the CSP --
+    // under `form-action 'none'` the whole search UI was
     // dead in the browser ("violates the following Content Security Policy directive")
     // while all of the above still passed. Ablation: put 'none' back on GET /boards and this
     // check fails (along with the per-path form-action assertion further down).
@@ -2452,10 +2436,9 @@ async function main() {
       assert.ok((await searchRes.json()).results.length > 0);
 
       // L4: the corrupt file is logged once each time it is parsed, so the warning count
-      // is a direct count of its parses. One here: the page's list and Boards-tab count and
+      // is a direct count of its parses. One here: the page's list and
       // the separate /api/search request all read the board summaries (src/store.mjs),
-      // which parse a file once per change of it. A query changes nothing: the filter reads
-      // what buildThreadIndex already extracted.
+      // which parse a file once per change of it, a query included.
       const indexWarnings = warnings.filter(w => w.includes('b_deadbe11.json'));
       assert.equal(indexWarnings.length, 1, `GET /boards?q= and /api/search must parse the changed file once between them, got ${indexWarnings.length} parses`);
     } finally {
@@ -2579,12 +2562,12 @@ async function main() {
     }
   });
 
-  await check('every HTML response (Flow, Boards, a track page, a board) refuses to be framed and carries a deny-by-default CSP that names no external host', async () => {
+  await check('every HTML response (Flow, Boards, a front page, a board) refuses to be framed and carries a deny-by-default CSP that names no external host', async () => {
     // The index sorts live-first then newest, so a board posted through a CSRF hole is
     // deterministically the top row, with an attacker-chosen cwd as its label -- one
     // clickjacked click from loading a board whose html stage runs at this origin.
     assert.equal((await rawRequest(port, 'POST', '/api/mission/FRAMED', { headers: writeHeaders(SECRET), body: JSON.stringify({ title: 'Framed' }) })).status, 200);
-    for (const pathName of ['/', '/boards', '/flow', '/track/FRAMED', `/b/${boardId}`]) {
+    for (const pathName of ['/', '/boards', '/flow', '/track/FRAMED/front', `/b/${boardId}`]) {
       const r = await fetch(`${base}${pathName}`);
       assert.equal(r.headers.get('x-frame-options'), 'DENY', `${pathName} must not be framable`);
       assert.equal(r.headers.get('cross-origin-opener-policy'), 'same-origin', `a page that opens ${pathName} must not keep a handle on it`);
@@ -3080,7 +3063,7 @@ async function main() {
     ...['ensure', 'pause', 'resume', 'reset', 'settings', 'preview', 'notifyTest', 'forward', 'restart'].map(a => `POST /api/pomodoro/${a}`),
     ...['watch', 'unwatch', 'beat'].map(a => `POST /api/stream/:id/${a}`),
     ...['order', 'recheck'].map(a => `POST /api/mission/:key/${a}`),
-    'POST /api/mission/:key/step/:id/done', 'POST /api/session/:id/order', 'POST /api/store/prune',
+    'POST /api/mission/:key/step/:id/done', 'POST /api/store/prune',
   ]);
   const SECRET_READ_ROUTES = /^GET \/api\/(board\/:id\/(wait|read)|binding|mission\/:key)\b/;
   const OPEN_ON_LOOPBACK = /^GET \/(api\/health|signin\/)/;
@@ -3328,13 +3311,13 @@ async function main() {
     }
   });
 
-  await check('the session cookie opens every page (Flow, Boards, a track page, a board) from here and none from another site, whatever the tap cookie beside it opens', async () => {
+  await check('the session cookie opens every page (Flow, Boards, a front page, a board) from here and none from another site, whatever the tap cookie beside it opens', async () => {
     assert.equal((await rawRequest(port, 'POST', '/api/mission/TRACKED', { headers: writeHeaders(SECRET), body: JSON.stringify({ title: 'Tracked' }) })).status, 200);
     try {
       awayOn();
       for (const origin of ORIGINS) {
         const get = (pathName, headers) => rawRequest(port, 'GET', pathName, { host: origin.host, headers: { ...BROWSER_NAV, ...headers } });
-        const pages = ['/', '/boards', '/flow', '/track/TRACKED', `/b/${boardId}`];
+        const pages = ['/', '/boards', '/flow', '/track/TRACKED/front', `/b/${boardId}`];
         for (const [how, headers] of Object.entries(TAPS)) {
           const elsewhere = /cross-site|same-site/.test(headers['sec-fetch-site']);
           for (const pathName of pages) {
@@ -7317,7 +7300,7 @@ if (process.env.STUB_AFPLAY_DURATION_MS === 'until-killed') {
     assert.deepEqual(tabOf(before, 'tab-asks'), {
       id: 'tab-asks', kind: 'interactive', jobId: null, cwd: '/Users/pm/work/tab-repo', folder: 'tab-repo', login: '/Users/pm/.claude-a',
       name: '/grill the tab', command: '/grill', state: 'waiting', yourTurn: true, reason: null,
-      blockedOn: null, lastActiveAt: null, leavesAt: null, rounds: [], orders: [],
+      blockedOn: null, lastActiveAt: null, leavesAt: null, rounds: [],
     });
     assert.equal(before.watcher.up, true);
     assert.ok(Date.parse(before.watcher.lastAt) > Date.now() - 60_000, `lastAt is the snapshot's time: ${before.watcher.lastAt}`);
@@ -7381,29 +7364,12 @@ if (process.env.STUB_AFPLAY_DURATION_MS === 'until-killed') {
     assert.deepEqual((await missionsRead()).tabs.map(t => t.id), ['tab-hand']);
   });
 
-  await check('a tab card\'s stop and comment orders are taken with the cookie, acked once with the secret alone, and go with their session', async () => {
+  await check('a session no mission launched takes no Stop and no comment: posting it an order is a 404, with the secret too, and a 401 for a browser', async () => {
     await postSnapshot([tabSession({ id: 'tab-orders' })]);
-    const order = (body, headers = cookieWrite, id = 'tab-orders') => rawRequest(port, 'POST', `/api/session/${id}/order`, { headers, body: JSON.stringify(body) });
-    const stop = await order({ kind: 'stop' });
-    assert.equal(stop.status, 200, stop.body);
-    const stopOrder = JSON.parse(stop.body).order;
-    assert.match(stopOrder.id, /^o_[0-9a-f]{16}$/);
-    assert.deepEqual(Object.keys(stopOrder).sort(), ['at', 'id', 'kind']);
-    assert.equal((await order({ kind: 'comment', text: 'wrap up' })).status, 200);
-    assert.equal((await order({ kind: 'comment' })).status, 400, 'a comment needs its text');
-    assert.equal((await order({ kind: 'stop' }, cookieWrite, 'tab-nobody')).status, 404);
-    assert.deepEqual(tabOf(await missionsRead(), 'tab-orders').orders.map(o => [o.kind, o.text]), [['stop', undefined], ['comment', 'wrap up']]);
-
-    const ackPath = `/api/session/tab-orders/order/${stopOrder.id}/ack`;
-    assert.equal((await rawRequest(port, 'POST', ackPath, { headers: cookieWrite, body: '{}' })).status, 401, 'the ack is the Master Chief\'s');
-    const acked = JSON.parse((await rawRequest(port, 'POST', ackPath, { headers: writeHeaders(SECRET), body: '{}' })).body).order;
-    assert.ok(acked.relayedAt);
-    const again = JSON.parse((await rawRequest(port, 'POST', ackPath, { headers: writeHeaders(SECRET), body: '{}' })).body).order;
-    assert.equal(again.relayedAt, acked.relayedAt, 'a repeat keeps the first relayedAt');
-
-    await postSnapshot([]);
-    await postSnapshot([tabSession({ id: 'tab-orders' })]);
-    assert.deepEqual(tabOf(await missionsRead(), 'tab-orders').orders, [], 'a session that left the list took its orders');
+    for (const [headers, status] of [[cookieWrite, 401], [writeHeaders(SECRET), 404]]) {
+      const r = await rawRequest(port, 'POST', '/api/session/tab-orders/order', { headers, body: JSON.stringify({ kind: 'stop' }) });
+      assert.equal(r.status, status, r.body);
+    }
   });
 
   await check('a snapshot changing the tabs publishes missions on the daemon-wide stream and a repeat does not; two intervals with no snapshot read the watcher down, published, its cards gone', async () => {

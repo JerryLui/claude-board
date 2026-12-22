@@ -252,9 +252,9 @@ control, and its comments come back in that same call. If the cap runs out first
 anything typed and not yet sent is filed to the board and reaches whichever agent asks
 next.
 
-`http://127.0.0.1:7391/boards` lists every thread with its rounds-left count, filtered
-by title, project folder or thread id. Searching *inside* archived boards is
-`GET /api/search?q=`.
+`http://127.0.0.1:7391/boards` lists every mission, open or finished, and every board outside
+one. Its search finds a mission, a go page or a landing by name, and what was asked, answered
+or commented on any board. `GET /api/search?q=` answers the same as JSON, board by board.
 
 Content blocks reference a file rather than quoting it, and the daemon snapshots the
 file at post time. A reference that does not resolve refuses the post; so does a diagram that
@@ -264,18 +264,24 @@ the source and post again, or post an unfixable fence by value with its language
 
 ### Flow and Boards
 
-`http://127.0.0.1:7391/` is **Flow**, the board's home page: one line per mission with a track,
-its steps as stops, the lines that wait on you first, live. A mission is one record across all of a
+`http://127.0.0.1:7391/` is **Flow**, the board's home page, live. It opens on what only you can
+move, each with the button that moves it; then comes a line for every other open mission, with its
+steps as stops, or how far it is through its questions, go page, build and landing, and links to its
+go page and its latest landing; then the waiting, parked and stalled ones, folded. A mission is one record across all of a
 work's sessions (a design interview, the build, the landing), keyed by a short name, and
 any agent writes it through the same server's `mission` tool, or a hook over HTTP
 ([PROTOCOL.md](PROTOCOL.md), "The missions routes"). It holds work names, phases, links
 and summaries, never the content of the work. A mission reads stalled when its session's
-process is gone, or it has been working and silent for fifteen minutes. **Boards** is the list of
+process is gone, or it has been working and silent for fifteen minutes. Opening a mission
+(`/track/<key>`) goes to the question that has waited longest on you, or to its **front page**
+(`/track/<key>/front`): what it is, what it waits on and what comes next, its steps, the plan's
+graph, its latest landing, its open question and its pull requests, with Stop and a comment for
+the session working on it. A session you started yourself has neither. **Boards** is the list of
 every board, with a filter.
 
 Both sit under one top bar: a switch between the two, how many things need you, and how many
 missions an agent is working on now. What needs you is a mission waiting on your answer or your
-step, a question on a board outside any mission, a session you started that stopped at a sign-in,
+step, a question on a board outside any open mission, a session you started that stopped at a sign-in,
 a usage limit or a question, a session that needs `/mission` again, and an agent left hanging for
 you. On Flow a line under the bar says when merges are paused, and when the board cannot see which
 sessions run.

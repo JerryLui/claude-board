@@ -6847,6 +6847,7 @@ export const ui = `
   var outline = makeOutline({
     keys: { slim: ${JSON.stringify(OUTLINE_KEY)}, groups: ${JSON.stringify(OUTLINE_GROUPS_KEY)} },
     beside: ${OUTLINE_BESIDE_PX},
+    kept: !readonly,
     url: readonly ? null : '/b/' + encodeURIComponent(boardId) + '?outline',
     board: boardId,
     go: goToRound,

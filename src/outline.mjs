@@ -8,7 +8,7 @@
 import { questionBlocks } from './badge.mjs';
 import { missionPages, roundFacts } from './mission-pages.mjs';
 import { markSvg } from './styles.mjs';
-import { trackHref } from './track-bar.mjs';
+import { frontHref, pageMark } from './track-bar.mjs';
 
 /** The browser's keys for what the reader chose: 'slim' or nothing, and a JSON map of the
  * groups opened (true) or closed (false) by hand. */
@@ -117,7 +117,7 @@ export function outlineModel(view, pages, { title = '' } = {}) {
     name: (view ? view.title || view.key : title) || 'Untitled board',
     state: view ? { id: view.view, text: STATES[view.view] || '' } : null,
     step: !track ? '' : track.current ? `Step ${track.current.n} of ${track.count}` : 'All steps done',
-    front: view ? trackHref(view.key) : null,
+    front: view ? frontHref(view.key) : null,
     groups,
   };
 }
@@ -142,17 +142,16 @@ const icon = (paths, size = 16) =>
 const LIST = '<path d="M9 6.5h11M9 12h11M9 17.5h11M4.6 6.5h.1M4.6 12h.1M4.6 17.5h.1"/>';
 const ICONS = {
   front: icon('<path d="M4 11l8-6.5 8 6.5M6.5 9.5V19h11V9.5"/>'),
-  go: icon('<path d="M5 21V4M5 4.5c4-2.4 8 2.4 14 0v9.5c-6 2.4-10-2.4-14 0"/>'),
-  landing: icon('<circle cx="6" cy="5" r="2.5"/><circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="13" r="2.5"/><path d="M6 7.5v9M6 8c0 4 4 5 9.5 5"/>'),
+  go: pageMark('go'),
+  landing: pageMark('landing'),
   pictures: icon('<rect x="4" y="5" width="16" height="14" rx="3"/><circle cx="9" cy="10" r="1.4"/><path d="M5 17l4.5-4 3 2.5L16 12l4 4"/>'),
   questions: icon('<path d="M9 9a3 3 0 1 1 4.6 2.5c-1 .7-1.6 1.2-1.6 2.5M12 17.6v.1"/>'),
   others: icon(LIST),
 };
 const CHEVRON = icon('<path d="M9.5 6l6 6-6 6"/>', 15);
 
-/** The mark a go page and a landing carry wherever they are named: the blue flag, the violet
- * merge. */
-export function pageMark(page) {
+/** A page's mark and its name, for the header of a round only read as one. */
+export function namedMark(page) {
   return `<span class="page-mark" data-page="${page}"><span class="page-mark-icon">${ICONS[page]}</span>${page === 'go' ? 'Go page' : 'Landing'}</span>`;
 }
 
@@ -219,8 +218,8 @@ export const outlineBootScript = `(function () {
 /** The outline's script. `opts`:
  *
  * - `keys`, `beside`: `{ slim, groups }`, the storage keys, and `OUTLINE_BESIDE_PX`;
- * - `url`: where its markup is read again (GET, the `outlineMarkup` or an empty body), null
- *   where nothing can be read;
+ * - `kept`: the page has the browser's storage; `url`: where `refresh` reads the markup again
+ *   (GET, the `outlineMarkup` or an empty body), null on a page that hands it to `take`;
  * - `board`, `go(n)`: the board on screen and how it shows its round `n`, neither on a page
  *   that is no board;
  * - `spots()`: the parts of the page on screen that can be placed now, in order,
@@ -229,7 +228,8 @@ export const outlineBootScript = `(function () {
  * - `resized()`: the page's own width moved.
  *
  * Answers `show(n, waits)`, the page now shows round `n`, `waits(n)` whether one of its rounds
- * waits by the page's own account; `refresh()`, read it again; `shrink(on)`, the page on
+ * waits by the page's own account; `refresh()`, read it again;
+ * `take(markup)`, draw what was read; `shrink(on)`, the page on
  * screen wants the room (or no longer does), which leaves the reader's kept choice alone; and
  * `placed()`, the parts on screen moved. */
 export function makeOutline(opts) {
@@ -238,7 +238,7 @@ export function makeOutline(opts) {
   var opener = document.querySelector('button.outline-open');
   var shrinker = aside && aside.querySelector('button.outline-shrink');
   var root = document.documentElement;
-  var stored = opts.url !== null;
+  var stored = opts.kept;
   var current = null;
   var waits = null;
   var slim = root.getAttribute('data-outline') === 'slim';
@@ -400,7 +400,7 @@ export function makeOutline(opts) {
   /** Takes on `text`, the markup as the daemon draws it now, keeping where the reader is in
    * it: the scroll, the focus and what stands open. */
   function take(text) {
-    if (text === drawn) return;
+    if (!aside || text === drawn) return;
     drawn = text;
     var wrap = document.createElement('div');
     wrap.innerHTML = text;
@@ -521,5 +521,5 @@ export function makeOutline(opts) {
     window.addEventListener('resize', later);
   }
 
-  return { show: show, refresh: refresh, shrink: shrink, placed: placed };
+  return { show: show, refresh: refresh, take: take, shrink: shrink, placed: placed };
 }

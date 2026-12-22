@@ -29,10 +29,13 @@ packet's `resolved`, redundant beside `lost`) is the shape of that exception.
 | `src/anchor.mjs` | element-level (`dom`/`mermaid`) anchor path and hint logic, pure. `src/ui.mjs` carries a duplicate as plain functions, since the served page has no import graph at runtime |
 | `src/resolve.mjs` | content-by-reference resolution and sha snapshotting |
 | `src/render.mjs` | board JSON -> complete HTML page (pure function) |
-| `src/indexpage.mjs` | the two home views and a work's track page under one top bar: Flow at `/` and `/flow`, and the Boards view at `/boards`, the list of Threads and its session filter |
+| `src/indexpage.mjs` | the two home views and a mission's front page under one top bar: Flow at `/` and `/flow`, and the Boards view at `/boards` with its search |
+| `src/boards-list.mjs` | the Boards view's list: every mission, open or finished, then every board outside one, and what a search finds and shows of them (`src/index-rows.mjs` keeps its rows between polls) |
 | `src/topbar.mjs` | what the top bar says beside its switch: what only the PM can move (`onPm`), the missions an agent works on now, and Flow's lines under it |
+| `src/front-page.mjs` | a mission's front page, its parts drawn by the server and swapped by the page script as they move, its go page's first graph drawn by the page with the vendored engine; and the round a mission opens on |
 | `src/mission-acts.mjs` | what a page does to a mission's session: Stop, a comment, Check again |
-| `src/flow.mjs` | Flow's markup, drawn alike by the server and the page script: a line of stops a tracked work, the arrows between works on a fixed grid, the folds, "On you now" with its buttons and Done, "Moving without you" and "Nobody on it" |
+| `src/flow.mjs` | Flow's markup, drawn alike by the server and the page script: On you, a card for each thing only the PM can move with its button and Done; a line for every other open mission and hand-started session, its steps on a fixed grid with the arrows between missions, or its four marks; the waiting, parked and stalled ones folded; the legend |
+| `src/mission-marks.mjs` | the four marks of a mission with no steps (`missionMarks`): Questions, Go page, Build, Landing |
 | `src/missions.mjs` | the missions ledger: the writable fields and their caps, the track and its steps' readings, the derived view (`view`, `live`, `actions`, `track`), the launch check and its caps, sessions, orders, board links |
 | `src/mission-watch.mjs` | the daemon's 30-second read of every mission: publishes the derived changes no write made, and speaks one batched notification a minute (ADR 128) |
 | `src/server.mjs` | the `node:http` daemon: routes, SSE, the four gates below |
@@ -825,12 +828,31 @@ is not a question block of the round being submitted is ignored server-side rath
 ## HTTP surface
 
 ```
-GET  /                             Flow, the board's home page: each open work with a track as
-GET  /flow                          one line of stops, the waits between works, what waits on
-                                    the PM. `/?q=` is a 302 to `/boards?q=`, where that filter
+GET  /                             Flow, the board's home page: what waits on the PM, then a line
+GET  /flow                          for each other open mission with its steps or marks and the
+                                    waits between missions. `/?q=` is a 302 to `/boards?q=`, where that search
                                     lives
-GET  /boards?q=                     the Boards view: the list of Threads, filtered to sessions
-                                    matching q
+GET  /boards?q=                     the Boards view, in four groups: what waits on the PM, the
+                                    other open missions, the finished ones (each `/flow`
+                                    leaves out) newest first with the day they finished, and
+                                    every board no mission links. A mission is one line
+                                    however many boards it links, with its go page and its
+                                    latest landing. `q` keeps the lines `/api/search` finds a
+                                    board of, or whose mission title or key, folder or session
+                                    id holds it, and each shows what matched: a go page or a
+                                    landing first, then another round's title, then what is
+                                    written on a board, under the lines a name matched
+GET  /track/:key                    opens a mission: a 302 to the round that has waited longest
+                                    on the PM, over every board it links, while the mission
+                                    reads needs-you by a round, else to its front page
+GET  /track/:key/front              the front page: what the mission is, waits on and does
+                                    next, its steps (each `#step-<id>`) or its phase, the
+                                    first graph of its go page, its latest landing, open
+                                    question and pull requests, and what its session takes.
+                                    404 with no such mission; one with no board has a page
+GET  /track/:key/front?parts        -> { parts: [{ name, print, html }], session, outline }: what
+                                    an open front page redraws from on `missions`, `outline`
+                                    its outline's markup
 GET  /b/:boardId                    the served page
 GET  /b/:boardId?stages=held        the same page with every stage frame empty and
                                     held (ADR 122): a tab's own catch-up read, see
@@ -911,14 +933,17 @@ POST /api/board/:id/activity        { round } -> { round, awaitDeadline, moved }
                                     durable itself, but a report that the reviewer has
                                     returned withdraws the stranded banner recorded on that
                                     board and opens its return gate
-GET  /api/index/rows?q=             -> { html }: the index's thread rows, filtered by the
-                                    same q, and nothing else -- no page, no styles, no
-                                    board content. What an open index fetches on its own
-                                    fifteen-second tick, and again on a `waiting` push over
-                                    the daemon-wide stream (ADR 77, amended by 87), to
+GET  /api/index/rows?q=             -> { html }: the Boards view's lines for the same q, and
+                                    nothing else -- no page, no styles. What an open Boards
+                                    view fetches on its own fifteen-second tick, and again on
+                                    a `waiting` or `missions` push over the daemon-wide stream (ADR 77, amended by 87), to
                                     patch the list in place; the rows are rendered by the
                                     same function `GET /boards` uses, so the two cannot drift
-GET  /api/search?q=                 archive search
+GET  /api/search?q=                 archive search -> { results: [{ boardId, thread, cwd, title,
+                                    kind, text, at, round?, url }] }, newest first, `kind`
+                                    the thing that matched: `title` (the board's), `go`,
+                                    `landing` or `round` (a round's title), `question`,
+                                    `option`, `answer`, `note` or `comment`
 GET  /api/waiting                   every round in the store with an OPEN WAIT (not merely
                                     unanswered, and not "stranded") ->
                                     { waiting: [{ boardId, thread, title, round, url }],
@@ -980,8 +1005,8 @@ POST /api/mission/:key              write a mission's whitelisted fields
 POST /api/mission/:key/launch       { phase, login?, prompt? }: reserve its one live session,
                                     or queue it
 POST /api/mission/:key/session      { pid?, id?, name?, login? }: bind or heartbeat
-POST /api/mission/:key/order        { kind: 'stop'|'comment', text? }: a card's order; the
-                                    cookie may post it
+POST /api/mission/:key/order        { kind: 'stop'|'comment', text? }: an order from its front
+                                    page; the cookie may post it
 POST /api/mission/:key/order/:id/ack
                                     {}: the order was relayed
 POST /api/mission/:key/track        { steps }: set the work's track whole. Secret only
@@ -992,10 +1017,6 @@ POST /api/mission/:key/step/:id/done
 POST /api/sessions                  { intervalMs, sessions }: the session watcher's full
                                     snapshot, held in memory -> see "The session routes".
                                     Secret only
-POST /api/session/:id/order         { kind: 'stop'|'comment', text? }: a tab card's order;
-                                    the cookie may post it
-POST /api/session/:id/order/:oid/ack
-                                    {}: the order was relayed. Secret only
 ```
 
 Posting and waiting are separate routes on purpose, so splitting `ask` into post + collect stays
@@ -1141,7 +1162,6 @@ Every write it reaches, on both origins, as the closed sets in `src/server.mjs` 
 | `/api/board/:id/` | `submit`, `attended`, `activity` |
 | `/api/mission/:key/` | `order` (a `pm` order wants the secret), `recheck` |
 | `/api/mission/:key/step/:id/` | `done` |
-| `/api/session/:id/` | `order` |
 | `/api/stream/:id/` | `watch`, `unwatch`, `beat` |
 | `/api/pomodoro/` | `ensure`, `pause`, `resume`, `reset`, `settings`, `preview`, `notifyTest`, `forward`, `restart` |
 | `/api/store/` | `prune` |
@@ -1989,7 +2009,7 @@ session needing `/mission` again and no heartbeat has come from it since `since`
 skill's hooks), `'resume'` when its `id` is listed in another process (a resume or respawn no launch
 made), `since` is when a snapshot first listed it so, and `id` the id it is listed under, the
 session to message. The session's own join or heartbeat
-rebinds the new `id` or process, which clears it; the card says "Session needs /mission again", and
+rebinds the new `id` or process, which clears it; the front page says "Session needs /mission again", and
 the Master Chief asks that session to run `/mission <key>`. Each of `prs` carries `state`, `head` and `checkedAt` from the
 latest fact for its repo and number: `state` one of `'draft' | 'open' | 'green' | 'red' |
 'merged' | 'closed'`, or `'checking'` with `head` and `checkedAt` null before the first (a PR stored with a
@@ -2015,7 +2035,8 @@ question block's id, and `choice` option 0's label, the one a click submits thro
 ```
 GET  /api/missions[?all=1][&steps=1]
        -> { missions: [View], tabs: [Tab], counts: { needsYou, working, waiting, stalled, released, queued, parked },
-            live: { working, alive }, slotFree, now, watcher: { up, lastAt }, spinDown: { on, at? } }
+            live: { working, alive }, slotFree, retired: [key], onYou: [Entry], now,
+            watcher: { up, lastAt }, spinDown: { on, at? } }
 ```
 
 Newest change first. A released mission is listed until 24 hours after `releasedAt`, or always with
@@ -2029,7 +2050,30 @@ live session, `working` those of them stored `working` and not `asking`, so one 
 or works on while a reopened round is owed counts, save one whose bound session the
 watcher lists `interactive` in its own process: a tab the PM runs holds no slot (ADR 149).
 `slotFree` is true while `live` sits under both caps, so a launch would not queue: a reader
-waiting for a slot reads it, never the numbers. Secret or cookie.
+waiting for a slot reads it, never the numbers. `retired` is the key of every retired mission, on the
+list or not. Secret or cookie.
+
+Each view here also carries where its pages are, off its boards' rounds, and with no track its marks:
+
+```
+pages = { go, landing,             // `/b/<board>#round:<n>` of its go page and latest landing, else null
+          landings }               // how many landings it has
+marks = [ { name: 'Questions' | 'Go page' | 'Build' | 'Landing',
+            state: 'done' | 'lit' | 'to-come' } ]   // the last two alone when it began at its build
+```
+
+`onYou` is what only the PM can move, the entries `/api/waiting`'s `onYou` counts and Flow draws:
+
+```
+Entry = { kind: 'mission', key }          // it reads needs-you
+      | { kind: 'rejoin', key }           // its session needs /mission again
+      | { kind: 'hang', key, hang }       // a hung call left for the PM, the newest
+      | { kind: 'session', id }           // a tab stopped at what the PM clears
+      | { kind: 'question', board, round, title, asks, id? }
+                                          // a waiting round on a board of no mission, or of one that
+                                          // is released or no longer stored; `asks` its questions,
+                                          // `id` the tab that asked
+```
 
 ```
 GET  /api/mission/:key[?steps=1]    -> View; 404 { error } when absent. Secret only
@@ -2040,9 +2084,9 @@ The write sets only `title cwd phase state summary waitingOn next prs handoff fi
 retiredAt hangs`, each typed and capped as above; any other field, a wrong type or a value over its cap
 is a 400 that writes nothing. A `prs` or `hangs` write replaces the whole list: the writer reads,
 appends and writes, keeping the newest 20 `hangs` itself, and a view reads `hangs` as `[]` where
-none was written and leaves off a stored entry that is not well formed. The card shows each of
-the newest three as a line, `Hung: <agent>, 5 min ago, resumed` (`replaced by a fresh agent`,
-`left for the PM`), and counts the older ones in one line. `null` clears an optional field and is a 400 on `title`, `phase`,
+none was written and leaves off a stored entry that is not well formed. The front page shows each
+call `reported` and not moved on from, no later entry naming the same agent, as a line, `Hung:
+<agent>, 5 min ago, left for the PM`, newest first. `null` clears an optional field and is a 400 on `title`, `phase`,
 `state` or `prs`. A mission that does not exist is created (phase `grill`, state `waiting`, titled
 by its key, until the body says otherwise). A phase or state change appends to `history`, and
 turning `released` stamps `releasedAt`. `state: 'landed'`, the name before ADR 130, is still
@@ -2178,13 +2222,13 @@ POST /api/mission/:key/order/:id/seen    { id, pid?, procStart? } -> { order }
 POST /api/mission/:key/order/:id/resent  {} -> { order }
 ```
 
-An order is a card's Stop or comment for the Master Chief to carry to the session (ADR 125), or
+An order is a Stop or comment from a mission's front page for the Master Chief to carry to the session (ADR 125), or
 `pm`, the PM's own words the Master Chief carries to the bound session word for word (ADR 141),
 stored `by: 'master-chief'`. Its id is `o_` and 16 hex digits. A comment and a pm order need
-non-empty `text`, at most 4 KB. A card's order is the one mission write the browser's cookie may
+non-empty `text`, at most 4 KB. Such an order is the one mission write the browser's cookie may
 make; a pm order wants the secret. The ack, secret only, is the Master Chief's: it sets
 `relayedAt` once. `seen` is the bound session's own acknowledgement, matched by its id or its
-process as a join is: it sets `ackedAt` once, which the card shows on the PM's newest order, and
+process as a join is: it sets `ackedAt` once, which the front page shows on the PM's newest order, and
 another session is a 409. `resent` sets `resentAt` once, the Master Chief having sent an unseen
 order a second time. A repeat of any keeps the first time. An absent mission or order is a 404.
 
@@ -2253,8 +2297,8 @@ stored reason. `open` goes only with a `waiting` move, under the checks `track` 
 without it drops the stored link. `done` stamps `doneAt` once, a repeat keeping it; leaving done drops it. An unknown
 step is a 404, a bad state a 400. A merge step naming a PR is a 409 on `step`: its state is its PR's.
 
-`done` is the browser's one write to a track: the Done beside a step's link in Flow's "On you
-now", by the cookie or the secret. It ticks a step that reads `you` by its link (held by `you`,
+`done` is the browser's one write to a track: the Done beside a step's link on a card of Flow's On
+you, by the cookie or the secret. It ticks a step that reads `you` by its link (held by `you`,
 stored waiting with an https `open`, not done, its `waitsOn` naming no step not stored and no loop),
 as a move to `done` does, dropping its reason and link; any other step is a 409, an unknown one a
 404. Like every mission write it publishes `missions` on the daemon-wide stream, so every
@@ -2285,7 +2329,7 @@ no `session`, no snapshot (the watcher reads down) or no listed match it is a 40
 An empty `steps` on a hand-started work, the write that would start it or a later one, is a 400
 that writes nothing: its record is pruned only once a last step is done. No write sets or
 clears `handStarted` but a launch, which clears it; `POST /api/mission/:key` cannot name it. A
-card's order (`stop`, `comment`) on a hand-started work is a 409: its session is the PM's own tab,
+Stop or comment on a hand-started work is a 409: its session is the PM's own tab,
 and the Master Chief, who carries card orders, passes a hand-started work by.
 
 A hand-started work never reads stalled and its view carries no `gone` and no `rejoin`. With a step
@@ -2379,7 +2423,7 @@ same `spinDown`, which Flow shows as a line under its top bar saying merges are 
 
 A mission whose session ends on purpose while its work waits (a spin-down, the PM's hold, a
 date, another PR, data still to come) writes `state: 'parked'` as its last act, with
-`waitingOn` what it waits for and `next` the line that resumes it (the card shows it as
+`waitingOn` what it waits for and `next` the line that resumes it (its front page shows it as
 Resume). It reads `parked`, its card in the Parked column; while a round on its boards still waits on the PM it reads `needs-you`, its card
 under Needs you tagged Parked. A parked mission never reads `stalled` or `gone`. A launch or a
 join moves it on as from any other state.
@@ -2432,8 +2476,7 @@ tabs: [ { id, kind, jobId, cwd, folder, login, name, command,
           reason,      // a blocked job's, else null
           blockedOn, lastActiveAt,  // the snapshot's, else null
           leavesAt,    // an ended tab's: lastActiveAt plus 24 hours; else null
-          rounds: [ { board, round, url } ],
-          orders: [ { id, kind, text?, at, relayedAt? } ] } ]
+          rounds: [ { board, round, url } ] } ]
 watcher: { up, lastAt }  // lastAt: the last snapshot's time, or null since the daemon started
 ```
 
@@ -2459,18 +2502,11 @@ second. `rounds` are those rounds, `url` on the origin the request came in on. E
 `state`'s entry in `counts` (`needsYou`, `working`, `waiting`, an ended one `released`), so `/api/waiting`'s `missions`
 counts match `GET /api/missions`; the launch caps' `live` counts no tab.
 
-```
-POST /api/session/:id/order          { kind: 'stop' | 'comment', text? } -> { order }
-POST /api/session/:id/order/:oid/ack {} -> { order }
-```
-
-A tab card's Stop or comment for the Master Chief to carry to the session, as a mission card's
-(ADR 125): the cookie may post it, a comment needs non-empty `text` at most 4 KB, and the ack,
-secret only, sets `relayedAt` once. Orders are held with the session and leave with it. A session
-not listed, or an order not held, is a 404.
+A session no mission launched takes no Stop and no comment: it is the PM's own tab, and nothing
+carries an order to it. A mission it started refuses both too ("The track").
 
 A change to what `GET /api/missions` shows of the list (a snapshot that differs from the last, the
-watcher coming up or going down, an order or its ack) publishes `missions` with `key: null` on the
+watcher coming up or going down) publishes `missions` with `key: null` on the
 daemon-wide stream; a snapshot repeating the last publishes nothing.
 
 ## Marking an already-open tab

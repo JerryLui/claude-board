@@ -74,7 +74,7 @@ const READ = `(function () {
   var texts = all('aside.outline .outline-label, aside.outline small, aside.outline .outline-head b, aside.outline .outline-state, aside.outline .outline-state em, aside.outline .outline-part, .outline-open, .page-mark')
     .filter(function (el) { return el.textContent.trim(); });
   var opener = document.querySelector('.outline-open');
-  var textsUnder = shown(opener) ? all('.board-head h1, .board-head .meta, .head-round, .page-mark').filter(function (el) {
+  var textsUnder = shown(opener) ? all('.board-head h1, .board-head .meta, .head-round, .page-mark, .view-tab, .bar-stat').filter(function (el) {
     var a = box(el), b = box(opener);
     return a.x < b.r - 0.5 && a.r > b.x + 0.5 && a.y < b.b - 0.5 && a.b > b.y + 0.5;
   }).map(function (el) { return el.className || el.tagName; }) : [];
@@ -86,7 +86,8 @@ const READ = `(function () {
     opener: shown(opener) ? box(opener) : null, textsUnder: textsUnder,
     low: texts.filter(function (el) { return ratio(el) < 4.5; }).map(function (el) { return el.textContent.trim() + ' ' + ratio(el).toFixed(2); }), texts: texts.length,
     small: all('aside.outline a, aside.outline button').map(function (el) { var r = box(el); return { t: el.className + ' ' + el.textContent.trim(), w: r.w, h: r.h }; }).filter(function (t) { return t.w < 44 || t.h < 44; }),
-    round: document.querySelector('.round-current').getAttribute('data-round'),
+    round: (document.querySelector('.round-current') || document.body).getAttribute('data-round'),
+    current: (all('aside.outline a.is-current .outline-label')[0] || {}).textContent,
     slim: document.documentElement.getAttribute('data-outline') === 'slim',
     focusIn: aside.contains(document.activeElement), focus: document.activeElement.className,
     on: all('.outline-part.is-on').map(function (el) { return el.textContent; }),
@@ -183,6 +184,23 @@ async function main() {
             } finally { await tab.close(); }
           });
         }
+      }
+
+      for (const view of VIEWS) {
+        await row(`at ${view.width} ${view.theme}: the front page has the outline too, its own entry the current one, over none of the page`, async () => {
+          const tab = await open(`${origin}/track/SHELF/front`, view);
+          try {
+            const shut = await read(tab);
+            await keep(tab, `front-${view.width}-${view.theme}`);
+            const m = view.width >= BESIDE ? shut : await press(tab, '.outline-open');
+            for (const seen of [shut, m]) {
+              assert.ok(seen.scrollW <= seen.clientW, `the page scrolls sideways: ${seen.scrollW}px in ${seen.clientW}px`);
+              assert.deepEqual([seen.low, seen.textsUnder], [[], []]);
+            }
+            assert.equal(m.current, 'Front page');
+            assert.equal(shut.shell.x, view.width >= BESIDE ? WIDE : 0);
+          } finally { await tab.close(); }
+        });
       }
 
       await row('a press on a part brings it under the header, the part in view is marked while scrolling, and the last one at the page\'s end', async note => {

@@ -63,7 +63,7 @@ async function main() {
       assert.deepEqual([root.status, flow.status], [200, 200]);
       const doc = parseHTML(root.body);
       assert.ok(doc.querySelector('main#flow-view section#flow'), 'Flow is what / serves');
-      assert.equal(doc.querySelector('p.empty-state').textContent, 'No work has a track yet. A session sets one when its grill closes.');
+      assert.equal(doc.querySelector('p.empty-state').textContent, 'No missions yet. Work a session records as a mission shows up here.');
       assert.equal(flow.body, root.body);
     });
 
@@ -142,9 +142,10 @@ async function main() {
           await postBoard(port, SECRET, { title: 'Tab asks', blocks: [QUESTION('Tab?')], session: here, wait: true });
         }, [4, 0]],
         ['an idle session, and one at work, are not on the PM', () => list(session('tab-idle', { pid: 50001, procStart: start, kind: 'interactive', jobId: null, status: 'busy' })), [4, 0]],
-        ['a hung call left for the PM, one entry a mission, none for a call an agent recovered', async () => {
+        ['a hung call left for the PM, one entry a mission, none for a call an agent recovered or moved on from', async () => {
           await mission('HUNG', { state: 'waiting', hangs: [hung('reported'), hung('reported')] });
           await mission('RECOVERED', { state: 'waiting', hangs: [hung('resumed')] });
+          await mission('MOVED_ON', { state: 'waiting', hangs: [hung('reported'), hung('replaced')] });
         }, [5, 0]],
         ['a released mission asks nothing', () => mission('HUNG', { state: 'released' }), [4, 0]],
       ];
@@ -167,7 +168,7 @@ async function main() {
       assert.equal(await onYou(), before + 1);
     });
 
-    await check('the Boards view keeps the filter: the box submits to /boards and the list holds only what matches', async () => {
+    await check('the Boards view keeps the search: the box submits to /boards and the list holds only what matches', async () => {
       const doc = parseHTML((await get(port, '/boards?q=beta')).body);
       const form = doc.querySelector('form.search-form');
       assert.equal(form.getAttribute('action'), '/boards');
@@ -176,7 +177,7 @@ async function main() {
       assert.equal(doc.querySelector('div.thread-list').getAttribute('data-query'), 'beta');
       assert.deepEqual(doc.querySelectorAll('div.thread-title').map(t => t.textContent.trim()), ['Beta session']);
       const all = parseHTML((await get(port, '/boards')).body).querySelectorAll('div.thread-title').map(t => t.textContent.trim());
-      assert.deepEqual(all.sort(), ['Alpha session', 'Beta session', 'Gamma session', 'Tab asks', 'Works asks']);
+      assert.deepEqual(all.sort(), ['Alpha session', 'Beta session', 'Gamma session', 'Tab asks'], 'every board outside a mission');
     });
 
     await check('an old /?q= link lands on the Boards view with its query', async () => {
@@ -188,7 +189,7 @@ async function main() {
       assert.equal((await get(port, '/')).status, 200, 'no q: Flow');
     });
 
-    await check('Flow and a work\'s track page serve one bar, the timer\'s controls included, a track page on Flow\'s side of the switch', async () => {
+    await check('Flow and a mission\'s front page serve one bar, the timer\'s controls included, a front page on Flow\'s side of the switch', async () => {
       const write = async (route, body) => {
         const r = await rawRequest(port, 'POST', route, { headers: writeHeaders(SECRET), body: JSON.stringify(body) });
         assert.equal(r.status, 200, `setup: ${route} answered ${r.status}: ${r.body}`);
@@ -197,13 +198,14 @@ async function main() {
       await write('/api/mission/BAR_WORK', { title: 'One bar', state: 'working', phase: 'direct' });
       await write('/api/mission/BAR_WORK/track', { steps: [{ id: 'ship', label: 'Ship it', kind: 'deploy', holder: 'agent', state: 'now' }] });
       const bars = {};
-      for (const [view, href] of [['flow', '/'], ['track', '/track/BAR_WORK']]) {
+      for (const [view, href] of [['flow', '/'], ['front', '/track/BAR_WORK/front']]) {
         const page = await get(port, href);
         assert.equal(page.status, 200, href);
-        bars[view] = page.body.match(BAR)[0];
+        // A front page has the outline beside it, and so its button.
+        bars[view] = page.body.match(BAR)[0].replace(/\s*<button type="button" class="outline-open"[\s\S]*?<\/button>/, '');
         assert.ok(parseHTML(page.body).querySelector('header.board-head button#pomodoro-toggle'), `${view}: the timer's controls are in the bar`);
       }
-      assert.equal(bars.track, bars.flow);
+      assert.equal(bars.front, bars.flow);
     });
   } finally {
     server.close();

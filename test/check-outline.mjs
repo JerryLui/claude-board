@@ -125,7 +125,7 @@ async function main() {
       assert.deepEqual(rows.filter(r => r.getAttribute('aria-current')).map(r => [r.getAttribute('data-board'), r.getAttribute('data-round')]), [[board, String(newest)]]);
       assert.deepEqual([root.querySelector('.outline-head b').textContent, root.querySelector('.outline-state').textContent], ['A shed that stands', 'Waits on you']);
       assert.equal(root.querySelector('a.outline-home').getAttribute('href'), '/');
-      assert.equal(row(root, 'front').getAttribute('href'), '/track/SHED');
+      assert.equal(row(root, 'front').getAttribute('href'), '/track/SHED/front');
     }
   });
 
@@ -375,7 +375,7 @@ async function main() {
     document.defaultView.localStorage = kept;
     const made = new Function('document', 'window', 'location', 'EventSource', `return (${makeOutline.toString()});`)(document, document.defaultView, { protocol: 'http:' }, undefined);
     const resized = [];
-    const it = made({ keys: { slim: OUTLINE_KEY, groups: OUTLINE_GROUPS_KEY }, beside: 1000, url: '/x', board: a, go() {}, spots: () => [], clear: () => 0, scrollTo() {}, resized: () => resized.push(1) });
+    const it = made({ keys: { slim: OUTLINE_KEY, groups: OUTLINE_GROUPS_KEY }, beside: 1000, kept: true, url: '/x', board: a, go() {}, spots: () => [], clear: () => 0, scrollTo() {}, resized: () => resized.push(1) });
     const slim = () => document.documentElement.getAttribute('data-outline') === 'slim';
     const seen = [];
     for (const act of [() => it.shrink(true), () => it.shrink(false), () => it.shrink(true), () => click(outline(document).querySelector('button.outline-shrink')), () => it.shrink(false)]) {

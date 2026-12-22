@@ -7366,7 +7366,7 @@
   var opener = document.querySelector('button.outline-open');
   var shrinker = aside && aside.querySelector('button.outline-shrink');
   var root = document.documentElement;
-  var stored = opts.url !== null;
+  var stored = opts.kept;
   var current = null;
   var waits = null;
   var slim = root.getAttribute('data-outline') === 'slim';
@@ -7528,7 +7528,7 @@
   /** Takes on `text`, the markup as the daemon draws it now, keeping where the reader is in
    * it: the scroll, the focus and what stands open. */
   function take(text) {
-    if (text === drawn) return;
+    if (!aside || text === drawn) return;
     drawn = text;
     var wrap = document.createElement('div');
     wrap.innerHTML = text;
@@ -7649,11 +7649,12 @@
     window.addEventListener('resize', later);
   }
 
-  return { show: show, refresh: refresh, shrink: shrink, placed: placed };
+  return { show: show, refresh: refresh, take: take, shrink: shrink, placed: placed };
 };
   var outline = makeOutline({
     keys: { slim: "cb-outline", groups: "cb-outline-groups" },
     beside: 1000,
+    kept: !readonly,
     url: readonly ? null : '/b/' + encodeURIComponent(boardId) + '?outline',
     board: boardId,
     go: goToRound,
