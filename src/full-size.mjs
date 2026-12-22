@@ -422,7 +422,7 @@ body.full-size .fs-on { visibility: visible; position: fixed; z-index: 1; inset:
 .fs-alone > .comment-target, .fs-alone > .comment-form { order: 1; }
 .fs-alone > .comment-list { order: 1; flex: 0 1 auto; max-height: 34%; margin: 8px 0 0; overflow-y: auto; }
 body.full-size .strip-row.fs-on { display: block; overflow-y: auto; overscroll-behavior: contain; }
-.strip-row.fs-on:focus, .fs-on .ask-picture:focus, .fs-on .html-stage:focus { outline: none; }
+.strip-row.fs-on:focus, .fs-alone:focus, .fs-on .ask-picture:focus, .fs-on .html-stage:focus { outline: none; }
 
 .fs-bar { position: fixed; z-index: 2; top: env(safe-area-inset-top, 0px); left: 0; right: 0; height: 64px; box-sizing: border-box; display: flex; align-items: center; gap: 9px; padding: 0 18px; }
 .fs-bar button, .fs-parts button { font: inherit; border: 0; }

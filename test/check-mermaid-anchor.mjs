@@ -840,8 +840,9 @@ await check('the cloned-id trap: with two nodes sharing one generated id, a lens
   const pins = layer.querySelectorAll('.anchor-pin');
   assert.equal(pins.length, 1);
   const wrapBox = layer.getBoundingClientRect();
-  const innerBox = inlineCandidates[1].getBoundingClientRect();
-  const outerBox = inlineCandidates[0].getBoundingClientRect();
+  const [outer, inner] = lensDoc.querySelectorAll(`pre.mermaid [id="${nodeDomId('A', 12)}"]`);
+  const innerBox = inner.getBoundingClientRect();
+  const outerBox = outer.getBoundingClientRect();
   assert.notEqual(innerBox.left, outerBox.left, 'setup failure: the two duplicates must sit at distinguishable positions');
   assert.notEqual(innerBox.top, outerBox.top, 'setup failure: the two duplicates must sit at distinguishable heights');
   assert.equal(pins[0].style.left, (innerBox.left - wrapBox.left + innerBox.width / 2) + 'px',
