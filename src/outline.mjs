@@ -180,8 +180,9 @@ export function outlineMarkup(model, { board = null, round = null, front = false
   const hint = r => ` title="${esc(`Round ${r.n}${r.title ? ` · ${r.title}` : ''}`)}"`;
   const aria = r => (current(r) ? ' aria-current="page"' : '');
   const says = r => (r.waiting ? '<span class="outline-said">, waits on you</span>' : '');
-  // Only the board on screen can show a round without a load, so only its parts are drawn.
-  const parts = r => (here(r) && r.named && r.parts.length
+  // Only the board on screen can show a round without a load, so only its parts are drawn. A
+  // round only read as a go page or a landing was posted before pages named their parts.
+  const parts = r => (here(r) && (r.named || !r.page) && r.parts.length
     ? `<ul class="outline-parts">${r.parts.map(p => `<li><button type="button" class="outline-part" data-outline-part="${esc(p)}">${esc(p)}</button></li>`).join('')}</ul>`
     : '');
   const entry = e => `<li><a class="outline-entry${marks(e.round)}" href="${esc(href(e.round))}"${at(e.round)}${hint(e.round)}${aria(e.round)}><span class="outline-label">${esc(e.label)}${says(e.round)}</span><small>${esc(e.note)}</small></a>${parts(e.round)}${e.later?.length ? list(e.later, 'outline-later') : ''}</li>`;
