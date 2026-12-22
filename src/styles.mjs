@@ -353,7 +353,6 @@ export const faviconLink =
  * palette swap). This is also exactly what test/check-pure.mjs's raw-literal
  * check now means by "a token block": a rule whose declarations are all custom
  * properties (plus this one `color-scheme` line). */
-/** One palette as the custom properties of `selector`. */
 export const tokenBlock = (selector, palette, scheme) => `${selector} {
   color-scheme: ${scheme};
 ${Object.entries(palette).map(([name, value]) => `  ${name}: ${value};`).join('\n')}
