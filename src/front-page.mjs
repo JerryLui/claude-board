@@ -10,7 +10,7 @@ import { attrValue, decodeEntities } from './anchor.mjs';
 import { GRAPH_SPACING } from './kit.mjs';
 import { MERMAID_ASSET } from './vendor/mermaid/index.mjs';
 import { makeMissionActs } from './mission-acts.mjs';
-import { hangsLeft, makeMissionFacts } from './mission-facts.mjs';
+import { hangsLeft, makeMissionFacts, STATE_WORDS } from './mission-facts.mjs';
 import { missionMarks } from './mission-marks.mjs';
 import { HANG_OUTCOMES } from './missions.mjs';
 import { makeOutline, OUTLINE_BESIDE_PX, OUTLINE_GROUPS_KEY, OUTLINE_KEY } from './outline.mjs';
@@ -67,9 +67,6 @@ export function roundGraph(blocks, n) {
   return null;
 }
 
-const STATES = {
-  'needs-you': 'Waits on you', working: 'Agent is on it', waiting: 'Waiting', queued: 'Queued', parked: 'Parked', stalled: 'Stalled', released: 'Finished',
-};
 const PR_WORDS = {
   green: 'Checks green', red: 'Checks red', open: 'Checks not done', draft: 'Draft', merged: 'Merged', closed: 'Closed without a merge', checking: 'Checks not read yet',
 };
@@ -83,7 +80,7 @@ const CHEVRON = icon('<path d="M9.5 6l6 6-6 6"/>');
 function headPart({ view }) {
   // What its session left running, unless the step it prepares says it.
   const runs = view.running && !view.track?.current?.running ? trackStops.runs(view.running) : null;
-  const state = view.retired ? 'Retired' : STATES[view.view] || '';
+  const state = view.retired ? 'Retired' : STATE_WORDS[view.view] || '';
   const title = view.title || view.key;
   const about = [title === view.key ? null : view.key, view.handStarted ? 'started by hand' : view.phase, runs].filter(Boolean);
   return `<h2 class="front-title">${esc(title)}</h2>`

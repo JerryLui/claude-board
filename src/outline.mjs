@@ -6,6 +6,7 @@
 // The rules are the `.outline-*` ones in src/styles.mjs.
 
 import { questionBlocks } from './badge.mjs';
+import { STATE_WORDS } from './mission-facts.mjs';
 import { missionPages, roundFacts } from './mission-pages.mjs';
 import { pictureFragment, pictureKey } from './picture-link.mjs';
 import { markSvg } from './styles.mjs';
@@ -19,16 +20,6 @@ export const OUTLINE_GROUPS_KEY = 'cb-outline-groups';
 /** The narrowest window the outline stands beside the page in; under it, it is a drawer.
  * The `.outline-*` rules in src/styles.mjs hold the same number. */
 export const OUTLINE_BESIDE_PX = 1000;
-
-const STATES = {
-  'needs-you': 'Waits on you',
-  working: 'Agent is on it',
-  waiting: 'Waiting',
-  queued: 'Queued',
-  parked: 'Parked',
-  stalled: 'Stalled',
-  released: 'Finished',
-};
 
 /** A round's title without the work it opens with ("Shed: two questions" reads "Two
  * questions"), since the outline stands under that work's name. */
@@ -122,7 +113,7 @@ export function outlineModel(view, pages, { title = '', now = null } = {}) {
   const track = view?.track;
   return {
     name: (view ? view.title || view.key : title) || 'Untitled board',
-    state: view ? { id: view.view, text: STATES[view.view] || '' } : null,
+    state: view ? { id: view.view, text: STATE_WORDS[view.view] || '' } : null,
     step: !track ? '' : track.current ? `Step ${track.current.n} of ${track.count}` : 'All steps done',
     front: view ? frontHref(view.key) : null,
     groups,

@@ -4,6 +4,7 @@
 
 import path from 'node:path';
 import { roundIsAwaited } from './badge.mjs';
+import { STATE_WORDS } from './mission-facts.mjs';
 import { missionPages, openingRound } from './mission-pages.mjs';
 import { missionEndedAt } from './store.mjs';
 import { dayOf, pageLink, trackHref } from './track-bar.mjs';
@@ -28,8 +29,6 @@ const GROUPS = [
   { key: 'finished', label: 'Finished missions', order: (a, b) => (Date.parse(b.finishedAt) || 0) - (Date.parse(a.finishedAt) || 0) },
   { key: 'boards', label: 'Boards outside a mission' },
 ];
-
-const STATE_WORDS = { 'needs-you': 'Waits on you', working: 'Working', waiting: 'Waiting', queued: 'Queued', parked: 'Parked', stalled: 'Stalled' };
 
 function finishedAt(m) {
   const ended = missionEndedAt(m);
@@ -190,7 +189,7 @@ function missionHtml(line, q, now) {
   ].filter(Boolean).join('');
   const day = dayOf(line.finishedAt, now);
   const state = line.state === 'finished'
-    ? `Finished${day ? ` <time datetime="${escAttr(line.finishedAt)}">${day}</time>` : ''}`
+    ? `${STATE_WORDS.released}${day ? ` <time datetime="${escAttr(line.finishedAt)}">${day}</time>` : ''}`
     : STATE_WORDS[line.state] || escHtml(line.state);
   const sub = line.match ? matchHtml(line, q, now)
     : round?.title && round.title !== line.title
