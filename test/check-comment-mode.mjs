@@ -220,6 +220,26 @@ function loadSoloStageBoard() {
   return { document, blockId: soloBlockId };
 }
 
+check('comment mode by keyboard: what a press in a stage comments on is a stop of the Tab key while the mode is on, and Enter is the press', () => {
+  const { document, blockId } = loadSoloStageBoard();
+  const frame = document.querySelector('.html-stage');
+  frame.loadSrcdoc();
+  const button = frame.contentDocument.querySelector('button');
+  const words = frame.contentDocument.createElement('p');
+  words.textContent = 'A lost atlas';
+  words.getBoundingClientRect = () => ({ width: 90, height: 20, top: 0, left: 0, right: 90, bottom: 20 });
+  button.parentElement.appendChild(words);
+  assert.equal(words.hasAttribute('tabindex'), false, 'setup: a paragraph is no stop of its own');
+  enableCommentMode(document);
+  assert.equal(words.getAttribute('tabindex'), '0');
+  globalThis.MouseEvent = StandInEvent;
+  try { words.dispatchEvent(Object.assign(new StandInEvent('keydown', { bubbles: true }), { key: 'Enter' })); } finally { delete globalThis.MouseEvent; }
+  const form = document.getElementById(`comment-form-${blockId}`);
+  assert.deepEqual([form.classList.contains('open'), form.getAttribute('data-anchor-kind')], [true, 'dom']);
+  document.querySelector('button#comment-mode-toggle').dispatchEvent(new StandInEvent('click'));
+  assert.equal(words.hasAttribute('tabindex'), false, 'and none once the mode is off');
+});
+
 // --- one content kind per acceptance-criterion example --------------------------
 
 const KIND_CASES = [
@@ -1651,30 +1671,6 @@ check("comment mode: the Notice floats inside the round footer (the send bar) an
   assert.equal(controls.length, 1, 'the x must be the ONLY control on the Notice -- no second, "turn commenting off" action');
   assert.equal(controls[0].classList.contains('notice-x'), true, 'setup failure: the Notice\'s one control is not its dismiss x');
   assert.equal(controls[0].getAttribute('aria-label'), 'Dismiss', 'the x carries no visible text of its own, so it must be labelled for a screen reader');
-});
-
-check('comment mode: a raised Notice makes the questions-left pill YIELD instead of covering its "N questions left" text -- both float in the identical spot above the send bar', () => {
-  const timers = createFakeTimers();
-  const document = loadBoardWithTimers(timers);
-  enableCommentMode(document);
-
-  const pill = document.querySelector('.questions-left-pill');
-  assert.ok(pill, 'setup failure: no questions-left pill rendered');
-  assert.equal(pill.classList.contains('visible'), true, 'setup failure: the shared fixture (two open, unanswered questions) must start with the pill showing');
-  assert.equal(resolveComputedProperty(styles, pill, false, 'display'), 'inline-flex',
-    'setup failure: the pill must be actually showing (computed display, not just the .visible class) before any Notice is raised');
-
-  document.querySelectorAll('.choice-single').find(el => el.textContent.indexOf('Yes') !== -1)
-    .dispatchEvent(new StandInEvent('click'));
-
-  assert.equal(pill.classList.contains('visible'), true, 'the blocked click must not touch the pill\'s OWN state -- it still has unanswered questions to report');
-  assert.equal(resolveComputedProperty(styles, pill, false, 'display'), 'none',
-    'a raised Notice must make the questions-left pill yield (computed display: none) rather than sit underneath it, covered, for the Notice\'s whole 5s');
-
-  document.querySelector('.notice-x').dispatchEvent(new StandInEvent('click'));
-
-  assert.equal(resolveComputedProperty(styles, pill, false, 'display'), 'inline-flex',
-    'dismissing the Notice must let the pill reappear -- in whatever state updateQuestionsLeftPill actually left it, not a state the Notice owns');
 });
 
 check('comment mode: the Notice fades on its own 5s after the blocked click that raised it, with no interaction', () => {

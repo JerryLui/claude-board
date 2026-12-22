@@ -1,9 +1,8 @@
 // Real-browser check for the views drawn from the missions, and for the boards list. The boards
 // list is one grouped list at 1280, 1440 and 2560, a 62px line a board under "Waiting on you" and
 // "Boards outside a mission", the whole line a link (test/check-boards-list.mjs owns the search); on a 390px touch screen
-// Flow and Boards scroll nothing sideways with every control at least 44px, under a top bar that
-// scrolls away (ADR 176): the Flow and Boards switch page text, the mark and ⋯ floating in the top
-// corners, ⋯ holding Comment, the theme control, the timer's switch and Settings, whose panel
+// Flow and Boards scroll nothing sideways with every control at least 44px, under a solid top bar that
+// stays: the Flow and Boards switch between the mark and ⋯, ⋯ holding Comment, the theme control, the timer's switch and Settings, whose panel
 // opens under ⋯ with the focus; at 1280 the bar is sticky and holds its controls.
 //
 // Then the track views, on a store of their own (test/track-fixture.mjs), at 1440, 2560 and
@@ -334,13 +333,12 @@ async function main() {
       }));
 
       for (const [view, path] of [['Flow', '/'], ['Boards', '/boards']]) {
-        await row(`at 390 by 844 ${view}'s top bar scrolls away: the Flow and Boards switch is page text between home and ⋯, which float in the top corners`, note => onPhone(path, 'dark', async tab => {
+        await row(`at 390 by 844 ${view}'s top bar is solid and stays: the Flow and Boards switch between home and ⋯, the counts under it`, note => onPhone(path, 'dark', async tab => {
           await tab.evalPage(`document.body.style.paddingBottom = '2000px'`);
           const rest = await tab.evalPage(HOME_TOP_EXPR);
           note(`at rest: header ${rest.head.position} to ${rest.head.b}px; tabs ${rest.tabs.map(t => `${t.x}-${t.r} at ${t.y}`).join(', ')}; home ${rest.home.w}x${rest.home.h} at ${rest.home.x},${rest.home.y}; ⋯ ${rest.more.w}x${rest.more.h} at ${rest.more.x},${rest.more.y}; fixed at the top: ${rest.fixedTop.join(', ')}`);
-          assert.equal(rest.head.position, 'static', 'the bar is page text');
-          assert.deepEqual(rest.fixedTop.sort(), ['back-to-index', 'corner-more-btn'], 'nothing else is fixed at the top');
-          assert.deepEqual(rest.tabs.map(t => [t.text, t.position, t.shown]), [['Flow', 'static', true], ['Boards', 'static', true]], 'the switch shows, in the page');
+          assert.equal(rest.head.position, 'sticky');
+          assert.deepEqual(rest.tabs.map(t => [t.text, t.position, t.shown]), [['Flow', 'static', true], ['Boards', 'static', true]], 'the switch shows');
           assert.ok(rest.tabs.every(t => t.x >= rest.home.r + 8 && t.r <= rest.more.x - 8 && t.h >= 44), 'the switch sits between the corner buttons, 8px clear of each');
           assert.deepEqual(rest.barControls, [false, false, false], 'the bar\'s own timer, Comment and theme controls are not drawn');
           for (const [name, b] of [['home', rest.home], ['⋯', rest.more]]) {
@@ -355,7 +353,8 @@ async function main() {
           const down = await tab.evalPage(HOME_TOP_EXPR);
           note(`scrolled to ${down.scrollY}px: header bottom ${down.head.b}px`);
           assert.equal(down.scrollY, 400, 'setup: the view scrolls');
-          assert.ok(down.head.b <= 0 && down.tabs.every(t => t.b <= 0), 'the bar and its switch scrolled away');
+          assert.deepEqual([down.head.b, down.tabs.map(t => t.y)], [rest.head.b, rest.tabs.map(t => t.y)], 'the bar and its switch stay');
+          assert.ok(rest.head.b <= 100, `the bar takes ${rest.head.b}px of a phone`);
           assert.deepEqual([down.home.x, down.home.y, down.more.x, down.more.y, down.home.shown, down.more.shown],
             [rest.home.x, rest.home.y, rest.more.x, rest.more.y, true, true], 'the corner buttons stay put');
         }));

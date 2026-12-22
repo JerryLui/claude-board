@@ -171,6 +171,13 @@ for (const placement of PLACEMENTS) {
     assert.equal(document.querySelector('.fs-names').hidden, true, 'and it is the one picture there');
     if (placement.kind === 'diagram') {
       assert.equal(el.querySelector('.lens-canvas svg').getAttribute('data-drawn-for'), id, 'its zoom and pan hold this diagram, not another block\'s');
+      const at = () => el.querySelector('.lens-canvas').style.transform;
+      const seen = [at()];
+      for (const key of [{ key: '+' }, { key: '-' }, { key: 'ArrowRight', shiftKey: true }]) {
+        document.dispatchEvent(Object.assign(new StandInEvent('keydown', key), key));
+        seen.push(at());
+      }
+      assert.ok(seen.every((t, i) => i === 0 || t !== seen[i - 1]), `each key zooms or moves it: ${seen.join(' then ')}`);
       return;
     }
     const frame = el.querySelector('.html-stage');

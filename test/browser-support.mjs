@@ -95,13 +95,14 @@ export async function row(name, fn) {
 // bare argument as a page and refuses two, so `Always` replaces `about:blank` as the one
 // it opens, and runs from the profile dir, where an empty file of that name makes the
 // page a local file, not a lookup of the host `always`.
-function launchChrome({ tag, proxyPort = null, hideScrollbars = false, classicScrollbars = false }) {
+function launchChrome({ tag, proxyPort = null, hideScrollbars = false, classicScrollbars = false, manyWindows = false }) {
   if (hideScrollbars && classicScrollbars) throw new Error('withChrome: hideScrollbars and classicScrollbars contradict');
   const profile = scratchDir(`${tag}-profile-`);
   if (classicScrollbars) writeFileSync(path.join(profile, 'Always'), '');
   const chrome = spawn(CHROME, [
     '--headless=new', '--disable-gpu', '--use-mock-keychain',
     ...(hideScrollbars ? ['--hide-scrollbars'] : []),
+    ...(manyWindows ? ['--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'] : []),
     '--remote-debugging-port=0',
     `--user-data-dir=${profile}`, '--window-size=1280,900',
     ...(proxyPort == null ? [] : [`--proxy-server=127.0.0.1:${proxyPort}`]),
@@ -179,9 +180,10 @@ function connectDevtools(ws) {
 /** Runs `fn({ send, onEvent })` against one Chrome process started for it, torn
  * down afterward however `fn` ends. `send(method, params, sessionId)` answers a
  * DevTools command (15s, then it rejects); `onEvent(listener)` hears every event
- * and hands back its own unsubscribe. `tag` names the profile's temp dir. */
-export async function withChrome({ tag, proxyPort = null, hideScrollbars = false, classicScrollbars = false }, fn) {
-  const chrome = launchChrome({ tag, proxyPort, hideScrollbars, classicScrollbars });
+ * and hands back its own unsubscribe. `tag` names the profile's temp dir; `manyWindows` keeps
+ * windows under one another (`openTab`'s `apart`) drawing at full speed. */
+export async function withChrome({ tag, proxyPort = null, hideScrollbars = false, classicScrollbars = false, manyWindows = false }, fn) {
+  const chrome = launchChrome({ tag, proxyPort, hideScrollbars, classicScrollbars, manyWindows });
   let ws;
   try {
     ws = new WebSocket(await chrome.endpoint());
@@ -391,10 +393,11 @@ const QUIET_SCRIPT = `(function () {
  * QUIET_SCRIPT), and reads `expr`. Answers the tab's own `sp(method, params)`,
  * `evalPage(expr)`, `quiet()` (the next quiet moment), `until(expr, what)` (the first truthy
  * value of `expr`, re-read on every DOM change and every 100 ms) and `close()`, `targetId` (for
- * `Target.activateTarget`: every tab opens in the one window, the newest in front), and
+ * `Target.activateTarget`: every tab opens in the one window, the newest in front, unless
+ * `apart` gives it a window of its own, so that several draw at once), `sessionId`, and
  * `measured`, what `expr` read once quiet. The tab is closed if it never loads or never goes quiet. */
-export async function openTab(send, onEvent, url, cookie, { width, height, theme, expr, prepare = null }) {
-  const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
+export async function openTab(send, onEvent, url, cookie, { width, height, theme, expr, prepare = null, apart = false }) {
+  const { targetId } = await send('Target.createTarget', { url: 'about:blank', ...(apart ? { newWindow: true } : {}) });
   const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
   const sp = (method, params) => send(method, params, sessionId);
   const evalPage = e => sp('Runtime.evaluate', { expression: e, returnByValue: true }).then(r => {
@@ -436,7 +439,7 @@ export async function openTab(send, onEvent, url, cookie, { width, height, theme
     await sp('Page.navigate', { url });
     await withTimeout(loadFired, 20000, `page never fired load: ${url}`);
     await quiet();
-    return { sp, evalPage, quiet, until, close, targetId, measured: await evalPage(expr) };
+    return { sp, evalPage, quiet, until, close, targetId, sessionId, measured: await evalPage(expr) };
   } catch (err) {
     await close();
     throw err;
@@ -452,12 +455,13 @@ export async function measureTab(send, onEvent, url, cookie, opts) {
 
 /** `openTab` on a touch screen taking `touchPoints` fingers, 390x844 unless `width` and
  * `height` say otherwise: the phone every board page and home view answers on. */
-export function openPhone(send, onEvent, url, cookie, { theme = 'dark', expr = '1', width = 390, height = 844, touchPoints = 1 } = {}) {
+export function openPhone(send, onEvent, url, cookie, { theme = 'dark', expr = '1', width = 390, height = 844, touchPoints = 1, apart = false, prepare = null } = {}) {
   return openTab(send, onEvent, url, cookie, {
-    width, height, theme, expr,
-    prepare: async sp => {
+    width, height, theme, expr, apart,
+    prepare: async (sp, sessionId) => {
       await sp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: true });
       await sp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: touchPoints });
+      if (prepare) await prepare(sp, sessionId);
     },
   });
 }
@@ -482,13 +486,15 @@ const KEYS = {
 };
 
 /** Presses `key` (a name in KEYS) on whatever has the tab `tab`'s focus, as a keyboard
- * does. Enter is its key-down alone: the page may already be navigating away by its key-up. */
-export async function pressKey(tab, key) {
+ * does. Enter is its key-down alone: the page may already be navigating away by its key-up.
+ * `quick` sends the key-up without waiting for the key-down's answer. */
+export async function pressKey(tab, key, quick = false) {
   const [code, text] = KEYS[key];
   const down = { key, code: key, windowsVirtualKeyCode: code, ...(text ? { text, unmodifiedText: text } : {}) };
   if (key === 'Enter') { await tab.sp('Input.dispatchKeyEvent', { type: 'keyDown', ...down }); return; }
-  await tab.sp('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...down });
-  await tab.sp('Input.dispatchKeyEvent', { type: 'keyUp', ...down });
+  const pressed = tab.sp('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...down });
+  if (!quick) await pressed;
+  await Promise.all([pressed, tab.sp('Input.dispatchKeyEvent', { type: 'keyUp', ...down })]);
 }
 
 /** A board of `count` question rounds titled `title`, each sent but those in `waiting`,

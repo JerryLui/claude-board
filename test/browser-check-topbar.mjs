@@ -3,8 +3,8 @@
 // Comment, theme) lands on the same pixels on both views, at 1440 and 2560 wide, light and
 // dark; the switch and the counts hold the places they have at 1280, where the round page's
 // wide column is not in force; no two of them touch at 600, 760 or 1000; the boards list and its filter run the bar's whole content
-// width; an ordinary board page's own header sits on the same edges; and that header takes
-// a click on its controls only, one on the rest of it landing on the page under it. Layout, which the DOM stand-in has none of
+// width; an ordinary board page's own header sits on the same edges; and a click on that
+// header's empty part picks nothing it hides, while its controls take theirs. Layout, which the DOM stand-in has none of
 // (QUIRKS.md "The DOM stand-in's ceilings"): test/check-topbar.mjs holds the markup.
 //
 // NOT wired into test/run.mjs's `checks` array, on purpose: that suite has to pass on a
@@ -94,8 +94,10 @@ async function main() {
     const longBoard = await board({ title: 'An ordinary board',
       blocks: Array.from({ length: 30 }, (_, i) => ({ kind: 'markdown', text: `Paragraph ${i + 1}.\n\nMore text, to scroll.` })) });
     const boardUrl = `${origin}${new URL(longBoard.url).pathname}`;
-    // An open question over enough text to scroll: its options pass under the header.
+    // A named round's question over enough text to scroll: its options pass under the header.
+    // (On a round that only asks, the header scrolls away and the answer bar takes its place.)
     const askedBoard = await board({ title: 'A board with a question', wait: true, blocks: [
+      { kind: 'html', page: 'landing', html: '<header class="hero"><h1>Built</h1></header>' },
       { kind: 'question', prompt: 'Which one?', widget: 'single', options: Array.from({ length: 4 }, (_, i) => ({ label: `Option ${i + 1}` })) },
       ...Array.from({ length: 30 }, (_, i) => ({ kind: 'markdown', text: `Paragraph ${i + 1}.\n\nMore text, to scroll.` })) ] });
     const askedUrl = `${origin}${new URL(askedBoard.url).pathname}`;
@@ -172,7 +174,7 @@ async function main() {
         });
       }
 
-      await row(`${mode}: a click on the board header's empty part picks the option under it, and one on its theme control stays the header's`, async note => {
+      await row(`${mode}: a click on the board header's empty part picks no option it hides, and one on its theme control is the control's`, async note => {
         const tab = await openTab(send, onEvent, askedUrl, cookie, { width: 1440, height: HEIGHT, theme: 'light', expr: 'true' });
         try {
           // A different option per run: the pick is kept on the board.
@@ -185,13 +187,13 @@ async function main() {
             window.scrollBy(0, (o.top + o.height / 2) - (h.top + h.height / 2));
           })()`);
           await tab.quiet();
-          // A point inside both the header's box and the option's, outside every box the header holds.
+          // A point inside both the header's box and the option's, on none of the header's controls.
           const at = await tab.evalPage(`(function () {
             var head = document.querySelector('header.board-head');
             var h = head.getBoundingClientRect();
             var opt = ${option};
             var o = opt.getBoundingClientRect();
-            var held = [].slice.call(head.children).map(function (c) { return c.getBoundingClientRect(); });
+            var held = [].slice.call(head.querySelectorAll('a, button')).map(function (c) { return c.getBoundingClientRect(); });
             var y = o.top + o.height / 2;
             var x = null;
             for (var i = o.left + 8; i < o.right - 8 && x === null; i += 8) {
@@ -203,15 +205,14 @@ async function main() {
               scheme: document.documentElement.getAttribute('data-theme') };
           })()`);
           note(`board scrolled to ${at.scrollY}px: header ${at.header}px, ${label} under it at ${px(at.x)},${px(at.y)}`);
-          assert.ok(at.x !== null && at.inHeader, 'setup: the option lies under the header, clear of the boxes the header holds');
+          assert.ok(at.x !== null && at.inHeader, 'setup: the option lies under the header, clear of every control in it');
           assert.equal(at.picked, false, 'setup: the option is not picked yet');
           await clickAt(tab, at);
-          const picked = await waitFor(() => tab.evalPage(`(${option}).classList.contains('selected')`), { timeoutMs: 1500 });
-          assert.equal(picked, true, 'the click went through the header to the option');
           await clickAt(tab, at.theme);
           const scheme = await waitFor(() => tab.evalPage(`(function () { var t = document.documentElement.getAttribute('data-theme'); return t !== ${JSON.stringify(at.scheme)} && (t || 'none'); })()`), { timeoutMs: 1500 });
           note(`theme control: data-theme ${at.scheme} then ${scheme}`);
-          assert.ok(scheme, 'the theme control still takes its click');
+          assert.ok(scheme, 'the theme control takes its click');
+          assert.equal(await tab.evalPage(`(${option}).classList.contains('selected')`), false, 'the click before it stayed on the header');
         } finally {
           await tab.close();
         }

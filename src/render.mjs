@@ -52,6 +52,7 @@ import { ringForAMoment } from './picture-link.mjs';
 import { boardPages, OUTLINE_BUTTON, outlineBootScript, outlineMarkup, outlineModel, outlineShell, namedMark } from './outline.mjs';
 import { resolveComments, stripDaemonOnly } from './board.mjs';
 import { buildSteps, stepsToPath, pathToSteps, resolveSteps, videoIdentity, videoSecond } from './anchor.mjs';
+import { commentStops } from './comment-stops.mjs';
 import { graphDrawing, kitStyle, kitClient, GRAPH_SPACING, STAGE_KEYS } from './kit.mjs';
 import { SHOW_BUTTON, SHOW_ICON } from './show.mjs';
 import { nameOfRound, PAGE_NAMES } from './round-name.mjs';
@@ -2083,6 +2084,7 @@ export function stageAgentScript(page = null) {
       // is simply no rule adding one), so an already-sent element reads as inert
       // rather than as a differently-styled target.
       style.textContent = '.' + HOVER_CLASS + ' { outline: 2px solid ${STAGE_ACCENT_HEX} !important; outline-offset: 2px; cursor: pointer !important; } '
+        + '[tabindex]:focus-visible { outline: 2px solid ${STAGE_ACCENT_HEX}; outline-offset: 2px; } '
         + '.' + SENT_CLASS + ' { cursor: not-allowed !important; } '
         + 'body { cursor: default; }';
       (document.head || document.body).appendChild(style);
@@ -2405,6 +2407,31 @@ export function stageAgentScript(page = null) {
     for (var j = 0; j < heldControls.length; j++) heldControls[j].setAttribute('controls', '');
     heldControls = [];
   }
+
+  /** What a press here would comment on: each thing drawn, and each element with words of its own. */
+  var setCommentStops = (${commentStops.toString()})(function () {
+    return [].filter.call(document.body.querySelectorAll('*'), function (el) {
+      var box = el.getBoundingClientRect ? el.getBoundingClientRect() : { width: 0, height: 0 };
+      if (/^(SCRIPT|STYLE|TEMPLATE|NOSCRIPT)$/.test(el.tagName) || box.width < 3 || box.height < 3) return false;
+      // The words of an SVG are its 'text'. The drawing library measures them in a bare 'svg'
+      // of its own at the page's end, which is no part of the page.
+      if (el.tagName === 'tspan' || (el.ownerSVGElement && !el.ownerSVGElement.attributes.length)) return false;
+      return /^(IMG|VIDEO|CANVAS|svg|text)$/.test(el.tagName) || [].some.call(el.childNodes, function (n) { return n.nodeType === 3 && n.data.trim(); });
+    });
+  });
+
+  // A page that scrolls in its frame and holds no control has nothing for the Tab key to land on,
+  // and the arrow keys scroll only what has the focus.
+  var scrollStop = false;
+  function keepScrollStop() {
+    var root = document.documentElement;
+    if (scrollStop) root.removeAttribute('tabindex');
+    scrollStop = !root.hasAttribute('tabindex') && root.scrollHeight > window.innerHeight + 1
+      && !document.querySelector('a[href], button, input, select, textarea, summary, [tabindex], video[controls]');
+    if (scrollStop) root.setAttribute('tabindex', '0');
+  }
+  window.addEventListener('load', keepScrollStop);
+  window.addEventListener('resize', keepScrollStop);
 
   document.body.addEventListener('click', function (ev) {
     // A link inside a stage never navigates this frame, whichever mode is on:
@@ -2894,6 +2921,7 @@ export function stageAgentScript(page = null) {
       if (data.theme === 'light' || data.theme === 'dark') applyTheme(data.theme);
       if (commentMode) ensureHoverStyle(); else clearHover();
       holdVideoControls(commentMode);
+      setCommentStops(commentMode);
       if (kit) kit.take(data);
       return;
     }

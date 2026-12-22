@@ -52,6 +52,7 @@ packet's `resolved`, redundant beside `lost`) is the shape of that exception.
 | `src/stage-marks.mjs` | what a stage names in its own html (parts, Show steps, figures, graphs), read from the stored page, and the join of a stage's reported positions to those names |
 | `src/show.mjs` | Show: a named round one part at a time over the whole screen ("Show"): its button, what it walks, its page script and its rules |
 | `src/full-size.mjs` | full size: a question's pictures or a strip's screens over the whole window ("Full size"): its controls, its page script and its rules |
+| `src/comment-stops.mjs` | comment mode by keyboard: what a press would comment on, in a stage and a diagram, as stops of the Tab key |
 | `src/theme.mjs` | client-side theme selection: storage key, `THEME_CHANGE_EVENT`, the pre-paint boot script, the control's markup |
 | `src/patch.mjs` | pure board-JSON diff (added/changed block ids, rounds now sent), imported by the checks AND spliced verbatim into `src/ui.mjs` via `computeBoardPatch.toString()` |
 | `src/badge.mjs` | pure, DOM-free facts about a round: the badge's label, `isPageRound`/`questionBlocks`, and the whole *Awaited* predicate family (`roundIsAwaited`, `closeLapsedAwaitedRounds`, the countdown and pill text). Imported by the store, the server and the index AND spliced verbatim into `src/ui.mjs`, so both sides answer "is anyone listening" from one definition |
@@ -3469,7 +3470,8 @@ option's card in a round's flow) opens that picture alone: no names, all else th
 - **The parts** of the picture in view are listed beside it, in a row under it below 1000px: a mock's
   `data-part` elements, else its `h1` to `h3` headings; a text's headings. Under two there is no list.
 - **Keys**, wherever the focus is, a mock included: left and right change picture and go round, up and
-  down go to the part before or after, `Esc` goes back. A field keeps its arrows, and no chord sends.
+  down go to the part before or after, `Esc` goes back. On a diagram `+` and `-` zoom, and Shift with an
+  arrow moves it. A field keeps its arrows, and no chord sends.
 - **The way back** is the same question, strip or block, the picture then in view, and the place in it.
 - **The pictures stand where they stood in the document.** Their box goes to the browser's top layer
   and the page round it is hidden, so no frame is moved or loaded twice: a mock keeps its state, and

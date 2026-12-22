@@ -808,54 +808,37 @@ check('stage sizing: a stage told it fits is told again when its frame loads a n
 const FOLDED_BAR_BOTTOM = 600 + 6 + 28;
 
 /** Where the board's bottom chrome stands in a window `innerHeight` tall: the
- * sticky send bar stuck to the window's bottom edge, the questions-left pill
- * floating over it. */
+ * sticky send bar stuck to the window's bottom edge, the pill inside it. */
 function bottomChromeTops(innerHeight) {
-  return { sendBar: innerHeight - 77, pill: innerHeight - 123 };
+  return { sendBar: innerHeight - 77 };
 }
 
 /** Declares that chrome the way a browser would measure it. One the page is
- * not `showing` has no box, as 'display: none' leaves it; the pill sits inside
- * the send bar and has a box only while it also carries 'visible', the one
- * class that turns its display on. */
+ * not `showing` has no box, as 'display: none' leaves it. */
 function declareBottomChrome(document, innerHeight, showing) {
   const tops = bottomChromeTops(innerHeight);
   const none = rectAt(0, 0);
-  const pill = document.querySelector('.questions-left-pill');
-  const pillBox = rectAt(tops.pill, 34);
   const withSendBar = showing.includes('send bar');
   document.querySelector('.send-bar').getBoundingClientRect = withSendBar ? rectAt(tops.sendBar, 77) : none;
-  pill.getBoundingClientRect = () => (withSendBar && pill.classList.contains('visible') ? pillBox() : none());
   return tops;
 }
 
 /** Show less, pressed on an opened stage over a board 5000px down. The
  * stand-in lays nothing out, so where the frame's top stands once its box is
  * back at 600px, and where the bar and the bottom chrome stand with it, is
- * declared, the way a browser would measure it. `pill` is the questions-left
- * pill at the press: 'showing'; 'hidden by the rail', as the round's closing
- * rail on screen leaves it with a question still open; or 'none left', the
- * round's one question answered. `frameTop` may be a function of the page's
+ * declared, the way a browser would measure it. `frameTop` may be a function of the page's
  * --head-clear. Returns the board scrolls the press asked for, with that
  * clearance and the frame top it declared. */
-function pressShowLess({ innerHeight, frameTop: declared, showing = ['send bar'], pill = 'showing' }) {
+function pressShowLess({ innerHeight, frameTop: declared, showing = ['send bar'] }) {
   const { document, top: frame } = placements('<body data-standin-scroll-height="4000"><p>a tall mock</p></body>');
   const clear = headClear(document);
   const frameTop = typeof declared === 'function' ? declared(clear) : declared;
-  const pillEl = document.querySelector('.questions-left-pill');
   let scrolls;
   withFrameClock((clock) => {
     frame.loadSrcdoc();
     clock.frames();
     toggleOf(frame).dispatchEvent(new StandInEvent('click'));
     assert.equal(blockOf(frame).classList.contains('stage-opened'), true, 'setup failure: Show full height opens a 4000px mock');
-    if (pill === 'none left') {
-      document.querySelector('.round-open .question-block .choice-single').dispatchEvent(new StandInEvent('click'));
-    }
-    assert.equal(pillEl.classList.contains('visible'), pill !== 'none left',
-      'setup failure: the pill shows exactly while the round has a question left');
-    if (pill === 'hidden by the rail') pillEl.classList.remove('visible');
-    const pillShown = pillEl.classList.contains('visible');
     frame.getBoundingClientRect = rectAt(frameTop, 600);
     toggleOf(frame).getBoundingClientRect = rectAt(frameTop + FOLDED_BAR_BOTTOM - 28, 28);
     declareBottomChrome(document, innerHeight, showing);
@@ -867,14 +850,12 @@ function pressShowLess({ innerHeight, frameTop: declared, showing = ['send bar']
     assert.equal(frame.style.height, '600px', 'setup failure: Show less folds the stage back to the cap');
     assert.equal(toggleOf(frame).scrollIntoViewCallCount, 0,
       'the bar itself is never scrolled to, which is what left it at the window\'s top edge, under the header');
-    assert.equal(pillEl.classList.contains('visible'), pillShown, 'measuring the pill leaves it shown or hidden as the page had it');
   });
   return { scrolls, clear, frameTop };
 }
 
 check('stage sizing: Show less keeps the folded stage in view: in a window that shows the folded frame and its bar together, a frame whose top the fold left above --head-clear (above the window, or under the sticky header) is brought down to it by one board scroll, rounded down, and a top already clear with its bar in sight leaves the board still (falsify: put the bar\'s scrollIntoView back in toggleStageFold; or drop the top test in keepFoldedStageInView and a clear stage moves)', () => {
-  // A 900px window, the send bar and the pill both showing: the bar
-  // under a frame standing at the clearance ends above all three.
+  // A 900px window: the bar under a frame standing at the clearance ends above the send bar.
   const rows = [
     { frameTop: -1450, board: clear => [[{ top: 5000 - 1450 - clear }]], what: 'above the window' },
     { frameTop: -606.3, board: clear => [[{ top: Math.floor(5000 - 606.3 - clear) }]], what: 'above the window, on a fraction of a pixel' },
@@ -884,33 +865,29 @@ check('stage sizing: Show less keeps the folded stage in view: in a window that 
   ];
   for (const row of rows) {
     const { scrolls, clear, frameTop } = pressShowLess({ innerHeight: 900, frameTop: row.frameTop });
-    assert.ok(Math.max(frameTop, clear) + FOLDED_BAR_BOTTOM <= bottomChromeTops(900).pill,
+    assert.ok(Math.max(frameTop, clear) + FOLDED_BAR_BOTTOM <= bottomChromeTops(900).sendBar,
       'setup failure: this window does not show the folded frame and its bar together');
     assert.deepEqual(scrolls, row.board(clear),
       `folded frame top ${frameTop}px down the window (${row.what}): the board moves only when the frame's top is above --head-clear (${clear}px), once, bringing that top down to it`);
   }
 });
 
-check('stage sizing: Show less keeps the bar the reader pressed in sight before the folded frame\'s top: in a window too short for both, one board scroll lands the bar\'s bottom on the top edge of the highest bottom chrome showing (the send bar, the questions-left pill; none: the window\'s bottom), rounded up, the frame\'s top left above --head-clear; the pill\'s place counts whenever the round has a question left, shown or not; a bar the chrome covers under a clear top comes up to that edge (falsify: drop the bar branch in keepFoldedStageInView and every row lands the frame\'s top at --head-clear or stays still; drop the pill\'s lift in boardFloor and the hidden-pill row lands the frame\'s top at --head-clear, its bar where the pill comes back; round the bar\'s landing down in scrollBoardSo and the fraction row leaves 0.6px of it under the send bar)', () => {
+check('stage sizing: Show less keeps the bar the reader pressed in sight before the folded frame\'s top: in a window too short for both, one board scroll lands the bar\'s bottom on the top edge of the bottom chrome showing (the send bar; none: the window\'s bottom), rounded up, the frame\'s top left above --head-clear; the pill\'s place counts whenever the round has a question left, shown or not; a bar the chrome covers under a clear top comes up to that edge (falsify: drop the bar branch in keepFoldedStageInView and every row lands the frame\'s top at --head-clear or stays still; drop the pill\'s lift in boardFloor and the hidden-pill row lands the frame\'s top at --head-clear, its bar where the pill comes back; round the bar\'s landing down in scrollBoardSo and the fraction row leaves 0.6px of it under the send bar)', () => {
   const rows = [
-    { innerHeight: 813, frameTop: -1450, pill: 'showing', bar: tops => tops.pill, short: true,
-      what: 'the pill showing: the bar stops above it' },
-    { innerHeight: 813, frameTop: -1450, pill: 'hidden by the rail', bar: tops => tops.pill, short: true,
-      what: 'the pill hidden at the press, a question still open: the move can bring it back, so its place is kept clear' },
-    { innerHeight: 813, frameTop: -1450, pill: 'none left', frame: true,
-      what: 'no question left, so no pill: the window shows both and the frame\'s top lands at the clearance' },
-    { innerHeight: 700, frameTop: -1450, pill: 'none left', bar: tops => tops.sendBar, short: true,
+    { innerHeight: 813, frameTop: -1450, frame: true,
+      what: 'the window shows both, a question left or not, and the frame\'s top lands at the clearance' },
+    { innerHeight: 700, frameTop: -1450, bar: tops => tops.sendBar, short: true,
       what: 'the send bar' },
-    { innerHeight: 700, frameTop: -1450.4, pill: 'none left', bar: tops => tops.sendBar, short: true,
+    { innerHeight: 700, frameTop: -1450.4, bar: tops => tops.sendBar, short: true,
       what: 'on a fraction of a pixel: rounded up, so no fraction of the bar lands under the send bar' },
     { innerHeight: 700, frameTop: -1450, showing: [], bar: () => 700, short: true,
       what: 'a sent round or an archive, no bottom chrome showing: the window\'s own bottom edge' },
-    { innerHeight: 700, frameTop: 700 - 77 - FOLDED_BAR_BOTTOM, pill: 'none left', still: true,
+    { innerHeight: 700, frameTop: 700 - 77 - FOLDED_BAR_BOTTOM, still: true,
       what: 'the bar already just above the send bar, the frame\'s top above the clearance: nothing to gain' },
-    { innerHeight: 700, frameTop: 200, pill: 'none left', bar: tops => tops.sendBar, short: true,
+    { innerHeight: 700, frameTop: 200, bar: tops => tops.sendBar, short: true,
       what: 'a clear top with its bar under the send bar: the board moves up, the frame\'s top going under the header' },
-    { innerHeight: 900, frameTop: 300, pill: 'showing', bar: tops => tops.pill,
-      what: 'a clear top with its bar under the pill, in a window tall enough: the board moves up and both show' },
+    { innerHeight: 900, frameTop: 300, bar: tops => tops.sendBar,
+      what: 'a clear top with its bar under the send bar, in a window tall enough: the board moves up and both show' },
   ];
   for (const row of rows) {
     const tops = bottomChromeTops(row.innerHeight);
