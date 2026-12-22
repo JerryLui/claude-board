@@ -383,7 +383,7 @@ const heldBlocks = new Map();
 const BLOCKS_HELD_BYTES = 32 * 1024 * 1024;
 
 /** Board `id`'s blocks as stored, deep-frozen, or null when there is no such board: parsed
- * once per stamp (size, mtime, inode, as the summaries below), so a pager flipping
+ * once per stamp (size, mtime, inode, as the summaries below), so a tab flipping
  * through a board's rounds, each flip a fill read of its stages (src/server.mjs's
  * handleGetPage), parses an unchanged file once. Blocks only, which no clock changes, so
  * nothing here is swept as readBoard's rounds are. */

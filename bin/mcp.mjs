@@ -715,7 +715,7 @@ const ASK_TOOL = {
   inputSchema: {
     type: 'object',
     properties: {
-      title: { type: 'string', description: 'Board / round title shown in the tab and round pager.' },
+      title: { type: 'string', description: 'Board / round title shown in the tab and the outline.' },
       blocks: {
         type: 'array',
         description:

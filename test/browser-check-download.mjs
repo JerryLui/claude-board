@@ -831,9 +831,9 @@ async function main() {
         });
       });
       await board.sp('Fetch.enable', { patterns: [{ urlPattern: '*?stages=*' }] });
-      await board.evalPage(`document.querySelector('.round-page[data-round="1"]').click()`);
+      await board.evalPage(`document.querySelector('.outline-nav a[data-round="1"]').click()`);
       const fill = await withTimeout(fillPaused, 15000, 'round 1\'s stage fill never asked');
-      await board.evalPage(`document.querySelector('.round-page[data-round="2"]').click()`);
+      await board.evalPage(`document.querySelector('.outline-nav a[data-round="2"]').click()`);
       await board.until(`document.querySelector('.round[data-round="2"]').classList.contains('round-current')`, 'the flip back to round 2');
       await board.evalPage(`document.querySelector('[data-block-id="h3"] iframe').addEventListener('load', function () { window.__wideLoaded = true; })`);
       await board.sp('Fetch.continueRequest', { requestId: fill });
@@ -841,7 +841,7 @@ async function main() {
       await board.sp('Fetch.disable');
       await board.sp('Emulation.setDeviceMetricsOverride', { width: 1280, height: SHORT_WINDOW_PX, deviceScaleFactor: 1, mobile: false });
       const shownAgain = await board.evalPage(`(function () {
-        document.querySelector('.round-page[data-round="1"]').click();
+        document.querySelector('.outline-nav a[data-round="1"]').click();
         return { top: document.querySelector('[data-block-id="h3"] iframe').getBoundingClientRect().top, windowBottom: window.innerHeight };
       })()`);
       await board.until(`document.querySelector('.round[data-round="1"]').classList.contains('round-current') && document.querySelector('[data-block-id="m1"] pre.mermaid svg') && document.querySelector('[data-block-id="h1"] iframe').__cbStageContentH`, 'round 1 drawn in the short window');
@@ -1072,7 +1072,7 @@ async function main() {
 
       const tallTab = await openTab(send, onEvent, tallUrl, cookie, { width: 1280, height: 800, theme: 'dark',
         expr: `document.querySelector('.round-current').getAttribute('data-round')` });
-      await tallTab.evalPage(`document.querySelector('.round-page[data-round="1"]').click()`);
+      await tallTab.evalPage(`document.querySelector('.outline-nav a[data-round="1"]').click()`);
       await tallTab.until(`document.body.classList.contains('page-board') && document.querySelector('.round[data-round="1"]').classList.contains('round-current')`, 'the flip to the artifact round');
       await reportedHeight(tallTab, 'h2');
       await tallTab.quiet();
@@ -1131,12 +1131,12 @@ async function main() {
         assert.deepEqual({ height: pageFile.height, pad: pageFile.pad, frames: pageFile.frames }, { height: TALL_MOCK_PX, pad: 0, frames: 0 });
       });
 
-      await tallTab.evalPage(`document.querySelector('.round-page[data-round="2"]').click()`);
+      await tallTab.evalPage(`document.querySelector('.outline-nav a[data-round="2"]').click()`);
       await tallTab.until(`document.querySelector('.round[data-round="2"]').classList.contains('round-current')`, 'the flip to round 2');
       await tallTab.until(`document.querySelector('[data-block-id="m2"] pre.mermaid svg')`, 'the tall diagram drawn');
       const tallDownload = await downloadFrom(send, onEvent, tallTab, ROUND_CLICK(2));
 
-      await tallTab.evalPage(`document.querySelector('.round-page[data-round="3"]').click()`);
+      await tallTab.evalPage(`document.querySelector('.outline-nav a[data-round="3"]').click()`);
       await tallTab.until(`document.body.classList.contains('page-board') && document.querySelector('.round[data-round="3"]').classList.contains('round-current')`, 'the flip to the pinned artifact round');
       await reportedHeight(tallTab, 'h4');
       await tallTab.quiet();
@@ -1162,7 +1162,7 @@ async function main() {
       });
 
       // Back on the artifact round, in a phone-wide window, where Download round is in the ⋯ menu.
-      await tallTab.evalPage(`document.querySelector('.round-page[data-round="1"]').click()`);
+      await tallTab.evalPage(`document.querySelector('.outline-nav a[data-round="1"]').click()`);
       await tallTab.until(`document.body.classList.contains('page-board') && document.querySelector('.round[data-round="1"]').classList.contains('round-current')`, 'the flip back to the artifact round');
       await tallTab.sp('Emulation.setDeviceMetricsOverride', { width: 560, height: 800, deviceScaleFactor: 1, mobile: false });
       await tallTab.quiet();
@@ -1360,7 +1360,7 @@ async function main() {
       const archive = copyArchive(path.join(daemon.home, 'pages'), tall.boardId, 'cb-download');
       const archived = await openTab(send, onEvent, archive.pageUrl, cookie, { width: 1280, height: 800, theme: 'dark',
         expr: `document.body.classList.contains('readonly')` });
-      await archived.evalPage(`document.querySelector('.round-page[data-round="1"]').click()`);
+      await archived.evalPage(`document.querySelector('.outline-nav a[data-round="1"]').click()`);
       await archived.until(`document.body.classList.contains('page-board') && document.querySelector('.round[data-round="1"]').classList.contains('round-current')`, 'the archive\'s flip to the artifact round');
       await archived.quiet();
       const strip = await archived.evalPage(`(function () {

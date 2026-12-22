@@ -14,9 +14,8 @@
 // picture draws no card, so no padding or corners, and has 16px more on each side), a 13px semibold
 // title, under a 20px board title. Under 1440px the column and the halves do not
 // apply: the 1280px rows hold the board to the layout it had. A page board, one html block and
-// nothing else, still fills the window. The round switcher along the bottom folds to
-// its window: whole in it and never over Send or Discuss, open or folded (on a
-// phone it is the pill test/browser-check-round-pill.mjs holds). On a 390px touch screen a round, its comment forms, its lenses and a
+// nothing else, still fills the window. The outline beside a round's page is
+// test/browser-check-outline.mjs's. On a 390px touch screen a round, its comment forms, its lenses and a
 // page board scroll nothing sideways, with every control at least 44px. All of that is
 // layout, and the DOM stand-in the suite runs on has none (QUIRKS.md "The DOM
 // stand-in's ceilings"): test/check-pure.mjs holds the rules on declared values
@@ -49,7 +48,7 @@ import { sessionToken } from '../src/secret.mjs';
 import { writeBoard } from '../src/store.mjs';
 import { runMain, sleep, withTimeout } from './support.mjs';
 import {
-  assertPhone, clickAt, guardRun, manyRounds, openPhone, openTab, phoneFaults, postJson, requireChrome, row, setSessionCookie, startScratchDaemon, withChrome,
+  assertPhone, guardRun, manyRounds, openPhone, openTab, phoneFaults, postJson, requireChrome, row, setSessionCookie, startScratchDaemon, withChrome,
 } from './browser-support.mjs';
 
 // The numbers this check holds the layout to, written out here rather than read
@@ -513,7 +512,6 @@ async function main() {
       for (const width of [NARROW, ...WIDE]) {
         evidence[width] = await measureAt(viewport => openAt(send, onEvent, evidenceUrl, cookie, viewport), { width, height: HEIGHT });
       }
-      await switcherRows({ send, onEvent, cookie, home: daemon.home, origin: `http://127.0.0.1:${daemonPort}` });
       await phoneRows({ send, onEvent, cookie, home: daemon.home, origin: `http://127.0.0.1:${daemonPort}`, boardUrl });
       await runRows({
         column, at, evidence, scrollbar,
@@ -527,119 +525,12 @@ async function main() {
 }
 
 // ---------------------------------------------------------------------------
-// The round switcher. Round 15 of 19 is long and was closed unanswered, so it keeps
-// its dot, and Send on its page; round 19 is open and short, so its send bar stands
-// at mid-window.
-const SWITCHER_WINDOWS = [
-  { width: 844, height: 390, theme: 'dark' },
-  ...[561, 760, 1000, 1200, 1440].map(width => ({ width, height: 800, theme: 'light' })),
-];
-const SWITCHER_TITLE = 'A round title long enough to be cut short in the caption of a narrow window';
-
-const SWITCHER_QUESTION = { kind: 'question', prompt: 'Ship it?', widget: 'single', options: [{ label: 'Yes' }, { label: 'No' }] };
-const switcherBoard = count => manyRounds(count, {
-  title: 'Many rounds', waiting: [15], roundTitle: () => SWITCHER_TITLE,
-  blocks: n => (n === 15 ? [{ kind: 'markdown', text: LONG_READ }, ...Array(8).fill(SWITCHER_QUESTION)] : [SWITCHER_QUESTION]),
+// Round 15 of 19 is long and was closed unanswered, so it keeps Send and Discuss too.
+const MANY_QUESTION = { kind: 'question', prompt: 'Ship it?', widget: 'single', options: [{ label: 'Yes' }, { label: 'No' }] };
+const manyBoard = count => manyRounds(count, {
+  title: 'Many rounds', waiting: [15], roundTitle: () => 'A round title long enough to be cut short in a narrow window',
+  blocks: n => (n === 15 ? [{ kind: 'markdown', text: LONG_READ }, ...Array(8).fill(MANY_QUESTION)] : [MANY_QUESTION]),
 });
-
-const SWITCHER_EXPR = `(function () {
-  function box(el) { var r = el.getBoundingClientRect(); return { x: r.left, y: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height, text: el.textContent }; }
-  function shown(sel) { return [].slice.call(document.querySelectorAll(sel)).filter(function (el) { return el.getClientRects().length > 0; }); }
-  // Where a press on each of a grid of points across a control lands on the switcher instead.
-  function strays(el) {
-    var r = el.getBoundingClientRect(), out = [];
-    for (var i = 0; i <= 8; i++) for (var j = 0; j <= 4; j++) {
-      var x = r.left + 1 + (r.width - 2) * i / 8, y = r.top + 1 + (r.height - 2) * j / 4;
-      var hit = document.elementFromPoint(x, y);
-      var over = hit && hit.closest('.round-pager-dock, .round-flip');
-      if (over) out.push(over.className + ' at ' + Math.round(x) + ',' + Math.round(y));
-    }
-    return out;
-  }
-  var nav = document.querySelector('nav#round-pager');
-  var sends = shown('#send-btn, #discuss-btn');
-  return {
-    round: document.querySelector('.round-current').getAttribute('data-round'),
-    face: [].slice.call(nav.children).filter(function (el) { return el.tagName === 'BUTTON' && el.getClientRects().length; }).map(function (el) { return el.textContent; }).join(' '),
-    entries: shown('.round-page, .round-gap').map(box), flips: shown('.round-flip').map(box), nav: box(nav),
-    navClipped: nav.scrollWidth > nav.clientWidth || nav.scrollHeight > nav.clientHeight,
-    sends: sends.map(box), covered: [].concat.apply([], sends.map(function (el) { return strays(el).map(function (s) { return el.id + ' under ' + s; }); })),
-    lifted: document.querySelector('.send-bar').classList.contains('lifted'),
-    docW: document.documentElement.clientWidth, scrollW: document.documentElement.scrollWidth,
-  };
-})()`;
-
-/** Nothing of the switcher runs past the window or its own pill. */
-function cutOff(m) {
-  return [...m.entries, ...m.flips].filter(c => c.x < -0.5 || c.r > m.docW + 0.5).map(c => `${c.text} at ${px(c.x)} to ${px(c.r)} of ${m.docW}px`)
-    .concat(m.navClipped ? ['the pill scrolls its entries'] : [], m.scrollW > m.docW ? ['the page scrolls sideways'] : []);
-}
-
-async function switcherRows({ send, onEvent, cookie, home, origin }) {
-  const boards = Object.fromEntries([5, 13, 19].map(count => [count, switcherBoard(count)]));
-  for (const board of Object.values(boards)) writeBoard(board, home);
-  const open = (url, viewport) => openTab(send, onEvent, url, cookie, { ...viewport, expr: '1' });
-  const openBoard = (count, viewport) => open(`${origin}/b/${boards[count].id}`, viewport);
-  const look = async tab => { await tab.quiet(); await sleep(300); return tab.evalPage(SWITCHER_EXPR); };
-  const pressAt = async (tab, selector) => {
-    const at = await tab.evalPage(`(function () { var r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
-      return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-    await clickAt(tab, at);
-    return look(tab);
-  };
-  const toRound = (tab, n) => tab.evalPage(`document.documentElement.style.scrollBehavior = 'auto'; document.querySelector('.round-page[data-round="${n}"]').click()`);
-  const ALL = Array.from({ length: 19 }, (_, i) => i + 1).join(' ');
-
-  for (const viewport of SWITCHER_WINDOWS) {
-    await row(`at ${viewport.width}x${viewport.height} the switcher of a 19-round board is whole in the window and never over Send or Discuss, folded or open, on a short round and a long one`, async note => {
-      const tab = await openBoard(19, viewport);
-      try {
-        for (const n of [19, 15]) {
-          await toRound(tab, n);
-          for (const state of ['folded', 'open']) {
-            if (state === 'open') await pressAt(tab, '.round-gap');
-            for (const end of ['top', 'bottom']) {
-              await tab.evalPage(`window.scrollTo(0, ${end === 'top' ? 0 : 'document.documentElement.scrollHeight'})`);
-              const m = await look(tab);
-              note(`round ${m.round} ${state}, ${end}: ${m.face}; pill ${px(m.nav.w)} x ${px(m.nav.h)}, ${m.lifted ? 'bar lifted' : 'bar as it stands'}`);
-              assert.equal(m.round, String(n));
-              assert.equal(m.sends.length, 2, 'setup: Send and Discuss are both on this page');
-              assert.equal(m.face === ALL, state === 'open', `the ${state} face`);
-              assert.deepEqual(m.covered, [], `round ${n} ${state}, ${end}`);
-              assert.deepEqual(cutOff(m), [], `round ${n} ${state}, ${end}`);
-              assert.deepEqual(m.sends.filter(b => b.y < 0 || b.b > viewport.height || b.x < 0 || b.r > m.docW), [], `round ${n} ${state}, ${end}`);
-            }
-          }
-        }
-      } finally { await tab.close(); }
-    });
-  }
-
-  await row('a board whose rounds fit its window shows every number on one line with the send bar where it stands, and folds when the window narrows past them', async note => {
-    const five = await openBoard(5, { width: 1440, height: 800, theme: 'light' });
-    try {
-      const m = await look(five);
-      note(`5 rounds: ${m.face}; pill ${px(m.nav.w)} x ${px(m.nav.h)}`);
-      assert.equal(m.face, '1 2 3 4 5');
-      assert.equal(m.lifted, false);
-    } finally { await five.close(); }
-    const tab = await openBoard(13, { width: 1440, height: 800, theme: 'light' });
-    try {
-      const wide = await look(tab);
-      note(`13 rounds at 1440px: ${wide.face}`);
-      assert.equal(wide.face, '1 2 3 4 5 6 7 8 9 10 11 12 13');
-      assert.equal(new Set(wide.entries.map(e => e.y)).size, 1, 'one line');
-      await tab.sp('Emulation.setDeviceMetricsOverride', { width: 561, height: 800, deviceScaleFactor: 1, mobile: false });
-      const narrow = await look(tab);
-      note(`13 rounds at 561px: ${narrow.face}`);
-      assert.equal(narrow.face, '1 … 11 12 13');
-      assert.equal(new Set(narrow.entries.map(e => e.y)).size, 1, 'one line');
-      await tab.sp('Emulation.setDeviceMetricsOverride', { width: 1440, height: 800, deviceScaleFactor: 1, mobile: false });
-      assert.equal((await look(tab)).face, wide.face, 'and unfolds when it widens again');
-    } finally { await tab.close(); }
-  });
-
-}
 
 // ---------------------------------------------------------------------------
 // The phone: every kind of block and answer widget, each with something too long for a
@@ -675,7 +566,7 @@ const phoneBody = () => ({
     { kind: 'question', prompt: 'In order', widget: 'rank', options: [{ label: LONG }, { label: UNBROKEN }, { label: 'Last' }] },
   ],
 });
-const CHROME_CONTROLS = ['.back-to-index', '.corner-more-btn', '.round-pill-step', '.round-pill-count', '#send-btn', '#discuss-btn'];
+const CHROME_CONTROLS = ['.back-to-index', '.corner-more-btn', '#send-btn', '#discuss-btn'];
 const AT_REST = [...CHROME_CONTROLS, '.fold-toggle', 'summary', '.card-choice', '.choice-multi',
   '.variant-card', '.rank-move', '.answer-textarea', '.note-field textarea', '.btn-defer', '.comment-btn', '.pull-out', '.stage-fold-toggle', '.questions-left-pill'];
 const PRESS_ALL = sel => `[].slice.call(document.querySelectorAll(${JSON.stringify(sel)})).forEach(function (el) { el.click(); })`;
@@ -683,7 +574,7 @@ const PRESS_ALL = sel => `[].slice.call(document.querySelectorAll(${JSON.stringi
 async function phoneRows({ send, onEvent, cookie, home, origin, boardUrl }) {
   const roundUrl = await boardUrl(phoneBody());
   const pageUrl = await boardUrl({ ...pageBody(), wait: true });
-  const many = switcherBoard(19);
+  const many = manyBoard(19);
   writeBoard(many, home);
   const onPhone = (url, theme, fn) => async note => {
     const tab = await openPhone(send, onEvent, url, cookie, { theme });
@@ -752,21 +643,17 @@ async function phoneRows({ send, onEvent, cookie, home, origin, boardUrl }) {
 
   await row('on a phone a page board keeps each of its controls at least 44px and on the screen, its comment panel open', onPhone(pageUrl, 'dark', async (tab, note) => {
     await tab.evalPage(`document.querySelector('.page-comments .comment-form').classList.add('open'); document.querySelector('button.corner-more-btn').click()`);
-    await hold(tab, note, 'page board', ['.back-to-index', '.corner-more-btn', '.corner-item[data-proxy="button#comment-mode-toggle"]', '.corner-menu .round-download', '.corner-id', '.round-pill-step', '.round-pill-count', '.page-send-btn', '.page-discuss-btn', '.comment-form input']);
+    await hold(tab, note, 'page board', ['.back-to-index', '.corner-more-btn', '.corner-item[data-proxy="button#comment-mode-toggle"]', '.corner-menu .round-download', '.corner-id', '.page-send-btn', '.page-discuss-btn', '.comment-form input']);
   }));
 
-  await row('on a phone a round of a 19-round board keeps each control at least 44px, the round numbers shut and open, and Send and Discuss uncovered while they are shut', onPhone(`${origin}/b/${many.id}`, 'dark', async (tab, note) => {
-    for (const n of [19, 15]) {
-      await tab.evalPage(`document.querySelector('.round-page[data-round="${n}"]').click()`);
-      for (const state of ['shut', 'open']) {
-        if (state === 'open') await tab.evalPage(`document.querySelector('#round-pill-count').click()`);
-        await hold(tab, note, `round ${n} ${state}`, [...CHROME_CONTROLS, '.card-choice', '.btn-defer', ...(state === 'open' ? ['.round-page'] : [])]);
-        const m = await tab.evalPage(SWITCHER_EXPR);
-        if (state === 'shut') assert.deepEqual(m.covered, [], `round ${n} ${state}`);
-      }
+  await row('on a phone a round of a 19-round board keeps each control at least 44px, the outline shut and open', onPhone(`${origin}/b/${many.id}`, 'dark', async (tab, note) => {
+    for (const n of [19, 15, 3]) {
+      await tab.evalPage(`document.querySelector('.outline-nav a[data-round="${n}"]').click()`);
+      await hold(tab, note, `round ${n}`, n === 3 ? ['.outline-open', '.card-choice', '.corner-more-btn'] : [...CHROME_CONTROLS, '.outline-open', '.card-choice', '.btn-defer']);
     }
-    await tab.evalPage(`document.querySelector('.round-page[data-round="3"]').click()`);
-    await hold(tab, note, 'a sent round', ['.round-pill-step', '.round-pill-count', '.card-choice', '.corner-more-btn']);
+    await tab.evalPage(`document.querySelector('.outline-open').click()`);
+    await tab.quiet();
+    await hold(tab, note, 'the outline', ['.outline-home', '.outline-item', '.outline-fold', '.outline-entry']);
   }));
 }
 

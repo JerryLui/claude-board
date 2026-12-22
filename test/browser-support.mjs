@@ -570,7 +570,7 @@ export async function phoneFaults(tab, expected = []) {
       var chrome = null;
       for (var i = 0; i <= 4 && !chrome; i++) for (var j = 0; j <= 4 && !chrome; j++) {
         var hit = document.elementFromPoint(r.left + 1 + (r.width - 2) * i / 4, r.top + 1 + (r.height - 2) * j / 4);
-        chrome = hit && !hit.closest('.round-current') && hit.closest('.send-bar, .board-head, .round-pager-dock');
+        chrome = hit && !hit.closest('.round-current') && hit.closest('.send-bar, .board-head');
       }
       if (chrome) out.covered.push(name(el) + ' under ' + chrome.className);
     });

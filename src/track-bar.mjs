@@ -98,12 +98,6 @@ export function makeTrackStops() {
     return chipOf(step)[0];
   }
 
-  function chip(step) {
-    var c = chipOf(step);
-    return '<span class="track-chip ' + (READ_CLASS[step.reads] || READ_CLASS['to-come']) + ' ' + (HOLDER_CLASS[step.holder] || HOLDER_CLASS.other) + '">'
-      + svg(MARK_GLYPHS[c[1]]) + esc(c[0]) + '</span>';
-  }
-
   // A step in words: its number, what it is, who holds it and how it stands.
   function stopName(step, count) {
     var on = step.reads === 'held' || step.reads === 'clock' ? wait(step) : null;
@@ -276,7 +270,7 @@ export function makeTrackStops() {
   }
 
   return {
-    bar: bar, plan: plan, currentOf: currentOf, line: line, wait: wait, day: day, chip: chip, chipLabel: chipLabel, esc: esc,
+    bar: bar, plan: plan, currentOf: currentOf, line: line, wait: wait, day: day, chipLabel: chipLabel, esc: esc,
     kindIcon: kindIcon, readingIcon: readingIcon, markIcon: function (mark) { return svg(MARK_GLYPHS[mark]); }, doneStack: function (count) { return stack('span', count, ''); }, href: href, front: front, pageMark: pageMark, pageLink: pageLink, cell: CELL, gap: GAP,
     stop: function (step, count, current) { return stop(step, count, current, ''); },
   };
@@ -285,9 +279,7 @@ export function makeTrackStops() {
 export const trackStopsScript = 'var trackStops = (' + makeTrackStops.toString() + ')();';
 
 const kit = makeTrackStops();
-export const trackBar = kit.bar;
-export const trackLine = kit.line;
-export const holderChip = kit.chip;
+export const pageMark = kit.pageMark;
 export const trackHref = kit.href;
 export const frontHref = kit.front;
 export const pageLink = kit.pageLink;

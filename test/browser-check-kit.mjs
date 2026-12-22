@@ -136,8 +136,9 @@ async function main() {
             assert.equal(inside.wide, 0, 'a stage scrolls sideways');
             assert.equal(inside.font, true, 'Inter reached the frame');
             for (const g of inside.graphs) assert.ok(g.text >= 11.99, `a graph's text draws at ${g.text}px`);
-            // The long one needs more than 820px to run across at 12px, so there it turns.
-            assert.equal(inside.graphs[0].across, width >= 1288, `the long graph runs ${inside.graphs[0].across ? 'across' : 'down'}`);
+            // The long one needs more than 1006px of page to run across at 12px, what a 1288px
+            // window leaves beside the outline, so up to there it turns.
+            assert.equal(inside.graphs[0].across, width >= 1600, `the long graph runs ${inside.graphs[0].across ? 'across' : 'down'}`);
             if (width >= 820) assert.equal(inside.graphs[0].scrolls, false, 'and fits');
             if (page === 'landing') assert.equal(inside.graphs[1].across, inside.width >= 720, 'a graph that fits turns at 720px, whatever its source says');
           } finally { await tab.close(); }

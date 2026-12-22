@@ -1449,12 +1449,12 @@ check('ADR 98\'s own scenario: comment mode turns off, not merely invisible, whe
 
   // The board opens on its newest round (round 2, all-question) -- step back
   // to round 1, the Commentable one, before turning comment mode on.
-  document.querySelector('button#round-prev').dispatchEvent(new StandInEvent('click'));
+  document.querySelector('.outline-nav a[data-round="1"]').dispatchEvent(new StandInEvent('click'));
   assert.equal(document.body.classList.contains('round-uncommentable'), false, 'setup: round 1 carries an html block');
   enableCommentMode(document);
   assert.equal(document.body.classList.contains('comment-mode'), true, 'setup: comment mode is genuinely on');
 
-  document.querySelector('button#round-next').dispatchEvent(new StandInEvent('click'));
+  document.querySelector('.outline-nav a[data-round="2"]').dispatchEvent(new StandInEvent('click'));
 
   assert.equal(document.body.classList.contains('round-uncommentable'), true,
     'round 2 holds only question blocks -- it must be marked round-uncommentable on arrival');
@@ -1483,7 +1483,7 @@ check('ADR 98\'s own scenario: comment mode turns off, not merely invisible, whe
 // untouched"), so an ordinary board went on showing the toggle and every
 // stage's own comment button over an exchange already submitted. Both halves
 // are driven here: the first paint (src/render.mjs puts `sent-page` on <body>
-// in the served bytes) and the flip (src/ui.mjs's refreshPager, which is also
+// in the served bytes) and the flip (src/ui.mjs's refreshPages, which is also
 // the path a reviewer's own Send arrives back through -- applySubmittedPush
 // calls goToRound). ------------------------------------------------------------
 
@@ -1508,7 +1508,7 @@ check('ADR 101: a sent ordinary round offers no comment surface at first paint -
   // First paint, not merely from hydrate onwards: the class is in the served
   // bytes, so the control is never visible for a frame and then taken away.
   assert.equal(document.body.classList.contains('sent-page'), true,
-    'a board opening on a sent round must carry sent-page at first paint, the same answer src/ui.mjs\'s refreshPager gives at hydrate');
+    'a board opening on a sent round must carry sent-page at first paint, the same answer src/ui.mjs\'s refreshPages gives at hydrate');
 
   const toggle = document.getElementById('comment-mode-toggle');
   assert.ok(toggle, 'the toggle stays IN the markup, hidden structurally -- a later round arriving open must not need a second element minted for it');
@@ -1562,7 +1562,7 @@ check('ADR 101: flipping onto a sent round turns comment mode off, and flipping 
   assert.equal(resolveComputedProperty(styles, document.querySelector('.comment-btn[data-block-id="' + openStageId + '"]'), false, 'display'),
     'inline-flex', 'setup: the open round\'s stage shows its comment button');
 
-  document.querySelector('button#round-prev').dispatchEvent(new StandInEvent('click'));
+  document.querySelector('.outline-nav a[data-round="1"]').dispatchEvent(new StandInEvent('click'));
 
   assert.equal(document.body.classList.contains('sent-page'), true, 'flipping back to round 1 must mark it sent');
   assert.equal(resolveComputedProperty(styles, toggle, false, 'display'), 'none',
@@ -1576,7 +1576,7 @@ check('ADR 101: flipping onto a sent round turns comment mode off, and flipping 
 
   // Flipping forward restores everything, so none of the above can pass
   // against a surface that is simply dead from here on.
-  document.querySelector('button#round-next').dispatchEvent(new StandInEvent('click'));
+  document.querySelector('.outline-nav a[data-round="2"]').dispatchEvent(new StandInEvent('click'));
   assert.equal(document.body.classList.contains('sent-page'), false, 'flipping back onto the open round must lift the gate');
   assert.equal(resolveComputedProperty(styles, toggle, false, 'display'), 'inline-flex',
     'the toggle must come back on the open round -- structurally hidden, never omitted');

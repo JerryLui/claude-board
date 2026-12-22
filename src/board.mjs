@@ -1082,7 +1082,7 @@ export function createBoard({ title, blocks, cwd = null, thread = null, threadCw
     state: 'open',
     // `title` is stored on the round as well as on the board: every later round
     // carries its own (see addRound), and round 1's would otherwise be the only one
-    // the page label and the round pager could not name.
+    // the page label and the outline could not name.
     rounds: [{ n: 1, postedAt: now, status: 'open', sentAt: null, title: title || '', ...page, ...awaitFields, ...roundStamp(session, boundCwd) }],
     blocks: normalized,
     answers: {},

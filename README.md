@@ -28,7 +28,7 @@ tab. No Linux or Windows path exists or is planned.
 
 ![Round 2 of the sample board, the block gallery it opens on: a markdown block with a comparison table, a mermaid flowchart carrying two comments, one on the whole block and one pinned to a node, a highlighted javascript block and a diff block, a before/after compare of two rendered mocks, and an answered single-choice question with its own context panel.](examples/sample-board.png)
 
-![Round 1 of the same board, one pager flip back: a full-viewport kitchen-display mock with no card or column around it, a numbered pin on its "Confirm" button, the comment it anchors floating over the artifact, and the round pager at the bottom naming both rounds.](examples/sample-board-comments.png)
+![Round 1 of the same board, one round back: a full-viewport kitchen-display mock with no card or column around it, a numbered pin on its "Confirm" button, the comment it anchors floating over the artifact, and the round pager at the bottom naming both rounds.](examples/sample-board-comments.png)
 
 All three show one fictional review:
 [`examples/sample-board.json`](examples/sample-board.json), every block kind and answer
@@ -38,7 +38,7 @@ are the same review once it was sent. **See it rendered, no clone required:**
 [jerrylui.github.io/claude-board/sample-board.html](https://jerrylui.github.io/claude-board/sample-board.html).
 
 A board grows in **rounds**: each post lands as a new page in the same tab, and the
-pager at the bottom flips between them. Earlier rounds stay readable; one already sent
+outline on the left lists them, by what each one is. Earlier rounds stay readable; one already sent
 is read-only, and one still unsent keeps what you typed and sends from its own page.
 
 After installing, `npm run demo` posts that same sample board to your own daemon and

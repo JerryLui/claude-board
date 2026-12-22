@@ -12,6 +12,7 @@ import { makeMissionActs } from './mission-acts.mjs';
 import { hangsLeft, makeMissionFacts } from './mission-facts.mjs';
 import { missionMarks } from './mission-marks.mjs';
 import { HANG_OUTCOMES } from './missions.mjs';
+import { makeOutline, OUTLINE_BESIDE_PX, OUTLINE_GROUPS_KEY, OUTLINE_KEY } from './outline.mjs';
 import { frontHref, makeTrackStops } from './track-bar.mjs';
 
 const trackStops = makeTrackStops();
@@ -338,6 +339,13 @@ var frontAgain = false;
 var frontActs = makeMissionActs(postMissionJson, readFront, paintFrontSession);
 var drawFrontGraph = makeFrontGraph(${JSON.stringify(MERMAID_ASSET)});
 
+var makeOutline = ${makeOutline.toString()};
+var frontOutline = frontMount() ? makeOutline({
+  keys: { slim: ${JSON.stringify(OUTLINE_KEY)}, groups: ${JSON.stringify(OUTLINE_GROUPS_KEY)} }, beside: ${OUTLINE_BESIDE_PX}, kept: true, url: null, board: null, go: null,
+  spots: function () { return []; }, clear: function () { return 0; }, scrollTo: function () {}, resized: function () {},
+}) : null;
+if (frontOutline) frontOutline.show(null);
+
 function frontMount() {
   return document.querySelector('section#front-page');
 }
@@ -376,6 +384,7 @@ function paintFront(data) {
     if (heir) heir.focus({ preventScroll: true });
     if (p.name === 'plan') graphFront();
   });
+  frontOutline.take(data.outline);
   frontView = data.session;
   frontActs.settle([frontView]);
   paintFrontSession();

@@ -5,68 +5,17 @@
 // one place either can import from -- src/ui.mjs cannot import src/render.mjs
 // (render.mjs imports the client script, so the edge would be circular).
 // See PROTOCOL.md "Board document" for `rounds`.
-//
-// ADR.md entry 42: the header used to carry a `round N of M` badge (`badgeLabel`,
-// deleted from here) whose click routed through the same `jumpToOpenRound`
-// (src/ui.mjs) the pager's own chevrons already did -- three doors onto one
-// mechanism, and a round named twice (the pager dock's caption is now the only
-// place a round is named at all). `roundNumberLabel` below is what survives.
 
-// "Round N", the half of a round's name that is only ever the number. The pager
-// used to print the whole label below on every entry, title and all, and a
-// five-round thread turned it into five ellipsed stubs -- "Round 1 ·...",
-// "Round 2 · Pag...", "Round 3 · Pa..." -- naming nothing while costing the
-// width of a name, and the truncation also ate the '.round-page-owed' dot that
-// marks the round still owing an answer (the ::after sits past the clipped
-// text). Titles are agent-supplied and `ask` requires one on every call, so
-// their length is not something a control holding every round can assume
-// anything about. The pager's entries are bare numerals now, under a caption
-// naming the round the reviewer is actually on; every entry still carries its
-// full label as its accessible name and its hover title.
+// "Round N", the half of a round's name that is only ever the number.
 export function roundNumberLabel(n) {
   return 'Round ' + n;
 }
 
-// A round's own full name: the label src/render.mjs prints at the top of an
-// ordinary round, where there is a line's worth of room for it, the pager's
-// caption for the current round, and every pager entry's accessible name and
-// hover title (ADR.md entry 42 -- "a pill at the bottom naming the rounds").
-// Built on roundNumberLabel above so the number the pager shows and the number
-// the heading opens with are one string, not two that could drift.
-// Embedded into the client script by `.toString()`, same discipline as every
-// other export here (see this file's own header comment), since the pager is
-// rebuilt live whenever a round arrives or is sent.
+// A round's own full name: the label src/render.mjs prints at the top of an ordinary round,
+// and the phone header's state line. Embedded into the client script by `.toString()`, as
+// every other export here.
 export function roundPageLabel(n, title) {
   return title ? roundNumberLabel(n) + ' · ' + title : roundNumberLabel(n);
-}
-
-export const PAGER_GAP_LABEL = 'Show all rounds';
-
-/** The pager's entries when the full row does not fit: the round numbers to show,
- * in order, with 'gap' where a run of them is hidden. A run of one shows its number,
- * which is never wider than the gap's button. Spliced into the client script by
- * `.toString()`, so it names nothing outside itself. */
-export function foldRounds({ rounds, current, owed }) {
-  var at = rounds.indexOf(current);
-  var items = [];
-  var run = [];
-  rounds.forEach(function (n, i) {
-    var kept = i === 0 || i === rounds.length - 1 || Math.abs(i - at) <= 2 || owed.indexOf(n) !== -1;
-    if (!kept) { run.push(n); return; }
-    if (run.length === 1) items.push(run[0]);
-    else if (run.length) items.push('gap');
-    run = [];
-    items.push(n);
-  });
-  return items;
-}
-
-export function roundCountLabel(n, total) {
-  return n + ' / ' + total;
-}
-
-export function roundCountName(n, total, waits) {
-  return roundNumberLabel(n) + ' of ' + total + (waits ? ', another round waits for an answer' : '') + '. ' + PAGER_GAP_LABEL;
 }
 
 // Is this list of blocks a PAGE -- one rendered artifact filling the viewport,

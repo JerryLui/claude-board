@@ -201,7 +201,8 @@ async function main() {
       for (const [view, href] of [['flow', '/'], ['front', '/track/BAR_WORK/front']]) {
         const page = await get(port, href);
         assert.equal(page.status, 200, href);
-        bars[view] = page.body.match(BAR)[0];
+        // A front page has the outline beside it, and so its button.
+        bars[view] = page.body.match(BAR)[0].replace(/\s*<button type="button" class="outline-open"[\s\S]*?<\/button>/, '');
         assert.ok(parseHTML(page.body).querySelector('header.board-head button#pomodoro-toggle'), `${view}: the timer's controls are in the bar`);
       }
       assert.equal(bars.front, bars.flow);

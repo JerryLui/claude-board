@@ -27,10 +27,9 @@ import { makeMissionFacts } from '../src/mission-facts.mjs';
 import { HANG_OUTCOMES } from '../src/missions.mjs';
 import { styles } from '../src/styles.mjs';
 import { StandInEvent, fetchSettler, parseHTML, resolveComputedProperty } from './dom-stand-in.mjs';
-import { check, connectStream, deadPid, flush, openSseClient, runMain, secretHome, sessionCookieHeader, waitFor, writeStub, rawRequest, writeHeaders, pageHarness, postBoard as postAnyBoard } from './support.mjs';
-import { boardVersionOf } from '../src/browser-stream.mjs';
+import { check, deadPid, flush, runMain, secretHome, sessionCookieHeader, writeStub, rawRequest, writeHeaders, pageHarness, postBoard as postAnyBoard } from './support.mjs';
 
-const { loadBoardWithEventSource, loadIndexAgainstDaemon } = await pageHarness();
+const { loadIndexAgainstDaemon } = await pageHarness();
 
 const { home: workDir, secret: SECRET } = secretHome('claude-board-missions-view-', { secret: 'f'.repeat(64), setHome: false });
 const home = path.join(workDir, 'store');
@@ -506,11 +505,9 @@ async function main() {
       });
     });
 
-    await check('one pitch: the full bar on a round\'s page and on a Flow line lays its stops in one cell and gap, the pitch Flow\'s arrows are drawn on, packed in a grid whose connectors never stretch', async () => {
-      const pitchBoard = await postBoard(port, SECRET, { title: 'Flow pitch board', mission: 'FLOW_B', blocks: [{ kind: 'markdown', text: 'Shown.' }] });
+    await check('one pitch: the full bar of a Flow line lays its stops in one cell and gap, the pitch Flow\'s arrows are drawn on, packed in a grid whose connectors never stretch', async () => {
       const served = async route => parseHTML((await rawRequest(port, 'GET', route, { headers: { [SECRET_HEADER]: SECRET } })).body);
       const bars = {
-        round: (await served(`/b/${pitchBoard.boardId}`)).querySelector('div.round-track .track-bar'),
         flow: flowLine(await served('/flow'), 'FLOW_C').querySelector('.track-bar'),
       };
       const read = (el, prop) => resolveComputedProperty(styles, el, false, prop);
@@ -519,7 +516,6 @@ async function main() {
         assert.deepEqual([read(bar, '--track-cell'), read(bar, '--track-gap'), read(row, 'display'), read(row, 'grid-auto-rows'), read(row, 'row-gap')],
           ['34px', '22px', 'grid', 'var(--track-cell)', 'var(--track-gap)'], view);
       }
-      assert.equal(read(bars.round.querySelector('span.track-row'), 'grid-template-columns'), 'repeat(auto-fill, var(--track-cell) var(--track-gap))', 'left-packed, wrapping on the pitch');
       assert.deepEqual(['grid-template-columns', 'grid-auto-flow', 'grid-auto-columns'].map(p => read(bars.flow.querySelector('span.track-row'), p)),
         ['none', 'column', 'var(--track-cell) var(--track-gap)'], 'a Flow line keeps one row on the same pitch');
     });
@@ -615,9 +611,8 @@ async function main() {
       }
     });
 
-    // One reading across the three views (ADR 168): a step reads the same on
-    // its round's page, its front page and Flow, each drawn off the session watcher's snapshot;
-    // and a round's page repaints its bar on the stream's missions event, with no reload.
+    // One reading across the views (ADR 168): a step reads the same on its front page and
+    // Flow, each drawn off the session watcher's snapshot.
     {
       const C5 = {
         C5_ROUND: { title: 'One reading, round', session: 'idle', board: 'question',
@@ -638,14 +633,13 @@ async function main() {
       };
       const QUESTION = { kind: 'question', prompt: 'Which depth?', widget: 'single', options: [{ label: 'Full' }, { label: 'Light' }] };
       const NOTE = { kind: 'markdown', text: 'Where the work stands.' };
-      const boards = {};
       const listedEntry = (key, status) => ({ id: `sess-${key}`, pid: process.pid, procStart: '2026-12-15T08:00:00Z', kind: 'interactive', jobId: null,
         cwd: '/Users/pm/work', login: null, name: null, status, reason: null });
       for (const [key, work] of Object.entries(C5)) {
         if (work.session) await liveMission(key, { title: work.title });
         else assert.equal((await post(`/api/mission/${key}`, { title: work.title, state: 'working', phase: 'direct' })).status, 200);
         await setTrack(key, work.steps);
-        boards[key] = (await postBoard(port, SECRET, { title: `${work.title} board`, mission: key, blocks: [work.board === 'question' ? QUESTION : NOTE] })).boardId;
+        await postBoard(port, SECRET, { title: `${work.title} board`, mission: key, blocks: [work.board === 'question' ? QUESTION : NOTE] });
       }
       const snapshot = Object.entries(C5).filter(([, w]) => w.session).map(([key, w]) => listedEntry(key, w.session));
       assert.equal((await post('/api/sessions', { intervalMs: 600_000, sessions: snapshot })).status, 200);
@@ -665,157 +659,19 @@ async function main() {
         }
         return out;
       };
-      const roundBar = doc => doc.querySelector('div.round-track');
 
       try {
-        await check('one step, one reading: the round\'s page, the front page and Flow draw each step of a work with the same reading, yellow for a round or a link, preparing, idle, nobody and to-come alike (ablation: draw the round\'s page with no watcher snapshot and an idle session reads preparing there)', async () => {
+        await check('one step, one reading: the front page and Flow draw each step of a work with the same reading, yellow for a round or a link, preparing, idle, nobody and to-come alike (ablation: draw the front page with no watcher snapshot and an idle session reads preparing there)', async () => {
           const flow = await served('/flow');
           for (const [key, work] of Object.entries(C5)) {
             const views = {
-              round: readingsOf(roundBar(await served(`/b/${boards[key]}`))),
               front: readingsOf((await served(`/track/${key}/front`)).querySelector('ol.front-steps')),
               flow: readingsOf(flowLine(flow, key)),
             };
-            assert.deepEqual(views, { round: work.reads, front: work.reads, flow: work.reads }, key);
+            assert.deepEqual(views, { front: work.reads, flow: work.reads }, key);
           }
         });
 
-        await check('a round\'s page repaints its track bar on the missions event its board\'s own stream carries, with no reload: after its round is sent, after a step moves, and not for another work\'s event (ablation: drop the page\'s missions listener and the bar stays as loaded)', async () => {
-          const key = 'C5_ROUND';
-          const boardId = boards[key];
-          const html = (await rawRequest(port, 'GET', `/b/${boardId}`, { headers: { [SECRET_HEADER]: SECRET } })).body;
-          const wire = await openSseClient(port, boardId, { secret: SECRET, comments: false, query: '?stages=held' });
-          const realFetch = globalThis.fetch;
-          const cookie = sessionCookieHeader(SECRET);
-          const reads = [];
-          globalThis.fetch = (url, opts) => {
-            reads.push(url);
-            return settler.track(realFetch(`http://127.0.0.1:${port}${url}`, { ...opts, headers: { ...(opts && opts.headers), cookie } }));
-          };
-          const { document, es } = loadBoardWithEventSource(html);
-          const bar = () => readingsOf(roundBar(document));
-          const relay = async () => {
-            const at = await waitFor(() => {
-              const i = wire.events.findIndex(e => e.event === 'missions' && e.data.key === key);
-              return i === -1 ? null : i + 1;
-            }, { what: `a missions event for ${key} on the board's stream` });
-            const [frame] = wire.events.splice(at - 1, 1);
-            es.dispatch('missions', JSON.stringify(frame.data));
-            await settler.settle();
-          };
-          try {
-            assert.deepEqual(bar(), { 1: 'you', 2: 'to-come' }, 'setup: the round asks');
-            reads.length = 0;
-            es.dispatch('missions', JSON.stringify({ key: 'C5_IDLE', now: Date.now() }));
-            await settler.settle();
-            assert.deepEqual(reads, [], 'another work\'s event reads nothing');
-
-            const question = readBoard(boardId, home).blocks.find(b => b.kind === 'question');
-            assert.equal((await post(`/api/board/${boardId}/submit`, { round: question.round,
-              answers: [{ id: question.id, status: 'answered', choice: 'Light', note: '' }] })).status, 200);
-            await relay();
-            assert.deepEqual(bar(), { 1: 'idle', 2: 'to-come' }, 'sent: the step is no longer on the PM');
-
-            assert.equal((await post(`/api/mission/${key}/step/r1`, { state: 'done' })).status, 200);
-            await relay();
-            assert.deepEqual([bar(), roundBar(document).querySelector('.round-track-line').textContent], [{ 2: 'to-come' }, '2 of 2 · Step r2'], 'the step moved');
-            assert.deepEqual(reads.filter(u => u.includes('?track')).length, 2, 'one read of the bar each event');
-          } finally {
-            globalThis.fetch = realFetch;
-            wire.req.destroy();
-          }
-        });
-
-        const getPage = async route => (await rawRequest(port, 'GET', route, { headers: { [SECRET_HEADER]: SECRET } })).body;
-        /** A board's page with the page script running, its fetches reaching the daemon under the cookie. */
-        const openRoundPage = async boardId => {
-          const html = await getPage(`/b/${boardId}`);
-          const realFetch = globalThis.fetch;
-          const cookie = sessionCookieHeader(SECRET);
-          const reads = [];
-          globalThis.fetch = (url, opts) => {
-            reads.push(url);
-            return settler.track(realFetch(`http://127.0.0.1:${port}${url}`, { ...opts, headers: { ...(opts && opts.headers), cookie } }));
-          };
-          const { document, es } = loadBoardWithEventSource(html);
-          return { document, es, reads, boardReads: () => reads.filter(u => u.startsWith('/b/')), restore: () => { globalThis.fetch = realFetch; } };
-        };
-
-        await check('a round\'s page linked to a work reads its track bar alone on a connect that skips the catch-up, so a step moved while its stream was down shows (ablation: drop that read and the bar stays as loaded)', async () => {
-          const key = 'C5_NOBODY';
-          const page = await openRoundPage(boards[key]);
-          try {
-            assert.deepEqual(readingsOf(roundBar(page.document)), { 1: 'nobody', 2: 'to-come' }, 'setup: the bar as loaded');
-            assert.equal((await post(`/api/mission/${key}/step/n1`, { state: 'done' })).status, 200);
-            page.reads.length = 0;
-            connectStream(page.es, boardVersionOf(readBoard(boards[key], home)));
-            await settler.settle();
-            assert.deepEqual([page.boardReads(), readingsOf(roundBar(page.document)), roundBar(page.document).querySelector('.round-track-line').textContent],
-              [[`/b/${boards[key]}?track`], { 2: 'to-come' }, '2 of 2 · Step n2']);
-          } finally {
-            page.restore();
-          }
-        });
-
-        await check('a board linked to no work reads its bar on a missions event naming a work, which may link it, and never on one naming none; a linked board reads it on one naming none or its own work, never another\'s', async () => {
-          const unlinked = (await postBoard(port, SECRET, { title: 'Linked to no work', blocks: [NOTE] })).boardId;
-          const counts = {};
-          for (const [name, boardId, keys] of [['unlinked', unlinked, [null, 'C5_IDLE']], ['linked', boards.C5_LINK, [null, 'C5_LINK', 'C5_IDLE']]]) {
-            const page = await openRoundPage(boardId);
-            try {
-              counts[name] = [];
-              for (const key of keys) {
-                page.reads.length = 0;
-                page.es.dispatch('missions', JSON.stringify({ key, now: Date.now() }));
-                await settler.settle();
-                counts[name].push(page.boardReads().length);
-              }
-            } finally {
-              page.restore();
-            }
-          }
-          assert.deepEqual(counts, { unlinked: [0, 1], linked: [1, 1, 0] });
-        });
-
-        await check('a round\'s page reads its bar one read at a time, the events while one is out reading once more after it, and a bar read before the one shown never replaces it (ablation: drop the in-flight guard, or the stamp check in applyRoundTrack)', async () => {
-          const key = 'C5_BUSY';
-          const boardId = boards[key];
-          const html = await getPage(`/b/${boardId}`);
-          const before = await getPage(`/b/${boardId}?track`);
-          assert.equal((await post(`/api/mission/${key}/step/p1`, { state: 'done' })).status, 200);
-          const afterPage = await getPage(`/b/${boardId}?stages=held`);
-          const realFetch = globalThis.fetch;
-          const realParser = globalThis.DOMParser;
-          const out = [];
-          globalThis.fetch = url => new Promise(resolve => out.push({ url, answer: text => resolve({ ok: true, status: 200, text: async () => text }) }));
-          globalThis.DOMParser = class { parseFromString(text) { return parseHTML(text); } };
-          try {
-            const { document, es } = loadBoardWithEventSource(html);
-            const reads = () => out.filter(r => r.url.startsWith('/b/'));
-            const event = () => es.dispatch('missions', JSON.stringify({ key, now: Date.now() }));
-            event();
-            event();
-            event();
-            await flush();
-            assert.deepEqual(reads().map(r => r.url), [`/b/${boardId}?track`], 'one read while one is out');
-            reads()[0].answer(before);
-            await flush();
-            assert.deepEqual(reads().map(r => r.url), [`/b/${boardId}?track`, `/b/${boardId}?track`], 'the events while it was out read once more, after it');
-            connectStream(es);
-            await flush();
-            const [, older, catchUp] = reads();
-            assert.equal(catchUp && catchUp.url, `/b/${boardId}?stages=held`, 'setup: a connect naming no version catches up');
-            catchUp.answer(afterPage);
-            await flush();
-            assert.deepEqual(readingsOf(roundBar(document)), { 2: 'to-come' }, 'the catch-up, read later, draws the moved step');
-            older.answer(before);
-            await flush();
-            assert.deepEqual(readingsOf(roundBar(document)), { 2: 'to-come' }, 'the read issued before it, answering after, leaves its bar');
-          } finally {
-            globalThis.fetch = realFetch;
-            globalThis.DOMParser = realParser;
-          }
-        });
       } finally {
         assert.equal((await post('/api/sessions', { intervalMs: 600_000, sessions: [] })).status, 200);
       }
