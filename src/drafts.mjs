@@ -62,13 +62,17 @@ export function openDrafts(board, opts) {
     return prints.get(block);
   }
 
-  function fields() {
+  /** Every field kept, or with `own` this board's alone. A push asks for its own: the
+   * others may hold millions of characters. */
+  function fields(own) {
     var out = [];
+    var under = own ? 'cb-draft:' + board().id + ':' : 'cb-draft:';
     try {
       var s = window.localStorage;
       for (var i = 0; i < s.length; i++) {
         var key = s.key(i);
-        var m = /^cb-draft:([^:]+):([0-9]+):([a-z]+):(.+)$/.exec(key || '');
+        if (!key || key.indexOf(under) !== 0) continue;
+        var m = /^cb-draft:([^:]+):([0-9]+):([a-z]+):(.+)$/.exec(key);
         if (!m) continue;
         var text = s.getItem(key) || '';
         var f = null;
@@ -81,10 +85,6 @@ export function openDrafts(board, opts) {
       }
     } catch (e) { return []; }
     return out;
-  }
-
-  function mine() {
-    return fields().filter(function (f) { return f.board === board().id; });
   }
 
   function remove(key) {
@@ -180,7 +180,7 @@ export function openDrafts(board, opts) {
   /** Drops what can no longer be sent as it was made: every field of a round that went
    * out, and an answer or an open comment box whose block changed or left the board. */
   function settle() {
-    mine().forEach(function (f) {
+    fields(true).forEach(function (f) {
       if (roundIs(f.round, true)) return remove(f.key);
       // A round this tab has not heard of yet is another tab's to settle.
       if (f.kind === 'comment' || !roundOpen(f.round)) return;
@@ -263,7 +263,7 @@ export function openDrafts(board, opts) {
       settle();
       var comments = [];
       var images = [];
-      mine().forEach(function (f) {
+      fields(true).forEach(function (f) {
         if (f.kind === 'pick') state.selections[f.id] = f.v;
         if (f.kind === 'note') state.notes[f.id] = f.v;
         if (f.kind === 'defer') state.deferred[f.id] = f.v;
