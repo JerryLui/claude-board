@@ -1,5 +1,4 @@
-// The track bar's stops, drawn the same by every view: a round's page, a mission's front page
-// and Flow. makeTrackStops is self-contained ES5 so its
+// The track bar's stops, drawn the same by every view: a mission's front page and Flow. makeTrackStops is self-contained ES5 so its
 // source travels into a page script whole (`trackStopsScript`) and the server and the browser
 // draw from one copy; its styles are the `.track-*` rules in src/styles.mjs. The bar's
 // one pitch, a CELL-wide cell for each stop and GAP between, is defined here alone: the
