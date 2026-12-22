@@ -2068,7 +2068,7 @@ await checkAsync('the expired Send label survives the flush it announces (ablati
       assert.equal(document.querySelectorAll('.round').length, 2, 'setup: two rounds');
       assert.deepEqual(trackOf(document), FIRST);
       assert.equal(document.querySelector('.round-track').closest('.round'), null);
-      document.querySelector('.round-page[data-round="1"]').dispatchEvent(new StandInEvent('click'));
+      document.querySelector('.outline-nav a[data-round="1"]').dispatchEvent(new StandInEvent('click'));
       assert.equal(document.querySelector('.round-current').getAttribute('data-round'), '1', 'setup: flipped to round 1');
       assert.deepEqual(trackOf(document), FIRST);
     });
@@ -2137,7 +2137,7 @@ await checkAsync('the expired Send label survives the flush it announces (ablati
       await postLinked({ boardId: mixed.boardId, mission: 'ROUND_TRACK_PAGE', blocks: [QUESTION] });
       const document = loadBoard(await served(mixed.boardId));
       assert.notEqual(computed(document.querySelector('.round-track'), 'display'), 'none', 'round 2 asks a question: the bar shows');
-      document.querySelector('.round-page[data-round="1"]').dispatchEvent(new StandInEvent('click'));
+      document.querySelector('.outline-nav a[data-round="1"]').dispatchEvent(new StandInEvent('click'));
       assert.equal(document.body.classList.contains('page-board'), true, 'setup: round 1 is drawn full page');
       assert.equal(computed(document.querySelector('.round-track'), 'display'), 'none');
     });

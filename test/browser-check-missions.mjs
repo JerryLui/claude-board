@@ -1687,7 +1687,7 @@ async function trackViews() {
         return tab.measured;
       };
       const flipTo = async (tab, n) => {
-        await tab.evalPage(`document.querySelector('.round-page[data-round="${n}"]').click()`);
+        await tab.evalPage(`document.querySelector('.outline-nav a[data-round="${n}"]').click()`);
         await tab.until(`document.querySelector('section.round[data-round="${n}"]').classList.contains('round-current')`, `the flip to round ${n}`);
         await tab.quiet();
       };

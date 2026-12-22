@@ -1,0 +1,522 @@
+// The outline: every page of a mission on the left of the page being read. Three parts, none
+// of which knows the board page: `outlineModel`, pure, over a mission's view
+// (src/missions.mjs) and its pages (src/mission-pages.mjs); `outlineMarkup`, the model drawn
+// with one entry marked current; and `makeOutline`, self-contained and spliced into a page's
+// script by `.toString()`, which opens and closes, follows the reader and reads itself again.
+// The rules are the `.outline-*` ones in src/styles.mjs.
+
+import { questionBlocks } from './badge.mjs';
+import { missionPages, roundFacts } from './mission-pages.mjs';
+import { markSvg } from './styles.mjs';
+import { trackHref } from './track-bar.mjs';
+
+/** The browser's keys for what the reader chose: 'slim' or nothing, and a JSON map of the
+ * groups opened (true) or closed (false) by hand. */
+export const OUTLINE_KEY = 'cb-outline';
+export const OUTLINE_GROUPS_KEY = 'cb-outline-groups';
+
+/** The narrowest window the outline stands beside the page in; under it, it is a drawer.
+ * The `.outline-*` rules in src/styles.mjs hold the same number. */
+export const OUTLINE_BESIDE_PX = 1000;
+
+const STATES = {
+  'needs-you': 'Waits on you',
+  working: 'Agent is on it',
+  waiting: 'Waiting',
+  queued: 'Queued',
+  parked: 'Parked',
+  stalled: 'Stalled',
+  released: 'Finished',
+};
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function dayOf(at) {
+  const d = new Date(at);
+  return Number.isNaN(d.getTime()) ? '' : `${d.getDate()} ${MONTHS[d.getMonth()]}`;
+}
+
+/** A round's title without the work it opens with ("Shed: two questions" reads "Two
+ * questions"), since the outline stands under that work's name. */
+function shortTitle(r) {
+  const short = (r.title || '').replace(/^[^:]{1,80}:\s+(?=\S)/, '');
+  return short ? short[0].toUpperCase() + short.slice(1) : `Round ${r.n}`;
+}
+
+const entryOf = (round, label, note = dayOf(round.postedAt)) => ({ round, label, note });
+
+/** What a landing's rounds are listed as: the one landing's briefs in order, or each landing,
+ * newest first, its later briefs under it. Landings of different works go by the work. */
+function landingEntries(landings) {
+  const works = landings.map(r => (/^(.*?)[:,]?\s*landing brief\b/i.exec(r.title || '') || [])[1]?.trim() || '');
+  const named = new Set(works.map(w => w.toLowerCase())).size > 1;
+  const byLanding = new Map();
+  landings.forEach((r, i) => {
+    const first = byLanding.get(r.landing);
+    if (first) first.later.push(entryOf(r, `Brief ${r.brief}`));
+    else byLanding.set(r.landing, { ...entryOf(r, (named && works[i]) || `Landing ${r.landing}`), later: [] });
+  });
+  const all = [...byLanding.values()];
+  if (all.length > 1) return all.reverse();
+  return [{ ...all[0], label: 'First brief', later: [] }, ...all[0].later];
+}
+
+/** The outline of one mission, or of one board outside any: `{ name, state, step, front,
+ * groups }`, or null where there is nothing to move between: a board of no mission holding a
+ * single round that is no go page or landing.
+ *
+ * `view` is the mission's view (`missionView`), null for a board of no mission; `pages` its
+ * `missionPages`; `title` the name to use without a view. Every round of `pages.rounds` is an
+ * entry exactly once. A group is `{ id, label, note, entry, to, waiting, entries, pictures }`:
+ * `entry` the round its own row is, when that row is one, else `to` the round that row goes
+ * to, the oldest of the group that waits or its newest; `waiting` the rounds that wait on the
+ * PM, drawn on their own whether the group is open or not; `entries` the ones it folds, each
+ * `{ round, label, note, later? }`. */
+export function outlineModel(view, pages, { title = '' } = {}) {
+  const { rounds, landings } = pages;
+  if (!view && rounds.length < 2 && !rounds.some(r => r.page)) return null;
+  const groups = [];
+  const add = (id, label, of, group) => {
+    if (!of.length) return;
+    groups.push({ id, label, note: '', entry: null, waiting: [], entries: [], pictures: [], to: of.find(r => r.waiting) ?? of.at(-1), ...group });
+  };
+
+  const goes = rounds.filter(r => r.page === 'go');
+  add('go', 'Go page', goes, {
+    entry: goes.at(-1),
+    note: goes.length ? dayOf(goes.at(-1).postedAt) : '',
+    entries: goes.slice(0, -1).reverse().map(r => entryOf(r, 'Earlier go page')),
+  });
+
+  const count = new Set(landings.map(r => r.landing)).size;
+  add('landing', count > 1 ? 'Landings' : 'Landing', landings, landings.length === 1
+    ? { entry: landings[0], note: dayOf(landings[0].postedAt) }
+    : { note: count > 1 ? String(count) : `${landings.length} briefs`, entries: landings.length ? landingEntries(landings) : [] });
+
+  const pictured = rounds.filter(r => r.pictures.length);
+  const pictures = [...pictured].reverse().flatMap(r => r.pictures.map(p => ({ ...p, round: r })));
+  add('pictures', 'Pictures', pictured, { pictures, note: String(pictures.length), to: pictured.at(-1) });
+
+  const listed = (id, label, of, said) => {
+    const folded = of.filter(r => !r.waiting).reverse();
+    add(id, label, of, {
+      waiting: of.filter(r => r.waiting).map(r => entryOf(r, shortTitle(r))),
+      entries: folded.map(r => entryOf(r, shortTitle(r))),
+      note: folded.length ? said(folded) : '',
+    });
+  };
+  listed('questions', 'Questions', pages.questions, folded => {
+    const answered = folded.filter(r => r.answered).length;
+    return [answered && `${answered} answered`, folded.length - answered && `${folded.length - answered} closed`].filter(Boolean).join(', ');
+  });
+  const others = rounds.filter(r => !r.page && !r.asks);
+  listed('others', others.length < rounds.length ? 'Other rounds' : 'Rounds', others, folded => String(folded.length));
+
+  const track = view?.track;
+  return {
+    name: (view ? view.title || view.key : title) || 'Untitled board',
+    state: view ? { id: view.view, text: STATES[view.view] || '' } : null,
+    step: !track ? '' : track.current ? `Step ${track.current.n} of ${track.count}` : 'All steps done',
+    front: view ? trackHref(view.key) : null,
+    groups,
+  };
+}
+
+/** `board`'s own rounds as `missionPages` gives them, read from the board itself: the outline
+ * of a saved board and of a board of no mission. */
+export function boardPages(board) {
+  const questions = questionBlocks(board);
+  const summary = {
+    id: board.id,
+    rounds: roundFacts(board.rounds, board.blocks, questions),
+    blocks: questions.map(q => ({ round: q.round, id: q.id, action: q.action, options: q.options || [] })),
+    answers: board.answers || {},
+  };
+  return missionPages({ boards: [{ id: board.id }] }, [summary]);
+}
+
+const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+const icon = (paths, size = 16) =>
+  `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+const LIST = '<path d="M9 6.5h11M9 12h11M9 17.5h11M4.6 6.5h.1M4.6 12h.1M4.6 17.5h.1"/>';
+const ICONS = {
+  front: icon('<path d="M4 11l8-6.5 8 6.5M6.5 9.5V19h11V9.5"/>'),
+  go: icon('<path d="M5 21V4M5 4.5c4-2.4 8 2.4 14 0v9.5c-6 2.4-10-2.4-14 0"/>'),
+  landing: icon('<circle cx="6" cy="5" r="2.5"/><circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="13" r="2.5"/><path d="M6 7.5v9M6 8c0 4 4 5 9.5 5"/>'),
+  pictures: icon('<rect x="4" y="5" width="16" height="14" rx="3"/><circle cx="9" cy="10" r="1.4"/><path d="M5 17l4.5-4 3 2.5L16 12l4 4"/>'),
+  questions: icon('<path d="M9 9a3 3 0 1 1 4.6 2.5c-1 .7-1.6 1.2-1.6 2.5M12 17.6v.1"/>'),
+  others: icon(LIST),
+};
+const CHEVRON = icon('<path d="M9.5 6l6 6-6 6"/>', 15);
+
+/** The mark a go page and a landing carry wherever they are named: the blue flag, the violet
+ * merge. */
+export function pageMark(page) {
+  return `<span class="page-mark" data-page="${page}"><span class="page-mark-icon">${ICONS[page]}</span>${page === 'go' ? 'Go page' : 'Landing'}</span>`;
+}
+
+/** The outline's content: its `nav`, or an empty string for a null `model`. `board` and
+ * `round` name the entry on screen, or `front` says the front page is; an entry of `board`
+ * links by its fragment alone, so it works on a page opened from disk. */
+export function outlineMarkup(model, { board = null, round = null, front = false } = {}) {
+  if (!model) return '';
+  const here = r => r.board === board;
+  const current = r => here(r) && r.n === round;
+  const href = r => (here(r) ? `#round:${r.n}` : r.href);
+  const marks = r => `${current(r) ? ' is-current' : ''}${r.waiting ? ' is-waiting' : ''}`;
+  const at = r => ` data-board="${esc(r.board)}" data-round="${r.n}"`;
+  const hint = r => ` title="${esc(`Round ${r.n}${r.title ? ` · ${r.title}` : ''}`)}"`;
+  const aria = r => (current(r) ? ' aria-current="page"' : '');
+  const says = r => (r.waiting ? '<span class="outline-said">, waits on you</span>' : '');
+  // Only the board on screen can show a round without a load, so only its parts are drawn.
+  const parts = r => (here(r) && r.named && r.parts.length
+    ? `<ul class="outline-parts">${r.parts.map(p => `<li><button type="button" class="outline-part" data-outline-part="${esc(p)}">${esc(p)}</button></li>`).join('')}</ul>`
+    : '');
+  const entry = e => `<li><a class="outline-entry${marks(e.round)}" href="${esc(href(e.round))}"${at(e.round)}${hint(e.round)}${aria(e.round)}><span class="outline-label">${esc(e.label)}${says(e.round)}</span><small>${esc(e.note)}</small></a>${parts(e.round)}${e.later?.length ? list(e.later, 'outline-later') : ''}</li>`;
+  const list = (entries, cls) => (entries.length ? `<ul class="${cls}">${entries.map(entry).join('')}</ul>` : '');
+  const picture = p => `<li><a class="outline-entry outline-picture" href="${esc(href(p.round))}"${at(p.round)} data-picture="${esc(p.block)}" title="${esc(`${p.name} · ${shortTitle(p.round)}`)}"><span class="outline-label">${esc(p.name)}</span></a></li>`;
+
+  const group = g => {
+    const own = g.entry ? parts(g.entry) : '';
+    const kids = own + list(g.entries, 'outline-entries') + (g.pictures.length ? `<ul class="outline-entries">${g.pictures.map(picture).join('')}</ul>` : '');
+    const to = g.entry || g.to;
+    const row = `${at(to)}${g.entry ? `${hint(to)}${aria(to)}` : ` title="${esc(g.label)}"`}`;
+    // Only the page on screen lists its parts, so a group holding nothing else has something
+    // to open only while its page is that one.
+    const only = own && !g.entries.length ? ' only-parts' : '';
+    const rounds = [g.entry, ...[...g.waiting, ...g.entries].flatMap(e => [e, ...(e.later || [])]).map(e => e.round)].filter(Boolean);
+    const stands = `${rounds.some(current) ? ' is-open' : ''}${rounds.some(r => r.waiting) ? ' has-waiting' : ''}`;
+    return `<div class="outline-group${only}${stands}" data-group="${g.id}"><div class="outline-row"><a class="outline-item${g.entry ? ` outline-entry-row${marks(g.entry)}` : ''}" href="${esc(href(to))}"${row}><span class="outline-icon">${ICONS[g.id]}</span><span class="outline-label">${esc(g.label)}${g.entry ? says(g.entry) : ''}</span><small>${esc(g.note)}</small></a>${kids ? `<button type="button" class="outline-fold" aria-expanded="${rounds.some(current)}" aria-label="${esc(g.label)}: open or close">${CHEVRON}</button>` : ''}</div>${list(g.waiting, 'outline-waiting')}${kids ? `<div class="outline-kids">${kids}</div>` : ''}</div>`;
+  };
+
+  const state = model.state?.text
+    ? `<span class="outline-state" data-state="${esc(model.state.id)}">${esc(model.state.text)}${model.step ? `<em>${esc(model.step)}</em>` : ''}</span>`
+    : '';
+  const frontRow = model.front
+    ? `<div class="outline-group" data-group="front"><div class="outline-row"><a class="outline-item${front ? ' is-current' : ''}" href="${esc(model.front)}" title="Front page"${front ? ' aria-current="page"' : ''}><span class="outline-icon">${ICONS.front}</span><span class="outline-label">Front page</span></a></div></div>`
+    : '';
+  return `<nav class="outline-nav" aria-label="Pages"><a class="outline-home" href="/flow" title="Back to Flow">${markSvg(26)}<span class="outline-label">Back to Flow</span></a><div class="outline-head"><b>${esc(model.name)}</b>${state}</div>${frontRow}${model.groups.map(group).join('')}</nav>`;
+}
+
+/** The outline's place in a page, first in its frame, holding `markup` (`outlineMarkup`), an
+ * empty string included: the board's second round arrives on a page drawn without one. */
+export function outlineShell(markup) {
+  return `<aside class="outline" aria-label="Outline">${markup}<button type="button" class="outline-shrink" aria-label="Shrink the outline" title="Shrink the outline">${icon('<path d="M14.5 6l-6 6 6 6"/>', 17)}<span class="outline-label">Shrink</span></button></aside><div class="outline-shade"></div>`;
+}
+
+/** The button that opens the drawer, drawn under `OUTLINE_BESIDE_PX` alone. */
+export const OUTLINE_BUTTON = `<button type="button" class="outline-open" aria-label="Outline" title="Outline" aria-expanded="false">${icon(LIST, 15)}<span class="outline-open-word">Outline</span></button>`;
+
+/** Run in the head, so a page the reader keeps shrunk is never drawn wide first. A file has
+ * no storage (src/theme.mjs). */
+export const outlineBootScript = `(function () {
+  try {
+    if (location.protocol !== 'file:' && window.localStorage.getItem('${OUTLINE_KEY}') === 'slim') document.documentElement.setAttribute('data-outline', 'slim');
+  } catch (e) { /* storage off: it opens wide */ }
+})();`;
+
+/** The outline's script. `opts`:
+ *
+ * - `keys`, `beside`: `{ slim, groups }`, the storage keys, and `OUTLINE_BESIDE_PX`;
+ * - `url`: where its markup is read again (GET, the `outlineMarkup` or an empty body), null
+ *   where nothing can be read;
+ * - `board`, `go(n)`: the board on screen and how it shows its round `n`, neither on a page
+ *   that is no board;
+ * - `spots()`: the parts of the page on screen that can be placed now, in order,
+ *   `[{ name, top }]` in window coordinates; `clear()`: how far under the window's top a part
+ *   lands; `scrollTo(top)`: brings that window coordinate there;
+ * - `resized()`: the page's own width moved.
+ *
+ * Answers `show(n, waits)`, the page now shows round `n`, `waits(n)` whether one of its rounds
+ * waits by the page's own account; `refresh()`, read it again; `shrink(on)`, the page on
+ * screen wants the room (or no longer does), which leaves the reader's kept choice alone; and
+ * `placed()`, the parts on screen moved. */
+export function makeOutline(opts) {
+  var aside = document.querySelector('aside.outline');
+  var shade = document.querySelector('div.outline-shade');
+  var opener = document.querySelector('button.outline-open');
+  var shrinker = aside && aside.querySelector('button.outline-shrink');
+  var root = document.documentElement;
+  var stored = opts.url !== null;
+  var current = null;
+  var waits = null;
+  var slim = root.getAttribute('data-outline') === 'slim';
+  var asked = false;
+  var kept = {};
+  // The group holding the page on screen, open whatever is kept until it is closed there.
+  var hereGroup = null;
+  var hereShut = false;
+  var wanted = null;
+  var drawn = null;
+  var reading = false;
+  var again = false;
+
+  function all(sel, from) { return Array.prototype.slice.call((from || aside).querySelectorAll(sel)); }
+  function read(key) { try { return stored ? window.localStorage.getItem(key) : null; } catch (e) { return null; } }
+  function keep(key, value) {
+    try {
+      if (!stored) return;
+      if (value) window.localStorage.setItem(key, value);
+      else window.localStorage.removeItem(key);
+    } catch (e) { /* storage off: the choice lasts as long as the page */ }
+  }
+  try { kept = JSON.parse(read(opts.keys.groups) || '{}') || {}; } catch (e) { kept = {}; }
+
+  function plain(name) { return String(name).replace(/\s+/g, ' ').trim().slice(0, 120); }
+
+  function drawSlim() {
+    var on = slim || asked;
+    if (on) root.setAttribute('data-outline', 'slim');
+    else root.removeAttribute('data-outline');
+    if (!shrinker) return;
+    var says = on ? 'Widen the outline' : 'Shrink the outline';
+    shrinker.setAttribute('aria-label', says);
+    shrinker.setAttribute('title', says);
+  }
+
+  function groupOf(el) { return el ? el.closest('.outline-group') : null; }
+
+  /** Marks the round on screen, what waits and which groups stand open, in `from`: the
+   * outline, or markup about to become it. */
+  function mark(from) {
+    all('a[data-round]', from).forEach(function (a) {
+      if (a.getAttribute('data-board') !== opts.board) return;
+      var n = Number(a.getAttribute('data-round'));
+      if (a.hasAttribute('data-picture')) return;
+      var isEntry = a.classList.contains('outline-entry') || a.classList.contains('outline-entry-row');
+      if (!isEntry) return;
+      a.classList.toggle('is-current', n === current);
+      if (n === current) a.setAttribute('aria-current', 'page');
+      else a.removeAttribute('aria-current');
+      if (waits) a.classList.toggle('is-waiting', waits(n));
+    });
+    var held = groupOf(all('a.is-current', from)[0]);
+    var id = held ? held.getAttribute('data-group') : null;
+    if (id !== hereGroup) { hereGroup = id; hereShut = false; }
+    all('.outline-group', from).forEach(function (g) {
+      var key = g.getAttribute('data-group');
+      var open = key === hereGroup ? !hereShut : kept[key] === true;
+      g.classList.toggle('is-open', open);
+      g.classList.toggle('has-waiting', all('.is-waiting', g).length > 0);
+      var fold = g.querySelector('button.outline-fold');
+      if (fold) { fold.setAttribute('aria-expanded', open ? 'true' : 'false'); fold.disabled = false; }
+    });
+    all('button.outline-part', from).forEach(function (b) { b.disabled = false; });
+    if (from === aside && opener) opener.classList.toggle('has-waiting', all('.is-waiting:not(.is-current)').length > 0);
+  }
+
+  function toggleGroup(g) {
+    var key = g.getAttribute('data-group');
+    var open = !g.classList.contains('is-open');
+    if (key === hereGroup) hereShut = !open;
+    kept[key] = open;
+    keep(opts.keys.groups, JSON.stringify(kept));
+    mark(aside);
+    spy();
+  }
+
+  function inSight(el) {
+    if (!el) return;
+    var box = aside.getBoundingClientRect();
+    var at = el.getBoundingClientRect();
+    if (at.top < box.top) aside.scrollTop -= box.top - at.top + 8;
+    else if (at.bottom > box.bottom) aside.scrollTop += at.bottom - box.bottom + 8;
+  }
+
+  // --- the parts of the page on screen ---
+
+  function partButtons() {
+    var here = all('a.is-current')[0];
+    if (!here) return [];
+    var row = here.classList.contains('outline-entry-row');
+    var holder = row ? groupOf(here).querySelector('.outline-kids') : here.parentElement;
+    var list = holder && holder.querySelector('ul.outline-parts');
+    // A brief under this one carries a list of its own, never this page's.
+    return list && list.parentElement === holder ? all('button.outline-part', list) : [];
+  }
+
+  function spy() {
+    var buttons = partButtons();
+    if (!buttons.length) return;
+    var line = opts.clear() + 52;
+    var on = null;
+    var spots = opts.spots();
+    spots.forEach(function (s) { if (s.top <= line) on = plain(s.name); });
+    var end = window.innerHeight + window.pageYOffset >= root.scrollHeight - 4;
+    if (end && window.pageYOffset > 0 && spots.length) on = plain(spots[spots.length - 1].name);
+    buttons.forEach(function (b) {
+      var is = plain(b.getAttribute('data-outline-part')) === on;
+      b.classList.toggle('is-on', is);
+      if (is) b.setAttribute('aria-current', 'true');
+      else b.removeAttribute('aria-current');
+    });
+  }
+
+  /** Goes to part `name`; a page still loading is gone to once it says where the part is. */
+  function toPart(name) {
+    var spot = opts.spots().filter(function (s) { return plain(s.name) === name; })[0];
+    wanted = spot ? null : name;
+    if (spot) opts.scrollTo(spot.top);
+  }
+
+  function placed() {
+    if (wanted) toPart(wanted);
+    spy();
+  }
+
+  // --- the drawer ---
+
+  function drawerOpen() { return aside.classList.contains('is-drawn'); }
+
+  function draw(on) {
+    if (on === drawerOpen()) return;
+    aside.classList.toggle('is-drawn', on);
+    if (opener) opener.setAttribute('aria-expanded', on ? 'true' : 'false');
+    Array.prototype.slice.call(aside.parentElement.children).forEach(function (el) {
+      if (el === aside || el === shade) return;
+      if (on) el.setAttribute('inert', '');
+      else el.removeAttribute('inert');
+    });
+    if (on) {
+      aside.setAttribute('role', 'dialog');
+      aside.setAttribute('aria-modal', 'true');
+      var first = all('a.is-current')[0] || all('a')[0];
+      if (first) { first.focus({ preventScroll: true }); inSight(first); }
+    } else {
+      aside.removeAttribute('role');
+      aside.removeAttribute('aria-modal');
+      if (opener) opener.focus({ preventScroll: true });
+    }
+  }
+
+  function shown(el) { return !el.getClientRects || el.getClientRects().length > 0; }
+
+  // --- reading it again ---
+
+  /** Takes on `text`, the markup as the daemon draws it now, keeping where the reader is in
+   * it: the scroll, the focus and what stands open. */
+  function take(text) {
+    if (text === drawn) return;
+    drawn = text;
+    var wrap = document.createElement('div');
+    wrap.innerHTML = text;
+    var fresh = wrap.querySelector('nav.outline-nav');
+    var old = aside.querySelector('nav.outline-nav');
+    var had = document.body.classList.contains('has-outline');
+    var focus = document.activeElement && aside.contains(document.activeElement) && old && old.contains(document.activeElement)
+      ? focusKey(document.activeElement) : null;
+    var scrolled = aside.scrollTop;
+    if (fresh) mark(fresh);
+    if (old && fresh) old.replaceWith(fresh);
+    else if (old) old.replaceWith();
+    else if (fresh) aside.insertBefore(fresh, aside.firstChild);
+    aside.scrollTop = scrolled;
+    document.body.classList.toggle('has-outline', !!fresh);
+    if (!fresh && drawerOpen()) draw(false);
+    if (focus) {
+      var heir = all('a, button').filter(function (el) { return focusKey(el) === focus; })[0] || all('a.is-current')[0];
+      if (heir) heir.focus({ preventScroll: true });
+    }
+    mark(aside);
+    spy();
+    if (had !== !!fresh) opts.resized();
+  }
+
+  function focusKey(el) {
+    var g = groupOf(el);
+    return [el.className.replace(/ ?(is|has)-\w+/g, ''), g ? g.getAttribute('data-group') : '', el.getAttribute('data-board'),
+      el.getAttribute('data-round'), el.getAttribute('data-picture'), el.getAttribute('data-outline-part')].join('|');
+  }
+
+  /** One read at a time; a call while one is out reads once more after it. */
+  function refresh() {
+    if (!aside || !opts.url) return;
+    if (reading) { again = true; return; }
+    reading = true;
+    fetch(opts.url).then(function (r) {
+      if (!r.ok) throw new Error('outline read failed: ' + r.status);
+      return r.text();
+    }).then(take).catch(function () {
+      // It stays as drawn; the next change or connect reads it again.
+    }).then(function () {
+      reading = false;
+      if (!again) return;
+      again = false;
+      refresh();
+    });
+  }
+
+  function show(n, waiting) {
+    if (!aside) return;
+    var moved = n !== current;
+    current = n;
+    waits = waiting || null;
+    if (moved) wanted = null;
+    mark(aside);
+    if (moved) inSight(all('a.is-current')[0]);
+    spy();
+  }
+
+  function shrink(on) {
+    if (asked === !!on) return;
+    asked = !!on;
+    var was = root.getAttribute('data-outline');
+    drawSlim();
+    if (was !== root.getAttribute('data-outline')) opts.resized();
+  }
+
+  if (aside) {
+    drawSlim();
+    [shrinker, opener].forEach(function (b) { if (b) b.disabled = false; });
+    if (shrinker) shrinker.addEventListener('click', function () {
+      slim = !(slim || asked);
+      asked = false;
+      keep(opts.keys.slim, slim ? 'slim' : null);
+      drawSlim();
+      opts.resized();
+    });
+    aside.addEventListener('click', function (ev) {
+      var hit = ev.target && ev.target.closest ? ev.target.closest('button.outline-fold, button.outline-part, a[data-round]') : null;
+      if (!hit) return;
+      if (hit.classList.contains('outline-fold')) { toggleGroup(groupOf(hit)); return; }
+      if (hit.classList.contains('outline-part')) {
+        if (drawerOpen()) draw(false);
+        toPart(plain(hit.getAttribute('data-outline-part')));
+        return;
+      }
+      if (!opts.go || hit.getAttribute('data-board') !== opts.board) return;
+      if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button > 0) return;
+      ev.preventDefault();
+      if (drawerOpen()) draw(false);
+      opts.go(Number(hit.getAttribute('data-round')));
+    });
+    if (opener) opener.addEventListener('click', function () { draw(!drawerOpen()); });
+    if (shade) shade.addEventListener('click', function () { draw(false); });
+    document.addEventListener('keydown', function (ev) {
+      if (!drawerOpen()) return;
+      if (ev.key === 'Escape') { ev.preventDefault(); draw(false); return; }
+      if (ev.key !== 'Tab') return;
+      var stops = all('a, button').filter(shown);
+      var at = stops.indexOf(document.activeElement);
+      var out = ev.shiftKey ? at <= 0 : at === -1 || at === stops.length - 1;
+      if (!out || !stops.length) return;
+      ev.preventDefault();
+      stops[ev.shiftKey ? stops.length - 1 : 0].focus();
+    });
+    var beside = window.matchMedia ? window.matchMedia('(min-width: ' + opts.beside + 'px)') : null;
+    if (beside && beside.addEventListener) beside.addEventListener('change', function () { if (beside.matches) draw(false); });
+    var due = false;
+    var later = function () {
+      if (due) return;
+      due = true;
+      var run = function () { due = false; spy(); };
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
+      else run();
+    };
+    window.addEventListener('scroll', later, { passive: true });
+    window.addEventListener('resize', later);
+  }
+
+  return { show: show, refresh: refresh, shrink: shrink, placed: placed };
+}

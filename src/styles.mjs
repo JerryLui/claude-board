@@ -142,12 +142,11 @@ const DARK = {
   // light needs a paler fill than a diff row for --good text to clear 4.5:1.
   '--good-soft': 'rgba(86, 214, 138, 0.12)',
   '--warning': '#e5b04d',
-  // The owed-round dot's hue, theme-dependent where every other "waiting on you"
-  // surface is not (ADR.md entry 66). Dark takes the accent: amber sits too close
-  // to the pager's own panel here, while the blue separates from the current
-  // page's chip. Light takes amber, named off DARK because light's own --warning
-  // is #805300 -- the brown entry 30 keeps the tab mark away from.
-  '--owed-dot': 'var(--accent)',
+  // The fill of a mark that says a round waits on the PM, and the ink on it: the same amber
+  // in both themes, since light's own --warning is a brown for text.
+  '--owed': '#e5b04d',
+  '--on-owed': '#1f1500',
+  '--shade': 'rgba(4, 7, 12, 0.55)',
   '--warning-soft': 'rgba(229, 176, 77, 0.12)',
   '--warning-ink': '#f0cd8c',
   '--warning-border': 'rgba(229, 176, 77, 0.35)',
@@ -157,6 +156,14 @@ const DARK = {
   // A retired mission's tag (ADR 147): a violet no status chip uses.
   '--retired': '#b9a8f0',
   '--retired-border': 'rgba(185, 168, 240, 0.35)',
+  // The two pages of a mission: a go page is blue, a landing violet. The page kit
+  // (src/kit.mjs) reads them too, so a mark and the page it names never part.
+  '--go': '#62cdf2',
+  '--go-soft': 'rgba(98, 205, 242, 0.14)',
+  '--go-glow': 'rgba(98, 205, 242, 0.17)',
+  '--land': '#bba6ff',
+  '--land-soft': 'rgba(187, 166, 255, 0.15)',
+  '--land-glow': 'rgba(160, 130, 255, 0.2)',
   '--critical': '#f0757a',
   '--critical-soft': 'rgba(240, 117, 122, 0.08)',
   '--critical-border': 'rgba(240, 117, 122, 0.25)',
@@ -252,10 +259,9 @@ const LIGHT = {
   '--diff-add-fill': 'rgba(0, 117, 48, 0.12)',
   '--good-soft': 'rgba(0, 117, 48, 0.08)',
   '--warning': '#805300',
-  // Amber, taken from DARK rather than from this palette's own --warning (ADR.md
-  // entry 66): #805300 is the brown entry 30 already rules out for the tab mark,
-  // and it reads as disabled rather than as owed. See DARK's own comment.
-  '--owed-dot': DARK['--warning'],
+  '--owed': '#e5b04d',
+  '--on-owed': '#1f1500',
+  '--shade': 'rgba(4, 7, 12, 0.55)',
   '--warning-soft': 'rgba(128, 83, 0, 0.12)',
   '--warning-ink': '#7a4a00',
   '--warning-border': 'rgba(128, 83, 0, 0.35)',
@@ -264,6 +270,12 @@ const LIGHT = {
   '--warning-fade': 'rgba(128, 83, 0, 0)',
   '--retired': '#6941c6',
   '--retired-border': 'rgba(105, 65, 198, 0.35)',
+  '--go': '#0b6a90',
+  '--go-soft': 'rgba(13, 111, 150, 0.12)',
+  '--go-glow': 'rgba(13, 111, 150, 0.16)',
+  '--land': '#6539c4',
+  '--land-soft': 'rgba(105, 65, 198, 0.11)',
+  '--land-glow': 'rgba(105, 65, 198, 0.15)',
   '--critical': '#b81b1b',
   '--critical-soft': 'rgba(184, 27, 27, 0.08)',
   '--critical-border': 'rgba(184, 27, 27, 0.25)',
@@ -381,8 +393,7 @@ ${tokenBlock(':root[data-theme="light"]', LIGHT, 'light')}
      Chrome: the header is 81.4px at ordinary widths, so 88px leaves a small gap.
      At 560px and under the header scrolls away and only the 44px corner buttons
      stay, so the phone header's block lowers it to 64px. Every scroll-margin-top
-     on the page reads it (.round, whose top the pager scrolls to on every page
-     flip, and .question-block, whose top the questions-left pill scrolls to),
+     on the page reads it (.round, whose top a flip scrolls to, and .question-block, whose top the questions-left pill scrolls to),
      and so do src/ui.mjs's scrolls, off the root. */
   --head-clear: 88px;
 }
@@ -434,11 +445,9 @@ svg { flex: none; }
    lower edge flush with the page's, not a band of bare background sized for
    nothing. That is the rule wherever the bar is on screen holding the floor.
    Where it is not -- a sent round, and every archive, since body.readonly hides
-   the bar outright -- the round pager's floating dock is what the last block
-   runs under, and the reservation near '.round-pager-dock' below carves that
-   room back out. Pinned by test/check-round-end.mjs, which fails if this
-   padding grows a bottom value here and if the reservation there ever stops
-   matching the expression the Tray clears the dock with.
+   the bar outright -- the last block gets its own air at the foot (below).
+   Pinned by test/check-round-end.mjs, which fails if this
+   padding grows a bottom value here.
 
    The shell is as wide as the window, up to 2560px, the widest common display
    in CSS px; its header runs that wide. From a 1440px window the cards under
@@ -537,7 +546,7 @@ body:not(.page-board) .round-meta { display: inline; }
    board's round being unawaited in particular; 'round-uncommentable' is about
    the round's own CONTENT, awaited or not; 'sent-page' is about its STATUS,
    whatever it holds and whoever is listening (src/render.mjs sets all three at
-   first paint, src/ui.mjs's refreshAwaitDisplay/refreshPager keep them true
+   first paint, src/ui.mjs's refreshAwaitDisplay/refreshPages keep them true
    afterwards -- against the clock for the first, against every round flip for
    the other two). */
 body.readonly .mode-toggle, body.page-uncommentable .mode-toggle, body.round-uncommentable .mode-toggle,
@@ -579,7 +588,7 @@ body.readonly .round-end { display: none; }
 body.readonly input, body.readonly textarea, body.readonly button.card-choice { pointer-events: none; opacity: 0.7; }
 
 /* A page already sent is read-only (ADR.md entry 42) -- the guarantee the
-   deleted history rail carried, now carried by the pager: flipping back to a
+   deleted history rail carried: flipping back to a
    sent round puts this class on <body> (src/ui.mjs's goToRound), flipping off it
    takes it away. This is the THIRD lock on a sent round, not a replacement for
    either of the two that already exist (the server renders its widgets
@@ -609,10 +618,10 @@ body.sent-page .comment-btn { display: none; }
    every round is rendered, exactly one carries .round-current, and only that one
    is displayed. The history rail this replaced stacked a sent round above the
    open one -- which a round that fills the viewport cannot do -- so the earlier
-   pages absorb its job and .round-pager (below) is how you reach them.
+   pages absorb its job and the outline (below) is how you reach them.
 
    display:none rather than an off-screen position: nothing here is measured
-   while it is hidden (the pins and the pager's own caption are recomputed on
+   while it is hidden (the pins are recomputed on
    every flip, src/ui.mjs's goToRound), and a hidden page must not add scroll
    height to the page that IS showing.
 
@@ -1715,7 +1724,7 @@ body.comment-mode .blocks { cursor: crosshair; }
    translateX(-50%)', by design -- the Notice wears the pill's own placement
    idiom). A raised Notice sits above the pill in paint order (it is
    appended after it, and layered above it via 'z-index'), so with unanswered
-   questions and the round-pager rail off screen -- exactly when the pill is
+   questions and the round's closing rail off screen -- exactly when the pill is
    showing its own "N questions left" text -- a Notice would otherwise cover
    it for the whole 5s. The pill yields instead: '.notice-open' on their
    shared host ('.send-bar', toggled alongside '.notice.visible', src/ui.mjs)
@@ -1729,134 +1738,11 @@ body.comment-mode .blocks { cursor: crosshair; }
    here the way every other rule in this file is. */
 .send-bar.notice-open .questions-left-pill { display: none; }
 
-/* --- the round pager: the board's pages, always both controls (ADR.md entry 42,
-   criterion 26) ---------------------------------------------------------------
-
-   Two positions, per the spec's decision: the pill sits bottom-centre and the
-   chevrons at the two edges. Both are position: fixed and both are siblings in
-   the markup rather than dock-wraps-chevrons -- the dock's own centring
-   transform would otherwise make it the containing block for anything fixed
-   inside it, pinning the chevrons to the dock instead of the viewport.
-
-   Never hidden, on any page: the pager is how a page board's reader reaches the
-   question round and how a question round's reader gets back to the artifact, so
-   unlike the send bar it survives body.page-board, body.sent-page and
-   body.readonly (an archive's rounds are pages too). The dock is above the send
-   bar's own z-index, since on an ordinary round it sits in the bar's otherwise
-   empty left/centre, or under the buttons the bar lifts clear of it. The chevrons
-   are below it: a round shorter than the window leaves the bar at mid-height,
-   where a chevron would otherwise sit on the edge of Send. */
-/* The dock is the fixed, centred box, not the pill inside it: the caption sits
-   above the numerals and shares their centre line, and stacking both in one
-   fixed column is what holds that with no measured offset between them.
-
-   Its real rendered height also drives '--round-pager-dock-h' (see
-   '.page-comments' below, ADR.md entry 42): setupPagerDockHeightTracking
-   (src/ui.mjs) measures this box with a ResizeObserver and writes that
-   custom property, so a panel that has to clear the dock reads its actual
-   height off the browser's own layout -- whatever that ends up being, one
-   row, two rows, or a third row nobody has drawn yet -- instead of a number
-   someone typed once and nobody re-measured.
-
-   CSS anchor positioning ('anchor-name'/'anchor()') was tried here first and
-   reverted: '.page-comments' doesn't precede this dock in tree order (it's
-   nested inside the page board's own '.block.html-block', src/render.mjs),
-   and moving it earlier hit a second, separate containing-block problem --
-   confirmed in a real Chrome, not the DOM stand-in (QUIRKS.md, "The stand-in
-   has no layout"), since getComputedStyle().bottom simply came back 'auto'. */
-.round-pager-dock { position: fixed; z-index: 40; left: 50%; bottom: var(--space-4); transform: translateX(-50%);
-  display: flex; flex-direction: column; align-items: center; gap: 6px;
-  max-width: min(560px, calc(100vw - 2 * var(--space-6))); }
-/* ...and the floor the dock floats over has to end above it. On an open round
-   the send bar holds that space: it is sticky, it is the last thing in the
-   shell, and the dock sits in the bar's own empty left/centre (see the dock
-   comment above). A round that has been sent hides that bar -- so the last
-   question's own controls ran on to the very bottom of the document and the
-   dock's caption printed straight over them.
-   The reservation is the same expression '.page-comments' clears the dock with,
-   token for token, so the two can never drift: the dock's own bottom offset,
-   plus its measured height, plus a gap.
-   An archive needs it for a wider reason than a sent round does: body.readonly
-   hides the send bar on EVERY archive, open round or not, so the floor is
-   missing there whether or not the last round was ever sent -- which is why
-   'body.readonly' reserves on its own and not only in company with
-   'body.sent-page'. It reserves unconditionally because the dock renders
-   unconditionally: renderRoundPager (src/render.mjs) prints it for a
-   one-round board too, so there is no archive whose last block is not under
-   it. '.board-shell''s own comment near the top of this file used to pin an
-   archive flush ("one rule answers both endings"); that promise was written
-   before this dock existed and is rewritten with this rule, in that comment
-   and in test/check-round-end.mjs together.
-   One board stays carved out, and the carve-out is load-bearing:
-   'body.page-board' has a fixed 100vh frame that must not grow, and its
-   Tray already clears the dock by this exact formula. */
+/* A round that has been sent hides the send bar, and an archive hides it on every round, so
+   nothing holds the page's floor there: the last block gets air instead. A page board's frame
+   is the window's height and takes none. */
 body.sent-page:not(.page-board) .board-shell,
-body.readonly:not(.page-board) .board-shell {
-  padding-bottom: calc(var(--space-4) + var(--round-pager-dock-h, 84px) + var(--space-3)); }
-/* The one place the pager still spends a title: the round the reviewer is
-   actually on, named in full. Ellipsed rather than wrapped, so an agent-supplied
-   title of any length costs one line and never reflows the dock. */
-.round-pager-caption { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  font-size: 11.5px; font-weight: 600; color: var(--muted); pointer-events: none; }
-.round-pager { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; width: max-content; max-width: 100%;
-  max-height: 40vh; overflow-y: auto; background: var(--panel-2); border: 1px solid var(--hairline);
-  border-radius: 20px; padding: 4px; box-shadow: var(--shadow-2); }
-/* "Rounds" said once, over the row, instead of on every entry. */
-.round-pager-lede { flex: none; padding: 5px 10px 5px 12px; font-size: 10px; font-weight: 700;
-  letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
-.round-page, .round-gap { background: none; border: none; border-radius: var(--r-pill); padding: 5px 11px;
-  font: inherit; font-size: 12px; font-weight: 600; color: var(--muted); cursor: pointer;
-  min-width: 30px; text-align: center; white-space: nowrap;
-  transition: color var(--dur) var(--ease); }
-.round-page:hover, .round-gap:hover { color: var(--ink); }
-.round-page-current { background: var(--panel); color: var(--ink); box-shadow: var(--shadow-1); }
-/* the dot on the round that still owes an answer. Its hue is the one place
-   "waiting on you" is not one colour across both themes -- see '--owed-dot'
-   (ADR.md entry 66) for which each takes and why. */
-.round-page-owed::after { content: ''; display: inline-block; width: 6px; height: 6px; margin-left: 6px;
-  border-radius: 50%; background: var(--owed-dot); vertical-align: middle; }
-.round-flip { position: fixed; z-index: 19; top: 50%; transform: translateY(-50%);
-  width: var(--round-flip-w); height: 64px; display: flex; align-items: center; justify-content: center;
-  background: var(--panel-2); color: var(--ink-2); border: 1px solid var(--hairline);
-  font: inherit; font-size: 20px; line-height: 1; cursor: pointer; box-shadow: var(--shadow-2);
-  transition: color var(--dur) var(--ease), border-color var(--dur) var(--ease); }
-.round-flip:hover:not(:disabled) { color: var(--ink); border-color: var(--hairline-2); }
-/* the ends of the board are dead ends, shown rather than hidden: a control that
-   vanishes at the first page is one the reviewer has to find again on the next.
-   (No digit after the word "round" anywhere in this stylesheet -- the index page
-   embeds it, and test/check-pure.mjs reads the whole page when it checks that a
-   row's round segment is a count and never an ordinal.) */
-.round-flip:disabled { opacity: 0.25; cursor: default; }
-.round-flip-prev { left: 0; border-left: none; border-radius: 0 var(--r-md) var(--r-md) 0; }
-.round-flip-next { right: 0; border-right: none; border-radius: var(--r-md) 0 0 var(--r-md); }
-:root { --round-flip-w: 32px; }
-/* Where the dock reaches across to Send or Discuss (liftSendBar, src/ui.mjs),
-   the bar holds them above it, by the expression the Tray clears the dock with. */
-.send-bar.lifted { padding-bottom: calc(var(--space-4) + var(--round-pager-dock-h, 84px) + var(--space-3)); }
-/* --- the phone pill (ADR.md entry 42, amended for phones): at 560px or less the
-   dock is one row, the arrows around this round's count, and the numbers open
-   above it from the count. The edge chevrons and the caption give way to it. */
-.round-pill { display: none; }
-@media (width <= 560px) {
-  .round-flip, .round-pager-caption { display: none; }
-  .round-pager-dock { max-width: calc(100vw - 2 * var(--space-2)); }
-  .round-pager-dock:not(.round-pager-open) .round-pager { display: none; }
-  .round-pager { position: absolute; bottom: calc(100% + var(--space-2)); left: 50%; transform: translateX(-50%);
-    width: max-content; max-width: calc(100vw - 2 * var(--space-4)); justify-content: center; gap: 0; border-radius: 27px; }
-  .round-page, .round-gap { min-width: 44px; height: 44px; padding: 0 var(--space-1); }
-  .round-pill { display: flex; align-items: center; white-space: nowrap; padding: 4px; background: var(--panel-2);
-    border: 1px solid var(--hairline); border-radius: var(--r-pill); box-shadow: var(--shadow-2); }
-  .round-pill-step, .round-pill-count { flex: none; min-width: 44px; height: 44px; display: flex; align-items: center; justify-content: center;
-    background: none; border: none; border-radius: var(--r-pill); font: inherit; color: var(--ink-2); cursor: pointer;
-    touch-action: manipulation; transition: color var(--dur) var(--ease); }
-  .round-pill-step { font-size: 20px; line-height: 1; }
-  .round-pill-step:disabled { opacity: 0.25; cursor: default; }
-  .round-pill-count { position: relative; padding: 0 var(--space-3); font-size: 13px; font-weight: 600; color: var(--ink);
-    font-variant-numeric: tabular-nums; }
-  .round-pill-count-owed::after { content: ''; position: absolute; top: 7px; right: 5px; width: 7px; height: 7px;
-    border-radius: 50%; background: var(--owed-dot); }
-  .round-pager-open .round-pill-count { background: var(--panel); box-shadow: var(--shadow-1); }
-}
+body.readonly:not(.page-board) .board-shell { padding-bottom: var(--space-6); }
 .btn-send { background: var(--accent); color: var(--accent-ink); border: 1px solid transparent; border-radius: var(--r-md);
   padding: 11px 24px; font: inherit; font-size: 13.5px; font-weight: 650; box-shadow: var(--shadow-2);
   transition: filter var(--dur) var(--ease), transform var(--dur) var(--ease); }
@@ -2290,7 +2176,7 @@ body.comment-mode .mission-card:not([data-no-orders]):hover { border-color: var(
 }
 .track-bar { display: block; color: inherit; text-decoration: none; border-radius: var(--r-sm); }
 a.track-bar:focus-visible, a.mission-line:focus-visible, .track-bar[data-form="full"] a.track-stop:focus-visible, button.track-done:focus-visible, .flow-item-link:focus-visible,
-.flow-map:focus-visible, a.flow-title:focus-visible, a.flow-sub:focus-visible, .flow-open:focus-visible, .flow-done:focus-visible, .round-track-open:focus-visible, .track-back:focus-visible { outline: none; box-shadow: var(--ring); }
+.flow-map:focus-visible, a.flow-title:focus-visible, a.flow-sub:focus-visible, .flow-open:focus-visible, .flow-done:focus-visible, .track-back:focus-visible { outline: none; box-shadow: var(--ring); }
 .track-bar[data-form="folded"] { container: track-fold / inline-size; }
 .track-row { display: flex; align-items: center; min-height: 30px; }
 .track-bar[data-form="full"] .track-row { display: grid; grid-template-columns: repeat(auto-fill, var(--track-cell) var(--track-gap));
@@ -2426,28 +2312,6 @@ a.flow-sub:hover { color: var(--ink-2); }
 .flow-trackless a { font-weight: 600; color: var(--accent); text-decoration: none; }
 .flow-trackless a:hover { text-decoration: underline; }
 
-/* --- round track bar ----------------------------------------------------------
-   The linked work's track under a board page's header (src/render.mjs's
-   roundTrackMarkup): a card holding the full bar, then a row of the current
-   step's holder, the one line and the link to the track page, which wraps. It
-   sits in the page's flow and scrolls away with the rounds, outside the sticky
-   header and its condense. A round drawn full page has no flow to sit in, its
-   header floating over a stage the size of the window, so the bar leaves it
-   there and comes back on a flip to an ordinary round. */
-.round-track { margin: 0 0 var(--space-5); padding: 14px var(--space-4); background: var(--panel);
-  border: 1px solid var(--hairline); border-radius: var(--r-card); box-shadow: var(--shadow-1); }
-.round-track-row { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--space-2); row-gap: 6px; margin-top: 6px; font-size: 12px; }
-.round-track-line { flex: 1 1 12em; min-width: 0; overflow-wrap: anywhere; }
-.round-track-open { margin-left: auto; border-radius: var(--r-sm); color: var(--accent); font-weight: 600; text-decoration: none; white-space: nowrap; }
-.round-track-open:hover { text-decoration: underline; }
-body.page-board .round-track { display: none; }
-@media (min-width: 1440px) {
-  body:not(.page-board) .round-track { max-width: var(--round-column); margin-inline: auto; }
-}
-@media (width <= 560px) {
-  .round-track-open { display: inline-flex; align-items: center; min-height: 44px; }
-}
-
 /* --- the page board: one rendered artifact, filling the viewport -------------
    A board whose blocks are one html block and nothing else (src/render.mjs's
    isPageBoard -- ADR.md entry 33, inferred from the board's shape, never
@@ -2488,7 +2352,7 @@ body.page-board { overflow: hidden; }
    the pill needs is air ABOVE the pill (its margin-top, further down), not a
    strip taken out of somebody's rendered page. */
 body.page-board .board-shell { max-width: none; padding: 0; }
-body.page-board .board-head { position: fixed; top: 0; left: 0; right: 0;
+body.page-board .board-head { position: fixed; top: 0; left: var(--outline-w); right: 0;
   margin-bottom: 0; padding: var(--space-3) var(--space-5); }
 body.page-board .blocks { gap: 0; }
 body.page-board .round { gap: 0; }
@@ -2513,37 +2377,8 @@ body.page-board .send-bar { display: none; }
 /* the archive's banner is in flow above the header, which would push the frame
    off the bottom of a viewport that cannot scroll -- floated into the corner the
    Tray and the header both leave free. */
-body.page-board .readonly-banner { position: fixed; left: var(--space-5); bottom: var(--space-5);
+body.page-board .readonly-banner { position: fixed; left: calc(var(--outline-w) + var(--space-5)); bottom: var(--space-5);
   z-index: 30; margin-bottom: 0; max-width: 320px; }
-/* Raised clear of the round pager, which owns the bottom-centre strip on every
-   page (ADR.md entry 42). A send control now sits inside this panel at every
-   comment count (ADR.md entry 45), so it can no longer be sized by
-   a number picked to fit today's content -- '2379f12' already broke exactly
-   that once, when the pager grew a caption row above its pill and this
-   panel's hardcoded '44px' (sized for the old single-row pill) started
-   sitting under it instead of above it.
-
-   '--round-pager-dock-h' is not a second copy of a number: it is written by
-   setupPagerDockHeightTracking (src/ui.mjs), a ResizeObserver on the real
-   '.round-pager-dock' element, so this 'bottom' tracks whatever that box's
-   ACTUAL rendered height is -- at any viewport height, at every comment
-   count, and through any future change to the dock's own shape -- with no
-   value here to fall out of step. The var()'s own fallback (84px) is a
-   deliberately generous floor for the window before that observer's first
-   callback lands (a real Chrome does not guarantee that callback is
-   synchronous with layout -- see setupPagerDockHeightTracking's own comment)
-   and for a browser without ResizeObserver at all -- wrong by construction
-   (it cannot know the dock's real height either) but wrong on the safe
-   side, clear of even a three-line dock.
-
-   Verified against a real Chrome, which this repo's own DOM stand-in cannot
-   substitute for (QUIRKS.md, "The stand-in has no layout"): 'bottom' resolves
-   to exactly var(--space-4) + the dock's measured height + var(--space-3),
-   not the fallback, and with the Tray given real content (growing content,
-   overflowing off the TOP of the viewport) its measured rect bottom stayed
-   exactly var(--space-3) above the dock's measured rect top in every case,
-   because the Tray grows upward, away from the dock -- the clearance is a
-   property of the DOCK's height alone, not the Tray's. */
 /* The Tray (variant A, CONTEXT.md) used to grow upward with NO ceiling --
    fine while it only ever held the compose form and a short list, wrong the
    moment a send control landed inside it (ADR.md entry 45, AC 4) that has to
@@ -2559,9 +2394,7 @@ body.page-board .readonly-banner { position: fixed; left: var(--space-5); bottom
    enough to wrap is taller and shows fewer whole entries, and the partial
    entry at the fold is itself the cue that there is more to scroll.
    'max-height' on the Tray itself stays as the backstop, not the mechanism:
-   'min()' keeps the older, dock-relative ceiling alongside the 40vh one --
-   tied to the SAME '--round-pager-dock-h' the 'bottom' value already reads (no
-   second number to keep in sync) -- for a viewport short enough
+   'min()' keeps an older ceiling alongside the 40vh one, for a viewport short enough
    that even a three-item Tray's top edge would climb into the
    condensed header pill's own headroom (ADR.md entry 40): "the rest of the
    viewport, minus the Tray's own bottom offset, minus 72px of headroom for
@@ -2584,9 +2417,10 @@ body.page-board .readonly-banner { position: fixed; left: var(--space-5); bottom
    every case, this
    only guards against a measurement this comment did not anticipate. */
 .page-comments { position: fixed; z-index: 30; left: 50%;
-  bottom: calc(var(--space-4) + var(--round-pager-dock-h, 84px) + var(--space-3));
-  max-height: min(40vh, calc(100vh - (var(--space-4) + var(--round-pager-dock-h, 84px) + var(--space-3)) - 72px));
-  transform: translateX(-50%); width: min(640px, calc(100vw - 2 * var(--space-6)));
+  margin-left: calc(var(--outline-w) / 2);
+  bottom: calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
+  max-height: min(40vh, calc(100vh - var(--space-4) - 72px));
+  transform: translateX(-50%); width: min(640px, calc(100vw - var(--outline-w) - 2 * var(--space-6)));
   display: flex; flex-direction: column; overflow: hidden; }
 .page-comments:has(.comment-form.open), .page-comments:has(.comment-item), .page-comments:has(.page-send-bar) {
   background: var(--panel); border: 1px solid var(--hairline); border-radius: var(--r-lg);
@@ -2961,8 +2795,8 @@ body:not(.page-board) .board-head::before {
    scrollbar's, trading the seam for a horizontal scrollbar instead. Measured
    instead: '--doc-w' is 'document.documentElement.clientWidth'
    (measureDocWidth, src/ui.mjs), which excludes the scrollbar by
-   definition, the same 'measure it, don't guess it' idiom '--pill-half' and
-   '--round-pager-dock-h' already use in this file. 'left: 50%; transform:
+   definition, the same 'measure it, don't guess it' idiom '--pill-half'
+   already uses in this file, less the outline beside the page. 'left: 50%; transform:
    translateX(-50%)' centres a box of that measured width on '.board-head''s
    OWN horizontal centre, which is also the viewport's -- '.board-shell'
    ('margin: 0 auto') centres the column at every width, including one
@@ -2972,7 +2806,7 @@ body:not(.page-board) .board-head::before {
 body:not(.page-board) .board-head::after {
   top: 0; bottom: 0;
   left: 50%; transform: translateX(-50%);
-  width: var(--doc-w, 100%);
+  width: calc(var(--doc-w, 100%) - var(--outline-w));
   background: linear-gradient(to bottom, var(--bg) 62%, var(--bg-fade-0));
   backdrop-filter: blur(10px);
   opacity: calc(1 - var(--stage-p));
@@ -2998,9 +2832,8 @@ body:not(.page-board) .round-meta:empty { display: none; }
    deliberately not a second treatment. Two differences it has to have: it is
    'position: fixed' rather than absolute inside .send-bar (the bar is
    display:none on a page board AND in an archive, and this control has to
-   outlive both), and it sits bottom-RIGHT, because bottom-CENTRE belongs to the
-   round pager and two controls stacked on one point is a collision, not a
-   layout.
+   outlive both), and it sits bottom-RIGHT, because bottom-CENTRE belongs to a
+   page board's Tray.
 
    Hidden by default and turned on by '.visible' alone, the same single-decider
    idiom as .questions-left-pill -- and for the same reason (QUIRKS.md: the
@@ -3025,6 +2858,128 @@ body.page-board .back-to-top.visible {
   opacity: clamp(0, (var(--stage-p) - 0.6) * 2.5, 1);
   transform: translateY(calc((1 - var(--stage-p)) * var(--space-2))); }
 .back-to-top:hover:not(:disabled) { border-color: var(--hairline-2); color: var(--ink); }
+
+/* --- the outline (src/outline.mjs): every page of a mission, or of a board, left of the
+   page being read. '--outline-w' is the room it takes beside the page, 0 where it is a
+   drawer (under 1000px, OUTLINE_BESIDE_PX) or there is none; whatever is fixed to the
+   window's left edge or centre reads it. It stands beside the shell, never in it, so the
+   header, the send bar and the 1100px column keep their places in what is left. --- */
+:root { --outline-w: 0px; }
+.outline, .outline-open, .outline-shade { display: none; }
+body.has-outline .outline { display: flex; flex-direction: column; padding: 14px 12px; background: var(--panel);
+  border-right: 1px solid var(--hairline); overflow-y: auto; overscroll-behavior: contain; }
+.outline a { color: inherit; text-decoration: none; }
+.outline button { font: inherit; color: inherit; background: none; border: 0; text-align: left; cursor: pointer; }
+.outline ul { margin: 0; padding: 0; list-style: none; }
+.outline-label { min-width: 0; overflow-wrap: anywhere; }
+.outline-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.outline small { flex: none; font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+.outline-nav { display: flex; flex-direction: column; gap: 2px; }
+.outline-home { display: flex; align-items: center; gap: 11px; min-height: 42px; padding: 0 8px; border-radius: 11px;
+  font-size: 14.5px; font-weight: 600; }
+.outline a.outline-home { color: var(--ink-2); }
+.outline-head { padding: 8px 10px 12px; }
+.outline-head b { display: block; font-size: 17px; line-height: 1.3; font-weight: 700; letter-spacing: -0.018em; overflow-wrap: anywhere; }
+.outline-state { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 13.5px; color: var(--ink-2); }
+.outline-state::before { content: ""; flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+.outline-state[data-state="working"]::before { background: var(--accent); }
+.outline-state[data-state="needs-you"]::before { background: var(--owed); }
+.outline-state[data-state="released"]::before { background: var(--good); }
+.outline-state[data-state="stalled"]::before { background: var(--critical); }
+.outline-state em { font-style: normal; color: var(--muted); }
+.outline-state em::before { content: "\\00b7"; margin-right: 8px; }
+.outline-row { display: grid; grid-template-columns: minmax(0, 1fr) 38px; align-items: center; border-radius: 11px; }
+.outline-item { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 10px;
+  min-height: 44px; padding: 4px 8px; border-radius: 11px; font-size: 15px; font-weight: 500; }
+.outline-row:has(> .is-current) { background: var(--panel-3); }
+.outline-item.is-current { font-weight: 600; }
+.outline-row:hover, .outline-home:hover, .outline-entry:hover, .outline-part:hover, .outline-shrink:hover { background: var(--panel-3); }
+.outline-icon { position: relative; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px;
+  background: var(--panel-3); color: var(--ink-2); }
+[data-group="go"] > .outline-row .outline-icon { background: var(--go); color: var(--bg); }
+[data-group="landing"] > .outline-row .outline-icon { background: var(--land); color: var(--bg); }
+.has-waiting:is([data-group="questions"], [data-group="others"]) > .outline-row .outline-icon { background: var(--owed); color: var(--on-owed); }
+.has-waiting:is([data-group="go"], [data-group="landing"]) > .outline-row .outline-icon::after,
+.outline-open.has-waiting::after, .outline-entries .outline-entry.is-waiting > .outline-label::after {
+  content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--owed); }
+.has-waiting:is([data-group="go"], [data-group="landing"]) > .outline-row .outline-icon::after {
+  position: absolute; top: -3px; right: -3px; box-shadow: 0 0 0 2px var(--panel); }
+.outline-entries .outline-entry.is-waiting > .outline-label::after { margin-left: 7px; }
+.outline button.outline-fold { display: grid; place-items: center; width: 34px; height: 34px; margin-right: 4px; padding: 0; border-radius: 9px; color: var(--muted); }
+.outline-fold:hover { color: var(--ink); }
+.outline-fold svg { transition: transform var(--dur) var(--ease); }
+.is-open > .outline-row .outline-fold svg { transform: rotate(90deg); }
+.only-parts:not(:has(> .outline-row > .is-current)) .outline-fold { display: none; }
+.outline-kids { display: none; padding: 2px 0 8px 38px; }
+.is-open > .outline-kids { display: block; }
+.outline .outline-waiting { padding: 2px 0 4px 38px; }
+.outline-entry, .outline button.outline-part { display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
+  box-sizing: border-box; width: 100%; min-height: 34px; padding: 6px 10px; border-radius: 9px;
+  font-size: 14px; line-height: 1.4; }
+.outline a.outline-entry, .outline button.outline-part { color: var(--ink-2); }
+.outline a.outline-entry:hover, .outline button.outline-part:hover { color: var(--ink); }
+.outline .outline-entry.is-current { color: var(--ink); font-weight: 600; background: var(--panel-3); }
+.outline-waiting .outline-entry.is-waiting { margin-top: 2px; background: var(--warning-soft); box-shadow: inset 3px 0 0 var(--owed); font-weight: 600; }
+.outline .outline-waiting .outline-entry.is-waiting, .outline-waiting .is-waiting small { color: var(--warning-ink); }
+.outline .outline-waiting .outline-entry.is-waiting.is-current { box-shadow: inset 0 0 0 2px var(--owed); }
+.outline .outline-later { padding-left: 14px; }
+.outline-parts { display: none; }
+.outline-row:has(> .is-current) ~ .outline-kids > .outline-parts, .outline-entry.is-current + .outline-parts { display: block; }
+.outline .outline-entry.is-current + .outline-parts { padding-left: 10px; }
+.outline button.outline-part.is-on { color: var(--ink); font-weight: 600; background: var(--panel-3); }
+.outline [data-group="go"] button.outline-part.is-on { background: var(--go-soft); }
+.outline [data-group="landing"] button.outline-part.is-on { background: var(--land-soft); }
+.outline button.outline-shrink { display: flex; align-items: center; gap: 9px; flex: none; min-height: 42px; margin-top: auto; padding: 0 12px;
+  border-radius: 11px; font-size: 14px; color: var(--muted); }
+.outline button.outline-shrink:hover { color: var(--ink); }
+body.readonly .outline-home { display: none; }
+@media (min-width: 1000px) {
+  body.has-outline { --outline-w: 282px; }
+  :root[data-outline="slim"] body.has-outline { --outline-w: 66px; }
+  body.has-outline .page-frame { display: grid; grid-template-columns: var(--outline-w) minmax(0, 1fr); }
+  .page-frame > .board-shell { width: 100%; min-width: 0; }
+  .outline { position: sticky; top: 0; align-self: start; box-sizing: border-box; height: 100vh; }
+  :root[data-outline="slim"] .outline { padding-inline: 10px; scrollbar-width: none; }
+  :root[data-outline="slim"] .outline :is(.outline-label, small, .outline-head, .outline-fold, .outline-kids, .outline-waiting) { display: none; }
+  :root[data-outline="slim"] .outline .outline-row, :root[data-outline="slim"] .outline .outline-item { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+  :root[data-outline="slim"] .outline .outline-item { padding-inline: 0; }
+  :root[data-outline="slim"] .outline :is(.outline-home, .outline-shrink) { justify-content: center; padding-inline: 0; }
+  :root[data-outline="slim"] .outline-shrink svg { transform: rotate(180deg); }
+  /* The outline's Back to Flow stands right beside the header's mark. */
+  body.has-outline:not(.home-page) .back-to-index { display: none; }
+}
+/* The two-column cards measure the window, and the outline has taken a part of it. */
+@media (min-width: 1000px) and (max-width: 1142px) {
+  :root:not([data-outline="slim"]) body.has-outline .question-block, :root:not([data-outline="slim"]) body.has-outline .compare-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 999.98px) {
+  body.has-outline .outline { position: fixed; z-index: 50; top: 0; bottom: 0; left: 0; box-sizing: border-box; width: min(300px, 86vw);
+    padding-top: calc(14px + env(safe-area-inset-top, 0px)); padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px)); padding-left: calc(12px + env(safe-area-inset-left, 0px));
+    box-shadow: var(--shadow-2); visibility: hidden; transform: translateX(-102%);
+    transition: transform var(--dur) var(--ease), visibility 0s linear var(--dur); }
+  body.has-outline .outline.is-drawn { visibility: visible; transform: none; transition: transform var(--dur) var(--ease); }
+  .outline.is-drawn ~ .outline-shade { display: block; position: fixed; z-index: 49; inset: 0; background: var(--shade); }
+  .outline .outline-shrink { display: none !important; }
+  .outline-entry, .outline button.outline-part { min-height: 44px; align-items: center; }
+  .outline-row { grid-template-columns: minmax(0, 1fr) 44px; }
+  .outline button.outline-fold { width: 44px; height: 44px; margin-right: 0; }
+  body.has-outline .outline-open { position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 13px; cursor: pointer;
+    background: var(--panel-2); border: 1px solid var(--hairline); border-radius: var(--r-pill); color: var(--ink-2);
+    font: inherit; font-size: 12.5px; font-weight: 600; }
+  .outline-open:hover { border-color: var(--hairline-2); color: var(--ink); }
+  .outline-open.has-waiting::after { position: absolute; top: -2px; right: -2px; }
+}
+
+/* A page's own mark, the blue flag of a go page and the violet merge of a landing. A named
+   round draws its own; the header shows it for a round only read as one (src/render.mjs). */
+.page-mark { display: none; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 600; white-space: nowrap; }
+.page-mark[data-page="go"] { color: var(--go); }
+.page-mark[data-page="landing"] { color: var(--land); }
+.page-mark-icon { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; background: currentColor; }
+.page-mark-icon svg { color: var(--bg); }
+.board-head-ident .page-mark { float: left; min-height: 32px; margin-right: 12px; }
+body:has(.round-current[data-read="go"]) .board-head-ident .page-mark[data-page="go"],
+body:has(.round-current[data-read="landing"]) .board-head-ident .page-mark[data-page="landing"] { display: inline-flex; }
 
 /* --- width: one centred column for a round's cards, its title and meta line ---
    '.board-shell' runs as wide as the window (up to 2560px). Under 1440px the
@@ -3079,8 +3034,9 @@ body:not(.page-board) .blocks .comment-list, body:not(.page-board) .blocks .comm
      pill keep their places; the title's block alone moves, by a margin that
      carries it from the mark to the column's left edge. '100cqw' is the
      header's width, so the margin needs no measuring script; the 30px is the
-     mark's own width (.back-to-index), and an archive, which hides the mark
-     and so the gap after it, takes the margin without either. Both the
+     mark's own width (.back-to-index), and an archive or a page with the outline
+     beside it, which hide the mark and so the gap after it, take the margin
+     without either. Both the
      margin and the width ride '--stage-p' down to nothing as the header
      condenses, so the pill holds the mark and the controls alone. Neither is a
      height, so the header's box never moves (test/check-header-condense.mjs).
@@ -3089,9 +3045,9 @@ body:not(.page-board) .blocks .comment-list, body:not(.page-board) .blocks .comm
   body:not(.page-board):not(.home-page) .board-head { container-type: inline-size; }
   body:not(.page-board):not(.home-page) .board-head-ident {
     width: var(--round-column); max-width: calc((1 - var(--stage-p)) * var(--round-column));
-    margin-left: calc((1 - var(--stage-p)) * ((100cqw - var(--round-column)) / 2 - 30px - var(--space-3))); }
-  body.readonly:not(.page-board) .board-head-ident {
-    margin-left: calc((1 - var(--stage-p)) * (100cqw - var(--round-column)) / 2); }
+    margin-left: calc((1 - var(--stage-p)) * max(0px, (100cqw - var(--round-column)) / 2 - 30px - var(--space-3))); }
+  body:is(.readonly, .has-outline):not(.page-board):not(.home-page) .board-head-ident {
+    margin-left: calc((1 - var(--stage-p)) * max(0px, (100cqw - var(--round-column)) / 2)); }
   /* A question's options take the card's left half, never under 523px (the
      options column the old 1120px column gave a question beside a panel: the
      1100px card's half, with this 20px gap), its note and the Defer row on the
@@ -3135,14 +3091,10 @@ body:not(.page-board) .blocks .comment-list, body:not(.page-board) .blocks .comm
 /* --- responsive: the board is a laptop surface first, but it has to survive a
    phone-width window without a horizontal scrollbar or a two-column squeeze --- */
 /* Clear of a phone's notch and home indicator ('viewport-fit=cover'); every
-   inset is 0 elsewhere. The dock's is padding, so its measured height carries
-   it to the bars and the Tray that clear the dock. */
+   inset is 0 elsewhere. */
 body { padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }
 body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margin-right: env(safe-area-inset-right, 0px); }
-.round-flip-prev { margin-left: env(safe-area-inset-left, 0px); }
-.round-flip-next { margin-right: env(safe-area-inset-right, 0px); }
-.round-pager-dock { padding-bottom: env(safe-area-inset-bottom, 0px); }
-.send-bar:not(.lifted) { padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom, 0px)); }
+.send-bar { padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom, 0px)); }
 .back-to-top { margin-right: env(safe-area-inset-right, 0px); margin-bottom: env(safe-area-inset-bottom, 0px); }
 @media (max-width: 860px) {
   .question-block { grid-template-columns: minmax(0, 1fr); }
@@ -3357,6 +3309,14 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
     box-shadow: var(--shadow-1); }
   .back-to-index { left: 8px; margin-left: env(safe-area-inset-left, 0px); }
   .back-to-index svg, body.page-board .back-to-index svg { width: 26px; height: 26px; }
+  body.has-outline .outline-open { visibility: visible; position: fixed; z-index: 40; top: 8px; left: 60px; width: 44px; height: 44px;
+    margin-top: env(safe-area-inset-top, 0px); margin-left: env(safe-area-inset-left, 0px); justify-content: center; padding: 0;
+    pointer-events: auto; background: var(--panel); box-shadow: var(--shadow-1); }
+  body.has-outline.readonly .outline-open { left: 8px; }
+  .outline-open-word { display: none; }
+  .board-head-ident .page-mark { font-size: 0; gap: 0; margin-right: 10px; }
+  body.has-outline:not(.readonly):not(.home-page) .board-head { padding-left: 96px; }
+  body.has-outline.page-board:not(.readonly) .board-head { padding-left: 112px; }
   .corner-more { display: block; }
   .corner-more-btn { right: 8px; margin-right: env(safe-area-inset-right, 0px); cursor: pointer; }
   .corner-more-btn[aria-expanded="true"] { color: var(--ink); border-color: var(--hairline-2); }

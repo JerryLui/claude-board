@@ -571,7 +571,7 @@ check('with two pages open, the dock and the pill watch the end of the page on s
     watching(2)[0]._setIntersecting(railOf(2), true);
     assert.equal(pill.classList.contains('visible'), false, 'reaching the end of the page on screen hides the pill');
 
-    document.querySelector('.round-page[data-round="1"]').dispatchEvent(new StandInEvent('click'));
+    document.querySelector('.outline-nav a[data-round="1"]').dispatchEvent(new StandInEvent('click'));
     assert.deepEqual([watching(1).length, watching(2).length], [1, 0], 'a flip watches the arriving page\'s end instead');
     assert.equal(pill.classList.contains('visible'), true, 'off the end of page 1, its blank shows the pill');
   } finally {

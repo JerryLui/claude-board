@@ -319,12 +319,12 @@ await check('the ⋯ menu\'s Download round drops its note on a flip to another 
   const stubs = savingStubs(LIBRARY);
   try {
     const document = loadSaving(renderBoardPage(board), stubs);
-    press(document.querySelector('.round-page[data-round="1"]'));
+    press(document.querySelector('.outline-nav a[data-round="1"]'));
     document.querySelector('.round-current iframe.html-stage').setAttribute('srcdoc', rewordedStage(DRAWS));
     const btn = document.querySelector('.corner-menu .round-download');
     press(btn);
     await waitFor(() => btn.querySelector('.download-note'), { what: 'the note under the menu item' });
-    press(document.querySelector('.round-page[data-round="2"]'));
+    press(document.querySelector('.outline-nav a[data-round="2"]'));
     assert.deepEqual({ note: btn.querySelector('.download-note'), label: btn.getAttribute('aria-label'), title: btn.getAttribute('title') },
       { note: null, label: null, title: 'Download round' });
   } finally {

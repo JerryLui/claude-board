@@ -585,7 +585,7 @@ async function switcherRows({ send, onEvent, cookie, home, origin }) {
     await clickAt(tab, at);
     return look(tab);
   };
-  const toRound = (tab, n) => tab.evalPage(`document.documentElement.style.scrollBehavior = 'auto'; document.querySelector('.round-page[data-round="${n}"]').click()`);
+  const toRound = (tab, n) => tab.evalPage(`document.documentElement.style.scrollBehavior = 'auto'; document.querySelector('.outline-nav a[data-round="${n}"]').click()`);
   const ALL = Array.from({ length: 19 }, (_, i) => i + 1).join(' ');
 
   for (const viewport of SWITCHER_WINDOWS) {
@@ -755,7 +755,7 @@ async function phoneRows({ send, onEvent, cookie, home, origin, boardUrl }) {
 
   await row('on a phone a round of a 19-round board keeps each control at least 44px, the round numbers shut and open, and Send and Discuss uncovered while they are shut', onPhone(`${origin}/b/${many.id}`, 'dark', async (tab, note) => {
     for (const n of [19, 15]) {
-      await tab.evalPage(`document.querySelector('.round-page[data-round="${n}"]').click()`);
+      await tab.evalPage(`document.querySelector('.outline-nav a[data-round="${n}"]').click()`);
       for (const state of ['shut', 'open']) {
         if (state === 'open') await tab.evalPage(`document.querySelector('#round-pill-count').click()`);
         await hold(tab, note, `round ${n} ${state}`, [...CHROME_CONTROLS, '.card-choice', '.btn-defer', ...(state === 'open' ? ['.round-page'] : [])]);
@@ -763,7 +763,7 @@ async function phoneRows({ send, onEvent, cookie, home, origin, boardUrl }) {
         if (state === 'shut') assert.deepEqual(m.covered, [], `round ${n} ${state}`);
       }
     }
-    await tab.evalPage(`document.querySelector('.round-page[data-round="3"]').click()`);
+    await tab.evalPage(`document.querySelector('.outline-nav a[data-round="3"]').click()`);
     await hold(tab, note, 'a sent round', ['.round-pill-step', '.round-pill-count', '.card-choice', '.corner-more-btn']);
   }));
 }

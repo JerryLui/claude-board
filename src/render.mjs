@@ -45,13 +45,14 @@ import { ROUND_DOWNLOAD_BUTTON, HEAD_DOWNLOAD_BUTTON, MENU_DOWNLOAD_BUTTON, STAG
 import { MAX_IMAGE_BYTES, megabytes } from './post-limit.mjs';
 import { IMAGE_NAME } from './images.mjs';
 import { themeBootScript, themeToggle } from './theme.mjs';
-import { trackBar, trackLine, holderChip, trackHref } from './track-bar.mjs';
+import { boardPages, OUTLINE_BUTTON, outlineBootScript, outlineMarkup, outlineModel, outlineShell, pageMark } from './outline.mjs';
+import { nameOfRound } from './round-name.mjs';
 import { resolveComments, stripDaemonOnly } from './board.mjs';
 import { buildSteps, stepsToPath, pathToSteps, resolveSteps, videoIdentity, videoSecond } from './anchor.mjs';
 import { grammarFor, Prism } from './vendor/prism/index.mjs';
 import { MERMAID_ASSET } from './vendor/mermaid/index.mjs';
 import {
-  roundPageLabel, foldRounds, PAGER_GAP_LABEL, roundCountLabel, roundCountName, isPageRound, roundHasCommentable,
+  roundPageLabel, isPageRound, roundHasCommentable,
   roundIsAwaitedOpen, pageBoardPillMeta,
   ANSWER_CHIP_LABEL,
 } from './badge.mjs';
@@ -3133,7 +3134,7 @@ export function roundInView(board) {
 /** `board` with every html stage held outside the round the page opens on (roundInView):
  * the page the live route serves (src/server.mjs's handleGetPage, ADR 164). A round's
  * blocks sit at the top level of `board.blocks`, each naming its round, and a stage nested
- * in one is held with it. src/ui.mjs fills a round's held stages when the pager shows it
+ * in one is held with it. src/ui.mjs fills a round's held stages when it is shown
  * (fillHeldStages). */
 export function holdRoundsOffScreen(board) {
   const inView = roundInView(board);
@@ -3497,7 +3498,7 @@ export function groupCommentsByBlock(resolvedComments, boardId = null) {
  * never a second, stale place to edit the same question. "A board is a
  * session-scoped thread with rounds": a sent round stays readable and stops being
  * editable. ADR.md entry 42 moved that from a history rail stacked under the open
- * round to a page of its own, and the pager keeps the guarantee (src/ui.mjs's
+ * round to a page of its own, and a flip keeps the guarantee (src/ui.mjs's
  * goToRound puts `sent-page` on <body> when a sent page is the one showing, which
  * is what reaches the send bar — the one control no round-scoped mechanism can).
  * Exported so this is also what
@@ -3555,10 +3556,10 @@ export function renderRoundSection(board, roundN, commentsByBlock) {
   const endRail = historical || fullpage ? '' : `
   <div class="round-end"><span class="line"></span><span class="tag">${escHtml(endTag)}</span><span class="line"></span></div>`;
   // An artifact round keeps its section (data-round is how a push, an amend and
-  // the pager all find a round, and the section IS the page). It never draws
+  // the outline all find a round, and the section IS the page). It never draws
   // the closing rail or its chip line, sent or not: the "Round N"
   // chip and the rail are chrome ABOUT a round, printed over a full-viewport
-  // artifact, and the pager at the bottom of the page already names the round
+  // artifact, and the outline already names the round
   // for anyone who needs it -- exactly the "no card, no kicker" noise this
   // layout exists to remove. The rail carries a second meaning too (it is what
   // docks the send bar), which a page with nothing to send has no use for
@@ -3568,10 +3569,15 @@ export function renderRoundSection(board, roundN, commentsByBlock) {
   // The label sits in the round's chip line, whose right end holds Download round
   // (src/round-export.mjs), sent or not: a round not yet sent saves a file that
   // says so at its top.
+  //
+  // A named round draws its page's mark itself; one only read as a go page or a landing says
+  // so here, and the header shows the mark for the round on screen (src/styles.mjs).
+  const { page: read, named } = round ? nameOfRound(round, board.blocks) : {};
+  const readAs = read && !named ? ` data-read="${read}"` : '';
   const roundLabel = fullpage ? '' : `
   <div class="round-chips"><div class="round-label">${escHtml(label)}</div>${ROUND_DOWNLOAD_BUTTON}</div>`;
   return `
-<section class="round ${historical ? 'round-history' : 'round-open'}${current ? ' round-current' : ''}" data-round="${roundN}" data-round-status="${historical ? 'sent' : 'open'}">${roundLabel}
+<section class="round ${historical ? 'round-history' : 'round-open'}${current ? ' round-current' : ''}"${readAs} data-round="${roundN}" data-round-status="${historical ? 'sent' : 'open'}">${roundLabel}
   ${blocksHtml}
   ${endRail}
 </section>`;
@@ -3636,109 +3642,6 @@ export function isPageBoard(board) {
   return isPageRound((board && board.blocks) || []);
 }
 
-// A SENT round owes nothing. The pager's dot accuses the reviewer of stalling, so it must
-// come off a round nobody can answer any more -- and since ADR 114 that is the sent round
-// alone: an abandoned round's questions are still answerable, so the dot stays on it. Its
-// twin in src/ui.mjs asks the same question the same way.
-function roundOwesAnswer(board, round) {
-  if (!round || round.status === 'sent') return false;
-  return board.blocks.some(b => b.round === round.n && b.kind === 'question');
-}
-
-/** More entries than the pager's 560px dock can ever hold on one line: each is at
- * least 30px wide and 2px from the next (src/styles.mjs), beside the row's label. */
-const PAGER_MOST_ENTRIES = 15;
-
-/** The board's pages, named, at the bottom of the page (ADR.md entry 42). Three
- * always-present controls, never two alternatives (criterion 26): the two edge
- * chevrons step one round, the pill in the middle names every round and jumps
- * straight to one. They are rendered here with their first-paint state already
- * correct -- current round, disabled ends, the dot on the round still owing an
- * answer -- so a board that opens on its newest round shows the right page with
- * no flash and no client script; src/ui.mjs's goToRound then owns all three.
- * At 560px wide or less `.round-pill` stands in for the chevrons and the caption:
- * its own arrows around this round's count, the count opening the numbers.
- *
- * The chevrons are siblings of the pill rather than children of it, because
- * '.round-pager' carries a `transform` to centre itself and a transformed
- * ancestor becomes the containing block for `position: fixed` descendants --
- * chevrons nested inside would be pinned to the pill's box instead of the
- * viewport's edges.
- *
- * Every entry is in the markup, and one the fold hides carries `hidden`: whether
- * the row fits is the client's measurement (fitPager, src/ui.mjs), so first paint
- * folds only a board that can fit no window. Any other paints every number, on as
- * many lines as they take.
- *
- * "Owes an answer" is a round that is not yet sent AND actually asks something:
- * the same rule the index badge counts by, so a page-board
- * round -- open forever, since nothing sends it -- is never dotted as though
- * the reviewer were holding it up. */
-function roundPagerMarkup(board, currentN) {
-  const rounds = board.rounds || [];
-  const numbers = rounds.map(r => r.n);
-  const owed = rounds.filter(r => roundOwesAnswer(board, r)).map(r => r.n);
-  const items = rounds.length > PAGER_MOST_ENTRIES
-    ? foldRounds({ rounds: numbers, current: currentN, owed })
-    : numbers;
-  const entry = r => {
-    const classes = ['round-page'];
-    if (r.n === currentN) classes.push('round-page-current');
-    if (owed.includes(r.n)) classes.push('round-page-owed');
-    // Bare numeral on the face; the round's full NAME is its accessible name and
-    // its hover title, so neither a screen reader nor a mouse loses what the
-    // caption below only ever says about the current round. See roundNumberLabel
-    // (src/badge.mjs) for why a name stopped being printed on the face at all.
-    const full = roundPageLabel(r.n, r.title || '');
-    return `<button type="button" class="${classes.join(' ')}" data-round="${r.n}" title="${escAttr(full)}" aria-label="${escAttr(full)}"${r.n === currentN ? ' aria-current="page"' : ''}${items.includes(r.n) ? '' : ' hidden'}>${r.n}</button>`;
-  };
-  const gap = `<button type="button" class="round-gap" title="${PAGER_GAP_LABEL}" aria-label="${PAGER_GAP_LABEL}">…</button>`;
-  const pages = rounds.map(r => {
-    const at = items.indexOf(r.n);
-    return (at > 0 && items[at - 1] === 'gap' ? gap : '') + entry(r);
-  }).join('');
-  const first = rounds.length ? rounds[0].n : 1;
-  const last = rounds.length ? rounds[rounds.length - 1].n : 1;
-  const current = rounds.find(r => r.n === currentN);
-  const waits = rounds.some(r => r.n !== currentN && (owed.includes(r.n) || roundIsAwaitedOpen(r)));
-  // The dock, not the pill, is the fixed and centred box: the caption has to sit
-  // above the numerals and share their centre line, and stacking them inside one
-  // fixed column is what keeps that true with no measured offset between them.
-  // The chevrons stay OUTSIDE it for the reason they were already outside the
-  // pill -- a transformed ancestor becomes the containing block for a fixed
-  // descendant, which would pin them to this box instead of the viewport.
-  const step = (cls, id, by) => {
-    const name = by < 0 ? 'Previous round' : 'Next round';
-    const end = by < 0 ? currentN <= first : currentN >= last;
-    return `<button type="button" class="${cls}" id="${id}" data-step="${by}" aria-label="${name}" title="${name}"${end ? ' disabled' : ''}>${by < 0 ? '‹' : '›'}</button>`;
-  };
-  return `  ${step('round-flip round-flip-prev', 'round-prev', -1)}
-  ${step('round-flip round-flip-next', 'round-next', 1)}
-  <div class="round-pager-dock">
-    <div class="round-pager-caption" id="round-pager-caption">${escHtml(roundPageLabel(currentN, (current && current.title) || ''))}</div>
-    <nav class="round-pager" id="round-pager" aria-label="Rounds"><span class="round-pager-lede" aria-hidden="true">Rounds</span>${pages}</nav>
-    <div class="round-pill">
-      ${step('round-pill-step', 'round-pill-prev', -1)}
-      <button type="button" class="round-pill-count${waits ? ' round-pill-count-owed' : ''}" id="round-pill-count" aria-controls="round-pager" aria-expanded="false" aria-label="${escAttr(roundCountName(currentN, rounds.length, waits))}">${roundCountLabel(currentN, rounds.length)}</button>
-      ${step('round-pill-step', 'round-pill-next', 1)}
-    </div>
-  </div>`;
-}
-
-/** The track bar under the header of every round's page: the linked work's full bar, then
- * its current step's holder, the one line and the link to its track page. One per board,
- * outside every round, so a round's download never holds it. `track` is src/missions.mjs's
- * workTrack. The page draws it, and a tab's repaint reads it alone (src/server.mjs's
- * handleGetPage, `?track`). */
-export function roundTrackMarkup(track) {
-  const href = trackHref(track.key);
-  return `  <div class="round-track">
-    ${trackBar(track.steps, { form: 'full', href })}
-    <div class="round-track-row">${track.current ? holderChip(track.current) : ''}<span class="round-track-line">${trackLine(track, track.key)}</span><a class="round-track-open" href="${escAttr(href)}">Open the track ›</a></div>
-  </div>
-`;
-}
-
 /** Render a complete, self-contained HTML page for `board`. Pure function of the
  * board JSON: same input, same output, every time. Blocks are grouped by round
  * (renderRoundSection) rather than flattened, and each round is a PAGE of this
@@ -3795,11 +3698,11 @@ export function roundTrackMarkup(track) {
  * script from before ADR 122 (src/server.mjs's handleGetPage); the page as served,
  * pushed and archived never carries it.
  *
- * `track` (src/missions.mjs's workTrack) draws the linked work's track bar under the header
- * (roundTrackMarkup). Only the page as served passes it (src/server.mjs's handleGetPage): a
- * track is live state, so the archived file, a push and a board with no tracked work render
- * without it, byte for byte as before it. */
-export function renderBoardPage(board, { stageHtml = false, track = null } = {}) {
+ * `outline` is the outline's markup (src/outline.mjs's `outlineMarkup`) as the page as served
+ * carries it, over every board of the linked mission (src/server.mjs's `outlineOf`). Without
+ * it the page draws the outline of its own rounds: the archived file, which holds no other
+ * board and no live state. */
+export function renderBoardPage(board, { stageHtml = false, outline = null } = {}) {
   const resolvedComments = resolveComments(board, board.comments);
   const commentsByBlock = groupCommentsByBlock(resolvedComments, board.id);
   // The page-board layout (ADR.md entries 32 and 33) is carried two ways: down
@@ -3816,7 +3719,7 @@ export function renderBoardPage(board, { stageHtml = false, track = null } = {})
   // now, so "which round" is a page choice, not a scroll position: the last
   // entry of `board.rounds` (src/board.mjs never reorders or skips a round
   // number). Everything below that names a round reads this one value -- the
-  // badge's first-paint label, the pager's current entry and its disabled ends,
+  // state line's first-paint label, the outline's current entry,
   // and whether <body> is laid out as a page board -- so a fresh load can never
   // paint one page and name another. src/ui.mjs's goToRound takes over from
   // here and keeps all three in step for every later flip.
@@ -3892,7 +3795,9 @@ export function renderBoardPage(board, { stageHtml = false, track = null } = {})
   // than the old fullpage-only ternary, since `roundUncommentable` and
   // `initialRoundSent` -- unlike `pageUncommentable` -- apply to an ordinary
   // board too.
+  const initialOutline = outline ?? outlineMarkup(outlineModel(null, boardPages(board), { title: board.title }), { board: board.id, round: initialRoundInView });
   const bodyClasses = [
+    ...(initialOutline ? ['has-outline'] : []),
     ...(fullpage ? ['page-board'] : []),
     ...(initialRoundSent ? ['sent-page'] : []),
     ...(pageUncommentable ? ['page-uncommentable'] : []),
@@ -3907,21 +3812,26 @@ export function renderBoardPage(board, { stageHtml = false, track = null } = {})
 <title>${escHtml(board.title || 'board')}</title>
 ${faviconLink}
 <script>${themeBootScript}</script>
+<script>${outlineBootScript}</script>
 <link rel="stylesheet" href="${STYLE_ASSET}">
 </head>
 <body${bodyClasses.length ? ` class="${bodyClasses.join(' ')}"` : ''}>
+<div class="page-frame">
+${outlineShell(initialOutline)}
 <div class="board-shell">
   <div class="readonly-banner">Read-only: opened from disk, without the daemon running.</div>
   <header class="board-head">
     <div class="board-head-title">
       <a class="back-to-index" href="/" aria-label="Home" title="Home">${markSvg(30)}</a>
       <div class="board-head-ident">
+        ${pageMark('go')}${pageMark('landing')}
         <h1>${escHtml(board.title || 'Untitled board')}</h1>
         <div class="meta">${escHtml(board.thread)} · ${escHtml(board.id)}</div>
         <div class="head-round"><span class="head-round-label">${escHtml(roundPageLabel(initialRoundInView, (initialRound && initialRound.title) || ''))}</span><span class="head-round-state">${escHtml(roundMeta.text)}</span></div>
       </div>
     </div>
     <div class="board-head-actions">
+      ${OUTLINE_BUTTON}
       ${commentModeToggle()}
       ${HEAD_DOWNLOAD_BUTTON}
       ${themeToggle()}
@@ -3935,11 +3845,10 @@ ${faviconLink}
       cornerItem({ label: 'Thread', copy: board.thread }),
     ])}
   </header>
-${track ? roundTrackMarkup(track) : ''}  <div class="blocks" id="blocks">
+  <div class="blocks" id="blocks">
     ${roundsHtml}
   </div>
   <button type="button" class="back-to-top" id="back-to-top" aria-label="Back to top" title="Back to top">Back to top</button>
-${roundPagerMarkup(board, initialRoundInView)}
   <div class="send-bar">
     <button type="button" class="questions-left-pill${pillCount > 0 ? ' visible' : ''}" id="questions-left-pill"${hasOpenRound(board) ? '' : ' disabled'}>${escHtml(pillLabel)}</button>
     <span class="round-countdown${initialRoundOpenAwaited ? ' visible' : ''}" id="round-countdown" title=""></span>
@@ -3947,6 +3856,7 @@ ${roundPagerMarkup(board, initialRoundInView)}
     <button type="button" class="btn-discuss" id="discuss-btn"${hasOpenRound(board) ? '' : ' disabled'}>Discuss in chat</button>
     <button type="button" class="btn-send" id="send-btn"${hasOpenRound(board) ? '' : ' disabled'}>Send</button>
   </div>
+</div>
 </div>
 <script id="board-data" type="application/json">${safeJson(clientBoard)}</script>
 <script defer src="${SCRIPT_ASSET}"></script>

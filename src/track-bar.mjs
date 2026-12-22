@@ -276,8 +276,6 @@ export function makeTrackStops() {
 export const trackStopsScript = 'var trackStops = (' + makeTrackStops.toString() + ')();';
 
 const kit = makeTrackStops();
-export const trackBar = kit.bar;
-export const trackLine = kit.line;
 export const holderChip = kit.chip;
 export const trackHref = kit.href;
 export const TRACK_CELL = kit.cell;

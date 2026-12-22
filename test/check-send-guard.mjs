@@ -625,7 +625,7 @@ await checkAsync('Send on the newest page covers that page alone: an earlier ope
   const [p1a, p1b, p2a, p2b, p2c] = board.blocks.map(b => b.id);
   const { document, es: captured } = loadBoardWithEventSource(renderBoardPage(board));
   const block = id => document.querySelector(`.question-block[data-block-id="${id}"]`);
-  const page = n => document.querySelector(`.round-page[data-round="${n}"]`);
+  const page = n => document.querySelector(`.outline-nav a[data-round="${n}"]`);
   const sendBtn = document.getElementById('send-btn');
   const pill = document.getElementById('questions-left-pill');
   const press = () => withFetchCapture(() => sendBtn.dispatchEvent(new StandInEvent('click')));
@@ -679,7 +679,7 @@ check('an armed Send does not carry across a page flip: Send on the arriving pag
   const sendBtn = document.getElementById('send-btn');
   sendBtn.dispatchEvent(new StandInEvent('click'));
   assert.equal(sendBtn.textContent, '1 question unanswered — send anyway?', 'setup: page 2\'s blank arms Send');
-  document.querySelector('.round-page[data-round="1"]').dispatchEvent(new StandInEvent('click'));
+  document.querySelector('.outline-nav a[data-round="1"]').dispatchEvent(new StandInEvent('click'));
   assert.equal(sendBtn.textContent, 'Send', 'leaving the page disarms');
   const calls = withFetchCapture(() => sendBtn.dispatchEvent(new StandInEvent('click')));
   assert.equal(calls.length, 0, 'page 1\'s own blank arms instead of sending');
@@ -703,7 +703,7 @@ function queueBlockComment(document, blockId, text) {
 /** A page's own controls, by round, on a loaded board. */
 function pageControls(document) {
   return {
-    flip: n => document.querySelector(`.round-page[data-round="${n}"]`).dispatchEvent(new StandInEvent('click')),
+    flip: n => document.querySelector(`.outline-nav a[data-round="${n}"]`).dispatchEvent(new StandInEvent('click')),
     block: id => document.querySelector(`.question-block[data-block-id="${id}"]`),
     press: () => withFetchCapture(() => document.getElementById('send-btn').dispatchEvent(new StandInEvent('click'))),
     queued: () => document.querySelectorAll('.comment-item.comment-pending').length,

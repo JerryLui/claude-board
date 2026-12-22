@@ -521,7 +521,7 @@ await check("the sentinel is consumed after resolving through the location.hash=
   assert.equal(document.querySelector('.round-current').getAttribute('data-round'), '1', 'setup: the initial load resolved the sentinel');
   assert.notEqual(location.hash, '#stranded-round', 'the hash must be consumed (cleared) once read, or a later ordinary refocus would keep re-triggering the jump');
   // The reviewer manually flips forward, of their own accord.
-  document.querySelector('.round-page[data-round="2"]').dispatchEvent(new StandInEvent('click'));
+  document.querySelector('.outline-nav a[data-round="2"]').dispatchEvent(new StandInEvent('click'));
   assert.equal(document.querySelector('.round-current').getAttribute('data-round'), '2', 'setup: a manual flip must move the current round');
   window.dispatchEvent(new StandInEvent('focus'));
   assert.equal(document.querySelector('.round-current').getAttribute('data-round'), '2', 'an ordinary refocus, with the sentinel already consumed, must never snap the reviewer back to the old target -- that would be exactly the unbidden focus steal this product rejects everywhere else');

@@ -74,7 +74,7 @@ const question = (prompt, requestId) => ({
  * screen), the page on screen, and whether Send is live. */
 const LOOK = n => `(function () {
   var section = document.querySelector('.round[data-round="${n}"]');
-  var pill = document.querySelector('nav#round-pager .round-page[data-round="${n}"]');
+  var pill = document.querySelector('.outline-nav a[data-round="${n}"]');
   var countdown = document.querySelector('span#round-countdown');
   var current = document.querySelector('.round.round-current');
   var onScreen = current ? Number(current.getAttribute('data-round')) : null;
@@ -409,7 +409,7 @@ async function lapsedOlderRound() {
           assert.ok(one.status === 'open' && one.owed, `setup: ${who} did not show the lapsed round 1 open and dotted: ${JSON.stringify(one)}`);
         }
         for (const [who, tab] of [tabs[1], tabs[2]]) {
-          await tab.evalPage(`document.querySelector('nav#round-pager .round-page[data-round="1"]').click()`);
+          await tab.evalPage(`document.querySelector('.outline-nav a[data-round="1"]').click()`);
           await tab.until(`document.querySelector('.round.round-current[data-round="1"]')`, `${who} flipping to round 1`);
         }
         await sendRound(sender, 1);

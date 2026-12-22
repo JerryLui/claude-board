@@ -433,7 +433,7 @@ async function withSendClock(respond, fn) {
 const pageOnScreen = document => document.querySelector('.round-current').getAttribute('data-round');
 const sendStatusText = document => document.getElementById('send-status').textContent;
 const roundSection = (document, n) => document.querySelector(`.round[data-round="${n}"]`);
-const flipTo = (document, n) => document.querySelector(`.round-page[data-round="${n}"]`).dispatchEvent(new StandInEvent('click'));
+const flipTo = (document, n) => document.querySelector(`.outline-nav a[data-round="${n}"]`).dispatchEvent(new StandInEvent('click'));
 const missionsHome = () => ({ getItem: () => null, setItem() {} });
 const boardsHome = () => ({ getItem: key => (key === 'cb-home' ? '/boards' : null), setItem() {} });
 const flowHome = () => ({ getItem: key => (key === 'cb-home' ? '/flow' : null), setItem() {} });

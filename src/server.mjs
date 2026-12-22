@@ -71,7 +71,7 @@ import { readAway, isAwayHost } from './away.mjs';
 import { createHandoffStore, handoffTarget, recoveryCommand, awayCommand, HANDOFF_TOKEN_RE, HANDOFF_ORIGIN, AWAY_LINK_TTL_MS, DEFAULT_PORT, DEFAULT_WAIT_TIMEOUT_MS, waitCeilingMs } from './handoff.mjs';
 import { createSigninStore, signinRefusal, startSignin, SIGNIN_STARTED_PAGE, SIGNIN_SPENT_PAGE } from './signin-link.mjs';
 import { createBoard, addRound, amendRound, abandonOpenRounds, roundOwnedBy, roundPostedBy, roundFolder, folderOfRound, handOverRounds, applySubmit, buildPacket, roundAnswers, dropResolved, resolveComments, questionBlocks, SUPPRESSED, ANSWERS_DELIVERED, roundContentDrifted } from './board.mjs';
-import { renderBoardPage, roundTrackMarkup, renderRoundSection, renderBlock, groupCommentsByBlock, renderRefusalPage, renderListFromElsewherePage, renderSignInPage, boardForClient, holdStages, holdAllStages, holdRoundsOffScreen, renderStageFrames, stageShas, CSP, INDEX_CSP, SIGN_IN_CSP } from './render.mjs';
+import { renderBoardPage, roundInView, renderRoundSection, renderBlock, groupCommentsByBlock, renderRefusalPage, renderListFromElsewherePage, renderSignInPage, boardForClient, holdStages, holdAllStages, holdRoundsOffScreen, renderStageFrames, stageShas, CSP, INDEX_CSP, SIGN_IN_CSP } from './render.mjs';
 import { renderFlowPage, renderIndexPage, renderMissionsPage, renderTrackPage, folderName } from './indexpage.mjs';
 // The one shape rule for "is this round a full-viewport page" (ADR.md entry 33),
 // imported rather than restated so the push path and the page path can never
@@ -87,7 +87,9 @@ import { createMissionsCache } from './missions-cache.mjs';
 import { createIndexRows } from './index-rows.mjs';
 import { MAX_POST_BYTES, MAX_DRAINED_BYTES, MAX_SUBMIT_BYTES, postTooLargeMessage } from './post-limit.mjs';
 import { activityMinMs } from './activity.mjs';
-import { getMissionView, missionView, workTrack, upsertMission, setTrack, moveStep, tickStep, launchMission, bindSession, joinMission, leaveMission, leaverHandedOver, recordReopened, sessionMatches, sameStart, addOrder, ackOrder, seenOrder, resentOrder, linkBoard, missionBoardId, recordFire, recordPrFacts, assertMissionKey, SAFE_MISSION_KEY } from './missions.mjs';
+import { getMissionView, missionView, upsertMission, setTrack, moveStep, tickStep, launchMission, bindSession, joinMission, leaveMission, leaverHandedOver, recordReopened, sessionMatches, sameStart, addOrder, ackOrder, seenOrder, resentOrder, linkBoard, missionBoardId, recordFire, recordPrFacts, assertMissionKey, SAFE_MISSION_KEY } from './missions.mjs';
+import { missionPages } from './mission-pages.mjs';
+import { outlineMarkup, outlineModel } from './outline.mjs';
 import { createBindingIndex } from './bindings.mjs';
 import { readSpinDown, setSpinDown, spinDownBrief } from './spin-down.mjs';
 import { createSessionList, validateSessionRef, bindBoardSession } from './sessions.mjs';
@@ -1776,38 +1778,45 @@ async function handlePostBoard(req, res, home, sse, stranded, stream, waiting, s
   });
 }
 
-/** The track bar a board's page draws (src/render.mjs's renderBoardPage `track`): its linked
- * work's track (src/missions.mjs's workTrack), read off the session watcher's snapshot
- * `listed` as the Missions cards, the track page and Flow read it, so a step reads the same
- * in all four. Read only for a board linked to a work, so a board with none reads nothing. A
- * record that fails to read draws no bar and leaves the page. */
-function pageTrack(board, home, listed) {
-  if (!board.mission) return null;
+/** The outline board `board` (or its summary) is served with: every round of every board its
+ * mission links (src/outline.mjs), off those boards' summaries, each parsed only when its file
+ * changed, and the mission's view off the session watcher's snapshot `listed`. A board of no
+ * mission, or of one that is not stored or will not read, gets the outline of its own rounds. */
+function outlineOf(board, home, listed) {
+  let view = null;
   try {
-    return workTrack(board.mission, { home, listed });
+    if (board.mission) view = getMissionView(board.mission, { home, listed });
   } catch (err) {
-    console.error(`claude-board: mission ${board.mission} could not be read for board ${board.id}'s track bar: ${(err && err.message) || err}`);
-    return null;
+    if (err.status !== 404) console.error(`claude-board: mission ${board.mission} could not be read for board ${board.id}'s outline: ${(err && err.message) || err}`);
   }
+  const links = [...(view?.boards || []).map(b => b.id), board.id];
+  const summaries = links.map(id => {
+    try {
+      return boardSummary(id, home);
+    } catch {
+      return null;
+    }
+  }).filter(Boolean);
+  const pages = missionPages({ boards: links.map(id => ({ id })) }, summaries);
+  return outlineMarkup(outlineModel(view, pages, { title: board.title }), { board: board.id, round: roundInView(board) });
 }
 
 /** Serve the board page. Reached only by a caller that already presented a credential
  * (gate 4), so it hands out none of its own: nothing about the credential is in the
  * markup, and the `Set-Cookie` a renewing request gets is the gate's. That keeps the
- * served page's bytes a pure function of the board JSON and its linked work's track
- * (`pageTrack`), and the page openable from disk with no daemon and no credential at all.
+ * served page's bytes a pure function of the board JSON and its outline
+ * (`outlineOf`), and the page openable from disk with no daemon and no credential at all.
  *
- * Every page answered here carries the track bar, the catch-up's included, so a tab's resync
- * redraws it (src/ui.mjs's applyRoundTrack); the archived file never does. `?track` answers
- * the bar alone (src/render.mjs's roundTrackMarkup), empty for a board that draws none: a
- * tab's repaint on each `missions` event (src/ui.mjs's refreshRoundTrack). It reads the
- * board's summary (src/store.mjs's boardSummary), parsed once per file change, for the work
- * it links, never the whole board.
+ * Every page answered here carries its outline. `?outline` answers that markup alone, empty
+ * for a board that draws none: a tab reads it on each push to its board and each `missions`
+ * event that may be its mission's (src/ui.mjs), which any board the mission links publishes.
+ * It reads board summaries (src/store.mjs's boardSummary), never a whole board. `?track`, the
+ * bar an older page script reads, answers nothing.
  *
  * The page as navigated holds every stage outside the round it opens on
  * (src/render.mjs's holdRoundsOffScreen, ADR 164): each such frame empty and marked
  * held, `#board-data` the same bytes, so a board of many rounds loads the stages on
- * screen alone, and the tab fills a round's stages when its pager shows that round
+ * screen alone, and the tab fills a round's stages when it shows that round
  * (src/ui.mjs's fillHeldStages). The standalone `pages/*.html` archive is not this
  * page: it is a full render, every stage whole, since opened from disk nothing can
  * fill a frame.
@@ -1821,7 +1830,7 @@ function pageTrack(board, home, listed) {
  * `?stages=<shas>`, comma-separated, is a fill (fillHeldStages): the frames of the
  * stages it names alone, no page around them (src/render.mjs's renderStageFrames), read
  * from the board's blocks as parsed once per file stamp (src/store.mjs's
- * readBoardBlocks), so a pager flip costs neither a parse of an unchanged board nor a
+ * readBoardBlocks), so a flip costs neither a parse of an unchanged board nor a
  * render of the page. Every page script that fills (ADR 122 on) takes from this answer
  * only each `iframe.html-stage`'s `srcdoc` by its `data-sha`.
  *
@@ -1840,18 +1849,17 @@ function handleGetPage(req, res, id, home, url, sessions) {
     if (!blocks) return sendText(res, 404, 'board not found');
     return sendHtml(res, 200, renderStageFrames(blocks, new Set(stages.split(','))));
   }
-  if (url.searchParams.has('track')) {
+  if (url.searchParams.has('track')) return sendHtml(res, 200, '');
+  if (url.searchParams.has('outline')) {
     const summary = boardSummary(id, home);
-    if (!summary) return sendText(res, 404, 'board not found');
-    const track = pageTrack(summary, home, sessions.listed());
-    return sendHtml(res, 200, track ? roundTrackMarkup(track) : '');
+    return summary ? sendHtml(res, 200, outlineOf(summary, home, sessions.listed())) : sendText(res, 404, 'board not found');
   }
   const board = readBoard(id, home);
   if (!board) return sendText(res, 404, 'board not found');
-  const track = pageTrack(board, home, sessions.listed());
-  if (stages === 'held') return sendHtml(res, 200, renderBoardPage(holdAllStages(board), { track }));
+  const outline = outlineOf(board, home, sessions.listed());
+  if (stages === 'held') return sendHtml(res, 200, renderBoardPage(holdAllStages(board), { outline }));
   const oldScript = req.headers['sec-fetch-dest'] === 'empty';
-  const page = oldScript ? renderBoardPage(board, { stageHtml: true, track }) : renderBoardPage(holdRoundsOffScreen(board), { track });
+  const page = oldScript ? renderBoardPage(board, { stageHtml: true, outline }) : renderBoardPage(holdRoundsOffScreen(board), { outline });
   return sendHtml(res, 200, page, { vary: 'Sec-Fetch-Dest' });
 }
 
@@ -3801,7 +3809,7 @@ function readLinkedBoards(key, home) {
 
 /** Each board hand-started work `key` links (src/missions.mjs's `handStartedRecord`, at its
  * first track write) and that holds no work comes to hold it, as a board a mission's session
- * posts on does: its page then draws the work's track bar (`pageTrack`). A board already
+ * posts on does: its page then draws the work's outline (`outlineOf`). A board already
  * holding one is read off its summary alone. A board that fails is warned and the rest go on:
  * the track is written. */
 function holdLinkedBoards(key, home) {
