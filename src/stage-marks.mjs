@@ -1,0 +1,79 @@
+// What an html stage names in its own html: its parts, its Show steps, its figures and its
+// graphs. The one reader of those names. The store's summaries read it (src/mission-pages.mjs),
+// and the page's copy of a block carries it (src/render.mjs's boardForClient), because a
+// stage's messages bring no name: the board joins the positions a stage reports to the names
+// it stored itself.
+//
+// `joinStageMarks` and `stageMarksOf` are spliced into the page's script by
+// `.toString()`, so each names nothing outside itself.
+
+import { attrValue, figureName, htmlBodyRootFrom, stepsToPath } from './anchor.mjs';
+
+const NAMES_SOMETHING = /data-(?:part|bit)|<figure|mermaid/i;
+
+/** `{ parts, steps, figures, graphs }`, each in document order. A part (`data-part`) and a
+ * step (`data-bit`) are `{ name, own, hood }`, the flags whether it sits in a `data-own` or
+ * `data-hood` element, itself included; one with an empty name is left out, as the stage's
+ * own script leaves it out of the positions. `figures` are the names of the figures that
+ * have one. A graph is `{ ref, name }`: the anchor path of each `<pre class="mermaid">`, and
+ * its figure's name or 'Graph'. A stage naming nothing is told apart by a plain search,
+ * since one can run to megabytes of inlined images. */
+export function stageMarks(html) {
+  const marks = { parts: [], steps: [], figures: [], graphs: [] };
+  if (typeof html !== 'string' || !NAMES_SOMETHING.test(html)) return marks;
+  const open = htmlBodyRootFrom(html).children
+    .map((node, i) => ({ node, path: [i + 1], own: false, hood: false, figure: '' })).reverse();
+  while (open.length) {
+    const at = open.pop();
+    const { node, path } = at;
+    const own = at.own || attrValue(node.attrs, 'data-own') !== null;
+    const hood = at.hood || attrValue(node.attrs, 'data-hood') !== null;
+    const named = attr => (attrValue(node.attrs, attr) || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+    const part = named('data-part');
+    const step = named('data-bit');
+    if (part) marks.parts.push({ name: part, own, hood });
+    if (step) marks.steps.push({ name: step, own, hood });
+    const figure = node.tag === 'figure' ? figureName(node) : at.figure;
+    if (node.tag === 'figure' && figure) marks.figures.push(figure);
+    if (node.tag === 'pre' && node.cls && node.cls.includes('mermaid')) marks.graphs.push({ ref: stepsToPath(path), name: figure || 'Graph' });
+    for (let i = node.children.length - 1; i >= 0; i--) open.push({ node: node.children[i], path: [...path, i + 1], own, hood, figure });
+  }
+  return marks;
+}
+
+/** The marks a page's copy of block `id` carries, wherever in `blocks` it sits, or null. */
+export function stageMarksOf(blocks, id) {
+  var found = null;
+  function visit(b) {
+    if (!b || found) return;
+    if (b.id === id) { found = b.marks || null; return; }
+    (b.context || []).forEach(visit);
+    (b.options || []).forEach(function (o) { if (o) visit(o.block); });
+    [b.left, b.right].forEach(function (side) { if (side) visit(side.block); });
+    (b.shots || []).forEach(function (s) { if (s) { visit(s.after); visit(s.before); } });
+  }
+  (blocks || []).forEach(visit);
+  return found;
+}
+
+/** A stage's `parts` message joined to the `marks` of its block as stored:
+ * `{ parts, steps }`, each mark with its `top` and `height`, or null. A stage is
+ * agent-written, so the whole message is dropped unless each list is as long as the stored
+ * one and every position a finite number, a height not under zero. Nothing else a message
+ * carries is read. */
+export function joinStageMarks(marks, message) {
+  if (!marks) return null;
+  function join(stored, sent) {
+    if (!Array.isArray(sent) || sent.length !== stored.length) return null;
+    var out = [];
+    for (var i = 0; i < stored.length; i++) {
+      var at = sent[i];
+      if (!at || !Number.isFinite(at.top) || !Number.isFinite(at.height) || at.height < 0) return null;
+      out.push({ name: stored[i].name, own: stored[i].own, hood: stored[i].hood, top: at.top, height: at.height });
+    }
+    return out;
+  }
+  var parts = join(marks.parts, message.parts);
+  var steps = join(marks.steps, message.steps);
+  return parts && steps ? { parts: parts, steps: steps } : null;
+}
