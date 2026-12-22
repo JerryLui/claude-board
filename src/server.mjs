@@ -72,7 +72,8 @@ import { createHandoffStore, handoffTarget, recoveryCommand, awayCommand, HANDOF
 import { createSigninStore, signinRefusal, startSignin, SIGNIN_STARTED_PAGE, SIGNIN_SPENT_PAGE } from './signin-link.mjs';
 import { createBoard, addRound, amendRound, abandonOpenRounds, roundOwnedBy, roundPostedBy, roundFolder, folderOfRound, handOverRounds, applySubmit, buildPacket, roundAnswers, dropResolved, resolveComments, questionBlocks, SUPPRESSED, ANSWERS_DELIVERED, roundContentDrifted } from './board.mjs';
 import { renderBoardPage, roundTrackMarkup, renderRoundSection, renderBlock, groupCommentsByBlock, renderRefusalPage, renderListFromElsewherePage, renderSignInPage, boardForClient, holdStages, holdAllStages, holdRoundsOffScreen, renderStageFrames, stageShas, CSP, INDEX_CSP, SIGN_IN_CSP } from './render.mjs';
-import { renderFlowPage, renderIndexPage, renderTrackPage, folderName } from './indexpage.mjs';
+import { renderFlowPage, renderIndexPage, renderTrackPage } from './indexpage.mjs';
+import { folderName } from './boards-list.mjs';
 import { activeCount, onPm } from './topbar.mjs';
 // The one shape rule for "is this round a full-viewport page" (ADR.md entry 33),
 // imported rather than restated so the push path and the page path can never
@@ -3452,9 +3453,8 @@ function missionCounts(missions) {
  *
  * `stamp` is `updatedAt` or the empty string, never `String(...)`: a missing `updatedAt`
  * stringifies to "undefined", which collates ABOVE every ISO timestamp and would pin a
- * hand-edited board to the head of the list forever (the same trap buildThreadIndex
- * documents in src/indexpage.mjs). Newest first, matching how the thread index orders its
- * own live rows. */
+ * hand-edited board to the head of the list forever. Newest first, as the
+ * Boards view orders its lines. */
 function createWaitingRows(home) {
   const rowsFor = board => waitingRounds(board).map(r => ({
     boardId: board.id,
@@ -4091,8 +4091,6 @@ export function createRequestHandler({ home = boardHome(), secret: pinnedSecret,
   // `GET /api/waiting` and the waiting count every write publishes (see
   // `createWaitingRows`), over this handler's store.
   const waitingCache = createWaitingRows(home);
-  // The Boards list's rows, per filter, for `GET /api/index/rows` and `GET /boards`.
-  const indexRows = createIndexRows({ home });
   // When each round last had an activity report accepted (`handleActivity`), keyed by board
   // and round. Per handler like the caches above; in memory only, so a restart forgets it
   // and lets one report through early, which moves a deadline once more and nothing else.
@@ -4106,6 +4104,19 @@ export function createRequestHandler({ home = boardHome(), secret: pinnedSecret,
   // reason everything else here is. A change re-reads the open home views.
   const sessions = createSessionList({ onChange: () => broadcastMissions(streamHub, null) });
   const missionsCache = createMissionsCache({ home, sessions });
+  // The Boards list's rows, per search, for `GET /api/index/rows` and `GET /boards`, over the
+  // overview Flow draws.
+  const indexRows = createIndexRows({
+    home,
+    overview: () => {
+      try {
+        return missionsCache.overview({ steps: true });
+      } catch (err) {
+        console.error(`claude-board: the missions could not be read for the Boards view: ${(err && err.message) || err}`);
+        return null;
+      }
+    },
+  });
   // Which mission each session is bound to, off the records alone (src/bindings.mjs): the
   // binding route and a board post's link read it.
   const bindings = createBindingIndex({ home });
@@ -4251,11 +4262,6 @@ export function createRequestHandler({ home = boardHome(), secret: pinnedSecret,
           });
         }
         const query = url.searchParams.get('q') || '';
-        // Off the board summaries (src/store.mjs `boardSummaries`), which parse only the
-        // board files that changed since the last read, and no full-text search behind
-        // them: the box on this page filters the thread list on session identity alone
-        // (title, project folder, cwd, thread id), all of which buildThreadIndex has
-        // extracted. `GET /api/search` remains the full-text route over board bodies.
         const rowsHtml = indexRows.rows(query);
         // INDEX_CSP, not the board CSP: the search box is a plain GET form back to
         // this same route, and `form-action 'none'` makes the browser refuse to

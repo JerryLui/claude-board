@@ -1,17 +1,15 @@
-// The Boards list's rows html, kept per filter while no board changed and no wait lapsed:
+// The Boards list's rows html, kept per search while nothing they are drawn from changed:
 // `GET /api/index/rows`, the poll every open Boards view runs each fifteen seconds (ADR 77),
 // and `GET /boards` read it. The rows hang on the board summaries (src/store.mjs
-// `boardSummaries`) and the clock alone, and the clock moves them only when an awaited
-// round's wait lapses, so an answer is reused while every summary's stamp is the one it was
-// built from and the soonest such lapse is still ahead.
+// `boardSummaries`), the missions overview Flow draws and the clock, which moves them only
+// when an awaited round's wait lapses. So an answer is reused while every summary's stamp and
+// the overview are the ones it was built from and the soonest such lapse is still ahead.
 
-import { boardHome, boardSummaries } from './store.mjs';
+import { boardHome, boardSummaries, listMissions, searchBoards } from './store.mjs';
 import { roundIsAwaitedOpen } from './badge.mjs';
-import { buildThreadIndex, renderThreadRows } from './indexpage.mjs';
+import { boardsLines, renderBoardsList } from './boards-list.mjs';
 
-const HELD_FILTERS = 32;
-
-const buildRows = (summaries, query) => renderThreadRows({ threads: buildThreadIndex(summaries), query });
+const HELD_SEARCHES = 32;
 
 /** When the soonest wait among `summaries`' awaited open rounds lapses, as epoch ms;
  * Infinity when none will. */
@@ -27,23 +25,26 @@ function soonestLapse(summaries) {
   return soonest;
 }
 
-/** The rows over `home`: `rows(query)` answers what `build(summaries, query)` makes of the
- * summaries now, built again only once a summary's stamp moved, a board came or went, or
- * the soonest lapse passed. */
-export function createIndexRows({ home = boardHome(), now = Date.now, build = buildRows } = {}) {
-  let held = { print: null, until: -Infinity, byQuery: new Map() };
+/** The rows over `home`: `rows(query)` answers what `build` (`renderBoardsList`) makes of
+ * them. `overview()` answers the missions overview, the same object while no mission
+ * changed, or null when it cannot be read: then every board is listed as one outside a
+ * mission, so none goes missing. */
+export function createIndexRows({ home = boardHome(), overview, now = Date.now, build = renderBoardsList } = {}) {
+  let held = { print: null, until: -Infinity };
   return {
     rows(query = '') {
       const nowMs = now();
       const summaries = boardSummaries(home, nowMs);
+      const missions = overview();
       const print = summaries.map(s => `${s.id}:${s.stamp}`).join('|');
-      if (held.print !== print || nowMs >= held.until) {
-        held = { print, until: soonestLapse(summaries), byQuery: new Map() };
+      if (held.print !== print || held.missions !== missions || nowMs >= held.until) {
+        const lines = boardsLines({ records: missions ? listMissions(home) : [], views: missions?.missions, summaries });
+        held = { print, missions, lines, until: soonestLapse(summaries), byQuery: new Map() };
       }
       let html = held.byQuery.get(query);
       if (html === undefined) {
-        if (held.byQuery.size >= HELD_FILTERS) held.byQuery.clear();
-        html = build(summaries, query);
+        if (held.byQuery.size >= HELD_SEARCHES) held.byQuery.clear();
+        html = build({ lines: held.lines, query, hits: searchBoards(query, home, summaries), now: nowMs });
         held.byQuery.set(query, html);
       }
       return html;
