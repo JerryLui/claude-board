@@ -10,7 +10,8 @@
 // stacked at the card's full width with its context over its options, a compare's
 // two sides each half, a diagram centred in its panel, and a picture carrying a
 // corner control that opens it full size. At every width a card has 13px text,
-// 14px by 16px of padding, 8px corners and 8px to the next card, a 13px semibold
+// 14px by 16px of padding, 8px corners and 8px to the next card (one that holds a
+// picture draws no card, so no padding or corners, and has 16px more on each side), a 13px semibold
 // title, under a 20px board title. Under 1440px the column and the halves do not
 // apply: the 1280px rows hold the board to the layout it had. A page board, one html block and
 // nothing else, still fills the window. The round switcher along the bottom folds to
@@ -58,7 +59,7 @@ const OLD_COLUMN = 1120; // the column a round was capped at before it widened
 const COLUMN = 1100; // every card's width, centred, from a 1440px window up
 const OPTIONS_MIN = 523; // the narrowest a question's options column gets, from 1440px up
 // A round-page card's type and spacing, at every width.
-const CARD = { text: 13, padY: 14, padX: 16, radius: 8, between: 8, title: 13, titleWeight: 600, boardTitle: 20 };
+const CARD = { text: 13, padY: 14, padX: 16, radius: 8, between: 8, bare: 16, title: 13, titleWeight: 600, boardTitle: 20 };
 const WIDE = [1920, 2560];
 const NARROW = 1280;
 const HEIGHT = 1200;
@@ -231,6 +232,7 @@ const LAYOUT_FN = `function (chOf) {
     var cs = getComputedStyle(b), title = b.querySelector(':scope > .card-head > .card-title, :scope > .question-head > .card-head > .card-title');
     var tcs = title && getComputedStyle(title);
     return { name: name, box: box(b), inner: inner(b),
+      bare: b.matches('.html-block, .strip-block, [data-unboxed]'),
       look: { text: parseFloat(cs.fontSize), padT: parseFloat(cs.paddingTop), padB: parseFloat(cs.paddingBottom),
         padL: parseFloat(cs.paddingLeft), padR: parseFloat(cs.paddingRight), radius: parseFloat(cs.borderTopLeftRadius),
         title: tcs ? parseFloat(tcs.fontSize) : null, titleWeight: tcs ? Number(tcs.fontWeight) : null } };
@@ -832,7 +834,7 @@ async function runRows({ column, at, evidence, scrollbar, pageBoard, round }) {
 
   // --- a card's type and spacing ----------------------------------------------
   for (const width of [NARROW, ...WIDE]) {
-    await row(`at a ${width}px window, every card has ${CARD.text}px text, ${CARD.padY}px by ${CARD.padX}px of padding, ${CARD.radius}px corners and ${CARD.between}px to the next, a ${CARD.title}px semibold title, under a ${CARD.boardTitle}px board title`, note => {
+    await row(`at a ${width}px window, every card has ${CARD.text}px text, ${CARD.padY}px by ${CARD.padX}px of padding, ${CARD.radius}px corners and ${CARD.between}px to the next, one holding a picture no card and more room, a ${CARD.title}px semibold title, under a ${CARD.boardTitle}px board title`, note => {
       const wrong = [];
       for (const [board, m] of [['round board', at[width]], ['evidence board', evidence[width]]]) {
         const l = m.layout;
@@ -841,10 +843,12 @@ async function runRows({ column, at, evidence, scrollbar, pageBoard, round }) {
         l.cards.forEach((c, i) => {
           const k = c.look;
           const got = [k.text, k.padT, k.padB, k.padL, k.padR, k.radius];
-          if (JSON.stringify(got) !== JSON.stringify([CARD.text, CARD.padY, CARD.padY, CARD.padX, CARD.padX, CARD.radius])) wrong.push(`${board} ${c.name}: text, padding and corner ${got.join(', ')}`);
+          const want = c.bare ? [CARD.text, 0, 0, 0, 0, 0] : [CARD.text, CARD.padY, CARD.padY, CARD.padX, CARD.padX, CARD.radius];
+          if (JSON.stringify(got) !== JSON.stringify(want)) wrong.push(`${board} ${c.name}: text, padding and corner ${got.join(', ')}`);
           if (k.title !== null && (k.title !== CARD.title || k.titleWeight !== CARD.titleWeight)) wrong.push(`${board} ${c.name}: title ${k.title}px at ${k.titleWeight}`);
           const next = l.cards[i + 1];
-          if (next && !near(next.box.top - c.box.bottom, CARD.between)) wrong.push(`${board} ${c.name}: ${Math.round(next.box.top - c.box.bottom)}px to the next card`);
+          const between = next && CARD.between + (c.bare ? CARD.bare : 0) + (next.bare ? CARD.bare : 0);
+          if (next && !near(next.box.top - c.box.bottom, between)) wrong.push(`${board} ${c.name}: ${Math.round(next.box.top - c.box.bottom)}px to the next card`);
         });
         assert.ok(l.cards.filter(c => c.look.title !== null).length >= 3, `setup: titled cards found on the ${board}`);
       }
