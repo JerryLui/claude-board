@@ -1872,29 +1872,31 @@ check('every live message type (a real post()/postToStage() call site) has an en
   assert.deepEqual(missing, [], `undocumented live message type(s): ${missing.join(', ')}`);
 });
 
-check('the fifteen live types are exactly ready/hover/click/link/positions/height/scroll/modal/mermaid/scrollBy/mode/locate/band/diagrams/fit', () => {
+check('the eighteen live types are exactly ready/hover/click/link/positions/parts/key/height/scroll/modal/mermaid/scrollBy/mode/locate/band/diagrams/fit/kit', () => {
   // Pinned by hand once, so a type silently renamed (not just added) is also
   // caught: the check above only ever notices ADDITIONS relative to the
   // comment, never a live type and its comment entry drifting to two
   // different names in lockstep.
   //
-  // 'mermaid'/'diagrams' are the newest pair: a diagram-bearing stage asking
+  // 'mermaid'/'diagrams' are a pair: a diagram-bearing stage asking
   // this page to draw its figures, and the page answering with the SVGs. The
   // stage half is sent from the engine facade src/render.mjs prepends to such a
   // stage's srcdoc, through the same `post({ type: ... })` shape the agent
   // script uses -- which is exactly what keeps it visible to the extractor
   // above rather than being a send this drift check cannot see.
   //
-  // 'link' is the newest, and it is stage-to-parent only: a link the reviewer
+  // 'link' is stage-to-parent only: a link the reviewer
   // clicked inside the frame, handed over because the frame itself can neither
   // navigate (the page CSP refuses it) nor open a tab (no 'allow-popups').
   // There is deliberately no answer type -- what the board does with an
   // address is the board's decision, and the stage is never told (ADR 113).
   // An in-page anchor the frame cannot scroll to itself rides the same type
   // ('top' in place of 'url'), so the board scrolling to it added no type.
+  // 'parts' and 'key' are what a stage says of its own page and of the reader's keys;
+  // the board answers neither, and test/check-kit.mjs holds what it drops.
   const live = liveMessageTypes(renderSrcText, uiSrcText);
   assert.deepEqual([...live].sort(),
-    ['band', 'click', 'diagrams', 'fit', 'height', 'hover', 'link', 'locate', 'mermaid', 'modal', 'mode', 'positions', 'ready', 'scroll', 'scrollBy'].sort());
+    ['band', 'click', 'diagrams', 'fit', 'height', 'hover', 'key', 'kit', 'link', 'locate', 'mermaid', 'modal', 'mode', 'parts', 'positions', 'ready', 'scroll', 'scrollBy'].sort());
   // The deleted 'select' type (ADR.md entry 78) is absent from the live set
   // above, and PROTOCOL.md must not grow a table row for it either: the
   // "There is no `select` message" passage names it only in prose, and a row

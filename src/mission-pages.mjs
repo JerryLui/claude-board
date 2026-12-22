@@ -3,29 +3,9 @@
 // the store summarizes each board through `roundFacts`, and every view over a mission's
 // rounds reads `missionPages`.
 
-import { attrValue } from './anchor.mjs';
 import { roundWantsAnswer } from './badge.mjs';
 import { nameOfRound } from './round-name.mjs';
-
-const STAGE_TAG = /<!--[\s\S]*?(?:-->|$)|<(script|style)(?![\w-])[\s\S]*?(?:<\/\1|$)|<([a-z][\w-]*)(?![\w-])((?:"[^"]*"|'[^']*'|[^><"'])*)>/gi;
-
-/** The names an html stage gives: its parts (`data-part`) and its figures (the `aria-label`
- * of a `figure`, up to the end of its first sentence, the rest describing it), each in
- * document order. A stage holding neither is told apart by a plain search, never by a walk
- * of its tags: a stage runs to megabytes of inlined images. */
-function stageNames(html) {
-  const parts = [];
-  const figures = [];
-  if (typeof html !== 'string' || !/data-part|<figure/i.test(html)) return { parts, figures };
-  for (const [, , tag, attrs] of html.matchAll(STAGE_TAG)) {
-    if (!tag) continue;
-    const part = attrValue(attrs, 'data-part')?.trim();
-    if (part) parts.push(part);
-    const label = tag.toLowerCase() === 'figure' && attrValue(attrs, 'aria-label')?.trim();
-    if (label) figures.push(label.split(/\.(?:\s|$)/)[0]);
-  }
-  return { parts, figures };
-}
+import { stageMarks } from './stage-marks.mjs';
 
 /** The pictures and parts of one round's top-level `blocks`, in display order.
  *
@@ -50,8 +30,8 @@ function roundContents(blocks) {
     if (!b) return;
     if (b.kind === 'mermaid') drawn(b);
     if (b.kind === 'html') {
-      const names = stageNames(b.html);
-      if (topLevel) parts.push(...names.parts);
+      const names = stageMarks(b.html);
+      if (topLevel) parts.push(...names.parts.map(p => p.name));
       else if (b.title) add(b.title, b.id);
       for (const name of names.figures) add(name, b.id);
     }
