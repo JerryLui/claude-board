@@ -1662,7 +1662,9 @@ function sectionRootForBlock(blockCache, block, board) {
     // `srcdoc`, one attribute value the tree never looks into, so the section's tree is
     // the same whatever the stage carries. Rendering it from an empty stage spares the
     // escape of up to 25 MB of markup, 0.6 s a pass on dense markup (ADR 121).
-    const shell = block.kind === 'html' ? { ...block, html: '' } : block;
+    // A comment on a question's own element is from before questions took none, and its ref
+    // was counted in the question as a round's flow draws it, which a block of no round is.
+    const shell = block.kind === 'html' ? { ...block, html: '' } : block.kind === 'question' ? { ...block, round: undefined } : block;
     entry.sectionRoot = sectionRootFrom(renderBlock(shell, board, NO_COMMENTS, false));
   }
   return entry.sectionRoot;

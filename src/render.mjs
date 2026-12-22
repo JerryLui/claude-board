@@ -1129,7 +1129,8 @@ function renderQuestionBlock(block, board, commentsByBlock, historical) {
   </div>`;
   if (asked) {
     const pictures = picturesOf(block).map(p => ({ ...p, html: renderPicture(p, board, commentsByBlock, historical),
-      full: !!p.block && !p.block.error && (p.block.kind === 'html' || p.block.kind === 'mermaid') }));
+      full: !!p.block && !p.block.error && (p.block.kind === 'html' || p.block.kind === 'mermaid'),
+      framed: holdsStage(p.block) || (p.block?.kind === 'question' && questionCarriesStage(p.block)) }));
     return `
 <section class="block question-block ask-question${pictures.length ? ' has-pictures' : ''}${asked.first ? ' is-asked' : ''}" data-block-id="${escAttr(block.id)}" data-block-kind="question" data-widget="${escAttr(block.widget)}">
   ${questionLayout({ left: `${head}

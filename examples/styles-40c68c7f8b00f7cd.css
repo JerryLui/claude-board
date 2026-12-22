@@ -3296,14 +3296,15 @@ body.asks-page:not(.page-board):not(.home-page) .board-head-ident { width: auto;
 body.asks-page .board-head .meta { display: none; }
 body.asks-page .head-round { display: flex; min-width: 0; margin-top: 2px; font-size: 12.5px; line-height: 18px; white-space: nowrap; color: var(--muted); }
 body.asks-page .head-round-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-body.asks-page .head-round-state { flex: none; }
-body.asks-page .head-round-state:not(:empty)::before { content: "\00b7"; padding: 0 5px; }
+@media (min-width: 561px) { body.asks-page .head-round-state { display: none; } }
 body.asks-page .head-download { display: inline-flex; }
-body.asks-page .round-chips, body.asks-page .round-end, body.asks-page .round-meta, body.asks-page .ask-question .answer-status { display: none; }
+body.asks-page .round-chips, body.asks-page .round-end, body.asks-page .ask-question .answer-status { display: none; }
 
 body.asks-page:not(.page-board) .send-bar { display: flex; top: 0; bottom: auto; width: 100%; max-width: none; margin: 0; padding: 4px 0 20px; background: linear-gradient(to bottom, var(--bg) 70%, var(--bg-fade-0)); backdrop-filter: none; }
-body.asks-page:is(.readonly, .sent-page) .send-bar > :not(.ask-steps, .send-status),
-body.asks-page.readonly .send-status, body.asks-page .round-countdown.visible { display: none; }
+/* on a sent round and in an archive the bar holds the way between the questions alone */
+body.asks-page.sent-page .send-bar .btn-send, body.asks-page.sent-page .send-bar .btn-discuss, body.asks-page.sent-page .send-bar .questions-left-pill,
+body.asks-page.readonly .send-bar .btn-send, body.asks-page.readonly .send-bar .btn-discuss, body.asks-page.readonly .send-bar .questions-left-pill,
+body.asks-page.readonly .send-bar .send-status, body.asks-page .send-bar .round-countdown { display: none; }
 body.asks-page .ask-steps { display: flex; flex: 1 1 0; gap: 7px; min-width: 0; padding: 3px; overflow-x: auto; scrollbar-width: none; }
 .ask-step { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 7px; min-width: 44px; height: 40px; padding: 0 12px;
   border: 0; border-radius: 11px; font: inherit; font-size: 15px; font-weight: 700; color: var(--muted); background: var(--panel-3); }
@@ -3351,22 +3352,23 @@ body.asks-page .round-asks:not(.asks-lead) > .block:not(.ask-question) { positio
 .asks-page .ask-question.flagged .question-main { border-radius: 16px; outline: 3px solid var(--warning-border-strong); outline-offset: 5px; }
 
 .asks-page .ask-pane { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 10px; min-width: 0; height: 62vh; min-height: 320px; margin-top: 18px; }
-.asks-page .ask-pictures { position: relative; min-height: 0; border-radius: 18px; overflow: hidden; background: var(--panel); box-shadow: 0 0 0 1px var(--hairline-2); }
-.asks-page .ask-picture { position: absolute; inset: 0; box-sizing: border-box; margin: 0; padding: 20px 24px; overflow: auto; overscroll-behavior: contain; }
+.asks-page .ask-pictures { position: relative; min-height: 0; }
+.asks-page .ask-picture { position: absolute; inset: 0; box-sizing: border-box; margin: 0; padding: 20px 24px; border-radius: 18px; overflow: auto; overscroll-behavior: contain;
+  background: var(--panel); box-shadow: inset 0 0 0 1px var(--hairline-2); }
 .asks-page .ask-picture:not(.is-shown) { visibility: hidden; }
+.asks-page .ask-picture[data-framed] { padding: 0; border-radius: 0; background: none; box-shadow: none; }
 .asks-page .ask-picture-name, .asks-page .ask-pane .pull-out { display: none; }
-.asks-page .ask-picture > .context-item > .md-content { max-width: 74ch; font-size: 15.5px; line-height: 1.6; }
-.asks-page .ask-picture > .context-item > .card-head .card-title { font-size: 19px; }
+.asks-page .ask-pane .context-item .md-content { max-width: 74ch; font-size: 15.5px; line-height: 1.6; }
+.asks-page .ask-pane .context-item .card-title { font-size: 19px; }
 .asks-page .ask-pane .code-block pre { max-height: none; resize: none; }
 .asks-page .ask-pane .code-block pre code { font-size: 13.5px; }
-.asks-page .ask-picture:has(> .html-block) { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
-.asks-page .ask-picture > .html-block { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.asks-page .ask-pane .block { padding: 0; border: 0; background: none; box-shadow: none; }
+.asks-page .ask-pane .html-stage { border-color: var(--hairline-2); border-radius: 18px; }
+.asks-page .ask-picture > .html-block { display: flex; flex-direction: column; box-sizing: border-box; height: 100%; }
 .asks-page .ask-picture > .html-block > .stage-wrap { flex: 1; min-height: 0; }
-.asks-page .ask-picture > .html-block .html-stage { height: 100%; border: 0; border-radius: 0; }
-.asks-page .ask-picture > .html-block > :is(.card-head, .card-summary, .card-details, .context-tools, .resolve-error) { margin: 10px 14px; }
-.asks-page .ask-picture > .html-block > .comment-list { flex: 0 1 auto; max-height: 34%; margin: 0 14px 10px; overflow-y: auto; }
-.asks-page .ask-picture > .html-block > :is(.comment-form, .comment-target) { margin-inline: 14px; }
-.asks-page .ask-picture > .html-block > .comment-form { margin-bottom: 12px; }
+.asks-page .ask-picture > .html-block > .stage-wrap > .html-stage { height: 100%; }
+.asks-page .ask-picture > .html-block > .comment-list { flex: 0 1 auto; max-height: 34%; margin: 8px 0 0; overflow-y: auto; }
+.asks-page .ask-picture > .html-block > .context-tools { margin: 8px 0 0; }
 
 @media (min-width: 1000px) {
   body.asks-split:not(.page-board) .board-shell { height: 100vh; height: 100dvh; padding-bottom: 0; overflow: hidden; }

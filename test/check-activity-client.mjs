@@ -37,7 +37,7 @@ const BLOCKS = [
 /** Round 1 of a board asking every widget, awaited (it asks), its deadline `deadlineIn`
  * from now, and posted to follow the moving deadline unless `moving` is false. */
 function boardWith({ moving = true, deadlineIn = 30 * MINUTE } = {}) {
-  const board = createBoard({ title: 'Moving deadline', blocks: BLOCKS });
+  const board = createBoard({ title: 'Moving deadline: ready to build', blocks: BLOCKS });
   board.rounds[0].awaitDeadline = at(deadlineIn);
   if (moving) board.rounds[0].movingDeadline = true;
   return board;

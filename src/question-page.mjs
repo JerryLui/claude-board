@@ -85,7 +85,8 @@ function opensOn(pictures, choice) {
 }
 
 /** One question's page. `left` is its side's html, `pictures` its `picturesOf`, each with the
- * `html` it is drawn as and `full` true where the lens can open it, `choice` its answer's. */
+ * `html` it is drawn as, `full` true where the lens can open it and `framed` where what it
+ * holds brings its own box; `choice` is the answer's. */
 export function questionLayout({ left, pictures, choice }) {
   const foot = `<div class="ask-foot">${moveButton(-1, `${BACK}Back`)}${moveButton(1, `Next${NEXT}`)}</div>`;
   const side = `<div class="ask-left">${left}${foot}</div>`;
@@ -94,7 +95,7 @@ export function questionLayout({ left, pictures, choice }) {
   const tabs = pictures.map(p =>
     `<button type="button" class="ask-tab" data-ask-picture="${esc(p.key)}" title="${esc(p.name)}"${p === first ? ' aria-current="true"' : ''}><span>${esc(p.name)}</span></button>`).join('');
   const drawn = pictures.map(p =>
-    `<div class="ask-picture${p === first ? ' is-shown' : ''}" data-picture-key="${esc(p.key)}"${p.option !== undefined ? ` data-option="${esc(p.option)}"` : ''}${p.full ? ' data-full' : ''}><p class="ask-picture-name">${esc(p.name)}</p>${p.html}</div>`).join('\n');
+    `<div class="ask-picture${p === first ? ' is-shown' : ''}" data-picture-key="${esc(p.key)}"${p.option !== undefined ? ` data-option="${esc(p.option)}"` : ''}${p.full ? ' data-full' : ''}${p.framed ? ' data-framed' : ''}><p class="ask-picture-name">${esc(p.name)}</p>${p.html}</div>`).join('\n');
   return `${side}
   <div class="ask-pane">
     <div class="ask-tabs"><div class="ask-names">${tabs}</div><button type="button" class="ask-full"${first.full ? '' : ' disabled'}>${FULL}<span>Full size</span></button></div>

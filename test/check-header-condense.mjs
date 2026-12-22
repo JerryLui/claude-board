@@ -113,7 +113,7 @@ check('AC 7: the pill holds mark, the Outline button (hidden unless the outline 
   assert.deepEqual(actions.children.map((c) => c.id || c.className), ['outline-open', 'show-open', 'comment-mode-toggle', 'round-download head-download', 'theme-toggle', 'round-meta'],
     'the Outline button, Show (which only a named page shows), comment toggle, Download round (which only a full-page round shows), theme, state label -- ADR.md entry 152\'s order, expanded or condensed, with no round badge back between theme and the label');
   assert.equal(actions.children[1].hidden, true, 'this round is no named page');
-  assert.equal(computed(actions.children[2], 'display'), 'none',
+  assert.equal(computed(actions.children[3], 'display'), 'none',
     'this board\'s rounds each have a chip line with their own Download round, so the strip\'s is hidden');
 
   scrollDocumentTo(document, 800);
@@ -121,7 +121,7 @@ check('AC 7: the pill holds mark, the Outline button (hidden unless the outline 
   assert.equal(computed(document.querySelector('button#comment-mode-toggle'), 'display'), 'inline-flex',
     'condensing hides the header\'s identity text, never its controls');
   assert.equal(computed(document.querySelector('button#theme-toggle'), 'display'), 'inline-flex');
-  assert.equal(computed(actions.children[2], 'display'), 'none', 'the strip\'s Download round stays hidden in the pill');
+  assert.equal(computed(actions.children[3], 'display'), 'none', 'the strip\'s Download round stays hidden in the pill');
 });
 
 // The strip's box spans the column around a wash or a pill drawn far smaller

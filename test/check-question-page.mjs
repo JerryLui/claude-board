@@ -1,0 +1,423 @@
+// A round that asks shows one question at a time, its pictures beside it (src/question-page.mjs):
+// which rounds do, what each shows, every widget answered through it and sent, the jumps, an
+// amend, and where a Send leads back to. Driven through the page's own script in the DOM
+// stand-in; test/browser-check-question-page.mjs measures the layout in Chrome.
+
+import assert from 'node:assert/strict';
+import { abandonOpenRounds, addRound, amendRound, applySubmit, createBoard } from '../src/board.mjs';
+import { cameFromScript } from '../src/came-from.mjs';
+import { renderBoardPage } from '../src/render.mjs';
+import { buildRoundPushPayload } from '../src/server.mjs';
+import { styles } from '../src/styles.mjs';
+import { StandInEvent, StandInLocalStorage, parseHTML, resolveComputedProperty } from './dom-stand-in.mjs';
+import { sentAnswer, withSendClock } from './send-clock.mjs';
+import { check, flush, pageHarness, runMain, waitFor } from './support.mjs';
+
+const { loadBoard, loadBoardWithEventSource, click, answerSingle, deferBlock, withFetchCapture, enableCommentMode } = await pageHarness();
+
+const mock = text => ({ kind: 'html', html: `<p>${text}</p>` });
+const pick = (prompt, more = {}) => ({ kind: 'question', prompt, widget: 'single', options: [{ label: 'Yes' }, { label: 'No' }], ...more });
+const DESIGNS = {
+  kind: 'question', prompt: 'Which shelf page?', widget: 'choose-between-rendered-variants',
+  options: [{ label: 'Rows', description: 'Every copy on a row.', block: mock('Rows') }, { label: 'Covers', block: mock('Covers') }, { label: 'Neither', block: null }],
+  today: { html: '<p>The page as it is</p>' },
+};
+const CONTEXT = {
+  kind: 'question', prompt: 'When is a book lost?', widget: 'single', options: [{ label: 'After 30 days' }, { label: 'After 60 days' }],
+  context: [
+    { kind: 'markdown', text: '# The three cases\n\nLate, very late, lost.' },
+    { kind: 'code', text: 'shelf.block(7);' },
+    { kind: 'mermaid', title: 'How a loan ends', text: 'flowchart LR\n  a[Late] --> b[Lost]' },
+    { kind: 'compare', left: { label: 'Before', block: mock('before') }, right: { label: 'After', block: mock('after') } },
+  ],
+};
+const NOTE = { kind: 'markdown', title: 'What this is about', text: 'A lost book.' };
+const boardOf = (blocks, title = 'Shelves') => createBoard({ title, blocks });
+const page = (board, opts) => loadBoard(renderBoardPage(board), opts);
+
+const roundOnScreen = document => document.querySelector('.round-current');
+const drawn = el => {
+  for (let at = el; at; at = at.parentElement) {
+    if (['display', 'visibility'].some(prop => ['none', 'hidden'].includes(resolveComputedProperty(styles, at, false, prop)))) return false;
+  }
+  return true;
+};
+/** The step on screen: a question's prompt, or 'lead' for the round's other blocks. */
+const onScreen = document => {
+  const round = roundOnScreen(document);
+  const asked = round.querySelectorAll('.ask-question').filter(q => q.classList.contains('is-asked'));
+  if (round.classList.contains('asks-lead')) return 'lead';
+  assert.equal(asked.length, 1, 'one question shown');
+  return asked[0].querySelector('.question-prompt').textContent;
+};
+const question = (document, prompt) => document.querySelectorAll('.ask-question').find(q => q.querySelector('.question-prompt').textContent === prompt);
+const names = q => q.querySelectorAll('.ask-tab').map(t => t.textContent);
+const shown = q => {
+  const pictures = q.querySelectorAll('.ask-picture').filter(drawn);
+  const tabs = q.querySelectorAll('.ask-tab').filter(t => t.hasAttribute('aria-current'));
+  assert.deepEqual([pictures.length, tabs.length], [1, 1], 'one picture shown, and its name marked');
+  assert.equal(pictures[0].querySelector('.ask-picture-name').textContent, tabs[0].textContent);
+  return tabs[0].textContent;
+};
+const show = (q, name) => click(q.querySelectorAll('.ask-tab').find(t => t.textContent === name));
+const move = (document, by) => {
+  const round = roundOnScreen(document);
+  const step = round.classList.contains('asks-lead') ? round : round.querySelectorAll('.ask-question').find(q => q.classList.contains('is-asked'));
+  click(step.querySelectorAll('.ask-move').find(b => b.getAttribute('data-ask-move') === String(by) && (step !== round || b.closest('.ask-lead-foot'))));
+};
+const bar = document => document.querySelectorAll('.ask-step').map(s => [s.querySelector('b').textContent, s.querySelector('span').textContent].filter(Boolean).join(' '));
+const stepTo = (document, n) => click(document.querySelectorAll('.ask-step').find(s => s.querySelector('b').textContent === String(n)));
+const sendBtn = document => document.getElementById('send-btn');
+const key = (document, target, name, more = {}) => target.dispatchEvent(Object.assign(new StandInEvent('keydown'), { key: name, ...more }));
+
+async function main() {
+  await check('a round shows its questions one at a time when it asks at its top level and is no go page or landing, sent or open, named by its post or read from its title', () => {
+    const asks = (blocks, title, more) => parseHTML(renderBoardPage(boardOf(blocks, title))).querySelectorAll('.round-asks').length === 1;
+    const rows = [
+      ['a question', [pick('Which?')], 'Shelves', true],
+      ['a question among other blocks', [NOTE, pick('Which?'), mock('a')], 'Shelves', true],
+      ['blocks that ask nothing', [NOTE, mock('a')], 'Shelves', false],
+      ['one mock alone', [mock('a')], 'Shelves', false],
+      ['a question inside a comparison', [{ kind: 'compare', left: { label: 'A', block: pick('Which?') }, right: { label: 'B', block: NOTE } }], 'Shelves', false],
+      ['a go page by its name', [{ ...mock('a'), page: 'go' }, pick('Fire?')], 'Shelves', false],
+      ['a landing by its name', [{ ...mock('a'), page: 'landing' }, pick('Merge?')], 'Shelves', false],
+      ['a go page by its title', [pick('Build it?')], 'Shelves: ready to build', false],
+      ['a landing by its question', [NOTE, pick('Merge?', { action: 'merge' })], 'Shelves', false],
+    ];
+    assert.deepEqual(rows.map(([what, blocks, title]) => [what, asks(blocks, title)]), rows.map(([what, , , want]) => [what, want]));
+
+    const old = boardOf([NOTE, pick('Which?')]);
+    applySubmit(old, { action: 'send', answers: [], comments: [] }, 1);
+    assert.equal(parseHTML(renderBoardPage(old)).querySelectorAll('.round-asks.round-history').length, 1, 'a sent round too');
+  });
+
+  await check('the round opens on its other blocks, then each question alone; Back and Next walk them, end on the first and the last, and the bar goes to any', () => {
+    const document = page(boardOf([NOTE, pick('One?'), { kind: 'code', text: 'let a;' }, pick('Two?')]));
+    const lead = () => document.querySelectorAll('.markdown-block, .code-block').filter(b => b.classList.contains('block')).map(b => b.parentElement === roundOnScreen(document));
+    assert.deepEqual([onScreen(document), lead()], ['lead', [true, true]], 'both blocks lead, the one after a question too');
+    move(document, 1);
+    assert.equal(onScreen(document), 'One?');
+    move(document, 1);
+    assert.equal(onScreen(document), 'Two?');
+    assert.equal(question(document, 'Two?').querySelector('.ask-move[data-ask-move="1"]').disabled, true, 'nothing after the last');
+    move(document, -1);
+    move(document, -1);
+    assert.equal(onScreen(document), 'lead');
+    stepTo(document, 2);
+    assert.equal(onScreen(document), 'Two?');
+    assert.deepEqual(bar(document), ['Read first', '1', '2']);
+
+    const bare = page(boardOf([pick('Only?')]));
+    assert.equal(onScreen(bare), 'Only?', 'a round of questions alone opens on the first');
+    assert.deepEqual(question(bare, 'Only?').querySelectorAll('.ask-move').map(b => b.disabled), [true, true]);
+  });
+
+  await check('a question shows its pictures by name: what its context holds first, then its options, then Today, which is no option; one with neither has no pane', () => {
+    const document = page(boardOf([DESIGNS, CONTEXT, pick('Plain?')]));
+    const designs = question(document, 'Which shelf page?');
+    assert.deepEqual(names(designs), ['Rows', 'Covers', 'Today']);
+    assert.deepEqual(designs.querySelectorAll('[data-choice]').map(o => o.getAttribute('data-choice')), ['Rows', 'Covers', 'Neither'], 'three options, Today not among them');
+    const today = designs.querySelectorAll('.ask-picture').at(-1);
+    assert.equal(today.hasAttribute('data-option'), false);
+    assert.ok(today.querySelector('iframe').getAttribute('srcdoc').includes('The page as it is'));
+    assert.ok(today.querySelector('.comment-btn'), 'and it takes a comment');
+
+    const context = question(document, 'When is a book lost?');
+    assert.deepEqual(names(context), ['The three cases', 'Code', 'How a loan ends', 'Before', 'After']);
+    const both = boardOf([{ ...DESIGNS, prompt: 'Both?', context: CONTEXT.context.slice(0, 2) }]);
+    assert.deepEqual(names(question(page(both), 'Both?')), ['The three cases', 'Code', 'Rows', 'Covers', 'Today']);
+    assert.deepEqual(['.ask-pane', '.ask-tab'].map(sel => question(document, 'Plain?').querySelectorAll(sel).length), [0, 0]);
+    assert.equal(question(document, 'Plain?').classList.contains('has-pictures'), false);
+  });
+
+  await check('one picture is shown at a time: picking an option shows its picture, showing one picks nothing, and an option without a picture leaves the one on screen', () => {
+    const document = page(boardOf([DESIGNS, { ...CONTEXT, widget: 'multi' }, pick('Which call?', { options: [{ label: 'Short', preview: 'find(id)' }, { label: 'Long', preview: 'https://example.com/long.png' }] })]));
+    const designs = question(document, 'Which shelf page?');
+    const picked = () => designs.querySelectorAll('.selected').map(o => o.getAttribute('data-choice'));
+    const option = label => designs.querySelectorAll('[data-choice]').find(o => o.getAttribute('data-choice') === label);
+    assert.deepEqual([shown(designs), picked()], ['Rows', []]);
+    show(designs, 'Today');
+    assert.deepEqual([shown(designs), picked()], ['Today', []]);
+    click(option('Covers'));
+    assert.deepEqual([shown(designs), picked()], ['Covers', ['Covers']]);
+    show(designs, 'Rows');
+    assert.deepEqual([shown(designs), picked()], ['Rows', ['Covers']]);
+    click(option('Neither'));
+    assert.deepEqual([shown(designs), picked()], ['Rows', ['Neither']]);
+
+    stepTo(document, 3);
+    const call = question(document, 'Which call?');
+    assert.deepEqual([names(call), shown(call)], [['Short', 'Long'], 'Short']);
+    click(call.querySelectorAll('.choice-single')[1]);
+    assert.equal(shown(call), 'Long');
+    assert.equal(call.querySelectorAll('.choice-single pre, .choice-single img').length, 0, 'a snippet or an image is beside the options, never in one');
+  });
+
+  await check('every widget is answered on its page: the bar shows each pick, Send how many are answered, and Send posts them all in order', () => {
+    const board = boardOf([
+      pick('Single?'),
+      { kind: 'question', prompt: 'Multi?', widget: 'multi', options: [{ label: 'A' }, { label: 'B' }, { label: 'C' }] },
+      { kind: 'question', prompt: 'Text?', widget: 'text' },
+      { kind: 'question', prompt: 'Rank?', widget: 'rank', options: [{ label: 'First' }, { label: 'Second' }] },
+      DESIGNS,
+      pick('Later?', { explainer: 'It can wait.' }),
+    ]);
+    const document = page(board);
+    assert.deepEqual([bar(document), sendBtn(document).textContent], [['1', '2', '3', '4 First', '5', '6'], 'Send 1 of 6'], 'a rank shows an order, so it is answered');
+    answerSingle(question(document, 'Single?'), 'No');
+    move(document, 1);
+    const multi = question(document, 'Multi?').querySelectorAll('.choice-multi');
+    click(multi[0]);
+    assert.equal(bar(document)[1], '2 A');
+    click(multi[2]);
+    move(document, 1);
+    const text = question(document, 'Text?').querySelector('textarea[data-answer-for]');
+    text.value = 'Because.';
+    text.dispatchEvent(new StandInEvent('input'));
+    move(document, 1);
+    click(question(document, 'Rank?').querySelectorAll('.rank-move').find(b => !b.disabled && b.getAttribute('data-move') === 'up'));
+    move(document, 1);
+    click(question(document, 'Which shelf page?').querySelectorAll('[data-choice]')[1]);
+    const note = question(document, 'Which shelf page?').querySelector('[data-note-for]');
+    note.value = 'With dates.';
+    note.dispatchEvent(new StandInEvent('input'));
+    move(document, 1);
+    assert.equal(sendBtn(document).classList.contains('all-answered'), false);
+    deferBlock(question(document, 'Later?'));
+    assert.deepEqual([bar(document), sendBtn(document).textContent, sendBtn(document).classList.contains('all-answered')],
+      [['1 No', '2 2 picked', '3 Written', '4 Second', '5 Covers', '6 Deferred'], 'Send 6 of 6', true]);
+
+    const [post] = withFetchCapture(() => click(sendBtn(document)));
+    assert.deepEqual(post.body.answers.map(a => [a.status, a.choice, a.note]), [
+      ['answered', 'No', ''], ['answered', ['A', 'C'], ''], ['answered', 'Because.', ''], ['answered', ['Second', 'First'], ''], ['answered', 'Covers', 'With dates.'], ['deferred', null, ''],
+    ]);
+  });
+
+  await check('a sent round reads the same way, one question at a time with its pick\'s picture and its pick in the bar, and takes no answer; so does a saved page', () => {
+    const board = boardOf([DESIGNS, pick('Then?')]);
+    const [designs] = board.blocks;
+    applySubmit(board, { action: 'send', answers: [{ id: designs.id, status: 'answered', choice: 'Covers', note: '' }], comments: [] }, 1);
+    for (const opts of [{}, { protocol: 'file:' }]) {
+      const document = page(board, opts);
+      const q = question(document, 'Which shelf page?');
+      assert.deepEqual([onScreen(document), shown(q), bar(document)], ['Which shelf page?', 'Covers', ['1 Covers', '2']]);
+      show(q, 'Today');
+      move(document, 1);
+      assert.equal(onScreen(document), 'Then?');
+      stepTo(document, 1);
+      assert.equal(shown(q), 'Today');
+      assert.equal(q.querySelectorAll('.choice-single, textarea, .btn-defer').every(el => el.disabled), true);
+      assert.equal(resolveComputedProperty(styles, sendBtn(document), true, 'display'), 'none');
+    }
+  });
+
+  await check('a jump lands on its question: an address, the questions left, a Send that stops, and Cmd+Enter from a note', () => {
+    const board = boardOf([NOTE, pick('One?'), pick('Two?'), { ...DESIGNS, prompt: 'Three?' }]);
+    const three = board.blocks.at(-1);
+    const addressed = page(board, { location: { protocol: 'http:', hash: `#question:1:${three.id}` } });
+    addressed.defaultView.dispatchEvent(new StandInEvent('load'));
+    assert.equal(onScreen(addressed), 'Three?', 'the address of a question');
+
+    const document = page(board);
+    answerSingle(question(document, 'One?'), 'Yes');
+    click(document.getElementById('questions-left-pill'));
+    assert.equal(onScreen(document), 'Two?', 'the first left');
+    stepTo(document, 1);
+    withFetchCapture(() => click(sendBtn(document)));
+    assert.equal(onScreen(document), 'Two?', 'the first unanswered');
+    assert.equal(question(document, 'Two?').classList.contains('flagged'), true);
+    assert.equal(sendBtn(document).textContent, '2 questions unanswered — send anyway?');
+    move(document, 1);
+    assert.deepEqual([onScreen(document), sendBtn(document).textContent], ['Three?', 'Send 1 of 3'], 'going on takes the question back');
+    stepTo(document, 1);
+    key(document, question(document, 'One?').querySelector('[data-note-for]'), 'Enter', { metaKey: true });
+    assert.equal(onScreen(document), 'Two?');
+    assert.equal(document.activeElement, question(document, 'Two?').querySelector('[data-note-for]'));
+  });
+
+  await check('a Send stopped by a comment never added shows the question and the picture it was typed on', () => {
+    const document = page(boardOf([pick('One?'), DESIGNS]));
+    const designs = question(document, 'Which shelf page?');
+    answerSingle(question(document, 'One?'), 'Yes');
+    click(designs.querySelectorAll('[data-choice]')[0]);
+    const today = designs.querySelectorAll('.ask-picture').at(-1);
+    click(today.querySelector('.comment-btn'));
+    today.querySelector('.comment-form input[type=text]').value = 'keep the search';
+    assert.deepEqual([onScreen(document), shown(designs)], ['One?', 'Rows'], 'setup: another question, another picture');
+    const posts = withFetchCapture(() => click(sendBtn(document)));
+    assert.deepEqual([posts.length, onScreen(document), shown(designs)], [0, 'Which shelf page?', 'Today']);
+  });
+
+  await check('comment mode shows and moves as ever and picks nothing', () => {
+    const document = page(boardOf([DESIGNS, pick('Then?')]));
+    enableCommentMode(document);
+    const designs = question(document, 'Which shelf page?');
+    show(designs, 'Covers');
+    click(designs.querySelectorAll('[data-choice]')[0]);
+    assert.deepEqual([shown(designs), designs.querySelectorAll('.selected').length], ['Rows', 0]);
+    move(document, 1);
+    assert.equal(onScreen(document), 'Then?');
+  });
+
+  await check('an amend and a round arriving keep the question and the picture on screen; a reader who has answered nothing on a round nobody waits for follows the new one', () => {
+    const board = boardOf([NOTE, pick('One?'), DESIGNS]);
+    const { document, es } = loadBoardWithEventSource(renderBoardPage(board));
+    stepTo(document, 2);
+    show(question(document, 'Which shelf page?'), 'Today');
+    const push = (mode, round, ids) => es.dispatch('round', JSON.stringify(buildRoundPushPayload(board, round, mode, ids)));
+    const id = board.blocks.at(-1).id;
+    push('amend', 1, amendRound(board, { blocks: [{ ...DESIGNS, id, explainer: 'Now with a reason.' }, pick('Three?')] }).blockIds);
+    const designs = question(document, 'Which shelf page?');
+    assert.deepEqual([onScreen(document), shown(designs), bar(document)], ['Which shelf page?', 'Today', ['Read first', '1', '2', '3']]);
+    assert.ok(designs.querySelector('.question-explainer'), 'setup: the amended question');
+
+    const arrive = title => { const n = addRound(board, { title, blocks: [pick(`${title}?`)] }); push('new-round', n, board.blocks.filter(b => b.round === n).map(b => b.id)); };
+    arrive('Second');
+    assert.deepEqual([roundOnScreen(document).getAttribute('data-round'), onScreen(document)], ['1', 'Which shelf page?']);
+
+    const left = boardOf([pick('Left?')]);
+    abandonOpenRounds(left);
+    left.rounds[0].awaited = false;
+    const idle = loadBoardWithEventSource(renderBoardPage(left));
+    const n = addRound(left, { title: 'Next', blocks: [pick('Next?')] });
+    idle.es.dispatch('round', JSON.stringify(buildRoundPushPayload(left, n, 'new-round', [left.blocks.at(-1).id])));
+    assert.equal(onScreen(idle.document), 'Next?');
+  });
+
+  await check('a reload in the same tab comes back to the question and the picture it left, and a new tab starts from the top', () => {
+    const board = boardOf([NOTE, pick('One?'), DESIGNS]);
+    const session = new StandInLocalStorage();
+    const first = page(board, { session });
+    stepTo(first, 2);
+    show(question(first, 'Which shelf page?'), 'Today');
+    const again = page(board, { session });
+    assert.deepEqual([onScreen(again), shown(question(again, 'Which shelf page?'))], ['Which shelf page?', 'Today']);
+    assert.equal(onScreen(page(board, { session: new StandInLocalStorage() })), 'lead');
+  });
+
+  await check('the lens opened on an option\'s picture offers to pick that option, and on Today or a context\'s picture none', () => {
+    const document = page(boardOf([{ ...DESIGNS, context: [{ ...mock('ctx'), title: 'Ctx' }] }]));
+    const q = question(document, 'Which shelf page?');
+    const offers = name => {
+      show(q, name);
+      click(q.querySelector('.ask-full'));
+      const found = document.querySelectorAll('.stage-lens .lens-pick').map(b => b.textContent);
+      return found;
+    };
+    const close = () => click(document.querySelector('.stage-lens [data-lens="close"]'));
+    assert.deepEqual(offers('Ctx'), []);
+    close();
+    assert.deepEqual(offers('Today'), []);
+    close();
+    assert.deepEqual(offers('Covers'), ['Pick Covers']);
+    click(document.querySelector('.lens-pick'));
+    assert.deepEqual(q.querySelectorAll('.selected').map(o => o.getAttribute('data-choice')), ['Covers']);
+  });
+
+  await check('a downloaded round stacks its questions, each picture under its name, with no way between them', async () => {
+    const original = { create: URL.createObjectURL, timeout: globalThis.setTimeout, parser: globalThis.DOMParser };
+    const saved = [];
+    globalThis.DOMParser = class { parseFromString(text) { return parseHTML(text); } };
+    URL.createObjectURL = blob => { saved.push(blob); return `blob:stub/${saved.length}`; };
+    globalThis.setTimeout = (fn, ms, ...rest) => (ms >= 1000 ? 0 : original.timeout(fn, ms, ...rest));
+    try {
+      const document = page(boardOf([NOTE, { ...CONTEXT, context: CONTEXT.context.filter(c => c.kind !== 'mermaid') }, pick('Then?')]));
+      const create = document.createElement.bind(document);
+      document.defaultView.console = console;
+      document.createElement = tag => Object.assign(create(tag), tag === 'a' ? { click() {} } : {});
+      click(document.querySelector('.head-download'));
+      await waitFor(() => saved.length, { what: 'the round\'s file' });
+      const file = parseHTML(await saved[0].text());
+      assert.deepEqual(file.querySelectorAll('.question-prompt').map(p => [p.textContent, drawn(p)]), [['When is a book lost?', true], ['Then?', true]]);
+      assert.deepEqual(file.querySelectorAll('.ask-picture-name').map(p => [p.textContent, drawn(p)]), ['The three cases', 'Code', 'Before', 'After'].map(n => [n, true]));
+      assert.equal(file.querySelectorAll('button, .ask-tabs, .ask-foot').length, 0);
+    } finally {
+      URL.createObjectURL = original.create;
+      globalThis.setTimeout = original.timeout;
+      globalThis.DOMParser = original.parser;
+    }
+  });
+
+  await check('an outline shrunk for a question page is wide again on a page that asks nothing, and the reader\'s own choice is untouched', () => {
+    const board = boardOf([mock('a'), NOTE]);
+    addRound(board, { title: 'Asks', blocks: [pick('Which?')] });
+    const storage = new StandInLocalStorage();
+    const document = page(board, { storage });
+    const slim = () => document.documentElement.getAttribute('data-outline');
+    assert.equal(slim(), 'slim');
+    click(document.querySelector('.outline-nav a[data-round="1"]'));
+    assert.deepEqual([slim(), storage.getItem('cb-outline')], [null, null]);
+  });
+
+  // --- where a Send leads back to ---
+
+  /** Presses `button` on round `n` of `document` and lets the second after its Send pass. */
+  async function sendAndWait(document, board, n, button = 'send-btn', action = 'send') {
+    await withSendClock(() => sentAnswer(board, n, action), async clock => {
+      const btn = document.getElementById(button);
+      click(btn);
+      if (btn.classList.contains('warn')) click(btn);
+      await flush();
+      assert.equal(clock.posts.length, 1, 'setup: it went out');
+      clock.elapse(900);
+      assert.equal(roundOnScreen(document).getAttribute('data-round'), String(n), 'the page says it was sent for about a second');
+      clock.elapse(200);
+    });
+  }
+  const threeWaiting = () => {
+    const board = boardOf([mock('commented'), pick('One?')]);
+    addRound(board, { title: 'Two', blocks: [pick('Two?')], wait: true });
+    addRound(board, { title: 'Three', blocks: [pick('Three?')], wait: true });
+    return board;
+  };
+  /** The tab's storage after `visits`, each a page of the board left for the next. */
+  const after = visits => {
+    const session = new StandInLocalStorage();
+    for (const visit of visits) {
+      if (typeof visit === 'string') {
+        const window = parseHTML('<p></p>').defaultView;
+        window.sessionStorage = session;
+        const [pathname, search = ''] = visit.split(/(?=\?)/);
+        new Function('window', 'location', cameFromScript)(window, { pathname, search });
+        window.dispatchEvent(new StandInEvent('pagehide'));
+      } else page(visit, { session }).defaultView.dispatchEvent(new StandInEvent('pagehide'));
+    }
+    return session;
+  };
+
+  const board = threeWaiting();
+  const other = threeWaiting();
+  for (const [what, visits, want] of [
+    ['no view of the board', [], '/'],
+    ['Flow', ['/'], '/'],
+    ['Boards, its search kept', ['/', '/boards?q=lost'], '/boards?q=lost'],
+    ['a mission\'s front page', ['/track/SHELF/front'], '/track/SHELF/front'],
+    ['another board, on the round it showed', ['/boards', other], `/b/${other.id}#round:3`],
+    ['Boards, then a reload', ['/boards', board, board], '/boards'],
+  ]) {
+    await check(`Send and Discuss go back to where the round was opened from, ${what}, with other rounds waiting and a comment queued on one`, async () => {
+      for (const [button, action] of [['send-btn', 'send'], ['discuss-btn', 'discuss']]) {
+        const location = { protocol: 'http:' };
+        const document = page(board, { location, session: after(visits) });
+        const form = document.querySelector('.round[data-round="1"] .comment-form');
+        form.querySelector('input[type=text]').value = 'not sent yet';
+        form.dispatchEvent(new StandInEvent('submit'));
+        await sendAndWait(document, board, 3, button, action);
+        assert.equal(location.href, want, action);
+      }
+    });
+  }
+
+  await check('a round opened from another round goes back to that one, its answer still there, and that one on to where the tab came from', async () => {
+    const location = { protocol: 'http:' };
+    const document = page(board, { location, session: after(['/boards']) });
+    answerSingle(question(document, 'Three?'), 'Yes');
+    click(document.querySelector('.outline-nav a[data-round="2"]'));
+    await sendAndWait(document, board, 2);
+    assert.deepEqual([roundOnScreen(document).getAttribute('data-round'), location.href, bar(document)], ['3', undefined, ['1 Yes']]);
+    await sendAndWait(document, board, 3);
+    assert.equal(location.href, '/boards');
+  });
+}
+
+await runMain('check-question-page', main);

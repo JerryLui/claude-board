@@ -4121,7 +4121,7 @@
       // control is a caller, never an authority -- so a pick it refuses records
       // nothing and simply closes the lens.
       if (l.card && l.card.classList.contains('choice-variant')) selectVariant(l.card);
-      else if (l.card) l.card.click();
+      else if (l.card) selectSingle(l.card);
       stageLensClose();
     });
     l.actions.appendChild(pick);
@@ -4751,6 +4751,25 @@
     reportActivity(card);
   }
 
+  /** Picks the option 'btn' stands for, on its own press or the lens's. Comment mode's
+   * click-to-anchor listener owns a click made while it is on, and the Notice says why
+   * nothing was picked. */
+  function selectSingle(btn) {
+    if (readonly || commentMode) {
+      if (commentMode && !readonly) raiseLockedNotice();
+      return;
+    }
+    var qid = btn.getAttribute('data-question-id');
+    var choice = btn.getAttribute('data-choice');
+    selections[qid] = choice;
+    qsa('.choice-single[data-question-id="' + qid + '"]').forEach(function (b) {
+      b.classList.toggle('selected', b === btn);
+    });
+    drafts.keep('pick', qid, choice);
+    updateQuestionsLeftPill();
+    reportActivity(btn);
+  }
+
   // --- the fold: a long prose item is clipped with a Show more control ---------
   //
   // The SERVER decides which item folds, from a count of the item's markdown
@@ -5246,29 +5265,8 @@
   qsa('.strip-block', root).forEach(markStripViewing);
 
   qsa('.choice-single', root).forEach(function (btn) {
-    var qid = btn.getAttribute('data-question-id');
-    var choice = btn.getAttribute('data-choice');
-    if (selections[qid] === choice) btn.classList.add('selected');
-    btn.addEventListener('click', function () {
-      // commentMode: the generic click-to-anchor listener (below) owns
-      // this click instead -- see its own comment for why every ordinary widget
-      // handler stands down rather than firing alongside it. The Notice is
-      // what tells the reviewer why (raised by this exact blocked click,
-      // never by the toggle turning on) -- readonly stays silent, since a
-      // historical option is a native disabled <button> there and this
-      // handler never runs for a real click on one at all.
-      if (readonly || commentMode) {
-        if (commentMode && !readonly) raiseLockedNotice();
-        return;
-      }
-      selections[qid] = choice;
-      qsa('.choice-single[data-question-id="' + qid + '"]').forEach(function (b) {
-        b.classList.toggle('selected', b === btn);
-      });
-      drafts.keep('pick', qid, choice);
-      updateQuestionsLeftPill();
-      reportActivity(btn);
-    });
+    if (selections[btn.getAttribute('data-question-id')] === btn.getAttribute('data-choice')) btn.classList.add('selected');
+    btn.addEventListener('click', function () { selectSingle(btn); });
   });
 
   qsa('.choice-multi', root).forEach(function (btn) {
@@ -7871,7 +7869,7 @@
       keepAsk(askKept || { at: {}, seen: {} });
     }
     goToRound(n);
-    var el = picture && findBlockEl(document, picture);
+    var el = picture && drawnBlock(picture);
     if (el) askPage.reveal(el);
   }
 
@@ -8566,10 +8564,10 @@
   }
 
   /** The round a block sits in, read off the page section holding it, so a block
-   * nested in a question's option or a comparison side answers too; null when no
-   * section on the page holds it. */
+   * nested in a question or a comparison side answers too, a card of its own or not;
+   * null when no section on the page holds it. */
   function roundOfBlockEl(id) {
-    var el = findBlockEl(document, id);
+    var el = drawnBlock(id);
     var section = el && el.closest('.round');
     var n = section ? parseInt(section.getAttribute('data-round'), 10) : NaN;
     return isFinite(n) ? n : null;
@@ -8712,6 +8710,8 @@
       if (currentRound !== sent) return;
       var back = openedFrom[sent];
       if (back !== undefined && roundSectionEl(back)) {
+        // Two rounds opened from each other would send the reader to and fro.
+        if (openedFrom[back] === sent) delete openedFrom[back];
         delete openedFrom[sent];
         keepAsk(askKept);
         if (sendStatus) sendStatus.textContent = '';
@@ -9605,6 +9605,12 @@
     // li tag's own controls does nothing to its native HTML5 drag capability,
     // which lives on the draggable attribute of the list item itself.
     qsa('.rank-list li[draggable]', section).forEach(function (li) { li.removeAttribute('draggable'); });
+  }
+
+  /** The element block 'id' is drawn in, a question's own picture among them, which is no
+   * '.block'. */
+  function drawnBlock(id) {
+    return qsa('.block, .context-item').find(function (el) { return el.getAttribute('data-block-id') === id; }) || null;
   }
 
   /** Find a block element by id without splicing the (potentially caller-chosen,
