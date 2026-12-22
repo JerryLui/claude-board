@@ -4204,17 +4204,11 @@ export const ui = `
   var lockedNoticeBarEl = document.createElement('span');
   lockedNoticeBarEl.className = 'notice-bar';
   lockedNoticeEl.appendChild(lockedNoticeBarEl);
-  // The questions-left pill floats in this EXACT spot too (both centered
-  // above the send bar, same idiom) -- '.notice-open' on this shared host
-  // couples the pill's own visibility to the Notice's, below, so the pill
-  // yields for as long as the Notice is up instead of the two overlapping.
-  var lockedNoticeHostEl = document.querySelector('.send-bar') || document.body;
-  lockedNoticeHostEl.appendChild(lockedNoticeEl);
+  (document.querySelector('.send-bar') || document.body).appendChild(lockedNoticeEl);
 
   function dismissLockedNotice() {
     if (lockedNoticeTimer) { clearTimeout(lockedNoticeTimer); lockedNoticeTimer = null; }
     lockedNoticeEl.classList.remove('visible');
-    lockedNoticeHostEl.classList.remove('notice-open');
   }
 
   /** Show the one Notice this page ever has. A second blocked click while it
@@ -4231,7 +4225,6 @@ export const ui = `
       // too, not just the very first one on the page.
       lockedNoticeMsgEl.textContent = NOTICE_LOCKED_TEXT;
       lockedNoticeEl.classList.add('visible');
-      lockedNoticeHostEl.classList.add('notice-open');
     }
     // The accent bar counts ITS OWN 5s down, restarted every time the
     // dismiss timer is (QUIRKS.md doesn't cover this one: forcing a reflow

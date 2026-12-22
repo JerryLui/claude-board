@@ -1653,30 +1653,6 @@ check("comment mode: the Notice floats inside the round footer (the send bar) an
   assert.equal(controls[0].getAttribute('aria-label'), 'Dismiss', 'the x carries no visible text of its own, so it must be labelled for a screen reader');
 });
 
-check('comment mode: a raised Notice makes the questions-left pill YIELD instead of covering its "N questions left" text -- both float in the identical spot above the send bar', () => {
-  const timers = createFakeTimers();
-  const document = loadBoardWithTimers(timers);
-  enableCommentMode(document);
-
-  const pill = document.querySelector('.questions-left-pill');
-  assert.ok(pill, 'setup failure: no questions-left pill rendered');
-  assert.equal(pill.classList.contains('visible'), true, 'setup failure: the shared fixture (two open, unanswered questions) must start with the pill showing');
-  assert.equal(resolveComputedProperty(styles, pill, false, 'display'), 'inline-flex',
-    'setup failure: the pill must be actually showing (computed display, not just the .visible class) before any Notice is raised');
-
-  document.querySelectorAll('.choice-single').find(el => el.textContent.indexOf('Yes') !== -1)
-    .dispatchEvent(new StandInEvent('click'));
-
-  assert.equal(pill.classList.contains('visible'), true, 'the blocked click must not touch the pill\'s OWN state -- it still has unanswered questions to report');
-  assert.equal(resolveComputedProperty(styles, pill, false, 'display'), 'none',
-    'a raised Notice must make the questions-left pill yield (computed display: none) rather than sit underneath it, covered, for the Notice\'s whole 5s');
-
-  document.querySelector('.notice-x').dispatchEvent(new StandInEvent('click'));
-
-  assert.equal(resolveComputedProperty(styles, pill, false, 'display'), 'inline-flex',
-    'dismissing the Notice must let the pill reappear -- in whatever state updateQuestionsLeftPill actually left it, not a state the Notice owns');
-});
-
 check('comment mode: the Notice fades on its own 5s after the blocked click that raised it, with no interaction', () => {
   const timers = createFakeTimers();
   const document = loadBoardWithTimers(timers);

@@ -15,6 +15,10 @@ export function commentStops(find) {
     ev.preventDefault();
     ev.target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
   });
+  // Chrome brings no part of a drawing on screen when it takes the focus.
+  document.addEventListener('focusin', function (ev) {
+    if (ev.target.ownerSVGElement && made.indexOf(ev.target) !== -1) ev.target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  });
   return function (on) {
     made.forEach(function (el) { el.removeAttribute('tabindex'); });
     made = on ? find().filter(function (el) { return !el.hasAttribute('tabindex') && !(el.tabIndex >= 0); }) : [];

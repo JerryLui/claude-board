@@ -91,7 +91,6 @@ const DARK = {
   // this page has to render identically in whatever browser opens a file:// copy
   // of it), so they're their own tokens, tracked by hand alongside --bg.
   '--bg-fade-0': 'rgba(10, 14, 21, 0)',
-  '--bg-fade-80': 'rgba(10, 14, 21, 0.8)',
 
   '--ink': '#eaeef6',
   '--ink-2': '#b6bfd0',
@@ -202,7 +201,6 @@ const LIGHT = {
 
   // must track --bg exactly (same rgb triple) or the two fade masks show a seam
   '--bg-fade-0': 'rgba(238, 241, 247, 0)',
-  '--bg-fade-80': 'rgba(238, 241, 247, 0.8)',
 
   '--ink': '#171c2a',
   '--ink-2': '#3c4459',
@@ -481,13 +479,12 @@ svg { flex: none; }
      contradicts it -- a hard line where the treatment has just said there is
      none. One or the other; the fade is the one that survives the scroll. */
 }
-/* A board page's strip takes a click on its controls only. Its box spans the
-   column, or the whole window over a full-page mock, around a wash or a pill
-   drawn far smaller, so a click on the rest of it goes to the page under it.
-   Stated by container: each child box holds controls, and one added to either
+/* Over a full-page mock the strip takes a click on its controls only. Its box spans the
+   window around a pill drawn far smaller, so a click on the rest of it goes to the page
+   under it. Stated by container: each child box holds controls, and one added to either
    takes clicks with no rule of its own. */
-body:not(.home-page) .board-head { pointer-events: none; }
-body:not(.home-page) .board-head > * { pointer-events: auto; }
+body.page-board .board-head { pointer-events: none; }
+body.page-board .board-head > * { pointer-events: auto; }
 .board-head-title { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
 .board-head h1 { font-size: 20px; margin: 0; font-weight: 600; letter-spacing: -0.01em; }
 .board-head .meta { color: var(--muted); font-size: 11.5px; font-family: ui-monospace, "SF Mono", Menlo, monospace; margin-top: 2px; }
@@ -1381,6 +1378,8 @@ body.readonly .paste-hint { display: none; }
  * layer, where no pin ever sits off-edge, so it costs nothing there. */
 .stage-wrap { position: relative; }
 .stage-wrap:has(> pre.mermaid):has(> .pull-out) { padding-top: 36px; }
+/* the lens draws the diagram again over itself: one of the two is there to be read */
+.stage-wrap:has(> .lens-stage) > pre.mermaid { visibility: hidden; }
 .pin-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .anchor-pin { position: absolute; transform: translate(-50%, -50%); pointer-events: auto;
   min-width: 20px; height: 20px; padding: 0 5px; border-radius: var(--r-pill); background: var(--accent);
@@ -1740,8 +1739,7 @@ body:not(.page-board) .round:not(.round-named) > .block[data-unboxed] { margin-b
    raises with comment mode on -- an option card gets none of comment mode's
    own cues (no cursor, no hover outline), so the click a reviewer actually
    tries reads as a dead option with nothing on the page to say why. Floats
-   centered above the send bar, same nested-and-absolute idiom
-   '.questions-left-pill' already uses (and inherits that bar's
+   centered above the send bar, nested in it (and so inherits that bar's
    'body.readonly .send-bar { display: none }' the same free way). It wears
    the board's own card chrome -- panel surface, hairline border -- rather
    than an inverted or accent-tinted one: this is the page speaking, not the
@@ -1773,25 +1771,6 @@ body:not(.page-board) .round:not(.round-named) > .block[data-unboxed] { margin-b
 .notice-bar { position: absolute; left: 0; bottom: 0; height: 2px; width: 100%; background: var(--accent); transform-origin: left; }
 .notice-bar.notice-bar-run { animation: notice-countdown 5s linear forwards; }
 @keyframes notice-countdown { from { transform: scaleX(1); } to { transform: scaleX(0); } }
-
-/* the Notice and the questions-left pill float in the EXACT same spot above
-   the send bar (both 'position: absolute; left: 50%; bottom: 100%;
-   translateX(-50%)', by design -- the Notice wears the pill's own placement
-   idiom). A raised Notice sits above the pill in paint order (it is
-   appended after it, and layered above it via 'z-index'), so with unanswered
-   questions and the round's closing rail off screen -- exactly when the pill is
-   showing its own "N questions left" text -- a Notice would otherwise cover
-   it for the whole 5s. The pill yields instead: '.notice-open' on their
-   shared host ('.send-bar', toggled alongside '.notice.visible', src/ui.mjs)
-   hides it for exactly as long as the Notice is up, and it reappears (in
-   whatever state 'updateQuestionsLeftPill' actually left it) the moment the
-   Notice is dismissed or fades. Never a sibling combinator ('~'/'+') to
-   reach the pill from the Notice's own position in the markup -- QUIRKS.md:
-   the DOM stand-in's selector engine (and its cascade resolver, used to
-   compute effective styles in test/check-pure.mjs) support neither one, so
-   a rule built on either would be real-browser-only and unable to be pinned
-   here the way every other rule in this file is. */
-.send-bar.notice-open .questions-left-pill { display: none; }
 
 /* A round that has been sent hides the send bar, and an archive hides it on every round, so
    nothing holds the page's floor there: the last block gets air instead. A page board's frame
@@ -2106,8 +2085,8 @@ a.line-match:hover .line-match-text { text-decoration: underline; }
   padding: 0 8px; border-radius: var(--r-md); font-size: 14.5px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; text-decoration: none; }
 .page-link::before { content: ""; position: absolute; inset: -5px -4px; }
 .page-link .track-ic { width: 16px; height: 16px; stroke-width: 1.8; }
-.page-link[data-page="go"] { color: var(--go); background: var(--go-soft); }
-.page-link[data-page="landing"] { color: var(--land); background: var(--land-soft); }
+.page-link[data-page="go"] { color: var(--go); background: linear-gradient(var(--go-soft), var(--go-soft)) var(--bg); }
+.page-link[data-page="landing"] { color: var(--land); background: linear-gradient(var(--land-soft), var(--land-soft)) var(--bg); }
 .page-link:hover { box-shadow: inset 0 0 0 1.5px currentColor; }
 
 /* The track bar (src/track-bar.mjs), one vocabulary in every view. A stop's reading is told
@@ -2686,7 +2665,7 @@ body.page-board .round-meta:empty { display: none; }
    padding: under the bar's words it is solid. */
 body:not(.page-board) .board-head { background: none; border-bottom: none; backdrop-filter: none; }
 body:not(.page-board) .board-head::after, .send-bar::before {
-  content: ""; position: absolute; z-index: -1; pointer-events: none;
+  content: ""; position: absolute; z-index: -1;
   left: 50%; transform: translateX(-50%); width: calc(var(--doc-w, 100%) - var(--outline-w)); }
 body:not(.page-board) .board-head::after { top: 0; bottom: 0;
   background: linear-gradient(to bottom, var(--bg) calc(100% - 8px), var(--bg-fade-0)); }
@@ -3331,7 +3310,7 @@ body.asks-page .head-round-label { min-width: 0; overflow: hidden; text-overflow
 body.asks-page:not(.readonly) .head-download { display: inline-flex; }
 body.asks-page .round-chips, body.asks-page .round-end, body.asks-page .ask-question .answer-status { display: none; }
 
-body.asks-page:not(.page-board) .send-bar { display: flex; top: 0; bottom: auto; width: 100%; max-width: none; margin: 0; padding: 4px 0 20px; background: linear-gradient(to bottom, var(--bg) 70%, var(--bg-fade-0)); }
+body.asks-page:not(.page-board) .send-bar { display: flex; top: 0; bottom: auto; width: 100%; max-width: none; margin: 0; padding: 4px 0 20px; background: linear-gradient(to bottom, var(--bg) calc(100% - 14px), var(--bg-fade-0)); }
 body.asks-page .send-bar::before { content: none; }
 /* on a sent round and in an archive the bar holds the way between the questions alone */
 body.asks-page.sent-page .send-bar .btn-send, body.asks-page.sent-page .send-bar .btn-discuss, body.asks-page.sent-page .send-bar .questions-left-pill,

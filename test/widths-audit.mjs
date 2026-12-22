@@ -9,6 +9,7 @@
 import { isMainThread, parentPort, Worker } from 'node:worker_threads';
 import { inflateSync } from 'node:zlib';
 import { pressKey } from './browser-support.mjs';
+import { sleep } from './support.mjs';
 
 const CONTROLS = 'a[href], button, input:not([type=hidden]), select, textarea, summary, [role=button], [role=radio], [role=checkbox], [role=switch], [role=menuitem], [tabindex]:not([tabindex="-1"]), video[controls]';
 
@@ -160,7 +161,10 @@ function install(CONTROLS) {
         if (hides.length || !whole) return;
         const [cr, cg, cb, ca] = rgba(css);
         const dead = el.closest('button:disabled, fieldset:disabled, input:disabled, textarea:disabled, [aria-disabled=true]');
-        if (!dead && alpha(el) > 0.05) out.lines.push({ el: name(el), text, x: c.l, y: c.t, w: c.x - c.l, h: c.b - c.t, rgb: [cr, cg, cb], a: ca * alpha(el), ...more });
+        // The last lines over a fold's cut fade out: they are there to say there is more.
+        let fades = false;
+        for (let p = el; p && !fades; p = p.parentElement) fades = getComputedStyle(p).maskImage.includes('gradient') && c.b > p.getBoundingClientRect().bottom - 72;
+        if (!dead && !fades && alpha(el) > 0.05) out.lines.push({ el: name(el), text, x: c.l, y: c.t, w: c.x - c.l, h: c.b - c.t, rgb: [cr, cg, cb], a: ca * alpha(el), ...more });
       };
       for (let n = walker.nextNode(); n; n = walker.nextNode()) {
         const text = n.data.trim().replace(/\s+/g, ' ');
@@ -234,15 +238,18 @@ function install(CONTROLS) {
       w.held.add(el);
       w.got.add(el);
       if (el.tagName === 'IFRAME') return 'frame';
-      const r = el.getBoundingClientRect();
-      const c = cut(el, el.getClientRects()[0] || r);
-      if (!c) { w.bad.push(`${full(el)}: focused out of sight`); return 'in'; }
-      const [x, y] = [(c.l + c.x) / 2, (c.t + c.b) / 2];
-      const hit = r.height > 400 ? null : document.elementFromPoint(x, y);
-      if (hit && !kin(hit, el) && !(hit.closest('label') && hit.closest('label').contains(el))) w.bad.push(`${full(el)}: focused under ${full(hit)}`);
       if (w.rest.has(el) && w.ringOf(el) === w.rest.get(el)) w.bad.push(`${full(el)}: no focus to see`);
-      return 'in';
+      return this.sight() ? 'hidden' : 'in';
     },
+    /** Why the focused control cannot be seen, or ''. */
+    sight() {
+      const el = document.activeElement, box = el.getClientRects()[0], c = box && cut(el, box);
+      if (!c) return 'out of sight';
+      const hit = box.height > 400 ? null : document.elementFromPoint((c.l + c.x) / 2, (c.t + c.b) / 2);
+      return hit && !kin(hit, el) ? `under ${full(hit)}` : '';
+    },
+    /** The same a moment later, when what scrolls to the focus has. */
+    late() { const why = this.sight(); if (why) this.walk.bad.push(`${full(document.activeElement)}: focused ${why}`); },
     end() {
       const w = this.walk;
       const roving = el => el.type === 'radio' || (el.getAttribute('role') === 'menuitem');
@@ -360,7 +367,8 @@ export async function followFrames(send, onEvent, tab) {
   };
 }
 
-const DRAWN = 'new Promise(function (r) { requestAnimationFrame(function () { requestAnimationFrame(r); }); }).then(function () { return 1; })';
+// A frame with less than a pixel in the window is given no animation frame to wait for.
+const DRAWN = 'new Promise(function (r) { setTimeout(r, 400); requestAnimationFrame(function () { requestAnimationFrame(r); }); }).then(function () { return 1; })';
 const inWindow = (f, height) => f.box.y < height && f.box.y + f.box.h > 0;
 
 /** Everything wrong with `tab` as it stands, over every window of its height, each fault once.
@@ -430,31 +438,37 @@ export async function auditTab(tab, follow, { keep = null, most = 14, within = n
 /** Walks `tab` with the Tab key from its top until it comes round, and answers what a pointer
  * can press and the walk never reached, or reached unseen. */
 export async function walkTab(tab, follow) {
-  await tab.evalPage(`${INSTALL}, window.scrollTo(0, 0), document.activeElement && document.activeElement.blur()`);
+  // From the page's very top: the next Tab goes on from where the last thing focused stood.
+  await tab.evalPage(`${INSTALL}, (function () { window.scrollTo(0, 0); var top = document.createElement('span'); top.tabIndex = -1; document.body.prepend(top); top.focus(); top.remove(); })()`);
   const faults = (await tab.evalPage('window.__audit.pointerOnly()')).map(s => `pointer only: ${s}`);
   const frames = await follow.frames();
   const kits = frames.filter(f => f.box.kit);
   // A mock that holds no control and scrolls nowhere has nothing for the keyboard.
   for (const f of frames) {
-    const empty = await f.run(`!document.querySelector(${JSON.stringify(CONTROLS)}) && document.scrollingElement.scrollHeight <= innerHeight + 1`);
+    const empty = await f.run(`![].some.call(document.querySelectorAll(${JSON.stringify(CONTROLS)}), function (el) { return el.checkVisibility({ checkVisibilityCSS: true }); }) && document.scrollingElement.scrollHeight <= innerHeight + 1`);
+    await f.run(`window.__entered = false, addEventListener('focusin', function () { window.__entered = true; }, true)`);
     if (empty) await tab.evalPage(`[].forEach.call(document.querySelectorAll('iframe'), function (f) { if (f.__frame === ${JSON.stringify(f.box.session)}) f.__empty = true; })`);
   }
   await tab.evalPage('window.__audit.begin()');
   for (const f of kits) await f.run(`${INSTALL}, window.__audit.begin()`);
-  // Between a frame's process and the page's the focus is nowhere for a moment, and past the last
-  // stop it leaves the page and comes in at the first: only a lap, or no new stop for a while,
-  // ends the walk.
-  let reached = 0, idle = 0, state = 'in';
-  while (state !== 'round' && idle < 40) {
+  // Between a frame's process and the page's the focus is nowhere for a moment; past the last
+  // stop it leaves the page for good, or comes in at the first again.
+  let reached = 0, idle = 0, outs = 0, state = 'in';
+  while (state !== 'round' && idle < 40 && outs < 8) {
     await pressKey(tab, 'Tab', true);
     state = await tab.evalPage('window.__audit.at()');
-    if (state === 'frame') for (const f of kits) await f.run(`document.hasFocus() && document.activeElement !== document.body && window.__audit.at()`);
+    if (state === 'hidden') { await tab.frame(); await sleep(150); await tab.evalPage('window.__audit.late()'); }
+    outs = state === 'out' ? outs + 1 : 0;
+    if (state === 'frame') for (const f of kits) await f.run(`document.hasFocus() && document.activeElement !== document.body && window.__audit.at() === 'hidden' && new Promise(function (r) { setTimeout(r, 200); }).then(function () { window.__audit.late(); })`);
     let now = await tab.evalPage('window.__audit.walk.got.size');
     if (state === 'frame') for (const f of kits) now += await f.run('window.__audit.walk.got.size');
     idle = state !== 'frame' && now !== reached ? 0 : now > reached ? 0 : idle + 1;
     reached = now;
   }
   if (state === 'frame') faults.push('Tab never comes out of a stage');
+  for (const f of frames) {
+    if (await f.run('window.__entered').catch(() => false)) await tab.evalPage(`[].forEach.call(document.querySelectorAll('iframe'), function (f) { if (f.__frame === ${JSON.stringify(f.box.session)}) window.__audit.walk.got.add(f); })`);
+  }
   const { missed, bad, got } = await tab.evalPage('window.__audit.end()');
   missed.forEach(s => faults.push(`Tab never reaches ${s}`));
   bad.forEach(s => faults.push(`focus: ${s}`));

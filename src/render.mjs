@@ -2410,8 +2410,10 @@ export function stageAgentScript(page = null) {
   /** What a press here would comment on: each thing drawn, and each element with words of its own. */
   var setCommentStops = (${commentStops.toString()})(function () {
     return [].filter.call(document.body.querySelectorAll('*'), function (el) {
-      if (/^(SCRIPT|STYLE|TEMPLATE|NOSCRIPT)$/.test(el.tagName) || !el.getClientRects().length) return false;
-      return /^(IMG|VIDEO|CANVAS|svg)$/.test(el.tagName) || [].some.call(el.childNodes, function (n) { return n.nodeType === 3 && n.data.trim(); });
+      var box = el.getBoundingClientRect ? el.getBoundingClientRect() : { width: 0, height: 0 };
+      if (/^(SCRIPT|STYLE|TEMPLATE|NOSCRIPT)$/.test(el.tagName) || box.width < 3 || box.height < 3) return false;
+      if (el.tagName === 'tspan') return false;
+      return /^(IMG|VIDEO|CANVAS|svg|text)$/.test(el.tagName) || [].some.call(el.childNodes, function (n) { return n.nodeType === 3 && n.data.trim(); });
     });
   });
 

@@ -39,7 +39,6 @@
   --history-bg: rgba(19, 26, 39, 0.55);
   --stage-bg: #c3c6cd;
   --bg-fade-0: rgba(10, 14, 21, 0);
-  --bg-fade-80: rgba(10, 14, 21, 0.8);
   --ink: #eaeef6;
   --ink-2: #b6bfd0;
   --muted: #8690a2;
@@ -99,7 +98,6 @@
   --history-bg: rgba(255, 255, 255, 0.55);
   --stage-bg: #e6e8ee;
   --bg-fade-0: rgba(238, 241, 247, 0);
-  --bg-fade-80: rgba(238, 241, 247, 0.8);
   --ink: #171c2a;
   --ink-2: #3c4459;
   --muted: #515c76;
@@ -159,7 +157,6 @@
   --history-bg: rgba(255, 255, 255, 0.55);
   --stage-bg: #e6e8ee;
   --bg-fade-0: rgba(238, 241, 247, 0);
-  --bg-fade-80: rgba(238, 241, 247, 0.8);
   --ink: #171c2a;
   --ink-2: #3c4459;
   --muted: #515c76;
@@ -230,18 +227,21 @@
   --dur: 160ms;
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
 
-  /* How far a scroll-to-anchor has to clear the sticky .board-head. Measured in
-     Chrome: the header is 81.4px at ordinary widths, so 88px leaves a small gap.
-     At 560px and under the header scrolls away and only the 44px corner buttons
-     stay, so the phone header's block lowers it to 64px. Every scroll-margin-top
-     on the page reads it (.round, whose top a flip scrolls to, and .question-block, whose top the questions-left pill scrolls to),
-     and so do src/ui.mjs's scrolls, off the root. */
+  /* How far what is scrolled to has to clear the sticky .board-head. Measured in
+     Chrome: the header is 81.4px at ordinary widths, so 88px leaves a small gap;
+     the phone header's block lowers it. The root's scroll padding reads it, and
+     so do src/ui.mjs's own scrolls, off the root. */
   --head-clear: 88px;
+  /* The same at the foot, for a page with a send bar there. The root takes both as its
+     scroll padding, so what a script, an anchor or the Tab key brings on screen lands
+     between the two bars and never under one. */
+  --foot-clear: 16px;
 }
+:root:has(body:not(.readonly, .page-board, .asks-page) .send-bar) { --foot-clear: 92px; }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
-html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+html { scroll-behavior: smooth; scroll-padding-block: var(--head-clear) var(--foot-clear); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body {
   min-height: 100vh;
   background: var(--bg);
@@ -310,13 +310,12 @@ svg { flex: none; }
      contradicts it -- a hard line where the treatment has just said there is
      none. One or the other; the fade is the one that survives the scroll. */
 }
-/* A board page's strip takes a click on its controls only. Its box spans the
-   column, or the whole window over a full-page mock, around a wash or a pill
-   drawn far smaller, so a click on the rest of it goes to the page under it.
-   Stated by container: each child box holds controls, and one added to either
+/* Over a full-page mock the strip takes a click on its controls only. Its box spans the
+   window around a pill drawn far smaller, so a click on the rest of it goes to the page
+   under it. Stated by container: each child box holds controls, and one added to either
    takes clicks with no rule of its own. */
-body:not(.home-page) .board-head { pointer-events: none; }
-body:not(.home-page) .board-head > * { pointer-events: auto; }
+body.page-board .board-head { pointer-events: none; }
+body.page-board .board-head > * { pointer-events: auto; }
 .board-head-title { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
 .board-head h1 { font-size: 20px; margin: 0; font-weight: 600; letter-spacing: -0.01em; }
 .board-head .meta { color: var(--muted); font-size: 11.5px; font-family: ui-monospace, "SF Mono", Menlo, monospace; margin-top: 2px; }
@@ -464,11 +463,8 @@ body.sent-page .comment-btn { display: none; }
    display:none rather than an off-screen position: nothing here is measured
    while it is hidden (the pins are recomputed on
    every flip, src/ui.mjs's goToRound), and a hidden page must not add scroll
-   height to the page that IS showing.
-
-   scroll-margin-top clears the sticky .board-head when a flip scrolls the
-   arriving page's top back under it. */
-.round { display: none; flex-direction: column; gap: var(--space-2); scroll-margin-top: var(--head-clear); }
+   height to the page that IS showing. */
+.round { display: none; flex-direction: column; gap: var(--space-2); }
 .round.round-current { display: flex; }
 /* the round's chip line: its label, and at the right end Download round
    (src/round-export.mjs), a ghost pill beside the chip */
@@ -600,6 +596,9 @@ body.readonly .round-download, body.readonly [data-lens="download"], body.readon
 .bare > .card-details > summary:hover { color: var(--page); }
 .bare-tools { position: absolute; z-index: 2; top: 12px; right: 12px; opacity: 0; pointer-events: none; }
 .bare-tools:focus-within, body.comment-mode .bare-tools { opacity: 1; pointer-events: auto; }
+/* it stands on whatever the page draws there, the dark band included, and in the air over its words */
+.bare-tools .comment-btn { position: relative; min-height: 28px; background: var(--panel); }
+@container (max-width: 719.98px) { .bare-tools { top: 4px; } .bare-tools .comment-btn::before { content: ""; position: absolute; inset: -8px 0; } }
 .round-named .round-label { background: none; border: 0; padding: 0; letter-spacing: 0; text-transform: none; font-size: 13px; font-weight: 500; color: var(--muted); }
 .round-named .round-end .line { visibility: hidden; }
 body:has(.round-current.round-named)::before { position: absolute; height: 560px; }
@@ -681,12 +680,8 @@ body:has(.round-current[data-page="landing"])::before { background: radial-gradi
 .md-content tr:last-child td { border-bottom: none; }
 .md-content hr { border: none; border-top: 1px solid var(--hairline); margin: 1.4em 0; }
 
-/* scroll-margin-top clears the sticky .board-head when the questions-left pill
-   scrolls a block's own top on screen (src/ui.mjs's goToQuestion), the same
-   reason .round carries it for a page flip -- see --head-clear in :root. */
 .question-block { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
-  column-gap: var(--space-5); row-gap: var(--space-3); align-items: start;
-  scroll-margin-top: var(--head-clear); }
+  column-gap: var(--space-5); row-gap: var(--space-3); align-items: start; }
 /* The head row, the note and the footer answer FOR the question, not for either
    column, so they take their own full-width rows -- a two-column question used
    to get a note box only as wide as its options while the context card beside
@@ -1213,6 +1208,9 @@ body.readonly .paste-hint { display: none; }
  * scrolls back into view. The same clip applies to a mermaid or failed-html
  * layer, where no pin ever sits off-edge, so it costs nothing there. */
 .stage-wrap { position: relative; }
+.stage-wrap:has(> pre.mermaid):has(> .pull-out) { padding-top: 36px; }
+/* the lens draws the diagram again over itself: one of the two is there to be read */
+.stage-wrap:has(> .lens-stage) > pre.mermaid { visibility: hidden; }
 .pin-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .anchor-pin { position: absolute; transform: translate(-50%, -50%); pointer-events: auto;
   min-width: 20px; height: 20px; padding: 0 5px; border-radius: var(--r-pill); background: var(--accent);
@@ -1304,7 +1302,9 @@ body.comment-mode .pull-out-note { display: none; }
 body.comment-mode:not(.readonly) .mermaid-block svg g[id*="-flowchart-"],
 body.comment-mode:not(.readonly) .mermaid-block svg g[id^="flowchart-"] { cursor: pointer; }
 body.comment-mode:not(.readonly) .mermaid-block svg g[id*="-flowchart-"]:hover,
-body.comment-mode:not(.readonly) .mermaid-block svg g[id^="flowchart-"]:hover { outline: 2px solid var(--accent); outline-offset: 3px; }
+body.comment-mode:not(.readonly) .mermaid-block svg g[id^="flowchart-"]:hover,
+.mermaid-block svg g[id*="-flowchart-"]:focus-visible,
+.mermaid-block svg g[id^="flowchart-"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 /* a node that already carries a SENT
    comment is no longer a comment target at all while comment mode is on --
    de-affordanced (not-allowed cursor, no hover outline) rather than marked
@@ -1545,43 +1545,22 @@ body:not(.page-board) .round:not(.round-named) > .block[data-unboxed] { margin-b
 
 /* the action bar is the one thing that must never scroll away */
 .send-bar { position: sticky; bottom: 0; z-index: 20; margin-top: var(--space-6); padding: var(--space-4) 0;
-  background: linear-gradient(to top, var(--bg) 55%, var(--bg-fade-80) 85%, var(--bg-fade-0));
-  backdrop-filter: blur(10px);
   display: flex; align-items: center; justify-content: flex-end; gap: var(--space-3); }
-/* the scrim's whole job is telling the reviewer content
-   still runs on underneath the bar -- at the round's own end (.round-end on screen,
-   src/ui.mjs's setupSendBarDock) that stops being true, so the scrim goes with it and
-   the bar docks flush instead, a plain opaque panel.
-   No hairline of its own, and that is the point of the condition: '.docked' means
-   the closing rail is on screen, and that rail IS a full-width line, drawn a
-   couple of rows above. A border here put a second horizontal rule under the
-   first, so the foot of a fully scrolled round read as two dividers separating
-   nothing. Undocked there is no rail on screen and no border either -- the
-   gradient scrim above is what separates the bar from the content running on
-   underneath it. */
-.send-bar.docked { background: var(--bg); backdrop-filter: none; }
-/* the questions-left pill: a
-   live, additive count of the open round's still-unanswered questions, floating
-   centered above the send bar. Nested INSIDE .send-bar itself rather than beside
-   it -- position: absolute against the bar's own sticky positioning is exactly
-   "floating over the content, centered above the send bar" with no separate
-   fixed-position layer or z-index of its own to reason about, and it inherits
-   body.readonly .send-bar { display: none } for free (QUIRKS.md "Readonly is
-   locked twice" -- here nesting buys the second mechanism at no cost, rather than
-   needing one hand-written). Hidden by default -- no .visible class -- rather than
-   the 'hidden' attribute (QUIRKS.md "el.hidden does nothing when a class in our
-   own stylesheet sets display"): .visible is the only rule that ever turns
-   display on, so there is exactly one place deciding it, in src/ui.mjs's
-   updateQuestionsLeftPill. Grey, not the send guard's warning amber -- amber
-   stays "you got into a state", this is the ordinary unanswered-mid-round case. */
-.questions-left-pill { display: none; position: absolute; left: 50%; bottom: 100%; transform: translateX(-50%);
-  margin-bottom: var(--space-3); background: var(--panel-2); color: var(--ink-2);
-  border: 1px solid var(--hairline); border-radius: var(--r-pill); padding: 7px 16px;
-  font: inherit; font-size: 12.5px; font-weight: 600; box-shadow: var(--shadow-2);
-  cursor: pointer; white-space: nowrap;
-  transition: border-color var(--dur) var(--ease), color var(--dur) var(--ease); }
+/* its ground, as wide as the window's page (the header's rule has why) and solid under the
+   whole bar: the fade that says the round runs on underneath stands above it. At the round's
+   own end (.round-end on screen, src/ui.mjs's setupSendBarDock) nothing does, and it goes. */
+.send-bar::before { top: -12px; bottom: 0; background: linear-gradient(to top, var(--bg) calc(100% - 12px), var(--bg-fade-0)); }
+.send-bar.docked::before { top: 0; background: var(--bg); }
+/* the questions-left pill: a live, additive count of the open round's still-unanswered
+   questions, and a press goes to the first of them. It stands in the bar, never over the
+   round. Hidden by default -- no .visible class -- rather than the 'hidden' attribute
+   (QUIRKS.md "el.hidden does nothing when a class in our own stylesheet sets display").
+   Grey, not the send guard's warning amber -- amber stays "you got into a state", this is
+   the ordinary unanswered-mid-round case. */
+.questions-left-pill { display: none; min-height: 40px; padding: 0 6px; border: 0; background: none; color: var(--ink-2);
+  font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; white-space: nowrap; }
 .questions-left-pill.visible { display: inline-flex; align-items: center; }
-.questions-left-pill:hover:not(:disabled) { border-color: var(--hairline-2); color: var(--ink); }
+.questions-left-pill:hover:not(:disabled) { color: var(--ink); }
 /* AC 11 (second half): the ordinary board's own half of the waiting signal --
    the page-board pill's '.round-meta' above is the other half of the same
    rule. A muted, always-visible figure beside the send bar's own status text,
@@ -1596,8 +1575,7 @@ body:not(.page-board) .round:not(.round-named) > .block[data-unboxed] { margin-b
    raises with comment mode on -- an option card gets none of comment mode's
    own cues (no cursor, no hover outline), so the click a reviewer actually
    tries reads as a dead option with nothing on the page to say why. Floats
-   centered above the send bar, same nested-and-absolute idiom
-   '.questions-left-pill' already uses (and inherits that bar's
+   centered above the send bar, nested in it (and so inherits that bar's
    'body.readonly .send-bar { display: none }' the same free way). It wears
    the board's own card chrome -- panel surface, hairline border -- rather
    than an inverted or accent-tinted one: this is the page speaking, not the
@@ -1629,25 +1607,6 @@ body:not(.page-board) .round:not(.round-named) > .block[data-unboxed] { margin-b
 .notice-bar { position: absolute; left: 0; bottom: 0; height: 2px; width: 100%; background: var(--accent); transform-origin: left; }
 .notice-bar.notice-bar-run { animation: notice-countdown 5s linear forwards; }
 @keyframes notice-countdown { from { transform: scaleX(1); } to { transform: scaleX(0); } }
-
-/* the Notice and the questions-left pill float in the EXACT same spot above
-   the send bar (both 'position: absolute; left: 50%; bottom: 100%;
-   translateX(-50%)', by design -- the Notice wears the pill's own placement
-   idiom). A raised Notice sits above the pill in paint order (it is
-   appended after it, and layered above it via 'z-index'), so with unanswered
-   questions and the round's closing rail off screen -- exactly when the pill is
-   showing its own "N questions left" text -- a Notice would otherwise cover
-   it for the whole 5s. The pill yields instead: '.notice-open' on their
-   shared host ('.send-bar', toggled alongside '.notice.visible', src/ui.mjs)
-   hides it for exactly as long as the Notice is up, and it reappears (in
-   whatever state 'updateQuestionsLeftPill' actually left it) the moment the
-   Notice is dismissed or fades. Never a sibling combinator ('~'/'+') to
-   reach the pill from the Notice's own position in the markup -- QUIRKS.md:
-   the DOM stand-in's selector engine (and its cascade resolver, used to
-   compute effective styles in test/check-pure.mjs) support neither one, so
-   a rule built on either would be real-browser-only and unable to be pinned
-   here the way every other rule in this file is. */
-.send-bar.notice-open .questions-left-pill { display: none; }
 
 /* A round that has been sent hides the send bar, and an archive hides it on every round, so
    nothing holds the page's floor there: the last block gets air instead. A page board's frame
@@ -1962,8 +1921,8 @@ a.line-match:hover .line-match-text { text-decoration: underline; }
   padding: 0 8px; border-radius: var(--r-md); font-size: 14.5px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; text-decoration: none; }
 .page-link::before { content: ""; position: absolute; inset: -5px -4px; }
 .page-link .track-ic { width: 16px; height: 16px; stroke-width: 1.8; }
-.page-link[data-page="go"] { color: var(--go); background: var(--go-soft); }
-.page-link[data-page="landing"] { color: var(--land); background: var(--land-soft); }
+.page-link[data-page="go"] { color: var(--go); background: linear-gradient(var(--go-soft), var(--go-soft)) var(--bg); }
+.page-link[data-page="landing"] { color: var(--land); background: linear-gradient(var(--land-soft), var(--land-soft)) var(--bg); }
 .page-link:hover { box-shadow: inset 0 0 0 1.5px currentColor; }
 
 /* The track bar (src/track-bar.mjs), one vocabulary in every view. A stop's reading is told
@@ -2388,8 +2347,8 @@ body.page-board .readonly-banner { position: fixed; left: calc(var(--outline-w) 
    (the read-only slot, ADR.md entry 46) changes width at runtime -- appearing,
    going, and swapping between a countdown and 'read-only'.
 
-   --head-clear (see :root) is untouched on purpose. It is a scroll-margin for
-   anchor jumps down a scrolling DOCUMENT, and a page board's document does not
+   --head-clear (see :root) is untouched on purpose. It is the clearance of
+   jumps down a scrolling DOCUMENT, and a page board's document does not
    scroll at all ('body.page-board { overflow: hidden }' above) -- the artifact
    scrolls inside the frame. Nothing on a page board reads the token, so the
    header's height changing here cannot make it wrong. */
@@ -2458,7 +2417,7 @@ body.page-board .board-head::before {
    it was busy saying the page runs on. */
 body.page-board .board-head::after {
   inset: 0;
-  background: linear-gradient(to bottom, var(--bg) 62%, var(--bg-fade-0));
+  background: linear-gradient(to bottom, var(--bg) calc(100% - 8px), var(--bg-fade-0));
   backdrop-filter: blur(10px);
   opacity: calc(1 - var(--stage-p));
 }
@@ -2531,142 +2490,22 @@ body.page-board .round-meta { border-left: 1px solid var(--hairline); padding-le
    and 24px of air holding the space. */
 body.page-board .round-meta:empty { display: none; }
 
-/* --- ADR.md entry 40: an ordinary board condenses
-   too, into the same pill above -- the two board types stop reading as two
-   designs. Every rule below reads the identical '--stage-p'/'--pill-half' the
-   page-board rules above do (written here by refreshDocumentScrollChrome,
-   src/ui.mjs, off this document's own scroll instead of a stage's postMessage
-   -- an ordinary board scrolls itself rather than a fixed-height stage frame,
-   so only the PROGRESS SOURCE differs), and keeps the expanded header's own
-   control order and colour tokens (mark, comment toggle, theme, state label --
-   ADR.md entry 42 already left that the order everywhere else).
+/* --- every other page's header: one bar with a solid ground, which what scrolls passes
+   under, so nothing of the bar ever stands over text (AC 42). It never condenses: over a
+   ground as wide as the window a pill would give back nothing. ---
 
-   AC 8 is why the MECHANISM differs from the page board's, not just the
-   source: '.board-head' here is 'position: sticky', still IN normal flow --
-   an ordinary board has no fixed 100vh frame to float over, it is the
-   document itself that scrolls. A sticky element's own box stays part of flow
-   at every scroll offset (only its rendering position changes once stuck), so
-   letting the ramp touch anything that changes THAT box's height --
-   'padding-block', 'margin-top', or the '.board-head-ident' 'max-height' the
-   page-board rules collapse -- would push the column underneath it up or down
-   on every scroll frame, exactly what AC 8 forbids. None of those three
-   properties appear anywhere below: '.board-head-ident' still narrows to
-   nothing and fades out (AC 7's "same contents"), but keeps its own height,
-   so '.board-head' itself measures the same at every progress by
-   construction -- nothing to reserve because nothing was ever going to move.
-   test/check-header-condense.mjs pins that as a fact about the stylesheet
-   (no rule in this block sets a height-affecting property off '--stage-p'),
-   the only way to prove it without a layout engine -- QUIRKS.md, "the
-   stand-in has no layout".
-
-   That leaves the pill's own chrome (::before) unable to reuse 'inset-block:
-   0' the way the page board's does -- spanning a box that never shrinks would
-   draw a tall rounded panel, not a pill. Its height is a plain constant
-   instead, and hardcoding it here is harmless in a way hardcoding
-   '.board-head''s OWN height would not have been: a ::before is
-   'position: absolute', out of flow inside a positioned ancestor (sticky
-   qualifies), so it contributes nothing to the box whose constancy AC 8
-   actually depends on. */
-body:not(.page-board) { --stage-p: 0; --pill-half: 120px; }
-/* '+ var(--space-3)', where the page-board rule below has none: that rule's
-   OWN padding-inline eases between two edge tokens ('--space-5' at rest,
-   '--space-3' condensed) BEFORE adding the '(50% - --pill-half)' inset term,
-   and it is that easing, not the inset term, which supplies the pill's inner
-   air on a page board -- '--pill-half' is measured as half the CONTENT plus
-   '--space-3' (src/ui.mjs's measurePillHalf: 'half = (brand + gap +
-   actions) / 2 + pad'), and the page board's own '::before' (inset-inline:
-   50% - pill-half alone, no added term) is exactly '2 * pill-half' wide, i.e.
-   content-width plus that same '--space-3' on both edges.
-   An ordinary board has no edge-token easing to borrow that air from -- rest
-   state here is a flush '0' inline padding, not '--space-5' -- so without
-   this term 'padding-inline' at full condense pulls the CONTENT in to
-   exactly '2 * pill-half' too, matching the panel's own width bolt for bolt,
-   and 'justify-content: space-between' (unchanged, above) has nowhere to put
-   the pill-half's baked-in slack except the one gap it controls: between the
-   mark and the actions row -- without this term that slack shows up as a gap
-   dead centre in the pill instead of air on both edges. Adding '--space-3'
-   here shrinks the padding by that same amount, which shrinks the CONTENT'S
-   width to exactly
-   'brand + gap + actions' (pill-half's own '- pad' term, undone) -- tight
-   against itself, with the panel's unchanged extra width now free to sit as
-   symmetric air on both edges instead of a gap in the middle. */
-body:not(.page-board) .board-head {
-  padding-inline: calc(var(--stage-p) * (50% - var(--pill-half) + var(--space-3)));
-  /* the wash moves to its own layer below so it can fade against the pill,
-     same split the page-board rules above use and for the same reason. */
-  background: none; border-bottom: none; backdrop-filter: none;
-}
-body:not(.page-board) .board-head::before,
-body:not(.page-board) .board-head::after {
-  content: ""; position: absolute; z-index: -1; pointer-events: none;
-}
-/* the pill itself: a fixed-height band (mark's own 30px plus 6px of air each
-   side, the same 6px the page-board pill's own padding-block ramp ends at),
-   centred on the CONTROL ROW -- not on '.board-head''s own box, which is a
-   different centre. The header's own padding is NOT symmetric ('padding:
-   var(--space-4) 0 var(--space-3)', 16px over 12px), and 'align-items: center'
-   centres each flex child on the CONTENT box (the padding box minus that
-   padding), not on the border box -- so the true centreline sits
-   '(--space-4 - --space-3) / 2' below the border box's own 50%, which a plain
-   'top: 50%' would miss. 'top'/'bottom' set together (no 'height', no
-   'transform') fixes both at once: their SUM is fixed at 42px regardless of
-   the box's own height (so the panel is still exactly 42px tall), and
-   shifting both by the same '(--space-4 - --space-3) / 2' moves the
-   centreline to match the content box's, using the identical tokens
-   '.board-head''s own padding already declares -- so a future change to
-   either token keeps this in step without a second number to maintain. A
-   'transform: translateY()' can't do this instead: a computed-style read
-   (what 'resolveComputedProperty' does -- it never runs layout) reports 'top'
-   and 'bottom' from before any transform paints, so nothing here could assert
-   the corrected position without dropping the transform entirely. */
-body:not(.page-board) .board-head::before {
-  top: calc(50% + (var(--space-4) - var(--space-3)) / 2 - 21px);
-  bottom: calc(50% - (var(--space-4) - var(--space-3)) / 2 - 21px);
-  inset-inline: calc(var(--stage-p) * (50% - var(--pill-half)));
-  background: var(--panel); border: 1px solid var(--hairline);
-  border-radius: var(--r-lg); box-shadow: var(--shadow-2);
-  opacity: var(--stage-p);
-}
-/* Full-bleed, not 'inset: 0' -- the page-board rule above uses 'inset: 0'
-   safely because THAT header is itself full-bleed (position: fixed over a
-   100vh frame with no document scrollbar at all, body.page-board sets
-   overflow: hidden). This one is 'position: sticky' inside the board's
-   centred column, so 'inset: 0' would size the wash to the COLUMN, not the
-   viewport -- a column-wide rounded blur-plus-gradient rectangle sitting on the
-   page's own plain background outside it, with a visible seam at both edges
-   against the page background beyond the column.
-   'width: 100vw' (the usual full-bleed escape) is unsafe here specifically:
-   'vw' units include the scrollbar's own width, and an ordinary board is
-   exactly the one surface that always has a real document scrollbar (a page
-   board never does, which is why its own full-bleed geometry never had to
-   consider this) -- '100vw' overflows the actual visible width by the
-   scrollbar's, trading the seam for a horizontal scrollbar instead. Measured
-   instead: '--doc-w' is 'document.documentElement.clientWidth'
-   (measureDocWidth, src/ui.mjs), which excludes the scrollbar by
-   definition, the same 'measure it, don't guess it' idiom '--pill-half'
-   already uses in this file, less the outline beside the page. 'left: 50%; transform:
-   translateX(-50%)' centres a box of that measured width on '.board-head''s
-   OWN horizontal centre, which is also the viewport's -- '.board-shell'
-   ('margin: 0 auto') centres the column at every width, including one
-   narrower than its 2560px cap, where the column simply fills 100% and the centring
-   is a no-op -- so this lands flush with both real edges at any viewport,
-   with no vw-based overflow risk. */
-body:not(.page-board) .board-head::after {
-  top: 0; bottom: 0;
-  left: 50%; transform: translateX(-50%);
-  width: calc(var(--doc-w, 100%) - var(--outline-w));
-  background: linear-gradient(to bottom, var(--bg) 62%, var(--bg-fade-0));
-  backdrop-filter: blur(10px);
-  opacity: calc(1 - var(--stage-p));
-}
-/* collapses by width and fades by opacity, same as the page-board rules
-   above -- deliberately NOT by 'max-height' (see this block's own comment). */
-body:not(.page-board) .board-head-ident {
-  min-width: 0; overflow: hidden;
-  max-width: calc((1 - var(--stage-p)) * 60vw);
-  opacity: calc(1 - var(--stage-p) * 1.8);
-}
-body:not(.page-board) .board-head-title { gap: calc((1 - var(--stage-p)) * var(--space-3)); }
+   The ground is a layer of its own because the bar is only as wide as the column. '--doc-w'
+   is the window less its scrollbar (measureDocWidth, src/ui.mjs), never '100vw', which counts
+   the scrollbar and would scroll the page sideways; the column is centred in what the outline
+   leaves, so a layer centred on it meets both edges. It fades out only in the bar's own bottom
+   padding: under the bar's words it is solid. */
+body:not(.page-board) .board-head { background: none; border-bottom: none; backdrop-filter: none; }
+body:not(.page-board) .board-head::after, .send-bar::before {
+  content: ""; position: absolute; z-index: -1;
+  left: 50%; transform: translateX(-50%); width: calc(var(--doc-w, 100%) - var(--outline-w)); }
+body:not(.page-board) .board-head::after { top: 0; bottom: 0;
+  background: linear-gradient(to bottom, var(--bg) calc(100% - 8px), var(--bg-fade-0)); }
+body:not(.page-board) .board-head-ident { min-width: 0; overflow: hidden; max-width: 60vw; }
 body:not(.page-board) .board-head h1,
 body:not(.page-board) .board-head .meta { white-space: nowrap; }
 /* the same divider the page-board rules draw between the theme control and
@@ -2947,7 +2786,7 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
 .back-to-top { margin-right: env(safe-area-inset-right, 0px); margin-bottom: env(safe-area-inset-bottom, 0px); }
 @media (max-width: 860px) {
   .question-block { grid-template-columns: minmax(0, 1fr); }
-  .compare-grid { grid-template-columns: 1fr; }
+  .compare-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 560px) {
   .board-shell { padding-left: var(--space-4); padding-right: var(--space-4); }
@@ -2989,6 +2828,7 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
   .card-details > summary { min-width: 44px; }
   .btn-defer { min-width: 44px; padding: 0 14px; }
   .pull-out { width: 44px; height: 44px; }
+  .stage-wrap:has(> pre.mermaid):has(> .pull-out) { padding-top: 56px; }
   .pull-out-note { right: 60px; max-width: calc(100% - 76px); min-height: 44px; }
   .stage-scrolls .pull-out-note { right: calc(60px + var(--stage-scrollbar-w, 0px)); }
   .answer-textarea, .note-field textarea, .comment-form input[type=text], .search-input,
@@ -3042,12 +2882,11 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
   .mission-pr { position: relative; }
   .mission-pr::before { content: ""; position: absolute; z-index: 1; inset: -12px 0; }
   /* The condense is suppressed below this breakpoint: '--pill-half' is measured
-     as one single-row header (src/ui.mjs's measurePillHalf), and here the header
-     scrolls away instead. '!important' is load-bearing: refreshDocumentScrollChrome
+     as one single-row header (src/ui.mjs's measurePillHalf), and here an artifact's
+     header slides away instead. '!important' is load-bearing: applyStageProgress
      (src/ui.mjs) writes '--stage-p' as an INLINE style on <body>, which outranks
      a plain stylesheet rule, and every condense rule reads '--stage-p', so
-     pinning the one variable switches all of them off. 'body', not
-     'body:not(.page-board)': a page board's pill is the same arithmetic. */
+     pinning the one variable switches all of them off. */
   body { --stage-p: 0 !important; }
 }
 
@@ -3074,7 +2913,7 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
 .front-now dd { margin: 2px 0 0; font-size: 16px; line-height: 1.5; color: var(--ink); overflow-wrap: anywhere; }
 
 .front-steps { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 26px 16px; margin: 0; padding: 0; list-style: none; }
-.front-steps li { position: relative; min-width: 0; scroll-margin-top: var(--head-clear); }
+.front-steps li { position: relative; min-width: 0; }
 .front-steps li:not(:last-child)::before { content: ""; position: absolute; top: 21px; left: 52px; right: 0; height: 2px; background: var(--hairline-2); }
 .front-steps li[data-reads="done"]:not(:last-child)::before { background: var(--good); }
 .front-steps .track-stop, .front-steps .track-stop.track-current { width: 44px; height: 44px; }
@@ -3171,23 +3010,22 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
 }
 
 /* --- the phone header (ADR.md entries 40, 59, 152, 176): at 560px and under
-   a round page's title and state line, and a home view's Flow and Boards
-   switch, are page text that scrolls away, the mark and ⋯ float in the top
-   corners, and ⋯ holds the bar's controls. The state line and ⋯ draw nowhere
-   wider. --- */
+   the bar is one row, solid over what scrolls under it: the mark, the
+   Outline button, a round page's title and state line or a home view's Flow
+   and Boards switch with its counts, and ⋯, which holds the bar's other
+   controls. Over an artifact that fills the window the title slides away as it
+   scrolls and the buttons float. The state line and ⋯ draw nowhere wider. --- */
 .head-round, .corner-more { display: none; }
 @media (max-width: 560px) {
   :root { --head-clear: 64px; }
+  :root:has(body.home-page) { --head-clear: 100px; }
   /* a flip lands on the page's top, its title and state line in view */
   body:not(.home-page) .round { scroll-margin-top: 100vh; }
-  body:not(.page-board) .board-head { position: static; }
   body:not(.home-page) .board-head {
     display: block; min-height: calc(60px + env(safe-area-inset-top, 0px)); margin-bottom: var(--space-3);
     padding: calc(var(--space-3) + env(safe-area-inset-top, 0px)) 44px var(--space-2);
     background: none; backdrop-filter: none; }
   body.page-board .board-head { padding-left: 60px; padding-right: 60px; }
-  body:not(.page-board) .board-head::before,
-  body:not(.page-board) .board-head::after { content: none; }
   body.page-board .board-head::after { transition: opacity var(--dur) var(--ease); }
   body.page-board.stage-scrolled .board-head::after { opacity: 0; }
   body:not(.home-page) .board-head-title { display: block; pointer-events: none; }
@@ -3195,8 +3033,9 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
   body.page-board .board-head-ident { transition: transform var(--dur) var(--ease), opacity var(--dur) var(--ease); }
   body.page-board.stage-scrolled .board-head-ident { transform: translateY(calc(-100% - var(--space-3))); opacity: 0; }
   body:not(.home-page) .board-head h1 {
-    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden;
     white-space: normal; overflow-wrap: anywhere; font-size: 17px; line-height: 1.3; }
+  .send-bar .questions-left-pill.visible { display: none; }
   body:not(.home-page) .board-head .meta { display: none; }
   body:not(.home-page) .head-round { display: flex; min-width: 0; margin-top: 2px;
     color: var(--muted); font-size: 12px; line-height: 18px; white-space: nowrap; }
@@ -3307,7 +3146,8 @@ body.asks-page .head-round-label { min-width: 0; overflow: hidden; text-overflow
 body.asks-page:not(.readonly) .head-download { display: inline-flex; }
 body.asks-page .round-chips, body.asks-page .round-end, body.asks-page .ask-question .answer-status { display: none; }
 
-body.asks-page:not(.page-board) .send-bar { display: flex; top: 0; bottom: auto; width: 100%; max-width: none; margin: 0; padding: 4px 0 20px; background: linear-gradient(to bottom, var(--bg) 70%, var(--bg-fade-0)); backdrop-filter: none; }
+body.asks-page:not(.page-board) .send-bar { display: flex; top: 0; bottom: auto; width: 100%; max-width: none; margin: 0; padding: 4px 0 20px; background: linear-gradient(to bottom, var(--bg) calc(100% - 14px), var(--bg-fade-0)); }
+body.asks-page .send-bar::before { content: none; }
 /* on a sent round and in an archive the bar holds the way between the questions alone */
 body.asks-page.sent-page .send-bar .btn-send, body.asks-page.sent-page .send-bar .btn-discuss, body.asks-page.sent-page .send-bar .questions-left-pill,
 body.asks-page.readonly .send-bar .btn-send, body.asks-page.readonly .send-bar .btn-discuss, body.asks-page.readonly .send-bar .questions-left-pill,
@@ -3322,7 +3162,6 @@ body.asks-page .ask-steps { display: flex; flex: 1 1 0; gap: 7px; min-width: 0; 
 .ask-step.is-done { color: var(--good); background: var(--good-soft); }
 .ask-step.is-done > b::before { content: "\2713  "; }
 .ask-step[aria-current] { color: var(--bg); background: var(--ink); }
-body.asks-page .send-bar .questions-left-pill { position: static; min-height: 40px; margin: 0; padding: 0 6px; transform: none; border: 0; box-shadow: none; background: none; }
 body.asks-page .send-bar :is(.btn-send, .btn-discuss) { min-height: 40px; padding: 0 18px; border-radius: 11px; font-size: 15px; box-shadow: none; white-space: nowrap; }
 body.asks-page .btn-send:not(.warn, .all-answered) { color: var(--ink); background: var(--panel-3); }
 body.asks-page .send-bar .notice { top: 100%; bottom: auto; margin: 6px 0 0; }
@@ -3366,6 +3205,7 @@ body.asks-page .round-asks:not(.asks-lead) > .block:not(.ask-question) { positio
 .asks-page .ask-picture:not(.is-shown) { visibility: hidden; }
 .asks-page .ask-picture[data-framed] { padding: 0; border-radius: 0; background: none; box-shadow: none; }
 .asks-page .ask-picture-name, .asks-page .ask-pane .pull-out { display: none; }
+.asks-page .ask-pane .stage-wrap { padding-top: 0; }
 .asks-page .ask-pane .context-item .md-content { max-width: 74ch; font-size: 15.5px; line-height: 1.6; }
 .asks-page .ask-pane .md-content img { display: block; max-width: 100%; height: auto; }
 .asks-page .ask-pane .context-item .card-title { font-size: 19px; }
@@ -3401,8 +3241,6 @@ body.asks-page .round-asks:not(.asks-lead) > .block:not(.ask-question) { positio
 @media (max-width: 560px) {
   body.asks-page:not(.page-board) .send-bar { top: calc(60px + env(safe-area-inset-top, 0px)); padding-bottom: 16px; }
   body.asks-page:not(.page-board) .board-head { position: sticky; top: 0; z-index: 21; box-sizing: border-box; height: calc(60px + env(safe-area-inset-top, 0px)); background: var(--bg); }
-  body.asks-page .board-head h1 { -webkit-line-clamp: 1; }
-  body.asks-page .send-bar .questions-left-pill { display: none; }
   body.asks-page .send-bar :is(.btn-send, .btn-discuss), .ask-step, .ask-tab { min-height: 44px; }
   body.asks-page .send-bar .send-status { margin: 0; }
   :root:has(body.asks-page) { --head-clear: 174px; }

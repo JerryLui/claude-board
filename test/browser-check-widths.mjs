@@ -131,6 +131,7 @@ function pagesOf(at, origin) {
   const unshow = [async tab => { await pressKey(tab, 'Escape'); await tab.until(`!document.body.classList.contains('showing')`, 'Show left'); }, null];
   const comment = [async tab => { await tab.evalPage(`document.querySelector('#comment-mode-toggle').click()`); }, 'comment mode', true];
   const form = [async tab => {
+    if (await has(tab, '.ask-step')) await click(tab, '.ask-step', 1);
     await click(tab, '.round-current .comment-btn');
     await tab.evalPage(`(function () { var f = document.querySelector('.comment-form.open'); f.querySelector('input[type=text]').value = 'Keep the atlas, and say so where the reader looks first.'; f.requestSubmit(); })()`);
     await click(tab, '.round-current .comment-btn');

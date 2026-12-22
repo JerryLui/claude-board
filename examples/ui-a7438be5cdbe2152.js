@@ -2497,15 +2497,13 @@
    * than at a threshold, and the control is fully transparent there
    * (src/styles.mjs), so nothing appears until the fade actually starts. */
   function refreshStageChrome() {
-    // ADR.md entry 40: an ordinary board's own
-    // header condenses off this DOCUMENT's scroll instead
-    // (refreshDocumentScrollChrome, below). Returning here rather than
-    // forcing '--stage-p' to 0 is what keeps the two writers from fighting --
-    // stageAgentScript is the SAME script in every stage, so an ordinary
-    // board's own embedded artifact still posts scroll reports on this
-    // channel, and one arriving after the reader has scrolled the document
-    // itself must not stomp the value that scroll set.
-    if (!document.body.classList.contains('page-board')) return;
+    // Any other board's header is a bar that never condenses (src/styles.mjs), so a flip
+    // off an artifact puts it at rest, the back-to-top control with it.
+    if (!document.body.classList.contains('page-board')) {
+      applyStageProgress(0);
+      if (backToTopBtn) backToTopBtn.classList.remove('visible');
+      return;
+    }
     var frame = document.querySelector('.round-current .html-stage');
     var top = frame && typeof frame.__cbStageTop === 'number' ? frame.__cbStageTop : 0;
     var p = Math.min(1, Math.max(0, top / STAGE_SCROLL_CONDENSE_PX));
@@ -2593,55 +2591,6 @@
       }
     }
     postToStage(frame, { type: 'band', top: lastTopBand, bottom: bottom });
-  }
-
-  /** ADR.md entry 40: an ordinary board's own
-   * sticky header condenses on THIS document's scroll, off the identical
-   * '--stage-p' the stylesheet ramps every page-board rule on -- just
-   * written from a plain scroll offset instead of a stage's postMessage'd
-   * one, since an ordinary board scrolls itself rather than a fixed-height
-   * stage frame. Gated dynamically (checked on every scroll, not just once at
-   * setup), so a page board that turns into an ordinary one in place (a round
-   * arriving, applyRoundPush) picks this up with no extra wiring -- the exact
-   * counterpart of refreshStageChrome's own gate above, for the reverse
-   * direction. */
-  function refreshDocumentScrollChrome() {
-    if (document.body.classList.contains('page-board')) return;
-    var top = typeof window.pageYOffset === 'number' ? window.pageYOffset
-      : (document.documentElement && typeof document.documentElement.scrollTop === 'number'
-        ? document.documentElement.scrollTop : 0);
-    applyStageProgress(Math.min(1, Math.max(0, top / STAGE_SCROLL_CONDENSE_PX)));
-    // Unlike refreshStageChrome, always forced off rather than derived from
-    // 'p': back-to-top is a page-board affordance only (there is no fixed
-    // 100vh frame here for it to scroll, ADR.md entry 40 -- this ticket
-    // condenses the header, not the frame it floats over). Needed for
-    // goToRound's own call through refreshCondenseChrome above: without this,
-    // flipping FROM a condensed page board TO an ordinary one left the
-    // control visible and offering to scroll a stage that is no longer on
-    // screen -- refreshStageChrome's own early return (above) is what stops
-    // it from being cleared any other way once this document is the one
-    // driving the chrome.
-    if (backToTopBtn) backToTopBtn.classList.remove('visible');
-  }
-  window.addEventListener('scroll', refreshDocumentScrollChrome, { passive: true });
-  // Explicit initial call, the same reasoning measurePillHalf's own comment
-  // below gives: a reader who reloads mid-scroll, or arrives via a '#anchor'
-  // link already partway down the page, must not wait for the NEXT scroll
-  // event to see a condensed header that already matches where they are.
-  refreshDocumentScrollChrome();
-
-  /** The one caller (goToRound, below) that cannot know in advance which of
-   * the two condense mechanisms owns the page it is about to land on: a flip
-   * can go either way, page board to ordinary or back, and ADR.md entry 40's
-   * "the chrome belongs to the page that earned it" has to be true the
-   * instant the flip completes, not only after the next scroll or stage
-   * report arrives. handleStageScroll and the window 'scroll' listener each
-   * already know which mechanism they are (a stage message only ever means
-   * one, a document scroll only ever means the other), so they call their own
-   * function directly and never need this. */
-  function refreshCondenseChrome() {
-    if (document.body.classList.contains('page-board')) refreshStageChrome();
-    else refreshDocumentScrollChrome();
   }
 
   /** The pill's own half-width, handed to the stylesheet so its centred band is
@@ -3218,6 +3167,7 @@
         if (nid && sentRefs.indexOf(nid) !== -1) node.classList.add('cb-anchor-sent');
       });
     }
+    if (commentMode) setCommentStops(true);
     // A theme switch calls this again for the SAME preEl (a fresh
     // <svg> inside it, not a fresh <pre>), purely to refresh the pins above --
     // the click listener itself must attach exactly once per element, ever,
@@ -4478,6 +4428,7 @@
     }
     document.body.classList.toggle('comment-mode', commentMode);
     if (!commentMode) clearAnchorHover();
+    setCommentStops(commentMode);
     // The lens rides the same body class for its own
     // node hover/cursor affordance (src/styles.mjs's .lens-canvas rules), so the
     // only thing it needs told directly is what its hint line should now say.
@@ -4497,6 +4448,27 @@
     // differently-shaped message.
     broadcastStageMode();
   }
+
+  /** The nodes of the page's own diagrams; a stage keeps its own stops (src/render.mjs). */
+  var setCommentStops = (function commentStops(find) {
+  var made = [];
+  document.addEventListener('keydown', function (ev) {
+    if ((ev.key !== 'Enter' && ev.key !== ' ') || ev.metaKey || ev.ctrlKey || ev.altKey || made.indexOf(ev.target) === -1) return;
+    ev.preventDefault();
+    ev.target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+  });
+  // Chrome brings no part of a drawing on screen when it takes the focus.
+  document.addEventListener('focusin', function (ev) {
+    if (ev.target.ownerSVGElement && made.indexOf(ev.target) !== -1) ev.target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  });
+  return function (on) {
+    made.forEach(function (el) { el.removeAttribute('tabindex'); });
+    made = on ? find().filter(function (el) { return !el.hasAttribute('tabindex') && !(el.tabIndex >= 0); }) : [];
+    made.forEach(function (el) { el.setAttribute('tabindex', '0'); });
+  };
+})(function () {
+    return qsa('.mermaid-block svg g', document).filter(function (g) { return g.matches(MERMAID_NODE_SELECTOR) && !g.classList.contains('cb-anchor-sent'); });
+  });
 
   if (modeToggleBtn) {
     modeToggleBtn.addEventListener('click', function () {
@@ -4707,17 +4679,11 @@
   var lockedNoticeBarEl = document.createElement('span');
   lockedNoticeBarEl.className = 'notice-bar';
   lockedNoticeEl.appendChild(lockedNoticeBarEl);
-  // The questions-left pill floats in this EXACT spot too (both centered
-  // above the send bar, same idiom) -- '.notice-open' on this shared host
-  // couples the pill's own visibility to the Notice's, below, so the pill
-  // yields for as long as the Notice is up instead of the two overlapping.
-  var lockedNoticeHostEl = document.querySelector('.send-bar') || document.body;
-  lockedNoticeHostEl.appendChild(lockedNoticeEl);
+  (document.querySelector('.send-bar') || document.body).appendChild(lockedNoticeEl);
 
   function dismissLockedNotice() {
     if (lockedNoticeTimer) { clearTimeout(lockedNoticeTimer); lockedNoticeTimer = null; }
     lockedNoticeEl.classList.remove('visible');
-    lockedNoticeHostEl.classList.remove('notice-open');
   }
 
   /** Show the one Notice this page ever has. A second blocked click while it
@@ -4734,7 +4700,6 @@
       // too, not just the very first one on the page.
       lockedNoticeMsgEl.textContent = NOTICE_LOCKED_TEXT;
       lockedNoticeEl.classList.add('visible');
-      lockedNoticeHostEl.classList.add('notice-open');
     }
     // The accent bar counts ITS OWN 5s down, restarted every time the
     // dismiss timer is (QUIRKS.md doesn't cover this one: forcing a reflow
@@ -6115,7 +6080,7 @@
   // stage holds it, its scripts kept, under a policy that admits no file on the
   // reader's disk, with the diagram library's text written in where the mock
   // draws a diagram.
-  var EXPORT_CSS = "\nbody.round-export { min-height: 0; padding: 40px 24px; background: var(--bg); -webkit-print-color-adjust: exact; print-color-adjust: exact; }\nbody.round-export::before { display: none; }\n.export-doc { max-width: 1065px; margin: 0 auto; }\n.export-head { padding-bottom: 20px; border-bottom: 1px solid var(--hairline-2); margin-bottom: 28px; }\n.export-from { font-size: 11px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); margin-bottom: 10px; }\n.export-title { font-size: 22px; font-weight: 650; margin: 0 0 6px; letter-spacing: -0.01em; }\n.export-meta { font-size: 13px; color: var(--muted); display: flex; gap: 14px; flex-wrap: wrap; }\n.export-meta b { color: var(--ink-2); font-weight: 600; }\n.export-section { font-size: 15px; font-weight: 650; margin: 36px 0 14px; display: flex; align-items: center; gap: 10px; break-after: avoid; }\n.export-section::after { content: \"\"; flex: 1; height: 1px; background: var(--hairline-2); }\n.export-decisions { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 13px;\n  background: var(--panel); border: 1px solid var(--hairline); border-radius: var(--r-card); overflow: hidden; }\n.export-decisions th, .export-decisions td { text-align: left; vertical-align: top; padding: 12px 16px; border-bottom: 1px solid var(--hairline); overflow-wrap: anywhere; }\n.export-decisions tr:last-child td { border-bottom: none; }\n.export-decisions th { background: var(--panel-2); font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }\n.export-decisions th:first-child { width: 40%; }\n.export-q { color: var(--ink-2); }\n.export-pick { font-weight: 650; color: var(--ink); white-space: pre-wrap; }\n.export-note { color: var(--muted); font-style: italic; white-space: pre-wrap; }\n.export-empty { color: var(--muted); }\n.export-round { gap: 16px; }\n.export-round .round-history .block, .export-round .block { background: var(--panel); }\n.export-round .folded > .fold-body { max-height: none; overflow: visible; -webkit-mask-image: none; mask-image: none; }\n.export-round .card-choice { cursor: default; opacity: 1; }\n.export-round .opt-check { display: none; }\n.export-round .card-choice.selected, .export-round .variant-card.selected { border-color: var(--good); background: var(--good-soft); box-shadow: inset 3px 0 0 var(--good); }\n.export-round .card-choice.selected .opt-label::before, .export-round .variant-card.selected .opt-label::before { content: \"\\2713  \"; color: var(--good); }\n.export-unsent-note { margin: 0 0 24px; padding: 10px 14px; font-size: 13.5px; color: var(--ink); background: var(--panel-2);\n  border: 1.5px solid var(--ink-2); border-radius: var(--r-md); }\n.export-unsent .card-choice.selected, .export-unsent .variant-card.selected { border: 1px dashed var(--ink-2); background: var(--panel-2); box-shadow: none; }\n.export-unsent .card-choice.selected .opt-label::before, .export-unsent .variant-card.selected .opt-label::before { color: var(--ink-2); }\n.export-unsent .card-choice.selected .opt-label::after, .export-unsent .variant-card.selected .opt-label::after { content: \" \\00b7  picked, unsent\"; white-space: pre;\n  font-weight: 500; color: var(--muted); }\n.export-unsent .answer-status[data-status] { background: var(--panel-2); color: var(--muted); }\n.export-unsent .answer-status[data-status]::after { content: \", unsent\"; }\n.export-round .export-text { white-space: pre-wrap; font-size: 13px; color: var(--ink); background: var(--panel-2); border: 1px solid var(--hairline);\n  border-radius: var(--r-md); padding: 12px 14px; }\n.export-round .export-note-box { font-size: 12.5px; color: var(--ink-2); background: var(--accent-soft); border: 1px solid var(--hairline);\n  border-radius: var(--r-sm); padding: 8px 12px; white-space: pre-wrap; }\n.export-round .export-note-tag { display: block; font-weight: 650; font-size: 10.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin-bottom: 3px; }\n.export-round .html-stage { max-height: none; }\n.export-round .export-missing { color: var(--muted); font-style: italic; font-size: 12.5px; }\n.export-round .comment-list { display: block; }\n.export-round .ask-question .options, .export-round .ask-question .rank-list, .export-round .ask-question .export-text { margin-top: var(--space-3); }\n.export-round .note-field { margin-top: var(--space-3); }\n.export-round pre:not(.mermaid) { height: auto !important; max-height: none; resize: none; }\n.on-paper { display: none; }\nbody.round-export:has(.export-named)::before { display: block; }\n.export-named { max-width: 1100px; }\n.export-named .export-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; margin: 0 0 8px; padding: 0 0 12px; font-size: 13px; }\n.export-named .export-from { margin: 0; }\n.export-named .export-title { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: 0; color: var(--ink-2); }\n.export-round.round-named { margin-inline: 0; gap: 0; }\n.export-round.round-named .block { background: none; }\n/* a stage's own rules cannot reach this far out, so what it draws stays inside its place */\n.export-named .stage-wrap:has(> .kit-page) { contain: layout; overflow: clip; }\n@media (max-width: 620px) { body.round-export { padding: 24px 16px; } body.round-export:has(.export-named) { padding-inline: 0; } .export-named > :not(.export-round) { margin-inline: 20px; } }\n@media print {\n:root[data-theme=\"dark\"] {\n  color-scheme: light;\n  --bg: #eef1f7;\n  --bg-tint: #f7f9fc;\n  --panel: #ffffff;\n  --panel-2: #f5f6fb;\n  --panel-3: #e2e6f0;\n  --scrollbar-hover: #c9d0e2;\n  --history-bg: rgba(255, 255, 255, 0.55);\n  --stage-bg: #e6e8ee;\n  --bg-fade-0: rgba(238, 241, 247, 0);\n  --bg-fade-80: rgba(238, 241, 247, 0.8);\n  --ink: #171c2a;\n  --ink-2: #3c4459;\n  --muted: #515c76;\n  --code-ink: #3a4c78;\n  --code-keyword: #7a3fd6;\n  --code-string: #1a7a3d;\n  --code-function: #0d6f96;\n  --code-number: #a15a00;\n  --code-comment: #5b6479;\n  --code-base: #3a4c78;\n  --hairline: rgba(0, 0, 0, 0.1);\n  --hairline-2: rgba(0, 0, 0, 0.18);\n  --accent: #3251c9;\n  --accent-hi: #2a46b8;\n  --accent-soft: rgba(50, 81, 201, 0.13);\n  --accent-glow: rgba(50, 81, 201, 0.06);\n  --accent-underline: rgba(50, 81, 201, 0.4);\n  --accent-select: rgba(50, 81, 201, 0.3);\n  --accent-ink: #f5f8ff;\n  --good: #007530;\n  --diff-add-fill: rgba(0, 117, 48, 0.12);\n  --good-soft: rgba(0, 117, 48, 0.08);\n  --warning: #805300;\n  --shade: rgba(4, 7, 12, 0.55);\n  --warning-soft: rgba(128, 83, 0, 0.12);\n  --warning-ink: #7a4a00;\n  --warning-border: rgba(128, 83, 0, 0.35);\n  --warning-border-strong: rgba(128, 83, 0, 0.45);\n  --warning-ring: rgba(128, 83, 0, 0.5);\n  --warning-fade: rgba(128, 83, 0, 0);\n  --go: #0b6a90;\n  --go-soft: rgba(13, 111, 150, 0.12);\n  --go-glow: rgba(13, 111, 150, 0.16);\n  --land: #6539c4;\n  --land-soft: rgba(105, 65, 198, 0.11);\n  --land-glow: rgba(105, 65, 198, 0.15);\n  --ask: #f1bb4f;\n  --ask-ink: #2b1d00;\n  --critical: #b81b1b;\n  --critical-soft: rgba(184, 27, 27, 0.08);\n  --critical-border: rgba(184, 27, 27, 0.25);\n  --diff-del-fill: rgba(184, 27, 27, 0.12);\n  --shadow-1: 0 1px 2px rgba(16, 24, 40, 0.06);\n  --shadow-2: 0 6px 20px -6px rgba(16, 24, 40, 0.12);\n  --ring: 0 0 0 3px rgba(50, 81, 201, 0.28);\n}\n  .on-screen { display: none; }\n  .on-paper { display: block; }\n  body.round-export::before, body.round-export:has(.export-named)::before { display: none; }\n  .export-round details::details-content { display: block; content-visibility: visible; height: auto; }\n  body.round-export { padding: 0; background: #fff; }\n  .export-unsent-note { break-after: avoid; }\n  .export-round .block { box-shadow: none; }\n  .export-round .block, .export-round .question-block, .export-round .card-choice, .export-round .opt-code, .export-round .variant-card,\n  .export-round .stage-wrap, .export-round pre.mermaid, .export-round .comment-item, .export-decisions tr,\n  .export-round p, .export-round li, .export-round tr, .export-round .export-text, .export-round .export-note-box { break-inside: avoid; }\n  .export-named .block:has(> .stage-wrap > .kit-page), .export-named .stage-wrap:has(> .kit-page) { break-inside: auto; }\n  .export-round .card-head, .export-round .question-prompt, .export-round .card-choice:has(+ .opt-code), .export-round .ask-picture-name { break-after: avoid; }\n  .export-round pre.mermaid svg { max-height: 960px; }\n  .export-round pre:not(.mermaid) { height: auto !important; max-height: none; overflow: visible; white-space: pre-wrap; overflow-wrap: anywhere; }\n  .export-round .stage-wrap { container-type: inline-size; }\n  .export-round .export-frame { break-inside: avoid; }\n  @supports (width: 1cqw) and (rotate: atan2(1px, 1px)) {\n    .export-round .export-fit { --export-fit: min(var(--export-scale), tan(atan2(100cqw, var(--export-w))));\n      height: calc(var(--export-h) * var(--export-fit)); overflow: hidden; }\n    .export-round .export-fit > iframe.html-stage { width: var(--export-w); max-width: none;\n      transform: scale(var(--export-fit)); transform-origin: 0 0; }\n  }\n}\n";
+  var EXPORT_CSS = "\nbody.round-export { min-height: 0; padding: 40px 24px; background: var(--bg); -webkit-print-color-adjust: exact; print-color-adjust: exact; }\nbody.round-export::before { display: none; }\n.export-doc { max-width: 1065px; margin: 0 auto; }\n.export-head { padding-bottom: 20px; border-bottom: 1px solid var(--hairline-2); margin-bottom: 28px; }\n.export-from { font-size: 11px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); margin-bottom: 10px; }\n.export-title { font-size: 22px; font-weight: 650; margin: 0 0 6px; letter-spacing: -0.01em; }\n.export-meta { font-size: 13px; color: var(--muted); display: flex; gap: 14px; flex-wrap: wrap; }\n.export-meta b { color: var(--ink-2); font-weight: 600; }\n.export-section { font-size: 15px; font-weight: 650; margin: 36px 0 14px; display: flex; align-items: center; gap: 10px; break-after: avoid; }\n.export-section::after { content: \"\"; flex: 1; height: 1px; background: var(--hairline-2); }\n.export-decisions { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 13px;\n  background: var(--panel); border: 1px solid var(--hairline); border-radius: var(--r-card); overflow: hidden; }\n.export-decisions th, .export-decisions td { text-align: left; vertical-align: top; padding: 12px 16px; border-bottom: 1px solid var(--hairline); overflow-wrap: anywhere; }\n.export-decisions tr:last-child td { border-bottom: none; }\n.export-decisions th { background: var(--panel-2); font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }\n.export-decisions th:first-child { width: 40%; }\n.export-q { color: var(--ink-2); }\n.export-pick { font-weight: 650; color: var(--ink); white-space: pre-wrap; }\n.export-note { color: var(--muted); font-style: italic; white-space: pre-wrap; }\n.export-empty { color: var(--muted); }\n.export-round { gap: 16px; }\n.export-round .round-history .block, .export-round .block { background: var(--panel); }\n.export-round .folded > .fold-body { max-height: none; overflow: visible; -webkit-mask-image: none; mask-image: none; }\n.export-round .card-choice { cursor: default; opacity: 1; }\n.export-round .opt-check { display: none; }\n.export-round .card-choice.selected, .export-round .variant-card.selected { border-color: var(--good); background: var(--good-soft); box-shadow: inset 3px 0 0 var(--good); }\n.export-round .card-choice.selected .opt-label::before, .export-round .variant-card.selected .opt-label::before { content: \"\\2713  \"; color: var(--good); }\n.export-unsent-note { margin: 0 0 24px; padding: 10px 14px; font-size: 13.5px; color: var(--ink); background: var(--panel-2);\n  border: 1.5px solid var(--ink-2); border-radius: var(--r-md); }\n.export-unsent .card-choice.selected, .export-unsent .variant-card.selected { border: 1px dashed var(--ink-2); background: var(--panel-2); box-shadow: none; }\n.export-unsent .card-choice.selected .opt-label::before, .export-unsent .variant-card.selected .opt-label::before { color: var(--ink-2); }\n.export-unsent .card-choice.selected .opt-label::after, .export-unsent .variant-card.selected .opt-label::after { content: \" \\00b7  picked, unsent\"; white-space: pre;\n  font-weight: 500; color: var(--muted); }\n.export-unsent .answer-status[data-status] { background: var(--panel-2); color: var(--muted); }\n.export-unsent .answer-status[data-status]::after { content: \", unsent\"; }\n.export-round .export-text { white-space: pre-wrap; font-size: 13px; color: var(--ink); background: var(--panel-2); border: 1px solid var(--hairline);\n  border-radius: var(--r-md); padding: 12px 14px; }\n.export-round .export-note-box { font-size: 12.5px; color: var(--ink-2); background: var(--accent-soft); border: 1px solid var(--hairline);\n  border-radius: var(--r-sm); padding: 8px 12px; white-space: pre-wrap; }\n.export-round .export-note-tag { display: block; font-weight: 650; font-size: 10.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin-bottom: 3px; }\n.export-round .html-stage { max-height: none; }\n.export-round .export-missing { color: var(--muted); font-style: italic; font-size: 12.5px; }\n.export-round .comment-list { display: block; }\n.export-round .ask-question .options, .export-round .ask-question .rank-list, .export-round .ask-question .export-text { margin-top: var(--space-3); }\n.export-round .note-field { margin-top: var(--space-3); }\n.export-round pre:not(.mermaid) { height: auto !important; max-height: none; resize: none; }\n.on-paper { display: none; }\nbody.round-export:has(.export-named)::before { display: block; }\n.export-named { max-width: 1100px; }\n.export-named .export-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; margin: 0 0 8px; padding: 0 0 12px; font-size: 13px; }\n.export-named .export-from { margin: 0; }\n.export-named .export-title { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: 0; color: var(--ink-2); }\n.export-round.round-named { margin-inline: 0; gap: 0; }\n.export-round.round-named .block { background: none; }\n/* a stage's own rules cannot reach this far out, so what it draws stays inside its place */\n.export-named .stage-wrap:has(> .kit-page) { contain: layout; overflow: clip; }\n@media (max-width: 620px) { body.round-export { padding: 24px 16px; } body.round-export:has(.export-named) { padding-inline: 0; } .export-named > :not(.export-round) { margin-inline: 20px; } }\n@media print {\n:root[data-theme=\"dark\"] {\n  color-scheme: light;\n  --bg: #eef1f7;\n  --bg-tint: #f7f9fc;\n  --panel: #ffffff;\n  --panel-2: #f5f6fb;\n  --panel-3: #e2e6f0;\n  --scrollbar-hover: #c9d0e2;\n  --history-bg: rgba(255, 255, 255, 0.55);\n  --stage-bg: #e6e8ee;\n  --bg-fade-0: rgba(238, 241, 247, 0);\n  --ink: #171c2a;\n  --ink-2: #3c4459;\n  --muted: #515c76;\n  --code-ink: #3a4c78;\n  --code-keyword: #7a3fd6;\n  --code-string: #1a7a3d;\n  --code-function: #0d6f96;\n  --code-number: #a15a00;\n  --code-comment: #5b6479;\n  --code-base: #3a4c78;\n  --hairline: rgba(0, 0, 0, 0.1);\n  --hairline-2: rgba(0, 0, 0, 0.18);\n  --accent: #3251c9;\n  --accent-hi: #2a46b8;\n  --accent-soft: rgba(50, 81, 201, 0.13);\n  --accent-glow: rgba(50, 81, 201, 0.06);\n  --accent-underline: rgba(50, 81, 201, 0.4);\n  --accent-select: rgba(50, 81, 201, 0.3);\n  --accent-ink: #f5f8ff;\n  --good: #007530;\n  --diff-add-fill: rgba(0, 117, 48, 0.12);\n  --good-soft: rgba(0, 117, 48, 0.08);\n  --warning: #805300;\n  --shade: rgba(4, 7, 12, 0.55);\n  --warning-soft: rgba(128, 83, 0, 0.12);\n  --warning-ink: #7a4a00;\n  --warning-border: rgba(128, 83, 0, 0.35);\n  --warning-border-strong: rgba(128, 83, 0, 0.45);\n  --warning-ring: rgba(128, 83, 0, 0.5);\n  --warning-fade: rgba(128, 83, 0, 0);\n  --go: #0b6a90;\n  --go-soft: rgba(13, 111, 150, 0.12);\n  --go-glow: rgba(13, 111, 150, 0.16);\n  --land: #6539c4;\n  --land-soft: rgba(105, 65, 198, 0.11);\n  --land-glow: rgba(105, 65, 198, 0.15);\n  --ask: #f1bb4f;\n  --ask-ink: #2b1d00;\n  --critical: #b81b1b;\n  --critical-soft: rgba(184, 27, 27, 0.08);\n  --critical-border: rgba(184, 27, 27, 0.25);\n  --diff-del-fill: rgba(184, 27, 27, 0.12);\n  --shadow-1: 0 1px 2px rgba(16, 24, 40, 0.06);\n  --shadow-2: 0 6px 20px -6px rgba(16, 24, 40, 0.12);\n  --ring: 0 0 0 3px rgba(50, 81, 201, 0.28);\n}\n  .on-screen { display: none; }\n  .on-paper { display: block; }\n  body.round-export::before, body.round-export:has(.export-named)::before { display: none; }\n  .export-round details::details-content { display: block; content-visibility: visible; height: auto; }\n  body.round-export { padding: 0; background: #fff; }\n  .export-unsent-note { break-after: avoid; }\n  .export-round .block { box-shadow: none; }\n  .export-round .block, .export-round .question-block, .export-round .card-choice, .export-round .opt-code, .export-round .variant-card,\n  .export-round .stage-wrap, .export-round pre.mermaid, .export-round .comment-item, .export-decisions tr,\n  .export-round p, .export-round li, .export-round tr, .export-round .export-text, .export-round .export-note-box { break-inside: avoid; }\n  .export-named .block:has(> .stage-wrap > .kit-page), .export-named .stage-wrap:has(> .kit-page) { break-inside: auto; }\n  .export-round .card-head, .export-round .question-prompt, .export-round .card-choice:has(+ .opt-code), .export-round .ask-picture-name { break-after: avoid; }\n  .export-round pre.mermaid svg { max-height: 960px; }\n  .export-round pre:not(.mermaid) { height: auto !important; max-height: none; overflow: visible; white-space: pre-wrap; overflow-wrap: anywhere; }\n  .export-round .stage-wrap { container-type: inline-size; }\n  .export-round .export-frame { break-inside: avoid; }\n  @supports (width: 1cqw) and (rotate: atan2(1px, 1px)) {\n    .export-round .export-fit { --export-fit: min(var(--export-scale), tan(atan2(100cqw, var(--export-w))));\n      height: calc(var(--export-h) * var(--export-fit)); overflow: hidden; }\n    .export-round .export-fit > iframe.html-stage { width: var(--export-w); max-width: none;\n      transform: scale(var(--export-fit)); transform-origin: 0 0; }\n  }\n}\n";
   var EXPORT_MERMAID_VARS = {"light":{"darkMode":false,"background":"transparent","fontFamily":"Inter, -apple-system, BlinkMacSystemFont, system-ui, sans-serif","fontSize":"13px","primaryColor":"#f5f6fb","primaryTextColor":"#171c2a","primaryBorderColor":"#3251c9","secondaryColor":"#e2e6f0","tertiaryColor":"#ffffff","lineColor":"#515c76","textColor":"#3c4459","mainBkg":"#f5f6fb","nodeBorder":"#3251c9","clusterBkg":"rgba(50, 81, 201, 0.06)","clusterBorder":"rgba(0, 0, 0, 0.18)","edgeLabelBackground":"#ffffff"},"dark":{"darkMode":true,"background":"transparent","fontFamily":"Inter, -apple-system, BlinkMacSystemFont, system-ui, sans-serif","fontSize":"13px","primaryColor":"#18202f","primaryTextColor":"#eaeef6","primaryBorderColor":"#7c9cff","secondaryColor":"#1e2839","tertiaryColor":"#131a27","lineColor":"#8690a2","textColor":"#b6bfd0","mainBkg":"#18202f","nodeBorder":"#7c9cff","clusterBkg":"rgba(124, 156, 255, 0.06)","clusterBorder":"rgba(255, 255, 255, 0.14)","edgeLabelBackground":"#131a27"}};
   var decisionRows = function decisionRows(questions, answers) {
   return (questions || []).map(function (q) {
@@ -7774,17 +7739,6 @@
     return outstanding;
   }
 
-  /** Best-known answer to "is the round's own closing rail on screen right now" --
-   * written ONLY by setupSendBarDock's own IntersectionObserver callback, below,
-   * the exact signal that already docks the send bar (one IntersectionObserver
-   * on the closing rail drives both, so the two can never disagree and no
-   * scroll handler is introduced). Defaults to false -- "the rail is not on screen" -- matching
-   * setupSendBarDock's own pre-report default (no '.docked' class until an
-   * intersection actually arrives) and its "no IntersectionObserver at all"
-   * fallback (the bar stays permanently floating): both are exactly the state
-   * this pill assumes too until told otherwise. */
-  var railIntersecting = false;
-
   /** The pill's own count and label, reusing outstandingBlocks -- the send guard's
    * own single source of truth for what is still outstanding (the
    * count "reaches zero exactly when the send guard would no longer arm" for a
@@ -7801,7 +7755,7 @@
     if (!questionsLeftPill) return;
     var count = outstandingBlocks().length;
     questionsLeftPill.textContent = count + (count === 1 ? ' question left' : ' questions left');
-    questionsLeftPill.classList.toggle('visible', count > 0 && !railIntersecting);
+    questionsLeftPill.classList.toggle('visible', count > 0);
     var total = pageQuestionBlocks().length;
     var asks = total > 0 && askPage.asks(roundSectionEl(currentRound));
     askPage.refresh();
@@ -8189,27 +8143,16 @@
     // under a reviewer who was still scrolled into the artifact and had not
     // flipped anywhere.
     //
-    // refreshCondenseChrome, not refreshStageChrome directly: a flip can land
-    // on either board type, and refreshStageChrome
-    // alone now only ever answers for a page board -- it deliberately leaves an
-    // ordinary board's own '--stage-p' untouched (see its own comment) so a
-    // stray stage message cannot fight the document-scroll-driven value. Landing
-    // on an ordinary board therefore needs refreshDocumentScrollChrome called
-    // instead, or the header would keep whatever condense state the PREVIOUS
-    // (page-board) page had earned, floating a pill over a column that has
-    // nothing to do with it.
-    refreshCondenseChrome();
-    // The band belongs to the page just flipped TO, same reasoning as
-    // refreshCondenseChrome just above: a page board arriving here needs its
+    refreshStageChrome();
+    // The band belongs to the page just flipped TO, as the chrome above does: a page board arriving here needs its
     // stage topped up, and a round that isn't one is simply ignored by
     // reportStageBand's own page-board gate.
     reportStageBand();
     // The arriving page's end is watched from here, unseen until it reports.
-    if (flipped) { railIntersecting = false; setupSendBarDock(); }
+    if (flipped) setupSendBarDock();
     updateQuestionsLeftPill();
     refreshPins(document);
-    // On disk the read-only banner stands over the header, which would half condense with it
-    // scrolled away.
+    // On disk the read-only banner stands over the header, and is part of the page's top.
     var top = readonly || askPage.asks(section) ? document.querySelector('div.board-shell') : section;
     if (scroll !== false && top && top.scrollIntoView) top.scrollIntoView({ block: 'start' });
   }
@@ -8640,14 +8583,7 @@
    * elements on the page changes exactly when the set of '.round' sections
    * does -- a round arriving over SSE adds one, a round collapsing into history
    * (markRoundHistory) removes one. No '.round-end' at all (every round sent,
-   * nothing left to reach) leaves the bar in its ordinary floating state.
-   *
-   * This is also the pill's own
-   * signal now: one IntersectionObserver on the closing rail drives both, so
-   * the two can never disagree and no scroll handler is introduced. railIntersecting
-   * (above) is written ONLY here, and updateQuestionsLeftPill is called on every
-   * branch that changes what it should read -- never a second, independent
-   * observer, which is the whole point. */
+   * nothing left to reach) leaves the bar in its ordinary floating state. */
   function setupSendBarDock() {
     if (readonly) return;
     if (!sendBar) return;
@@ -8655,7 +8591,7 @@
     if (sendBarDockObserver) sendBarDockObserver.disconnect();
     var page = roundSectionEl(currentRound);
     var rail = page ? page.querySelector('.round-end') : null;
-    if (!rail) { sendBar.classList.remove('docked'); railIntersecting = false; updateQuestionsLeftPill(); return; }
+    if (!rail) { sendBar.classList.remove('docked'); return; }
     // The viewport's bottom strip is not free space: '.send-bar' is sticky at
     // 'bottom: 0' and drawn over it, so a default-margin observer flips
     // 'docked' the instant the rail's first pixel enters the viewport -- while
@@ -8673,10 +8609,7 @@
     var barHeight = sendBarDockHeight = Math.round(sendBar.getBoundingClientRect().height);
     sendBarDockObserver = new IntersectionObserver(function (entries) {
       var entry = entries[0];
-      var intersecting = !!entry && entry.isIntersecting;
-      sendBar.classList.toggle('docked', intersecting);
-      railIntersecting = intersecting;
-      updateQuestionsLeftPill();
+      sendBar.classList.toggle('docked', !!entry && entry.isIntersecting);
     }, { rootMargin: '0px 0px -' + barHeight + 'px 0px' });
     sendBarDockObserver.observe(rail);
   }
