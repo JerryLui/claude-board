@@ -159,6 +159,9 @@ const TEXT_SITES = [
   ['--critical', '--critical-soft'],
   // `.comment-item .comment-lost` -- comment-item's own --panel-2 background.
   ['--critical', '--panel-2'],
+  // A mission's state on the Boards view.
+  ['--warning', '--bg'],
+  ['--critical', '--bg'],
   // A filled track stop's icon (src/track-bar.mjs): `.track-stop.reads-you` on --warning,
   // `.track-stop.reads-done` on --good.
   ['--panel', '--warning'],

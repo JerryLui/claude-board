@@ -110,7 +110,7 @@ function themeToggleEl(document) {
   // --- the index page, using storage the BOARD page wrote -- the half
   // a board-only test would miss.
   check('theme: the index page, loaded fresh from the SAME storage a board page wrote, also comes up data-theme="light" before any click', () => {
-    const idxHtml = renderIndexPage({ threads: [] });
+    const idxHtml = renderIndexPage();
     const idxDoc = loadBoard(idxHtml, { protocol: 'http:', storage, script: themeBootScript, finish: true });
     assert.equal(idxDoc.documentElement.getAttribute('data-theme'), 'light');
     const idxBtn = themeToggleEl(idxDoc);
@@ -149,7 +149,7 @@ check('board page: the real themeBootScript text appears before the stylesheet l
 });
 
 check('index page: the real themeBootScript text appears before the stylesheet link and before <body>', () => {
-  const html = renderIndexPage({ threads: [] });
+  const html = renderIndexPage();
   const scriptIdx = html.indexOf(themeBootScript);
   const styleIdx = html.indexOf('<link rel="stylesheet"');
   const bodyIdx = html.indexOf('<body');

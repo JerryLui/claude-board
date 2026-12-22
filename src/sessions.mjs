@@ -28,7 +28,7 @@
 
 import { handStartedListed, isUtcIso, roundWantsAnswer, sameStart, sessionsMovedOn } from './missions.mjs';
 import { questionBlocks } from './badge.mjs';
-import { folderName } from './indexpage.mjs';
+import { folderName } from './boards-list.mjs';
 
 /** The interval assumed before any snapshot names one: a fresh daemon reads the watcher
  * down two of these after its start when nothing has posted. */

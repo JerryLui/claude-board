@@ -29,7 +29,8 @@ packet's `resolved`, redundant beside `lost`) is the shape of that exception.
 | `src/anchor.mjs` | element-level (`dom`/`mermaid`) anchor path and hint logic, pure. `src/ui.mjs` carries a duplicate as plain functions, since the served page has no import graph at runtime |
 | `src/resolve.mjs` | content-by-reference resolution and sha snapshotting |
 | `src/render.mjs` | board JSON -> complete HTML page (pure function) |
-| `src/indexpage.mjs` | the two home views and a mission's front page under one top bar: Flow at `/` and `/flow`, and the Boards view at `/boards`, the list of Threads and its session filter |
+| `src/indexpage.mjs` | the two home views and a mission's front page under one top bar: Flow at `/` and `/flow`, and the Boards view at `/boards` with its search |
+| `src/boards-list.mjs` | the Boards view's list: every mission, open or finished, then every board outside one, and what a search finds and shows of them (`src/index-rows.mjs` keeps its rows between polls) |
 | `src/topbar.mjs` | what the top bar says beside its switch: what only the PM can move (`onPm`), the missions an agent works on now, and Flow's lines under it |
 | `src/front-page.mjs` | a mission's front page, its parts drawn by the server and swapped by the page script as they move, its go page's first graph drawn by the page with the vendored engine; and the round a mission opens on |
 | `src/mission-acts.mjs` | what a page does to a mission's session: Stop, a comment, Check again |
@@ -828,10 +829,18 @@ is not a question block of the round being submitted is ignored server-side rath
 ```
 GET  /                             Flow, the board's home page: each open work with a track as
 GET  /flow                          one line of stops, the waits between works, what waits on
-                                    the PM. `/?q=` is a 302 to `/boards?q=`, where that filter
+                                    the PM. `/?q=` is a 302 to `/boards?q=`, where that search
                                     lives
-GET  /boards?q=                     the Boards view: the list of Threads, filtered to sessions
-                                    matching q
+GET  /boards?q=                     the Boards view, in four groups: what waits on the PM, the
+                                    other open missions, the finished ones (each `/flow`
+                                    leaves out) newest first with the day they finished, and
+                                    every board no mission links. A mission is one line
+                                    however many boards it links, with its go page and its
+                                    latest landing. `q` keeps the lines `/api/search` finds a
+                                    board of, or whose mission title or key, folder or session
+                                    id holds it, and each shows what matched: a go page or a
+                                    landing first, then another round's title, then what is
+                                    written on a board, under the lines a name matched
 GET  /track/:key                    opens a mission: a 302 to the round that has waited longest
                                     on the PM, over every board it links, while the mission
                                     reads needs-you by a round, else to its front page
@@ -919,14 +928,17 @@ POST /api/board/:id/activity        { round } -> { round, awaitDeadline, moved }
                                     durable itself, but a report that the reviewer has
                                     returned withdraws the stranded banner recorded on that
                                     board and opens its return gate
-GET  /api/index/rows?q=             -> { html }: the index's thread rows, filtered by the
-                                    same q, and nothing else -- no page, no styles, no
-                                    board content. What an open index fetches on its own
-                                    fifteen-second tick, and again on a `waiting` push over
-                                    the daemon-wide stream (ADR 77, amended by 87), to
+GET  /api/index/rows?q=             -> { html }: the Boards view's lines for the same q, and
+                                    nothing else -- no page, no styles. What an open Boards
+                                    view fetches on its own fifteen-second tick, and again on
+                                    a `waiting` or `missions` push over the daemon-wide stream (ADR 77, amended by 87), to
                                     patch the list in place; the rows are rendered by the
                                     same function `GET /boards` uses, so the two cannot drift
-GET  /api/search?q=                 archive search
+GET  /api/search?q=                 archive search -> { results: [{ boardId, thread, cwd, title,
+                                    kind, text, at, round?, url }] }, newest first, `kind`
+                                    the thing that matched: `title` (the board's), `go`,
+                                    `landing` or `round` (a round's title), `question`,
+                                    `option`, `answer`, `note` or `comment`
 GET  /api/waiting                   every round in the store with an OPEN WAIT (not merely
                                     unanswered, and not "stranded") ->
                                     { waiting: [{ boardId, thread, title, round, url }],

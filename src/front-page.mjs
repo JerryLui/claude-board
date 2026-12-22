@@ -17,12 +17,6 @@ const trackStops = makeTrackStops();
 const { esc } = trackStops;
 const missionFacts = makeMissionFacts(HANG_OUTCOMES, esc);
 
-/** The round opening `view` goes to: of its `pages`, which `missionPages` answers, the one that
- * has waited longest on the PM, or null while the mission does not wait on a round. */
-export function openingRound(view, pages) {
-  return view.view === 'needs-you' && view.waiting ? pages.rounds.find(r => r.waiting) ?? null : null;
-}
-
 const GRAPH_TAG = /<!--[\s\S]*?(?:-->|$)|<(script|style)(?![\w-])[\s\S]*?(?:<\/\1|$)|<(\/?[a-z][\w-]*)(?![\w-])((?:"[^"]*"|'[^']*'|[^><"'])*)>/gi;
 
 /** The first graph drawn in an html stage: the source in its first `mermaid` element, named

@@ -252,9 +252,9 @@ control, and its comments come back in that same call. If the cap runs out first
 anything typed and not yet sent is filed to the board and reaches whichever agent asks
 next.
 
-`http://127.0.0.1:7391/boards` lists every thread with its rounds-left count, filtered
-by title, project folder or thread id. Searching *inside* archived boards is
-`GET /api/search?q=`.
+`http://127.0.0.1:7391/boards` lists every mission, open or finished, and every board outside
+one. Its search finds a mission, a go page or a landing by name, and what was asked, answered
+or commented on any board. `GET /api/search?q=` answers the same as JSON, board by board.
 
 Content blocks reference a file rather than quoting it, and the daemon snapshots the
 file at post time. A reference that does not resolve refuses the post; so does a diagram that

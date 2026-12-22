@@ -37,11 +37,12 @@ import path from 'node:path';
 import http from 'node:http';
 import { SECRET_HEADER } from '../src/secret.mjs';
 import { startServer } from '../src/server.mjs';
-import { renderFlowPage, buildThreadIndex, renderThreadRows } from '../src/indexpage.mjs';
+import { renderFlowPage } from '../src/indexpage.mjs';
+import { boardsLines, renderBoardsList } from '../src/boards-list.mjs';
 import { HANG_OUTCOMES } from '../src/missions.mjs';
 import { makeMissionFacts } from '../src/mission-facts.mjs';
 import { makeTrackStops } from '../src/track-bar.mjs';
-import { boardSummaries, boardSummary } from '../src/store.mjs';
+import { boardSummaries, boardSummary, searchBoards } from '../src/store.mjs';
 import { createIndexRows } from '../src/index-rows.mjs';
 import { StandInEvent, fetchSettler, parseHTML } from './dom-stand-in.mjs';
 import { check, runMain, secretHome, writeStub, rawRequest, projectFor, pageHarness, postBoard, sleep, listBoards } from './support.mjs';
@@ -119,8 +120,8 @@ async function enablePomodoro(port) {
  * `eventSource: false` loads the page in a scope with no EventSource in it at all --
  * an older browser, and the same shape test/check-pure.mjs's narrow function-extraction
  * stand-ins run this script under. The page must still work; that is criterion 5. */
-function openIndexTab(port, { threads = [], query = '', html = null, eventSource = true } = {}) {
-  const tab = loadIndexAgainstDaemon(port, { secret: SECRET, page: { threads, query }, html, stream: eventSource, settler });
+function openIndexTab(port, { query = '', html = null, eventSource = true } = {}) {
+  const tab = loadIndexAgainstDaemon(port, { secret: SECRET, page: { query }, html, stream: eventSource, settler });
   const poll = tab.intervals.find(i => i.ms === 15000);
   assert.ok(poll, 'setup failure: the index must register a fifteen-second tick');
   return {
@@ -269,7 +270,7 @@ async function main() {
       assert.ok(filtered.html.includes('A different session'));
 
       const none = JSON.parse((await rawRequest(port, 'GET', '/api/index/rows?q=nothing-matches-this', { headers: { [SECRET_HEADER]: SECRET } })).body);
-      assert.match(none.html, /No sessions match/, 'and an empty filter says so, rather than reading as an empty store');
+      assert.match(none.html, /Nothing matches/, 'and an empty search says so, rather than reading as an empty store');
     });
 
     await check('the rows endpoint answers 401 to a caller with no credential, like the index it feeds', async () => {
@@ -328,14 +329,11 @@ async function main() {
       assert.ok(JSON.parse(bodies['/api/waiting']).waiting.some(w => w.boardId === posted.boardId && w.title === 'Renamed on disk by another writer'), 'and the waiting rows');
     });
 
-    await check('the Boards list\'s rows equal an uncached build on the same store, a thread across two boards included', async () => {
-      const first = await postBoard(port, SECRET, { title: 'One thread, first board', blocks: [QUESTION('First?')], cwd: projectFor(workDir, 'kappa') });
-      const second = await postBoard(port, SECRET, { title: 'One thread, second board', thread: first.thread, blocks: [{ kind: 'markdown', text: 'settled' }], cwd: projectFor(workDir, 'kappa') });
-      assert.notEqual(second.boardId, first.boardId, 'setup failure: two boards');
-      assert.equal(second.thread, first.thread, 'setup failure: in one thread');
-
+    await check('the Boards list\'s rows equal an uncached build on the same store', async () => {
+      await postBoard(port, SECRET, { title: 'Uncached build', blocks: [QUESTION('First?')], cwd: projectFor(workDir, 'kappa') });
       for (const query of ['', 'kappa']) {
-        const expected = renderThreadRows({ threads: buildThreadIndex(await listBoards(home)), query });
+        const summaries = boardSummaries(home);
+        const expected = renderBoardsList({ lines: boardsLines({ summaries }), query, hits: searchBoards(query, home) });
         const q = query ? `?q=${query}` : '';
         assert.equal(JSON.parse((await rawRequest(port, 'GET', `/api/index/rows${q}`, authed)).body).html, expected, `the rows endpoint, query "${query}"`);
         const page = (await rawRequest(port, 'GET', `/boards${q}`, authed)).body;
@@ -344,8 +342,6 @@ async function main() {
         assert.ok(at >= open.length, 'setup failure: the page holds its thread list');
         assert.equal(page.slice(at, at + expected.length + '\n  </div>'.length), `${expected}\n  </div>`, `the Boards list, query "${query}"`);
       }
-      const row = JSON.parse((await rawRequest(port, 'GET', '/api/index/rows?q=kappa', authed)).body).html;
-      assert.equal((row.match(/class="thread-item/g) || []).length, 1, 'the two boards are one row');
     });
 
     await check('a store that HAS changed is re-read, however cheap the unchanged case is', async () => {
@@ -366,14 +362,15 @@ async function main() {
       assert.notEqual(amended.html, added.html, 'a board rewritten in place must be picked up too');
     });
 
-    await check('the index\'s rows are built once while no board changed, and again once a board changes or a wait lapses', async () => {
+    await check('the index\'s rows are built once while no board or mission changed, and again once one changes or a wait lapses', async () => {
       let builds = 0;
-      const build = (summaries, query) => {
+      const build = opts => {
         builds += 1;
-        return renderThreadRows({ threads: buildThreadIndex(summaries), query });
+        return renderBoardsList(opts);
       };
       let clock = Date.now();
-      const rows = createIndexRows({ home, build, now: () => clock });
+      let missions = { missions: [] };
+      const rows = createIndexRows({ home, build, overview: () => missions, now: () => clock });
       const posted = await postBoard(port, SECRET, { title: 'Counted rows', blocks: [QUESTION('Counted?')], cwd: projectFor(workDir, 'omicron') });
       const file = path.join(home, 'boards', `${posted.boardId}.json`);
       const stored = JSON.parse(readFileSync(file, 'utf8'));
@@ -383,7 +380,7 @@ async function main() {
 
       const first = rows.rows('');
       assert.equal(builds, 1, 'the first load builds');
-      assert.equal(first, renderThreadRows({ threads: buildThreadIndex(boardSummaries(home, clock)), query: '' }), 'the rows an uncached build makes');
+      assert.equal(first, renderBoardsList({ lines: boardsLines({ summaries: boardSummaries(home, clock) }), now: clock }), 'the rows an uncached build makes');
       assert.equal(rows.rows(''), first);
       assert.equal(builds, 1, 'a load with no board changed builds nothing');
       rows.rows('omicron');
@@ -406,6 +403,12 @@ async function main() {
       assert.notEqual(lapsed, live, 'the lapsed round reads settled');
       rows.rows('');
       assert.equal(builds, 4, 'and kept after it');
+
+      missions = { missions: [] };
+      rows.rows('');
+      assert.equal(builds, 5, 'built again once the missions were read again');
+      missions = null;
+      assert.ok(rows.rows('').includes('Counted rows, another'), 'missions that cannot be read leave the boards listed');
     });
 
     await check('two polls of the rows endpoint with no board changed answer the same html, a filtered poll between them included', async () => {
@@ -432,7 +435,7 @@ async function main() {
       } finally {
         chmodSync(file, mode);
       }
-      assert.deepEqual(failed, [name], 'setup: the read failed on that file');
+      assert.deepEqual([...new Set(failed)], [name], 'setup: the read failed on that file');
       assert.equal(stampOf(file), stamp, 'setup: the stamp did not move');
       assert.equal(await rowsList(posted.boardId), true, 'listed again on the next read');
       assert.ok(JSON.parse((await rawRequest(port, 'GET', '/api/waiting', authed)).body).waiting.some(w => w.boardId === posted.boardId), 'and on the waiting rows');
@@ -513,7 +516,7 @@ async function main() {
           assert.equal(await listed(), false, `${reader}: gone while it is out`);
           await backShut();
           const failed = await failedParses(async () => assert.equal(await listed(), false, `${reader}: back shut, it is read and not listed`));
-          assert.deepEqual(failed, [name], `${reader}: the store tried to read it`);
+          assert.deepEqual([...new Set(failed)], [name], `${reader}: the store tried to read it`);
         } finally {
           chmodSync(file, mode);
         }
@@ -538,7 +541,7 @@ async function main() {
       // The other status checks in this file move a row by SUBMITTING, which writes, so
       // none of them can see this.
       const posted = await postBoard(port, SECRET, { title: 'About to lapse', blocks: [QUESTION('Quickly?')], cwd: projectFor(workDir, 'theta') });
-      const tab = openIndexTab(port, { threads: [] });
+      const tab = openIndexTab(port);
       try {
         await tab.tick();
         const live = rowFor(tab.document, posted.thread);
@@ -581,7 +584,7 @@ async function main() {
     // ---------------------------------------------------------------------------------
 
     await check('criterion 9: a board posted after the page loaded appears within one tick, with no reload', async () => {
-      const tab = openIndexTab(port, { threads: [] });
+      const tab = openIndexTab(port);
       try {
         assert.equal(rows(tab.document).length, 0, 'the page was rendered against an empty list on purpose');
         await tab.tick();
@@ -608,7 +611,7 @@ async function main() {
         cwd: projectFor(workDir, 'delta'),
         wait: true,
       });
-      const tab = openIndexTab(port, { threads: [] });
+      const tab = openIndexTab(port);
       try {
         await tab.tick();
         const before = rowFor(tab.document, posted.thread);
@@ -646,7 +649,7 @@ async function main() {
         assert.equal(settled.getAttribute('data-rounds-left'), '0');
         assert.equal(settled.querySelector('.rounds-left-badge'), null, 'and the badge is gone, not reading zero');
         const earlier = groupOf(settled);
-        assert.equal(earlier.label, 'Earlier', 'the answered board moved under Earlier on the repaint');
+        assert.equal(earlier.label, 'Boards outside a mission', 'the answered board left Waiting on you on the repaint');
         assert.equal(earlier.count, earlier.lines, 'and that header counts the boards under it');
       } finally {
         tab.restoreFetch();
@@ -655,7 +658,7 @@ async function main() {
 
     await check('criterion 9: a board that disappears from the store loses its row within one tick', async () => {
       const posted = await postBoard(port, SECRET, { title: 'Doomed session', blocks: [QUESTION('Briefly?')], cwd: projectFor(workDir, 'epsilon') });
-      const tab = openIndexTab(port, { threads: [] });
+      const tab = openIndexTab(port);
       try {
         await tab.tick();
         assert.ok(rowFor(tab.document, posted.thread), 'setup failure: it has to be there before it can go');
@@ -679,7 +682,7 @@ async function main() {
       // in, so it patches the OLDER rows in over the newer ones. It self-corrects on the
       // next tick, which is why this is a stale list rather than a leak -- but a stale
       // list shown for no reason is exactly what this ticket is about.
-      const tab = openIndexTab(port, { threads: [] });
+      const tab = openIndexTab(port);
       try {
         await tab.tick(); // one real poll first, so the list is populated and normal
         const outstanding = [];
@@ -701,7 +704,7 @@ async function main() {
       // only on the success path would be left set by the first network hiccup, and the
       // index would never update again -- silently, and for as long as the tab stayed
       // open. Worse than the pile-up it guards against.
-      const tab = openIndexTab(port, { threads: [] });
+      const tab = openIndexTab(port);
       try {
         const realFetch = globalThis.fetch;
         globalThis.fetch = () => Promise.reject(new Error('daemon mid-restart'));
@@ -720,7 +723,7 @@ async function main() {
       // The other half of "patch in place": most ticks change nothing, and a tick that
       // changes nothing must not touch the DOM at all -- an unconditional repaint every
       // fifteen seconds would drop a text selection the reader was in the middle of.
-      const tab = openIndexTab(port, { threads: [] });
+      const tab = openIndexTab(port);
       try {
         await tab.tick();
         const first = rows(tab.document)[0];
@@ -738,7 +741,7 @@ async function main() {
     // ---------------------------------------------------------------------------------
 
     await check('criteria 10 and 6: a live update, from the tick or from a push, preserves scroll position and whatever is typed in the search box', async () => {
-      const tab = openIndexTab(port, { threads: [] });
+      const tab = openIndexTab(port);
       try {
         await tab.tick();
         const input = tab.document.querySelector('input.search-input');
@@ -785,7 +788,7 @@ async function main() {
     await check('criterion 10: an update under an active filter keeps the filter, rather than showing everything', async () => {
       // The page was served with ?q=, so the poll has to ask for the same rows. Fetching
       // the unfiltered list would silently undo a filter the reader is looking at.
-      const tab = openIndexTab(port, { threads: [], query: 'delta' });
+      const tab = openIndexTab(port, { query: 'delta' });
       try {
         await tab.tick();
         const shown = rows(tab.document);
@@ -833,7 +836,7 @@ async function main() {
     // ---------------------------------------------------------------------------------
 
     await check('the index holds the daemon-wide stream open, and listens for exactly the events the daemon broadcasts', async () => {
-      const tab = openIndexTab(port, { threads: [] });
+      const tab = openIndexTab(port);
       try {
         assert.ok(tab.stream, 'the page must open a live connection at all -- without one it is fifteen seconds behind the menu bar');
         assert.equal(tab.stream.url, '/api/events',
@@ -847,7 +850,7 @@ async function main() {
 
     await check('criterion 1: a board posted, and then answered, reaches the list on the daemon\'s own push -- no tick', async () => {
       const wire = openWireStream(port);
-      const tab = openIndexTab(port, { threads: [] });
+      const tab = openIndexTab(port);
       try {
         await wire.connected();
         await tab.tick(); // the list starts current, so what follows can only be the push
@@ -935,7 +938,7 @@ async function main() {
       // make the REAL request (real rows, rendered at the real instant) and then park
       // the response until this check releases it. Same discipline as firing the tick by
       // hand -- the timing under test is pinned, not hoped for.
-      const tab = openIndexTab(port, { threads: [] });
+      const tab = openIndexTab(port);
       try {
         await tab.tick(); // baseline: the list is current before either board exists
         const inflight = globalThis.fetch;
@@ -967,7 +970,7 @@ async function main() {
       await rawRequest(port, 'POST', '/api/pomodoro/reset', { headers: { [SECRET_HEADER]: SECRET } });
       await enablePomodoro(port);
       const wire = openWireStream(port);
-      const tab = openIndexTab(port, { threads: [] });
+      const tab = openIndexTab(port);
       try {
         await wire.connected();
         await settle(); // the widget's own load-time fetch settles: an idle daemon
@@ -1005,7 +1008,7 @@ async function main() {
       await rawRequest(port, 'POST', '/api/pomodoro/reset', { headers: { [SECRET_HEADER]: SECRET } });
       await enablePomodoro(port);
       const wire = openWireStream(port);
-      const tab = openIndexTab(port, { threads: [] });
+      const tab = openIndexTab(port);
       try {
         await wire.connected();
         await settle();
@@ -1029,7 +1032,7 @@ async function main() {
       // browser with no EventSource in it at all, and a connection that is made and then
       // never carries a thing (a daemon that went away, a proxy that swallows the
       // stream). Neither may cost the page anything it had before.
-      const blind = openIndexTab(port, { threads: [], eventSource: false });
+      const blind = openIndexTab(port, { eventSource: false });
       try {
         assert.equal(blind.stream, null, 'setup failure: nothing may have subscribed here');
         const posted = await postBoard(port, SECRET, { title: 'No stream here', blocks: [QUESTION('Still?')], cwd: projectFor(workDir, 'lambda') });
@@ -1039,7 +1042,7 @@ async function main() {
         blind.restoreFetch();
       }
 
-      const silent = openIndexTab(port, { threads: [] });
+      const silent = openIndexTab(port);
       try {
         assert.ok(silent.stream, 'setup failure: this half is about a stream that connects and then says nothing');
         const posted = await postBoard(port, SECRET, { title: 'Silent stream', blocks: [QUESTION('Anyone?')], cwd: projectFor(workDir, 'mu') });
@@ -1132,7 +1135,7 @@ async function main() {
       // ours is what the page does when it comes back, and that is what this drives.
       await rawRequest(port, 'POST', '/api/pomodoro/reset', { headers: { [SECRET_HEADER]: SECRET } });
       await enablePomodoro(port);
-      const tab = openIndexTab(port, { threads: [] });
+      const tab = openIndexTab(port);
       try {
         await tab.tick();
         await settle();
