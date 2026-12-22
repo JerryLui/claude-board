@@ -6,7 +6,8 @@
 // stylesheet writes it as `--track-cell` and `--track-gap`, and the Flow tab's arrows are
 // drawn from it, so a step sits at the same offset in every bar. Flow's passes
 // `fold` and lays its columns by `plan`: the done steps' stack, the stops, then the "+N".
-// A linked stop names its step in `data-stop`.
+// Flow's passes `tips` too: what a stop or a fold says goes in `data-tip`, which Flow shows on
+// hover and on focus alike, in place of a `title`. A linked stop names its step in `data-stop`.
 
 export function makeTrackStops() {
   var KIND_GLYPHS = {
@@ -25,6 +26,7 @@ export function makeTrackStops() {
     link: '<path d="M6.5 9.5l3-3M7 5.2l1.3-1.3a2.4 2.4 0 013.4 3.4L10.4 8.6M9 10.8l-1.3 1.3a2.4 2.4 0 01-3.4-3.4L5.6 7.4"/>',
     unlink: '<path d="M7 5.2l1.3-1.3a2.4 2.4 0 013.4 3.4L10.4 8.6M9 10.8l-1.3 1.3a2.4 2.4 0 01-3.4-3.4L5.6 7.4M2.5 2.5l2 2M13.5 13.5l-2-2"/>',
     gone: '<rect x="3" y="5" width="10" height="8" rx="2"/><path d="M8 5V2.5M2 14L14 2"/>',
+    flag: '<path d="M4 14V2.5M4 3h8l-2 2.8 2 2.8H4"/>',
   };
   var READ_CLASS = {
     done: 'reads-done', you: 'reads-you', agent: 'reads-agent', preparing: 'reads-preparing', queued: 'reads-queued',
@@ -38,6 +40,11 @@ export function makeTrackStops() {
     clock: ['On the clock', 'clock'], held: ['Other work', 'link'], broken: ['Broken link', 'unlink'],
   };
   var LATER_CHIPS = { you: ['You, later', 'you'], agent: ['Agent, later', 'agent'], clock: ['On the clock', 'clock'], other: ['Other work', 'link'] };
+  var HELD_BY = { you: 'you', agent: 'an agent', clock: 'the clock', other: 'other work' };
+  var SAID = {
+    done: 'done', you: 'waits on you', agent: 'on it now', preparing: 'an agent prepares it', queued: 'queued', idle: 'agent idle, nothing asked',
+    nobody: 'no agent on it', held: 'waiting', clock: 'waiting', broken: 'broken link', 'to-come': 'later',
+  };
   var CELL = 34;
   var GAP = 22;
   var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -97,10 +104,15 @@ export function makeTrackStops() {
       + svg(MARK_GLYPHS[c[1]]) + esc(c[0]) + '</span>';
   }
 
+  // A step in words: its number, what it is, who holds it and how it stands.
   function stopName(step, count) {
-    var said = chipLabel(step);
-    var held = step.reads === 'held' ? wait(step) : null;
-    return 'Step ' + step.n + ' of ' + count + ': ' + step.label + ', ' + said.charAt(0).toLowerCase() + said.slice(1) + (held ? ', ' + held.text : '');
+    var on = step.reads === 'held' || step.reads === 'clock' ? wait(step) : null;
+    return 'Step ' + step.n + ' of ' + count + ': ' + step.label + ', held by ' + (HELD_BY[step.holder] || HELD_BY.other) + ', '
+      + (on ? on.text : SAID[step.reads] || SAID['to-come']);
+  }
+
+  function said(text, tips) {
+    return (tips ? ' data-tip="' : ' title="') + esc(text) + '"';
   }
 
   function href(key) {
@@ -123,14 +135,14 @@ export function makeTrackStops() {
   }
 
   // `link` is the stop's href, or `{ href, blank }`, blank opening it in a new tab.
-  function stop(step, count, current, link) {
+  function stop(step, count, current, link, tips) {
     var to = typeof link === 'string' ? { href: link } : link || { href: '' };
     var tag = to.href ? 'a' : 'span';
     return '<' + tag + ' class="track-stop ' + (READ_CLASS[step.reads] || READ_CLASS['to-come']) + ' ' + (HOLDER_CLASS[step.holder] || HOLDER_CLASS.other)
       + (current ? ' track-current' : '') + '"'
       + (to.href ? ' href="' + esc(to.href) + '"' + (to.blank ? ' target="_blank" rel="noopener noreferrer"' : '')
         + ' data-stop="' + esc(step.id) + '" aria-label="' + esc(stopName(step, count)) + '"' : '')
-      + (count ? ' title="' + esc(stopName(step, count)) + '"' : '') + '>' + readingIcon(step) + '</' + tag + '>';
+      + (count ? said(stopName(step, count), tips) : '') + '>' + readingIcon(step) + '</' + tag + '>';
   }
 
   function gap(done) {
@@ -157,7 +169,7 @@ export function makeTrackStops() {
   // past that, the ones furthest from the current step fold with the later steps, so the
   // line never outgrows `fold.max`. The stack shows whenever a step is done and holds them
   // all until `fold.open`; then the done steps nearest the current one take the room before
-  // any later step does, at most enough to keep the current step at column `fold.lead`.
+  // any later step does.
   function plan(steps, fold) {
     var done = [];
     var must = [];
@@ -175,12 +187,11 @@ export function makeTrackStops() {
     var free = room - must.length;
     var shownDone = 0;
     var shownRest = rest.length <= free ? rest.length : Math.max(0, free - 1);
-    var lead = fold.lead === undefined ? done.length : Math.min(done.length, Math.max(0, fold.lead - 1));
-    if (fold.open && lead + rest.length <= free) {
-      shownDone = lead;
+    if (fold.open && done.length + rest.length <= free) {
+      shownDone = done.length;
       shownRest = rest.length;
     } else if (fold.open) {
-      shownDone = Math.min(lead, Math.max(0, free - (rest.length ? 1 : 0)));
+      shownDone = Math.min(done.length, Math.max(0, free - (rest.length ? 1 : 0)));
       shownRest = Math.max(0, free - shownDone - 1);
     }
     var shown = {};
@@ -205,21 +216,21 @@ export function makeTrackStops() {
     return list.map(function (k) { return steps[k].id; }).join(' ');
   }
 
-  function doneFold(steps, col, fold) {
+  function doneFold(steps, col, fold, tips) {
     var count = steps.filter(function (s) { return s.reads === 'done'; }).length;
     var say = (fold.open ? 'Fold the ' : 'Show the ') + doneWords(count);
     return stack('button', count, ' type="button" data-fold="' + esc(fold.key) + '" aria-expanded="' + (fold.open ? 'true' : 'false')
-      + '" aria-label="' + esc(say) + '" title="' + esc(say) + '" data-holds="' + esc(holds(steps, col.holds)) + '"');
+      + '" aria-label="' + esc(say) + '"' + said(say, tips) + ' data-holds="' + esc(holds(steps, col.holds)) + '"');
   }
 
-  function later(steps, col) {
+  function later(steps, col, tips) {
     var names = col.holds.map(function (k) { return stopName(steps[k], steps.length); });
     var n = col.holds.length;
-    return '<span class="track-later" role="img" aria-label="' + esc(n + (n === 1 ? ' later step: ' : ' later steps: ') + names.join('; '))
-      + '" title="' + esc(names.join('\n')) + '" data-holds="' + esc(holds(steps, col.holds)) + '">+' + n + '</span>';
+    return '<span class="track-later" role="img"' + (tips ? ' tabindex="0"' : '') + ' aria-label="' + esc(n + (n === 1 ? ' later step: ' : ' later steps: ') + names.join('; '))
+      + '"' + said(names.join('\n'), tips) + ' data-holds="' + esc(holds(steps, col.holds)) + '">+' + n + '</span>';
   }
 
-  function row(steps, stopHref, fold) {
+  function row(steps, stopHref, fold, tips) {
     var count = steps.length;
     var p = fold ? plan(steps, fold) : { cols: steps.map(function (s, i) { return { kind: 'step', at: i }; }), currentAt: currentOf(steps) };
     var isDone = function (col) { return col.kind === 'step' && steps[col.at].reads === 'done'; };
@@ -227,27 +238,28 @@ export function makeTrackStops() {
     p.cols.forEach(function (col, k) {
       var before = p.cols[k - 1];
       if (k) out += gap(before.kind === 'done' || (isDone(before) && isDone(col)));
-      if (col.kind === 'done') out += doneFold(steps, col, fold);
-      else if (col.kind === 'later') out += later(steps, col);
-      else out += stop(steps[col.at], count, col.at === p.currentAt, stopHref ? stopHref(steps[col.at]) : '');
+      if (col.kind === 'done') out += doneFold(steps, col, fold, tips);
+      else if (col.kind === 'later') out += later(steps, col, tips);
+      else out += stop(steps[col.at], count, col.at === p.currentAt, stopHref ? stopHref(steps[col.at]) : '', tips);
     });
     return out;
   }
 
-  // `opts.stopHref` links each stop, else `opts.href` the whole bar; `opts.fold` as `plan` reads it.
+  // `opts.stopHref` links each stop, else `opts.href` the whole bar; `opts.fold` as `plan` reads
+  // it; `opts.tips` as the head of this file says.
   function bar(steps, opts) {
     var list = Array.isArray(steps) ? steps : [];
     var o = opts || {};
     var done = list.filter(function (s) { return s.reads === 'done'; }).length;
     var summary = done + ' of ' + list.length + ' steps done';
-    var stops = '<span class="track-row">' + row(list, o.stopHref, o.fold) + '</span>';
+    var stops = '<span class="track-row">' + row(list, o.stopHref, o.fold, o.tips) + '</span>';
     if (o.stopHref) return '<div class="track-bar" role="group" aria-label="' + esc(summary) + '">' + stops + '</div>';
     return '<a class="track-bar" href="' + esc(o.href) + '" aria-label="' + esc(summary) + '">' + stops + '</a>';
   }
 
   return {
     bar: bar, plan: plan, currentOf: currentOf, line: line, wait: wait, day: day, chip: chip, chipLabel: chipLabel, esc: esc,
-    kindIcon: kindIcon, readingIcon: readingIcon, doneStack: function (count) { return stack('span', count, ''); }, href: href, cell: CELL, gap: GAP,
+    kindIcon: kindIcon, readingIcon: readingIcon, markIcon: function (mark) { return svg(MARK_GLYPHS[mark]); }, doneStack: function (count) { return stack('span', count, ''); }, href: href, cell: CELL, gap: GAP,
     stop: function (step, count, current) { return stop(step, count, current, ''); },
   };
 }
