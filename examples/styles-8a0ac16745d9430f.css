@@ -1546,11 +1546,12 @@ body:not(.page-board) .round:not(.round-named) > .block[data-unboxed] { margin-b
 /* the action bar is the one thing that must never scroll away */
 .send-bar { position: sticky; bottom: 0; z-index: 20; margin-top: var(--space-6); padding: var(--space-4) 0;
   display: flex; align-items: center; justify-content: flex-end; gap: var(--space-3); }
-/* its ground, as wide as the window's page (the header's rule has why) and solid under the
-   whole bar: the fade that says the round runs on underneath stands above it. At the round's
-   own end (.round-end on screen, src/ui.mjs's setupSendBarDock) nothing does, and it goes. */
-.send-bar::before { top: -12px; bottom: 0; background: linear-gradient(to top, var(--bg) calc(100% - 12px), var(--bg-fade-0)); }
-.send-bar.docked::before { top: 0; background: var(--bg); }
+/* its ground, as wide as the window's page (the header's rule has why) and solid under
+   what the bar holds: the fade that says the round runs on underneath stands in its top
+   padding. At the round's own end (.round-end on screen, src/ui.mjs's setupSendBarDock)
+   nothing does, and it goes. */
+.send-bar::before { top: 0; bottom: 0; background: linear-gradient(to top, var(--bg) calc(100% - 12px), var(--bg-fade-0)); }
+.send-bar.docked::before { background: var(--bg); }
 /* the questions-left pill: a live, additive count of the open round's still-unanswered
    questions, and a press goes to the first of them. It stands in the bar, never over the
    round. Hidden by default -- no .visible class -- rather than the 'hidden' attribute
@@ -2507,7 +2508,8 @@ body:not(.page-board) .board-head::after { top: 0; bottom: 0;
   background: linear-gradient(to bottom, var(--bg) calc(100% - 8px), var(--bg-fade-0)); }
 body:not(.page-board) .board-head-ident { min-width: 0; overflow: hidden; max-width: 60vw; }
 body:not(.page-board) .board-head h1,
-body:not(.page-board) .board-head .meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body:not(.page-board) .board-head .meta { white-space: nowrap; }
+@media (max-width: 1439.98px) { body:not(.page-board) .board-head :is(h1, .meta) { overflow: hidden; text-overflow: ellipsis; } }
 /* the same divider the page-board rules draw between the theme control and
    the state label, once the state label is showing here too (see the base
    '.round-meta' rule above). */
@@ -2718,24 +2720,20 @@ body:not(.page-board) .blocks .comment-list, body:not(.page-board) .blocks .comm
      filling the window and keeps no column. */
   body:not(.page-board) .blocks, body:not(.page-board) .send-bar { max-width: var(--round-column); margin-inline: auto; }
   /* The board's title and meta line sit in the same column. The header stays
-     the shell's width, so its mark, its controls, its wash and its condensed
-     pill keep their places; the title's block alone moves, by a margin that
+     the shell's width, so its mark, its controls and its ground keep their places; the title's block alone moves, by a margin that
      carries it from the mark to the column's left edge. '100cqw' is the
      header's width, so the margin needs no measuring script; the 30px is the
      mark's own width (.back-to-index), and an archive or a page with the outline
      beside it, which hide the mark and so the gap after it, take the margin
-     without either. Both the
-     margin and the width ride '--stage-p' down to nothing as the header
-     condenses, so the pill holds the mark and the controls alone. Neither is a
-     height, so the header's box never moves (test/check-header-condense.mjs).
+     without either.
      The home page's top bar shares the header's classes and holds no round,
      so its title stays beside the mark with the view tabs after it. */
   body:not(.page-board):not(.home-page) .board-head { container-type: inline-size; }
   body:not(.page-board):not(.home-page) .board-head-ident {
-    width: var(--round-column); max-width: calc((1 - var(--stage-p)) * var(--round-column));
-    margin-left: calc((1 - var(--stage-p)) * max(0px, (100cqw - var(--round-column)) / 2 - 30px - var(--space-3))); }
+    width: var(--round-column); max-width: var(--round-column);
+    margin-left: max(0px, (100cqw - var(--round-column)) / 2 - 30px - var(--space-3)); }
   body:is(.readonly, .has-outline):not(.page-board):not(.home-page) .board-head-ident {
-    margin-left: calc((1 - var(--stage-p)) * max(0px, (100cqw - var(--round-column)) / 2)); }
+    margin-left: max(0px, (100cqw - var(--round-column)) / 2); }
   /* A question's options take the card's left half, never under 523px (the
      options column the old 1120px column gave a question beside a panel: the
      1100px card's half, with this 20px gap), its note and the Defer row on the
@@ -3033,8 +3031,9 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
   body.page-board .board-head-ident { transition: transform var(--dur) var(--ease), opacity var(--dur) var(--ease); }
   body.page-board.stage-scrolled .board-head-ident { transform: translateY(calc(-100% - var(--space-3))); opacity: 0; }
   body:not(.home-page) .board-head h1 {
-    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
     white-space: normal; overflow-wrap: anywhere; font-size: 17px; line-height: 1.3; }
+  body:not(.page-board):not(.home-page) .board-head h1 { -webkit-line-clamp: 1; }
   .send-bar .questions-left-pill.visible { display: none; }
   body:not(.home-page) .board-head .meta { display: none; }
   body:not(.home-page) .head-round { display: flex; min-width: 0; margin-top: 2px;

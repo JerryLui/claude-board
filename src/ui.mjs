@@ -1902,31 +1902,18 @@ export const ui = `
   /** How far down the window the board's page is in plain sight: the top edge
    * of the highest bottom chrome drawn over it, or the window's own bottom
    * edge with none. Each box is measured where it stands, never a copied
-   * height: the sticky send bar, the questions-left pill in it.
+   * height: the sticky send bar.
    * One the page is not showing has no box and does not count (a sent round and an archive
-   * hide the send bar, and the pill inside it).
-   *
-   * The pill is the exception to "showing". It comes and goes with the
-   * round's closing rail (setupSendBarDock), and the board move this floor is
-   * measured for can push that rail out of the window and bring the pill back
-   * over whatever was just placed there. So its place counts whenever the
-   * round has a question left, shown or not: a hidden one is shown for the
-   * length of this one measurement and put back, with no paint in between,
-   * and updateQuestionsLeftPill stays the only thing that decides it. A round
-   * with nothing left never shows it, so it never counts there. Not counted:
-   * the Notice, which floats in the pill's place for five seconds and goes. */
+   * hide it). Not counted: the Notice, which floats over
+   * the bar for five seconds and goes. */
   function boardFloor() {
     var floor = typeof window.innerHeight === 'number' ? window.innerHeight : Infinity;
     // Where a round asks, the bar stands over the page and nothing is drawn at its foot.
     if (askPage.asks(roundSectionEl(currentRound))) return floor;
-    var pill = document.querySelector('.questions-left-pill');
-    var lift = !!pill && !pill.classList.contains('visible') && outstandingBlocks().length > 0;
-    if (lift) pill.classList.add('visible');
-    qsa('.send-bar, .questions-left-pill', document).forEach(function (el) {
+    qsa('.send-bar', document).forEach(function (el) {
       var box = el.getBoundingClientRect();
       if (box && box.height > 0 && box.top < floor) floor = box.top;
     });
-    if (lift) pill.classList.remove('visible');
     return floor;
   }
 

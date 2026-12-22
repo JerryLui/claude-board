@@ -205,7 +205,7 @@ async function main() {
               scheme: document.documentElement.getAttribute('data-theme') };
           })()`);
           note(`board scrolled to ${at.scrollY}px: header ${at.header}px, ${label} under it at ${px(at.x)},${px(at.y)}`);
-          assert.ok(at.x !== null && at.inHeader, 'setup: the option lies under the header, clear of the header's controls');
+          assert.ok(at.x !== null && at.inHeader, 'setup: the option lies under the header, clear of every control in it');
           assert.equal(at.picked, false, 'setup: the option is not picked yet');
           await clickAt(tab, at);
           await clickAt(tab, at.theme);

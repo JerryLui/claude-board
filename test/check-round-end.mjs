@@ -139,7 +139,7 @@ check('the .round-end rail\'s CSS uses real design tokens (spacing/hairline), no
 // =====================================================================================
 
 check('the .send-bar.docked rule drops the gradient scrim, and draws no rule of its own', () => {
-  assert.match(styles, /\.send-bar\.docked::before \{ top: 0; background: var\(--bg\); \}/,
+  assert.match(styles, /\.send-bar\.docked::before \{ background: var\(--bg\); \}/,
     'expected the docked rule to replace the scrim with a flat ground of the bar\'s own height');
   // '.docked' means the closing rail is on screen, and the rail is already a
   // full-width line two rows up: a border here drew a second horizontal rule

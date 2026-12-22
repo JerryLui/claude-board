@@ -572,7 +572,7 @@ const phoneBody = () => ({
 });
 const CHROME_CONTROLS = ['.back-to-index', '.corner-more-btn', '#send-btn', '#discuss-btn'];
 const AT_REST = [...CHROME_CONTROLS, '.fold-toggle', 'summary', '.card-choice', '.choice-multi',
-  '.variant-card', '.rank-move', '.answer-textarea', '.note-field textarea', '.btn-defer', '.comment-btn', '.pull-out', '.stage-fold-toggle', '.questions-left-pill'];
+  '.variant-card', '.rank-move', '.answer-textarea', '.note-field textarea', '.btn-defer', '.comment-btn', '.pull-out', '.stage-fold-toggle'];
 const PRESS_ALL = sel => `[].slice.call(document.querySelectorAll(${JSON.stringify(sel)})).forEach(function (el) { el.click(); })`;
 
 async function phoneRows({ send, onEvent, cookie, home, origin, boardUrl }) {

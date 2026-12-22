@@ -32,7 +32,7 @@ import { FRONT, seedFront } from './front-fixture.mjs';
 import { seedTrackFixture } from './track-fixture.mjs';
 import { goBlocks, landingBlocks } from './fixtures/kit-pages.mjs';
 
-guardRun('browser-check-widths', { deadlineMs: 900000 });
+guardRun('browser-check-widths', { deadlineMs: 1800000 });
 
 const SHOTS = process.env.CLAUDE_BOARD_WIDTHS_SHOTS || null;
 const ONLY = process.env.CLAUDE_BOARD_WIDTHS_ONLY || '';

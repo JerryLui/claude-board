@@ -145,7 +145,7 @@ check('the header\'s ground and the send bar\'s reach both edges of what the out
   // '100vw' counts the scrollbar an ordinary board always has, and scrolls the page sideways.
   assert.match(shared || styles.match(/\.board-head::after, \.send-bar::before \{([^}]*)\}/)[1], /left: 50%; transform: translateX\(-50%\); width: calc\(var\(--doc-w, 100%\) - var\(--outline-w\)\)/);
   assert.match(rule('body:not(.page-board) .board-head::after'), /top: 0; bottom: 0;\s*background: linear-gradient\(to bottom, var\(--bg\) calc\(100% - 8px\)/, 'it fades only in the 12px under the words');
-  assert.match(rule('.send-bar::before'), /top: -12px; bottom: 0; background: linear-gradient\(to top, var\(--bg\) calc\(100% - 12px\)/, 'and the send bar\'s only above its box');
+  assert.match(rule('.send-bar::before'), /top: 0; bottom: 0; background: linear-gradient\(to top, var\(--bg\) calc\(100% - 12px\)/, 'and the send bar\'s in the 16px over its buttons');
 });
 
 finish('header-condense');
