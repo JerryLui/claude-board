@@ -66,13 +66,13 @@ import { MERMAID_ASSET } from './vendor/mermaid/index.mjs';
 import { copyText, wireCopyButtons, withCopyButtons } from './copy.mjs';
 import { openSharedStream, boardVersion, STREAM_WORKER_URL } from './stream-worker.mjs';
 import { activityMinMs } from './activity.mjs';
-import { kitFaces, STAGE_KEYS } from './kit.mjs';
+import { graphDrawing, graphInFile, GRAPH_SPACING, kitFaces, kitFile, kitFileStyle, kitPalettes, STAGE_KEYS } from './kit.mjs';
 import { joinStageMarks, stageMarksOf } from './stage-marks.mjs';
 import { showSteps, showClient, SHOW_BARS } from './show.mjs';
 import { FULL_BARS, fullSizeClient } from './full-size.mjs';
 import {
   EXPORT_CSS, PRINT_PAGE_H, decisionRows, exportDate, exportFileName, exportDocument, printScale,
-  stageOwnSource, mockDocument, STAGE_MARGIN_RESET,
+  kitPage, stageOwnSource, mockDocument, STAGE_MARGIN_RESET,
 } from './round-export.mjs';
 // The one source of truth for both image limits -- the daemon's own
 // src/images.mjs checks a submit against these same two constants, so a page
@@ -123,18 +123,19 @@ export const MERMAID_TOKEN_MAP = {
 };
 
 /** Mermaid's theme variables for a downloaded round (src/round-export.mjs):
- * mermaidThemeVariables' set, read off the light palette rather than the live
- * page, since the file is light whatever the board's theme. */
-const EXPORT_MERMAID_VARS = (() => {
+ * mermaidThemeVariables' set per theme, read off the palettes rather than the live
+ * page, since a file saved in the dark theme holds each diagram in light too, for
+ * paper. */
+const EXPORT_MERMAID_VARS = Object.fromEntries(['light', 'dark'].map(theme => {
   const vars = {
-    darkMode: false,
+    darkMode: theme === 'dark',
     background: 'transparent',
     fontFamily: 'Inter, -apple-system, BlinkMacSystemFont, system-ui, sans-serif',
     fontSize: '13px',
   };
-  for (const [key, token] of Object.entries(MERMAID_TOKEN_MAP)) vars[key] = palettes.light[token];
-  return vars;
-})();
+  for (const [key, token] of Object.entries(MERMAID_TOKEN_MAP)) vars[key] = palettes[theme][token];
+  return [theme, vars];
+}));
 
 /** Keeps `--doc-w` on the body at the window's width less its scrollbar, for the
  * header washes that run full-bleed out of a centred column (an ordinary board's
@@ -5051,9 +5052,11 @@ export const ui = `
   // The copy is the round's own markup with every control and pin taken out, its
   // answers written as text, its images inlined as data: URLs and its stages
   // script-free: each mock is its srcdoc with every script removed, in a frame
-  // sandboxed with no allow-scripts, as tall as the stage last reported itself.
-  // The file's own policy admits no script at all. Its diagrams are drawn again
-  // in the light palette, since a file is printed.
+  // sandboxed with no allow-scripts, as tall as the stage last reported itself,
+  // its diagrams drawn in it first. A named round's stage is written into the file
+  // itself, its graphs drawn every way its page draws them (kitStage). The file's
+  // own policy admits no script at all. It opens in the theme the page is read in;
+  // paper is light, so out of a dark page each diagram is drawn for both.
   //
   // A mock saved alone, from its Pull-out or as the one mock of a round drawn
   // full page, is the mock's own page instead (downloadMock): its source as its
@@ -5068,6 +5071,12 @@ export const ui = `
   var exportDocument = ${exportDocument.toString()};
   var PRINT_PAGE_H = ${PRINT_PAGE_H};
   var printScale = ${printScale.toString()};
+  var kitPage = ${kitPage.toString()};
+  var kitFileStyle = ${kitFileStyle.toString()};
+  var graphInFile = ${graphInFile.toString()};
+  var KIT_FILE = ${JSON.stringify(kitFile)};
+  var KIT_COLOURS = ${JSON.stringify(kitPalettes)};
+  var graphDraw = (${graphDrawing.toString()})(${JSON.stringify(GRAPH_SPACING)});
   var stageOwnSource = ${stageOwnSource.toString()};
   var mockDocument = ${mockDocument.toString()};
   var STAGE_MARGIN_RESET = ${JSON.stringify(STAGE_MARGIN_RESET)};
@@ -5097,11 +5106,68 @@ export const ui = `
   }
 
   // A stage's srcdoc with every script, and everything else that acts, taken out.
-  function scriptFreeHtml(html) {
+  function scriptFree(html) {
     var doc = new DOMParser().parseFromString(html, 'text/html');
     qsa('script, noscript, object, embed, base, meta[http-equiv]', doc).forEach(function (el) { el.remove(); });
     stripActiveAttributes(doc);
+    return doc;
+  }
+
+  // A mock as its still copy's srcdoc: each diagram whose source it holds drawn,
+  // in the library's own colours, since what its script would have asked for went
+  // with the script.
+  async function stillHtml(srcdoc) {
+    var doc = scriptFree(srcdoc);
+    doc.documentElement.setAttribute('data-theme', activeTheme());
+    var nodes = qsa('pre.mermaid, div.mermaid', doc);
+    var svgs = await drawForFile(nodes.map(function (n) { return { source: n.textContent, config: { startOnLoad: false } }; }));
+    nodes.forEach(function (n, i) { if (svgs[i]) n.innerHTML = svgs[i]; });
     return '<!DOCTYPE html>' + doc.documentElement.outerHTML;
+  }
+
+  // One stage of a round named 'page' as markup for the file: its page less what
+  // the board wrote around it, under the kit's rules, each graph drawn in every
+  // direction its page would try. A graph the library cannot draw stays as its
+  // source, in a box, as in a stage.
+  async function kitStage(srcdoc, page, theme) {
+    var doc = scriptFree(srcdoc);
+    qsa('style', doc).forEach(function (el, i) { if (i === 0 || el.hasAttribute('data-kit')) el.remove(); });
+    qsa('a[href]', doc).forEach(function (a) {
+      if (!/^https?:/i.test(a.getAttribute('href'))) return;
+      a.setAttribute('target', '_blank');
+      a.setAttribute('rel', 'noopener noreferrer');
+    });
+    var jobs = [];
+    var plans = qsa('pre.mermaid', doc).map(function (pre) {
+      var source = pre.textContent;
+      // The hood is one colour in both themes, and so are its graphs.
+      var hood = pre.closest('.hood');
+      var themes = theme === 'dark' && !hood ? ['dark', 'light'] : [theme];
+      var ways = graphDraw.ways(source, false);
+      var narrow = graphDraw.ways(source, true)[0];
+      return { pre: pre, ways: ways, narrow: narrow, sets: themes.map(function (t, i) {
+        var colours = Object.assign({}, KIT_COLOURS[t], hood ? KIT_COLOURS.hood : null);
+        var config = graphDraw.config(function (name) { return colours[name === '--k-node' ? (page === 'go' ? '--go-node' : '--land-node') : name] || ''; });
+        var set = { where: themes.length < 2 ? '' : i === 0 ? 'kit-screen' : 'kit-paper', jobs: {} };
+        ways.concat(narrow).forEach(function (way) {
+          if (!(way.name in set.jobs)) set.jobs[way.name] = jobs.push({ source: graphDraw.turned(source, way), config: config, kit: true }) - 1;
+        });
+        return set;
+      }) };
+    });
+    var svgs = await drawForFile(jobs);
+    plans.forEach(function (plan, g) {
+      var drawn = plan.sets.map(function (set, i) {
+        var own = {};
+        Object.keys(set.jobs).forEach(function (name) { if (svgs[set.jobs[name]]) own[name] = svgs[set.jobs[name]]; });
+        return Object.keys(own).length ? graphInFile('kit-graph-' + g + '-' + i, own, plan.ways, plan.narrow, graphDraw, set.where) : '';
+      });
+      if (!drawn[0]) { plan.pre.setAttribute('data-raw', ''); return; }
+      plan.pre.innerHTML = drawn.join('');
+      plan.pre.setAttribute('data-drawn', '');
+    });
+    var styles = qsa('style', doc.head).map(function (el) { return el.outerHTML; }).join('');
+    return kitPage(kitFileStyle(KIT_FILE, page, theme), styles + doc.body.innerHTML);
   }
 
   // 'orig' as drawn on the page, copied into 'copy' as a data: URL of its pixels.
@@ -5134,22 +5200,23 @@ export const ui = `
     copy.replaceWith(note);
   }
 
-  // Each diagram's source drawn again in the light palette, through the one
-  // queue every mermaid pass shares; null where a diagram cannot be, which
-  // keeps the copy of what the page drew.
-  function exportDiagramSvgs(nodes) {
+  // Each of 'jobs', a diagram's 'source' under 'config', drawn through the one queue
+  // every mermaid pass shares; null for one that cannot be. The library measures a
+  // label in this page, under an id src/styles.mjs knows a kit page's graph by.
+  function drawForFile(jobs) {
+    var out = jobs.map(function () { return null; });
+    if (!jobs.length) return Promise.resolve(out);
     return queueMermaidTask(async function () {
-      var out = nodes.map(function () { return null; });
-      var sources = nodes.map(function (n) { return mermaidSourceByBlock && mermaidSourceByBlock.has(n) ? mermaidSourceByBlock.get(n) : null; });
-      if (!sources.some(Boolean)) return out;
       try {
         var engine = await ensureMermaidEngine();
-        engine.initialize({ startOnLoad: false, theme: 'base', themeVariables: EXPORT_MERMAID_VARS });
-        for (var i = 0; i < sources.length; i++) {
-          if (!sources[i]) continue;
-          try { out[i] = (await engine.render('cb-export-diagram-' + (nextExportDiagramId++), sources[i])).svg; } catch (e) { out[i] = null; }
+        for (var i = 0; i < jobs.length; i++) {
+          if (!jobs[i].source) continue;
+          try {
+            engine.initialize(jobs[i].config);
+            out[i] = (await engine.render((jobs[i].kit ? 'cb-kit-diagram-' : 'cb-export-diagram-') + (nextExportDiagramId++), jobs[i].source)).svg;
+          } catch (e) { out[i] = null; }
         }
-      } catch (e) { /* no engine: the copies of what the page drew stay */ }
+      } catch (e) { /* no engine: a copy of what the page drew, or the source, stays */ }
       return out;
     });
   }
@@ -5157,6 +5224,8 @@ export const ui = `
   // The round's markup, made into the file's content. With 'only', an element
   // inside 'section', the content is that element's copy alone.
   async function exportRoundContent(section, only) {
+    var theme = activeTheme();
+    var page = section.closest('.round').getAttribute('data-page');
     if (only) only.setAttribute('data-export-only', '');
     var copy = section.cloneNode(true);
     if (only) only.removeAttribute('data-export-only');
@@ -5186,14 +5255,20 @@ export const ui = `
       p[1].replaceWith(box);
     });
 
-    frames.forEach(function (p) {
+    for (const p of frames) {
       var srcdoc = p[0].getAttribute('srcdoc');
       if (srcdoc == null) {
         var missing = document.createElement('p');
         missing.className = 'export-missing';
         missing.textContent = 'This mock was not loaded on the page, so the file does not carry it.';
         p[1].replaceWith(missing);
-        return;
+        continue;
+      }
+      if (page && p[0].hasAttribute('data-kit')) {
+        var whole = document.createElement('div');
+        whole.innerHTML = await kitStage(srcdoc, page, theme);
+        p[1].replaceWith(whole.firstElementChild);
+        continue;
       }
       var reported = p[0].__cbStageContentH;
       var height = Math.ceil(reported > 0 ? reported + STAGE_FRAME_EDGE : (p[0].getBoundingClientRect().height || 320));
@@ -5202,8 +5277,7 @@ export const ui = `
       frame.className = 'html-stage';
       frame.setAttribute('sandbox', '');
       frame.setAttribute('title', 'Mock');
-      if (p[0].hasAttribute('data-kit')) frame.setAttribute('data-kit', '');
-      frame.setAttribute('srcdoc', scriptFreeHtml(srcdoc));
+      frame.setAttribute('srcdoc', await stillHtml(srcdoc));
       frame.style.height = height + 'px';
       // A mock taller than a printed page prints at the board's width, so it lays
       // out as it was drawn, scaled into one page (EXPORT_CSS's print half). Any
@@ -5219,11 +5293,17 @@ export const ui = `
         holder.style.setProperty('--export-scale', String(scale));
       }
       p[1].replaceWith(holder);
-    });
+    }
 
-    var svgs = await exportDiagramSvgs(diagrams.map(function (p) { return p[0]; }));
+    var themes = theme === 'dark' ? ['dark', 'light'] : ['light'];
+    var svgs = await drawForFile([].concat.apply([], diagrams.map(function (p) {
+      var source = mermaidSourceByBlock && mermaidSourceByBlock.has(p[0]) ? mermaidSourceByBlock.get(p[0]) : null;
+      return themes.map(function (t) { return { source: source, config: { startOnLoad: false, theme: 'base', themeVariables: EXPORT_MERMAID_VARS[t] } }; });
+    })));
     diagrams.forEach(function (p, i) {
-      if (svgs[i]) p[1].innerHTML = svgs[i];
+      var drawn = svgs.slice(i * themes.length, (i + 1) * themes.length);
+      if (drawn.length > 1 && drawn[0] && drawn[1]) p[1].innerHTML = '<div class="on-screen">' + drawn[0] + '</div><div class="on-paper">' + drawn[1] + '</div>';
+      else if (drawn[0]) p[1].innerHTML = drawn[0];
       p[1].removeAttribute('style');
     });
 
@@ -5237,7 +5317,10 @@ export const ui = `
       while (btn.firstChild) box.appendChild(btn.firstChild);
       btn.replaceWith(box);
     });
-    qsa('details', copy).forEach(function (d) { d.setAttribute('open', ''); });
+    // A named round's folds stay as its page has them: a click opens one, and print opens all.
+    qsa(page ? 'details.strip-before-measuring' : 'details', copy).forEach(function (d) {
+      if (page) d.removeAttribute('open'); else d.setAttribute('open', '');
+    });
     qsa('.folded, .stage-folded, .stage-opened, .stage-scrolls, .strip-viewing, .strip-before-measuring', copy).forEach(function (el) {
       el.classList.remove('folded', 'stage-folded', 'stage-opened', 'stage-scrolls', 'strip-viewing', 'strip-over', 'strip-measuring', 'strip-before-measuring');
     });
@@ -5382,8 +5465,10 @@ export const ui = `
     var unsent = section.getAttribute('data-round-status') !== 'sent';
     var html = exportDocument({
       title: board.title || '',
+      theme: activeTheme(),
       roundN: n,
       roundTitle: round.title || '',
+      page: section.getAttribute('data-page'),
       unsent: unsent,
       sentDate: exportDate(round.sentAt),
       rows: decisionRows(questions, unsent ? picksSoFar(questions) : board.answers || {}),
@@ -5407,6 +5492,7 @@ export const ui = `
     var round = (board.rounds || []).find(function (r) { return r.n === n; }) || {};
     var html = exportDocument({
       title: board.title || '',
+      theme: activeTheme(),
       roundN: n,
       roundTitle: round.title || '',
       only: 'One diagram',
@@ -6918,7 +7004,9 @@ export const ui = `
     if (flipped) { railIntersecting = false; setupSendBarDock(); }
     updateQuestionsLeftPill();
     refreshPins(document);
-    var top = askPage.asks(section) ? document.querySelector('div.board-shell') : section;
+    // On disk the read-only banner stands over the header, which would half condense with it
+    // scrolled away.
+    var top = readonly || askPage.asks(section) ? document.querySelector('div.board-shell') : section;
     if (scroll !== false && top && top.scrollIntoView) top.scrollIntoView({ block: 'start' });
   }
 
