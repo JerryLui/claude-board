@@ -903,16 +903,16 @@ next page. Set `enabled` over `POST /api/pomodoro/settings` and open a new tab.
 - [A fixed flush sleep is a bet on node's loopback latency, and node 26 lost it](#a-fixed-flush-sleep-is-a-bet-on-nodes-loopback-latency-and-node-26-lost-it)
 - [A copied homebrew node binary dies before main](#a-copied-homebrew-node-binary-dies-before-main)
 - [The header checks read stylesheet text, so phone rules and safe-area insets have one shape](#the-header-checks-read-stylesheet-text-so-phone-rules-and-safe-area-insets-have-one-shape)
-- [A Missions card asserted on a live tab can be the server's](#a-missions-card-asserted-on-a-live-tab-can-be-the-servers)
+- [A Flow line asserted on a live tab can be the server's](#a-flow-line-asserted-on-a-live-tab-can-be-the-servers)
 
-### A Missions card asserted on a live tab can be the server's
+### A Flow line asserted on a live tab can be the server's
 
-`openMissionsTab` (test/check-missions-view.mjs) runs the real `indexScript` over the served
-page, and its first repaint throwing leaves every card as the server drew it: `patchMissionViews`
-swallows the error to keep the columns. So a helper `missionsParts` calls that never reached
+`openFlowTab` (test/check-missions-view.mjs) runs the real `indexScript` over the served
+page, and its first repaint throwing leaves every line as the server drew it: `patchMissionViews`
+swallows the error to keep the page. So a helper `flowParts` calls that never reached
 the page script (src/track-bar.mjs's `trackStopsScript`, spliced before it) passes every
-assertion on that tab. A check that the page script draws a card asserts a change only a
-repaint can show: write, push the stream's `missions` event, then read the card.
+assertion on that tab. A check that the page script draws a line asserts a change only a
+repaint can show: write, push the stream's `missions` event, then read the line.
 
 ### The header checks read stylesheet text, so phone rules and safe-area insets have one shape
 
@@ -2478,7 +2478,7 @@ Traps that have bitten once. A second bite moves the entry up into the section i
 - **Chrome's media emulation ignores a 'hover' feature.** Chrome 154 headless:
   `Emulation.setEmulatedMedia` with `{ name: 'hover', value: 'none' }` returns no error and
   `matchMedia('(hover: none)')` stays false. `Emulation.setTouchEmulationEnabled` with
-  `maxTouchPoints: 1` turns it true (`test/browser-check-missions.mjs`'s no-hover Stop row).
+  `maxTouchPoints: 1` turns it true.
   Assert the `matchMedia` answer as setup before believing a no-hover row.
 
 - **Deleting the last rule that reads a palette token fails the contrast suite, not the pure one.**
@@ -2503,8 +2503,7 @@ Traps that have bitten once. A second bite moves the entry up into the section i
   `Input.dispatchMouseEvent` with `button: 'left', modifiers: 2` fires `pointerdown`,
   `mousedown`, `contextmenu`, `mouseup` and never `click`, as a real Ctrl-click does on macOS;
   Cmd (4), Shift (8) and Alt (1) still fire `click`. A control that must answer a Ctrl press
-  listens for `contextmenu` with `ctrlKey` and `button === 0` (`onMissionsContextmenu`,
-  `src/indexpage.mjs`).
+  listens for `contextmenu` with `ctrlKey` and `button === 0`.
 
 - **A synthetic key with no character opens chrome://help.** Chrome 155 headless on a Mac: an
   `Input.dispatchKeyEvent` `rawKeyDown` Escape carrying a `nativeVirtualKeyCode` (27 or the Mac's
@@ -2513,8 +2512,8 @@ Traps that have bitten once. A second bite moves the entry up into the section i
   page calling `preventDefault`, it opens nothing. The tab in front blurs the driven one and
   hides it: a control shown only on `:focus-within` hides with the focus on it, and Chrome's
   focus fixup can move the focus to `body` before the window takes it back, so a focus read
-  after the press flakes (`test/browser-check-missions.mjs`'s Escape row, 2026-11-04). Send a key
-  as a Mac keyboard does, its own key code and character (`KEYS` there), and count the page
+  after the press flakes (2026-11-04). Send a key
+  as a Mac keyboard does, its own key code and character (`KEYS` in `test/browser-support.mjs`), and count the page
   targets after a press when a row reads focus.
 
 - **A stage loaded inside `withFrameClock` reports its own fixture height on every turn of the
@@ -2716,7 +2715,7 @@ Traps that have bitten once. A second bite moves the entry up into the section i
   `{"code":-32000,"message":"Not attached to an active page"}` because the page is already
   leaving, and so may a `Page.getNavigationHistory` read in the gap. Send Enter as its key-down
   alone, and tolerate that one error on the press and on the read
-  (`test/browser-check-missions.mjs`'s `landedAt`, `pressKey` and its card-click row).
+  (`test/browser-check-missions.mjs`'s `landedAt`, `test/browser-support.mjs`'s `pressKey`).
 
 - **A full-page shot of a scrolling board paints the send bar and the pager over its foot.**
   `Page.captureScreenshot` with `captureBeyondViewport` and a clip taller than the window lays the

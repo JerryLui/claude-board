@@ -27,7 +27,9 @@ packet's `resolved`, redundant beside `lost`) is the shape of that exception.
 | `src/anchor.mjs` | element-level (`dom`/`mermaid`) anchor path and hint logic, pure. `src/ui.mjs` carries a duplicate as plain functions, since the served page has no import graph at runtime |
 | `src/resolve.mjs` | content-by-reference resolution and sha snapshotting |
 | `src/render.mjs` | board JSON -> complete HTML page (pure function) |
-| `src/indexpage.mjs` | the three home views under one top bar: Missions at `/`, its columns and card buttons, Flow at `/flow`, and the Boards view at `/boards`, the list of Threads and its session filter |
+| `src/indexpage.mjs` | the two home views and a work's track page under one top bar: Flow at `/` and `/flow`, and the Boards view at `/boards`, the list of Threads and its session filter |
+| `src/topbar.mjs` | what the top bar says beside its switch: what only the PM can move (`onPm`), the missions an agent works on now, and Flow's lines under it |
+| `src/mission-acts.mjs` | what a page does to a mission's session: Stop, a comment, Check again |
 | `src/flow.mjs` | Flow's markup, drawn alike by the server and the page script: a line of stops a tracked work, the arrows between works on a fixed grid, the folds, "On you now" with its buttons and Done, "Moving without you" and "Nobody on it" |
 | `src/missions.mjs` | the missions ledger: the writable fields and their caps, the track and its steps' readings, the derived view (`view`, `live`, `actions`, `track`), the launch check and its caps, sessions, orders, board links |
 | `src/mission-watch.mjs` | the daemon's 30-second read of every mission: publishes the derived changes no write made, and speaks one batched notification a minute (ADR 128) |
@@ -797,11 +799,10 @@ is not a question block of the round being submitted is ignored server-side rath
 ## HTTP surface
 
 ```
-GET  /                             the Missions view, the board's home page (ADR 124);
-                                    `/?q=` is a 302 to `/boards?q=`, where that filter lives
-GET  /flow                          Flow: each open work with a track as one line of stops,
-                                    the waits between works, what waits on the PM; read
-                                    from the same missions as `/`, gated as `/` is
+GET  /                             Flow, the board's home page: each open work with a track as
+GET  /flow                          one line of stops, the waits between works, what waits on
+                                    the PM. `/?q=` is a 302 to `/boards?q=`, where that filter
+                                    lives
 GET  /boards?q=                     the Boards view: the list of Threads, filtered to sessions
                                     matching q
 GET  /b/:boardId                    the served page
@@ -892,13 +893,17 @@ GET  /api/search?q=                 archive search
 GET  /api/waiting                   every round in the store with an OPEN WAIT (not merely
                                     unanswered, and not "stranded") ->
                                     { waiting: [{ boardId, thread, title, round, url }],
-                                      total, now, missions?: { needsYou, working } };
+                                      total, now, missions?: { needsYou, working },
+                                      onYou?, active? };
                                     newest board first, uncapped -- a client showing only
                                     its first few owns that cap. `missions` counts the
                                     missions and tab cards needing the PM (ADR 131) and
                                     the missions working, for the
-                                    Status item's missions row; absent when the missions
-                                    read fails, never failing the list
+                                    Status item's missions row. `onYou` counts what only the
+                                    PM can move and `active` the missions a live session
+                                    works on, for the home views' top bar (`src/topbar.mjs`).
+                                    All three are absent when the missions read fails, which
+                                    never fails the list
 GET  /api/events                    SSE: the daemon-wide stream -- timer, settings,
                                     waiting-count and mission changes, for a process or page with no
                                     single board id to subscribe under
@@ -1985,7 +1990,7 @@ latest fact is neither `merged` nor `closed` (no fact yet counts as open), or a 
 `waitingOn` is no open work. With none it is listed nowhere, `all=1` included, and
 `GET /api/mission/:key` still answers it until the prune deletes it, 30 days after `retiredAt`.
 `tabs` and `watcher` are "The session routes"' below. `counts` are per `view` over the
-missions listed, each tab added to its `state`'s count as the Missions view counts its cards; `live` counts every mission holding a
+missions listed, each tab added to its `state`'s count; `live` counts every mission holding a
 live session, `working` those of them stored `working` and not `asking`, so one that reads stalled
 or works on while a reopened round is owed counts, save one whose bound session the
 watcher lists `interactive` in its own process: a tab the PM runs holds no slot (ADR 149).
@@ -2291,7 +2296,7 @@ opens = [ { kind: 'link', href, label: 'GitHub' | 'Link', host },   // its `open
           { kind: 'board', href: '/b/<board>#round:<n>', label: 'Board' } ]   // while a round is owed
 ```
 
-A step reading `you` by its link puts its work at `needs-you` on Missions and in the missions
+A step reading `you` by its link puts its work at `needs-you` on Flow and in the missions
 notification, as an owed round does, and Done (`POST /api/mission/:key/step/:id/done`, above)
 ticks it, the browser's one write to a track. The PM's current step stored waiting with no `open`
 and no round owed reads as its session does, its `reason` kept for the view to show.
@@ -2331,12 +2336,12 @@ POST /api/spin-down  { on: true | false, by? }   -> the flag as GET answers it
 on while it is on keeps the first `at` and `by`; turning it off removes the file. Any other
 field, an `on` that is not a boolean or a `by` off its shape is a 400 that writes nothing. The
 read takes the secret or the cookie; the write the secret alone. A write publishes `missions`
-on the daemon-wide stream, so an open Missions view shows the flag at once.
+on the daemon-wide stream, so an open Flow shows the flag at once.
 
 The flag reaches every session without a message of its own: `GET /api/binding` carries it as
 `spinDown: { on, at? }` whether the session is bound or not, so a successor launched or joined
 during the spin-down reads it on its first binding read, and `GET /api/missions` carries the
-same `spinDown`, which the Missions view shows as a Spin-down chip at the end of its counts row.
+same `spinDown`, which Flow shows as a line under its top bar saying merges are paused.
 
 A mission whose session ends on purpose while its work waits (a spin-down, the PM's hold, a
 date, another PR, data still to come) writes `state: 'parked'` as its last act, with
@@ -2348,7 +2353,7 @@ join moves it on as from any other state.
 ## The session routes
 
 The agent sessions running on the machine that no mission launched, reported by a session watcher
-outside the daemon and shown on the Missions view as tab cards (ADR 131). The daemon finds no
+outside the daemon and shown as tab cards (ADR 131). The daemon finds no
 session itself and reads no agent's folder: a watcher posts what it found. The list is held in
 memory only. A session's `name` (its first prompt) and a blocked job's `reason` never reach the
 store, a board or mission record, a log line or a notification, and leave with the session or a
@@ -2418,7 +2423,7 @@ pid and process start (a session resumed in its own process lists under a new id
 session is `blocked`; else `working` while busy, else `waiting`. A process start matches to the
 second. `rounds` are those rounds, `url` on the origin the request came in on. Each tab adds one to its
 `state`'s entry in `counts` (`needsYou`, `working`, `waiting`, an ended one `released`), so `/api/waiting`'s `missions`
-counts match the Missions view; the launch caps' `live` counts no tab.
+counts match `GET /api/missions`; the launch caps' `live` counts no tab.
 
 ```
 POST /api/session/:id/order          { kind: 'stop' | 'comment', text? } -> { order }
@@ -3400,7 +3405,7 @@ either `CLAUDE_BOARD_HEADLESS=1 opencode run` (OpenCode does pass its environmen
 **A background session declares itself the same way** (ADR 127): `CLAUDE_BOARD_CLIENT=background`
 is a non-empty value, so it passes the allowlist, and the shim reads that one value as nobody at
 the terminal: `ask` posts and waits as ever and opens no tab, and the round reaches the PM through
-its Banner and the Missions view. The Master Chief's launcher sets it on the sessions it starts;
+its Banner and Flow. The Master Chief's launcher sets it on the sessions it starts;
 `CLAUDE_BOARD_HEADLESS=1` still refuses over it, and a `claude -p` run without it is still refused
 by its entrypoint. Setting it makes 116's promise for the session, so an unattended run never
 carries it.

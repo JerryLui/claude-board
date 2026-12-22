@@ -1,44 +1,27 @@
-// Real-browser check for the Missions view with cards on it: the top bar lands on the same
-// pixels on `/` (cards in every column, Comment on offer) as on `/boards`; the columns
-// lay out in one row across the bar's whole content width, at 1440 and 2560 wide, light
-// and dark, with nothing scrolling sideways; every mission card at rest, a tab card's too,
-// is as tall as its own text, in a list's density, its title and one line cut short with an
-// ellipsis under one fold that shows them whole; the card's title is a real link whose box
-// covers the card under its chips and controls, so a click anywhere else on it or Enter on
-// the link opens its board, while in comment mode both open its note instead; its Stop
-// shows only on its hover or focus, on a screen with no hover always, keeps clear of a tab
-// card's key line, and takes the focus back after Keep or Escape; a retired mission with open
-// work waits, tagged Retired in a hue of its own, and one with none shows nowhere; the Boards view is one
-// grouped list at 1280, 1440 and 2560, a 38px line a board under "Waiting on you" and
-// "Earlier", the whole line a link (test/check-pure.mjs owns the filter); and Stop, pressed
-// with a real mouse, plain or with Ctrl, Shift or Alt held, asks once and then sends its
-// order, its Stop and Keep on one line, while a Cmd double-press sends one order with no
-// question; a waiting merge's card reads what it waits on, its brief's digest whole on its
-// track page, and its Merge opens the brief scrolled to its merge question with the round left
-// waiting; and on a 390px touch screen both views are one column with nothing scrolling
-// sideways and every control at least 44px, the Stop question, a card's note and the settings
-// panel too, under a top bar that scrolls away (ADR 124): the Missions, Flow and Boards switch
-// page text, the mark and ⋯ floating in the top corners, ⋯ holding Comment, the theme control,
-// the timer's switch and Settings, whose panel opens under ⋯ with the focus; at 1280 the bar
-// is as before.
+// Real-browser check for the views drawn from the missions, and for the boards list. The boards
+// list is one grouped list at 1280, 1440 and 2560, a 38px line a board under "Waiting on you" and
+// "Earlier", the whole line a link (test/check-pure.mjs owns the filter); on a 390px touch screen
+// Flow and Boards scroll nothing sideways with every control at least 44px, under a top bar that
+// scrolls away (ADR 124): the Flow and Boards switch page text, the mark and ⋯ floating in the top
+// corners, ⋯ holding Comment, the theme control, the timer's switch and Settings, whose panel
+// opens under ⋯ with the focus; at 1280 the bar is sticky and holds its controls.
 //
 // Then the track views, on a store of their own (test/track-fixture.mjs), at 1440, 2560 and
-// 390 in the light and the dark theme, a row a view and a cell: on Missions, Flow, the track
+// 390 in the light and the dark theme, a row a view and a cell: on Flow, the track
 // page and a round's page nothing scrolls sideways, every stop, chip and one line is drawn
 // inside the window, stops and chips clear 4.5:1 on their own computed background, and no two
-// readings differ by colour alone; the card's folded bar stays in its card, dropping stops into
-// its "+N", the current stop the largest, its one line "<n> of <N> · <label>, <reason>", its bar
-// a link to the track page and its title to the board, a hand-started card parked with no
-// Stop, its fold shown exactly where text is cut; the track page's head, rows, "You are here",
+// readings differ by colour alone; the track page's head, rows, "You are here",
 // dated done rows, a link to another work's step, a trackless work's fields, its labels on one
-// edge, its open rows stacked and its done rows one line on a phone; the home bar on the same pixels on `/`, `/flow` and the track page; Flow's lines,
+// edge, its open rows stacked and its done rows one line on a phone; the home bar on the same
+// pixels on `/`, `/boards` and the track page; Flow's lines,
 // lists of one item shape, arrows ending on their stops' tops and touching no other stop or
 // caption, captions centred and at most five pitches, a shared wait's line from the first
-// column, a long PR chip cut inside its card or row, labels over the arrows on the panel's
-// background, a 1480px column from 1600px, the map scrolling in its own box on a phone; the round's bar between the header and the round,
-// gone on a full-page round, the header and pager as without it; one pitch for every full bar
+// column, a long PR chip cut inside its row, labels over the arrows on the panel's
+// background, a 1480px column from 1600px, the map scrolling in its own box on a phone; the
+// round's bar between the header and the round,
+// gone on a full-page round, the header and pager as without it; one pitch for every bar
 // (56px, 44px on the round's page and the track page at 560px and under, 34px rows); chips
-// 20px tall with a 44px hit area; and a step moved through the daemon redrawing the card, the
+// 20px tall with a 44px hit area; and a step moved through the daemon redrawing the
 // track page and Flow live. At 1000px, light and dark: Flow scrolls sideways nowhere, its long
 // line folding later steps into "+N", its readings' colours as the legend's, and Enter and a
 // click on a line's stack opening and folding its done steps, a live repaint keeping them
@@ -59,15 +42,15 @@
 // Harness: test/browser-support.mjs -- the branch's own bin/daemon.mjs on a scratch port
 // and a scratch store, headless Chrome over the DevTools Protocol, with classic scrollbars
 // and with whatever the Mac draws by default (QUIRKS.md "Headless Chrome's scrollbars
-// follow the Mac's Show scroll bars setting"). A live session is this process's own pid.
+// follow the Mac's Show scroll bars setting").
 
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { sessionToken } from '../src/secret.mjs';
-import { deadPid, runMain, skipFile, sleep } from './support.mjs';
+import { runMain, skipFile, sleep } from './support.mjs';
 import { LONG_REPO, seedTrackFixture, SHARED_WAIT, TRACK_KEYS } from './track-fixture.mjs';
 import {
-  assertPhone, CHROME, clickAt, FIXED_TOP_EXPR, getJson, guardRun, hitBox, measureTab, openPhone, openTab, phoneFaults, postJson, pressKey, row,
+  assertPhone, CHROME, clickAt, FIXED_TOP_EXPR, guardRun, hitBox, measureTab, openPhone, openTab, phoneFaults, postJson, pressKey, row,
   startScratchDaemon, withChrome,
 } from './browser-support.mjs';
 
@@ -77,26 +60,11 @@ const WIDTHS = [1440, 2560];
 const HEIGHT = 900;
 const THEMES = ['light', 'dark'];
 const BOARDS = 14; // enough rows that the boards list scrolls at HEIGHT
-const COLUMNS = ['needs-you', 'working', 'waiting', 'parked', 'stalled', 'released'];
 const NARROW = 1280; // the Boards view is measured here too, so it is checked at every width
 const LINE = 38; // a board's line on the Boards view
-const LONG = 'LONG_CARD'; // every field at the store's longest
-const LONG_TAB = 'tab:tab-long'; // a tab card with its name and blocked reason at their longest (ADR 131)
-// The lines each long field stops at, and the class that draws it: a card shows its title and
-// one line, what it waits on, else what is next.
-const CUTS = { title: ['b.mission-title', 2], 'one line': ['span.mission-line-text', 2] };
-const TITLE_ONLY = 'TITLE_ONLY'; // a title and its key line, nothing else
-const ASKING_TAB = 'tab:tab-asking'; // a tab card with a round waiting, so a link over its key line
-const RETIRED = 'RETIRED_BATCH'; // retired with open work: under Waiting, tagged Retired (ADR 147)
-const RETIRED_DONE = 'RETIRED_IMPORT'; // retired with none: on no column
 const words = (n, seed) => Array.from({ length: n }, (_, i) => `${seed}${i}`).join(' ');
 const longText = (max, seed) => words(200, seed).slice(0, max);
 const LONG_BOARD = longText(400, 'boardtitle'); // a board title far wider than its line
-// A waiting merge's summary: the landing brief's digest, at the store's longest.
-const DIGEST = ('Adds the vendor column to the Models page and its dashboard. Criteria 1 to 6 met; proof: the service and admin '
-  + 'checks green on both heads, the dashboard read live at 1440 and 1920. The merge asks you to merge service #1874 and then admin #312, '
-  + 'with no release steps.').slice(0, 280);
-
 guardRun('browser-check-missions', { deadlineMs: 540000 });
 
 const px = n => `${Math.round(n * 100) / 100}px`;
@@ -107,94 +75,10 @@ const MEASURE_EXPR = `(function () {
     var r = el.getBoundingClientRect();
     return { left: r.left, top: r.top, width: r.width, height: r.height };
   }
-  function box(sel) { return rect(document.querySelector(sel)); }
   var bar = document.querySelector('header.board-head');
-  var cs = bar ? getComputedStyle(bar) : null;
-  var parts = {
-    bar: box('header.board-head'),
-    mark: box('header.board-head a.back-to-index'),
-    title: box('header.board-head h1'),
-    'timer': box('header.board-head div#pomodoro-widget'),
-    'Comment': box('header.board-head button#comment-mode-toggle'),
-    'theme': box('header.board-head button#theme-toggle'),
-    'waiting count': box('header.board-head span#waiting-count'),
-  };
-  [].slice.call(document.querySelectorAll('a.view-tab')).forEach(function (t) {
-    parts['tab ' + t.textContent.replace(/\\d+ waiting$/, '').trim()] = rect(t);
-  });
-  var cols = {};
-  [].slice.call(document.querySelectorAll('section.mission-col')).forEach(function (c) {
-    cols[c.getAttribute('data-col')] = Object.assign(rect(c), { cards: c.querySelectorAll('article.mission-card').length });
-  });
-  var cards = [].slice.call(document.querySelectorAll('article.mission-card')).map(function (c) {
-    var list = [].slice.call(c.parentNode.children);
-    var fold = c.querySelector('details.mission-more');
-    var s = getComputedStyle(c);
-    var r = c.getBoundingClientRect();
-    // The last child the card lays out, and how far its bottom sits above the card's padding edge.
-    var flow = [].slice.call(c.children).filter(function (k) {
-      var ks = getComputedStyle(k);
-      return ks.position !== 'absolute' && ks.display !== 'none';
-    });
-    var last = flow[flow.length - 1];
-    var title = c.querySelector('b.mission-title');
-    var ident = c.querySelector('span.mission-key');
-    var stop = c.querySelector('button.mission-stop');
-    var link = c.querySelector('a.mission-link');
-    // What a press lands on at the card's corners, inside its border.
-    var corners = link ? [[r.left + 3, r.top + 3], [r.right - 3, r.bottom - 3], [r.left + 3, r.bottom - 3]].map(function (p) {
-      var hit = document.elementFromPoint(p[0], p[1]);
-      return hit && hit.closest('a.mission-link') === link;
-    }) : null;
-    return Object.assign(rect(c), { key: c.getAttribute('data-mission-key'), index: list.indexOf(c),
-      col: c.closest('section.mission-col').getAttribute('data-col'),
-      fold: fold ? getComputedStyle(fold).display : null,
-      footGap: r.bottom - parseFloat(s.borderBottomWidth) - parseFloat(s.paddingBottom) - last.getBoundingClientRect().bottom,
-      pad: s.paddingTop + ' ' + s.paddingRight + ' ' + s.paddingBottom + ' ' + s.paddingLeft,
-      radius: s.borderRadius, shadow: s.boxShadow,
-      title: title ? getComputedStyle(title).fontSize + ' ' + getComputedStyle(title).fontWeight : null,
-      ident: ident ? getComputedStyle(ident).fontSize : null,
-      stop: stop ? getComputedStyle(stop).visibility : null,
-      link: link ? link.getAttribute('href') : null, corners: corners,
-      keyClear: stop && ident && !c.querySelector('.mission-age') ? stop.getBoundingClientRect().left - ident.getBoundingClientRect().right : null,
-      openButtons: [].slice.call(c.querySelectorAll('a, button')).filter(function (b) { return /Open (board|round)/.test(b.textContent); }).length });
-  });
-  var tags = [].slice.call(document.querySelectorAll('article.mission-card:not(.tab-card) span.mission-tag')).map(function (t) {
-    var ts = getComputedStyle(t);
-    return { key: t.closest('article.mission-card').getAttribute('data-mission-key'), text: t.textContent,
-      col: t.closest('section.mission-col').getAttribute('data-col'), height: t.getBoundingClientRect().height,
-      color: ts.color, border: ts.borderTopColor };
-  });
-  var merge = document.querySelector('article.mission-card[data-mission-key="MODEL_MAP"]');
-  var mergeLine = merge && merge.querySelector('a.mission-line');
-  var long = document.querySelector('article.mission-card[data-mission-key=${JSON.stringify(LONG)}]');
-  var longTab = document.querySelector('article.mission-card[data-mission-key=${JSON.stringify(LONG_TAB)}]');
-  var tabCuts = {};
-  [['title', 'b.mission-title'], ['reason', 'p.mission-summary']].forEach(function (e) {
-    var el = longTab && longTab.querySelector(e[1]);
-    if (!el) return;
-    var s = getComputedStyle(el);
-    tabCuts[e[0]] = { clamp: s.webkitLineClamp, lineHeight: parseFloat(s.lineHeight), client: el.clientHeight, scroll: el.scrollHeight };
-  });
-  var cuts = {};
-  ${JSON.stringify(Object.entries(CUTS))}.forEach(function (e) {
-    var el = long && long.querySelector(e[1][0]);
-    if (!el) return;
-    var s = getComputedStyle(el);
-    cuts[e[0]] = { clamp: s.webkitLineClamp, lineHeight: parseFloat(s.lineHeight), client: el.clientHeight, scroll: el.scrollHeight };
-  });
+  var cs = getComputedStyle(bar);
   return {
-    parts: parts,
-    content: bar ? { left: bar.getBoundingClientRect().left + parseFloat(cs.paddingLeft), width: bar.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) } : null,
-    cols: cols,
-    cards: cards,
-    tags: tags,
-    cuts: cuts,
-    merge: merge ? { line: mergeLine && mergeLine.textContent, summaries: merge.querySelectorAll('p.mission-summary').length,
-      text: merge.textContent } : null,
-    longFolds: long ? long.querySelectorAll('details.mission-more').length : 0,
-    tabCuts: tabCuts,
-    longTabFolds: longTab ? longTab.querySelectorAll('details.mission-more').length : 0,
+    content: { left: bar.getBoundingClientRect().left + parseFloat(cs.paddingLeft), width: bar.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) },
     boardList: (function () {
       var lists = document.querySelectorAll('div.thread-list');
       if (!lists.length) return null;
@@ -213,17 +97,9 @@ const MEASURE_EXPR = `(function () {
         longTitle: long ? { whiteSpace: ls.whiteSpace, textOverflow: ls.textOverflow, lineHeight: parseFloat(ls.lineHeight), height: long.getBoundingClientRect().height, client: long.clientWidth, scroll: long.scrollWidth } : null,
       };
     })(),
-    commentOn: !!document.querySelector('button#comment-mode-toggle:not([disabled])'),
-    background: getComputedStyle(document.body).backgroundColor,
     docW: document.documentElement.clientWidth,
     scrollW: document.documentElement.scrollWidth,
   };
-})()`;
-
-/** A track page's Summary: its text and whether any of it is cut. */
-const DIGEST_EXPR = `(function () {
-  var dd = document.querySelector('section#track-page .track-fact[data-fact="summary"] dd');
-  return { digest: dd ? { text: dd.textContent, client: dd.clientHeight, scroll: dd.scrollHeight } : null };
 })()`;
 
 /** A tab at `width` x HEIGHT under `theme`, held still on MEASURE_EXPR (openTab's options). */
@@ -249,10 +125,10 @@ async function press(tab, selector, modifiers = 0, times = 1) {
   }
 }
 
-/** The path and fragment the tab's top frame has gone to once it leaves `from` (the Missions
- * page, `/`, unless named), or `from` when it has not left within five seconds. A read that
+/** The path and fragment the tab's top frame has gone to once it leaves `from`,
+ * or `from` when it has not left within five seconds. A read that
  * lands mid-swap ("Not attached to an active page") is read again. */
-async function landedAt(tab, from = '/') {
+async function landedAt(tab, from) {
   let path = from;
   for (let i = 0; i < 100 && path === from; i++) {
     try {
@@ -282,14 +158,7 @@ async function readUntil(tab, expr) {
   return value;
 }
 
-/** The stop orders `key`'s card has sent from this tab, once every request the press
- * started, and the repaint after it, has landed (openTab's `quiet`). */
-async function ordersSent(tab, key) {
-  await tab.quiet();
-  return tab.evalPage(`window.__cbNet.requests.filter(function (r) { return r === 'POST /api/mission/${key}/order'; }).length`);
-}
-
-/** A home view's top: its bar, the Missions, Flow and Boards switch, the corner buttons, whether
+/** A home view's top: its bar, the Flow and Boards switch, the corner buttons, whether
  * the bar's own timer, Comment and theme controls are drawn, and every fixed element in
  * its first 60px. */
 const HOME_TOP_EXPR = `(function () {
@@ -315,7 +184,7 @@ const HOME_TOP_EXPR = `(function () {
 })()`;
 
 /** The ⋯ menu on a home view: open or not, its items as a screen reader is offered them,
- * the settings panel's box, where the focus is, the theme and comment mode. */
+ * the settings panel's box, where the focus is and the theme. */
 const HOME_MENU_EXPR = `(function () {
   var menu = document.querySelector('div.corner-menu');
   var form = document.querySelector('form#pomodoro-settings-form');
@@ -336,7 +205,6 @@ const HOME_MENU_EXPR = `(function () {
     focus: focus === more ? 'more' : focus ? focus.tagName.toLowerCase() : null,
     focusInPanel: !!focus && form.contains(focus),
     theme: document.documentElement.getAttribute('data-theme') || 'system',
-    commenting: document.body.classList.contains('comment-mode'),
   };
 })()`;
 
@@ -351,89 +219,9 @@ async function main() {
     }
     await post('/api/board', { title: LONG_BOARD, blocks: [{ kind: 'markdown', text: 'A title wider than its line' }] });
     await post('/api/board', { title: 'Invoice reminders: notes', blocks: [{ kind: 'markdown', text: 'Settled, beside the waiting grill board' }] });
-    const live = async (key, fields) => {
-      await post(`/api/mission/${key}`, { phase: 'direct', state: 'working', ...fields });
-      await post(`/api/mission/${key}/session`, { pid: process.pid, id: `sess-${key}` });
-    };
-    await live('INVOICE_REMINDERS', { title: 'Invoice reminder emails', phase: 'grill', summary: 'Grill closed, spec ready' });
-    await post('/api/board', { title: 'Invoice reminders: grill', mission: 'INVOICE_REMINDERS', wait: true, blocks: [
+    await post('/api/board', { title: 'Invoice reminders: grill', wait: true, blocks: [
       { kind: 'question', prompt: 'Fire /direct on the spec?', widget: 'single', action: 'fire', options: [{ label: 'Fire' }, { label: 'Not yet' }] },
     ] });
-    await live('MODEL_MAP', { title: 'Model vendors dashboard', phase: 'landing', summary: DIGEST, waitingOn: 'your merge yes', prs: [
-      { repo: 'service', number: 1874, url: 'https://github.com/o/service/pull/1874', state: 'green' },
-      { repo: 'admin', number: 312, url: 'https://github.com/o/admin/pull/312', state: 'green' },
-    ] });
-    // The landing brief: a first round, then the round whose merge question sits under
-    // cards taller than the screen, so landing at the question is a scroll away from the top.
-    const brief = await post('/api/board', { title: 'Model vendors: merge', mission: 'MODEL_MAP', blocks: [{ kind: 'markdown', text: 'Build notes' }] });
-    await post('/api/board', { boardId: brief.boardId, blocks: [
-      ...[1, 2, 3].map(n => ({ kind: 'markdown', text: `## Criterion ${n}\n\n${words(400, `proof${n}-`)}` })),
-      { kind: 'question', prompt: 'Merge both PRs?', widget: 'single', action: 'merge', options: [{ label: 'Merge' }, { label: 'Hold' }] },
-    ] });
-    // A board after the merge round: the card still opens the round waiting on the PM.
-    await post('/api/board', { title: 'Model vendors: notes', mission: 'MODEL_MAP', blocks: [{ kind: 'markdown', text: 'Notes' }] });
-    await live('FILETYPE_FOLLOWUP', { title: 'File types, part 2', summary: 'Wave 2 of 3, 4 owners', next: 'wave 3',
-      prs: [{ repo: 'service', number: 1866, url: 'https://github.com/o/service/pull/1866', state: 'draft' },
-        { repo: 'admin', number: 77, url: 'admin#77', state: 'draft' }] });
-    await post('/api/board', { title: 'File types: wave 2', mission: 'FILETYPE_FOLLOWUP', blocks: [{ kind: 'markdown', text: 'Wave 2' }] });
-    await live(TITLE_ONLY, { title: 'Release notes' });
-    await live('ANNOUNCEMENTS', { title: 'In-app announcements', summary: 'Wave 1 of 2, 3 owners' });
-    await live('BANK_EXPORT', { title: 'Bank export', summary: 'Wave 1 of 1, 1 owner' });
-    await post('/api/board', { title: 'Bank export: plan', mission: 'BANK_EXPORT', blocks: [{ kind: 'markdown', text: 'Plan' }] });
-    await post('/api/mission/SCHEDULED', { title: 'Scheduled steps', phase: 'landing', state: 'waiting', waitingOn: 'checks on service #1880' });
-    await post('/api/mission/PAGE_READ_ROLLOUT', { title: 'Page reading rollout', phase: 'direct', state: 'queued', next: 'starts when a slot frees' });
-    await post('/api/mission/SMALL_FIXES', { title: 'Security small fixes', phase: 'direct', state: 'working', summary: 'Silent since its last step' });
-    await post('/api/mission/SMALL_FIXES/session', { pid: await deadPid() });
-    await post('/api/mission/ROLES_PERMISSIONS', { title: 'Roles and permissions', phase: 'direct', state: 'working' });
-    await post('/api/mission/ROLES_PERMISSIONS/session', { pid: await deadPid() });
-    await post('/api/mission/ROLES_PERMISSIONS', { state: 'parked', waitingOn: 'PostgreSQL lands', next: 'start ROLES_PERMISSIONS' });
-    await post(`/api/mission/${LONG}`, { title: longText(200, 'title'), phase: 'direct', state: 'waiting',
-      summary: longText(280, 'summary'), waitingOn: longText(280, 'waiting'), next: longText(280, 'next') });
-    await post('/api/mission/ESTATE_GOLDENS', { title: 'Estate case goldens', phase: 'landing', state: 'released', summary: 'Released, nothing left',
-      prs: [{ repo: 'service', number: 1862, url: 'https://github.com/o/service/pull/1862', state: 'merged' }] });
-    // A board for the released mission, so a card with no Stop still opens one.
-    await post('/api/board', { title: 'Estate goldens: notes', mission: 'ESTATE_GOLDENS', blocks: [{ kind: 'markdown', text: 'Notes' }] });
-    // Retired (ADR 147), each with a round still asking and its session gone: one with a PR
-    // open and a release step waiting, under Waiting tagged Retired; one with neither, on no column.
-    for (const [key, next] of [[RETIRED, 'release: reinstall the board on both Macs'], [RETIRED_DONE, 'nothing']]) {
-      await post(`/api/mission/${key}`, { title: key === RETIRED ? 'Board batch' : 'Old import', phase: 'landing', state: 'working', next,
-        waitingOn: 'round 3', retiredAt: '2026-11-03T15:45:01Z', prs: [{ repo: 'claude-board', number: 12, url: 'https://github.com/o/claude-board/pull/12' }] });
-      await post(`/api/mission/${key}/session`, { pid: await deadPid() });
-      await post(`/api/mission/${key}/facts`, { prs: [{ repo: 'claude-board', number: 12, state: key === RETIRED ? 'open' : 'merged', head: 'abc1234' }] });
-      await post('/api/board', { title: `${key}: round 3`, mission: key, blocks: [
-        { kind: 'question', prompt: 'Import the old cases?', widget: 'single', options: [{ label: 'Yes' }, { label: 'No' }] },
-      ] });
-    }
-
-    const tabSession = (id, fields) => ({ id, pid: null, procStart: null, kind: 'interactive', jobId: null, cwd: '/Users/pm/work/tab-repo',
-      login: '/Users/pm/.claude-a', name: null, status: 'busy', reason: null, ...fields });
-    await post('/api/sessions', { intervalMs: 600000, sessions: [
-      tabSession('tab-long', { kind: 'bg', jobId: 'job-long', name: longText(200, 'tabname'), status: 'blocked', reason: longText(300, 'reason'),
-        cwd: `/Users/pm/work/${'a-folder-name-wider-than-its-line-'.repeat(4)}` }),
-      tabSession('tab-short', { pid: 61002, procStart: '2026-10-29T11:10:15Z', name: '/grill' }),
-      tabSession(ASKING_TAB.slice(4), { pid: 61003, procStart: '2026-10-29T11:12:00Z', name: '/review', login: '/Users/pm/.claude-b', cwd: '/Users/pm/work/asking-repo' }),
-    ] });
-    // A round asked from that tab, so its card links to it.
-    const asked = await post('/api/board', { title: 'Asked from a tab', session: { pid: 61003, procStart: '2026-10-29T11:12:00Z' }, blocks: [
-      { kind: 'question', prompt: 'Which way?', widget: 'single', options: [{ label: 'This way' }, { label: 'That way' }] },
-    ] });
-
-    const counts = Object.fromEntries(COLUMNS.map(c => [c, 0]));
-    const overview = await getJson(`${origin}/api/missions`, daemon.secret);
-    for (const m of overview.missions) counts[m.view === 'queued' ? 'waiting' : m.view] += 1;
-    for (const t of overview.tabs) counts[t.state] += 1;
-    assert.deepEqual(overview.tabs.map(t => `${t.id} ${t.state}`).sort(), ['tab-asking needs-you', 'tab-long needs-you', 'tab-short working'], 'setup: every tab listed');
-    const byKey = Object.fromEntries(overview.missions.map(m => [m.key, m]));
-    // Where a click on a card lands: the round waiting on the PM, else the latest board.
-    const target = {
-      MODEL_MAP: `/b/${byKey.MODEL_MAP.waiting.board}#round:${byKey.MODEL_MAP.waiting.round}`,
-      FILETYPE_FOLLOWUP: `/b/${byKey.FILETYPE_FOLLOWUP.boards.at(-1).id}`,
-      [ASKING_TAB]: `/b/${asked.boardId}`,
-    };
-    assert.deepEqual([byKey.MODEL_MAP.waiting.board, byKey.MODEL_MAP.waiting.round], [byKey.MODEL_MAP.actions[0].board, 2], 'setup: MODEL_MAP waits on its merge round, round 2');
-    assert.notEqual(byKey.MODEL_MAP.waiting.board, byKey.MODEL_MAP.boards.at(-1).id, 'setup: MODEL_MAP posted a board after its merge round');
-    // The cards Stop is offered on: a live session with no stop on its way, and every tab.
-    const stoppable = [...overview.missions.filter(m => m.live).map(m => m.key), ...overview.tabs.map(t => `tab:${t.id}`)].sort();
 
     for (const [mode, classicScrollbars] of [['classic scrollbars', true], ['default scrollbars', false]]) {
       await withChrome({ tag: 'cb-missions', classicScrollbars }, async ({ send, onEvent }) => {
@@ -442,175 +230,13 @@ async function main() {
         const narrow = {};
         for (const width of WIDTHS) {
           for (const theme of THEMES) {
-            at[`${width} ${theme}`] = {
-              missions: await measureTab(send, onEvent, `${origin}/`, cookie, tabAt(width, theme)),
-              boards: await measureTab(send, onEvent, `${origin}/boards`, cookie, tabAt(width, theme)),
-              track: await measureTab(send, onEvent, `${origin}/track/MODEL_MAP`, cookie, { width, height: HEIGHT, theme, expr: DIGEST_EXPR }),
-            };
+            at[`${width} ${theme}`] = await measureTab(send, onEvent, `${origin}/boards`, cookie, tabAt(width, theme));
           }
         }
         for (const theme of THEMES) narrow[theme] = await measureTab(send, onEvent, `${origin}/boards`, cookie, tabAt(NARROW, theme));
 
-        for (const width of WIDTHS) {
-          await row(`${mode}, setup at ${width}px: light and dark differ, every column holds its cards, Comment is on offer`, note => {
-            const light = at[`${width} light`];
-            const dark = at[`${width} dark`];
-            note(`background light ${light.missions.background}, dark ${dark.missions.background}`);
-            assert.notEqual(light.missions.background, dark.missions.background);
-            for (const m of [light, dark]) {
-              assert.deepEqual(Object.keys(m.missions.cols), COLUMNS, 'the six columns, in state order, and no other');
-              assert.deepEqual(Object.fromEntries(COLUMNS.map(c => [c, m.missions.cols[c]?.cards])), counts);
-              assert.equal(m.missions.commentOn, true);
-            }
-          });
-        }
-
-        for (const [key, m] of Object.entries(at)) {
-          await row(`${mode}, at ${key}: every box in the top bar is the same on Missions with cards and on Boards`, note => {
-            const wrong = [];
-            for (const [name, b] of Object.entries(m.missions.parts)) {
-              assert.ok(b && b.width > 0, `setup: ${name} found on Missions`);
-              const o = m.boards.parts[name];
-              const line = `${name}: ${px(b.left)},${px(b.top)} ${px(b.width)}x${px(b.height)}`;
-              note(line);
-              if (!o || ['left', 'top', 'width', 'height'].some(k => Math.abs(o[k] - b[k]) > 0.01)) {
-                wrong.push(`${line} on Missions, ${o ? `${px(o.left)},${px(o.top)} ${px(o.width)}x${px(o.height)}` : 'missing'} on Boards`);
-              }
-            }
-            assert.deepEqual(Object.keys(m.boards.parts).sort(), Object.keys(m.missions.parts).sort());
-            assert.deepEqual(wrong, []);
-          });
-
-          await row(`${mode}, at ${key}: the six columns sit in one row across the bar's content width`, note => {
-            const { content, cols } = m.missions;
-            const boxes = COLUMNS.map(c => cols[c]);
-            note(`bar content ${px(content.left)} + ${px(content.width)}; columns ${boxes.map(b => `${px(b.left)}+${px(b.width)}`).join(', ')}`);
-            for (const b of boxes) {
-              assert.ok(Math.abs(b.top - boxes[0].top) <= 0.5, 'one row');
-              assert.ok(Math.abs(b.width - boxes[0].width) <= 0.5, 'equal widths');
-              assert.ok(b.width >= 200, 'at least 200px each');
-            }
-            for (let i = 1; i < boxes.length; i++) assert.ok(boxes[i].left > boxes[i - 1].left + boxes[i - 1].width, 'in state order, apart');
-            assert.ok(Math.abs(boxes[0].left - content.left) <= 0.5, 'the first starts where the bar\'s content does');
-            const last = boxes[boxes.length - 1];
-            assert.ok(Math.abs(last.left + last.width - (content.left + content.width)) <= 0.5, 'the last ends where it does');
-          });
-        }
-
-        for (const [key, m] of Object.entries(at)) {
-          await row(`${mode}, at ${key}: every mission card and tab card is as tall as its own text, 6px apart in its column`, note => {
-            const { cards } = m.missions;
-            const long = cards.find(c => c.key === LONG);
-            const short = cards.find(c => c.key === TITLE_ONLY);
-            assert.ok(long && short, 'setup: the long and the title-only cards are on the page');
-            note(`title-only ${px(short.height)}, long ${px(long.height)}; foot gaps ${[...new Set(cards.map(c => px(c.footGap)))].join(', ')}`);
-            assert.ok(short.height < long.height, 'a title-only card is shorter than one with every field');
-            assert.deepEqual(cards.filter(c => Math.abs(c.footGap) > 1).map(c => `${c.key} ${px(c.footGap)}`), [],
-              'no card has room between its last line and its foot');
-            const apart = [];
-            for (const col of COLUMNS) {
-              const list = cards.filter(c => c.col === col).sort((a, b) => a.index - b.index);
-              for (let i = 1; i < list.length; i++) apart.push(`${list[i].key} ${px(list[i].top - list[i - 1].top - list[i - 1].height)}`);
-            }
-            note(`apart: ${apart.join(', ')}`);
-            assert.ok(apart.length > 0, 'setup: a column holds two cards');
-            assert.deepEqual(apart.filter(a => a.split(' ')[1] !== '6px'), []);
-          });
-
-          await row(`${mode}, at ${key}: every card is padded 10 by 12 with 8px corners and no shadow, its title 13px medium, its key line 12px, no Open board button`, note => {
-            const { cards } = m.missions;
-            note(`${cards[0].pad}, ${cards[0].radius}, ${cards[0].shadow}, title ${cards[0].title}, key line ${cards[0].ident}`);
-            const wrong = cards.filter(c => c.pad !== '10px 12px 10px 12px' || c.radius !== '8px' || c.shadow !== 'none'
-              || c.title !== '13px 500' || (c.ident !== null && c.ident !== '12px') || c.openButtons !== 0);
-            assert.deepEqual(wrong.map(c => `${c.key}: ${c.pad}, ${c.radius}, ${c.shadow}, ${c.title}, ${c.ident}, ${c.openButtons} open buttons`), []);
-          });
-
-          await row(`${mode}, at ${key}: Stop is offered only where a session can be stopped, and hidden at rest`, note => {
-            const { cards } = m.missions;
-            const offered = cards.filter(c => c.stop !== null);
-            note(`Stop on ${offered.length} of ${cards.length} cards: ${[...new Set(offered.map(c => c.stop))].join(', ')}`);
-            assert.deepEqual(offered.map(c => c.key).sort(), stoppable);
-            assert.deepEqual(offered.filter(c => c.stop !== 'hidden').map(c => c.key), []);
-          });
-
-          await row(`${mode}, at ${key}: a card with a board has a real link to it, and a press at the card's corners lands on that link`, note => {
-            const { cards } = m.missions;
-            note(`MODEL_MAP links ${cards.find(c => c.key === 'MODEL_MAP').link}, FILETYPE_FOLLOWUP ${cards.find(c => c.key === 'FILETYPE_FOLLOWUP').link}`);
-            assert.equal(cards.find(c => c.key === 'MODEL_MAP').link, target.MODEL_MAP);
-            assert.equal(cards.find(c => c.key === 'FILETYPE_FOLLOWUP').link, target.FILETYPE_FOLLOWUP);
-            const linked = cards.filter(c => c.link);
-            assert.ok(linked.length >= 4, 'setup: several cards open a board');
-            assert.deepEqual(linked.filter(c => c.corners.some(hit => !hit)).map(c => `${c.key} ${c.corners}`), []);
-          });
-
-          await row(`${mode}, at ${key}: a retired mission with open work sits under Waiting, its Retired tag a chip as tall as Queued's in a hue of its own; one with none is on no column`, note => {
-            const { tags, cards } = m.missions;
-            const retired = tags.find(t => t.key === RETIRED);
-            const queued = tags.find(t => t.key === 'PAGE_READ_ROLLOUT');
-            note(`Retired ${retired && `${retired.col}, ${px(retired.height)}, ${retired.color} on ${retired.border}`}; Queued ${queued && `${px(queued.height)}, ${queued.color} on ${queued.border}`}`);
-            assert.deepEqual([retired.text, retired.col, queued.text], ['Retired', 'waiting', 'Queued']);
-            assert.equal(retired.height, queued.height);
-            assert.notEqual(retired.color, queued.color);
-            assert.notEqual(retired.border, queued.border);
-            assert.equal(cards.find(c => c.key === RETIRED_DONE), undefined);
-          });
-
-          await row(`${mode}, at ${key}: a tab card's Stop keeps clear of its key line's text`, note => {
-            const clear = m.missions.cards.filter(c => c.keyClear !== null);
-            note(clear.map(c => `${c.key} ${px(c.keyClear)}`).join(', '));
-            assert.ok(clear.some(c => c.key === LONG_TAB), 'setup: the long tab card has a key line and Stop');
-            assert.deepEqual(clear.filter(c => c.keyClear < 0).map(c => `${c.key} ${px(c.keyClear)}`), []);
-          });
-
-          await row(`${mode}, at ${key}: the long card cuts its title and its one line at two lines, with an ellipsis, under one fold`, note => {
-            const { cuts, longFolds, cards } = m.missions;
-            for (const [field, [, lines]] of Object.entries(CUTS)) {
-              const c = cuts[field];
-              assert.ok(c, `setup: the long card shows its ${field}`);
-              note(`${field}: ${px(c.client)} shown of ${px(c.scroll)}, line-clamp ${c.clamp}`);
-              assert.equal(String(c.clamp), String(lines), `${field} is clamped, which draws the ellipsis`);
-              assert.ok(Math.abs(c.client - lines * c.lineHeight) <= 1, `${field} shows ${lines} line(s)`);
-              assert.ok(c.scroll > c.client + 1, `${field} has more than it shows`);
-            }
-            assert.equal(longFolds, 1, 'one fold on the card');
-            assert.equal(cards.find(c => c.key === LONG).fold, 'block', 'the fold shows while text is cut');
-            const short = cards.find(c => c.key === 'SCHEDULED');
-            assert.equal(short.fold, 'none', 'a card whose title and one line fit shows no fold, and keeps no room for it');
-            assert.equal(cards.find(c => c.key === 'BANK_EXPORT').fold, null, 'a card with a short title and nothing for its line but Open the track has none');
-          });
-
-          await row(`${mode}, at ${key}: a waiting merge's card shows its one line, what it waits on, and none of the brief's digest, with no fold; its track page holds the digest whole as its Summary`, note => {
-            const { merge, cards } = m.missions;
-            const { digest } = m.track;
-            assert.ok(merge, 'setup: the merge card is on the page');
-            assert.ok(digest, 'setup: the track page shows its Summary');
-            note(`card line "${merge.line}"; track page Summary ${px(digest.client)} shown of ${px(digest.scroll)}`);
-            assert.equal(merge.line, 'your merge yes');
-            assert.equal(merge.summaries, 0);
-            assert.equal(merge.text.includes(DIGEST.slice(0, 60)), false, 'the digest is off the card');
-            assert.equal(cards.find(c => c.key === 'MODEL_MAP').fold, 'none', 'nothing cut, so no fold');
-            assert.equal(digest.text, DIGEST);
-            assert.ok(digest.scroll <= digest.client + 1, 'nothing of it is cut');
-          });
-
-          await row(`${mode}, at ${key}: the long tab card cuts its name and blocked reason at two lines, with an ellipsis, under one fold`, note => {
-            const { tabCuts, longTabFolds, cards } = m.missions;
-            for (const field of ['title', 'reason']) {
-              const c = tabCuts[field];
-              assert.ok(c, `setup: the long tab card shows its ${field}`);
-              note(`${field}: ${px(c.client)} shown of ${px(c.scroll)}, line-clamp ${c.clamp}`);
-              assert.equal(String(c.clamp), '2', `${field} is clamped, which draws the ellipsis`);
-              assert.ok(Math.abs(c.client - 2 * c.lineHeight) <= 1, `${field} shows 2 lines`);
-              assert.ok(c.scroll > c.client + 1, `${field} has more than it shows`);
-            }
-            assert.equal(longTabFolds, 1, 'one fold on the tab card');
-            assert.equal(cards.find(c => c.key === LONG_TAB).fold, 'block', 'the fold shows while text is cut');
-            assert.equal(cards.find(c => c.key === 'tab:tab-short').fold, null, 'a short tab card has no fold');
-          });
-        }
-
         const boardsAt = [
-          ...Object.entries(at).map(([key, m]) => [key, m.boards]),
+          ...Object.entries(at),
           ...Object.entries(narrow).map(([theme, m]) => [`${NARROW} ${theme}`, m]),
         ];
         for (const [key, m] of boardsAt) {
@@ -646,453 +272,13 @@ async function main() {
           });
         }
 
-        await row(`${mode}: no view scrolls sideways`, note => {
-          const wrong = [];
-          for (const [key, m] of Object.entries(at)) {
-            for (const view of ['missions', 'boards']) {
-              if (m[view].scrollW > m[view].docW) wrong.push(`${key} ${view}: ${m[view].scrollW}px in ${m[view].docW}px`);
-            }
-          }
-          for (const [theme, m] of Object.entries(narrow)) {
-            if (m.scrollW > m.docW) wrong.push(`${NARROW} ${theme} boards: ${m.scrollW}px in ${m.docW}px`);
-          }
-          note(`${Object.keys(at).length * 2 + Object.keys(narrow).length} pages`);
+        await row(`${mode}: the boards list scrolls sideways at no width`, note => {
+          const wrong = boardsAt.filter(([, m]) => m.scrollW > m.docW).map(([key, m]) => `${key}: ${m.scrollW}px in ${m.docW}px`);
+          note(`${boardsAt.length} pages`);
           assert.deepEqual(wrong, []);
         });
       });
     }
-
-    await withChrome({ tag: 'cb-missions-stop' }, async ({ send, onEvent }) => {
-      const cookie = sessionToken(daemon.secret);
-      await row('Stop, double-pressed with Cmd held, sends one stop order with no question, says so on the card, and opens no board', async note => {
-        const tab = await openTab(send, onEvent, `${origin}/`, cookie, tabAt(1440, 'light'));
-        try {
-          const card = 'article.mission-card[data-mission-key="BANK_EXPORT"]';
-          assert.ok(await tab.evalPage(`!!document.querySelector('${card} a.mission-link')`), 'setup: the card opens a board');
-          await tab.evalPage(`window.__opened = []; window.open = function (u) { window.__opened.push(u); return null; }`);
-          await press(tab, `${card} button.mission-stop`, 4, 2);
-          const said = await tab.until(`(document.querySelector('${card} p.mission-order') || {}).textContent`, 'the order line');
-          note(said);
-          assert.equal(said, 'Stop asked: waiting for the Master Chief to relay it');
-          assert.equal(await ordersSent(tab, 'BANK_EXPORT'), 1, 'one order left the tab for the two presses');
-          assert.equal(await tab.evalPage(`!!document.querySelector('${card} div.mission-confirm')`), false, 'no question');
-          assert.deepEqual(await tab.evalPage('window.__opened'), [], 'the second press opens no board');
-          const orders = (await getJson(`${origin}/api/mission/BANK_EXPORT`, daemon.secret)).orders;
-          note(`orders: ${orders.map(o => o.kind).join(', ')}`);
-          assert.deepEqual(orders.map(o => o.kind), ['stop']);
-        } finally {
-          await tab.close();
-        }
-      });
-
-      await row('Stop, pressed plain or with Ctrl, Shift or Alt held, only asks, and Keep shuts the question', async note => {
-        const tab = await openTab(send, onEvent, `${origin}/`, cookie, tabAt(1440, 'light'));
-        try {
-          const card = 'article.mission-card[data-mission-key="ANNOUNCEMENTS"]';
-          for (const [held, modifiers] of [['plain', 0], ['Ctrl', 2], ['Shift', 8], ['Alt', 1]]) {
-            await press(tab, `${card} button.mission-stop`, modifiers);
-            await tab.until(`!!document.querySelector('${card} div.mission-confirm')`, `the Stop question on a ${held} press`);
-            assert.equal(await ordersSent(tab, 'ANNOUNCEMENTS'), 0, `${held}: no order left the tab`);
-            assert.deepEqual((await getJson(`${origin}/api/mission/ANNOUNCEMENTS`, daemon.secret)).orders, [], `${held}: nothing is posted`);
-            await press(tab, `${card} button.mission-stop-cancel`);
-            await tab.until(`!document.querySelector('${card} div.mission-confirm')`, `Keep after a ${held} press`);
-            note(`${held}: asked, nothing posted`);
-          }
-        } finally {
-          await tab.close();
-        }
-      });
-
-      for (const width of WIDTHS) {
-        for (const theme of THEMES) {
-          await row(`Stop and Keep sit side by side on one line, at ${width}px ${theme}`, async note => {
-            const tab = await openTab(send, onEvent, `${origin}/`, cookie, tabAt(width, theme));
-            try {
-              const card = 'article.mission-card[data-mission-key="FILETYPE_FOLLOWUP"]';
-              await press(tab, `${card} button.mission-stop`);
-              const boxes = await tab.until(`(function () {
-                var stop = document.querySelector('${card} button.mission-stop-confirm');
-                var keep = document.querySelector('${card} button.mission-stop-cancel');
-                if (!stop || !keep) return null;
-                var s = stop.getBoundingClientRect(), k = keep.getBoundingClientRect();
-                return { stop: { text: stop.textContent, top: s.top, right: s.right }, keep: { text: keep.textContent, top: k.top, left: k.left } };
-              })()`, 'the Stop question');
-              note(`${boxes.stop.text} top ${px(boxes.stop.top)}, ${boxes.keep.text} top ${px(boxes.keep.top)}`);
-              assert.deepEqual([boxes.stop.text, boxes.keep.text], ['Stop', 'Keep']);
-              assert.ok(Math.abs(boxes.stop.top - boxes.keep.top) <= 2, 'one line');
-              assert.ok(boxes.keep.left > boxes.stop.right, 'Keep beside Stop, after it');
-              await press(tab, `${card} button.mission-stop-cancel`);
-            } finally {
-              await tab.close();
-            }
-          });
-        }
-      }
-
-      await row('after Keep and after Escape on the Stop question, the focus is on a visible Stop, which hides again once the focus leaves; the Tab after a card\'s one line, its last link, reaches Stop', async note => {
-        const tab = await openTab(send, onEvent, `${origin}/`, cookie, tabAt(1440, 'light'));
-        const card = 'article.mission-card[data-mission-key="FILETYPE_FOLLOWUP"]';
-        const away = () => tab.sp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 2, y: HEIGHT - 2, button: 'none', modifiers: 0, clickCount: 0 });
-        const focusOnStop = `(function () {
-          var stop = document.querySelector('${card} button.mission-stop');
-          return { on: document.activeElement === stop, seen: getComputedStyle(stop).visibility, hovered: !!document.querySelector('${card}:hover') };
-        })()`;
-        // A tab opened in front blurs this one, and Stop hides with the focus on it (QUIRKS.md
-        // "A synthetic key with no character opens chrome://help").
-        const pages = async () => (await send('Target.getTargets')).targetInfos.filter(t => t.type === 'page').length;
-        const open = await pages();
-        try {
-          for (const [how, shut] of [['Keep', async () => { await pressKey(tab, 'Tab'); await pressKey(tab, 'Enter'); }], ['Escape', () => pressKey(tab, 'Escape')]]) {
-            await press(tab, `${card} button.mission-stop`);
-            await tab.until(`document.activeElement === document.querySelector('${card} button.mission-stop-confirm')`, `the Stop question before ${how}`);
-            await away();
-            await shut();
-            await tab.until(`!document.querySelector('${card} div.mission-confirm')`, `${how} shutting the question`);
-            assert.equal(await pages(), open, `setup: ${how} opened no tab in front of this one`);
-            const after = await tab.evalPage(focusOnStop);
-            note(`${how}: focus on Stop ${after.on}, Stop ${after.seen}, card hovered ${after.hovered}`);
-            assert.deepEqual(after, { on: true, seen: 'visible', hovered: false }, `${how} hands the focus to a visible Stop`);
-            await tab.evalPage('document.activeElement.blur()');
-            assert.equal((await tab.evalPage(focusOnStop)).seen, 'hidden', `${how}: Stop hides once the focus leaves`);
-          }
-          await tab.evalPage(`document.querySelector('${card} a.mission-line').focus()`);
-          await pressKey(tab, 'Tab');
-          const next = await tab.evalPage(focusOnStop);
-          note(`Tab after the one line: focus on Stop ${next.on}, Stop ${next.seen}`);
-          assert.deepEqual([next.on, next.seen], [true, 'visible']);
-        } finally {
-          await tab.close();
-        }
-      });
-
-      await row('a repaint that replaces a card keeps the focus on its link, its one line, or its Stop, still visible', async note => {
-        const tab = await openTab(send, onEvent, `${origin}/`, cookie, tabAt(1440, 'light'));
-        const card = 'article.mission-card[data-mission-key="FILETYPE_FOLLOWUP"]';
-        try {
-          for (const [what, sel, n] of [['link', 'a.mission-link', 1], ['one line', 'a.mission-line', 2], ['Stop', 'button.mission-stop', 3]]) {
-            await tab.evalPage(`document.querySelector('${card} ${sel === 'button.mission-stop' ? 'a.mission-line' : sel}').focus()`);
-            if (sel === 'button.mission-stop') await pressKey(tab, 'Tab');
-            const was = await tab.evalPage(`document.activeElement === document.querySelector('${card} ${sel}')`);
-            assert.equal(was, true, `setup: the focus is on the card's ${what} before the repaint`);
-            const waitingOn = `checks on service #1866, repaint ${n}`;
-            await post('/api/mission/FILETYPE_FOLLOWUP', { phase: 'direct', state: 'working', waitingOn });
-            await tab.until(`(document.querySelector('${card} a.mission-line') || {}).textContent === ${JSON.stringify(waitingOn)}`, `the repaint (${what})`);
-            const after = await tab.evalPage(`(function () {
-              var el = document.querySelector('${card} ${sel}');
-              return { on: document.activeElement === el, seen: getComputedStyle(el).visibility };
-            })()`);
-            note(`${what}: focus kept ${after.on}, ${after.seen}`);
-            assert.deepEqual(after, { on: true, seen: 'visible' });
-          }
-        } finally {
-          await tab.close();
-        }
-      });
-
-      await row('on a screen with no hover, Stop shows at rest over the age, and a press on it asks rather than opening the board', async note => {
-        const tab = await openTab(send, onEvent, `${origin}/`, cookie, tabAt(1440, 'light'));
-        const card = 'article.mission-card[data-mission-key="FILETYPE_FOLLOWUP"]';
-        try {
-          // Chrome's media emulation takes no 'hover' feature; a touch screen's does.
-          await tab.sp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
-          assert.equal(await tab.evalPage(`matchMedia('(hover: none)').matches`), true, 'setup: the page reads no hover');
-          const seen = await tab.evalPage(`[].slice.call(document.querySelectorAll('article.mission-card')).filter(function (c) { return c.querySelector('button.mission-stop'); }).map(function (c) {
-            var age = c.querySelector('.mission-age');
-            return c.getAttribute('data-mission-key') + ' ' + getComputedStyle(c.querySelector('button.mission-stop')).visibility + ' ' + (age ? getComputedStyle(age).visibility : '-');
-          })`);
-          note(seen.join(', '));
-          assert.deepEqual(seen.map(line => line.split(' ').slice(1).join(' ')).filter(v => v !== 'visible hidden' && v !== 'visible -'), []);
-          await press(tab, `${card} button.mission-stop`);
-          await tab.until(`!!document.querySelector('${card} div.mission-confirm')`, 'the Stop question');
-          assert.equal(await tab.evalPage('location.pathname'), '/', 'still on Missions');
-          await press(tab, `${card} button.mission-stop-cancel`);
-        } finally {
-          await tab.close();
-        }
-      });
-
-      await row('with Comment on, Enter on a card\'s link opens its note and stays on Missions', async note => {
-        const tab = await openTab(send, onEvent, `${origin}/`, cookie, tabAt(1440, 'light'));
-        const card = 'article.mission-card[data-mission-key="MODEL_MAP"]';
-        try {
-          await press(tab, 'button#comment-mode-toggle');
-          await tab.until(`document.body.classList.contains('comment-mode')`, 'Comment on');
-          await tab.evalPage(`document.querySelector('${card} a.mission-link').focus()`);
-          await pressKey(tab, 'Enter');
-          await tab.until(`document.activeElement === document.querySelector('${card} textarea.mission-comment-text')`, 'the note, focused');
-          const landed = await landedAt(tab);
-          note(`note open, on ${landed}`);
-          assert.equal(landed, '/');
-        } finally {
-          await tab.close();
-        }
-      });
-
-      await row('a real hover on a card, with Stop or without, a link or not, shows its key line in full as a tooltip: a mission\'s exact time, a tab\'s login and folder; on a linked card the press under the age, login and folder is the link\'s own', async note => {
-        const tab = await openTab(send, onEvent, `${origin}/`, cookie, tabAt(1440, 'light'));
-        // Read now: rows before this one move some missions on.
-        const fresh = await getJson(`${origin}/api/missions`, daemon.secret);
-        const tabs = Object.fromEntries(fresh.tabs.map(t => [`tab:${t.id}`, t]));
-        const byKey = Object.fromEntries(fresh.missions.map(m => [m.key, m]));
-        // [card, the span hovered, whether the card offers Stop and a link, the lines its tooltip must hold]
-        const cases = [
-          ['FILETYPE_FOLLOWUP', '.mission-key', 'Stop, link', [`Updated ${byKey.FILETYPE_FOLLOWUP.updatedAt}`]],
-          ['ESTATE_GOLDENS', '.mission-age', 'link', [`Updated ${byKey.ESTATE_GOLDENS.updatedAt}`]],
-          ['SCHEDULED', '.mission-age', 'none', [`Updated ${byKey.SCHEDULED.updatedAt}`]],
-          ['ANNOUNCEMENTS', '.mission-key', 'Stop', [`Updated ${byKey.ANNOUNCEMENTS.updatedAt}`]],
-          [ASKING_TAB, '.tab-login', 'Stop, link', [`Login ${tabs[ASKING_TAB].login}`, `Folder ${tabs[ASKING_TAB].cwd}`]],
-          [ASKING_TAB, '.tab-folder', 'Stop, link', [`Login ${tabs[ASKING_TAB].login}`, `Folder ${tabs[ASKING_TAB].cwd}`]],
-          ['tab:tab-short', '.tab-folder', 'Stop', [`Login ${tabs['tab:tab-short'].login}`, `Folder ${tabs['tab:tab-short'].cwd}`]],
-        ];
-        try {
-          for (const [key, span, offers, lines] of cases) {
-            const card = `article.mission-card[data-mission-key="${key}"]`;
-            const at = await tab.evalPage(`(function () {
-              var c = document.querySelector('${card}');
-              c.scrollIntoView({ block: 'center' });
-              var r = c.querySelector('${span}').getBoundingClientRect();
-              return { x: r.left + Math.min(6, r.width / 2), y: r.top + r.height / 2,
-                offers: [c.querySelector('button.mission-stop') && 'Stop', c.querySelector('a.mission-link') && 'link'].filter(Boolean).join(', ') || 'none' };
-            })()`);
-            assert.equal(at.offers, offers, `setup: ${key} offers ${offers}`);
-            await tab.sp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y, button: 'none', modifiers: 0, clickCount: 0 });
-            const seen = await tab.evalPage(`(function () {
-              var c = document.querySelector('${card}');
-              var hit = document.elementFromPoint(${at.x}, ${at.y});
-              var tipped = hit && hit.closest('[title]');
-              var age = c.querySelector('.mission-age');
-              return { hovered: c.matches(':hover'), tip: tipped && c.contains(tipped) ? tipped.getAttribute('title') : null,
-                onLink: !!(hit && hit.closest('a.mission-link')), age: age ? getComputedStyle(age).visibility : null };
-            })()`);
-            note(`${key} ${span} (${offers}): hovered ${seen.hovered}, age ${seen.age}, on the link ${seen.onLink}, tooltip ${JSON.stringify(seen.tip)}`);
-            assert.equal(seen.hovered, true, `${key}: the card is hovered`);
-            if (offers.startsWith('Stop') && seen.age !== null) assert.equal(seen.age, 'hidden', `${key}: Stop has taken the age's place`);
-            assert.ok(seen.tip && lines.every(l => seen.tip.split('\n').includes(l)), `${key}: the tooltip holds ${lines.join(' and ')}`);
-            assert.equal(seen.onLink, offers.endsWith('link'), `${key}: a press there is the link's own exactly where the card has one`);
-          }
-          // The release that clicks may answer from a page already navigating away.
-          await press(tab, `article.mission-card[data-mission-key="${ASKING_TAB}"] .tab-folder`).catch(err => {
-            if (!/Not attached to an active page/.test(err.message)) throw err;
-          });
-          const landed = await landedAt(tab);
-          note(`a press on the folder landed on ${landed}`);
-          assert.equal(landed, target[ASKING_TAB]);
-        } finally {
-          await tab.close();
-        }
-      });
-
-      await row('with Comment on, a middle press on a card opens its note and no board', async note => {
-        const tab = await openTab(send, onEvent, `${origin}/`, cookie, tabAt(1440, 'light'));
-        const card = 'article.mission-card[data-mission-key="MODEL_MAP"]';
-        const boardTabs = async () => (await send('Target.getTargets')).targetInfos.filter(t => t.type === 'page' && /\/b\//.test(t.url)).length;
-        try {
-          await press(tab, 'button#comment-mode-toggle');
-          await tab.until(`document.body.classList.contains('comment-mode')`, 'Comment on');
-          const before = await boardTabs();
-          const at = await tab.evalPage(`(function () {
-            var el = document.querySelector('${card} span.mission-key');
-            el.scrollIntoView({ block: 'center' });
-            var r = el.getBoundingClientRect();
-            var hit = document.elementFromPoint(r.left + 4, r.top + r.height / 2);
-            return { x: r.left + 4, y: r.top + r.height / 2, onLink: !!(hit && hit.closest('a.mission-link')) };
-          })()`);
-          assert.equal(at.onLink, true, 'setup: the press lands on the card\'s link');
-          await tab.sp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y, button: 'none', clickCount: 0 });
-          for (const type of ['mousePressed', 'mouseReleased']) {
-            await tab.sp('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'middle', clickCount: 1 });
-          }
-          await tab.until(`!!document.querySelector('${card} textarea.mission-comment-text')`, 'the note');
-          await sleep(1000);
-          const after = await boardTabs();
-          note(`note open; board tabs ${before} before, ${after} after; on ${await tab.evalPage('location.pathname')}`);
-          assert.equal(after, before, 'no board opened in a new tab');
-          assert.equal(await tab.evalPage('location.pathname'), '/');
-        } finally {
-          await tab.close();
-        }
-      });
-
-      await row('a click on a PR chip that is not a web link opens nothing', async note => {
-        const tab = await openTab(send, onEvent, `${origin}/`, cookie, tabAt(1440, 'light'));
-        const chip = 'article.mission-card[data-mission-key="FILETYPE_FOLLOWUP"] span.mission-pr';
-        try {
-          assert.equal(await tab.evalPage(`document.querySelector('${chip}').textContent`), '○admin #77', 'setup: the chip is not a link');
-          await press(tab, chip);
-          const landed = await landedAt(tab);
-          note(`on ${landed}`);
-          assert.equal(landed, '/');
-        } finally {
-          await tab.close();
-        }
-      });
-
-      await row('Stop, pressed with a mouse, asks once, then sends the order and says so on the card', async note => {
-        const tab = await openTab(send, onEvent, `${origin}/`, cookie, tabAt(1440, 'light'));
-        try {
-          const card = 'article.mission-card[data-mission-key="ANNOUNCEMENTS"]';
-          await press(tab, `${card} button.mission-stop`);
-          const asked = await tab.until(`(document.querySelector('${card} p.mission-confirm-text') || {}).textContent`, 'the Stop question');
-          note(asked);
-          assert.equal(await ordersSent(tab, 'ANNOUNCEMENTS'), 0, 'the first press sends no order');
-          assert.deepEqual((await getJson(`${origin}/api/mission/ANNOUNCEMENTS`, daemon.secret)).orders, [], 'the first press only asks');
-          const focused = await tab.evalPage(`document.activeElement && document.activeElement.textContent`);
-          assert.equal(focused, 'Stop', 'the question takes the focus to its own Stop');
-
-          await press(tab, `${card} button.mission-stop-confirm`);
-          const said = await tab.until(`(document.querySelector('${card} p.mission-order') || {}).textContent`, 'the order line');
-          note(said);
-          assert.equal(said, 'Stop asked: waiting for the Master Chief to relay it');
-          const orders = (await getJson(`${origin}/api/mission/ANNOUNCEMENTS`, daemon.secret)).orders;
-          assert.deepEqual(orders.map(o => o.kind), ['stop']);
-        } finally {
-          await tab.close();
-        }
-      });
-
-      // ADR 142: the card's Merge opens the brief at its merge question and never answers it.
-      await row('Merge, pressed with a mouse, opens the brief scrolled to its merge question, the question on screen with the focus, and the round still waits', async note => {
-        const tab = await openTab(send, onEvent, `${origin}/`, cookie, tabAt(1440, 'light'));
-        try {
-          const merge = byKey.MODEL_MAP.actions.find(a => a.kind === 'merge');
-          assert.ok(merge && merge.round > 1, 'setup: the merge question is in a later round of its brief');
-          await press(tab, 'article.mission-card[data-mission-key="MODEL_MAP"] a.mission-act[data-action="merge"]').catch(err => {
-            if (!/Not attached to an active page/.test(err.message)) throw err;
-          });
-          const at = await readUntil(tab, `(function () {
-            var q = document.activeElement;
-            if (!q || !q.matches || !q.matches('section.question-block')) return null;
-            var r = q.getBoundingClientRect();
-            var m = parseFloat(getComputedStyle(q).scrollMarginTop) || 0;
-            // Settled: its top at the header's edge, or the page scrolled to its end.
-            var end = window.scrollY + innerHeight >= document.documentElement.scrollHeight - 1;
-            if (Math.abs(r.top - m) > 2 && !end) return null;
-            return { path: location.pathname, hash: location.hash, round: q.closest('.round').getAttribute('data-round'),
-              current: q.closest('.round').classList.contains('round-current'), question: q.getAttribute('data-block-id'),
-              top: r.top, bottom: r.bottom, clear: m, height: innerHeight, scrollY: window.scrollY };
-          })()`);
-          const where = at || await tab.evalPage(`(function () {
-            var q = document.activeElement, b = document.querySelector('section.question-block');
-            return location.href + ', focus on ' + (q && q.tagName + '.' + q.className) + ', question top '
-              + (b && Math.round(b.getBoundingClientRect().top)) + ', scrolled ' + window.scrollY;
-          })()`).catch(err => err.message);
-          assert.ok(at, `the merge question took the focus and the page settled: ${where}`);
-          note(`landed on ${at.path}${at.hash}, round ${at.round}, ${at.question} from ${px(at.top)} to ${px(at.bottom)} of ${at.height}px, scrolled ${px(at.scrollY)}`);
-          assert.deepEqual([at.path, at.hash, at.round, at.current, at.question],
-            [`/b/${merge.board}`, `#question:${merge.round}:${merge.question}`, String(merge.round), true, merge.question]);
-          assert.ok(at.top >= at.clear - 2 && at.bottom <= at.height, 'the whole question is on screen, under the header');
-          assert.ok(at.scrollY > 0, 'the page scrolled down past the cards above the question');
-          const now = (await getJson(`${origin}/api/missions`, daemon.secret)).missions.find(m => m.key === 'MODEL_MAP');
-          assert.deepEqual(now.actions, byKey.MODEL_MAP.actions, 'the round still waits on the PM: nothing was answered');
-        } finally {
-          await tab.close();
-        }
-      });
-
-      for (const width of WIDTHS) {
-        for (const theme of THEMES) {
-          await row(`a click on a card's body, off its title and its one line, opens its latest board, at ${width}px ${theme}`, async note => {
-            const tab = await openTab(send, onEvent, `${origin}/`, cookie, tabAt(width, theme));
-            try {
-              // The release that clicks may answer from a page already navigating away.
-              await press(tab, 'article.mission-card[data-mission-key="FILETYPE_FOLLOWUP"] span.mission-key').catch(err => {
-                if (!/Not attached to an active page/.test(err.message)) throw err;
-              });
-              const landed = await landedAt(tab);
-              note(`landed on ${landed}`);
-              assert.equal(landed, target.FILETYPE_FOLLOWUP);
-            } finally {
-              await tab.close();
-            }
-          });
-
-          await row(`Enter on a card's focused link opens the round waiting on the PM, not its later board, at ${width}px ${theme}`, async note => {
-            const tab = await openTab(send, onEvent, `${origin}/`, cookie, tabAt(width, theme));
-            try {
-              await tab.evalPage(`document.querySelector('article.mission-card[data-mission-key="MODEL_MAP"] a.mission-link').focus()`);
-              await pressKey(tab, 'Enter');
-              const landed = await landedAt(tab);
-              note(`landed on ${landed}`);
-              assert.equal(landed, target.MODEL_MAP);
-            } finally {
-              await tab.close();
-            }
-          });
-
-          await row(`Stop shows on a card's keyboard focus, takes the next Tab, and shows on its hover, at ${width}px ${theme}`, async note => {
-            const tab = await openTab(send, onEvent, `${origin}/`, cookie, tabAt(width, theme));
-            const seen = sel => tab.evalPage(`getComputedStyle(document.querySelector('${sel} button.mission-stop')).visibility`);
-            try {
-              const focused = 'article.mission-card[data-mission-key="tab:tab-short"]';
-              const hovered = `article.mission-card[data-mission-key="${TITLE_ONLY}"]`;
-              assert.deepEqual([await seen(focused), await seen(hovered)], ['hidden', 'hidden'], 'setup: both at rest');
-              await tab.evalPage(`document.querySelector('${focused}').focus()`);
-              const onFocus = await seen(focused);
-              await pressKey(tab, 'Tab');
-              const next = await tab.evalPage(`document.activeElement === document.querySelector('${focused} button.mission-stop')`);
-              note(`focus: ${onFocus}, the next Tab on Stop: ${next}`);
-              assert.equal(onFocus, 'visible');
-              assert.equal(next, true);
-              await tab.evalPage('document.activeElement.blur()');
-              const at = await tab.evalPage(`(function () {
-                var el = document.querySelector('${hovered} b.mission-title');
-                el.scrollIntoView({ block: 'center' });
-                var r = el.getBoundingClientRect();
-                return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-              })()`);
-              assert.equal(await seen(hovered), 'hidden', 'setup: the mouse is not on it yet');
-              await tab.sp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y, button: 'none', modifiers: 0, clickCount: 0 });
-              const onHover = await seen(hovered);
-              note(`hover: ${onHover}`);
-              assert.equal(onHover, 'visible');
-            } finally {
-              await tab.close();
-            }
-          });
-        }
-      }
-
-      await row('Show the rest opens the long card\'s title and one line whole, grows only that card, and stays open across a repaint', async note => {
-        const tab = await openTab(send, onEvent, `${origin}/`, cookie, tabAt(1440, 'light'));
-        try {
-          const card = `article.mission-card[data-mission-key="${LONG}"]`;
-          const heights = `(function () {
-            var out = {};
-            [].slice.call(document.querySelectorAll('article.mission-card')).forEach(function (c) { out[c.getAttribute('data-mission-key')] = c.getBoundingClientRect().height; });
-            return out;
-          })()`;
-          const before = await tab.evalPage(heights);
-          await press(tab, `${card} details.mission-more > summary`);
-          const whole = `(function () {
-            var c = document.querySelector('${card}');
-            if (!c || !c.querySelector('details.mission-more[open]')) return null;
-            var shown = {};
-            ${JSON.stringify(Object.entries(CUTS))}.forEach(function (e) {
-              var el = c.querySelector(e[1][0]);
-              shown[e[0]] = { text: el.textContent, client: el.clientHeight, scroll: el.scrollHeight, lines: Math.round(el.clientHeight / parseFloat(getComputedStyle(el).lineHeight)) };
-            });
-            return shown;
-          })()`;
-          const shown = await tab.until(whole, 'the fold opening');
-          const after = await tab.evalPage(heights);
-          for (const [field, [, lines]] of Object.entries(CUTS)) {
-            note(`${field}: ${shown[field].lines} lines, ${shown[field].text.length} characters`);
-            assert.ok(shown[field].scroll <= shown[field].client + 1, `${field} shows whole`);
-            assert.ok(shown[field].lines > lines, `${field} runs past its ${lines} line(s)`);
-          }
-          note(`card ${px(before[LONG])} to ${px(after[LONG])}`);
-          assert.ok(after[LONG] > before[LONG], 'the open card grows');
-          assert.deepEqual(Object.keys(after).filter(k => k !== LONG && Math.abs(after[k] - before[k]) > 0.5), [], 'no other card moves its height');
-
-          const waitingOn = longText(280, 'later');
-          await post(`/api/mission/${LONG}`, { phase: 'direct', state: 'waiting', waitingOn });
-          await tab.until(`(document.querySelector('${card} a.mission-line') || {}).textContent === ${JSON.stringify(waitingOn)}`, 'the repaint');
-          assert.equal(await tab.evalPage(`!!document.querySelector('${card} details.mission-more[open]')`), true, 'still open after the repaint');
-        } finally {
-          await tab.close();
-        }
-      });
-    });
 
     await withChrome({ tag: 'cb-missions-boards' }, async ({ send, onEvent }) => {
       const cookie = sessionToken(daemon.secret);
@@ -1137,11 +323,8 @@ async function main() {
         assertPhone(faults, expected);
       };
       for (const theme of THEMES) {
-        await row(`on a ${theme} phone Missions is one column that scrolls nothing sideways, each card and control at least 44px`, note => onPhone('/', theme, async tab => {
-          const lefts = await tab.evalPage(`[].slice.call(document.querySelectorAll('section.mission-col')).map(function (c) { return c.getBoundingClientRect().left; })`);
-          assert.equal(lefts.length, COLUMNS.length, 'setup: every column');
-          assert.equal(new Set(lefts).size, 1, 'one column');
-          await hold(tab, note, 'Missions', [...BAR, '.mission-link', '.mission-line', '.mission-stop', '.mission-pr', '.mission-foot .mission-btn', '.mission-more > summary']);
+        await row(`on a ${theme} phone Flow scrolls nothing sideways, each control at least 44px`, note => onPhone('/', theme, async tab => {
+          await hold(tab, note, 'Flow', BAR);
         }));
         await row(`on a ${theme} phone Boards scrolls nothing sideways, each line and control at least 44px and each title on its own line`, note => onPhone('/boards', theme, async tab => {
           await hold(tab, note, 'Boards', [...BAR, '.search-input', '.search-btn', '.thread-item']);
@@ -1151,26 +334,19 @@ async function main() {
           assert.equal(cramped, 0);
         }));
       }
-      await row('on a phone a card\'s Stop question, its note and the settings panel hold the same', note => onPhone('/', 'dark', async tab => {
-        await tab.evalPage(`document.querySelector('article.mission-card[data-mission-key="FILETYPE_FOLLOWUP"] button.mission-stop').click()`);
-        await tab.until(`document.querySelector('div.mission-confirm')`, 'the Stop question');
-        await hold(tab, note, 'Stop question', ['.mission-confirm .mission-btn']);
-        await tab.evalPage(`document.querySelector('button.mission-stop-cancel').click(); document.querySelector('#comment-mode-toggle').click();
-          document.querySelector('article.mission-card[data-mission-key="FILETYPE_FOLLOWUP"]').click()`);
-        await tab.until(`document.querySelector('.mission-comment-text')`, 'the note');
-        await hold(tab, note, 'a note', ['.mission-comment-text', '.mission-comment .mission-btn']);
+      await row('on a phone the settings panel holds the same', note => onPhone('/', 'dark', async tab => {
         await tab.evalPage(`document.querySelector('#pomodoro-settings').open = true`);
         await hold(tab, note, 'settings', ['.pomodoro-field select', '.pomodoro-field input', '.pomodoro-btn']);
       }));
 
-      for (const [view, path] of [['Missions', '/'], ['Boards', '/boards']]) {
-        await row(`at 390 by 844 ${view}' top bar scrolls away: the Missions, Flow and Boards switch is page text between home and ⋯, which float in the top corners`, note => onPhone(path, 'dark', async tab => {
+      for (const [view, path] of [['Flow', '/'], ['Boards', '/boards']]) {
+        await row(`at 390 by 844 ${view}'s top bar scrolls away: the Flow and Boards switch is page text between home and ⋯, which float in the top corners`, note => onPhone(path, 'dark', async tab => {
           await tab.evalPage(`document.body.style.paddingBottom = '2000px'`);
           const rest = await tab.evalPage(HOME_TOP_EXPR);
           note(`at rest: header ${rest.head.position} to ${rest.head.b}px; tabs ${rest.tabs.map(t => `${t.x}-${t.r} at ${t.y}`).join(', ')}; home ${rest.home.w}x${rest.home.h} at ${rest.home.x},${rest.home.y}; ⋯ ${rest.more.w}x${rest.more.h} at ${rest.more.x},${rest.more.y}; fixed at the top: ${rest.fixedTop.join(', ')}`);
           assert.equal(rest.head.position, 'static', 'the bar is page text');
           assert.deepEqual(rest.fixedTop.sort(), ['back-to-index', 'corner-more-btn'], 'nothing else is fixed at the top');
-          assert.deepEqual(rest.tabs.map(t => [t.text, t.position, t.shown]), [['Missions', 'static', true], ['Flow', 'static', true], ['Boards', 'static', true]], 'the switch shows, in the page');
+          assert.deepEqual(rest.tabs.map(t => [t.text, t.position, t.shown]), [['Flow', 'static', true], ['Boards', 'static', true]], 'the switch shows, in the page');
           assert.ok(rest.tabs.every(t => t.x >= rest.home.r + 8 && t.r <= rest.more.x - 8 && t.h >= 44), 'the switch sits between the corner buttons, 8px clear of each');
           assert.deepEqual(rest.barControls, [false, false, false], 'the bar\'s own timer, Comment and theme controls are not drawn');
           for (const [name, b] of [['home', rest.home], ['⋯', rest.more]]) {
@@ -1191,14 +367,15 @@ async function main() {
         }));
       }
 
-      await row('at 390 ⋯ on Missions holds Comment, the theme control and Settings, the timer\'s settings opening from it under ⋯ with the focus, and ⋯ and the settings never open together', note => onPhone('/', 'dark', async tab => {
+      await row('at 390 ⋯ on Flow holds Comment, off as in the bar, the theme control and Settings, the timer\'s settings opening from it under ⋯ with the focus, and ⋯ and the settings never open together', note => onPhone('/', 'dark', async tab => {
         await tab.evalPage(`document.querySelector('button.corner-more-btn').click()`);
         const opened = await tab.evalPage(HOME_MENU_EXPR);
         note(`items: ${opened.items.map(i => `${i.role} "${i.name}"${i.disabled ? ' (off)' : ''}`).join(', ')}`);
         assert.equal(opened.open, true, '⋯ opens its menu');
         assert.deepEqual(opened.items.map(i => i.role), ['menuitemcheckbox', 'menuitem', 'menuitem']);
         assert.deepEqual(opened.items.map(i => i.name.replace(/:.*/, '')), ['Comment', 'Theme', 'Settings']);
-        assert.ok(opened.items.every(i => i.h >= 44 && i.inWindow && !i.disabled), 'each item at least 44px tall, inside the window, on offer');
+        assert.ok(opened.items.every(i => i.h >= 44 && i.inWindow), 'each item at least 44px tall, inside the window');
+        assert.deepEqual(opened.items.map(i => i.disabled), [true, false, false], 'nothing here takes a comment');
 
         await tab.evalPage(`document.querySelector('.corner-menu [data-mirror][data-keep-open]').click()`);
         const themed = await tab.evalPage(HOME_MENU_EXPR);
@@ -1235,10 +412,6 @@ async function main() {
         await tab.quiet();
         const closed = await tab.evalPage(HOME_MENU_EXPR);
         assert.deepEqual([closed.panel.shown, closed.focus], [false, 'more'], 'Escape closes the panel and hands the focus to ⋯');
-
-        await tab.evalPage(`document.querySelector('.corner-menu [data-proxy^="button#comment"]').click()`);
-        const commenting = await tab.evalPage(HOME_MENU_EXPR);
-        assert.equal(commenting.commenting, true, 'Comment turns comment mode on');
       }));
 
       await row('at 390 ⋯ on Boards offers Comment off, as the bar does with nothing a comment can reach', note => onPhone('/boards', 'dark', async tab => {
@@ -1267,8 +440,8 @@ async function main() {
         });
       });
 
-      for (const [view, path] of [['Missions', '/'], ['Boards', '/boards']]) {
-        await row(`at 1280 ${view}' top bar is as before: sticky, its tabs, timer, Comment and theme drawn in it, no ⋯`, async note => {
+      for (const [view, path] of [['Flow', '/'], ['Boards', '/boards']]) {
+        await row(`at 1280 ${view}'s top bar is sticky, its switch, timer, Comment and theme drawn in it, no ⋯`, async note => {
           const tab = await openTab(send, onEvent, `${origin}${path}`, cookie, { width: 1280, height: 900, theme: 'light', expr: '1' });
           try {
             const m = await tab.evalPage(HOME_TOP_EXPR);
@@ -1289,18 +462,18 @@ async function main() {
 }
 
 // ---------------------------------------------------------------------------
-// The track views, on a store of their own (test/track-fixture.mjs): the card's folded bar,
-// the track page, the Flow tab and the round's bar, each at 1440, 2560 and 390 in the light
+// The track views, on a store of their own (test/track-fixture.mjs):
+// the track page, Flow and the round's bar, each at 1440, 2560 and 390 in the light
 // and the dark theme, a row a view and a cell.
 
 const T = TRACK_KEYS;
 // The width of each button under a stop that the Flow map's arrow lanes keep clear of (src/flow.mjs).
 const OPEN_WIDTHS = { GitHub: 84, Board: 76, Link: 68 };
 const CELLS = [1440, 2560, 390].flatMap(width => THEMES.map(theme => ({ width, theme, name: `${width} ${theme}` })));
-const CELL = 34; // a full bar's stop cell
+const CELL = 34; // a bar's stop cell
 const PITCH = 56; // a cell and the 22px gap after it
 const PHONE_PITCH = 44; // the 10px gap the bars outside Flow close to at 560px and under
-// Each work's one line, the card's, the round's page's and the Flow lists'.
+// Each work's one line, the round's page's and the Flow lists'.
 const LINES = {
   [T.you]: '9 of 13 · Merge the sweep fix, pick the review depth',
   [T.agent]: '9 of 11 · Memory fix for the production copy, building it on a copy of the production database, then it waits for your access window on Thursday',
@@ -1400,7 +573,6 @@ const PAGE_KIT = `
     var sigs = [];
     [['stops', '.track-stop'], ['chips', '.track-chip, .mission-pr, .track-done'], ['lines', lineSel]].forEach(function (set) {
       [].slice.call(document.querySelectorAll(set[1])).forEach(function (el) {
-        if (el.closest('.track-bar[data-form="folded"]') && getComputedStyle(el).display === 'none') return;
         out.count[set[0]] += 1;
         var r = el.getBoundingClientRect();
         if (!shown(el) || r.width < 1 || r.height < 1) { out.hidden.push(named(el)); return; }
@@ -1429,7 +601,7 @@ const PAGE_KIT = `
   function head() {
     return {
       tabs: [].slice.call(document.querySelectorAll('header.board-head .view-tab')).map(function (t) { return t.firstChild.textContent.trim(); }),
-      boxes: [].slice.call(document.querySelectorAll('header.board-head .view-tab, header.board-head .board-head-actions > *')).map(function (el) {
+      boxes: [].slice.call(document.querySelectorAll('header.board-head .view-tab, header.board-head .bar-stat, header.board-head .board-head-actions > *')).map(function (el) {
         var r = el.getBoundingClientRect();
         return (el.id || (el.matches('.view-tab') ? 'tab ' + el.firstChild.textContent.trim() : el.tagName.toLowerCase() + '.' + el.classList[0])) + ' ' + [r.left, r.top, r.width, r.height].map(function (n) { return Math.round(n * 100) / 100; }).join(',');
       }),
@@ -1461,7 +633,7 @@ const PAGE_KIT = `
     });
   }
   function linkedStops() {
-    var out = [].slice.call(document.querySelectorAll('.track-bar[data-form="full"] a.track-stop')).filter(shown).map(function (s) {
+    var out = [].slice.call(document.querySelectorAll('.track-bar a.track-stop')).filter(shown).map(function (s) {
       s.scrollIntoView({ block: 'center', inline: 'center' });
       var hb = hitBox(s), c = centre(s), hit = document.elementFromPoint(c.x, c.y);
       return { name: named(s), w: hb.width, h: hb.height, centre: !!hit && hit.closest('a.track-stop') === s };
@@ -1472,41 +644,9 @@ const PAGE_KIT = `
   }
 `;
 
-/** The Missions page: the every-view faults, the home bar, each card as the track rows read it. */
-const CARDS_EXPR = `(function () { ${PAGE_KIT}
-  var faults = viewFaults('a.mission-line');
-  var cards = [].slice.call(document.querySelectorAll('article.mission-card')).map(function (c) {
-    c.scrollIntoView({ block: 'center' });
-    var cs = getComputedStyle(c), cr = c.getBoundingClientRect();
-    var innerRight = cr.right - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingRight);
-    var title = c.querySelector('.mission-title'), line = c.querySelector('a.mission-line'), fold = c.querySelector('details.mission-more');
-    var link = c.querySelector('a.mission-link');
-    function cut(el) { return !!el && el.scrollHeight > el.clientHeight + 1; }
-    function hitAt(el, dx) {
-      var r = el.getBoundingClientRect(), hit = document.elementFromPoint(r.left + (dx == null ? r.width / 2 : dx), r.top + r.height / 2), a = hit && hit.closest('a');
-      return a ? a.className + ' ' + a.getAttribute('href') : null;
-    }
-    var out = { key: c.getAttribute('data-mission-key'), col: c.closest('section.mission-col').getAttribute('data-col'),
-      noOrders: c.hasAttribute('data-no-orders'), stop: !!c.querySelector('button.mission-stop'),
-      line: line ? line.textContent : null, cut: cut(title) || cut(line && line.querySelector('span.mission-line-text')), fold: shown(fold),
-      link: link ? link.getAttribute('href') : null, titleHit: link ? hitAt(title, Math.min(20, title.getBoundingClientRect().width / 2)) : null,
-      lineHit: line ? hitAt(line, Math.min(20, line.getBoundingClientRect().width / 2)) : null };
-    var bar = c.querySelector('.track-bar');
-    if (bar) {
-      var cur = bar.querySelector('.track-current');
-      var stops = [].slice.call(bar.querySelectorAll('.track-stop')).filter(shown);
-      var right = Math.max.apply(null, [].slice.call(bar.querySelectorAll('.track-row > *')).filter(shown).map(function (k) { return k.getBoundingClientRect().right; }));
-      out.bar = { tag: bar.tagName.toLowerCase(), form: bar.getAttribute('data-form'), href: bar.getAttribute('href'), stops: stops.length,
-        more: [].slice.call(bar.querySelectorAll('.track-more')).filter(shown).map(function (m) { return Number(m.textContent.slice(1)); }),
-        overflow: right - innerRight, barOver: bar.getBoundingClientRect().right - innerRight,
-        current: cur ? cur.getBoundingClientRect().width : null,
-        others: stops.filter(function (s) { return s !== cur; }).map(function (s) { return s.getBoundingClientRect().width; }),
-        hit: cur ? hitAt(cur) : null };
-    }
-    return out;
-  });
-  scrollTo(0, 0);
-  return { faults: faults, head: head(), cards: cards, chips: chips(), prs: prChips('article.mission-card') };
+/** The boards list's home bar. */
+const BOARDS_EXPR = `(function () { ${PAGE_KIT}
+  return head();
 })()`;
 
 /** A track page: the every-view faults, the home bar, its head, bar and rows, its facts. */
@@ -1533,12 +673,12 @@ const TRACK_EXPR = `(function () { ${PAGE_KIT}
   });
   scrollTo(0, 0);
   return { faults: viewFaults('.track-counts'), head: head(), title: text('.track-title'), ident: text('.track-ident'), counts: text('.track-counts'),
-    bar: bar ? { form: bar.getAttribute('data-form'), stops: bar.querySelectorAll('.track-stop').length } : null, pitch: pitch(bar), rows: rows,
+    bar: bar ? bar.querySelectorAll('.track-stop').length : null, pitch: pitch(bar), rows: rows,
     facts: [].slice.call(page.querySelectorAll('.track-fact')).map(function (f) { return [f.querySelector('dt').textContent, f.querySelector('dd').textContent]; }),
     chips: chips(), linked: linkedStops(), prs: prChips('li.track-step, .track-fact dd') };
 })()`;
 
-/** The Flow tab: the every-view faults, the home bar, its lines and arrows, labels, lists. */
+/** Flow: the every-view faults, the home bar, its lines and arrows, labels, lists. */
 const FLOW_EXPR = `(function () { ${PAGE_KIT}
   var faults = viewFaults('.flow-item-line');
   var map = document.querySelector('.flow-map');
@@ -1650,7 +790,7 @@ const roundRead = full => `(function () { ${PAGE_KIT}
   return out;
 })()`;
 
-/** Each stop of `p` (pitch()'s answer) off the place a full bar at `step` px a stop puts it,
+/** Each stop of `p` (pitch()'s answer) off the place a bar at `step` px a stop puts it,
  * packed from the left and wrapping onto rows `step` apart, and any grid row not one cell tall. */
 function pitchFaults(p, step) {
   const perRow = p.stops.filter(([, y]) => Math.abs(y - p.stops[0][1]) < 1).length;
@@ -1708,17 +848,17 @@ async function trackViews() {
 
       for (const cell of CELLS) {
         const v = {
-          missions: await measure('/', cell, CARDS_EXPR),
+          boards: await measure('/boards', cell, BOARDS_EXPR),
           track: await measure(`/track/${T.you}`, cell, TRACK_EXPR),
           held: await measure(`/track/${T.held}`, cell, TRACK_EXPR),
           trackless: await measure(`/track/${T.trackless}`, cell, TRACK_EXPR),
-          flow: await measure('/flow', cell, FLOW_EXPR),
+          flow: await measure('/', cell, FLOW_EXPR),
           round: await rounds(boards.tracked, cell),
           plain: await rounds(boards.untracked, cell),
         };
         const at = `at ${cell.name}`;
         const phone = cell.width === 390;
-        const views = [['Missions', v.missions.faults], ['the track page', v.track.faults], ['a held work\'s track page', v.held.faults],
+        const views = [['the track page', v.track.faults], ['a held work\'s track page', v.held.faults],
           ['a trackless work\'s track page', v.trackless.faults], ['Flow', v.flow.faults], ['the round\'s page', v.round[0].faults]];
 
         for (const [view, f] of views) {
@@ -1732,85 +872,25 @@ async function trackViews() {
           });
         }
 
-        await row(`setup ${at}: every reading is on screen, on the track page, Flow and the card`, () => {
+        await row(`setup ${at}: every reading is on screen, on the track page and Flow`, () => {
           assert.deepEqual(v.flow.faults.readings, ['agent', 'broken', 'clock', 'done', 'held', 'idle', 'nobody', 'preparing', 'queued', 'to-come', 'you'], 'the map\'s and the legend\'s');
           assert.deepEqual(v.track.faults.readings, ['clock', 'done', 'to-come', 'you']);
-          assert.deepEqual(v.missions.faults.readings, ['agent', 'broken', 'clock', 'held', 'idle', 'nobody', 'preparing', 'queued', 'to-come', 'you']);
-        });
-
-        const cards = Object.fromEntries(v.missions.cards.map(c => [c.key, c]));
-        await row(`card's bar, ${at}: the folded bar never leaves its card, the stops past its room counted in its "+N", every open step a stop or counted, the current stop the largest`, note => {
-          const wrong = [];
-          for (const [key, open] of Object.entries(OPEN)) {
-            const b = cards[key]?.bar;
-            if (!b) { wrong.push(`${key}: no bar`); continue; }
-            const counted = b.stops + b.more.reduce((s, n) => s + n, 0);
-            note(`${key}: ${b.stops} stops + ${b.more.join('+') || '0'} of ${open} open; overflow ${px(b.overflow)}; current ${b.current === null ? '-' : px(b.current)}, others to ${b.others.length ? px(Math.max(...b.others)) : '-'}`);
-            if (b.form !== 'folded') wrong.push(`${key}: form ${b.form}`);
-            if (b.overflow > 0.5 || b.barOver > 0.5) wrong.push(`${key}: past the card by ${px(Math.max(b.overflow, b.barOver))}`);
-            if (counted !== open) wrong.push(`${key}: ${counted} stops and counted, ${open} open`);
-            if (open && !(b.current > Math.max(0, ...b.others))) wrong.push(`${key}: the current stop ${b.current}px is not the largest`);
-          }
-          assert.ok(cards[T.long]?.bar?.more.length > 0, 'setup: the 14-step work drops stops into its "+N"');
-          assert.deepEqual(wrong, []);
-        });
-
-        await row(`card's one line, ${at}: "<n> of <N> · <label>, <reason>" on a tracked card, what it waits on on a trackless one, which draws no bar`, () => {
-          assert.deepEqual(Object.fromEntries(Object.keys(LINES).map(k => [k, cards[k]?.line])), LINES);
-          assert.equal(cards[T.trackless].bar, undefined);
-        });
-
-        await row(`card's links, ${at}: a press on the bar's current stop is the bar's link to /track/<key>, and on every card's one line, a trackless card's too, the line's link there; a press on the title is the board's link`, () => {
-          const works = v.missions.cards.filter(c => !c.key.startsWith('tab:'));
-          assert.ok(works.some(c => !c.bar) && works.some(c => c.bar), 'setup: tracked and trackless cards');
-          assert.deepEqual(works.map(c => [c.key, c.lineHit]), works.map(c => [c.key, `mission-line /track/${c.key}`]));
-          const wrong = [];
-          for (const [key, open] of Object.entries(OPEN)) {
-            const b = cards[key].bar;
-            if (b.tag !== 'a' || b.href !== `/track/${key}`) wrong.push(`${key}: ${b.tag} ${b.href}`);
-            if (open && b.hit !== `track-bar /track/${key}`) wrong.push(`${key}: a press on the current stop lands on ${b.hit}`);
-          }
-          assert.deepEqual(wrong, []);
-          assert.equal(cards[T.you].link, `/b/${boards.tracked}#round:3`);
-          assert.deepEqual(v.missions.cards.filter(c => c.link).map(c => [c.key, c.titleHit]),
-            v.missions.cards.filter(c => c.link).map(c => [c.key, `mission-link ${c.link}`]));
-        });
-
-        await row(`card's bar, ${at}: the hand-started card shows its bar, carries no orders and no Stop, and reads Parked`, () => {
-          const c = cards[T.hand];
-          assert.deepEqual([!!c.bar, c.noOrders, c.stop, c.col], [true, true, false, 'parked']);
-        });
-
-        await row(`card's fold, ${at}: Show the rest shows exactly where the title or the one line is cut`, note => {
-          const list = v.missions.cards;
-          note(`cut: ${list.filter(c => c.cut).map(c => c.key).join(', ') || 'none'}`);
-          assert.ok(list.some(c => c.cut) && list.some(c => !c.cut), 'setup: a card cut and a card whole');
-          assert.deepEqual(list.filter(c => c.fold !== c.cut).map(c => `${c.key}: fold ${c.fold}, cut ${c.cut}`), []);
         });
 
         const chipFaults = list => list.filter(c => c.over > 0.5 || !c.numberWhole || c.ellipsis !== 'ellipsis' || !c.title.startsWith(`${c.name}: `))
           .map(c => `${c.name}: ${px(c.over)} out, number ${c.numberWhole ? 'whole' : 'cut'}, ${c.ellipsis}, title ${c.title}`);
-        await row(`card's PR chips, ${at}: a long PR chip stays inside its card, its repo name cut with an ellipsis, its number whole and its full name in its title`, note => {
-          const long = v.missions.prs.filter(c => c.name.length >= 30);
-          note(long.map(c => `${c.name}: ${c.cut ? 'cut' : 'whole'}, ${px(c.over)}`).join('; '));
-          assert.deepEqual(long.map(c => c.name).sort(), ['sample-mail-template-rendering-kit #8', `${LONG_REPO} #12`], 'setup: a long chip on a tracked card and on a trackless one');
-          if (cell.width === 1440) assert.deepEqual(long.filter(c => !c.cut).map(c => c.name), [], 'setup: each long chip is cut');
-          assert.deepEqual(chipFaults(v.missions.prs), []);
+        await row(`home bar, ${at}: its switch, counts and controls on the same pixels on /, /boards and /track/<key>`, note => {
+          note(v.flow.head.boxes.join('; '));
+          assert.deepEqual(v.flow.head.tabs, ['Flow', 'Boards']);
+          assert.deepEqual(v.boards, v.flow.head, 'Boards');
+          assert.deepEqual(v.track.head, v.flow.head, 'the track page');
         });
 
-        await row(`home bar, ${at}: reads Missions, Flow, Boards, its tabs and controls on the same pixels on /, /flow and /track/<key>`, note => {
-          note(v.missions.head.boxes.join('; '));
-          assert.deepEqual(v.missions.head.tabs, ['Missions', 'Flow', 'Boards']);
-          assert.ok(v.missions.head.boxes.length >= 3, 'setup: the bar has its tabs');
-          assert.deepEqual(v.flow.head, v.missions.head, 'Flow');
-          assert.deepEqual(v.track.head, v.missions.head, 'the track page');
-        });
-
-        await row(`track page, ${at}: its head, counts line, full bar and one row a step in order; "You are here" on the current row alone; done rows dimmed and dated with no chip`, note => {
+        await row(`track page, ${at}: its head, counts line, bar and one row a step in order; "You are here" on the current row alone; done rows dimmed and dated with no chip`, note => {
           const p = v.track;
           note(`${p.counts}; ${p.rows.length} rows, current ${p.rows.filter(r => r.current).map(r => r.id)}`);
           assert.deepEqual([p.title, p.ident, p.counts], [TITLES[T.you], `${T.you} · landing`, '8 of 13 done · 1 waits on you · 1 on the clock']);
-          assert.deepEqual(p.bar, { form: 'full', stops: 13 });
+          assert.equal(p.bar, 13);
           assert.deepEqual(p.rows.map(r => r.id), ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'sweep', 'slowlog', 'script', 'wave', 'cleanup'].map(id => `step-${id}`));
           assert.deepEqual(p.rows.filter(r => r.here).map(r => [r.id, r.here, r.current]), [['step-sweep', 1, true]]);
           const current = p.rows.find(r => r.current);
@@ -2046,7 +1126,7 @@ async function trackViews() {
 
         const step = phone ? PHONE_PITCH : PITCH;
         for (const [view, p] of [['the round\'s page', r3.pitch], ['the track page', v.track.pitch]]) {
-          await row(`one pitch, ${view}, ${at}: stop i of the full bar centred ${step}·i + 17px from its left, rows ${step}px apart and one cell tall`, note => {
+          await row(`one pitch, ${view}, ${at}: stop i of the bar centred ${step}·i + 17px from its left, rows ${step}px apart and one cell tall`, note => {
             const got = pitchFaults(p, step);
             note(`${p.stops.length} stops, ${got.perRow} a row, ${got.rows} row(s)`);
             if (phone) assert.ok(got.rows > 1, 'setup: the bar wraps');
@@ -2059,8 +1139,8 @@ async function trackViews() {
           assert.deepEqual(wrong, []);
         });
 
-        await row(`chips and tap areas, ${at}: every PR chip and holder chip 20px tall on every view; every linked full-bar stop a hit area of 44px or more${phone ? '; 10px above and below a PR chip is still the chip' : ''}`, note => {
-          const all = [['Missions', v.missions.chips], ['the track page', v.track.chips], ['a trackless track page', v.trackless.chips], ['Flow', v.flow.chips], ['the round\'s page', r3.chips]]
+        await row(`chips and tap areas, ${at}: every PR chip and holder chip 20px tall on every view; every linked stop a hit area of 44px or more${phone ? '; 10px above and below a PR chip is still the chip' : ''}`, note => {
+          const all = [['the track page', v.track.chips], ['a trackless track page', v.trackless.chips], ['Flow', v.flow.chips], ['the round\'s page', r3.chips]]
             .flatMap(([view, list]) => list.map(c => ({ ...c, view })));
           const linked = [...v.track.linked, ...v.flow.linked];
           note(`${all.filter(c => c.pr).length} PR chips, ${all.filter(c => !c.pr).length} holder chips, ${linked.length} linked stops, smallest hit ${linked.length ? `${px(Math.min(...linked.map(s => s.w)))}x${px(Math.min(...linked.map(s => s.h)))}` : '-'}`);
@@ -2068,20 +1148,6 @@ async function trackViews() {
           assert.deepEqual(all.filter(c => Math.abs(c.h - 20) > 0.5).map(c => `${c.view}: ${c.name} ${px(c.h)}`), []);
           assert.deepEqual(linked.filter(s => s.w < 43.95 || s.h < 43.95 || !s.centre).map(s => `${s.name} ${px(s.w)}x${px(s.h)}${s.centre ? '' : ', its centre not its own'}`), []);
           if (phone) assert.deepEqual(all.filter(c => c.pr && !(c.above && c.below)).map(c => `${c.view}: ${c.name} above ${c.above}, below ${c.below}`), []);
-        });
-      }
-
-      for (const theme of THEMES) {
-        await row(`on a ${theme} phone, tracked cards: every card's bar, one line, PR chip and link a press area of 44px or more, nothing sideways`, async note => {
-          const tab = await openPhone(send, onEvent, `${origin}/`, cookie, { theme });
-          try {
-            const expected = ['.track-bar', '.mission-line', '.mission-pr', '.mission-link'];
-            const faults = await phoneFaults(tab, expected);
-            note(`Missions: ${faults.count} controls`);
-            assertPhone(faults, expected);
-          } finally {
-            await tab.close();
-          }
         });
       }
 
@@ -2099,18 +1165,6 @@ async function trackViews() {
             await tab.close();
           }
         };
-        await row(`a press at ${width}px on a card's bar opens its track page, and on its title its board`, async note => {
-          const bar = await go('/', `article.mission-card[data-mission-key="${T.you}"] .track-current`);
-          const title = await go('/', `article.mission-card[data-mission-key="${T.you}"] .mission-link`);
-          note(`bar to ${bar.landed}, title to ${title.landed}`);
-          assert.deepEqual([bar.landed, title.landed], [`/track/${T.you}`, `/b/${boards.tracked}#round:3`]);
-        });
-        await row(`a press at ${width}px on a card's one line opens its track page, a trackless card's too`, async note => {
-          const tracked = await go('/', `article.mission-card[data-mission-key="${T.you}"] span.mission-line-text`);
-          const trackless = await go('/', `article.mission-card[data-mission-key="${T.trackless}"] span.mission-line-text`);
-          note(`tracked to ${tracked.landed}, trackless to ${trackless.landed}`);
-          assert.deepEqual([tracked.landed, trackless.landed], [`/track/${T.you}`, `/track/${T.trackless}`]);
-        });
         await row(`a press at ${width}px on a held step's wait opens the other work's track page at that step, on screen`, async note => {
           const got = await go(`/track/${T.held}`, 'li#step-search a.track-step-link', `(function () {
             var li = document.querySelector('li#step-ledger');
@@ -2122,7 +1176,7 @@ async function trackViews() {
           assert.equal(got.landed, `/track/${T.agent}#step-ledger`);
           assert.notEqual(got.what, null, 'the step\'s row is on screen');
         });
-        await row(`a press at ${width}px on the round's bar opens the track page, and on Flow's trackless count the Missions tab`, async note => {
+        await row(`a press at ${width}px on the round's bar opens the track page, and on Flow's trackless count Flow itself`, async note => {
           const bar = await go(`/b/${boards.tracked}`, '.round-track .track-current');
           const count = await go('/flow', '.flow-trackless a');
           note(`bar to ${bar.landed}, count to ${count.landed}`);
@@ -2213,13 +1267,8 @@ async function trackViews() {
           await tab.close();
         }
       });
-      await row('live: a step moved through the daemon\'s route redraws the card\'s bar and one line, the track page and the Flow line, its arrows leaving with it into the stack, with no reload', async note => {
-        const card = `article.mission-card[data-mission-key="${T.agent}"]`;
-        const onCard = await moved('/', 'memory', `(function () {
-          var line = document.querySelector('${card} a.mission-line'), done = document.querySelector('${card} .track-done');
-          return line && line.textContent === '10 of 11 · Access window' && done && done.textContent === '9' ? line.textContent : null;
-        })()`, 'the card\'s repaint');
-        note(`card: "${onCard}"`);
+      await row('live: a step moved through the daemon\'s route redraws the track page and the Flow line, its arrows leaving with it into the stack, with no reload', async note => {
+        await post(`/api/mission/${T.agent}/step/memory`, { state: 'done' });
         const onPage = await moved(`/track/${T.agent}`, 'access', `(function () {
           var done = document.querySelector('li#step-access.is-done'), now = document.querySelector('li#step-ledger.is-current');
           return done && now ? document.querySelector('.track-counts').textContent : null;

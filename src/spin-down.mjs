@@ -1,5 +1,5 @@
 // The spin-down flag: one flag in the store root that every session bound to a mission, and
-// any successor, reads off `GET /api/binding`, and the Missions view off `GET /api/missions`.
+// any successor, reads off `GET /api/binding`, and Flow off `GET /api/missions`.
 // While it is on, no merge, deploy or release step runs; the sessions' own rules hold that
 // gate, and this module only stores and answers the flag. The Master Chief's `/spin-down`
 // sets it and clears it through `POST /api/spin-down`.

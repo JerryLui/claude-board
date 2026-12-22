@@ -1,5 +1,5 @@
 // A work's track page (`GET /track/<key>`): its head, the full track bar, every step as a row
-// of one ordered timeline, then the fields that left its Missions card. trackPageParts is
+// of one ordered timeline, then the work's facts. trackPageParts is
 // self-contained ES5 over the kits `trackStops` (src/track-bar.mjs) and `missionFacts`
 // (src/mission-facts.mjs), so the server draws the first paint and indexScript, which carries
 // its source after theirs, redraws from `GET /api/missions?steps=1`.
