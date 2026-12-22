@@ -458,12 +458,16 @@ async function main() {
     const board = createBoard({ title: 'Shed', blocks: [PICK] });
     addRound(board, { title: 'Shed: a question', blocks: [note('The yard', { title: 'What we know' }), PICK] });
     const document = loadBoard(renderBoardPage(board));
+    const moves = [];
+    // The part stands a little over 300px down the stand-in's page: in the window, under no bar.
+    Object.assign(document.defaultView, { innerHeight: 800, scrollTo: to => moves.push(to) });
+    document.defaultView.dispatchEvent(new StandInEvent('scroll'));
     const seen = () => [document.querySelector('.round-current').classList.contains('asks-lead'), outline(document).querySelectorAll('.outline-part.is-on').map(p => p.textContent)];
     assert.deepEqual(seen(), [true, ['What we know']]);
     click(document.querySelectorAll('button.ask-step')[1]);
     assert.deepEqual(seen(), [false, []]);
     click(outline(document).querySelector('button.outline-part'));
-    assert.deepEqual(seen(), [true, ['What we know']]);
+    assert.deepEqual([seen(), moves.length], [[true, ['What we know']], 1], 'marked at once: a page already at its top does not scroll');
   });
 
   await check('a day of another year than the newest round\'s carries its year', () => {
