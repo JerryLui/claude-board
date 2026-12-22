@@ -6,7 +6,7 @@ import path from 'node:path';
 import { roundIsAwaited } from './badge.mjs';
 import { missionPages, openingRound } from './mission-pages.mjs';
 import { missionEndedAt } from './store.mjs';
-import { pageLink, trackHref } from './track-bar.mjs';
+import { dayOf, pageLink, trackHref } from './track-bar.mjs';
 
 const escHtml = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const escAttr = s => escHtml(s).replace(/"/g, '&quot;');
@@ -162,17 +162,6 @@ function marked(text, q) {
   return `${escHtml(s.slice(0, at))}<mark>${escHtml(s.slice(at, at + q.length))}</mark>${escHtml(s.slice(at + q.length))}`;
 }
 
-// Held, since making a formatter costs more than drawing a line.
-const DAY = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
-const DAY_AND_YEAR = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-
-/** An ISO time as the day a reader of this Mac calls it, its year only when it is not `now`'s. */
-function dayOf(iso, now) {
-  const at = new Date(iso);
-  if (!Number.isFinite(at.getTime())) return '';
-  return (at.getFullYear() === new Date(now).getFullYear() ? DAY : DAY_AND_YEAR).format(at);
-}
-
 function formatDate(iso) {
   if (!iso) return '';
   try {
@@ -186,7 +175,7 @@ function formatDate(iso) {
  * is that link already. */
 function matchHtml(line, q, now) {
   const { label, text, href, at } = line.match;
-  const day = at ? dayOf(at, now) : '';
+  const day = dayOf(at, now);
   const said = `<b>${label}</b> <span class="line-match-text">${marked(excerpt(text, q), q)}</span>${day ? `<span class="line-day">${day}</span>` : ''}`;
   return href && line.kind === 'mission'
     ? `<a class="line-match" href="${escAttr(href)}">${said}</a>`
@@ -199,7 +188,7 @@ function missionHtml(line, q, now) {
     go && pageLink('go', go.href, 'Go page', go.title),
     landing && pageLink('landing', landing.href, landings > 1 ? `Latest of ${landings} landings` : 'Landing', landing.title, landings),
   ].filter(Boolean).join('');
-  const day = line.finishedAt ? dayOf(line.finishedAt, now) : '';
+  const day = dayOf(line.finishedAt, now);
   const state = line.state === 'finished'
     ? `Finished${day ? ` <time datetime="${escAttr(line.finishedAt)}">${day}</time>` : ''}`
     : STATE_WORDS[line.state] || escHtml(line.state);

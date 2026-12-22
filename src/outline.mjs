@@ -9,7 +9,7 @@ import { questionBlocks } from './badge.mjs';
 import { missionPages, roundFacts } from './mission-pages.mjs';
 import { pictureFragment, pictureKey } from './picture-link.mjs';
 import { markSvg } from './styles.mjs';
-import { frontHref, pageMark } from './track-bar.mjs';
+import { dayOf, frontHref, pageMark } from './track-bar.mjs';
 
 /** The browser's keys for what the reader chose: 'slim' or nothing, and a JSON map of the
  * groups opened (true) or closed (false) by hand. */
@@ -30,13 +30,6 @@ const STATES = {
   released: 'Finished',
 };
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-function dayOf(at) {
-  const d = new Date(at);
-  return Number.isNaN(d.getTime()) ? '' : `${d.getDate()} ${MONTHS[d.getMonth()]}`;
-}
-
 /** A round's title without the work it opens with ("Shed: two questions" reads "Two
  * questions"), since the outline stands under that work's name. */
 function shortTitle(r) {
@@ -44,11 +37,10 @@ function shortTitle(r) {
   return short ? short[0].toUpperCase() + short.slice(1) : `Round ${r.n}`;
 }
 
-const entryOf = (round, label, note = dayOf(round.postedAt)) => ({ round, label, note });
-
-/** What a landing's rounds are listed as: the one landing's briefs in order, or each landing,
- * newest first, its later briefs under it. Landings of different works go by the work. */
-function landingEntries(landings) {
+/** What a landing's rounds are listed as, each by `entryOf`: the one landing's briefs in order,
+ * or each landing, newest first, its later briefs under it. Landings of different works go by
+ * the work. */
+function landingEntries(landings, entryOf) {
   const named = new Set(landings.map(r => r.work.toLowerCase())).size > 1;
   const byLanding = new Map();
   landings.forEach(r => {
@@ -62,13 +54,13 @@ function landingEntries(landings) {
 }
 
 /** `pictures` (`{ name, round, … }`), each with the `note` its row carries: its round, where
- * a picture of another round has the same name, and that round's day too where a second
- * board has a round of that number among them. */
-function noted(pictures) {
+ * a picture of another round has the same name, and that round's day too (`day`) where
+ * a second board has a round of that number among them. */
+function noted(pictures, day) {
   return pictures.map(p => {
     const others = pictures.filter(q => q.name === p.name && q.round !== p.round);
-    const day = others.some(q => q.round.n === p.round.n) ? `, ${dayOf(p.round.postedAt)}` : '';
-    return { ...p, note: others.length ? `Round ${p.round.n}${day}` : '' };
+    const on = others.some(q => q.round.n === p.round.n) ? `, ${day(p.round)}` : '';
+    return { ...p, note: others.length ? `Round ${p.round.n}${on}` : '' };
   });
 }
 
@@ -77,15 +69,19 @@ function noted(pictures) {
  * single round that is no go page or landing.
  *
  * `view` is the mission's view (`missionView`), null for a board of no mission; `pages` its
- * `missionPages`; `title` the name to use without a view. Every round of `pages.rounds` is an
- * entry exactly once. A group is `{ id, label, note, entry, to, waiting, entries, pictures }`:
+ * `missionPages`; `title` the name to use without a view; `now` the time a day's year is told
+ * against, the newest round's own without one, so a saved page is the same bytes whenever it is
+ * drawn. Every round of `pages.rounds` is an entry exactly once. A group is `{ id, label, note, entry, to, waiting, entries, pictures }`:
  * `entry` the round its own row is, when that row is one, else `to` the round that row goes
  * to, the oldest of the group that waits or its newest; `waiting` the rounds that wait on the
  * PM, drawn on their own whether the group is open or not; `entries` the ones it folds, each
  * `{ round, label, note, later? }`; `pictures` its pictures, each `{ name, block, at?, round,
  * note }`. */
-export function outlineModel(view, pages, { title = '' } = {}) {
+export function outlineModel(view, pages, { title = '', now = null } = {}) {
   const { rounds, landings } = pages;
+  const nowMs = now ?? Date.parse(rounds.at(-1)?.postedAt);
+  const day = r => dayOf(r.postedAt, nowMs);
+  const entryOf = (round, label) => ({ round, label, note: day(round) });
   if (!view && rounds.length < 2 && !rounds.some(r => r.page)) return null;
   const groups = [];
   const add = (id, label, of, group) => {
@@ -96,16 +92,16 @@ export function outlineModel(view, pages, { title = '' } = {}) {
   const goes = rounds.filter(r => r.page === 'go');
   add('go', 'Go page', goes, {
     entry: goes.at(-1),
-    note: goes.length ? dayOf(goes.at(-1).postedAt) : '',
+    note: goes.length ? day(goes.at(-1)) : '',
     entries: goes.slice(0, -1).reverse().map(r => entryOf(r, 'Earlier go page')),
   });
 
   add('landing', pages.landingCount > 1 ? 'Landings' : 'Landing', landings, landings.length === 1
-    ? { entry: landings[0], note: dayOf(landings[0].postedAt) }
-    : { note: pages.landingCount > 1 ? String(pages.landingCount) : `${landings.length} briefs`, entries: landings.length ? landingEntries(landings) : [] });
+    ? { entry: landings[0], note: day(landings[0]) }
+    : { note: pages.landingCount > 1 ? String(pages.landingCount) : `${landings.length} briefs`, entries: landings.length ? landingEntries(landings, entryOf) : [] });
 
   const pictured = rounds.filter(r => r.pictures.length);
-  const pictures = noted([...pictured].reverse().flatMap(r => r.pictures.map(p => ({ ...p, round: r }))));
+  const pictures = noted([...pictured].reverse().flatMap(r => r.pictures.map(p => ({ ...p, round: r }))), day);
   add('pictures', 'Pictures', pictured, { pictures, note: String(pictures.length), to: pictured.at(-1) });
 
   const listed = (id, label, of, said) => {

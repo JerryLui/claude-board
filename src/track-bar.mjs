@@ -53,8 +53,13 @@ export function makeTrackStops() {
     return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 
-  function day(y, month, d, nowMs) {
-    return d + ' ' + MONTHS[month] + (y === new Date(isFinite(nowMs) ? nowMs : Date.now()).getFullYear() ? '' : ' ' + y);
+  // The day `at` (a time as Date takes it) falls on by this Mac's clock, "5 Sep", with its
+  // year when that is not `nowMs`'s; '' for no time.
+  function dayOf(at, nowMs) {
+    var d = new Date(at || NaN);
+    if (isNaN(d.getTime())) return '';
+    var year = d.getFullYear();
+    return d.getDate() + ' ' + MONTHS[d.getMonth()] + (year === new Date(isFinite(nowMs) ? nowMs : Date.now()).getFullYear() ? '' : ' ' + year);
   }
 
   // What `step` of work `key` waits on, worded the same in every view: `{ form, text }`, a
@@ -71,7 +76,7 @@ export function makeTrackStops() {
     }
     if (to) return { form: 'own', text: 'after step ' + to.n };
     var date = DATE_WAIT.exec(text);
-    if (date) return { form: 'date', text: 'after ' + day(Number(date[1]), Number(date[2]) - 1, Number(date[3]), nowMs) };
+    if (date) return { form: 'date', text: 'after ' + dayOf(new Date(Number(date[1]), Number(date[2]) - 1, Number(date[3])), nowMs) };
     return { form: 'text', text: text };
   }
 
@@ -282,7 +287,7 @@ export function makeTrackStops() {
   }
 
   return {
-    bar: bar, plan: plan, currentOf: currentOf, line: line, wait: wait, day: day, chipLabel: chipLabel, runs: runs, capital: capital, esc: esc,
+    bar: bar, plan: plan, currentOf: currentOf, line: line, wait: wait, dayOf: dayOf, chipLabel: chipLabel, runs: runs, capital: capital, esc: esc,
     kindIcon: kindIcon, readingIcon: readingIcon, markIcon: function (mark) { return svg(MARK_GLYPHS[mark]); }, doneStack: function (count) { return stack('span', count, ''); }, href: href, front: front, pageMark: pageMark, pageLink: pageLink, cell: CELL, gap: GAP,
     stop: function (step, count, current) { return stop(step, count, current, ''); },
   };
@@ -292,6 +297,7 @@ export const trackStopsScript = 'var trackStops = (' + makeTrackStops.toString()
 
 const kit = makeTrackStops();
 export const pageMark = kit.pageMark;
+export const dayOf = kit.dayOf;
 export const trackHref = kit.href;
 export const frontHref = kit.front;
 export const pageLink = kit.pageLink;

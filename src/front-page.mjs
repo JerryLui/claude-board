@@ -17,7 +17,7 @@ import { makeOutline, OUTLINE_BESIDE_PX, OUTLINE_GROUPS_KEY, OUTLINE_KEY } from 
 import { frontHref, makeTrackStops } from './track-bar.mjs';
 
 const trackStops = makeTrackStops();
-const { esc } = trackStops;
+const { dayOf, esc } = trackStops;
 const missionFacts = makeMissionFacts(HANG_OUTCOMES, esc);
 
 const GRAPH_TAG = /<!--[\s\S]*?(?:-->|$)|<(script|style)(?![\w-])[\s\S]*?(?:<\/\1|$)|<(\/?[a-z][\w-]*)(?![\w-])((?:"[^"]*"|'[^']*'|[^><"'])*)>/gi;
@@ -79,11 +79,6 @@ const ORDINALS = ['', '', 'second', 'third', 'fourth', 'fifth'];
 const icon = paths => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
 const QUESTION = icon('<path d="M9 9a3 3 0 1 1 4.6 2.5c-1 .7-1.6 1.2-1.6 2.5M12 17.6v.1"/>');
 const CHEVRON = icon('<path d="M9.5 6l6 6-6 6"/>');
-
-function dayOf(iso, nowMs) {
-  const at = new Date(iso);
-  return iso && !Number.isNaN(at.getTime()) ? trackStops.day(at.getFullYear(), at.getMonth(), at.getDate(), nowMs) : '';
-}
 
 function headPart({ view }) {
   // What its session left running, unless the step it prepares says it.

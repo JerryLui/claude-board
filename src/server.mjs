@@ -1794,7 +1794,7 @@ function outlineOf(board, home, listed) {
     }
   }).filter(Boolean);
   const pages = missionPages({ boards: links.map(id => ({ id })) }, summaries);
-  return outlineMarkup(outlineModel(view, pages, { title: board.title }), { board: board.id, round: roundInView(board) });
+  return outlineMarkup(outlineModel(view, pages, { title: board.title, now: Date.now() }), { board: board.id, round: roundInView(board) });
 }
 
 /** Serve the board page. Reached only by a caller that already presented a credential
@@ -4019,7 +4019,7 @@ function handleFrontPage(res, key, { front, parts, home, missionsCache, sessions
     res.writeHead(302, { location: openingRound(view, pages)?.href ?? frontHref(key), 'cache-control': 'no-store', 'content-length': '0' });
     return res.end();
   }
-  const outline = outlineMarkup(outlineModel(view, pages), { front: true });
+  const outline = outlineMarkup(outlineModel(view, pages, { now: Date.now() }), { front: true });
   const graph = pages.go && readable(id => roundGraph(readBoardBlocks(id, home), pages.go.n))({ id: pages.go.board });
   if (parts) return sendJson(res, 200, { parts: frontParts({ view, pages, graph }), session: sessionOf(view), outline });
   const pomodoroEnabled = readPomodoroDoc(home).settings.enabled !== false;
