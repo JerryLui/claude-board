@@ -329,7 +329,8 @@ export const ui = `
   // { id, name, size, data } with 'data' the data: URL a submit carries. A queued
   // comment takes its form's list with it ('images' on its pendingComments entry).
   var draftImages = {};
-  // The names of a composer's kept pictures that a load could not read back, keyed alike.
+  // The names of a composer's kept pictures that have not come back, keyed alike: a load could
+  // not read them, or the box was opened on a queued comment still waiting for its own.
   var waitingImages = {};
   // blockId -> the open comment box on it that holds something not added yet, as
   // keepCommentForm reads it off the form.
@@ -629,7 +630,8 @@ export const ui = `
       // Its images follow the same rule: an edit shows the entry's own, and any
       // other open keeps whatever the draft already holds.
       if (editing) {
-        delete waitingImages['comment:' + blockId];
+        if (editing.waiting) waitingImages['comment:' + blockId] = editing.waiting.slice();
+        else delete waitingImages['comment:' + blockId];
         setDraftImages('comment:' + blockId, (editing.images || []).slice());
       }
       keepCommentForm(form);
@@ -5444,6 +5446,13 @@ export const ui = `
         // Written again only where it differs from what is kept already.
         if (here.length || list.length < row.refs.length) setDraftImages(row.key, list.concat(here));
         else showDraftImages(row.key, list);
+      });
+      Object.keys(waitingImages).forEach(function (key) {
+        var here = draftImages[key] || [];
+        var came = back(waitingImages[key]).filter(function (img) { return !here.some(function (h) { return h.id === img.id; }); });
+        waitingImages[key] = waitingImages[key].filter(function (ref) { return !found[ref.id]; });
+        if (!waitingImages[key].length) delete waitingImages[key];
+        if (came.length) setDraftImages(key, came.concat(here));
       });
       pendingComments.forEach(function (c) {
         if (!c.waiting) return;
