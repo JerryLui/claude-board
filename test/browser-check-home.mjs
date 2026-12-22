@@ -1,6 +1,6 @@
-// Real-browser check for a board page's Home mark: it goes to the overview this browser last
-// opened, Missions (`/`) or Boards (`/boards`), remembered across a reload; a browser that has
-// opened neither goes to Missions. The memory is the browser's own storage, which the DOM
+// Real-browser check for a board page's Home mark: it goes to the home view this browser last
+// opened, Flow (`/`) or Boards (`/boards`), remembered across a reload; a browser that has
+// opened neither goes to Flow. The memory is the browser's own storage, which the DOM
 // stand-in does not keep across page loads.
 //
 // NOT wired into test/run.mjs's `checks` array, on purpose: that suite has to pass on a
@@ -33,12 +33,13 @@ async function main() {
     const origin = `http://127.0.0.1:${port}`;
     const posted = await postJson(`${origin}/api/board`, { title: 'A board', blocks: [{ kind: 'markdown', text: 'Shown.' }] }, daemon.secret);
     const boardUrl = `${origin}${new URL(posted.url).pathname}`;
+    await postJson(`${origin}/api/mission/HOME_WORK`, { title: 'Home work' }, daemon.secret);
     const cookie = sessionToken(daemon.secret);
 
     await withChrome({ tag: 'cb-home' }, async ({ send, onEvent }) => {
       const open = (url, expr = HOME_HREF) => measureTab(send, onEvent, url, cookie, { ...VIEW, expr });
 
-      await row('a browser that opened no overview: Home goes to Missions', async note => {
+      await row('a browser that opened no home view: Home goes to Flow', async note => {
         const href = await open(boardUrl);
         note(`href ${href}`);
         assert.equal(href, '/');
@@ -64,19 +65,15 @@ async function main() {
         }
       });
 
-      await row('Flow opened, then a board: Home goes to Flow', async note => {
-        await open(`${origin}/flow`, 'document.title');
-        const href = await open(boardUrl);
-        note(`href ${href}`);
-        assert.equal(href, '/flow');
-      });
-
-      await row('Missions opened after Flow: Home goes to Missions again', async note => {
-        await open(`${origin}/`, 'document.title');
-        const href = await open(boardUrl);
-        note(`href ${href}`);
-        assert.equal(href, '/');
-      });
+      for (const route of ['/', '/flow', '/track/HOME_WORK']) {
+        await row(`Boards, then ${route} opened, then a board: Home goes to Flow`, async note => {
+          await open(`${origin}/boards`, 'document.title');
+          await open(`${origin}${route}`, 'document.title');
+          const href = await open(boardUrl);
+          note(`href ${href}`);
+          assert.equal(href, '/');
+        });
+      }
     });
   } finally {
     await daemon.stop();

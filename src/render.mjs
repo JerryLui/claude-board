@@ -3774,7 +3774,7 @@ function roundPagerMarkup(board, currentN) {
 export function roundTrackMarkup(track) {
   const href = trackHref(track.key);
   return `  <div class="round-track">
-    ${trackBar(track.steps, { form: 'full', href })}
+    ${trackBar(track.steps, { href })}
     <div class="round-track-row">${track.current ? holderChip(track.current) : ''}<span class="round-track-line">${trackLine(track, track.key)}</span><a class="round-track-open" href="${escAttr(href)}">Open the track ›</a></div>
   </div>
 `;

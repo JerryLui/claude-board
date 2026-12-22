@@ -411,7 +411,7 @@ async function main() {
     const r = readBoard(boardId, home).rounds[n - 1];
     return [r.status, r.awaited, r.session.pid];
   };
-  /** Mission `key`'s card as the Missions view reads it: its column and its buttons. */
+  /** Mission `key` as Flow reads it: its state and its Fire and Merge. */
   const card = async key => {
     const { view, actions } = (await (await fetch(`${base}/api/missions`)).json()).missions.find(m => m.key === key);
     return [view, actions];

@@ -25,8 +25,8 @@
 // `version` in the print below re-reads it on a snapshot that changed what it lists.
 //
 // The overview also carries the tab cards (src/sessions.mjs `deriveTabs`) when a session
-// list is given: `tabs`, and each tab counted in its column's `counts` entry as the
-// Missions view counts its cards (`live`, which the launch caps read, never counts one).
+// list is given: `tabs`, and each tab counted in its state's `counts` entry (`live`, which
+// the launch caps read, never counts one).
 // The list's `version` joins the print, so a snapshot, an order or the watcher going down
 // is read on the next call rather than up to a bound later. With no session listed nothing
 // more is read. With some, the tabs take the mission records the overview already read

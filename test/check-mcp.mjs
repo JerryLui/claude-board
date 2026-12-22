@@ -454,6 +454,7 @@ async function main() {
     assert.ok(tool.inputSchema.properties.blocks);
     assert.ok(tool.inputSchema.required.includes('title'));
     assert.ok(tool.inputSchema.required.includes('blocks'));
+    assert.deepEqual(tool.inputSchema.properties.blocks.items.properties.page.enum, ['go', 'landing']);
 
     const read = res.result.tools.find(t => t.name === 'read');
     assert.equal(read.inputSchema.type, 'object');

@@ -25,7 +25,7 @@ guardRun('browser-check-shared-stream', { deadlineMs: 240000 });
 
 const BOARD_TABS = 7; // one past Chrome's six connections per host
 const PROMPT_LOAD_MS = 5000;
-const WAITING_EXPR = "parseInt(document.querySelector('span#waiting-count').textContent || '0', 10)";
+const WAITING_EXPR = "parseInt(document.querySelector('span.bar-stat[data-stat=onYou]').textContent, 10)";
 
 async function main() {
   const daemon = await startScratchDaemon('cb-shared-stream');

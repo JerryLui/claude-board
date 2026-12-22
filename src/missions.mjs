@@ -34,7 +34,8 @@
 
 import { randomBytes } from 'node:crypto';
 import { readBoard, boardSummary, boardSummaries, boardExists, boardHome, readMission, writeMission, listMissions, assertMissionKey, SAFE_MISSION_KEY, MISSION_RETENTION_MS } from './store.mjs';
-import { questionBlocks } from './badge.mjs';
+import { questionBlocks, roundWantsAnswer } from './badge.mjs';
+export { roundWantsAnswer };
 import { processStartUtc } from './proc-start.mjs';
 import { prKey, factBound, stepDone, stepDoneAt, mergedSeenAt, hasOpenStep } from './step-done.mjs';
 
@@ -785,16 +786,6 @@ function linkedBoards(m, home) {
   return linked;
 }
 
-/** A round still waiting on the PM: open (neither sent nor abandoned) and one that asks for
- * an answer, by a question in it or by a wait it was minted with. A round that only shows
- * something stays open for good and asks nothing. A tab card reads needs-you by the same
- * rule (src/sessions.mjs). */
-export function roundWantsAnswer(round, questions) {
-  if (round.status !== 'open') return false;
-  if (round.awaitDeadline) return true;
-  return questions.some(q => q.round === round.n);
-}
-
 /** The newest round of each session that posted on `board`. A mission's board is shared
  * (ADR 150), so one session's newer round never hides another's. Rounds are one session's
  * by `sessionMatches`: its id, or its process to the second, so a resumed session or a
@@ -1085,7 +1076,7 @@ function onList(v, now, all) {
   return !releasedLongAgo(v, now) || openTrack(v);
 }
 
-/** Hand-started work `m` is on the Missions list (`onList`): while it is, its session shows
+/** Hand-started work `m` is on the missions list (`onList`): while it is, its session shows
  * as that one card, never as a tab card beside it (src/sessions.mjs `deriveTabs`). `records`
  * are every stored record, the ones a step's link reads. */
 export function handStartedListed(m, { home = boardHome(), now = Date.now(), records = null } = {}) {

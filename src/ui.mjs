@@ -74,6 +74,7 @@ import {
 // refusal and a daemon refusal always agree. Spliced into the `ui` template
 // literal by value, same discipline as MERMAID_ASSET above.
 import { MAX_IMAGE_BYTES, MAX_SEND_IMAGE_BYTES, megabytes } from './post-limit.mjs';
+import { openDrafts, DRAFT_DAYS, DRAFT_CHARS, DRAFT_IMAGE_BYTES } from './drafts.mjs';
 
 // Mermaid variable -> CSS token, read at call time from the live computed style
 // rather than hardcoded a second time in the client script below. 'background'
@@ -245,9 +246,9 @@ export function wireCornerMenu(onOpen) {
   });
 }
 
-/** The `localStorage` key holding the overview this browser last opened, '/' (Missions),
- * '/flow' (Flow) or '/boards' (Boards): src/indexpage.mjs's rememberHomeView writes it, and a board page's
- * Home mark reads it. Absent, the mark goes to Missions. */
+/** The `localStorage` key holding the home view this browser last opened, '/' (Flow) or
+ * '/boards': src/indexpage.mjs's rememberHomeView writes it, and a board page's Home mark
+ * reads it. With anything else there the mark goes to Flow. */
 export const HOME_STORAGE_KEY = 'cb-home';
 
 export const ui = `
@@ -276,13 +277,12 @@ export const ui = `
   var readonly = (location.protocol === 'file:');
   if (readonly) document.body.classList.add('readonly');
 
-  // The Home mark goes to the overview this browser last opened (HOME_STORAGE_KEY in
-  // src/ui.mjs), Missions when none is remembered or storage is off.
+  // The Home mark goes to Boards when this browser had it open last (HOME_STORAGE_KEY in
+  // src/ui.mjs), else to Flow at '/'.
   try {
-    var home = window.localStorage.getItem('${HOME_STORAGE_KEY}');
-    if (home === '/boards' || home === '/flow') {
+    if (window.localStorage.getItem('${HOME_STORAGE_KEY}') === '/boards') {
       var homeLink = document.querySelector('a.back-to-index');
-      if (homeLink) homeLink.setAttribute('href', home);
+      if (homeLink) homeLink.setAttribute('href', '/boards');
     }
   } catch (e) { /* storage off: the mark keeps '/' */ }
 
@@ -303,19 +303,21 @@ export const ui = `
   // addressed for edit/delete even when several on the same block share one
   // anchor (a whole-block comment carries no ref at all -- see
   // removePendingComment's own comment, src/anchor.mjs). Never sent to the
-  // server as anything meaningful -- applySubmit (src/board.mjs) only ever
-  // reads blockId/anchor/text off a posted comment, so an extra id field is
-  // silently ignored there.
-  var nextPendingId = 1;
+  // server, which numbers a comment itself. Counted up from the clock, since a queued comment
+  // outlives its tab (src/drafts.mjs) and two tabs on one board share a store:
+  // no two loads may mint the same id, and an id tells when its comment was made.
+  var nextPendingId = Date.now() * 1000 + Math.floor(Math.random() * 1000);
   var selections = {};   // qid -> string (single/text) | string[] (multi/rank)
   var notes = {};
   var deferred = {};     // qid -> bool, the per-question defer affordance
   // Images pasted or dropped on a composer and not sent yet, keyed as its
   // '.thumb-row' is ('note:<qid>', 'answer:<qid>', 'comment:<blockId>'), each
-  // { name, size, data } with 'data' the data: URL a submit carries. A queued
+  // { id, name, size, data } with 'data' the data: URL a submit carries. A queued
   // comment takes its form's list with it ('images' on its pendingComments entry).
-  // Page memory only, as 'notes' is: a reload keeps neither.
   var draftImages = {};
+  // blockId -> the open comment box on it that holds something not added yet, as
+  // keepCommentForm reads it off the form.
+  var formDrafts = {};
 
   // Comment mode: off by default, so every ordinary
   // widget handler below runs exactly as it always has. Declared here, at the very
@@ -460,6 +462,15 @@ export const ui = `
   // disagree about which rounds take an activity report.
   var roundDeadlineMoves = ${roundDeadlineMoves.toString()};
 
+  // Everything above but comment mode is kept in the browser as it is made, so a
+  // reload, a closed tab or a visit to another board brings it back.
+  var boardVersion = ${boardVersion.toString()};
+  var openDrafts = ${openDrafts.toString()};
+  var drafts = openDrafts(function () { return board; }, {
+    version: boardVersion, carry: carryPendingToStripShots,
+    days: ${DRAFT_DAYS}, chars: ${DRAFT_CHARS}, imageBytes: ${DRAFT_IMAGE_BYTES},
+  });
+
   function seedAnswers(blockIds, boardData) {
     blockIds.forEach(function (id) {
       var a = (boardData.answers || {})[id];
@@ -471,6 +482,14 @@ export const ui = `
   }
 
   seedAnswers(Object.keys(board.answers || {}), board);
+  // Ahead of wireRoot, which paints an answer, a note or an open comment box from
+  // these same variables on every push.
+  var keptImages = [];
+  if (!readonly) {
+    var kept = drafts.restore({ selections: selections, notes: notes, deferred: deferred, forms: formDrafts });
+    pendingComments = kept.comments;
+    keptImages = kept.images;
+  }
 
   function qsa(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
 
@@ -575,22 +594,9 @@ export const ui = `
   function openCommentForm(blockId, anchorKind, anchorRef, anchorHint, anchorDomRef, editing, anchorTime) {
     var form = document.querySelector('form#comment-form-' + blockId);
     if (!form) return;
-    form.setAttribute('data-anchor-kind', anchorKind);
-    form.setAttribute('data-anchor-ref', anchorRef || '');
-    form.setAttribute('data-anchor-label', anchorHint || '');
-    form.setAttribute('data-anchor-domref', anchorDomRef || '');
-    // A video comment's second (handleStageClick), cleared on every other
-    // open so it never rides along to an anchor that is not that video's.
-    if (typeof anchorTime === 'number') form.setAttribute('data-anchor-time', String(anchorTime));
-    else form.removeAttribute('data-anchor-time');
-    if (editing) form.setAttribute('data-editing-id', String(editing.id));
-    else form.removeAttribute('data-editing-id');
-    var target = document.querySelector('div#comment-target-' + blockId);
-    if (target) {
-      target.textContent = anchorKind === 'block' ? 'commenting on: whole block' : 'commenting on: ' + (anchorHint || anchorRef);
-      target.classList.add('open');
-    }
-    form.classList.add('open');
+    aimCommentForm(form, document.querySelector('div#comment-target-' + blockId), {
+      kind: anchorKind, ref: anchorRef, hint: anchorHint, domRef: anchorDomRef, time: anchorTime, editing: editing && editing.id,
+    });
     var input = form.querySelector('input[type=text]');
     if (input) {
       // A DRAFT IN PROGRESS IS NEVER SILENTLY THROWN AWAY. Comment mode makes
@@ -614,8 +620,50 @@ export const ui = `
       // Its images follow the same rule: an edit shows the entry's own, and any
       // other open keeps whatever the draft already holds.
       if (editing) setDraftImages('comment:' + blockId, (editing.images || []).slice());
+      keepCommentForm(form);
       input.focus();
     }
+  }
+
+  /** Opens 'form' on the anchor 'at' ({ kind, ref, hint, domRef, time, editing }) and
+   * says so in 'target', the line above it. */
+  function aimCommentForm(form, target, at) {
+    form.setAttribute('data-anchor-kind', at.kind);
+    form.setAttribute('data-anchor-ref', at.ref || '');
+    form.setAttribute('data-anchor-label', at.hint || '');
+    form.setAttribute('data-anchor-domref', at.domRef || '');
+    // A video comment's second (handleStageClick), cleared on every other
+    // open so it never rides along to an anchor that is not that video's.
+    if (typeof at.time === 'number') form.setAttribute('data-anchor-time', String(at.time));
+    else form.removeAttribute('data-anchor-time');
+    if (at.editing) form.setAttribute('data-editing-id', String(at.editing));
+    else form.removeAttribute('data-editing-id');
+    if (target) {
+      target.textContent = at.kind === 'block' ? 'commenting on: whole block' : 'commenting on: ' + (at.hint || at.ref);
+      target.classList.add('open');
+    }
+    form.classList.add('open');
+  }
+
+  /** Keeps 'form' while it is open and holds text or a picture Add has not queued, and
+   * drops it once it does not. */
+  function keepCommentForm(form) {
+    var id = form.getAttribute('data-block-id');
+    var input = form.querySelector('input[type=text]');
+    var text = input ? String(input.value || '') : '';
+    var time = form.getAttribute('data-anchor-time');
+    if (form.classList.contains('open') && (text.trim() || draftImages['comment:' + id])) {
+      formDrafts[id] = {
+        kind: form.getAttribute('data-anchor-kind') || 'block',
+        ref: form.getAttribute('data-anchor-ref') || '',
+        hint: form.getAttribute('data-anchor-label') || '',
+        domRef: form.getAttribute('data-anchor-domref') || '',
+        time: time ? Number(time) : null,
+        editing: Number(form.getAttribute('data-editing-id')) || null,
+        text: text,
+      };
+    } else delete formDrafts[id];
+    drafts.keep('form', id, formDrafts[id]);
   }
 
   // Every SENT comment whose anchor STILL RESOLVES against the board as it
@@ -994,6 +1042,7 @@ export const ui = `
       if (list) list.appendChild(renderPendingCommentItem(entry, base + i));
     });
     refreshStrips();
+    drafts.keepComments(pendingComments);
   }
 
   /** The list at the foot of strip 'id' holding its comments whose screen left it on an
@@ -4190,6 +4239,7 @@ export const ui = `
     qsa('.choice-variant[data-question-id="' + qid + '"]').forEach(function (c) {
       c.classList.toggle('selected', c === card);
     });
+    drafts.keep('pick', qid, choice);
     updateQuestionsLeftPill();
     reportActivity(card);
   }
@@ -4418,6 +4468,7 @@ export const ui = `
       qsa('.choice-single[data-question-id="' + qid + '"]').forEach(function (b) {
         b.classList.toggle('selected', b === btn);
       });
+      drafts.keep('pick', qid, choice);
       updateQuestionsLeftPill();
       reportActivity(btn);
     });
@@ -4439,6 +4490,7 @@ export const ui = `
       if (idx === -1) arr.push(choice); else arr.splice(idx, 1);
       selections[qid] = arr;
       btn.classList.toggle('selected', idx === -1);
+      drafts.keep('pick', qid, arr);
       updateQuestionsLeftPill();
       reportActivity(btn);
     });
@@ -4504,9 +4556,11 @@ export const ui = `
 
   qsa('textarea[data-answer-for]', root).forEach(function (ta) {
     var qid = ta.getAttribute('data-answer-for');
+    if (typeof selections[qid] === 'string') ta.value = selections[qid];
     ta.addEventListener('input', function () {
       if (readonly) return;
       selections[qid] = ta.value;
+      drafts.keep('pick', qid, ta.value);
       updateQuestionsLeftPill();
       reportActivity(ta);
     });
@@ -4535,10 +4589,23 @@ export const ui = `
   }
 
   function settleRank(list) {
-    selections[list.getAttribute('data-question-id')] = rankOrder(list);
+    var qid = list.getAttribute('data-question-id');
+    selections[qid] = rankOrder(list);
+    drafts.keep('pick', qid, selections[qid]);
     renumberRankList(list);
     updateQuestionsLeftPill();
     reportActivity(list);
+  }
+
+  /** Puts the rows in the order the reviewer left them in, where the list was drawn in
+   * another: a reload and a push both draw the options' own. */
+  function orderRank(list, order) {
+    var items = qsa('li', list);
+    var shown = rankOrder(list);
+    if (order.length !== shown.length || order.every(function (choice, i) { return choice === shown[i]; })) return;
+    if (!order.every(function (choice) { return shown.indexOf(choice) !== -1; })) return;
+    order.forEach(function (choice) { list.insertBefore(items[shown.indexOf(choice)], null); });
+    renumberRankList(list);
   }
 
   // The neighbour is what moves past the pressed row: a row taken out of the
@@ -4560,7 +4627,8 @@ export const ui = `
 
   qsa('.rank-list', root).forEach(function (list) {
     var qid = list.getAttribute('data-question-id');
-    if (!Array.isArray(selections[qid])) selections[qid] = rankOrder(list);
+    if (Array.isArray(selections[qid])) orderRank(list, selections[qid]);
+    else selections[qid] = rankOrder(list);
     var dragging = null;
     list.addEventListener('dragstart', function (ev) {
       if (readonly || commentMode || ev.target.tagName !== 'LI') {
@@ -4610,6 +4678,7 @@ export const ui = `
     ta.addEventListener('input', function () {
       if (readonly) return;
       notes[qid] = ta.value;
+      drafts.keep('note', qid, ta.value);
       reportActivity(ta);
     });
   });
@@ -4630,6 +4699,7 @@ export const ui = `
       }
       deferred[qid] = !deferred[qid];
       btn.classList.toggle('active', !!deferred[qid]);
+      drafts.keep('defer', qid, deferred[qid]);
       updateQuestionsLeftPill();
       reportActivity(btn);
     });
@@ -4657,6 +4727,16 @@ export const ui = `
   });
 
   qsa('.comment-form', root).forEach(function (form) {
+    var field = form.querySelector('input[type=text]');
+    var draft = formDrafts[form.getAttribute('data-block-id')];
+    if (draft && field && !field.disabled) {
+      var queued = pendingComments.some(function (c) { return c.id === draft.editing; });
+      field.value = draft.text;
+      aimCommentForm(form, qsa('.comment-target', root).find(function (el) {
+        return el.id === 'comment-target-' + form.getAttribute('data-block-id');
+      }), Object.assign({}, draft, { editing: queued ? draft.editing : null }));
+    }
+    if (field) field.addEventListener('input', function () { if (!readonly) keepCommentForm(form); });
     form.addEventListener('submit', function addComment(ev) {
       if (ev) ev.preventDefault();
       if (readonly) return;
@@ -4729,6 +4809,7 @@ export const ui = `
       input.value = '';
       form.removeAttribute('data-editing-id');
       form.classList.remove('open');
+      keepCommentForm(form);
       var targetEl = document.querySelector('div#comment-target-' + blockId);
       if (targetEl) targetEl.classList.remove('open');
     });
@@ -5360,10 +5441,17 @@ export const ui = `
     list.forEach(function (img, i) { row.appendChild(thumbEl(img, i)); });
   }
 
-  function setDraftImages(key, list) {
+  function showDraftImages(key, list) {
     if (list.length) draftImages[key] = list; else delete draftImages[key];
     var row = thumbRowFor(key);
     if (row) paintThumbRow(row);
+  }
+
+  function setDraftImages(key, list) {
+    showDraftImages(key, list);
+    drafts.keepImages(key, list);
+    var form = key.indexOf('comment:') === 0 && document.querySelector('form#comment-form-' + key.slice(8));
+    if (form) keepCommentForm(form);
   }
 
   /** The key's images, handed over and cleared from its row. */
@@ -5403,7 +5491,7 @@ export const ui = `
    * the key absent when there are none. */
   function wireComments(list) {
     return list.map(function (c) {
-      var out = { id: c.id, blockId: c.blockId, anchor: c.anchor, text: c.text };
+      var out = { blockId: c.blockId, anchor: c.anchor, text: c.text };
       if (c.images && c.images.length) out.images = c.images.map(function (img) { return img.data; });
       return out;
     });
@@ -5460,6 +5548,10 @@ export const ui = `
   var imageReads = 0;
   var afterReads = {};
   var readingImages = {};
+  // A page round's way out held the same way, by round number: submitBoard's
+  // heldWayOut for the awaited page's own two buttons. Up here because the page's
+  // first repaint may send a lapsed round's kept queue (flushPendingOnExpiry).
+  var heldPageWayOut = {};
   function afterImageReads(key, fn) {
     if (!imageReads) return false;
     afterReads[key] = fn;
@@ -5511,7 +5603,7 @@ export const ui = `
     Promise.all(taken.map(function (f) {
       return readDataUrl(f).then(function (data) {
         var name = pasted || !f.name ? 'pasted-' + (++pastedCount) + '.' + IMAGE_TYPES[f.type] : f.name;
-        return { name: name, size: f.size, data: data };
+        return { id: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2), name: name, size: f.size, data: data };
       }, function () {
         unread.push(f.name || 'A pasted image');
         return null;
@@ -5560,6 +5652,41 @@ export const ui = `
     setDraftImages(key, list);
     clearImageRefusal(key);
   });
+
+  /** Brings back the pictures the browser kept (src/drafts.mjs), each to its composer or
+   * its queued comment. They are read after the page is drawn, so a Send or an Add
+   * pressed first waits for them as it does for one still being pasted. */
+  function loadKeptImages() {
+    var ids = [];
+    function ask(refs) { refs.forEach(function (ref) { ids.push(ref.id); }); }
+    keptImages.forEach(function (row) { ask(row.refs); });
+    pendingComments.forEach(function (c) { ask(c.waiting || []); });
+    if (!ids.length) { drafts.sweep(); return; }
+    function sayLost(n) {
+      if (n) sayInSendBar(currentRound, n + (n === 1 ? ' pasted image' : ' pasted images') + ' could not be brought back.');
+    }
+    imageReads++;
+    drafts.readImages(ids).then(function (found) {
+      function back(refs) { return refs.map(function (ref) { return found[ref.id]; }).filter(Boolean); }
+      keptImages.forEach(function (row) {
+        var here = draftImages[row.key] || [];
+        var list = back(row.refs);
+        // Written again only where it differs from what is kept already.
+        if (here.length || list.length < row.refs.length) setDraftImages(row.key, list.concat(here));
+        else showDraftImages(row.key, list);
+      });
+      pendingComments.forEach(function (c) {
+        if (!c.waiting) return;
+        c.images = back(c.waiting).concat(c.images || []);
+        delete c.waiting;
+      });
+      pendingComments = pendingComments.filter(function (c) { return c.text || c.images.length; });
+      refreshPins(document);
+      sayLost(ids.filter(function (id) { return !found[id]; }).length);
+      drafts.sweep();
+    }, function () { sayLost(ids.length); }).then(imageReadDone, imageReadDone);
+  }
+  if (!readonly) loadKeptImages();
 
   // --- mermaid: client-side, from the daemon's own vendored copy -----------
 
@@ -6430,11 +6557,10 @@ export const ui = `
       // server's own historical markup on the 'submitted' push.
       var abandoned = !!round && round.status === 'abandoned';
       if (abandoned || (roundIsAwaitedOpen(round) && !roundIsCurrentlyAwaited(round, now))) {
-        // Last exit before the freeze. 'pendingComments' lives ONLY in this tab's
-        // memory (see its declaration) and the Send control is the only thing that
-        // ever moves it to the board, so freezing the control with the queue still
-        // in it is the one way a reviewer's typed comments get silently destroyed:
-        // they sit on screen looking saved until the tab is reloaded. Flushed
+        // Last exit before the freeze. The Send control is the only thing that ever
+        // moves 'pendingComments' to the board, so freezing it with the queue still
+        // in it would leave a reviewer's typed comments on screen looking saved,
+        // with no way out of this browser. Flushed
         // first, frozen second -- the payload is captured synchronously inside
         // submitPageRound, so the disable sweep below cannot race it.
         //
@@ -6932,6 +7058,7 @@ export const ui = `
   // guard reads -- takes over here at hydrate, exactly as the countdown figure
   // above does, and the two can never report different totals.
   updateQuestionsLeftPill();
+  if (pendingComments.length) refreshPins(document);
   // AC 5: an awaited page round opens with comment mode ON, so the reviewer
   // never has to find the toggle first -- the hint inside the empty
   // Tray (renderPageCommentPanel, src/render.mjs) is what teaches the
@@ -7300,10 +7427,9 @@ export const ui = `
       if (result && result.alreadySent) {
         // A 409 stored NOTHING (src/board.mjs refuses the submit outright), so
         // every queued comment is still unsent and is KEPT here, pins and list
-        // entries untouched, with the reviewer told they still have them:
-        // pendingComments lives only in this page's memory, so emptying it on a
-        // refusal would destroy every one of them with no undo and no copy
-        // anywhere.
+        // entries untouched, with the reviewer told they still have them: the
+        // browser drops its copy of a round once it is sent, so emptying the
+        // queue on a refusal would destroy every one of them with no undo.
         //
         // The send bar stays disabled, which is the same call the success path
         // makes and for the same reason: this round is out, and re-enabling
@@ -7369,7 +7495,7 @@ export const ui = `
 
   /** ADR 160: where the page goes once the PM's own Send or Discuss of round 'sent'
    * went out. The oldest other round that waits takes the page; with none, the page
-   * goes where the Home mark goes, unless a queued comment is still only in this tab. */
+   * goes where the Home mark goes, unless a queued comment is still unsent. */
   function moveOnAfter(sent) {
     if (readonly) return;
     setTimeout(function () {
@@ -7485,11 +7611,8 @@ export const ui = `
    * them to the next agent that asks -- AC 12's "ride the thread's next packet",
    * now that a lapsed round stops swallowing its own comments.
    *
-   * ponytail: this needs the tab to be open at the deadline. Comments typed into
-   * a tab that is closed (or a laptop asleep) before it passes were never
-   * anywhere but that tab's memory and are gone either way -- this does not make
-   * that worse, and the upgrade path, if it ever bites, is the same flush on
-   * 'beforeunload'/'visibilitychange' rather than a durable client-side queue. */
+   * A tab closed before the deadline keeps its queue in the browser (src/drafts.mjs),
+   * and the next open of the page, finding the wait over, comes through here. */
   function flushPendingOnExpiry(roundN) {
     var blocks = blocksOfRound(roundN);
     if (!isPageRound(blocks)) return;
@@ -7497,10 +7620,6 @@ export const ui = `
     if (!pendingComments.some(function (c) { return c.blockId === id; })) return;
     submitPageRound(roundN, 'send');
   }
-
-  /** A page round's way out held while pasted images are still being read, by round
-   * number: submitBoard's heldWayOut for the awaited page's own two buttons. */
-  var heldPageWayOut = {};
 
   /** Turns off the button beside the page round's held 'action', or with 'held'
    * false hands it back, unless the round has closed meanwhile (sent, or frozen at
@@ -8315,7 +8434,11 @@ export const ui = `
       delete selections[id];
       delete notes[id];
       delete deferred[id];
+      delete formDrafts[id];
     });
+    // Every caller has taken the pushed board first, so this reads what it changed
+    // and which rounds it sent.
+    drafts.settle();
   }
 
   // Close the diagram lens before any of the three
@@ -8828,6 +8951,8 @@ export const ui = `
     // and the record must show what went out.
     var roundBlockIds = (data.board.blocks || []).filter(function (b) { return b.round === data.round; }).map(function (b) { return b.id; });
     clearFieldState(roundBlockIds.concat(replacedIds));
+    // Two tabs bring back the same queued comment, and only one of them sent it.
+    pendingComments = drafts.undelivered(pendingComments);
     if (data.html) {
       var wrap = document.createElement('div');
       wrap.innerHTML = data.html;
@@ -9260,7 +9385,6 @@ export const ui = `
       board: boardId,
       held: true,
     });
-    var boardVersion = ${boardVersion.toString()};
     // Sent first, ahead of anything else, on the first connection AND on every
     // reconnect, through the worker or on a stream of the tab's own alike (src/
     // server.mjs's handleEvents, PROTOCOL.md "SSE events"): exactly the moments this

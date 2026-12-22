@@ -36,6 +36,7 @@ import { HANDOFF_TOKEN_RE, recoveryCommand, shellQuote, DEFAULT_PORT, DEFAULT_WA
 import { MAX_DRAINED_BYTES, postTooLargeMessage } from '../src/post-limit.mjs';
 import { processStartUtc } from '../src/proc-start.mjs';
 import { STATUS_TONES } from '../src/card-status.mjs';
+import { PAGE_NAMES } from '../src/round-name.mjs';
 
 // CLAUDE_BOARD_HOME/CLAUDE_BOARD_PORT are PROTOCOL.md's; the rest are additive env
 // vars documented in PROTOCOL.md "MCP surface", never repurposing an existing name.
@@ -725,6 +726,14 @@ const ASK_TOOL = {
         items: {
           type: 'object',
           properties: {
+            page: {
+              type: 'string',
+              enum: [...PAGE_NAMES],
+              description:
+                'Names the whole round this post makes: "go" for a go page, the plan the reviewer signs off before a build, or ' +
+                '"landing" for a landing, the finished work before its merge. On a top-level block, the first by custom; one ' +
+                'name per post, and left out on any other round.',
+            },
             title: { type: 'string', description: 'The card\'s title line, plain text, 1 to 200 characters.' },
             status: {
               type: 'object',

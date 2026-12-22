@@ -24,6 +24,7 @@ import { closeLapsedAwaitedRounds, questionBlocks } from './badge.mjs';
 import { SHARED_ASSETS, ASSET_NAME, assetsNamedBy } from './assets.mjs';
 import { IMAGE_NAME } from './images.mjs';
 import { hasOpenStep, stepDoneAt } from './step-done.mjs';
+import { roundFacts } from './mission-pages.mjs';
 import path from 'node:path';
 import os from 'node:os';
 
@@ -591,7 +592,8 @@ function memoizedDir(dir, read) {
 }
 
 /** A board's summary: the fields the Boards list, the waiting rows and the mission views
- * read, never its stage html. Its rounds as stored; `blocks` its question blocks alone,
+ * read, never its stage html. Its rounds as stored, each with its page, pictures, parts and
+ * standing (`roundFacts`); `blocks` its question blocks alone,
  * flattened (`questionsOf`, so a block it cannot walk still leaves the board listed as
  * `readBoard` reads it), each with what an asker reads and what search reads; `answers` each
  * question's chosen values and note; `stamp` the file's. Round state that hangs on the
@@ -614,7 +616,7 @@ function summarize(board, stamp) {
     updatedAt: board.updatedAt,
     session: board.session,
     mission: board.mission,
-    rounds: Array.isArray(board.rounds) ? board.rounds : [],
+    rounds: roundFacts(Array.isArray(board.rounds) ? board.rounds : [], board.blocks, questions),
     blocks: questions.map(q => ({
       kind: 'question',
       id: q.id,
