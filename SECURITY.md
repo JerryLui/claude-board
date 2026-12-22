@@ -719,6 +719,20 @@ hold could not run or send anything. A link in it is an ordinary link and opens 
 The store and the daemon logs are owner-only (0700); the
 logs carry your own questions and answers, so they get the same posture as the store.
 
+What you have typed and not sent is not in the store. It stays in the browser you typed it in
+(ADR 175; `PROTOCOL.md`, "Unsent answers"): picks, notes, queued comments and an open comment box in
+`localStorage`, pasted pictures in IndexedDB, as plain text and plain bytes. The daemon sees none of
+it before Send. Each address keeps its own, so what was typed at the away name lies on the device it
+was typed on, under that name, and at `127.0.0.1` under that address and this port, where another
+server on this Mac cannot read it as it can the cookie. It goes when its round is sent, when an amend
+changes the question it answers, 30 days after the round was last changed, or when the browser holds
+over 2,000,000 characters or 200 MB of pictures, other boards' oldest rounds first. The pages of the
+board do that deleting, so a browser that never opens one again keeps what it has.
+
+**Signing out does not clear it.** After the secret changes, or `off`, the board is closed to that
+browser, and what was typed there is still in its profile for anyone who uses the profile. Clearing
+the browser's data for that address removes it.
+
 ### Known and unclosed
 
 Real holes, not chosen ones. Nothing below is defended today; each is here because a
@@ -870,7 +884,8 @@ boards, which is the same statement as "the store is owner-only" above.
   as long as the browser is used ("Any other HTTP server on your machine" above).
 - An away tab counts for opening and banners as any tab does: one left open on another Mac means a
   new board raises a banner on this one instead of opening.
-- A board page may stay in a browser's storage on the device that read it.
+- A board page may stay in a browser's storage on the device that read it, and what was typed there
+  and not sent does, past a sign-out ("Your review content at rest" above).
 - A link's page is shown to whoever holds the link for its 10 minutes, and the first to press its
   button is the one signed in. The link is printed in the terminal that made it.
 - `off` does not void a link already made: it works again if `on` follows inside its 10 minutes.
