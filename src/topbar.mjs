@@ -3,6 +3,8 @@
 // and barNotices are self-contained ES5, drawn by the server and, from their source in
 // indexScript, by the page.
 
+import { hangsLeft } from './mission-facts.mjs';
+
 /** Everything only the PM can move, one entry each, off `overview` (src/missions.mjs's
  * missionsOverview with its `tabs`) and `rounds`, the store's waiting rounds, each `{ boardId,
  * round, mission }` (src/server.mjs's createWaitingRows). The bar counts these entries and
@@ -25,8 +27,8 @@ export function onPm(overview, rounds = []) {
     if (mission.view === 'needs-you') entries.push({ kind: 'mission', mission });
     if (mission.retired || mission.view === 'released') continue;
     if (mission.rejoin) entries.push({ kind: 'rejoin', mission });
-    const left = (mission.hangs || []).filter(h => h.outcome === 'reported');
-    if (left.length) entries.push({ kind: 'hang', mission, hang: left.reduce((a, b) => (Date.parse(b.at) > Date.parse(a.at) ? b : a)) });
+    const [hang] = hangsLeft(mission);
+    if (hang) entries.push({ kind: 'hang', mission, hang });
   }
   const loose = new Map();
   const ask = (board, round, session = null) => {

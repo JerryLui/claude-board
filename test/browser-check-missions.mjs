@@ -7,27 +7,25 @@
 // opens under ⋯ with the focus; at 1280 the bar is sticky and holds its controls.
 //
 // Then the track views, on a store of their own (test/track-fixture.mjs), at 1440, 2560 and
-// 390 in the light and the dark theme, a row a view and a cell: on Flow, the track
-// page and a round's page nothing scrolls sideways, every stop, chip and one line is drawn
+// 390 in the light and the dark theme, a row a view and a cell: on Flow
+// and a round's page nothing scrolls sideways, every stop, chip and one line is drawn
 // inside the window, stops and chips clear 4.5:1 on their own computed background, and no two
-// readings differ by colour alone; the track page's head, rows, "You are here",
-// dated done rows, a link to another work's step, a trackless work's fields, its labels on one
-// edge, its open rows stacked and its done rows one line on a phone; the home bar on the same
-// pixels on `/`, `/boards` and the track page; Flow's cards two abreast, one on a phone, each
+// readings differ by colour alone; the home bar on the same
+// pixels on `/`, `/boards` and a mission's front page; Flow's cards two abreast, one on a phone, each
 // button inside its card and clear of the words; its lines, their arrows ending on their
 // stops' tops and touching no other stop, drawn for the layout on screen alone; its folds; a
 // 1480px column from 1600px, the lines scrolling in their own box on a phone with the names
 // held; every word on it at 4.5:1; the round's bar between the header and the round,
 // gone on a full-page round, the header and pager as without it; one pitch for every bar
-// (56px, 44px on the round's page and the track page at 560px and under, 34px rows); chips
-// 20px tall with a 44px hit area; and a step moved through the daemon redrawing the
-// track page and Flow live. At 820, 1000, 1288 and 1600px, light and dark: Flow scrolls
+// (56px, 44px on the round's page at 560px and under, 34px rows); chips
+// 20px tall with a 44px hit area; and a step moved through the daemon redrawing
+// Flow live. At 820, 1000, 1288 and 1600px, light and dark: Flow scrolls
 // sideways nowhere, and Enter and a click on a line's stack open and fold its done steps, a
 // live repaint keeping them open. A step's tip shows over it on hover and on focus, inside the
 // window. A press on a line opens the mission, on a card what waits, and Done beside a link
 // ticks the step live. Layout and a real press, which the DOM stand-in has none of
 // (QUIRKS.md "The DOM stand-in's ceilings"): test/check-flow.mjs and
-// test/check-missions-view.mjs hold the markup and the requests.
+// test/check-missions-view.mjs hold the markup and the requests. The front page is test/browser-check-front-page.mjs's.
 //
 // NOT wired into test/run.mjs's `checks` array, on purpose: that suite has to pass on a
 // machine with no Chrome installed. Run this one by hand:
@@ -45,7 +43,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { sessionToken } from '../src/secret.mjs';
 import { runMain, skipFile, sleep } from './support.mjs';
-import { LONG_REPO, seedTrackFixture, SHARED_WAIT, TRACK_KEYS } from './track-fixture.mjs';
+import { seedTrackFixture, SHARED_WAIT, TRACK_KEYS } from './track-fixture.mjs';
 import {
   assertPhone, CHROME, clickAt, FIXED_TOP_EXPR, guardRun, hitBox, measureTab, openPhone, openTab, phoneFaults, postJson, pressKey, row,
   startScratchDaemon, withChrome,
@@ -460,7 +458,7 @@ async function main() {
 
 // ---------------------------------------------------------------------------
 // The track views, on a store of their own (test/track-fixture.mjs):
-// the track page, Flow and the round's bar, each at 1440, 2560 and 390 in the light
+// Flow and the round's bar, each at 1440, 2560 and 390 in the light
 // and the dark theme, a row a view and a cell.
 
 const T = TRACK_KEYS;
@@ -497,7 +495,7 @@ const PAGE_KIT = `
   function centre(el) { var r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, h: r.height }; }
   function named(el) {
     var cls = typeof el.className === 'string' ? el.className.trim().split(' ').filter(Boolean).join('.') : '';
-    var at = el.closest('[data-mission-key], li.flow-ask, .flow-line[data-key], li.track-step, .round-track, .flow-legend');
+    var at = el.closest('[data-mission-key], li.flow-ask, .flow-line[data-key], .round-track, .flow-legend');
     var where = !at ? '' : at.getAttribute('data-mission-key') || at.getAttribute('data-key') || at.id || at.className.split(' ')[0];
     return el.tagName.toLowerCase() + '.' + cls + (where ? ' in ' + where : '') + ' "' + (el.getAttribute('title') || el.textContent || '').trim().slice(0, 40) + '"';
   }
@@ -598,29 +596,10 @@ const PAGE_KIT = `
     };
   }
   function chips() {
-    var out = [].slice.call(document.querySelectorAll('.mission-pr, .track-chip')).filter(shown).map(function (c) {
-      c.scrollIntoView({ block: 'center', inline: 'nearest' });
-      var r = c.getBoundingClientRect(), x = r.left + r.width / 2;
-      var lands = function (y) { var hit = document.elementFromPoint(x, y); return !!hit && hit.closest('.mission-pr, .track-chip') === c; };
-      return { name: named(c), pr: c.matches('.mission-pr'), h: r.height, above: lands(r.top - 10), below: lands(r.bottom + 10) };
+    var out = [].slice.call(document.querySelectorAll('.track-chip')).filter(shown).map(function (c) {
+      return { name: named(c), h: c.getBoundingClientRect().height };
     });
-    scrollTo(0, 0);
     return out;
-  }
-  function prChips(within) {
-    return [].slice.call(document.querySelectorAll('.mission-pr')).filter(shown).map(function (c) {
-      var box = c.closest(within), bs = getComputedStyle(box), b = box.getBoundingClientRect(), r = c.getBoundingClientRect();
-      var repo = c.querySelector('span'), number = document.createRange();
-      number.selectNodeContents(c.lastChild);
-      var n = number.getBoundingClientRect();
-      var inner = b.width - parseFloat(bs.borderLeftWidth) - parseFloat(bs.paddingLeft) - parseFloat(bs.borderRightWidth) - parseFloat(bs.paddingRight);
-      var row = c.closest('li.track-step'), what = row && row.querySelector('.track-step-what');
-      return { name: c.textContent.slice(1), title: c.getAttribute('title'), done: !!row && row.classList.contains('is-done'),
-        share: r.width / inner, label: what ? what.getBoundingClientRect().width / inner : null,
-        over: Math.max(b.left + parseFloat(bs.borderLeftWidth) + parseFloat(bs.paddingLeft) - r.left, r.right - (b.right - parseFloat(bs.borderRightWidth) - parseFloat(bs.paddingRight))),
-        cut: repo.scrollWidth > repo.clientWidth, ellipsis: getComputedStyle(repo).textOverflow,
-        numberWhole: n.width > 0 && n.left >= repo.getBoundingClientRect().right - 0.5 && n.right <= r.right + 0.5 };
-    });
   }
   function linkedStops() {
     var out = [].slice.call(document.querySelectorAll('.track-bar a.track-stop')).filter(shown).map(function (s) {
@@ -637,35 +616,6 @@ const PAGE_KIT = `
 /** The boards list's home bar. */
 const BOARDS_EXPR = `(function () { ${PAGE_KIT}
   return head();
-})()`;
-
-/** A track page: the every-view faults, the home bar, its head, bar and rows, its facts. */
-const TRACK_EXPR = `(function () { ${PAGE_KIT}
-  var page = document.querySelector('section#track-page');
-  var bar = page.querySelector('.track-bar');
-  function text(sel) { var el = page.querySelector(sel); return el ? el.textContent : null; }
-  var rows = [].slice.call(page.querySelectorAll('li.track-step')).map(function (li) {
-    scrollTo(0, 0);
-    var what = li.querySelector('.track-step-what'), date = li.querySelector('time.track-step-date'), link = li.querySelector('a.track-step-link');
-    return { id: li.id, current: li.classList.contains('is-current'), done: li.classList.contains('is-done'), here: li.querySelectorAll('.track-here').length,
-      date: date ? date.textContent : null, chips: li.querySelectorAll('.track-chip').length,
-      edges: [].slice.call(li.querySelectorAll('.track-here, .track-step-label, .track-step-wait')).filter(shown).map(function (el) { return Math.round(el.getBoundingClientRect().left * 100) / 100; }),
-      waitBox: (function (w) { return w && shown(w) ? rect(w) : null; })(li.querySelector('.track-step-wait')),
-      chipsAt: (function (c) { return c ? Math.round(c.getBoundingClientRect().left * 100) / 100 : null; })(li.querySelector('.track-step-side > *')),
-      label: rect(li.querySelector('.track-step-label')), dateBox: date ? rect(date) : null, lh: parseFloat(getComputedStyle(what).lineHeight),
-      whatColour: getComputedStyle(what).color, nColour: getComputedStyle(li.querySelector('.track-step-n')).color,
-      what: rect(what), side: rect(li.querySelector('.track-step-side')), link: link ? [link.getAttribute('href'), link.textContent] : null,
-      linkHit: link ? (function () {
-        link.scrollIntoView({ block: 'center' });
-        var r = link.getBoundingClientRect(), hit = document.elementFromPoint(r.left + Math.min(10, r.width / 2), r.top + r.height / 2);
-        return !!hit && hit.closest('a') === link;
-      })() : null };
-  });
-  scrollTo(0, 0);
-  return { faults: viewFaults('.track-counts'), head: head(), title: text('.track-title'), ident: text('.track-ident'), counts: text('.track-counts'),
-    bar: bar ? bar.querySelectorAll('.track-stop').length : null, pitch: pitch(bar), rows: rows,
-    facts: [].slice.call(page.querySelectorAll('.track-fact')).map(function (f) { return [f.querySelector('dt').textContent, f.querySelector('dd').textContent]; }),
-    chips: chips(), linked: linkedStops(), prs: prChips('li.track-step, .track-fact dd') };
 })()`;
 
 /** Flow with its folds and its legend open: the every-view faults, the home bar, its cards,
@@ -699,7 +649,7 @@ const FLOW_EXPR = `(function () { ${PAGE_KIT}
       return { entry: c.getAttribute('data-entry'), key: c.getAttribute('data-key'), title: c.querySelector('h3').textContent, box: rect(c),
         rows: all('.flow-ask-row', c).map(function (o) { return { line: o.querySelector('.flow-ask-line').textContent, words: rect(o.querySelector('.flow-ask-line')), acts: rect(o.querySelector('.flow-ask-acts')),
           buttons: all('a, button', o).map(function (b) { return b.textContent; }) }; }),
-        foot: c.querySelector('.flow-ask-foot') ? all('.track-row > *, .flow-mark, .flow-page', c.querySelector('.flow-ask-foot')).map(rect) : [] };
+        foot: c.querySelector('.flow-ask-foot') ? all('.track-row > *, .flow-mark, .page-link', c.querySelector('.flow-ask-foot')).map(rect) : [] };
     }),
     lines: all('.flow-line[data-key]').map(function (l) {
       var bar = l.querySelector('.track-bar'), fold = l.closest('details');
@@ -791,17 +741,14 @@ async function trackViews() {
       for (const cell of CELLS) {
         const v = {
           boards: await measure('/boards', cell, BOARDS_EXPR),
-          track: await measure(`/track/${T.you}`, cell, TRACK_EXPR),
-          held: await measure(`/track/${T.held}`, cell, TRACK_EXPR),
-          trackless: await measure(`/track/${T.trackless}`, cell, TRACK_EXPR),
+          front: await measure(`/track/${T.you}/front`, cell, BOARDS_EXPR),
           flow: await measure('/', cell, FLOW_EXPR),
           round: await rounds(boards.tracked, cell),
           plain: await rounds(boards.untracked, cell),
         };
         const at = `at ${cell.name}`;
         const phone = cell.width === 390;
-        const views = [['the track page', v.track.faults], ['a held work\'s track page', v.held.faults],
-          ['a trackless work\'s track page', v.trackless.faults], ['Flow', v.flow.faults], ['the round\'s page', v.round[0].faults]];
+        const views = [['Flow', v.flow.faults], ['the round\'s page', v.round[0].faults]];
 
         for (const [view, f] of views) {
           await row(`${view}, ${at}: nothing scrolls sideways; every stop, chip and one line is drawn inside the window; stops and chips clear 4.5:1 on their own background; no two readings differ by colour alone`, note => {
@@ -814,61 +761,15 @@ async function trackViews() {
           });
         }
 
-        await row(`setup ${at}: every reading is on screen, on the track page and Flow`, () => {
+        await row(`setup ${at}: every reading is on screen on Flow`, () => {
           assert.deepEqual(v.flow.faults.readings, ['agent', 'broken', 'clock', 'held', 'idle', 'nobody', 'preparing', 'queued', 'to-come', 'you'], 'the done ones in their stacks');
-          assert.deepEqual(v.track.faults.readings, ['clock', 'done', 'to-come', 'you']);
         });
 
-        const chipFaults = list => list.filter(c => c.over > 0.5 || !c.numberWhole || c.ellipsis !== 'ellipsis' || !c.title.startsWith(`${c.name}: `))
-          .map(c => `${c.name}: ${px(c.over)} out, number ${c.numberWhole ? 'whole' : 'cut'}, ${c.ellipsis}, title ${c.title}`);
-        await row(`home bar, ${at}: its switch, counts and controls on the same pixels on /, /boards and /track/<key>`, note => {
+        await row(`home bar, ${at}: its switch, counts and controls on the same pixels on /, /boards and a front page`, note => {
           note(v.flow.head.boxes.join('; '));
           assert.deepEqual(v.flow.head.tabs, ['Flow', 'Boards']);
           assert.deepEqual(v.boards, v.flow.head, 'Boards');
-          assert.deepEqual(v.track.head, v.flow.head, 'the track page');
-        });
-
-        await row(`track page, ${at}: its head, counts line, bar and one row a step in order; "You are here" on the current row alone; done rows dimmed and dated with no chip`, note => {
-          const p = v.track;
-          note(`${p.counts}; ${p.rows.length} rows, current ${p.rows.filter(r => r.current).map(r => r.id)}`);
-          assert.deepEqual([p.title, p.ident, p.counts], [TITLES[T.you], `${T.you} · landing`, '8 of 13 done · 1 waits on you · 1 on the clock']);
-          assert.equal(p.bar, 13);
-          assert.deepEqual(p.rows.map(r => r.id), ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'sweep', 'slowlog', 'script', 'wave', 'cleanup'].map(id => `step-${id}`));
-          assert.deepEqual(p.rows.filter(r => r.here).map(r => [r.id, r.here, r.current]), [['step-sweep', 1, true]]);
-          const current = p.rows.find(r => r.current);
-          const done = p.rows.filter(r => r.done);
-          assert.equal(done.length, 8);
-          assert.deepEqual(done.filter(r => !r.date || r.chips || r.whatColour !== r.nColour || r.whatColour === current.whatColour)
-            .map(r => `${r.id}: date ${r.date}, ${r.chips} chips, ${r.whatColour}`), []);
-        });
-
-        await row(`track page, ${at}: a wait on another work's step is a link, its title, number and label, to that work's track page at the step, a released work's too`, () => {
-          assert.deepEqual(v.held.rows.filter(r => r.link).map(r => [r.id, r.link]),
-            [['step-h5', [`/track/${T.agent}#step-a1`, 'Numbered SQL files before each deploy, step 1: Numbering rule merged']],
-              ['step-search', [`/track/${T.agent}#step-ledger`, 'Numbered SQL files before each deploy, step 11: Ledger copy']],
-              ['step-stage2', [`/track/${T.released}#step-o2`, 'Old search index, step 2: Reindex the archive']]], 'a released work\'s step too');
-        });
-
-        await row(`track page, ${at}: a work with no track holds its Summary, Waiting on and Next, and no bar`, () => {
-          const p = v.trackless;
-          assert.deepEqual([p.counts, p.bar, p.rows.length], ['No track', null, 0]);
-          assert.deepEqual(p.facts.slice(0, 3), [['Summary', 'Grilling the template copy.'], ['Waiting on', 'round 2 of the grill'], ['Next', 'write the footer copy']]);
-        });
-
-        await row(`track page, ${at}: a step's row ${phone ? 'stacks its chips under its text' : 'holds its chips beside its text'}`, note => {
-          const r = v.track.rows.find(x => x.current);
-          note(`text ${px(r.what.x)} to ${px(r.what.r)}, ${px(r.what.y)} to ${px(r.what.b)}; chips ${px(r.side.x)} to ${px(r.side.r)}, ${px(r.side.y)} to ${px(r.side.b)}`);
-          if (phone) assert.ok(r.side.y >= r.what.b - 0.5 && Math.abs(r.side.x - r.what.x) <= 0.5, 'under the text, at its left');
-          else assert.ok(r.side.x >= r.what.r - 0.5 && r.side.y < r.what.b, 'beside the text');
-        });
-
-        await row(`track page, ${at}: a long PR chip stays inside its step's row, a done row's and an open row's, and its PRs fact, its number whole and its full name in its title; on a done row it takes at most 40% of the row, its label keeping 30% or more`, note => {
-          const long = v.held.prs.filter(c => c.name.startsWith(`${LONG_REPO} #`));
-          note(long.map(c => `${c.name}${c.done ? ' (done row)' : ''}: ${c.cut ? 'cut' : 'whole'}, ${px(c.over)} out, ${Math.round(c.share * 100)}% of its box${c.label === null ? '' : `, label ${Math.round(c.label * 100)}%`}`).join('; '));
-          assert.deepEqual(long.map(c => [c.name, c.done]).sort(), [[`${LONG_REPO} #11`, false], [`${LONG_REPO} #11`, true], [`${LONG_REPO} #12`, false], [`${LONG_REPO} #12`, false]],
-            'setup: the long chips on a done row, an open row and in the PRs fact');
-          assert.deepEqual(chipFaults(v.held.prs), []);
-          assert.deepEqual(long.filter(c => c.done && (c.share > 0.4 + 0.005 || c.label < 0.3)).map(c => `${c.name}: ${Math.round(c.share * 100)}%, label ${Math.round(c.label * 100)}%`), []);
+          assert.deepEqual(v.front, v.flow.head, 'a front page');
         });
 
         await row(`Flow, ${at}: a card for each thing on the PM, a line for each other open mission, the waiting and parked ones in their folds, each line's words its step`, note => {
@@ -922,35 +823,8 @@ async function trackViews() {
           assert.ok(Math.abs(map.w - column.w) <= 0.5, 'the lines span the column');
         });
 
-        await row(`track page, ${at}: every row's label, "You are here" and what it waits on${phone ? ', and an open row\'s chips row under them,' : ''} start on one edge`, note => {
-          const rows = [...v.track.rows, ...v.held.rows];
-          const edges = rows.flatMap(r => (phone && !r.done && r.chipsAt !== null ? [...r.edges, r.chipsAt] : r.edges));
-          if (phone) assert.ok(rows.filter(r => !r.done && r.chipsAt !== null).length > 3, 'setup: open rows with chips under their text');
-          note(`edges ${[...new Set(edges.map(px))].join(', ')}`);
-          assert.ok(edges.length > v.track.rows.length, 'setup: rows with more than a label');
-          assert.ok(Math.max(...edges) - Math.min(...edges) <= 0.5, `edges from ${px(Math.min(...edges))} to ${px(Math.max(...edges))}`);
-        });
-
-        await row(`track page, ${at}: a done row is one line, its label and its date at the right end on that line; one that waited on a step shows that wait under its label, its link pressable${phone ? ', the date on the label\'s line' : ''}`, note => {
-          const done = [...v.track.rows, ...v.held.rows].filter(r => r.done);
-          const waited = done.filter(r => r.waitBox);
-          const wrong = done.flatMap(r => {
-            const out = [];
-            const dateMid = r.dateBox && r.dateBox.y + r.dateBox.h / 2;
-            const band = phone ? r.label : r.what;
-            if (!r.dateBox || r.dateBox.x < r.what.r - 0.5 || dateMid < band.y || dateMid > band.b) out.push(`${r.id}: date ${r.dateBox ? `at ${px(r.dateBox.x)},${px(r.dateBox.y)}` : 'missing'}, not at the ${phone ? 'label line' : 'text'}'s right end`);
-            if (!r.waitBox && r.what.h > r.lh + 0.5) out.push(`${r.id}: ${px(r.what.h)} tall`);
-            if (r.waitBox && (r.label.h > r.lh + 0.5 || r.waitBox.y < r.label.b - 0.5 || !r.link || !r.linkHit)) out.push(`${r.id}: wait at ${px(r.waitBox.y)} under a label to ${px(r.label.b)}, link ${r.link ? (r.linkHit ? 'pressable' : 'covered') : 'missing'}`);
-            return out;
-          });
-          note(`${done.length} done rows, ${waited.length} with a wait; text ${[...new Set(done.map(r => px(r.what.h)))].join(', ')} tall`);
-          assert.equal(done.length, 13);
-          assert.deepEqual(waited.map(r => r.id), ['step-h5'], 'the done row that waited on another work\'s step shows its wait');
-          assert.deepEqual(wrong, []);
-        });
-
         const [r3, r1, r2, back] = v.round;
-        await row(`round's page, ${at}: the bar sits between the header and the round on rounds 3 and 1, opens the track page and reads the one line; it leaves the full-page round 2 and is back on round 3`, note => {
+        await row(`round's page, ${at}: the bar sits between the header and the round on rounds 3 and 1, opens the mission and reads the one line; it leaves the full-page round 2 and is back on round 3`, note => {
           note(`round 3: header to ${px(r3.head.bottom)}, bar ${px(r3.track.top)} to ${px(r3.track.bottom)}, round from ${px(r3.content.top)}`);
           assert.deepEqual([r3.round, r1.round, r2.round, back.round], ['3', '1', '2', '3']);
           for (const r of [r3, r1, back]) {
@@ -977,36 +851,32 @@ async function trackViews() {
         });
 
         const step = phone ? PHONE_PITCH : PITCH;
-        for (const [view, p] of [['the round\'s page', r3.pitch], ['the track page', v.track.pitch]]) {
-          await row(`one pitch, ${view}, ${at}: stop i of the bar centred ${step}·i + 17px from its left, rows ${step}px apart and one cell tall`, note => {
-            const got = pitchFaults(p, step);
-            note(`${p.stops.length} stops, ${got.perRow} a row, ${got.rows} row(s)`);
-            if (phone) assert.ok(got.rows > 1, 'setup: the bar wraps');
-            assert.deepEqual(got.wrong, []);
-          });
-        }
+        await row(`one pitch, the round's page, ${at}: stop i of the bar centred ${step}·i + 17px from its left, rows ${step}px apart and one cell tall`, note => {
+          const got = pitchFaults(r3.pitch, step);
+          note(`${r3.pitch.stops.length} stops, ${got.perRow} a row, ${got.rows} row(s)`);
+          if (phone) assert.ok(got.rows > 1, 'setup: the bar wraps');
+          assert.deepEqual(got.wrong, []);
+        });
         await row(`one pitch, Flow, ${at}: stop i of every line centred 56·i + 17px from its left, one row a cell tall`, note => {
           const wrong = v.flow.lines.flatMap(l => (l.pitch ? pitchFaults(l.pitch, PITCH).wrong : []).map(w => `${l.key}: ${w}`));
           note(`${v.flow.lines.length} lines, ${v.flow.lines.reduce((s, l) => s + l.cols, 0)} stops`);
           assert.deepEqual(wrong, []);
         });
 
-        await row(`chips and tap areas, ${at}: every PR chip and holder chip 20px tall on every view; every linked stop a hit area of 44px or more${phone ? '; 10px above and below a PR chip is still the chip' : ''}`, note => {
-          const all = [['the track page', v.track.chips], ['a trackless track page', v.trackless.chips], ['Flow', v.flow.chips], ['the round\'s page', r3.chips]]
-            .flatMap(([view, list]) => list.map(c => ({ ...c, view })));
-          const linked = [...v.track.linked, ...v.flow.linked];
-          note(`${all.filter(c => c.pr).length} PR chips, ${all.filter(c => !c.pr).length} holder chips, ${linked.length} linked stops, smallest hit ${linked.length ? `${px(Math.min(...linked.map(s => s.w)))}x${px(Math.min(...linked.map(s => s.h)))}` : '-'}`);
-          assert.ok(all.some(c => c.pr) && all.some(c => !c.pr) && linked.length > 0, 'setup: chips of both kinds and linked stops');
+        await row(`chips and tap areas, ${at}: every holder chip 20px tall on every view; every linked stop a hit area of 44px or more`, note => {
+          const all = [['Flow', v.flow.chips], ['the round\'s page', r3.chips]].flatMap(([view, list]) => list.map(c => ({ ...c, view })));
+          const { linked } = v.flow;
+          note(`${all.length} holder chips, ${linked.length} linked stops, smallest hit ${linked.length ? `${px(Math.min(...linked.map(s => s.w)))}x${px(Math.min(...linked.map(s => s.h)))}` : '-'}`);
+          assert.ok(all.length > 0 && linked.length > 0, 'setup: chips and linked stops');
           assert.deepEqual(all.filter(c => Math.abs(c.h - 20) > 0.5).map(c => `${c.view}: ${c.name} ${px(c.h)}`), []);
           assert.deepEqual(linked.filter(s => s.w < 43.95 || s.h < 43.95 || !s.centre).map(s => `${s.name} ${px(s.w)}x${px(s.h)}${s.centre ? '' : ', its centre not its own'}`), []);
-          if (phone) assert.deepEqual(all.filter(c => c.pr && !(c.above && c.below)).map(c => `${c.view}: ${c.name} above ${c.above}, below ${c.below}`), []);
         });
       }
 
       await row('at 390 a full Flow, its folds and legend open, holds every control at 44px or more', async note => {
         const tab = await open('/', { width: 390, theme: 'light' }, `[].slice.call(document.querySelectorAll('#flow details')).forEach(function (d) { d.open = true; })`);
         try {
-          const expected = ['.flow-open', '.flow-done', '.flow-page', '.flow-title', '.track-stop', '.track-done', '.track-later', '.flow-legend > summary', '.flow-fold > summary'];
+          const expected = ['.flow-open', '.flow-done', '.page-link', '.flow-title', '.track-stop', '.track-done', '.track-later', '.flow-legend > summary', '.flow-fold > summary'];
           const faults = await phoneFaults(tab, expected);
           note(`${faults.count} controls`);
           assertPhone(faults, expected);
@@ -1029,28 +899,24 @@ async function trackViews() {
             await tab.close();
           }
         };
-        await row(`a press at ${width}px on a held step's wait opens the other work's track page at that step, on screen`, async note => {
-          const got = await go(`/track/${T.held}`, 'li#step-search a.track-step-link', `(function () {
-            var li = document.querySelector('li#step-ledger');
-            if (!li || location.pathname !== '/track/${T.agent}') return null;
+        await row(`a press at ${width}px on the round's bar opens the mission, at the round it owes`, async note => {
+          const bar = await go(`/b/${boards.tracked}`, '.round-track .track-current');
+          note(`bar to ${bar.landed}`);
+          assert.equal(bar.landed, `/b/${boards.tracked}#round:3`);
+        });
+        await row(`a press at ${width}px on a line of Flow opens the mission, on a stop of it that step, on a card's words what waits, and on its landing's mark that page`, async note => {
+          const line = await go('/flow', `.flow-line[data-key="${T.held}"] .track-gap`);
+          const card = await go('/flow', `.flow-ask[data-key="${T.you}"] .flow-ask-title`);
+          const landing = await go('/flow', `.flow-ask[data-key="${T.you}"] a.page-link[data-page="landing"]`);
+          const stop = await go('/flow', `.flow-line[data-key="${T.held}"] a.track-stop[data-stop="search"]`, `(function () {
+            var li = document.querySelector('li#step-search');
+            if (!li) return null;
             var r = li.getBoundingClientRect();
             return r.top >= 0 && r.bottom <= innerHeight ? Math.round(r.top) : null;
           })()`);
-          note(`to ${got.landed}, the step's row at ${got.what}px`);
-          assert.equal(got.landed, `/track/${T.agent}#step-ledger`);
-          assert.notEqual(got.what, null, 'the step\'s row is on screen');
-        });
-        await row(`a press at ${width}px on the round's bar opens the track page`, async note => {
-          const bar = await go(`/b/${boards.tracked}`, '.round-track .track-current');
-          note(`bar to ${bar.landed}`);
-          assert.equal(bar.landed, `/track/${T.you}`);
-        });
-        await row(`a press at ${width}px on a line of Flow opens the mission, on a card's words what waits, and on its landing's mark that page`, async note => {
-          const line = await go('/flow', `.flow-line[data-key="${T.held}"] .track-gap`);
-          const card = await go('/flow', `.flow-ask[data-key="${T.you}"] .flow-ask-title`);
-          const landing = await go('/flow', `.flow-ask[data-key="${T.you}"] a.flow-land`);
           note(`line to ${line.landed}, card to ${card.landed}, landing to ${landing.landed}`);
-          assert.deepEqual([line.landed, landing.landed], [`/track/${T.held}`, `/b/${boards.tracked}#round:3`]);
+          assert.deepEqual([line.landed, stop.landed, landing.landed], [`/track/${T.held}/front`, `/track/${T.held}/front#step-search`, `/b/${boards.tracked}#round:3`]);
+          assert.notEqual(stop.what, null, 'the step is on screen');
           assert.equal(card.landed, '/flow', 'the card opens its link in a new tab');
         });
       }
@@ -1148,19 +1014,14 @@ async function trackViews() {
           await tab.close();
         }
       });
-      await row('live: a step moved through the daemon\'s route redraws the track page and Flow, the words that said what waited on it leaving, with no reload', async note => {
+      await row('live: a step moved through the daemon\'s route redraws Flow, the words that said what waited on it leaving, with no reload', async note => {
         await post(`/api/mission/${T.agent}/step/memory`, { state: 'done' });
-        const onPage = await moved(`/track/${T.agent}`, 'access', `(function () {
-          var done = document.querySelector('li#step-access.is-done'), now = document.querySelector('li#step-ledger.is-current');
-          return done && now ? document.querySelector('.track-counts').textContent : null;
-        })()`, 'the track page\'s repaint');
-        note(`track page: "${onPage}"`);
+        await post(`/api/mission/${T.agent}/step/access`, { state: 'done' });
         const onFlow = await moved('/flow', 'ledger', `(function () {
           var foot = document.querySelector('.flow-ask[data-key="${T.agent}"] .track-bar'), after = document.querySelector('.flow-line[data-key="${T.held}"] .flow-after');
           return foot && !foot.querySelector('.track-current') ? (after ? after.textContent : '') : null;
         })()`, 'the Flow line\'s repaint');
         note(`the held line now says "${onFlow}"`);
-        assert.equal(onPage, '10 of 11 done');
         assert.equal(onFlow, 'Step 7 after Old search index, step 2');
       });
     });

@@ -1,4 +1,4 @@
-// The home views' pages, Flow and Boards, and a work's track page, under one top bar, with
+// The home views' pages, Flow and Boards, and a mission's front page, under one top bar, with
 // their one client script. The Boards list itself is src/boards-list.mjs's. See PROTOCOL.md
 // "HTTP surface" for the routes.
 
@@ -13,7 +13,7 @@ import { flowParts, flowScript } from './flow.mjs';
 import { renderBoardsList } from './boards-list.mjs';
 import { missionFactsScript } from './mission-facts.mjs';
 import { barNotices, barStats } from './topbar.mjs';
-import { trackPageParts, trackPageScript } from './trackpage.mjs';
+import { frontPageBody, frontPageScript } from './front-page.mjs';
 // formatCountdown only -- src/pomodoro.mjs's document shape, HTTP surface and
 // clock are owned by other tickets and stay untouched here (this file consumes
 // the API, it does not extend it). Reused rather than reimplemented in
@@ -33,8 +33,8 @@ function escAttr(s) {
 }
 
 // The one read of the missions behind every view of them, spliced into indexScript after the
-// Flow and track page clients: each wake fetches once and hands the answer to
-// whichever mount the page holds. One fetch at a time, one more owed for any wake while it
+// Flow and front page clients: each wake fetches once for the mount the page holds, Flow's
+// from the missions and a front page's from its own address (readFront). One fetch at a time, one more owed for any wake while it
 // is out, as patchRows; a failed read leaves every view as drawn. Each read counts itself
 // (missionViewsAsked), so Flow can tell a read asked after its Done from one already out.
 const missionViewsScript = `
@@ -60,9 +60,8 @@ function paintBarNotices(data) {
 }
 
 function patchMissionViews() {
-  var flow = flowMount();
-  var track = trackPageMount();
-  if (!flow && !track) return;
+  if (frontMount()) return readFront();
+  if (!flowMount()) return;
   if (missionViewsInFlight) { missionViewsPending = true; return; }
   missionViewsInFlight = true;
   var asked = ++missionViewsAsked;
@@ -73,8 +72,8 @@ function patchMissionViews() {
     })
     .then(function (data) {
       if (!data || !Array.isArray(data.missions)) return;
-      if (flow) { paintBarNotices(data); paintFlow(data, asked); }
-      if (track) paintTrackPage(track, data);
+      paintBarNotices(data);
+      paintFlow(data, asked);
     })
     .catch(function () {})
     .then(function () {
@@ -1200,13 +1199,13 @@ function initIndexStream() {
 initIndexStream();
 ` + '\n' + barStats.toString() + '\n' + barNotices.toString() + '\nvar HANG_OUTCOMES = ' + JSON.stringify(HANG_OUTCOMES) + ';\n' + trackStopsScript + '\n' + missionFactsScript
   + '\n' + flowParts.toString() + '\n' + flowScript
-  + '\n' + trackPageParts.toString() + '\n' + trackPageScript + missionViewsScript
+  + '\n' + frontPageScript + missionViewsScript
   + '\n' + trackDocWidth.toString() + '\ntrackDocWidth();\n'
   + '\nvar wireCornerMenu = ' + wireCornerMenu.toString() + ';\nwireCornerMenu(onCornerMenuOpen);\n'
   + '\nvar HOME_STORAGE_KEY = ' + JSON.stringify(HOME_STORAGE_KEY) + ';\n' + rememberHomeView.toString() + '\nrememberHomeView();\n';
 
 /** Remembers which side of the bar's switch was last open, Flow or Boards, under
- * HOME_STORAGE_KEY (src/ui.mjs), for a board page's Home mark. A track page is Flow's. Runs in
+ * HOME_STORAGE_KEY (src/ui.mjs), for a board page's Home mark. A front page is Flow's. Runs in
  * the browser, from indexScript. */
 function rememberHomeView() {
   var view = document.querySelector('main.home-view');
@@ -1216,7 +1215,7 @@ function rememberHomeView() {
   } catch (e) { /* storage off: a board page's Home stays Flow */ }
 }
 
-/** The one top bar of Flow, Boards and a track page, in the board page's own header shell
+/** The one top bar of Flow, Boards and a front page, in the board page's own header shell
  * (`.board-head` in src/render.mjs's renderBoardPage): the mark, the switch between Flow and
  * Boards, how many things are on the PM, how many missions an agent works on now, then the
  * timer, Comment and theme controls. Views differ in nothing but which side of the switch is
@@ -1298,14 +1297,12 @@ export function renderFlowPage({ counts = null, pomodoroEnabled = true, overview
   return renderHomePage({ active: 'flow', title: 'Flow - claude-board', body, counts, pomodoroEnabled, underBar });
 }
 
-/** A work's track page (`GET /track/<key>`), a page of Flow: its side of the switch on, a link
- * back to it, and the mount `section#track-page` holding trackPageParts' drawing of `view`,
- * which indexScript keeps live. */
-export function renderTrackPage({ view, overview = null, counts = null, pomodoroEnabled = true } = {}) {
-  const body = `    <a class="track-back" href="/">Flow</a>
-    <section class="track-page" id="track-page" data-key="${escAttr(view.key)}" aria-label="Track">${trackPageParts(view, overview)}</section>`;
+/** A mission's front page (`GET /track/<key>/front`), a page of Flow, its side of the switch
+ * on: src/front-page.mjs's body for `view`, `pages` and `graph`, which indexScript keeps live. */
+export function renderFrontPage({ view, pages, graph = null, counts = null, pomodoroEnabled = true } = {}) {
+  const body = frontPageBody({ view, pages, graph });
   return renderHomePage({
-    active: 'flow', view: 'track', title: `${view.title || view.key} - claude-board`, body, counts, pomodoroEnabled,
+    active: 'flow', view: 'front', title: `${view.title || view.key} - claude-board`, body, counts, pomodoroEnabled,
   });
 }
 
