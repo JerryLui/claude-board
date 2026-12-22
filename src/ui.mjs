@@ -2431,11 +2431,20 @@ export const ui = `
     return url.href;
   }
 
+  // A press on the board itself lets the browser open a tab for up to five seconds, whoever
+  // asks, and a stage's script can take the focus on its own: what that press lends goes unused.
+  var PRESS_LENDS_MS = 5000;
+  var pressedAt = 0;
+  ['pointerdown', 'pointerup', 'keydown'].forEach(function (name) {
+    document.addEventListener(name, function () { pressedAt = Date.now(); }, true);
+  });
+
   /** A stage asking the board to open an address, which only the reader inside it may ask for:
-   * a press anywhere on the board lets the browser open a tab for some seconds, whoever asks. A
+   * its frame has the focus, and the last press on the board itself is spent. A
    * refused one changes nothing at all -- nothing opens, nothing navigates, no trace. */
   function handleStageLink(data, frame) {
-    var url = document.activeElement === frame ? stageLinkAddress(data.url) : null;
+    var inside = document.activeElement === frame && Date.now() - pressedAt > PRESS_LENDS_MS;
+    var url = inside ? stageLinkAddress(data.url) : null;
     if (!url) return;
     window.open(url, '_blank', 'noopener');
   }
