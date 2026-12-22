@@ -190,11 +190,12 @@ html:not([data-kit-show]) :is(.hero,.story,.part)+.part{padding-top:0}
 
 .graph{margin:38px -36px 0}
 .graph figcaption{font-size:15px;color:var(--muted);margin-bottom:14px}
+foreignObject div[style*="break-spaces"]{max-width:none!important}
 pre.mermaid{font:13.5px/1.65 ${MONO};color:var(--ink-2);white-space:pre-wrap;overflow-wrap:anywhere}
 pre.mermaid[data-processed]:not([data-raw]){color:transparent;max-height:320px;overflow:hidden}
 pre.mermaid[data-drawn]{max-height:none!important;color:inherit!important;white-space:normal;overflow:visible!important}
 pre.mermaid[data-raw]{position:relative;border-radius:14px;background:var(--tone);padding:16px 54px 16px 18px}
-.kit-drawn{overflow-x:auto;overflow-y:hidden}
+.kit-drawn{overflow-x:auto;overflow-y:hidden;overflow-wrap:normal}
 .kit-drawn svg{display:block;margin:0 auto;max-width:none!important;font-family:Inter,system-ui,sans-serif!important}
 .kit-drawn .nodeLabel,.kit-drawn .edgeLabel,.kit-drawn foreignObject div{font:500 16px/1.35 Inter,system-ui,sans-serif!important;letter-spacing:-.008em}
 .kit-drawn p{margin:0;font-size:inherit;line-height:inherit;color:inherit}
@@ -386,10 +387,11 @@ export function kitStyle(page) {
  * is known by identity (`added`), never by a mark a page could carry too.
  *
  * A diagram is drawn at 720px of page width and over left to right, under it top to
- * bottom. Text never draws under 12px: the picture shrinks to that, then a wide page
- * tries the other direction, then the picture alone scrolls. A flow graph is laid out
- * closer than the library's own spacing, by a directive in its source, the one setting
- * that reaches the library whichever side draws it. The first drawing waits for
+ * bottom. Text never draws under 12px. A flow graph that has no room across at full size is
+ * drawn across again with narrower labels and gaps, shrunk to 12px at most; then a wide
+ * page tries top to bottom, then the picture alone scrolls. Its spacing is closer than the
+ * library's own, by a directive in its source, the one setting that reaches the library
+ * whichever side draws it. The first drawing waits for
  * Inter, a label measured in another font being the wrong size, but not for long.
  *
  * `ready` is repeated until the board answers: this script can run before the board's. */
@@ -463,12 +465,19 @@ export function kitClient(post, marked) {
   }
 
   var FLOW = /^([ \t]*(?:flowchart|graph))(?:-elk)?(?:[ \t]+(?:LR|RL|TB|TD|BT))?(?=[ \t]*(?:;|$))/m;
-  var CLOSE = '%%{init: {"flowchart": {"nodeSpacing": 28, "rankSpacing": 26, "wrappingWidth": 150, "padding": 12}}}%%\n';
-  function turned(source, dir) {
-    if (!dir) return source;
-    var out = source.replace(FLOW, '$1 ' + dir);
-    if (!/^\s*(?:---|%%\{)/.test(out)) out = CLOSE + out;
-    return dir === 'TB' ? out.replace(/^([ \t]*direction)[ \t]+(?:LR|RL)/gm, '$1 TB') : out;
+  function spaced(node, rank, wrap, pad) {
+    return '%%{init: {"flowchart": {"nodeSpacing": ' + node + ', "rankSpacing": ' + rank + ', "wrappingWidth": ' + wrap + ', "padding": ' + pad + '}}}%%\n';
+  }
+  var ROOMY = spaced(28, 26, 150, 12), TIGHT = spaced(22, 18, 92, 8);
+  var AS_SENT = { name: 'as sent' };
+  var ACROSS = { name: 'across', dir: 'LR', space: ROOMY, whole: true };
+  var CLOSER = { name: 'closer', dir: 'LR', space: TIGHT };
+  var DOWN = { name: 'down', dir: 'TB', space: ROOMY };
+  function turned(source, way) {
+    if (!way.dir) return source;
+    var out = source.replace(FLOW, '$1 ' + way.dir);
+    if (!/^\s*(?:---|%%\{)/.test(out)) out = way.space + out;
+    return way.dir === 'TB' ? out.replace(/^([ \t]*direction)[ \t]+(?:LR|RL)/gm, '$1 TB') : out;
   }
   function engine() {
     var m = window.mermaid;
@@ -514,7 +523,9 @@ export function kitClient(post, marked) {
     }
     if (g.shown !== key) { g.box.innerHTML = svg; g.shown = key; }
   }
-  function fit(g) {
+  /** Sizes the picture to its room, and says whether it fits: at its full size where `whole`
+   * asks for that, else with its text at 12px or more. */
+  function fit(g, whole) {
     var svg = g.box.querySelector('svg');
     var view = svg && svg.viewBox && svg.viewBox.baseVal;
     var room = g.box.clientWidth;
@@ -529,6 +540,7 @@ export function kitClient(post, marked) {
     var most = root.hasAttribute('data-kit-show') ? Math.max(1, Math.min(1.5, window.innerHeight * 0.6 / view.height)) : 1;
     var scale = Math.min(most, room / view.width);
     var fits = scale >= LEAST_TEXT / least;
+    if (whole && scale < 1) return false;
     if (!fits) scale = LEAST_TEXT / least;
     svg.style.width = view.width * scale + 'px';
     svg.style.height = view.height * scale + 'px';
@@ -537,17 +549,18 @@ export function kitClient(post, marked) {
   }
   async function draw(g, mine) {
     if (!(g.pre.clientWidth > 0) && g.shown) return;
-    var ways = !g.flow ? [''] : root.clientWidth < NARROW ? ['TB'] : ['LR', 'TB'];
-    for (var i = 0; i <= ways.length; i++) {
-      var dir = ways[i === ways.length ? 0 : i];
-      if (!g.svgs[dir]) {
+    // The last is where none fits: the picture scrolls.
+    var ways = !g.flow ? [AS_SENT] : root.clientWidth < NARROW ? [DOWN] : [ACROSS, CLOSER, DOWN, CLOSER];
+    for (var i = 0; i < ways.length; i++) {
+      var way = ways[i];
+      if (!g.svgs[way.name]) {
         engine().initialize(config(g));
-        var out = await engine().render('kit-graph-' + (++seq), turned(g.source, dir));
+        var out = await engine().render('kit-graph-' + (++seq), turned(g.source, way));
         if (mine !== pass) return;
-        g.svgs[dir] = out.svg;
+        g.svgs[way.name] = out.svg;
       }
-      put(g, g.svgs[dir], dir + ' ' + look);
-      if (fit(g)) return;
+      put(g, g.svgs[way.name], way.name + ' ' + look);
+      if (fit(g, way.whole)) return;
     }
   }
   function fail(g) {

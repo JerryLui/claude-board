@@ -3301,9 +3301,11 @@ commented on as Graph. The rest describes
 the graph to someone who cannot see it. A node takes `:::new`, `:::changed`, `:::removed` or `:::stop`; no
 `classDef` and no `style`. Escape `&` and `<` in the source as in any HTML. Whatever direction a
 `flowchart` names, it draws left to right from 720px of page width and top to bottom under it, its
-text never under 12px: one too wide shrinks to that, then a wide page tries top to bottom, then the
-picture alone scrolls. Any other mermaid drawing keeps its own layout under the last two rules. A
-source that cannot be drawn is shown as text, with a copy button.
+text never under 12px. One with no room across at full size is laid out again with narrower labels
+and gaps and shrunk to 12px at most, which takes 7 or 8 steps across a 1000px page; a longer one
+turns top to bottom, and only then does the picture scroll. Any other mermaid drawing keeps its own
+layout, shrinks to 12px and then scrolls. A source that cannot be drawn is shown as text, with a copy
+button.
 
 **What changes, per repo.** `new`, `changed` and `removed` carry their marks; a part the check found
 otherwise adds a tag.
