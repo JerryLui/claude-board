@@ -396,8 +396,33 @@ async function main() {
         assert.deepEqual(said('mission', 'NEEDS_YOU_DIRECT_NONE'), [['Waits on you', [['Open', '/track/NEEDS_YOU_DIRECT_NONE']]]], 'nothing to open but the mission');
         assert.deepEqual(said('hang', 'HUNG'), [['Hung: Build it, 1 h ago, left for the PM', [['Open', '/track/HUNG/front']]]], 'one card, the newest hang');
         assert.deepEqual(said('rejoin', 'CLEARED').map(([, buttons]) => buttons), [[['Copy', '/mission CLEARED']]]);
-        assert.ok(lineOf(doc, 'HUNG') && lineOf(doc, 'CLEARED'), 'a hung call or a lost session is not the mission: it keeps its line');
       });
+    });
+
+    await check('a mission with a card of its own has no line below, in a fold or out of it: a hung call\'s card and a lost session\'s carry its steps or its marks and its page links, and beside a card that asks, that one alone', async () => {
+      const hangs = [{ agent: 'Build it', at: ago(90), outcome: 'reported' }];
+      await mission('HUNG_STEPS', { state: 'waiting', hangs });
+      await track('HUNG_STEPS', [step('h1', 'script', 'agent', { state: 'done' }), step('h2', 'merge', 'agent')]);
+      const go = await board({ title: 'Hung: ready to build', mission: 'HUNG_STEPS', blocks: [NOTE] });
+      await mission('HUNG_ASKS', { state: 'needs-you', waitingOn: 'your word', hangs });
+      await bothPaints(doc => {
+        assert.deepEqual(['HUNG', 'CLEARED', 'HUNG_STEPS', 'HUNG_ASKS'].filter(key => lineOf(doc, key)), [], 'a second line');
+        const stands = (kind, key) => {
+          const card = cardOf(doc, kind, 'data-key', key);
+          return [card.querySelectorAll('div.track-bar').length, card.querySelectorAll('ol.flow-marks').length, pagesIn(card)];
+        };
+        assert.deepEqual(stands('hang', 'HUNG_STEPS'), [1, 0, [['go', `/b/${go.boardId}#round:1`, '']]]);
+        assert.deepEqual([stands('hang', 'HUNG'), stands('rejoin', 'CLEARED')], [[0, 1, []], [0, 1, []]]);
+        assert.deepEqual([stands('mission', 'HUNG_ASKS'), stands('hang', 'HUNG_ASKS')], [[0, 1, []], [0, 0, []]]);
+      });
+    });
+
+    await check('a day that is all a mission waits on or has next reads on its line as every other day; one inside a sentence stays as it was written', async () => {
+      const year = new Date().getFullYear();
+      await mission('DAY_WAITED', { state: 'parked', waitingOn: `${year}-12-23` });
+      await mission('DAY_NEXT', { state: 'parked', next: '2099-01-05' });
+      await mission('DAY_SAID', { state: 'parked', waitingOn: '2099-01-05; the shelf is bound' });
+      await bothPaints(doc => assert.deepEqual(['DAY_WAITED', 'DAY_NEXT', 'DAY_SAID'].map(key => subIn(lineOf(doc, key))), ['23 Dec', '5 Jan 2099', '2099-01-05; the shelf is bound']));
     });
 
     await check('with several rounds waiting, a card\'s Answer opens the one that has waited longest, as opening the mission does, at its Fire or Merge question when it holds one', async () => {

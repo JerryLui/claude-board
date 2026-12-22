@@ -17,7 +17,8 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { sessionToken } from '../src/secret.mjs';
 import { runMain, skipFile } from './support.mjs';
-import { CHROME, guardRun, openTab, postJson, row, startScratchDaemon, withChrome } from './browser-support.mjs';
+import { CHROME, guardRun, openTab, postJson, row, startScratchDaemon, unfitBoxes, withChrome } from './browser-support.mjs';
+import { labelBlock } from './fixtures/kit-pages.mjs';
 import { FRONT, seedFront } from './front-fixture.mjs';
 
 if (!existsSync(CHROME)) skipFile('browser-check-front-page', `browser-check-front-page: no Chrome at ${CHROME} (set CLAUDE_BOARD_CHROME_BIN to override)`);
@@ -78,6 +79,18 @@ async function main() {
           });
         }
       }
+
+      await row('every box of the go page\'s graph is as large as its words are drawn', async () => {
+        await post('/api/mission/LABELLED', { title: 'A loan is refused in words', phase: 'direct', state: 'working' });
+        await post('/api/board', { title: 'Loans: ready to build', mission: 'LABELLED', blocks: [{ ...labelBlock(), page: 'go' }] });
+        const tab = await open('/track/LABELLED/front', 1288, 'light');
+        try {
+          await tab.until(`document.querySelector('.front-graph[data-drawn]')`, 'the graph');
+          assert.deepEqual(await tab.evalPage(unfitBoxes('.front-graph')), { nodes: 8, unfit: [] });
+        } finally {
+          await tab.close();
+        }
+      });
 
       await row('live: a moved step redraws the steps, and the drawn graph and a half-written comment stay as they are', async () => {
         const tab = await open(`/track/${FRONT.full}/front`, 1288, 'light');

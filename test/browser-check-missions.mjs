@@ -800,6 +800,83 @@ async function trackViews() {
         }
       });
 
+      for (const theme of THEMES) {
+        await row(`Flow at 390px ${theme}: the lines' box fades at the edge more of its steps lie beyond, both in the middle and neither where all of it shows, the names and page links whole; a live repaint keeps the fade and the place`, async note => {
+          const tab = await open('/flow', { width: 390, theme }, '1');
+          const read = `(function () {
+            var m = document.querySelector('.flow-map[data-map="moving"]'), fade = getComputedStyle(m).maskImage.split(', repeating')[0];
+            return { at: m.scrollLeft, end: m.scrollWidth - m.clientWidth, left: /90deg, rgba\\(0, 0, 0, 0\\)/.test(fade), right: /rgba\\(0, 0, 0, 0\\)\\)$/.test(fade), old: !!m.__old,
+              fits: [].filter.call(document.querySelectorAll('.flow-map'), function (b) { return b.scrollWidth <= b.clientWidth + 1; }).map(function (b) { return getComputedStyle(b).maskImage; }) };
+          })()`;
+          const to = async left => {
+            await tab.evalPage(`document.querySelector('.flow-map[data-map="moving"]').scrollLeft = ${left}`);
+            await tab.sp('Runtime.evaluate', { expression: 'new Promise(function (r) { requestAnimationFrame(function () { requestAnimationFrame(r); }); })', awaitPromise: true });
+            return tab.evalPage(read);
+          };
+          const sides = s => [s.left && 'left', s.right && 'right'].filter(Boolean).join(' ');
+          try {
+            // A phone's scrollbar fades out over the pictures compared below.
+            await tab.sp('Emulation.setScrollbarsHidden', { hidden: true });
+            await tab.evalPage(`[].slice.call(document.querySelectorAll('#flow details')).forEach(function (d) { d.open = true; })`);
+            const start = await to(0);
+            note(`${start.end}px beyond, ${start.fits.length} boxes that fit`);
+            assert.ok(start.end > 80 && start.fits.length > 0, 'setup: the lines are wider than the phone, and a fold\'s are not');
+            assert.deepEqual([sides(start), sides(await to(1e6)), sides(await to(60))], ['right', 'left', 'left right']);
+            assert.deepEqual(start.fits.filter(mask => mask !== 'none'), []);
+
+            const heads = await tab.evalPage(`(function () {
+              document.querySelector('.flow-map[data-map="moving"]').scrollIntoView({ block: 'center', behavior: 'instant' });
+              return [].map.call(document.querySelectorAll('.flow-map[data-map="moving"] .flow-head'), function (h) { var r = h.getBoundingClientRect(); return { x: r.left, y: r.top + window.pageYOffset, width: r.width, height: 44, scale: 1, seen: r.top > 120 && r.bottom < innerHeight }; }).filter(function (h) { return h.seen; });
+            })()`);
+            assert.ok(heads.length > 1, 'setup: names on screen');
+            const pictures = async () => {
+              const out = [];
+              for (const { seen: _seen, ...clip } of heads) out.push((await tab.sp('Page.captureScreenshot', { format: 'png', clip })).data);
+              return out;
+            };
+            const faded = await pictures();
+            await tab.evalPage(`document.querySelector('.flow-map[data-map="moving"]').style.maskImage = 'none'`);
+            const plain = await pictures();
+            assert.deepEqual(faded.map((p, i) => p === plain[i]), heads.map(() => true), 'a name or a page link fades');
+
+            await tab.evalPage(`document.querySelector('.flow-map[data-map="moving"]').__old = true`);
+            await post(`/api/mission/${T.long}/step/t3`, { state: 'done' });
+            const again = await tab.until(`(function () { var v = ${read}; return v.old ? null : v; })()`, 'the repaint after a step moved');
+            assert.deepEqual([again.at, sides(again)], [60, 'left right']);
+          } finally {
+            await post(`/api/mission/${T.long}/step/t3`, { state: 'now' });
+            await tab.close();
+          }
+        });
+      }
+
+      await row('a step\'s words go with their mark as the page scrolls, and are hidden while it is out of the window or under the bar', async note => {
+        const tab = await open('/flow', { width: 1288, theme: 'light' }, '1');
+        const mark = `document.querySelector('.flow-line[data-key="${T.long}"] a.track-stop')`;
+        const read = `(function () { var t = document.querySelector('#flow-tip'), r = t.getBoundingClientRect(), m = ${mark}.getBoundingClientRect(); return { shown: !t.hidden, over: Math.round(m.top - r.bottom), at: Math.round(m.top) }; })()`;
+        const after = async (by, what) => {
+          await tab.evalPage(`window.scrollBy({ top: ${by}, behavior: 'instant' })`);
+          await tab.sp('Runtime.evaluate', { expression: 'new Promise(function (r) { requestAnimationFrame(function () { requestAnimationFrame(r); }); })', awaitPromise: true });
+          const seen = await tab.evalPage(read);
+          note(`${what}: ${JSON.stringify(seen)}`);
+          return seen;
+        };
+        try {
+          await tab.sp('Emulation.setDeviceMetricsOverride', { width: 1288, height: 500, deviceScaleFactor: 1, mobile: false });
+          await tab.evalPage(`${mark}.scrollIntoView({ block: 'center', behavior: 'instant' }); ${mark}.focus({ preventScroll: true })`);
+          const rest = await after(0, 'at rest');
+          const near = await after(-60, 'scrolled a little');
+          assert.equal(near.at - rest.at, 60, 'setup: the page scrolled');
+          assert.deepEqual([rest.shown, near.shown, near.over], [true, true, rest.over]);
+          const gone = await after(near.at - 20, 'under the bar');
+          assert.deepEqual([gone.at, gone.shown], [20, false]);
+          const back = await after(20 - rest.at, 'back');
+          assert.deepEqual([back.shown, back.over], [true, rest.over]);
+        } finally {
+          await tab.close();
+        }
+      });
+
       for (const width of [1440, 2560, 390]) {
         const cell = { width, theme: 'light' };
         const go = async (path, selector, what) => {

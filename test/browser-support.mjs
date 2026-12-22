@@ -513,6 +513,20 @@ export function manyRounds(count, { title, waiting = [], roundTitle, blocks }) {
   return board;
 }
 
+/** The boxes of the graph drawn in the first `sel` whose words, as they are drawn, stand wider
+ * or taller or lower than the room the engine measured for them, `null` until it is drawn. */
+export const unfitBoxes = sel => `(function () {
+  var svg = document.querySelector(${JSON.stringify(sel)} + ' svg');
+  if (!svg) return null;
+  var scale = svg.getBoundingClientRect().width / svg.viewBox.baseVal.width;
+  var nodes = [].slice.call(svg.querySelectorAll('.node'));
+  return { nodes: nodes.length, unfit: nodes.map(function (n) {
+    var room = n.querySelector('foreignObject').getBoundingClientRect(), words = n.querySelector('foreignObject div').getBoundingClientRect();
+    var size = function (r) { return Math.round(r.width / scale) + 'x' + Math.round(r.height / scale); };
+    return Math.abs(words.height - room.height) > 1.5 * scale || words.width > room.width + 1.5 * scale ? n.textContent.trim() + ': ' + size(words) + ' in ' + size(room) : null;
+  }).filter(Boolean) };
+})()`;
+
 /** The box a press on `el` lands in, run in the page: its own, grown by an absolutely placed
  * `::before` that is drawn and takes the pointer (QUIRKS.md, "An invisible hit area is no part
  * of the element's box"). Spliced into a page expression by its source. */

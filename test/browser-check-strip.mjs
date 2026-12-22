@@ -200,6 +200,9 @@ async function main() {
     const edges = await postJson(`${origin}/api/board`, { title: 'strip edges: ready to build', blocks: [EDGES, QUESTION] }, daemon.secret);
     await postJson(`${origin}/api/board/${edges.boardId}/submit`, { action: 'send', round: 1, answers: [{ id: 'q1', status: 'answered', choice: 'Hold', note: '' }], comments: [{ blockId: 'h2', anchor: { kind: 'dom', ref: '1.1', hint: 'Commented' }, text: 'keep in view' }, { blockId: 'h6', anchor: { kind: 'dom', ref: '1.1', hint: 'Window-sized, commented' }, text: 'keep in view too' }] }, daemon.secret);
     const edgesUrl = `${origin}${new URL(edges.url).pathname}`;
+    // A named round's header is lower than an ordinary board's.
+    const named = await postJson(`${origin}/api/board`, { title: 'strip under a low header', blocks: [{ kind: 'html', page: 'landing', html: '<p style="height:300px">Top</p>' }, STRIP, QUESTION] }, daemon.secret);
+    const namedUrl = `${origin}${new URL(named.url).pathname}`;
     await withChrome({ tag: 'cb-strip' }, async ({ send, onEvent }) => {
       const cookie = sessionToken(daemon.secret);
 
@@ -256,6 +259,39 @@ async function main() {
               await desk.sp('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
               await settle(desk);
             }
+          });
+        }
+
+        for (const [width, height] of [[1288, 800], [820, 1100]]) {
+          await row(`at ${width}px the stuck controls stand right under a named round's header, nothing of the page between the two, and still do once another screen is picked far down one`, async note => {
+            const tab = await openTab(send, onEvent, namedUrl, cookie, { width, height, theme: 'light', expr: 'true' });
+            const stand = () => tab.evalPage(`(function () {
+              var bar = document.querySelector('.round-current .strip-bar').getBoundingClientRect(), row = document.querySelector('.round-current .strip-row').getBoundingClientRect();
+              return { head: document.querySelector('.board-head').getBoundingClientRect().bottom, top: bar.top, left: bar.left, width: bar.width, row: row.top };
+            })()`);
+            const under = s => assert.ok(s.top <= s.head && s.top > s.head - 12, `the controls' bar starts at ${s.top}px under a header ending at ${s.head}px`);
+            try {
+              await tab.evalPage(`document.documentElement.style.scrollBehavior = 'auto'`);
+              await settle(tab);
+              await jump(tab, 5);
+              await jump(tab, 2);
+              await tab.evalPage(`document.querySelector('.round-current .strip-row').scrollIntoView(); window.scrollBy(0, 1000)`);
+              await settle(tab);
+              const s = await stand();
+              note(`header to ${s.head}px, controls from ${s.top}px`);
+              assert.ok(s.row < -500, `setup: the screen passes under, its top at ${s.row}px`);
+              under(s);
+              const between = async shown => {
+                await tab.evalPage(`document.querySelector('.round-current .strip-row').style.visibility = '${shown ? '' : 'hidden'}'`);
+                await settle(tab);
+                return (await tab.sp('Page.captureScreenshot', { format: 'png', clip: { x: s.left + 2, y: await tab.evalPage('window.pageYOffset') + s.head - 16, width: s.width - 4, height: 20, scale: 1 } })).data;
+              };
+              const [without, withIt] = [await between(false), await between(true)];
+              assert.ok(without === withIt, 'the screen shows between the header and the controls');
+              await tab.evalPage(`document.querySelector('.round-current .strip-jump[data-shot="5"]').click()`);
+              assert.deepEqual((await settle(tab)).shown, [5]);
+              under(await stand());
+            } finally { await tab.close(); }
           });
         }
 

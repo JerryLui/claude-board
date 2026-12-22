@@ -35,6 +35,15 @@ export const FLOW = `flowchart LR
 const LONG_FLOW = `flowchart LR
 ${Array.from({ length: 13 }, (_, i) => `  s${i}[Step number ${i + 1} of the long night run] -->|and then| s${i + 1}[Step number ${i + 2} of the long night run]`).join('\n')}`;
 
+/** Labels whose lines break elsewhere in another weight than the one they are drawn in. */
+const LABELS = `flowchart LR
+  read[Read what is on the shelf]:::new --> list[List what this loan changes]:::changed --> lose{Would it lose anything?}
+  read --> done[List the finished version]:::new --> lose
+  lose -->|its own shelf| branch[Refused: update your branch] --> desk
+  lose -->|no, or a leftover| lend[Lend] --> desk[The desk says what went and stayed]:::changed
+  lose -->|anything else| reset[Refused: reset the shelf first] --> desk`;
+export const labelBlock = () => ({ kind: 'html', html: `<section class="hood" data-part="Under the hood" data-hood><div data-bit="How it works"><h2>Under the hood</h2><figure class="graph" aria-label="How a loan is refused"><pre class="mermaid">${LABELS.replace(/>/g, '&gt;')}</pre></figure></div></section>` });
+
 const hood = (graphs, rest) => `<section class="hood" data-part="Under the hood" data-hood>
   <div data-bit="How it works"><div class="head"><div><h2>Under the hood</h2><p class="sub">A small check reads the shelf before anyone lends from it. A lost book is one the finder reported and nobody has seen since.</p></div>
     <ul class="key"><li class="new">New</li><li class="changed">Changed</li><li class="removed">Removed</li><li>As today</li></ul></div>

@@ -18,9 +18,9 @@ import { writeBoard, writePage } from '../src/store.mjs';
 import { renderBoardPage } from '../src/render.mjs';
 import { runMain, sleep } from './support.mjs';
 import {
-  copyArchive, evalIn, guardRun, openTab, pressKey, requireChrome, row, startScratchDaemon, withChrome,
+  copyArchive, evalIn, guardRun, openTab, pressKey, requireChrome, row, startScratchDaemon, unfitBoxes, withChrome,
 } from './browser-support.mjs';
-import { goBlocks, landingBlocks, COMMAND } from './fixtures/kit-pages.mjs';
+import { goBlocks, labelBlock, landingBlocks, COMMAND } from './fixtures/kit-pages.mjs';
 
 guardRun('browser-check-kit', { deadlineMs: 420000 });
 
@@ -130,7 +130,7 @@ async function copiedText(send, tab) {
 
 async function main() {
   requireChrome('browser-check-kit');
-  const boards = { go: boardNamed('go', goBlocks()), landing: boardNamed('landing', landingWithWide()) };
+  const boards = { go: boardNamed('go', goBlocks()), landing: boardNamed('landing', landingWithWide()), labels: boardNamed('go', [labelBlock()]) };
   const daemon = await startScratchDaemon('kit-check');
   try {
     const port = await daemon.port();
@@ -167,6 +167,17 @@ async function main() {
           } finally { await tab.close(); }
         });
       }
+
+      await row('every box of a graph is as large as its words are drawn, on the page and in Show', async () => {
+        const tab = await openTab(send, onEvent, urlOf('labels'), cookie, { width: 1288, height: 900, theme: 'light', expr: '1' });
+        try {
+          const stage = await (await stagesOf(send, onEvent, tab))('.graph');
+          assert.deepEqual(await settled(() => stage(unfitBoxes('.kit-drawn')), 'the graph'), { nodes: 8, unfit: [] });
+          await tab.evalPage(`document.querySelector('iframe[data-kit]').contentWindow.postMessage({ cb: 'cb-stage', type: 'show', step: 0, hood: true }, '*')`);
+          await settled(() => stage(`document.documentElement.hasAttribute('data-kit-show')`), 'the Show step');
+          assert.deepEqual(await settled(() => stage(unfitBoxes('.kit-drawn')), 'the graph in Show'), { nodes: 8, unfit: [] });
+        } finally { await tab.close(); }
+      });
 
       const SPACE = `(function () {
         return [].slice.call(document.querySelectorAll('body > [data-part] + [data-part]')).map(function (el) { return parseFloat(getComputedStyle(el.previousElementSibling).paddingBottom) + parseFloat(getComputedStyle(el).paddingTop); });

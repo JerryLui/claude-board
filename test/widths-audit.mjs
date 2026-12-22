@@ -184,6 +184,16 @@ function install(CONTROLS) {
         line(el, new DOMRect(r.left + pl, r.top + pt, Math.min(text.length * parseFloat(cs.fontSize) * 0.5, r.width - 2 * pl), h), text.slice(0, 34), css);
       }
       through.disabled = true;
+      // Flow's tip covers words by design where it stands by its mark, and nowhere else.
+      const tip = document.querySelector('#flow-tip');
+      if (tip && seen(tip) && !within) {
+        const t = tip.getBoundingClientRect();
+        const by = [...document.querySelectorAll('[data-tip]')].some(el => {
+          const r = el.getBoundingClientRect();
+          return el.getAttribute('data-tip') === tip.textContent && r.left < t.right && r.right > t.left && Math.min(Math.abs(r.top - t.bottom), Math.abs(t.top - r.bottom)) < 16;
+        });
+        if (!by) out.covered.push(`the page under a tip its mark has left: "${says(tip)}"`);
+      }
       out.boxed = document.querySelectorAll('pre[data-raw][data-drawn]').length;
       return out;
     },

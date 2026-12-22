@@ -100,7 +100,7 @@ async function main() {
   seed();
   ({ server, port } = await startServer({ home, port: 0 }));
 
-  await check('one line a mission however many boards it links, a finished one with its day, and one a board outside any, two of one session included', async () => {
+  await check('one line a mission however many boards it links, a finished one and one retired without a release each under a heading of its own with its day, and one a board outside any, two of one session included', async () => {
     const board = (title, id) => ({ title, href: `/b/${id}`, pages: [], state: null });
     assert.deepEqual(read(await rows('')), [
       ['Waiting on you1', { title: 'Hang the gate', href: '/b/b_gate#round:1', pages: [], state: 'Waits on you' }],
@@ -108,10 +108,10 @@ async function main() {
         title: 'Plant the orchard', href: '/track/ORCHARD', state: 'Waiting',
         pages: [['go', '/b/b_orchard_a#round:2', ''], ['landing', '/b/b_orchard_b#round:2', '1']],
       }],
-      ['Finished missions3',
-        { title: 'Dig the pond', href: '/track/POND', pages: [], state: 'Finished 6 Apr 2024' },
+      ['Finished missions2',
         { title: 'Repair the shed', href: '/track/SHED', pages: [['landing', '/b/b_shed#round:1', '1']], state: 'Finished 5 Mar 2024' },
         { title: 'Cut the hedge', href: '/track/HEDGE', pages: [], state: 'Finished 7 Feb 2024' }],
+      ['Retired missions1', { title: 'Dig the pond', href: '/track/POND', pages: [], state: 'Retired 6 Apr 2024' }],
       ['Boards outside a mission2', board('Fence colours', 'b_loose_new'), board('Fence posts', 'b_loose_old')],
     ]);
     const page = await get('/boards');

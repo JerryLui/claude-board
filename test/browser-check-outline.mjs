@@ -81,6 +81,44 @@ async function seedPictures(origin, secret) {
   return { board, other: await round('Shelf: elsewhere', [{ kind: 'markdown', text: 'Here.' }]) };
 }
 
+const LONG_WORD = 'Shelf_list_of_everything_that_was_ever_lent';
+/** A mission named by one long word, a part and a round too, with 25 answered questions. */
+async function seedWords(origin, secret) {
+  const post = (route, body) => postJson(`${origin}${route}`, body, secret);
+  await post('/api/mission/WORDS', { title: `${LONG_WORD.toUpperCase()} and by whom`, state: 'working' });
+  const go = (await post('/api/board', { title: 'Shelves: ready to build', mission: 'WORDS', blocks: [{ kind: 'html', page: 'go', html: part(LONG_WORD, 300) + part('Under the hood', 300) }] })).boardId;
+  let boardId;
+  for (let n = 1; n <= 26; n++) {
+    ({ boardId } = await post('/api/board', { title: n === 3 ? LONG_WORD : `Which shelf comes next, asked ${n}`, mission: 'WORDS', blocks: [ask(['One', 'Two'])], ...(boardId ? { boardId } : { fresh: true }) }));
+    if (n < 26) await post(`/api/board/${boardId}/submit`, { action: 'send', round: n, answers: [], comments: [] });
+  }
+  return go;
+}
+
+/** The words drawn on more than one line, what runs out of its own box with no ellipsis, what
+ * ends in one, and what is said beside each group. */
+const WORDS = `(function () {
+  var broken = [], runsOut = [], cut = [];
+  [].filter.call(document.querySelectorAll('aside.outline .outline-label, aside.outline .outline-head b, aside.outline small, aside.outline button.outline-part'), function (el) { return el.getClientRects().length && !el.closest('.outline-said'); }).forEach(function (el) {
+    var walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), text;
+    while ((text = walk.nextNode())) {
+      if (text.parentElement.closest('.outline-said')) continue;
+      var words = /[^\\s-]+/g, word;
+      while ((word = words.exec(text.data))) {
+        var range = document.createRange(), lines = [];
+        range.setStart(text, word.index);
+        range.setEnd(text, word.index + word[0].length);
+        [].forEach.call(range.getClientRects(), function (r) { if (r.width > 0 && !lines.some(function (y) { return Math.abs(y - r.top) < 2; })) lines.push(r.top); });
+        if (lines.length > 1) broken.push(word[0]);
+      }
+    }
+    if (el.scrollWidth <= el.clientWidth) return;
+    var cs = getComputedStyle(el);
+    (cs.overflowX === 'hidden' && cs.textOverflow === 'ellipsis' ? cut : runsOut).push(el.textContent);
+  });
+  return { broken: broken, runsOut: runsOut, cut: cut, notes: [].map.call(document.querySelectorAll('.outline-item small'), function (s) { return s.textContent; }) };
+})()`;
+
 const READ = `(function () {
   function box(el) { var r = el.getBoundingClientRect(); return { x: r.left, y: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; }
   function shown(el) { return !!el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden'; }
@@ -208,6 +246,23 @@ async function main() {
             } finally { await tab.close(); }
           });
         }
+      }
+
+      const words = await seedWords(origin, daemon.secret);
+      for (const [width, theme] of [[1288, 'light'], [820, 'light'], [390, 'dark']]) {
+        await row(`at ${width} no label of the outline breaks inside a word, 25 answered questions beside theirs; a word longer than its line ends in an ellipsis`, async () => {
+          const tab = await open(`${origin}/b/${words}`, { width, height: 900, theme });
+          try {
+            if (width < BESIDE) await press(tab, '.outline-open');
+            // What a page before it left open is open here too.
+            if (!(await tab.evalPage(`document.querySelector('[data-group="questions"]').classList.contains('is-open')`))) await press(tab, '[data-group="questions"] .outline-fold');
+            await keep(tab, `words-${width}-${theme}`);
+            const m = await tab.evalPage(WORDS);
+            assert.ok(m.notes.includes('25 answered'), `setup: ${m.notes.join(', ')}`);
+            assert.deepEqual([m.broken, m.runsOut], [[], []]);
+            assert.deepEqual([...new Set(m.cut)], [`${LONG_WORD.toUpperCase()} and by whom`, LONG_WORD]);
+          } finally { await tab.close(); }
+        });
       }
 
       for (const view of VIEWS) {

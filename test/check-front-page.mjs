@@ -169,16 +169,22 @@ async function main() {
       assert.deepEqual(facts(await served('SAID')), [['Resume', 'resume at the third check']]);
     });
 
-    await check('a mission\'s state reads the same on its front page and in the outline beside it and on its boards, one retired as Retired and one released as Finished, retired after or not', async () => {
+    await check('a day that is all a mission waits on or has next reads on its front page as every other day; one inside a sentence stays as it was written', async () => {
+      await store('DAYS', { waitingOn: '2099-12-23', next: '2099-01-05, once the shelf is bound' });
+      assert.deepEqual(facts(await served('DAYS')), [['Waits on', '23 Dec 2099'], ['Next', '2099-01-05, once the shelf is bound']]);
+    });
+
+    await check('a mission\'s state reads the same on its front page and in the outline beside it, on its boards and on its line in Boards, one retired as Retired and one released as Finished, retired after or not', async () => {
       await store('STATE');
       const { boardId } = await round('STATE', 'Shelves: a note', [{ kind: 'markdown', text: 'x' }]);
       const outlineSays = async at => text(parseHTML((await get(at)).body).querySelector('.outline-state'));
+      const lineSays = async () => text(parseHTML((await get('/boards')).body).querySelectorAll('.mission-line').find(l => text(l.querySelector('.mission-line-title')) === 'Work STATE').querySelector('.line-state')).replace(/ \d+ \w+( \d{4})?$/, '');
       const said = [];
       for (const fields of [{ state: 'parked' }, { state: 'waiting', retiredAt: '2026-12-20T10:00:00Z' }, { state: 'released' }, { state: 'released', retiredAt: null }]) {
         await store('STATE', fields);
-        said.push([text((await served('STATE')).querySelector('span.front-state')), await outlineSays('/track/STATE/front'), await outlineSays(`/b/${boardId}`)]);
+        said.push([text((await served('STATE')).querySelector('span.front-state')), await outlineSays('/track/STATE/front'), await outlineSays(`/b/${boardId}`), await lineSays()]);
       }
-      assert.deepEqual(said, [['Parked', 'Parked', 'Parked'], ['Retired', 'Retired', 'Retired'], ['Finished', 'Finished', 'Finished'], ['Finished', 'Finished', 'Finished']]);
+      assert.deepEqual(said, ['Parked', 'Retired', 'Finished', 'Finished'].map(word => [word, word, word, word]));
     });
 
     await check('its steps, each at the address another mission links to: what it reads, its reason or what it waits on, where the PM does it, its PR, and the day a done one was done; the current one marked', async () => {

@@ -74,6 +74,9 @@ const SEQUENCE = { kind: 'html', title: 'Who asks whom', html: `<section class="
   Desk->>Shelf: reads the list
   Shelf--xDesk: fails
   Desk-->>Ana: refused, and says why</pre></figure></div></section>` };
+// Its first Show step is taller than a phone's, and what the Tab key can land on is in the second alone.
+const TALL_STEP = { kind: 'html', html: `<section class="story" data-part="The idea"><div data-bit="The idea"><h2>Letters nobody opens</h2><p>${LONG.repeat(16)}</p></div></section>
+  <section class="part" data-part="What changes"><div data-bit="What changes"><h2>What changes</h2><details class="fold"><summary>Every letter</summary><p>${LONG}</p></details></div></section>` };
 const named = (page, blocks) => blocks.map(({ id: _id, ...b }, i) => (i ? b : { ...b, page }));
 
 async function seed(post, home) {
@@ -97,6 +100,7 @@ async function seed(post, home) {
   await add('go, sent', main, 3);
   await add('landing', main, 4);
   await add('go', await round('Shelves: ready to build', named('go', [...goBlocks().slice(0, 2), SEQUENCE, ...goBlocks().slice(2)]), of), 1);
+  await add('a tall step', await round('Shelves: one long story', named('go', [TALL_STEP]), of), 1);
   await add('ordinary', await round('Shelves: how it stands', ORDINARY, of), 1);
   await add('questions', await round('Shelves: five questions', ASKS, of), 1);
   // Grown once it has loaded, with no change of the window: it scrolls, and is a stop, from then on.
@@ -193,6 +197,7 @@ function pagesOf(at, origin) {
     page('front page, no board', '/track/BINDING/front'),
     board('go', [plain, folds, outline, shut, menu, unmenu, ...shows, unshow, comment, byKey]),
     board('go, sent', [plain]),
+    board('a tall step', [plain, shows[0], unshow]),
     board('landing', [plain, folds, ...shows.slice(0, 7), unshow, comment]),
     board('questions', [plain, ...asks, outline, shut, ...full, form, answers]),
     board('questions, sent', [plain, asks[0], asks[1]]),
