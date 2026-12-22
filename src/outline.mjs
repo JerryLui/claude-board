@@ -7,7 +7,7 @@
 
 import { questionBlocks } from './badge.mjs';
 import { strokeIcon } from './icon.mjs';
-import { STATE_WORDS } from './mission-facts.mjs';
+import { stateWord } from './mission-facts.mjs';
 import { missionPages, roundFacts } from './mission-pages.mjs';
 import { pictureFragment, pictureKey } from './picture-link.mjs';
 import { markSvg } from './styles.mjs';
@@ -114,7 +114,7 @@ export function outlineModel(view, pages, { title = '', now = null } = {}) {
   const track = view?.track;
   return {
     name: (view ? view.title || view.key : title) || 'Untitled board',
-    state: view ? { id: view.view, text: STATE_WORDS[view.view] || '' } : null,
+    state: view ? { id: view.view, text: stateWord(view) } : null,
     step: !track ? '' : track.current ? `Step ${track.current.n} of ${track.count}` : 'All steps done',
     front: view ? frontHref(view.key) : null,
     groups,
