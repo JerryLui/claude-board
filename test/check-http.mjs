@@ -2731,6 +2731,11 @@ async function main() {
     const refused = await rawRequest(port, 'GET', `/b/${boardId}`, { headers: BROWSER_NAV });
     assert.equal(refused.status, 401);
     assert.match(refused.headers['content-type'] || '', /text\/html/, 'a navigation gets a page');
+    const scripts = [...refused.body.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map(m => m[1]);
+    assert.equal(scripts.length, 1, 'one script, the copy button\'s');
+    assert.equal(refused.headers['content-security-policy'],
+      `default-src 'none'; script-src 'sha256-${createHash('sha256').update(scripts[0]).digest('base64')}'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; frame-ancestors 'none'; base-uri 'none'`,
+      'its policy runs that script by hash and no other, and lets it send nothing');
     // The page renders to any TAB that lands here -- a cross-origin-shaped navigation
     // among them -- so unlike the JSON `recover` field below (read by something that
     // already holds a terminal on this machine) it must not name this reader's home

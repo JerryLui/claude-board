@@ -38,14 +38,15 @@
 // src/server.mjs), so the pin src/ui.mjs draws and the comment list beside it can
 // never disagree about whether an anchor still resolves.
 
-import { palettes, faviconLink, markSvg } from './styles.mjs';
+import { createHash } from 'node:crypto';
+import { palettes, faviconLink, markSvg, COPY_MASK, COPIED_MASK } from './styles.mjs';
 import { SCRIPT_ASSET, STYLE_ASSET } from './assets.mjs';
 import { STATUS_TONES } from './card-status.mjs';
 import { ROUND_DOWNLOAD_BUTTON, HEAD_DOWNLOAD_BUTTON, MENU_DOWNLOAD_BUTTON, STAGE_MARGIN_RESET } from './round-export.mjs';
 import { MAX_IMAGE_BYTES, megabytes } from './post-limit.mjs';
 import { IMAGE_NAME } from './images.mjs';
 import { themeBootScript, themeToggle } from './theme.mjs';
-import { withCopyButtons } from './copy.mjs';
+import { withCopyButtons, COPY_SCRIPT } from './copy.mjs';
 import { trackBar, trackLine, holderChip, trackHref } from './track-bar.mjs';
 import { resolveComments, stripDaemonOnly } from './board.mjs';
 import { buildSteps, stepsToPath, pathToSteps, resolveSteps, videoIdentity, videoSecond } from './anchor.mjs';
@@ -4115,6 +4116,10 @@ ${roundPagerMarkup(board, initialRoundInView)}
 `;
 }
 
+/** The policy of `renderRefusalPage`, in its markup and in its header: the copy script by its
+ * hash, no other script, and nothing to send to or load from. */
+export const REFUSAL_CSP = `default-src 'none'; script-src 'sha256-${createHash('sha256').update(COPY_SCRIPT).digest('base64')}'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; frame-ancestors 'none'; base-uri 'none'`;
+
 /** The page a browser holding no credential gets instead of a board ("the
  * refusal is a page that names the single command which restores
  * access — not a bare status code").
@@ -4133,27 +4138,32 @@ ${roundPagerMarkup(board, initialRoundInView)}
  * board id, no title, no store contents, not even whether the board exists — the whole
  * point of the gate is that an unauthorized caller learns nothing behind it, and a
  * "board not found" here would leak existence to anything that could enumerate ids; no
- * absolute path or username either, for the same reason. Self-contained (inline style
- * only, no script, no network) so it renders under the same locked-down CSP every board
- * page carries. */
+ * absolute path or username either, for the same reason. Self-contained: inline style, and
+ * one inline script, the copy button's, which its own policy (`REFUSAL_CSP`) allows by hash
+ * while it allows no request at all. Without script the page reads whole, button aside. */
 export function renderRefusalPage(recoveryCommand, { away = false } = {}) {
+  const command = withCopyButtons(`<pre><code>${escHtml(recoveryCommand)}</code></pre>`);
   if (away) {
     return standalonePage({
+      csp: REFUSAL_CSP,
+      script: COPY_SCRIPT,
       title: 'claude-board — this device is not signed in',
       body: `  <h1>This device is not signed in</h1>
   <p>Open a fresh sign-in link from your Mac. A link works once, for 10 minutes. Run this in
   the claude-board folder there and open what it prints on this device:</p>
-  <pre><code>${escHtml(recoveryCommand)}</code></pre>`,
+  ${command}`,
     });
   }
   return standalonePage({
+    csp: REFUSAL_CSP,
+    script: COPY_SCRIPT,
     title: 'claude-board — this browser is not authorized',
     body: `  <h1>This browser is not authorized</h1>
   <p>claude-board serves boards only to a browser it has handed a credential to. This
   one is holding none — a cleared cookie jar, a different browser, or a fresh profile.</p>
   <p>Run this to authorize it. It opens a tab and nothing else changes: no reinstall, no
   restart, and your boards are untouched.</p>
-  <pre><code>${escHtml(recoveryCommand)}</code></pre>
+  ${command}
   <p class="muted">Add <code>--print</code> to get a link to paste into some other
   browser instead of opening your default one.</p>`,
   });
@@ -4168,7 +4178,7 @@ export function renderListFromElsewherePage(address) {
     body: `  <h1>You are signed in here</h1>
   <p>Another page sent you here, so the list stays closed. Type this address in the address
   bar, or use your bookmark.</p>
-  <pre style="white-space: pre-wrap; overflow-wrap: anywhere"><code>${escHtml(address)}</code></pre>`,
+  <pre><code>${escHtml(address)}</code></pre>`,
   });
 }
 
@@ -4186,7 +4196,7 @@ export function renderSignInPage() {
   });
 }
 
-function standalonePage({ title, body, csp = CSP }) {
+function standalonePage({ title, body, csp = CSP, script = '' }) {
   // The tokens these pages actually use, emitted inline from the real palettes
   // rather than hand-copied out of them. Self-containment (see above) rules out a
   // link to src/styles.mjs's stylesheet, but it does not rule out reading the same
@@ -4198,7 +4208,7 @@ function standalonePage({ title, body, csp = CSP }) {
   // did not match. The stage keeps its literal because it renders on a surface the
   // page's tokens deliberately never reach; this page renders on the page's own
   // background, so it has no such excuse.
-  const tokens = ['--bg', '--ink', '--ink-2', '--panel-2', '--hairline-2', '--code-ink', '--muted', '--accent', '--accent-ink'];
+  const tokens = ['--bg', '--ink', '--ink-2', '--panel-2', '--hairline-2', '--code-ink', '--muted', '--accent', '--accent-ink', '--critical'];
   const block = (palette) => tokens.map(t => `    ${t}: ${palette[t]};`).join('\n');
   return `<!doctype html>
 <html lang="en">
@@ -4230,16 +4240,23 @@ ${block(palettes.light).replace(/^/gm, '  ')}
   main { max-width: 40rem; margin: 12vh auto; padding: 0 1.5rem; }
   h1 { font-size: 1.35rem; margin: 0 0 .75rem; color: var(--ink); }
   p { margin: 0 0 1rem; }
-  pre { background: var(--panel-2); border: 1px solid var(--hairline-2); border-radius: 6px; padding: .85rem 1rem; overflow-x: auto; user-select: all; }
+  pre { background: var(--panel-2); border: 1px solid var(--hairline-2); border-radius: 6px; padding: .85rem 1rem; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
   code { font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--code-ink); }
+  .code-copy { display: flex; gap: .5rem; margin: 0 0 1rem; }
+  .code-copy pre { flex: 1 1 auto; min-width: 0; margin: 0; }
   .muted { color: var(--muted); font-size: .9rem; }
   button { min-height: 48px; padding: 0 1.5rem; border: 0; border-radius: 6px; background: var(--accent); color: var(--accent-ink); font: inherit; font-weight: 600; cursor: pointer; }
+  .copy-btn { display: none; }
+  .copies .copy-btn { flex: none; width: 48px; padding: 0; display: grid; place-items: center; background: var(--panel-2); color: var(--ink-2); }
+  .copy-btn::before { content: ""; width: 18px; height: 18px; background: currentColor; -webkit-mask: ${COPY_MASK} center / contain no-repeat; mask: ${COPY_MASK} center / contain no-repeat; }
+  .copies .copy-btn[data-copied="no"] { color: var(--critical); }
+  .copy-btn[data-copied="yes"]::before { -webkit-mask-image: ${COPIED_MASK}; mask-image: ${COPIED_MASK}; }
 </style>
 </head>
 <body>
 <main>
 ${body}
-</main>
+</main>${script ? `\n<script>${script}</script>` : ''}
 </body>
 </html>
 `;

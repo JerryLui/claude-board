@@ -71,7 +71,7 @@ import { readAway, isAwayHost } from './away.mjs';
 import { createHandoffStore, handoffTarget, recoveryCommand, awayCommand, HANDOFF_TOKEN_RE, HANDOFF_ORIGIN, AWAY_LINK_TTL_MS, DEFAULT_PORT, DEFAULT_WAIT_TIMEOUT_MS, waitCeilingMs } from './handoff.mjs';
 import { createSigninStore, signinRefusal, startSignin, SIGNIN_STARTED_PAGE, SIGNIN_SPENT_PAGE } from './signin-link.mjs';
 import { createBoard, addRound, amendRound, abandonOpenRounds, roundOwnedBy, roundPostedBy, roundFolder, folderOfRound, handOverRounds, applySubmit, buildPacket, roundAnswers, dropResolved, resolveComments, questionBlocks, SUPPRESSED, ANSWERS_DELIVERED, roundContentDrifted } from './board.mjs';
-import { renderBoardPage, roundTrackMarkup, renderRoundSection, renderBlock, groupCommentsByBlock, renderRefusalPage, renderListFromElsewherePage, renderSignInPage, boardForClient, holdStages, holdAllStages, holdRoundsOffScreen, renderStageFrames, stageShas, CSP, INDEX_CSP, SIGN_IN_CSP } from './render.mjs';
+import { renderBoardPage, roundTrackMarkup, renderRoundSection, renderBlock, groupCommentsByBlock, renderRefusalPage, renderListFromElsewherePage, renderSignInPage, boardForClient, holdStages, holdAllStages, holdRoundsOffScreen, renderStageFrames, stageShas, CSP, INDEX_CSP, SIGN_IN_CSP, REFUSAL_CSP } from './render.mjs';
 import { renderFlowPage, renderIndexPage, renderFrontPage } from './indexpage.mjs';
 import { frontParts, roundGraph, sessionOf } from './front-page.mjs';
 import { frontHref } from './track-bar.mjs';
@@ -933,7 +933,7 @@ function sendCredentialRefusal(req, res, pathname, secret) {
     // `recover` field below, bin/mcp.mjs's own error text) it must not name the
     // reader's home directory or the account it belongs to. See recoveryCommand's own
     // comment for why the relative form is still actionable.
-    return sendHtml(res, 401, renderRefusalPage(relative, { away }), { 'cache-control': 'no-store' });
+    return sendHtml(res, 401, renderRefusalPage(relative, { away }), { 'content-security-policy': REFUSAL_CSP, 'cache-control': 'no-store' });
   }
   return sendJson(res, 401, { error: 'no claude-board credential', recover: command });
 }

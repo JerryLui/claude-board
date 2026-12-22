@@ -144,6 +144,44 @@ async function main() {
         });
       }
 
+      const SPACE = `(function () {
+        return [].slice.call(document.querySelectorAll('body > [data-part] + [data-part]')).map(function (el) { return parseFloat(getComputedStyle(el.previousElementSibling).paddingBottom) + parseFloat(getComputedStyle(el).paddingTop); });
+      })()`;
+      for (const [page, width, want] of [['go', 1288, [64, 60]], ['go', 390, [40, 60]], ['landing', 1288, [52, 52, 52]], ['landing', 390, [28, 36, 36]]]) {
+        await row(`${page}, ${width}px: parts that follow one another stand one space apart, not two`, async () => {
+          const tab = await openTab(send, onEvent, urlOf(page), cookie, { width, height: 900, theme: 'light', expr: '1' });
+          try {
+            assert.deepEqual(await (await (await stagesOf(send, onEvent, tab))('.hero'))(SPACE), want);
+          } finally { await tab.close(); }
+        });
+      }
+
+      await row('spoken words take no room on the page and name a comment on their line; what is removed wears a dashed outline', async () => {
+        const tab = await openTab(send, onEvent, urlOf('go'), cookie, { width: 1288, height: 6000, theme: 'light', expr: '1' });
+        try {
+          const find = await stagesOf(send, onEvent, tab);
+          const story = await find('.spoken');
+          assert.deepEqual(await story(`(function () { var el = document.querySelector('.spoken'), r = el.getBoundingClientRect(); return [r.width, r.height, getComputedStyle(el).clipPath, el.parentElement.innerText.indexOf('Settled B2')]; })()`), [1, 1, 'inset(50%)', 0]);
+          await tab.evalPage(`document.querySelector('#comment-mode-toggle').click()`);
+          await sleep(200);
+          await story(`document.querySelector('.spoken').parentElement.dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
+          await sleep(200);
+          assert.match(await tab.evalPage(`document.querySelector('.comment-form.open').closest('.block').querySelector('.comment-target').textContent`), /Settled B2, ask 14: A new shelf/);
+          const hood = await find('.graph');
+          await settled(() => hood(GRAPHS), 'the graphs');
+          assert.deepEqual(await hood(`(function () {
+            var red = getComputedStyle(document.querySelector('.hood')).getPropertyValue('--critical').trim(), probe = document.createElement('i');
+            probe.style.color = red;
+            document.body.appendChild(probe);
+            red = getComputedStyle(probe).color;
+            probe.remove();
+            var mark = function (s) { var cs = getComputedStyle(document.querySelector(s), '::before'); return [cs.borderTopStyle, cs.borderTopColor === red]; };
+            var node = getComputedStyle(document.querySelector('.kit-drawn .node.removed rect'));
+            return [mark('.key .removed'), mark('.changes .removed'), [node.strokeDasharray !== 'none', node.stroke === red]];
+          })()`), [['dashed', true], ['dashed', true], [true, true]]);
+        } finally { await tab.close(); }
+      });
+
       await row('the copy button copies the box\'s exact text in the frame', async () => {
         await send('Browser.grantPermissions', { permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] }).catch(() => {});
         const tab = await openTab(send, onEvent, urlOf('landing'), cookie, { width: 1288, height: 3000, theme: 'light', expr: '1' });

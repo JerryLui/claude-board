@@ -367,8 +367,8 @@ ${Object.entries(palette).map(([name, value]) => `  ${name}: ${value};`).join('\
 
 // Its dots are escaped too: a check reads every dot-word in the sheet as a class.
 const iconMask = shape => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${shape}</svg>`).replace(/\./g, '%2E')}")`;
-const COPY_MASK = iconMask('<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>');
-const COPIED_MASK = iconMask('<path d="M20 6 9 17l-5-5"/>');
+export const COPY_MASK = iconMask('<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>');
+export const COPIED_MASK = iconMask('<path d="M20 6 9 17l-5-5"/>');
 
 export const styles = `
 ${interFaces}
@@ -1660,12 +1660,14 @@ body:not(.page-board) .round:not(.round-named) > .block[data-unboxed] { margin-b
 .strip-viewing .stage-fold { display: none; }
 .strip-viewing:focus { outline: none; }
 /* The controls stay in the window while any of the strip is: they stick just under the
-   header, over the screen, and leave with the strip's own end. Their background is the
-   page's, since a screen passes behind them. */
+   header, over the screen, and leave with the strip's own end. They wear the page's
+   background only while a screen passes behind them (src/ui.mjs's groundStripBars): at rest
+   it would cut a flat box out of the light at the top of the page. */
 .strip-bar { display: none; }
 .strip-viewing .strip-bar { display: flex; align-items: center; gap: var(--space-4);
   position: sticky; top: calc(var(--head-clear) - 6px + env(safe-area-inset-top, 0px)); z-index: 5;
-  margin-bottom: var(--space-2); padding: var(--space-2) 0; background: var(--bg); }
+  margin-bottom: var(--space-2); padding: var(--space-2) 0; }
+.strip-over .strip-bar { background: var(--bg); }
 .strip-nav { flex: none; display: flex; align-items: center; gap: var(--space-2); }
 .strip-step { width: 36px; height: 36px; padding: 0; display: inline-flex; align-items: center; justify-content: center;
   border: 1px solid var(--hairline); border-radius: var(--r-sm); background: var(--panel); color: var(--ink);

@@ -19,7 +19,7 @@ const STORY = `<section class="story" data-part="What happens today">
     <li><h3>Ana lends from the shelf</h3><p class="result good">It works, and the atlas is listed as set aside.</p></li>
     <li><h3>Bo finds the atlas again</h3><p class="result good">It is back on the shelf within the hour.</p></li>
     <li><h3>An old copy of the list is used</h3><p class="result warn">It is refused, and says why.</p></li></ol></div>
-  <div data-bit="What it does not do"><h2>What it does not do</h2><ul class="picks"><li>A torn book waits for someone to mend it. <em class="tag">Accepted risk</em></li><li>A new shelf is still added by hand.</li></ul></div>
+  <div data-bit="What it does not do"><h2>What it does not do</h2><ul class="picks"><li>A torn book waits for someone to mend it. <em class="tag">Accepted risk</em></li><li><span class="spoken">Settled B2, ask 14: </span>A new shelf is still added by hand.</li></ul></div>
 </section>`;
 
 export const FLOW = `flowchart LR
@@ -29,19 +29,20 @@ export const FLOW = `flowchart LR
   compare -->|yes| aside[Set the book aside]:::new
   aside --> note[Write it on the list]:::changed
   note --> lend
-  compare -->|can't tell| stop[Refuse, and say why]:::stop`;
+  compare -->|can't tell| stop[Refuse, and say why]:::stop
+  stop --> hold[Lock the whole shelf]:::removed`;
 
 const LONG_FLOW = `flowchart LR
 ${Array.from({ length: 13 }, (_, i) => `  s${i}[Step number ${i + 1} of the long night run] -->|and then| s${i + 1}[Step number ${i + 2} of the long night run]`).join('\n')}`;
 
 const hood = (graphs, rest) => `<section class="hood" data-part="Under the hood" data-hood>
   <div data-bit="How it works"><div class="head"><div><h2>Under the hood</h2><p class="sub">A small check reads the shelf before anyone lends from it. A lost book is one the finder reported and nobody has seen since.</p></div>
-    <ul class="key"><li class="new">New</li><li class="changed">Changed</li><li>As today</li></ul></div>
+    <ul class="key"><li class="new">New</li><li class="changed">Changed</li><li class="removed">Removed</li><li>As today</li></ul></div>
   ${graphs}
   <ol class="points"><li><b>The check</b> runs before every loan.</li><li><b>A lost book</b> is set aside, never deleted.</li><li><b>A doubt</b> refuses the loan.</li></ol></div>
   <div data-bit="What we change"><h3>What we change</h3><div class="repos">
     <div><h4>shelf-service</h4><p>Keeps the shelves</p><ul class="changes"><li class="new"><b>A set-aside list</b> (<code>aside.json</code>)</li><li class="changed"><b>The loan rule</b>, which refused every lost book</li></ul></div>
-    <div><h4>front-desk</h4><p>What Ana sees</p><ul class="changes"><li class="changed"><b>The refusal</b> names the reason</li></ul></div></div></div>
+    <div><h4>front-desk</h4><p>What Ana sees</p><ul class="changes"><li class="changed"><b>The refusal</b> names the reason</li><li class="removed"><b>The shelf lock</b></li></ul></div></div></div>
   ${rest}
 </section>`;
 

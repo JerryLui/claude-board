@@ -5,7 +5,7 @@
 
 import assert from 'node:assert/strict';
 import { applySubmit, createBoard } from '../src/board.mjs';
-import { renderBoardPage } from '../src/render.mjs';
+import { renderBoardPage, renderRefusalPage } from '../src/render.mjs';
 import { styles } from '../src/styles.mjs';
 import { parseHTML, resolveComputedProperty, StandInEvent } from './dom-stand-in.mjs';
 import { check, flush, pageHarness, runMain } from './support.mjs';
@@ -145,6 +145,23 @@ async function main() {
       }
     });
   }
+
+  await check('the command on a page a browser with no credential gets has the button too, on this Mac and away, shown only once that page\'s own script runs', async () => {
+    for (const away of [false, true]) {
+      const command = `node bin/${away ? 'away.mjs link' : 'authorize.mjs'} --name 'a "b" & <c>'`;
+      const document = parseHTML(renderRefusalPage(command, { away }));
+      const button = document.querySelector('button.copy-btn');
+      const shown = () => document.documentElement.classList.contains('copies');
+      assert.deepEqual([button.getAttribute('aria-label'), shown()], ['Copy this code', false]);
+      const own = globalThis.document;
+      globalThis.document = document;
+      try {
+        new Function(document.querySelector('script').textContent)();
+        const copied = await withClipboard(async kept => { button.dispatchEvent(new StandInEvent('click')); await flush(1); return kept; });
+        assert.deepEqual([copied, shown(), button.getAttribute('aria-label')], [[command], true, 'Copied']);
+      } finally { globalThis.document = own; }
+    }
+  });
 
   await check('a copy the browser refuses says so, and one pressed in comment mode still copies and opens no comment', async () => {
     const document = loadBoard(renderBoardPage(boardOf(variants(code('first'), GRAPH))));

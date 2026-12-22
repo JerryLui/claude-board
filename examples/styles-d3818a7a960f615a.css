@@ -1490,12 +1490,14 @@ body:not(.page-board) .round:not(.round-named) > .block[data-unboxed] { margin-b
 .strip-viewing .stage-fold { display: none; }
 .strip-viewing:focus { outline: none; }
 /* The controls stay in the window while any of the strip is: they stick just under the
-   header, over the screen, and leave with the strip's own end. Their background is the
-   page's, since a screen passes behind them. */
+   header, over the screen, and leave with the strip's own end. They wear the page's
+   background only while a screen passes behind them (src/ui.mjs's groundStripBars): at rest
+   it would cut a flat box out of the light at the top of the page. */
 .strip-bar { display: none; }
 .strip-viewing .strip-bar { display: flex; align-items: center; gap: var(--space-4);
   position: sticky; top: calc(var(--head-clear) - 6px + env(safe-area-inset-top, 0px)); z-index: 5;
-  margin-bottom: var(--space-2); padding: var(--space-2) 0; background: var(--bg); }
+  margin-bottom: var(--space-2); padding: var(--space-2) 0; }
+.strip-over .strip-bar { background: var(--bg); }
 .strip-nav { flex: none; display: flex; align-items: center; gap: var(--space-2); }
 .strip-step { width: 36px; height: 36px; padding: 0; display: inline-flex; align-items: center; justify-content: center;
   border: 1px solid var(--hairline); border-radius: var(--r-sm); background: var(--panel); color: var(--ink);

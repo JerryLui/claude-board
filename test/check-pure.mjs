@@ -8360,13 +8360,14 @@ check('the refusal page names the recovery command and reveals nothing about the
   assert.ok(html.includes(recoveryCommand()), 'the one command that restores access must be on the page verbatim');
   assert.match(html, /not authorized/i);
   assert.match(html, /<meta http-equiv="Content-Security-Policy"/, 'it renders under the same locked-down policy as a board');
-  assert.doesNotMatch(html, /<script/i, 'and needs no script to say what it says');
+  const unscripted = html.replace(/<script>[\s\S]*?<\/script>/g, '');
+  assert.ok(unscripted.includes(`<pre><code>${recoveryCommand()}</code></pre>`), 'and needs no script to say what it says');
   // It is served for a missing board and an existing one alike, so it must say nothing
   // about either: a "board not found" here would leak existence to an id enumerator.
   assert.doesNotMatch(html, /board-data|boardId|b_[0-9a-f]/);
 
   assert.match(html, /@media \(prefers-color-scheme: light\)/,
-    'the refusal page must carry a light variant -- it has no stylesheet link and no script, so this media query is the only theme signal it can act on');
+    'the refusal page must carry a light variant -- it has no stylesheet link and no theme script, so this media query is the only theme signal it can act on');
   assert.match(html, /color-scheme: light/,
     'and must set color-scheme, or the scrollbar and any form chrome stay dark against a light page');
 });
@@ -8384,8 +8385,8 @@ check('the refusal page follows the theme, from the palettes rather than a hand-
   //
   // So the requirement asserted here is not "these values are right" but "no
   // value is written down here at all": src/render.mjs reads `palettes` at
-  // render time. Self-containment (no stylesheet link, no script, no network,
-  // so it renders under the same locked-down CSP a board does) rules out
+  // render time. Self-containment (no stylesheet link, no request its policy
+  // would allow) rules out
   // LINKING src/styles.mjs; it never ruled out reading the same data.
   //
   // Contrast the stage stylesheet, which keeps its literal for a reason that

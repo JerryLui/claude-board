@@ -67,6 +67,7 @@ const GLYPHS = {
   landing: glyph('<circle cx="6" cy="5" r="2.5"/><circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="13" r="2.5"/><path d="M6 7.5v9M6 8c0 4 4 5 9.5 5"/>'),
   no: glyph('<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>', 2.4),
   yes: glyph('<path d="M5 12.5l4.5 4.5L19 7.5"/>', 2.4),
+  minus: glyph('<path d="M5.5 12h13"/>', 2.6),
   plus: glyph('<path d="M12 5.5v13M5.5 12h13"/>', 2.6),
   pen: glyph('<path d="M5 19l1-4L16.2 4.8a1.8 1.8 0 0 1 2.6 0l.4.4a1.8 1.8 0 0 1 0 2.6L9 18l-4 1z"/>'),
   person: glyph('<circle cx="12" cy="8" r="3.6"/><path d="M5 20c0-4 3-6.2 7-6.2s7 2.2 7 6.2"/>'),
@@ -87,6 +88,7 @@ html{background:none;overflow-x:hidden;-webkit-text-size-adjust:100%;text-size-a
 body{margin:0;color:var(--ink);font:16px/1.6 Inter,-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;font-feature-settings:"cv05" 1,"ss01" 1;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;overflow-wrap:break-word}
 h1,h2,h3,h4,p,ol,ul,dl,dd,figure,pre{margin:0;padding:0}
 small{font-size:inherit}
+.spoken{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 a{color:var(--accent);text-underline-offset:3px}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
 img{max-width:100%;height:auto}
@@ -98,6 +100,7 @@ h4{font-size:19px;line-height:1.35;letter-spacing:-.012em;font-weight:600}
 .sub{font-size:16px;color:var(--muted);margin-top:6px;max-width:66ch}
 .lead{font-size:20px;line-height:1.5;color:var(--ink-2);margin-top:18px;max-width:54ch;text-wrap:pretty}
 .part{padding:52px 64px}
+html:not([data-kit-show]) :is(.hero,.story,.part)+.part{padding-top:0}
 [data-bit]+[data-bit]{margin-top:58px}
 
 .hero{padding:60px 64px 52px;display:grid;grid-template-columns:minmax(0,1fr) 372px;gap:56px;align-items:center}
@@ -183,6 +186,7 @@ h4{font-size:19px;line-height:1.35;letter-spacing:-.012em;font-weight:600}
 .key li::before{content:"";width:13px;height:13px;border-radius:50%;background:var(--node)}
 .key .new::before{background:var(--k)}.key .changed::before{background:var(--k-node);box-shadow:inset 0 0 0 2px var(--k)}
 .key .stop::before{background:var(--node-stop);box-shadow:inset 0 0 0 2px var(--warning)}
+.key .removed::before{box-sizing:border-box;background:none;border:2px dashed var(--critical)}
 
 .graph{margin:38px -36px 0}
 .graph figcaption{font-size:15px;color:var(--muted);margin-bottom:14px}
@@ -201,6 +205,7 @@ pre.mermaid[data-raw]{position:relative;border-radius:14px;background:var(--tone
 .kit-drawn .node.new .nodeLabel,.kit-drawn .node.new .nodeLabel p{color:var(--on-k)!important;font-weight:600!important}
 .kit-drawn .node.changed rect,.kit-drawn .node.changed polygon,.kit-drawn .node.changed path,.kit-drawn .node.changed circle{fill:var(--k-node)!important;stroke:var(--k)!important}
 .kit-drawn .node.stop rect,.kit-drawn .node.stop polygon,.kit-drawn .node.stop path,.kit-drawn .node.stop circle{fill:var(--node-stop)!important;stroke:var(--warning)!important}
+.kit-drawn .node.removed rect,.kit-drawn .node.removed polygon,.kit-drawn .node.removed path,.kit-drawn .node.removed circle{fill:var(--graph-ground)!important;stroke:var(--critical)!important;stroke-dasharray:7 5!important}
 .kit-drawn .cluster rect{fill:var(--band)!important;stroke:var(--line)!important;rx:16px;ry:16px}
 .kit-drawn .flowchart-link,.kit-drawn .edgePath path,.kit-drawn .edgePaths path,.kit-drawn .relationshipLine{stroke:var(--node-line)!important;stroke-width:2px!important;fill:none!important}
 .kit-drawn .flowchart marker path,.kit-drawn .marker.flowchart-pointEnd path,.kit-drawn .marker.flowchart-pointStart path,.kit-drawn [id*="flowchart"] .arrowMarkerPath{fill:var(--node-line)!important;stroke:var(--node-line)!important}
@@ -230,6 +235,7 @@ pre.mermaid[data-raw]{position:relative;border-radius:14px;background:var(--tone
 .changes>li::before{background:var(--tone)}
 .changes .new::before{background:var(--k)}.changes .new::after{background:var(--on-k);${mask('plus', '15px')}}
 .changes .changed::before{background:var(--k-soft)}.changes .changed::after{background:var(--k);${mask('pen', '14px')}}
+.changes .removed::before{box-sizing:border-box;background:none;border:2px dashed var(--critical)}.changes .removed::after{background:var(--critical);${mask('minus', '14px')}}
 .changes b{color:var(--ink);font-weight:600}
 .changes .tag{margin-top:6px}
 
@@ -340,7 +346,7 @@ html[data-kit-show] .kit-cur :is(.sub,.sum,.picks>li,.points>li,.changes>li,.car
 
 @media (max-width:1040px){.part,.hero{padding-left:44px;padding-right:44px}.story{padding-left:44px;padding-right:44px;gap:44px}.hood{padding-left:44px;padding-right:44px}.graph{margin-left:-20px;margin-right:-20px}.hero{grid-template-columns:minmax(0,1fr) 320px;gap:36px}.cards{gap:24px}h1{font-size:42px}}
 @media (max-width:719.98px){
-.part{padding:36px 20px}.hero{padding:36px 20px 28px;grid-template-columns:minmax(0,1fr)}.story{padding:0 20px 36px;grid-template-columns:minmax(0,1fr);gap:40px}.hood{padding:44px 20px}
+.part{padding:36px 20px}.hero{padding:36px 20px 28px;grid-template-columns:minmax(0,1fr)}.story{padding-left:20px;padding-right:20px;grid-template-columns:minmax(0,1fr)}.hood{padding-left:20px;padding-right:20px}
 .graph{margin-left:-8px;margin-right:-8px}h1{font-size:34px}h2{font-size:24px}.hood h2{font-size:28px}.lead{font-size:18px}.verdicts{gap:14px}
 .cards,.picks,.points,.repos,.pr,.todo>li,.sides{grid-template-columns:minmax(0,1fr)}
 .cards>li{position:relative;padding-left:46px}.cards>li::before{position:absolute;left:0;top:-2px;font-size:34px}
