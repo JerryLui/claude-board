@@ -245,8 +245,8 @@ _Avoid_: fullpage board, artifact board, embed.
 comment panel at the bottom. _Avoid_: clearance, safe area, gutter, offset, the 96px.
 
 **Top strip**: the header as a reader meets it, the bar across the top of every board page
-holding the title and the controls, solid over what scrolls under it; a Question page's scrolls away
-with the page. Over a Page board it floats: scrolled, it condenses to the Pill, it takes clicks on its
+holding the title (the round's on screen, the board's where the round has none; the tab's too) and the
+controls, solid over what scrolls under it; a Question page's scrolls away with the page. Over a Page board it floats: scrolled, it condenses to the Pill, it takes clicks on its
 title and controls alone, a click on its empty part reaching the page under it, and it leaves
 while the mock shows its own full-size view. A Named round's has a ⋯ button for the board's ids, the
 round and Download round. On a phone (560px wide and under) it is the Phone header instead. _Avoid_: toolbar, nav, top bar.
@@ -256,8 +256,8 @@ the State line, and a ⋯ button holding the strip's controls and the board's id
 title slides away as the artifact scrolls and the buttons float. The Top bar turns into one the same
 way, its tabs in the title's place. _Avoid_: mobile nav, hamburger.
 
-**State line**: the line under a phone header's title naming the round in view and its state, the
-deadline while it is awaited; a Named round's stands in ⋯. _Avoid_: subtitle, round badge.
+**State line**: the line under a phone header's title saying the number of the round in view and its
+state, the deadline while it is awaited; a Named round's stands in ⋯. _Avoid_: subtitle, round badge.
 
 **Pill**: a Page board's header once it condenses while scrolling — the mark, the comment toggle, Download
 round's icon, the theme control and the state label, in that order, on a floating

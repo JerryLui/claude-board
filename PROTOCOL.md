@@ -207,8 +207,9 @@ its session closed by number, which no hand-over reopens.
 **Round `title`.** Every round carries the `title` of the post that created it — `ask` requires
 a non-empty one on every call. `createBoard` seeds round 1's from the board title, `addRound`
 takes the post's (falling back to the board title), and `amendRound` may refine the open round's
-but never blanks it. `src/render.mjs` renders it in the round heading: `Round 2 · fix/some-branch`,
-plus ` · sent` once the round is out.
+but never blanks it. The header and the browser tab show the title of the round on screen, and the
+board's own where a round stores none; `src/render.mjs` renders it in the round heading too:
+`Round 2 · fix/some-branch`, plus ` · sent` once the round is out.
 
 **Round `page`** is `'go'` (a go page: the plan the reviewer signs off before a build) or
 `'landing'` (the finished work before its merge), stored when the post named its round and absent

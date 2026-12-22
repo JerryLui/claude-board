@@ -60,7 +60,7 @@ import { stageHeadings, stageMarks } from './stage-marks.mjs';
 import { grammarFor, Prism } from './vendor/prism/index.mjs';
 import { MERMAID_ASSET } from './vendor/mermaid/index.mjs';
 import {
-  roundPageLabel, isPageRound, roundHasCommentable,
+  roundNumberLabel, roundPageLabel, pageName, isPageRound, roundHasCommentable,
   roundIsAwaitedOpen, pageBoardPillMeta,
   ANSWER_CHIP_LABEL,
 } from './badge.mjs';
@@ -4129,7 +4129,8 @@ export function renderBoardPage(board, { stageHtml = false, outline = null } = {
   const initialRoundOpenAwaited = roundIsAwaitedOpen(initialRound);
   const roundMeta = initialRoundOpenAwaited ? { text: '', title: '' }
     : pageBoardPillMeta(initialRound, NaN, fullpage, hasOpenRound(board));
-  const roundLine = `<span class="head-round-label">${escHtml(roundPageLabel(initialRoundInView, (initialRound && initialRound.title) || ''))}</span><span class="head-round-state">${escHtml(roundMeta.text)}</span>`;
+  const name = pageName(board, initialRound);
+  const roundLine = label => `<span class="head-round-label">${escHtml(label)}</span><span class="head-round-state">${escHtml(roundMeta.text)}</span>`;
   // Status alone, no `fullpage` and no clock -- the identical question
   // src/ui.mjs's refreshPages asks of `roundEntry(currentRound)` to toggle
   // `sent-page`, asked here so the class is on <body> in the served bytes
@@ -4199,7 +4200,7 @@ export function renderBoardPage(board, { stageHtml = false, outline = null } = {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="${escAttr(CSP)}">
-<title>${escHtml(board.title || 'board')}</title>
+<title>${escHtml(name || 'board')}</title>
 ${faviconLink}
 <script>${themeBootScript}</script>
 <script>${outlineBootScript}</script>
@@ -4215,9 +4216,9 @@ ${outlineShell(initialOutline)}
       <a class="back-to-index" href="/" aria-label="Home" title="Home">${markSvg(30)}</a>
       <div class="board-head-ident">
         ${namedMark('go')}${namedMark('landing')}
-        <h1>${escHtml(board.title || 'Untitled board')}</h1>
+        <h1>${escHtml(name || 'Untitled board')}</h1>
         <div class="meta">${escHtml(board.thread)} · ${escHtml(board.id)}</div>
-        <div class="head-round">${roundLine}</div>
+        <div class="head-round">${roundLine(roundNumberLabel(initialRoundInView))}</div>
       </div>
     </div>
     <div class="board-head-actions">
@@ -4233,7 +4234,7 @@ ${outlineShell(initialOutline)}
       ...commentAndThemeItems(),
       MENU_DOWNLOAD_BUTTON,
       null,
-      `<div class="corner-round" role="presentation">${roundLine}</div>`,
+      `<div class="corner-round" role="presentation">${roundLine(roundPageLabel(initialRoundInView, (initialRound && initialRound.title) || ''))}</div>`,
       cornerItem({ label: 'Board', copy: board.id }),
       cornerItem({ label: 'Thread', copy: board.thread }),
     ])}

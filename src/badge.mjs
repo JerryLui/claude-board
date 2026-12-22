@@ -14,10 +14,16 @@ export function roundNumberLabel(n) {
 }
 
 // A round's own full name: the label src/render.mjs prints at the top of an ordinary round,
-// and the phone header's state line. Embedded into the client script by `.toString()`, as
-// every other export here.
+// and the round's line in the header's menu. Embedded into the client script by
+// `.toString()`, as every other export here.
 export function roundPageLabel(n, title) {
   return title ? roundNumberLabel(n) + ' · ' + title : roundNumberLabel(n);
+}
+
+// What the page with `round` on screen is called, in its header and its tab: the round's own
+// title, the board's where the round has none. '' with neither.
+export function pageName(board, round) {
+  return (round && round.title) || board.title || '';
 }
 
 // Is this list of blocks a PAGE -- one rendered artifact filling the viewport,
