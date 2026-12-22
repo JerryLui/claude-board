@@ -2118,26 +2118,6 @@ check('a stage opens an address only while the reader is in it: one that asks af
   assert.deepEqual(opens.map(([url]) => url), ['https://example.com/ok']);
 });
 
-check('a stage that takes the focus by its own script after a press on the board opens nothing until the five seconds that press lends are over', () => {
-  for (const name of ['pointerdown', 'pointerup', 'keydown']) {
-    const { document, frame } = mountStage(linkBoard(OUTBOUND_MOCK, false));
-    const opens = stubWindowOpen(document);
-    const ask = () => document.defaultView.dispatchEvent({
-      type: 'message', data: { cb: 'cb-stage', type: 'link', url: 'https://example.com/ok' }, origin: 'null', source: frame.contentWindow,
-    });
-    document.querySelector('button#theme-toggle').dispatchEvent(new StandInEvent(name, { key: 'Tab' }));
-    frame.focus();
-    ask();
-    assert.deepEqual(opens, [], name);
-    const { now } = Date;
-    try {
-      Date.now = () => now() + 5001;
-      ask();
-    } finally { Date.now = now; }
-    assert.equal(opens.length, 1, `${name}: a link pressed later opens`);
-  }
-});
-
 // --- 7. A stage's own full-size view --------------------------------------------
 //
 // The stage says when a modal dialog of its own opens and closes, and the board
