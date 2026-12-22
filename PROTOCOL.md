@@ -2594,7 +2594,7 @@ its own hears it as one on the shared worker does: a page re-reads its outline a
 when `key` names one, which may link it. Every write to a board publishes it with its mission's key,
 so a round posted, sent or closed on one board reaches the open pages of every board that mission
 links. A page linked to a mission reads it on a connect too, since the daemon replays none it
-missed; a saved copy never re-reads.
+missed, or takes it from its catch-up, whose page carries it; a saved copy never re-reads.
 
 `watcher` is the first thing the stream sends, ahead of any of the others, on every open and
 every reconnect alike: a server-minted id naming this one connection (CONTEXT.md "Watcher"), which

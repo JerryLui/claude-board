@@ -540,5 +540,8 @@ export function makeOutline(opts) {
     window.addEventListener('resize', later);
   }
 
-  return { show: show, refresh: refresh, take: take, shrink: shrink, placed: placed };
+  // A read still out may bring what was drawn before this, so another follows it.
+  function hand(text) { again = reading; take(text); }
+
+  return { show: show, refresh: refresh, take: hand, shrink: shrink, placed: placed };
 }

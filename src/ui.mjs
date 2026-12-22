@@ -8971,7 +8971,8 @@ export const ui = `
       var node = doc.querySelector('script#board-data[type="application/json"]');
       if (!node) return;
       var fresh = JSON.parse(node.textContent);
-      outline.refresh();
+      var pages = doc.querySelector('aside.outline nav.outline-nav');
+      outline.take(pages ? pages.outerHTML : '');
       if (drawnBoard) board = drawnBoard;
       applyResync(fresh, doc);
       drawnBoard = null;
