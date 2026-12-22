@@ -88,5 +88,8 @@ export const landingBlocks = () => [
 <ins>+ set aside</ins>   <small># new</small>
 <del>- refuse</del></pre></article></div></div>`)),
   html('land-todo', 'Your steps', `<section class="part" data-part="Your steps" data-own><div data-bit="Your steps"><h2>Your steps after the merge</h2><ol class="todo"><li><div><h3>Run the check once</h3><p>As the library's owner.</p></div><pre>${COMMAND}</pre></li><li><div><h3>Approve it</h3><p>The page shows one new right.</p></div><a class="btn" href="https://example.com/approve">Open the approval</a></li></ol></div></section>`),
+  { id: 'land-screens', kind: 'strip', title: 'The screens', shots: [
+    { title: 'The shelf', after: { kind: 'html', html: '<div style="height:900px;background:#445566;color:#ffffff">The shelf, open</div>' }, before: { kind: 'html', html: '<p>The shelf, locked</p>' } },
+    { title: 'The desk', after: { kind: 'html', html: '<p>The desk</p>' } }] },
   question('land-ask', null, 'Merge the pull request?', ['Merge', 'Needs changes', 'Hold']),
 ];

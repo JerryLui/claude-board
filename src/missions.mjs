@@ -1076,7 +1076,7 @@ function onList(v, now, all) {
   return !releasedLongAgo(v, now) || openTrack(v);
 }
 
-/** Hand-started work `m` is on the Missions list (`onList`): while it is, its session shows
+/** Hand-started work `m` is on the missions list (`onList`): while it is, its session shows
  * as that one card, never as a tab card beside it (src/sessions.mjs `deriveTabs`). `records`
  * are every stored record, the ones a step's link reads. */
 export function handStartedListed(m, { home = boardHome(), now = Date.now(), records = null } = {}) {

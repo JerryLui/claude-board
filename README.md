@@ -10,11 +10,10 @@ artifact to comment on it, and submit once. The tool call returns the whole pack
 structured data.
 
 Beside the decisions, the board keeps the status of the work around them. Each piece of
-work is a **mission**, written by whichever agent works on it, and the board's home page
-shows every mission in a column by state: needs you, working, waiting, parked, stalled,
-released. A mission whose session ended on purpose while its work waits shows under parked
-with what it waits for and how it resumes, or under needs you, tagged Parked, while its
-question waits. Stalled means its session died or went silent.
+work is a **mission**, written by whichever agent works on it, and the board's home page,
+**Flow**, shows what is on you first, then what moves without you and what waits on what. A
+mission whose session ended on purpose while its work waits is parked, with what it waits for and
+how it resumes. Stalled means its session died or went silent.
 
 **macOS only, by construction**: launchd supervision, `plutil` linting, `open` for the
 tab. No Linux or Windows path exists or is planned.
@@ -263,39 +262,34 @@ does not parse, including a `mermaid` fence in markdown. The 400 names each brok
 the source and post again, or post an unfixable fence by value with its language changed to code
 (ADR 117).
 
-### Missions
+### Flow and Boards
 
-`http://127.0.0.1:7391/` is the **Missions** view, the board's home page: one card per
-piece of work, in its state's column, live. A mission is one record across all of a
+`http://127.0.0.1:7391/` is **Flow**, the board's home page: one line per mission with a track,
+its steps as stops, the lines that wait on you first, live. A mission is one record across all of a
 work's sessions (a design interview, the build, the landing), keyed by a short name, and
 any agent writes it through the same server's `mission` tool, or a hook over HTTP
 ([PROTOCOL.md](PROTOCOL.md), "The missions routes"). It holds work names, phases, links
-and summaries, never the content of the work. A card reads stalled when its session's
-process is gone, or it has been working and silent for fifteen minutes. Missions and
-Boards share one top bar, the board page's own header, with a tab each; the Boards tab
-counts the rounds waiting.
+and summaries, never the content of the work. A mission reads stalled when its session's
+process is gone, or it has been working and silent for fifteen minutes. **Boards** is the list of
+every board, with a filter.
 
-A card's **Fire** and **Merge** buttons show only while the newest round on that
-mission's own board asks for that answer, and a click is that round's answer, exactly a
-Send. Stop (the circle-slash icon) and a comment on a card are orders for an agent
-fronting the sessions to carry to the mission's session; the board itself stops
-nothing. That agent can also answer a round on your typed words, and the round then
-says it was relayed and quotes them.
+Both sit under one top bar: a switch between the two, how many things need you, and how many
+missions an agent is working on now. What needs you is a mission waiting on your answer or your
+step, a question on a board outside any mission, a session you started that stopped at a sign-in,
+a usage limit or a question, a session that needs `/mission` again, and an agent left hanging for
+you. On Flow a line under the bar says when merges are paused, and when the board cannot see which
+sessions run.
 
-A session no mission launched, a tab you started by hand or a background job, shows as a
-**tab card** in the same columns once a session watcher reports it: tagged "tab", with its
-login and folder, in Needs you while a round it posted waits on you (an **Open round**
-link each) or its job is blocked (with the reason), in Working while it is busy, and in
-Waiting, tagged "your turn", when its turn has ended. A background job blocked with no
-process and tied to no mission has ended: its card sits in Released saying so, never in
-Needs you, and leaves 24 hours after its last activity; one waiting on a usage limit, a
-browser sign-in or a question it still holds for you still needs you. Stop and a comment on a tab card
-are orders like a mission's, carried by the same fronting agent. The watcher is not part
+A session no mission launched, a tab you started by hand or a background job, is known to the board
+once a session watcher reports it. It needs you while a round it posted waits on you or its job is
+blocked. A background job blocked with no process and tied to no mission has ended, and leaves 24
+hours after its last activity; one waiting on a usage limit, a browser sign-in or a question it
+still holds for you still needs you. The watcher is not part
 of the board: it lives in your own agent config and posts a full list of its sessions to
 `POST /api/sessions` every interval ([PROTOCOL.md](PROTOCOL.md), "The session routes"),
 so any agent can have one. The board holds that list in memory only, a session's name
 included, and never writes it to disk. Once a watcher has posted, two intervals with no
-post and the page says "Session watcher down" until the next one; a board with no
+post and Flow says the board cannot see which sessions run, until the next one; a board with no
 watcher says nothing.
 
 A session started in the background, with nobody at its terminal, declares it with

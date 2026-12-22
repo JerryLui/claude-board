@@ -159,8 +159,6 @@ const TEXT_SITES = [
   ['--critical', '--critical-soft'],
   // `.comment-item .comment-lost` -- comment-item's own --panel-2 background.
   ['--critical', '--panel-2'],
-  // `.mission-retired`, a mission card's Retired tag: no fill, on the card's --panel.
-  ['--retired', '--panel'],
   // A filled track stop's icon (src/track-bar.mjs): `.track-stop.reads-you` on --warning,
   // `.track-stop.reads-done` on --good.
   ['--panel', '--warning'],

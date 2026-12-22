@@ -2579,7 +2579,7 @@ async function main() {
     }
   });
 
-  await check('every HTML response (Missions, Boards, Flow, a track page, a board) refuses to be framed and carries a deny-by-default CSP that names no external host', async () => {
+  await check('every HTML response (Flow, Boards, a track page, a board) refuses to be framed and carries a deny-by-default CSP that names no external host', async () => {
     // The index sorts live-first then newest, so a board posted through a CSRF hole is
     // deterministically the top row, with an attacker-chosen cwd as its label -- one
     // clickjacked click from loading a board whose html stage runs at this origin.
@@ -3328,7 +3328,7 @@ async function main() {
     }
   });
 
-  await check('the session cookie opens every page (Missions, Boards, Flow, a track page, a board) from here and none from another site, whatever the tap cookie beside it opens', async () => {
+  await check('the session cookie opens every page (Flow, Boards, a track page, a board) from here and none from another site, whatever the tap cookie beside it opens', async () => {
     assert.equal((await rawRequest(port, 'POST', '/api/mission/TRACKED', { headers: writeHeaders(SECRET), body: JSON.stringify({ title: 'Tracked' }) })).status, 200);
     try {
       awayOn();

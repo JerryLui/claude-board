@@ -64,7 +64,7 @@ const PAGE = `(function () {
   return {
     wide: document.documentElement.scrollWidth - document.documentElement.clientWidth,
     frames: frames.map(function (f) { var cs = getComputedStyle(f); return { box: f.getBoundingClientRect().height, said: f.__cbStageContentH, border: cs.borderTopWidth, ground: cs.backgroundColor, parts: f.__cbStageParts.parts.length }; }),
-    cards: [].filter.call(document.querySelectorAll('.round-current > .block'), function (b) { var cs = getComputedStyle(b); return cs.borderTopWidth !== '0px' || cs.boxShadow !== 'none' || cs.backgroundColor !== 'rgba(0, 0, 0, 0)'; }).length,
+    cards: [].filter.call(document.querySelectorAll('.round-current .block, .round-current .strip-shot'), function (b) { var cs = getComputedStyle(b); return cs.borderTopWidth !== '0px' || cs.boxShadow !== 'none' || cs.backgroundColor !== 'rgba(0, 0, 0, 0)'; }).length,
   };
 })()`;
 
