@@ -1136,8 +1136,7 @@ function renderQuestionBlock(block, board, commentsByBlock, historical) {
       framed: holdsStage(p.block) || (p.block?.kind === 'question' && questionCarriesStage(p.block)) }));
     return `
 <section class="block question-block ask-question${pictures.length ? ' has-pictures' : ''}${asked.first ? ' is-asked' : ''}${block.prompt.length > LONG_PROMPT_CHARS ? ' is-long' : ''}" data-block-id="${escAttr(block.id)}" data-block-kind="question" data-widget="${escAttr(block.widget)}">
-  ${questionLayout({ left: `${head}
-    <div class="question-main">${widgetHtml}</div>
+  ${questionLayout({ head, answer: `<div class="question-main">${widgetHtml}</div>
     ${note}
     ${cardDetails(block)}`, pictures, choice: answer && answer.choice })}
 </section>`;

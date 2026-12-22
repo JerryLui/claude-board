@@ -143,6 +143,14 @@ async function main() {
     }
   });
 
+  await check('a question is in the document as it reads on a phone: what is asked, its pictures, then its options, its note and the way on', () => {
+    const q = question(page(boardOf([DESIGNS])), 'Which shelf page?');
+    const order = [...q.querySelectorAll('*')];
+    const at = ['.question-prompt', '.ask-tab', '.ask-picture', '[data-choice]', '[data-note-for]', '.ask-move'].map(sel => order.indexOf(q.querySelector(sel)));
+    assert.equal(at.includes(-1), false, 'setup: each is there');
+    assert.deepEqual(at, [...at].sort((a, b) => a - b));
+  });
+
   await check('one picture is shown at a time: picking an option shows its picture, showing one picks nothing, and an option without a picture leaves the one on screen', () => {
     const document = page(boardOf([DESIGNS, { ...CONTEXT, widget: 'multi' }, pick('Which call?', { options: [{ label: 'Short', preview: 'find(id)' }, { label: 'Long', preview: 'https://example.com/long.png' }] })]));
     const designs = question(document, 'Which shelf page?');

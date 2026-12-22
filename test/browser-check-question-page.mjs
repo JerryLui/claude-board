@@ -1,7 +1,8 @@
 // Real-browser check for a round that asks (src/question-page.mjs), at 390, 820, 1288 and
 // 1600px in the light and the dark theme: from 1000px a question stands beside its pictures
-// in one window, the pane down to the window's foot and scrolling inside; under that it
-// stands over them and Send stays on screen. Nothing scrolls sideways, every text of the page
+// in one window, the pane down to the window's foot and scrolling inside; under that they
+// stand between what is asked and the options, most of one on a phone's first screen, the Tab
+// key going the same way, and Send stays on screen. Nothing scrolls sideways, every text of the page
 // clears 4.5:1 on what is drawn under it, a phone's targets are 44px, and a picture not on
 // screen is laid out at the size it is shown at. The outline opens shrunk and the reader's own
 // choice is kept; and a Send goes back through the tab's own history of views. Layout, a real
@@ -21,7 +22,7 @@ import path from 'node:path';
 import { SECRET_HEADER, sessionToken } from '../src/secret.mjs';
 import { readBoard } from '../src/store.mjs';
 import { runMain, waitFor } from './support.mjs';
-import { clickAt, guardRun, openPhone, openTab, postJson, requireChrome, row, startScratchDaemon, withChrome } from './browser-support.mjs';
+import { clickAt, guardRun, openPhone, openTab, postJson, pressKey, requireChrome, row, startScratchDaemon, withChrome } from './browser-support.mjs';
 
 guardRun('browser-check-question-page', { deadlineMs: 300000 });
 
@@ -32,7 +33,7 @@ const mock = (name, colour) => ({ kind: 'html', html: `<style>body{margin:0;font
 const LONG = 'A book is late, then very late, then lost, and each step has its own letter. ';
 const BLOCKS = [
   { kind: 'markdown', title: 'What this is about', text: LONG.repeat(60) },
-  { kind: 'question', prompt: 'Which shelf page should the library open on?', explainer: 'A borrower lands here from the **search**.', widget: 'choose-between-rendered-variants',
+  { kind: 'question', prompt: 'Which shelf page should the library open on?', explainer: 'A borrower lands here from the **search**, and most want one book they know by name.', widget: 'choose-between-rendered-variants',
     options: [{ label: 'A. A list of rows', description: 'Every copy on a row of its own.', block: mock('Rows', '#e8f0ff') }, { label: 'B. A wall of covers with a long name of its own', block: mock('Covers', '#fff0e0') },
       { label: 'C. A diagram', block: { kind: 'mermaid', text: 'flowchart TD\n  a[Search] --> b[Shelf]\n  b --> c[Loan]' } }],
     today: { html: mock('Today', '#eeeeee').html } },
@@ -64,7 +65,7 @@ const READ = `(function () {
     scrollH: document.documentElement.scrollHeight, win: window.innerHeight,
     step: on ? on.querySelector('.question-prompt').textContent : 'lead',
     questions: all('.ask-question').length,
-    left: on && box(on.querySelector('.ask-left')), pane: pane && box(pane), picture: seen && box(seen),
+    head: on && box(on.querySelector('.question-head')), answer: on && box(on.querySelector('.ask-answer')), pane: pane && box(pane), picture: seen && box(seen),
     scrolls: seen && seen.scrollHeight > seen.clientHeight + 1, pictureSideways: seen && seen.scrollWidth > seen.clientWidth + 1,
     frames: pane ? [].slice.call(pane.querySelectorAll('iframe.html-stage')).map(function (f) { var r = f.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; }) : [],
     svg: !!(pane && pane.querySelector('pre.mermaid svg')),
@@ -104,7 +105,7 @@ async function main() {
 
       for (const view of VIEWS) {
         const beside = view.width >= BESIDE;
-        await row(`at ${view.width} ${view.theme}: the lead, then each question ${beside ? 'beside its pictures in one window' : 'over its pictures'}, Send on screen, nothing cut, nothing sideways, every text readable`, async note => {
+        await row(`at ${view.width} ${view.theme}: the lead, then each question ${beside ? 'beside its pictures in one window' : 'over its pictures and they over its options'}, Send on screen, nothing cut, nothing sideways, every text readable`, async note => {
           const tab = await open(`${origin}/b/${boardId}`, view);
           try {
             for (let step = 0; step <= QUESTIONS; step++) {
@@ -122,12 +123,20 @@ async function main() {
                 assert.ok(m.frames.every(([w, h]) => w === m.frames[0][0] && w > m.pane.w - 4 && h > 200), `${at}: a picture off screen has another size: ${JSON.stringify(m.frames)}`);
               }
               if (m.pane && beside) {
-                assert.ok(m.pane.x >= m.left.r && m.pane.y <= m.left.y + 2, `${at}: the pane is not beside the question`);
+                assert.ok(m.pane.x >= m.head.r && m.pane.x >= m.answer.r && m.pane.y <= m.head.y + 2 && m.answer.y >= m.head.b, `${at}: the pane is not beside the question and its answer`);
                 assert.ok(m.scrollH <= m.win, `${at}: the page itself scrolls`);
                 assert.ok(m.pane.b <= m.win && m.pane.b > m.win - 40, `${at}: the pane ends at ${m.pane.b} of ${m.win}`);
               }
-              if (m.pane && !beside) assert.ok(m.pane.y >= m.left.b - 1, `${at}: the pane is not under the question`);
-              if (step > 0 && !m.pane && beside) assert.ok(Math.abs((m.left.x + m.left.r) / 2 - (m.bar.x + m.bar.r) / 2) <= 1, `${at}: a question alone is not in the middle`);
+              if (m.pane && !beside) {
+                assert.ok(m.pane.y >= m.head.b && m.answer.y >= m.pane.b, `${at}: not what is asked, then its pictures, then its options`);
+                assert.ok(Math.abs(m.picture.h - 0.45 * m.win) <= 1, `${at}: the picture is ${m.picture.h}px of ${m.win}`);
+              }
+              if (step === 1 && view.width === 390) {
+                const seen = (m.win - m.picture.y) / m.picture.h;
+                note(`the picture from ${Math.round(m.picture.y)}px, ${Math.round(100 * Math.min(1, seen))}% of it on the first screen`);
+                assert.ok(seen >= 0.8, `${at}: ${Math.round(100 * seen)}% of the picture is on the first screen`);
+              }
+              if (step > 0 && !m.pane && beside) assert.ok(Math.abs((m.answer.x + m.answer.r) / 2 - (m.bar.x + m.bar.r) / 2) <= 1, `${at}: a question alone is not in the middle`);
               await tab.evalPage(`window.scrollTo({ top: 1e6, behavior: 'instant' })`);
               const low = await read(tab);
               assert.ok(low.send.y >= 0 && low.send.b <= low.win && low.send.x >= 0 && low.send.r <= low.clientW, `${at}: Send leaves the window when the page is scrolled to its end`);
@@ -135,7 +144,24 @@ async function main() {
             }
             const text = await press(tab, '.ask-step', 2);
             assert.equal(text.scrolls, true, 'a long text scrolls in the pane');
-            if (beside) note(`question ${Math.round(text.left.w)}px, picture ${Math.round(text.pane.w)}px by ${Math.round(text.picture.h)}px`);
+            if (beside) note(`question ${Math.round(text.answer.w)}px, picture ${Math.round(text.pane.w)}px by ${Math.round(text.picture.h)}px`);
+          } finally { await tab.close(); }
+        });
+      }
+
+      for (const view of [{ width: 390, height: 844, theme: 'light' }, { width: 1288, height: 900, theme: 'light' }]) {
+        const beside = view.width >= BESIDE;
+        await row(`at ${view.width} the Tab key goes through a question the way it reads: ${beside ? 'the options, the note and the way on, then the pictures' : 'the names of the pictures, then the options, the note and the way on'}`, async () => {
+          const tab = await open(`${origin}/b/${boardId}`, view);
+          try {
+            await press(tab, '.ask-step', 2);
+            const stops = [];
+            for (let i = 0; i < 14; i++) {
+              await pressKey(tab, 'Tab');
+              stops.push(await tab.evalPage(`(function () { var a = document.activeElement; return !a.closest('.is-asked') ? null : a.closest('.ask-tabs') ? 'names' : a.closest('.options') ? 'options' : a.closest('.note-field') ? 'note' : a.closest('.ask-foot') ? 'way on' : null; })()`));
+            }
+            const answer = ['options', 'note', 'way on'];
+            assert.deepEqual(stops.filter((s, i) => s && s !== stops[i - 1]), beside ? [...answer, 'names'] : ['names', ...answer]);
           } finally { await tab.close(); }
         });
       }

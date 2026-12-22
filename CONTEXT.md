@@ -209,8 +209,8 @@ a landing's flow. _Avoid_: context block (see
 Content block), attachment, sidebar.
 
 **Question page**: how a round that asks and is no go page or landing reads: its other blocks
-first, then one question at a time with its Pictures beside it, and a bar on top with a step per
-question. _Avoid_: wizard, slide.
+first, then one question at a time with its Pictures beside it (on a narrow window between what is
+asked and its options), and a bar on top with a step per question. _Avoid_: wizard, slide.
 
 **Picture**: something to look at, known by its name: beside a question, one at a time, a Context
 item, an option's own block or preview, or Today; and in the Outline, every graph, Strip screen,

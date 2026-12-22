@@ -6583,8 +6583,7 @@ export const ui = `
       if (sendArmed) disarmSend();
       var section = el.closest('.round');
       if (askPage.split()) {
-        var left = el.querySelector('.ask-left');
-        if (left) left.scrollTop = 0;
+        qsa('.question-head, .ask-answer', el).forEach(function (part) { part.scrollTop = 0; });
       } else if (section.getBoundingClientRect().top < headClear() && section.scrollIntoView) {
         section.scrollIntoView({ block: 'start', behavior: 'instant' });
       }
