@@ -2831,9 +2831,10 @@ two matching reports.
 
 It is stage-authored like every other field, so the parent (`handleStageHeight` and
 `applyStageHeight`, `src/ui.mjs`) drops a non-finite or non-positive value and caps the rest at
-`STAGE_TRAVEL_CAP` (30,000) before applying its own rules (ADR 119). They apply to every stage
-outside a page board: top level, in a compare side, in a question's context and in a variant
-option. A page board's stage keeps its full-window box and no report is applied to it (ADR 33).
+`STAGE_TRAVEL_CAP` (30,000) before applying its own rules (ADR 119). They apply to every stage in a
+page's flow: top level, in a compare side, in a question's context and in a variant option. Two
+stages have a box no report moves: a page board's, which is the window (ADR 33), and one in a
+question's pane, which is the pane: it scrolls inside, with no fold and no bar (ADR 174).
 
 - **Placeholder.** Until its first report a stage holds 320px (`STAGE_HEIGHT_FLOOR`, the
   `.html-stage` starting height). A board opened in a background tab gets no report until the
@@ -2871,8 +2872,8 @@ for.
 
 No stage reports a width: a frame is as wide as the box it sits in. The board's shell runs as
 wide as the window, up to 2560px (`.board-shell`, `src/styles.mjs`), and from a 1440px window
-every card under its header sits in one 1100px column centred on the window, the window either
-side plain page (ADR 138); below 1440px every card takes the shell's width. A top-level stage,
+every card under its header sits in one 1100px column centred in the room the outline leaves, plain
+page either side of it (ADR 138); below 1440px every card takes the shell's width. A top-level stage,
 diagram or compare spans its card less the card's padding, and so does a stage in the context of a
 question in a page's flow, since a question carrying one lays out in one column (ADR 26). A question on
 a page of its own keeps none of this: its pictures fill the pane beside it ("A round that asks"
@@ -2915,7 +2916,7 @@ the report the stage otherwise sends unasked. Inbound `scroll` is sent only as a
 document itself. Both directions aim at whichever element most recently identified itself as the
 scroller, never at the document by assumption.
 
-`scrollBy` exists because a variant option's stage is the one surface where the reviewer's own
+`scrollBy` exists because a variant option's card is the one surface where the reviewer's own
 wheel can never reach the mock: the frame is `pointer-events: none` inside a `.choice-variant`
 card, so the gesture lands on the card in the parent document, which cannot scroll an
 opaque-origin document either. The parent forwards the notch instead — sent only while the stage
@@ -2927,8 +2928,9 @@ delta whichever unit the wheel reported, and it applies `behavior: 'auto'` — o
 already the reader's granularity.
 
 Forwarding a notch is not a hole in the rule above it: no pointer event reaches the stage, so
-this adds no path from a stage to its own selection, and full size, opened by the stage's
-Pull-out (ADR 120), remains the only place a variant's stage becomes genuinely live.
+this adds no path from a stage to its own selection. A card's stage becomes live at full size,
+opened by its Pull-out (ADR 120). In a question's pane an option's stage is live where it stands,
+with no card round it to pick (ADR 174).
 
 The hover stylesheet is injected lazily, the first time `commentMode` turns true. A read-only
 archive never sends `commentMode: true` (`setCommentMode` refuses to enable comment mode when
@@ -3118,9 +3120,10 @@ stage that fetches it structurally holds no credential; see `src/server.mjs`'s
 ### There is no `select` message, deliberately
 
 No message on this channel selects an option: a `select`-shaped message from a live,
-correctly-addressed stage is inert because no handler is left to act on it, and an `html` option's
-frame renders `pointer-events: none` inside its `.choice-variant` card so a real click over the
-visible mock lands on the card in the parent document instead. Why the message was deleted rather
+correctly-addressed stage is inert because no handler is left to act on it. In a page's flow an `html`
+option's frame renders `pointer-events: none` inside its `.choice-variant` card, so a real click over
+the visible mock lands on the card in the parent document instead; in a question's pane and at full
+size the frame is live, and only the board's own button picks. Why the message was deleted rather
 than guarded: `ADR.md` entry 78.
 
 ### Origin validation

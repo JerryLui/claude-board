@@ -220,10 +220,11 @@ _Avoid_: tab, preview.
 field; never an option. _Avoid_: before (a Strip's or a comparison's), current design.
 
 **Fold**: a prose item clipped at about a dozen lines under a fade, opened in place by Show
-the rest — per item, wherever the item sits, decided by a count of its source. A Stage outside a
-page board, a variant option or a Question page's pane folds too, past 600px: it scrolls inside at that height, and
-Show full height under the frame opens it in place. A code
-excerpt keeps its own scroll box, and a diagram does not fold. _Avoid_: collapse, truncate, clamp.
+the rest — per item, decided by a count of its source. A Stage folds too, past 600px: it scrolls
+inside at that height, and Show full height under the frame opens it in place. Nothing folds in a
+Question page's pane, which a Stage fills and scrolls in, nor does a Named round's own text; and no
+Stage folds in a Named round, a Page board, a Strip or an option's card. A code excerpt keeps its own
+scroll box, and a diagram does not fold. _Avoid_: collapse, truncate, clamp.
 
 **Commentable**: carrying the comment control and the click-to-anchor gesture — only the
 rendered content kinds, `mermaid` and `html`, wherever they appear; `markdown` and `code` never
