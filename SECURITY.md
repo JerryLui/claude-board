@@ -106,18 +106,18 @@ loopback name, `https://<away name>` away, so a page on one is another site to t
 Reads with the session cookie are held to the same check, and that cookie is `SameSite=Strict`, so a
 browser sends it on nothing another site starts. One thing is opened to another site: a tapped link
 to a board opens it, on a second cookie, `cb_tap` (ADR 159). That one is `SameSite=Lax`, so it travels
-when you follow a link, and is accepted for a `GET` of `/b/<id>` alone: not `/` or `/boards`, whose
-cards answer in one click, and no API, event stream, asset, image or write. It renews no sign-in and
-its value is not the session's. The request may carry no `Origin`, may be no prefetch, and where the
+when you follow a link, and is accepted for a `GET` of `/b/<id>` alone: not `/`, `/flow` or `/boards`,
+where one click writes (Done on a step, the timer's buttons), no mission's front page, and no API,
+event stream, asset, image or write. It renews no sign-in and its value is not the session's. The request may carry no `Origin`, may be no prefetch, and where the
 browser sends `Sec-Fetch-*` must be a top-level navigation to a document. The page that linked it
 reads nothing: the board opens in its own tab, its pages send `Cross-Origin-Opener-Policy:
 same-origin` and refuse to be framed, the id is 128 random bits, and that `GET` writes nothing. Once
 open, the page's own requests are the board's, and carry the session cookie.
 
-The tap cookie also decides what a refused list says. A link followed to `/` or `/boards` from another
-site, or in a browser that sends no `Sec-Fetch-Site`, still answers 401, with a page saying the browser
-is signed in and the address to type. That page has no link, button or script, so the second click of
-a double click baited on another page lands on nothing.
+The tap cookie also decides what a refused list says. A link followed to `/`, `/flow` or `/boards` from
+another site, or in a browser that sends no `Sec-Fetch-Site`, still answers 401, with a page saying
+the browser is signed in and the address to type. That page has no link, button or script, so the
+second click of a double click baited on another page lands on nothing.
 
 None of that rests on `Sec-Fetch-*`, which a browser may leave off a request to `http://127.0.0.1`:
 in one that does, the session cookie still stays off another site's link. What `SameSite` does not tell apart is
@@ -674,7 +674,7 @@ built and reverted for that reason; what it cost was one extra click per link. `
 
 #### A mock saved as its own file
 
-Download on a mock's Pull-out, and Download round on a round that is one mock drawn full page,
+Download on a mock at full size, and Download round on a round that is one mock drawn full page,
 save the mock's own source as a page, scripts included (`ADR.md` entry 154). This is the one
 place agent-authored script leaves the sandboxed stage: the saved file runs it wherever the
 reader opens it, with no sandbox and none of the board's policy. It is a reader's deliberate
