@@ -83,6 +83,7 @@ import { asksOnPages, makeQuestionPage } from './question-page.mjs';
 import { nameOfRound } from './round-name.mjs';
 import { CAME_FROM_KEY, keepCameFrom } from './came-from.mjs';
 import { makePictureLink, ringForAMoment } from './picture-link.mjs';
+import { oneAtATime } from './one-at-a-time.mjs';
 import { makeOutline, OUTLINE_KEY, OUTLINE_GROUPS_KEY, OUTLINE_BESIDE_PX } from './outline.mjs';
 import { openDrafts, DRAFT_DAYS, DRAFT_CHARS, DRAFT_IMAGE_BYTES } from './drafts.mjs';
 
@@ -6731,6 +6732,7 @@ export const ui = `
     beside: ${OUTLINE_BESIDE_PX},
     kept: !readonly,
     url: readonly ? null : '/b/' + encodeURIComponent(boardId) + '?outline',
+    oneAtATime: ${oneAtATime.toString()},
     board: boardId,
     go: openRound,
     leaving: keepPlace,

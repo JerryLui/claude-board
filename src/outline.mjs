@@ -236,7 +236,8 @@ export const outlineBootScript = `(function () {
  *
  * - `keys`, `beside`: `{ slim, groups }`, the storage keys, and `OUTLINE_BESIDE_PX`;
  * - `kept`: the page has the browser's storage; `url`: where `refresh` reads the markup again
- *   (GET, the `outlineMarkup` or an empty body), null on a page that hands it to `take`;
+ *   (GET, the `outlineMarkup` or an empty body), with `oneAtATime` (src/one-at-a-time.mjs) for
+ *   it, null on a page that hands it to `take`;
  * - `board`, `go(n, picture)`: the board on screen and how it shows its round `n`, at the
  *   `picture` pressed there (`pictureKey`); neither on a page that is no board;
  * - `leaving()`: a page of another board is about to open in this tab;
@@ -266,8 +267,6 @@ export function makeOutline(opts) {
   var hereShut = false;
   var wanted = null;
   var drawn = null;
-  var reading = false;
-  var again = false;
 
   function all(sel, from) { return Array.prototype.slice.call((from || aside).querySelectorAll(sel)); }
   function read(key) { try { return stored ? window.localStorage.getItem(key) : null; } catch (e) { return null; } }
@@ -451,23 +450,12 @@ export function makeOutline(opts) {
       el.getAttribute('data-round'), el.getAttribute('data-picture'), el.getAttribute('data-outline-part')].join('|');
   }
 
-  /** One read at a time; a call while one is out reads once more after it. */
-  function refresh() {
-    if (!aside || !opts.url) return;
-    if (reading) { again = true; return; }
-    reading = true;
-    fetch(opts.url).then(function (r) {
+  var refresh = !aside || !opts.url ? function () {} : opts.oneAtATime(function () {
+    return fetch(opts.url).then(function (r) {
       if (!r.ok) throw new Error('outline read failed: ' + r.status);
       return r.text();
-    }).then(take).catch(function () {
-      // It stays as drawn; the next change or connect reads it again.
-    }).then(function () {
-      reading = false;
-      if (!again) return;
-      again = false;
-      refresh();
-    });
-  }
+    }).then(take);
+  });
 
   function show(n, waiting) {
     if (!aside) return;

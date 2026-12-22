@@ -1306,8 +1306,8 @@ The fix is `fetchSettler` (test/dom-stand-in.mjs): the fetch wrapper that
 to last body byte (it buffers the body and hands the page a pre-read `Response`, so
 `r.json()` costs a microtask instead of untracked I/O), and each file's `settle()`
 (`const settle = () => settler.settle()`) drains every in-flight request, then hops one
-macrotask so the page's own `.then` chain (including a chained re-fetch, `patchRows`'
-`rowsPending` replay) is either finished or back in the tracked set. No duration appears
+macrotask so the page's own `.then` chain (including a chained re-fetch,
+`oneAtATime`'s replay) is either finished or back in the tracked set. No duration appears
 anywhere, so there is no margin to lose.
 
 `settle` is not `test/support.mjs`'s `flush`. `flush` hops a fixed count of macrotasks so

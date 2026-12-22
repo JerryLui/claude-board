@@ -297,8 +297,14 @@ ${frontSession.toString()}
 ${makeFrontGraph.toString()}
 var frontView = null;
 var frontConfirming = false;
-var frontReading = null;
-var frontAgain = false;
+var readFront = oneAtATime(function () {
+  return fetch(frontMount().getAttribute('data-url') + '?parts', { credentials: 'same-origin' })
+    .then(function (r) {
+      if (!r.ok) throw new Error('front page fetch failed: ' + r.status);
+      return r.json();
+    })
+    .then(paintFront);
+});
 var frontActs = makeMissionActs(postMissionJson, readFront, paintFrontSession);
 var drawFrontGraph = makeFrontGraph(${JSON.stringify(MERMAID_ASSET)}, (${graphDrawing.toString()})(${JSON.stringify(GRAPH_SPACING)}));
 
@@ -315,24 +321,6 @@ function frontMount() {
 
 function graphFront() {
   return drawFrontGraph(frontMount().querySelector('div.front-graph'));
-}
-
-function readFront() {
-  if (frontReading) { frontAgain = true; return frontReading; }
-  frontReading = fetch(frontMount().getAttribute('data-url') + '?parts', { credentials: 'same-origin' })
-    .then(function (r) {
-      if (!r.ok) throw new Error('front page fetch failed: ' + r.status);
-      return r.json();
-    })
-    .then(paintFront)
-    .catch(function () {})
-    .then(function () {
-      frontReading = null;
-      if (!frontAgain) return null;
-      frontAgain = false;
-      return readFront();
-    });
-  return frontReading;
 }
 
 function paintFront(data) {
