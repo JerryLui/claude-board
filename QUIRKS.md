@@ -2855,3 +2855,13 @@ Traps that have bitten once. A second bite moves the entry up into the section i
   told and it stayed down about twenty minutes. Before `./install.sh`: tell the person macOS will
   ask to allow claude-board access to Documents, and run it only once they are there. First bite
   2026-11-16.
+
+- **A headless copy of the installed Chrome takes the front from the reader's own.** macOS registers
+  `/Applications/Google Chrome.app --headless=new` as "Google Chrome", windowless and in front, so
+  the reader's Chrome looks frozen until the copy ends. `test/chrome-path.mjs` picks a Chrome for
+  Testing from Puppeteer's or Playwright's cache first, an app of its own. That one needs
+  `--use-mock-keychain`: without it the first `Network.setCookie` waits on the login keychain.
+  2026-12-22.
+- **A synthetic Escape or Enter with the Mac's own key code sounds the system alert**, headless too,
+  when no page takes the key: 13 beeps in one run. `pressKey` in `test/browser-support.mjs` sends no
+  `nativeVirtualKeyCode`. 2026-12-22.
