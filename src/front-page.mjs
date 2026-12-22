@@ -86,9 +86,11 @@ function dayOf(iso, nowMs) {
 }
 
 function headPart({ view }) {
+  // What its session left running, unless the step it prepares says it.
+  const runs = view.running && !view.track?.current?.running ? trackStops.runs(view.running) : null;
   const state = view.retired ? 'Retired' : STATES[view.view] || '';
   const title = view.title || view.key;
-  const about = [title === view.key ? null : view.key, view.handStarted ? 'started by hand' : view.phase].filter(Boolean);
+  const about = [title === view.key ? null : view.key, view.handStarted ? 'started by hand' : view.phase, runs].filter(Boolean);
   return `<h2 class="front-title">${esc(title)}</h2>`
     + `<p class="front-ident"><span class="front-state" data-state="${esc(view.view)}">${esc(state)}</span>${about.map(a => `<span>${esc(a)}</span>`).join('')}</p>`
     + (view.summary ? `<p class="front-lead">${esc(view.summary)}</p>` : '');

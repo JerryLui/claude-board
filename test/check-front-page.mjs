@@ -292,6 +292,28 @@ async function main() {
       }
     });
 
+    await check('a mission whose session\'s turn is over and whose agents run says so on the step it prepares, or beside its state when no step does', async () => {
+      const session = { id: 'front-runs', pid: process.pid, procStart: '2026-01-01T10:00:00Z' };
+      await store('RUNS', { state: 'waiting' });
+      await post('/api/mission/RUNS/session', session);
+      await post('/api/mission/RUNS/track', { steps: [step('pick', 'click', 'you'), step('ship', 'deploy', 'agent')] });
+      const read = async running => {
+        await post('/api/sessions', { intervalMs: 600_000, sessions: [{ ...session, kind: 'bg', jobId: null, cwd: '/Users/pm/shed', login: null, name: null, status: 'idle', reason: null, ...(running ? { running } : {}) }] });
+        const doc = await served('RUNS');
+        return [...doc.querySelectorAll('p.front-ident span').map(text), text(doc.querySelector('li#step-pick small'))];
+      };
+      try {
+        assert.deepEqual(await read({ agents: 3, commands: 0 }), ['Agent is on it', 'RUNS', 'direct', '3 agents at work']);
+        assert.deepEqual(await read({ agents: 0, commands: 1 }), ['Agent is on it', 'RUNS', 'direct', 'Waits on a command it started']);
+        assert.deepEqual(await read(), ['Waiting', 'RUNS', 'direct', 'Agent idle, nothing asked']);
+        await post('/api/mission/RUNS/step/pick', { state: 'done' });
+        assert.deepEqual(await read({ agents: 2, commands: 2 }), ['Agent is on it', 'RUNS', 'direct', '2 agents at work, 2 commands running', `Done ${TODAY}`]);
+      } finally {
+        await post('/api/sessions', { intervalMs: 600_000, sessions: [] });
+        await post('/api/mission/RUNS/leave', { id: session.id });
+      }
+    });
+
     await check('a hand-started mission has a front page with no Stop and no comment, its session live', async () => {
       const session = { id: 'front-hand', pid: process.pid, procStart: '2026-01-01T10:00:00Z' };
       await post('/api/sessions', { intervalMs: 600_000, sessions: [{ ...session, kind: 'interactive', jobId: null, cwd: '/Users/pm/shed', login: null, name: null, status: 'busy', reason: null }] });

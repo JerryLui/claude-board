@@ -7305,7 +7305,7 @@ if (process.env.STUB_AFPLAY_DURATION_MS === 'until-killed') {
     assert.deepEqual(tabOf(before, 'tab-asks'), {
       id: 'tab-asks', kind: 'interactive', jobId: null, cwd: '/Users/pm/work/tab-repo', folder: 'tab-repo', login: '/Users/pm/.claude-a',
       name: '/grill the tab', command: '/grill', state: 'waiting', yourTurn: true, reason: null,
-      blockedOn: null, lastActiveAt: null, leavesAt: null, rounds: [],
+      blockedOn: null, lastActiveAt: null, running: null, leavesAt: null, rounds: [],
     });
     assert.equal(before.watcher.up, true);
     assert.ok(Date.parse(before.watcher.lastAt) > Date.now() - 60_000, `lastAt is the snapshot's time: ${before.watcher.lastAt}`);

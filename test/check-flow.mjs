@@ -245,7 +245,8 @@ check('a step says its number, what it is and who holds it, to the pointer and t
   const day = { waitsOn: 'date:2099-01-05' };
   const link = { waitsOn: 'step:OTHER/s2', link: { key: 'OTHER', id: 's2', n: 2, label: 'Ship', title: 'Other work' } };
   const rows = [['done', 'agent', {}, 'held by an agent, done'], ['you', 'you', {}, 'held by you, waits on you'], ['agent', 'agent', {}, 'held by an agent, on it now'],
-    ['preparing', 'you', {}, 'held by you, an agent prepares it'], ['queued', 'you', {}, 'held by you, queued'], ['idle', 'you', {}, 'held by you, agent idle, nothing asked'],
+    ['preparing', 'you', {}, 'held by you, an agent prepares it'], ['preparing', 'you', { running: { agents: 1, commands: 0 } }, 'held by you, 1 agent at work'],
+    ['preparing', 'you', { running: { agents: 0, commands: 1 } }, 'held by you, waits on a command it started'], ['queued', 'you', {}, 'held by you, queued'], ['idle', 'you', {}, 'held by you, agent idle, nothing asked'],
     ['nobody', 'you', {}, 'held by you, no agent on it'], ['held', 'other', link, 'held by other work, after Other work, step 2'],
     ['clock', 'clock', day, 'held by the clock, after 5 Jan 2099'], ['broken', 'agent', { waitsOn: 'step:NOPE/x', link: null }, 'held by an agent, broken link'],
     ['to-come', 'agent', {}, 'held by an agent, later'], ['to-come', 'you', {}, 'held by you, later']];
@@ -301,6 +302,7 @@ async function main() {
     const tabs = [
       session('hand-busy-1', { kind: 'interactive', jobId: null, pid: 50001, procStart: START, status: 'busy', name: 'Hand, at work' }),
       session('hand-idle-1', { kind: 'interactive', jobId: null, pid: 50002, procStart: START, status: 'idle', name: 'Hand, idle', cwd: '/Users/pm/work/repo-b', lastActiveAt: ago(20) }),
+      session('hand-runs-1', { kind: 'interactive', jobId: null, pid: 50004, procStart: START, status: 'idle', name: 'Hand, agents out', running: { agents: 3, commands: 2 } }),
       session('hand-ask-1', { kind: 'interactive', jobId: null, pid: 50003, procStart: START, status: 'idle', name: 'Hand, asking' }),
       session('e0000001-ended', { name: 'Hand, ended', lastActiveAt: ago(3 * 60) }),
       session('e0000002-sign', { name: 'Hand, sign-in', blockedOn: 'browser-sign-in', reason: 'sign in in the browser', login: '/Users/pm/.claude-work' }),
@@ -332,12 +334,13 @@ async function main() {
       });
     });
 
-    await check('no hand-started session is left out: one stopped or asking has a card, any other a line that says started by hand, its folder and how long it has been idle; none has a Stop or a comment', async () => {
+    await check('no hand-started session is left out: one stopped or asking has a card, any other a line that says started by hand, its folder and what it left running or how long it has been idle; none has a Stop or a comment', async () => {
       await bothPaints(doc => {
         const lines = doc.querySelectorAll('div.flow-line').filter(l => l.hasAttribute('data-session'));
         assert.deepEqual(lines.map(l => [titleIn(l), subIn(l), l.querySelector('span.flow-hand').textContent, l.querySelectorAll('a, button, textarea').length]), [
           ['Hand, at work', 'repo-a, at work', 'Started by hand', 0],
           ['Hand, idle', 'repo-b, idle for 20 min', 'Started by hand', 0],
+          ['Hand, agents out', 'repo-a, 3 agents at work, 2 commands running', 'Started by hand', 0],
           ['Hand, ended', 'repo-a, ended 3 h ago · leaves in 21 h', 'Started by hand', 0],
         ]);
         const stopped = cards(doc).filter(c => c.getAttribute('data-entry') === 'session');
@@ -351,6 +354,17 @@ async function main() {
         assert.deepEqual([titleIn(round), ...rowsIn(round)], ['Asked by hand', ['2 questions from Hand, asking, in repo-a', [['Answer', `/b/${asked.boardId}#round:1`]]]]);
         assert.match(subIn(lineOf(doc, 'HAND_WORK')), /^Started by hand · 1 of 2 · Step h1/);
       });
+    });
+
+    await check('a mission whose session\'s agents or commands run says so on its line, out of the waiting fold, stored waiting or started by hand', async () => {
+      const running = { agents: 3, commands: 0 };
+      await list([...tabs, { ...own, running }]);
+      await bothPaints(doc => {
+        const line = lineOf(doc, 'HAND_WORK');
+        assert.match(subIn(line), /^Started by hand · 1 of 2 · Step h1.* · 3 agents at work$/);
+        assert.equal(line.closest('details.flow-fold'), null);
+      });
+      await list([...tabs, own]);
     });
 
     await check('On you draws the entries the bar counts, one card each, with the button that moves it', async () => {
