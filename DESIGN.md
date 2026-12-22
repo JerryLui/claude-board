@@ -44,7 +44,7 @@ was the only link between sessions, carrying merge orders and approvals across b
 A **local review service**: one always-on UI daemon on this machine, plus a thin MCP server every
 Claude Code session speaks to. The agent hands the daemon a **board** — an ordered list of blocks,
 some rendered content, some questions — and blocks on the answer. A browser page opens. The
-reviewer sees every question at once with its real context beside it, answers them in any order,
+reviewer sees every question of the round with its real context beside it, answers them in any order,
 comments on any block, and submits once. The tool call returns the whole packet as structured data.
 
 Two modes, one primitive. A **question board**'s blocks are questions, replacing the
@@ -59,9 +59,8 @@ over the board's own rendered DOM. Diagrams and mocks become two cases of that m
 the two cases it was designed around.
 
 **Status's solution.** The board keeps a mission per piece of work beside its rounds, written by
-whichever agent works on it, and its home page shows every mission in a column by state, live,
-with the one-click answers a card can honestly offer. Decisions plus status, on one surface
-(entries 123 to 129).
+whichever agent works on it, and its home page, Flow, opens on what only the person can move, live,
+then a line for every other open mission (entry 176). Decisions plus status, on one surface.
 
 ## Decisions
 
@@ -443,7 +442,8 @@ no chip has no head, so an untitled markdown card starts with its text, and an u
 a question's context stays bare prose in the panel; a titled one there wears the head at a
 smaller scale. The look is the evidence card's, made the board's own so an evidence page is built
 from ordinary blocks and the two cannot drift (ADR 132 gives every block the fields). Rejected:
-flat sections, text set on the page with no card, which leaves two kinds of block.
+flat sections, text set on the page with no card, which leaves two kinds of block. A round its post
+named a go page or a landing is the one exception, a page rather than a set of blocks (ADR 171).
 
 **Cards in Linear's density, at every width** (ADR 138). A round page's cards share the home
 page's density: 13px card text, 14 by 16 padding, 8px corners (`--r-card`) and 8px between cards;
