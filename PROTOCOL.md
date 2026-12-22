@@ -218,7 +218,8 @@ mission links, each once, as `{ go, landings, landingCount, pictures, questions,
 `asks`, `open`, `answered`, `waiting`, `owed`, `pictures` (`[{ name, block, at? }]`) and `parts`
 (`[name]`). `waiting` is a round still open that asks; `owed` one of those whose answer is owed, its
 session's newest on the board or one a hand-over reopened (`owedRounds`, `src/badge.mjs`).
-`go` is the newest go page; `landings` run oldest first, each with `landing`, its number in the
+`go` is the newest go page; `landings` run oldest first, each with `work`, what its title names (the
+text before `landing brief`, else before the first colon), `landing`, its number in the
 mission, and `brief`, its number in that landing: a brief whose title is numbered 2 or up, or one
 posted before the last landing on the same work got its yes, belongs to that landing. `landingCount`
 is how many landings those briefs are of. A part is a

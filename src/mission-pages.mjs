@@ -88,23 +88,31 @@ export function roundFacts(rounds, blocks, questions, session) {
 const mergeSaid = (board, round) => round.answered && board.blocks.some(q =>
   q.round === round.n && q.action === 'merge' && q.options.length > 0 && board.answers[q.id]?.choice === q.options[0].label);
 
+/** The `work` a landing's title names, and the `number` its brief has there, NaN without one:
+ * what stands before "landing brief", else before the first colon. '' names no work. */
+function landingTitle(title) {
+  const [, before, number] = /^(.*)\blanding brief\b(?: (\d+))?/i.exec(title || '') || [];
+  const work = before ?? /^([^:]{1,80}):\s/.exec(title || '')?.[1] ?? '';
+  return { work: work.replace(/[\s:,]+$/, '').trim(), number: Number(number) };
+}
+
 /** Numbers landing rounds, oldest first: `landing` counts the mission's landings, `brief`
- * the briefs of that one. A brief is a later one of the landing before it when its title
- * numbers it so ("landing brief 2") or that landing never got its yes; a title about other
- * work starts its own. */
+ * the briefs of that one, `work` what its title names (`landingTitle`). A brief is a later one
+ * of the landing before it when its title numbers it so ("landing brief 2") or that landing
+ * never got its yes; a title about other work starts its own. */
 function numberLandings(found) {
   const landings = [];
   return found.map(({ entry, merged }) => {
-    const [, about = '', number] = /^(.*)landing brief\b(?: (\d+))?/i.exec(entry.title || '') || [];
-    const work = about.trim().toLowerCase();
-    let landing = landings.findLast(l => !work || !l.work || l.work === work);
-    if (!landing || !(Number(number) > 1 || !landing.merged)) {
-      landing = { n: landings.length + 1, work, briefs: 0, merged: false };
+    const { work, number } = landingTitle(entry.title);
+    const key = work.toLowerCase();
+    let landing = landings.findLast(l => !key || !l.key || l.key === key);
+    if (!landing || !(number > 1 || !landing.merged)) {
+      landing = { n: landings.length + 1, key, briefs: 0, merged: false };
       landings.push(landing);
     }
     landing.briefs += 1;
     landing.merged ||= merged;
-    return Object.assign(entry, { landing: landing.n, brief: landing.briefs });
+    return Object.assign(entry, { landing: landing.n, brief: landing.briefs, work });
   });
 }
 
@@ -115,11 +123,12 @@ function numberLandings(found) {
  * `rounds` is each round of each board the mission links, once, in the order they were
  * posted: `{ board, n, href, title, postedAt, sentAt, page, named, open, answered, waiting,
  * owed, asks, pictures, parts }`. The rest pick from it: `go` its newest go page or null,
- * `landings` every brief of its landings, oldest first, with `landing` and `brief`
+ * `landings` every brief of its landings, oldest first, with `landing`, `brief` and `work`
  * (`numberLandings`), so the last is the latest, `landingCount` how many landings those briefs
- * are of, `questions` the rounds that ask and are neither, and `pictures` every picture with the `board` and `n` of its round and an `href`
- * that shows the picture itself (src/picture-link.mjs). A board linked to no mission reads
- * the same way as `{ boards: [{ id }] }`. */
+ * are of, `questions` the rounds that ask and are neither, and `pictures` every picture with
+ * the `board` and `n` of its round and an `href` that shows the picture itself
+ * (src/picture-link.mjs). A board linked to no mission reads the same way as
+ * `{ boards: [{ id }] }`. */
 export function missionPages(mission, summaries) {
   const stored = new Map(summaries.map(s => [s.id, s]));
   const boards = [...new Set((mission.boards || []).map(b => b.id))].map(id => stored.get(id)).filter(Boolean);

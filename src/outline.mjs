@@ -49,13 +49,12 @@ const entryOf = (round, label, note = dayOf(round.postedAt)) => ({ round, label,
 /** What a landing's rounds are listed as: the one landing's briefs in order, or each landing,
  * newest first, its later briefs under it. Landings of different works go by the work. */
 function landingEntries(landings) {
-  const works = landings.map(r => (/^(.*?)[:,]?\s*landing brief\b/i.exec(r.title || '') || [])[1]?.trim() || '');
-  const named = new Set(works.map(w => w.toLowerCase())).size > 1;
+  const named = new Set(landings.map(r => r.work.toLowerCase())).size > 1;
   const byLanding = new Map();
-  landings.forEach((r, i) => {
+  landings.forEach(r => {
     const first = byLanding.get(r.landing);
     if (first) first.later.push(entryOf(r, `Brief ${r.brief}`));
-    else byLanding.set(r.landing, { ...entryOf(r, (named && works[i]) || `Landing ${r.landing}`), later: [] });
+    else byLanding.set(r.landing, { ...entryOf(r, (named && r.work) || `Landing ${r.landing}`), later: [] });
   });
   const all = [...byLanding.values()];
   if (all.length > 1) return all.reverse();
