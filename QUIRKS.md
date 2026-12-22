@@ -2446,6 +2446,16 @@ Traps that have bitten once. A second bite moves the entry up into the section i
   beats the `check` script in `package.json`: "success Folder in sync.", exit 0, in 0.02 seconds.
   `node test/run.mjs` (or `yarn run check`) is the suite.
 
+- **`check-mcp`'s `refusal must be immediate` is a 2000 ms wall-clock assert on a CI runner.** PR #10 (2026-11-06):
+  Node 24 alone failed at 2192 ms, on a change that touches no MCP code, with Node 22 and 26 green. Rerun the job
+  (`gh run rerun <id> --failed -R JerryLui/claude-board`) before reading it as a regression.
+
+- **CI's macOS arm64 jobs can be cancelled with no runner ever assigned.** PR #9 (2026-11-04): all three
+  `check` jobs read `cancelled` after 15 min with `runnerName` null; the annotation said "The job was not
+  acquired by Runner of type hosted even after multiple attempts" and "Due to capacity constraints, jobs
+  targeting macOS arm64 runners may experience longer queue times". Nothing ran, so it says nothing about
+  the change: rerun (`gh run rerun <id> --failed`), and run `npm run check` locally meanwhile.
+
 - **A SharedWorker that ends tells its tabs nothing.** Chrome 155 headless: `Target.closeTarget`
   on the stream worker fired no `error` on the tab's `SharedWorker` and no `close` on its port
   (`'onclose' in port` is false), and the tab went on posting into the dead port, deaf to every
@@ -2458,6 +2468,12 @@ Traps that have bitten once. A second bite moves the entry up into the section i
   how a check hides a tab and shows it again (`show` in `test/browser-check-answered-tabs.mjs`).
   `Page.setWebLifecycleState { state: 'frozen' }` on a hidden tab holds its own tasks, a port
   message included, until 'active', while `Runtime.evaluate` still answers in it.
+- **The lingering osascript stub logs its spawn before it can hear SIGTERM.**
+  `STUB_OSASCRIPT_LINGERING` (`test/support.mjs`) appends its `spawn` row, then installs its
+  SIGTERM handler, so a check that waits for the spawn row and stops the daemon at once can
+  kill it in between: the default action, no `SIGTERM` row. Bit `check-stranded.mjs`'s
+  install.sh-shaped stop and start once on CI Node 22 (run 41040274972; 5 local runs green).
+  Fixed: `STUB_OSASCRIPT_LINGERING` now installs the handlers before `say('spawn')`.
 
 - **Chrome's media emulation ignores a 'hover' feature.** Chrome 154 headless:
   `Emulation.setEmulatedMedia` with `{ name: 'hover', value: 'none' }` returns no error and
@@ -2478,6 +2494,11 @@ Traps that have bitten once. A second bite moves the entry up into the section i
   continuing the daemon's own origin and failing the rest (`networkWitness` in
   `test/browser-check-font.mjs`); a `file://` copy loads under the real offline emulation.
 
+- **check-mcp and check-boundary fail 7 and 6 checks when run from inside a mission or background Claude session.**
+  `spawnShim` inherits `process.env`, and such a session exports `CLAUDE_BOARD_CLIENT=background`,
+  `CLAUDE_BOARD_OPEN_CMD` and `CLAUDE_MISSION`: no tab opens and the sdk-cli refusal passes. Run
+  `env -u CLAUDE_BOARD_CLIENT -u CLAUDE_BOARD_OPEN_CMD -u CLAUDE_MISSION node test/check-mcp.mjs`
+  (2026-10-29, tab-capture B2: all green that way).
 - **A Ctrl press in headless Chrome on a Mac is a right-click: `contextmenu`, and no `click`.**
   `Input.dispatchMouseEvent` with `button: 'left', modifiers: 2` fires `pointerdown`,
   `mousedown`, `contextmenu`, `mouseup` and never `click`, as a real Ctrl-click does on macOS;
@@ -2782,3 +2803,35 @@ Traps that have bitten once. A second bite moves the entry up into the section i
 - **A WKWebView probe sees the login page and hides.** A window never ordered in runs no animation
   frames (`orderBack` at x:-20000 does), and the cookie only lands in
   `WKWebsiteDataStore.nonPersistent()`; `-AppleShowScrollBars` on its command line sets the bars.
+- **`check-install.mjs` can outrun `test/run.mjs`'s 180 s per-file timeout on a loaded Mac.**
+  2026-11-09: 151 s in one full run, then `FAIL check-install.mjs — timed out after 180s` in
+  the next, on a change touching no install code; alone it passed in 165 s. Rerun it alone
+  (`node test/check-install.mjs`) before reading the timeout as a regression. First bite 2026-11-09.
+- **Headless Chrome drops a devtools click inside a full-page mock's frame shortly after load.**
+  Press and release alone opened the comment form in 2 of 10 fresh tabs; with a `mouseMoved`
+  first, 11 of 14. In every miss the stage had reported ready and sent no hover or click. Send
+  the move first (`clickAt` in `test/browser-support.mjs` does). First bite 2026-11-15.
+- **`node examples/screenshot.mjs` crashes with `ERR_HTTP_HEADERS_SENT` and orphans its Chrome.**
+  The page asks for `/api/stream/worker-<hash>.js`, which is not under `examples/`; the static
+  server writes the 200 header before `readFileSync` throws, then tries a 404. Stop the Chrome by
+  its pid. The README's sample image is not reshot until this is fixed. First bite 2026-11-15.
+- **`test/dom-stand-in.mjs` resolves neither `>` nor `:has()`.** A selector with either matches
+  nothing (`parseCascadeCompound` returns null), so a rule behind one has no suite row: write a
+  descendant selector in a check, and hold a `:has()` rule in a browser check. First bite 2026-11-15.
+- **A stage fixture holding `pre.mermaid` loses its inline SVG on a live board**, not in an
+  archive (the board's diagram engine seems to claim the node; not confirmed). Use another element
+  (`figure.diagram`) in a mock fixture. First bite 2026-11-15.
+- **`examples/` after a `src/` change:** `node examples/sample-board.mjs` deletes the old hashed
+  `ui-*.js` and `styles-*.css` on disk; stage `examples` whole so the index drops them, and settle
+  a merge conflict there by regenerating. First bite 2026-11-15.
+- **The main checkout's uncommitted `QUIRKS.md` blocks the fast-forward after a merge that touched it.**
+  `git merge --ff-only origin/main` aborts, and `./install.sh` then installs the old build. Stash the
+  file, fast-forward, pop, keep both sides of any overlap, and check every added line survived.
+  First bite 2026-11-16.
+- **An install after a merge needs a person at the screen, and the session must say so first.**
+  Any change to the bundle's bytes re-signs it and costs the Documents grant (see "Where the clone
+  lives silently sets the installer's health budget"); `install.sh` waits two minutes for the click,
+  then exits 1 with the daemon blocked and the board down for every session. After #15 nobody was
+  told and it stayed down about twenty minutes. Before `./install.sh`: tell the person macOS will
+  ask to allow claude-board access to Documents, and run it only once they are there. First bite
+  2026-11-16.
