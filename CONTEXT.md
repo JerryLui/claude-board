@@ -19,16 +19,48 @@ see a Conversation end. _Avoid_: new, first, reset.
 **Round**: one post into a board, the unit a packet reports on, and the board's unit of layout.
 Round 6 does not redeliver rounds 1-5. _Avoid_: turn, batch, post.
 
-**Page**: a Round as the board shows it, one at a time, flipped with the pager. Send covers the
-page on screen alone, its check, its count of questions left and the answers it posts; another
-unsent page keeps what was typed on it and sends from its own page. _Avoid_: tab, screen, step.
+**Page**: a Round as the board shows it, one on screen at a time, reached from the Outline. Send
+covers the page on screen alone, its check, its count of questions left and the answers it posts;
+another unsent page keeps what was typed on it and sends from its own page. Not the `page` field,
+which names a round a Go page or a Landing (Named round). _Avoid_: tab, screen, step.
+
+**Named round**: a Round its post named a Go page or a Landing (`page` on a block), drawn by the
+Page kit as one page with no card, frame or fold. A round with no name is only read as one, by what
+it asks or how its title ends, and keeps the look it was posted in. _Avoid_: typed round, page round
+(a Page board's).
+
+**Go page**: the round that asks the person to sign off a plan before its build, marked with a blue
+flag. A mission's go page is its newest. _Avoid_: plan, spec, proposal, brief.
+
+**Landing**: the round that shows finished work before its merge, marked with a violet merge mark; a
+later brief of the same work belongs to the landing before it. _Avoid_: brief (one round of a
+landing), release, landing step (a Step).
+
+**Page kit**: the one look of a Named round, held by the board: its colours, type, marks, copy
+buttons and graph style, which a poster asks for by class names alone. _Avoid_: theme, template,
+design system.
+
+**Part**: a named stretch of a page, a stage's `data-part` or a block's title, that the Outline
+lists under the open page and scrolls to. _Avoid_: section (a heading's, in a reference), anchor.
+
+**Outline**: the list at the left of a board's page and a Front page of everything one Mission holds
+over all its boards: its Front page, Go page, Landings, Pictures and questions, each round once. A
+round that waits stands on its own in amber. It shrinks to icons, and on a narrow window it is a
+drawer. A board of no Mission lists its own rounds. _Avoid_: sidebar, menu, table of contents, pager
+(what it replaced).
+
+**Show**: a Named round one step at a time over the whole screen, for someone beside the reader,
+leaving out what is between the person and the agent. _Avoid_: present, slideshow, full size.
+
+**Unsent answers**: the picks, notes, comments and pasted pictures made on a round and not sent,
+kept by that browser until the round is sent or closed. No agent and no other browser sees them.
+_Avoid_: draft (a document's), autosave.
 
 **Awaited**: of a round, that the `ask` call which posted it is still blocked on it, so a submit
-reaches a listening agent. The property behind three surfaces — the sendable badge, the Banner,
-and the Boards view's per-Thread count of rounds still open — until the round is sent, Abandoned, or its
-wait ends.
-_Avoid_: waiting (of a round — a round is Awaited, a Board is Waiting), blocking, live, pending,
-rounds left, outstanding.
+reaches a listening agent. The property behind three surfaces — the sendable badge, the Banner, and
+the Boards view's count of rounds left on a board's line — until the round is sent, Abandoned, or
+its wait ends. _Avoid_: waiting (of a round — a round is Awaited, a Board is Waiting), blocking,
+live, pending, rounds left, outstanding.
 
 **Waiting**: of a Board, that it holds at least one Awaited round still open, so an agent is
 blocked on it. The board-level counterpart of Awaited, and the unit the Status item lists and
@@ -143,22 +175,21 @@ that do — `question`, `compare` and `strip`. Chrome as far as commenting goes:
 though a rendered block nested inside it still is. _Avoid_: container, layout block.
 
 **Strip**: a top-level block of screenshots, drawn as a Viewer, each Shot's before Stage one click
-away and its note folded; under the phone breakpoint a stack of full-width screens. _Avoid_:
-gallery, evidence page.
+away and its note folded. _Avoid_: gallery, evidence page.
 
 **Shot**: one screen in a Strip — a title, an optional note, an optional Thumbnail, an after Stage
 and, on a changed screen, a before Stage. A comment on either Stage names its Shot. _Avoid_:
 screenshot (the image inside), frame.
 
 **Viewer**: how a Strip draws: one Shot's after Stage at a time at the card's full width and whole,
-previous and next buttons that wrap with an `n of N` count, the arrow keys while focus is inside
-it, and the Jump row under it. Never a tab on the board, which is a Watcher. _Avoid_: carousel,
-slider, lightbox (the Lens).
+in one bar above it, in view while any of the Strip is, previous and next buttons that wrap with an
+`n of N` count and the Jump row; the arrow keys while focus is inside it. Never a tab on the board,
+which is a Watcher. _Avoid_: carousel, slider, lightbox (the Lens).
 
-**Jump row**: the row under a Viewer's Shot, one entry per Shot in order, each its Thumbnail or
-else a numbered chip, the current one marked; a click opens that Shot. An entry is ticked once its
-Shot was opened in this tab and counts the comments on its after and before. _Avoid_: filmstrip,
-thumbnails (the pictures in it), pager (the round pager's).
+**Jump row**: the row in a Viewer's bar, one entry per Shot in order, each its Thumbnail or else a
+numbered chip, on a phone the number alone, the current one marked; a click opens that Shot. An
+entry is ticked once its Shot was opened in this tab and counts the comments on its after and
+before. _Avoid_: filmstrip, thumbnails (the pictures in it).
 
 **Thumbnail**: the small picture of a Shot in the Jump row, the Shot's `thumb`: a PNG or JPEG the
 poster sends, at most 320px wide, 640px tall and 32 KiB, since the board cannot picture a Stage
@@ -180,8 +211,10 @@ Content block), attachment, sidebar.
 first, then one question at a time with its Pictures beside it, and a bar on top with a step per
 question. _Avoid_: wizard, slide.
 
-**Picture** (of a question): one thing shown beside a question by its name, one at a time: a
-Context item, an option's own block or preview, or Today. _Avoid_: tab, preview.
+**Picture**: something to look at, known by its name: beside a question, one at a time, a Context
+item, an option's own block or preview, or Today; and in the Outline, every graph, Strip screen,
+option, comparison side and named figure of the Mission, a press on which shows it wherever it is.
+_Avoid_: tab, preview.
 
 **Today**: a question's picture of how the thing asked about looks now, the question's `today`
 field; never an option. _Avoid_: before (a Strip's or a comparison's), current design.
@@ -202,13 +235,12 @@ it either. _Avoid_: annotatable, pinnable, anchorable.
 (a hand-mocked UI preview) or by a path-only reference to a rendered file on disk. _Avoid_:
 preview, mock, iframe.
 
-**Page board**: a Board whose blocks are one `html` block and nothing else, rendering that
-stage at viewport size under the board header instead of in the content column. _Avoid_:
-fullpage board, artifact board, embed.
+**Page board**: a Board whose blocks are one `html` block and nothing else, rendering that stage at
+viewport size under the board header instead of in the content column. A Named round is never one.
+_Avoid_: fullpage board, artifact board, embed.
 
-**Band**: the space a board's floating chrome occupies over a Stage — the header at the top,
-the pager dock and comment rail at the bottom. _Avoid_: clearance, safe area, gutter, offset, the
-96px.
+**Band**: the space a board's floating chrome occupies over a Stage — the header at the top, the
+comment panel at the bottom. _Avoid_: clearance, safe area, gutter, offset, the 96px.
 
 **Top strip**: the header as a reader meets it, the strip across the top of every board page
 holding the title and the controls; scrolled, it condenses to the Pill. It takes clicks on its
@@ -224,10 +256,8 @@ controls and the board's ids. The Top bar turns into one the same way, its tabs 
 deadline while it is awaited. _Avoid_: subtitle, round badge.
 
 **Pill**: the header once it condenses while scrolling — the mark, the comment toggle, Download
-round's icon on a Page board, the theme control and the state label, in that order, on a
-floating centred band. Also names the
-pager dock, the unanswered-count chip and a phone's round pill (`.round-pill`, the pager's
-arrows around this round of the board's rounds) elsewhere in this codebase, collisions left
+round's icon on a Page board, the theme control and the state label, in that order, on a floating
+centred band. Also names the unanswered-count chip elsewhere in this codebase, a collision left
 unresolved. _Avoid_: capsule, chip, bar, collapse, minimize, shrink.
 
 **Lens**: the full-viewport surface a stage or a diagram opens into, reached only by its
@@ -243,9 +273,9 @@ status. _Avoid_: response, result, reply.
 inside it — a node in a stage's markup or a node in a diagram, the only two things that are
 Commentable. _Avoid_: pin, target, selector.
 
-**Tray**: the floating surface an awaited page board shows for commenting — the queued
-comments, the composer and the send controls in one panel over the Stage. _Avoid_: panel
-(generic), drawer, dock (the pager's).
+**Tray**: the floating surface an awaited page board shows for commenting — the queued comments, the
+composer and the send controls in one panel over the Stage. _Avoid_: panel (generic), drawer (the
+Outline's on a narrow window), dock.
 
 **Reference**: a pointer a block carries instead of its content, resolved and snapshotted at
 post time. The agent supplies references and question text; it never drafts the content being
@@ -284,11 +314,10 @@ it is running. A pure client: it holds no Timer, no settings and no notification
 is a second process of the same bundle, never a second app. _Avoid_: menu bar app, menulet, tray
 icon, systray.
 
-**Popover**: the panel a click on the Status item opens — the Timer's phase and controls, the
-Boards waiting for an answer, one row counting the Missions that need you and those working
-(it opens the Missions view, and is absent while both are zero), and a way through to
-settings. It carries no state of its own: every row is a snapshot of the daemon taken when it
-opened. _Avoid_: menu, dropdown, panel, window.
+**Popover**: the panel a click on the Status item opens — the Timer's phase and controls, the Boards
+waiting for an answer, one row counting the Missions that need you and those working (it opens Flow,
+and is absent while both are zero), and a way through to settings. It carries no state of its own:
+every row is a snapshot of the daemon taken when it opened. _Avoid_: menu, dropdown, panel, window.
 
 **Cue**: the sound a boundary's notification carries, chosen per phase — the name of one of the
 sounds macOS ships, or `None`. It rides on the notification rather than being played beside it,
@@ -336,9 +365,9 @@ Declined. _Avoid_: resumed, re-asked, revived.
 because the question no longer stands. It reads as Abandoned, and no Hand-over reopens it.
 _Avoid_: rejected, dismissed, closed.
 
-**Ledger**: every Mission the board holds, beside its boards and read live by the Missions view
-and the Master Chief. The board's status half, as boards are its decision half. _Avoid_:
-tracker, status board, queue.
+**Ledger**: every Mission the board holds, beside its boards and read live by Flow, Boards and the
+Master Chief. The board's status half, as boards are its decision half. _Avoid_: tracker, status
+board, queue.
 
 **Master Chief**: the one long-lived agent session a person talks to instead of each session:
 it launches the sessions, reads the Ledger, and relays Orders and answers to them. It lives
@@ -350,46 +379,39 @@ by `CLAUDE_BOARD_CLIENT=background`: it posts boards and opens no tab, since its
 the board. Unlike an Unattended session, which must not post at all. _Avoid_: headless (that is
 the refusal), detached, bot.
 
-**Missions view**: the board's home page (`/`), every Mission in the column of its Mission state,
-each a card with its Track bar or one line, PRs and buttons that opens its board. _Avoid_: dashboard, overview, index
-(the old name of the page now at `/boards`).
+**Boards view**: the list of every Mission, finished ones too, a line each however many boards it
+links, and of every board outside one, at `/boards`, in four groups: Waiting on you, Open missions,
+Finished missions, Boards outside a mission. Its search finds a Mission, a Go page or a Landing by
+name, and what was asked, answered or commented. A Mission is finished here exactly when Flow leaves
+it out. _Avoid_: index, index page, archive.
 
-**Boards view**: the list of Threads with its filter, at `/boards`; the home page until the
-Missions view took `/`. One line per board, grouped "Waiting on you" (its Waiting boards) over
-"Earlier" (every other), each group with its count and left out while empty; the whole line opens
-the board. _Avoid_: index, index page.
+**Top bar**: the board page's own header on Flow, the Boards view and a Front page: the switch
+between Flow and Boards, how many things are on the person, and how many Missions an agent works on
+now. On a phone it is a Phone header. _Avoid_: nav bar, header (unqualified: a board page has its
+own).
 
-**Top bar**: the board page's own header, shared by the Missions view, Flow and the Boards view
-with one tab for each; switching tabs moves nothing in it. On a phone it is a Phone header. _Avoid_: nav bar, header (unqualified: a board
-page has its own).
+**Front page**: one Mission's own page (`/track/<key>/front`), a board or not: what it is, what it
+waits on and what comes next, its Steps or its Marks, the first graph of its Go page, its latest
+Landing, its open question and its pull requests; then what its session takes, Stop, a comment and
+Check again. Opening a Mission (`/track/<key>`) goes to the round that has waited longest on the
+person, else here. _Avoid_: track page (what it replaced), home page, mission page, detail page.
 
-**Mission card**: a Mission on the Missions view, its stops and one line: its name line, its
-title, the folded Track bar, "<n> of <N> · <the current Step's label>, <its reason>", who moves
-that Step, its PR and its Merge or Fire button. A Mission with no Track is slimmed the same way,
-its one line what it waits on, else what is next. The summary, Next (a parked Mission's Resume
-line with it), Waiting on and the Hung calls an agent recovered are on its Track page instead;
-its tags, its gone-session line, a Hung call left for the person, its orders and its Stop stay
-on the card. The whole card is the link to its board (its title's link covers it), the round
-waiting on the person or else the latest; its Stop shows on hover, keyboard focus or while its
-question is open, and always on a screen with no hover, while a Fire or Merge it offers stays
-shown. _Avoid_: tile, row.
-
-**Mission state**: the column a Mission shows in, derived on every read: needs you, working,
-waiting, parked, stalled or released. Between merge and Released a Mission is working, or needs you
-while a release step waits on the person. Needs you is any linked board whose newest round is
-still open and asks the person a question or was posted Awaited, a Lapsed one included, or holding such a round a hand-over reopened, behind a later round or not, or a Step of the person's waiting by its link (see Step), which holds no launch slot; waiting is the Mission waiting on
-something else (a check, another PR, a Queued launch). A parked Mission, its session ended on purpose
-while its work waits (a spin-down, the person's hold, a date, another PR), parked as that
-session's last act, shows in its own column with what it waits for, or under needs you tagged
-Parked while a round it left waits on the person; it never reads stalled. A Step not done is open
-work: the Master Chief retires no Mission holding one, and the board lists and keeps one a person
-retired. A Hand-started work reads needs you while a round of its waits on the person, else its
-stored state while its session runs, working in place of waiting while Agents or commands that
-session started still run, as on any Mission; parked, never stalled, once that session has ended or, working,
-gone silent with a Step left; released, and off the page, once no Step is left, whatever its
-session does.
-_Avoid_: status (collides with the Packet's), phase (grill, direct or landing), column, landed
-(the name before Released).
+**Mission state**: where a Mission stands, derived on every read: needs you, working, waiting,
+parked, stalled or released. Between merge and Released a Mission is working, or needs you while a
+release step waits on the person. Needs you is any linked board whose newest round is still open and
+asks the person a question or was posted Awaited, a Lapsed one included, or holding such a round a
+hand-over reopened, behind a later round or not, or a Step of the person's waiting by its link (see
+Step), which holds no launch slot; waiting is the Mission waiting on something else (a check,
+another PR, a Queued launch). A parked Mission, its session ended on purpose while its work waits (a
+spin-down, the person's hold, a date, another PR), parked as that session's last act, reads parked,
+with what it waits for, or needs you while a round it left waits on the person; it never reads
+stalled. A Step not done is open work: the Master Chief retires no Mission holding one, and the
+board lists and keeps one a person retired. A Hand-started work reads needs you while a round of its
+waits on the person, else its stored state while its session runs, working in place of waiting while
+Agents or commands that session started still run, as on any Mission; parked, never stalled, once
+that session has ended or, working, gone silent with a Step left; released, and off Flow, once no
+Step is left, whatever its session does. _Avoid_: status (collides with the Packet's), phase (grill,
+direct or landing), landed (the name before Released).
 
 **Released**: of a Mission, that every release step after its merge is walked: each deploy,
 infra apply, one-time script, secret, switch or production check that puts the change in
@@ -397,12 +419,13 @@ production or proves it there. A Mission with none is Released at its merge. _Av
 (that is the merge), shipped, done, deployed.
 
 **Retired**: of a Mission, that it carries a retired time: it asks nothing, never needs you or
-Stalled, and waits under its Retired tag while a PR on it is open (neither merged nor closed) or
-a release step waits or a Step is not done, else it is on no list; its record is deleted 30 days
-after, unless a Step is not done, which keeps it past them. Nothing in the board retires a Mission,
-and nothing retires a Hand-started work: its record is deleted 30 days after its last Step was done
-(a merge Step's when the board first saw the merge), once every Step is, whether its session still
-runs or not. _Avoid_: archived, closed, done (Released is the end of its work).
+Stalled, and waits, said to be retired, while a PR on it is open (neither merged nor closed) or a
+release step waits or a Step is not done, else Flow leaves it out and the Boards view lists it as
+finished; its record is deleted 30 days after, unless a Step is not done, which keeps it past them.
+Nothing in the board retires a Mission, and nothing retires a Hand-started work: its record is
+deleted 30 days after its last Step was done (a merge Step's when the board first saw the merge),
+once every Step is, whether its session still runs or not. _Avoid_: archived, closed, done (Released
+is the end of its work).
 
 **Live**: of a Mission's session, that it holds the Mission: bound or reserved, its Mission has
 not recorded its end, and its process is not gone. Only one session is Live per Mission, and only
@@ -413,64 +436,62 @@ running, active, open.
 within five minutes, or it has been working and silent fifteen minutes: no heartbeat, and no session
 watcher snapshot listing it. A silent session whose process lives is Stalled and still Live. _Avoid_: dead, hung (a Hung call is one call), crashed, stale.
 
-**Hung call**: one tool call of a session's background agent left open past its bound, which
-the session's agent watch wrote to its Mission's `hangs`, recovered or left for the person. A
-recovered one shows on the Mission's Track page; one left for the person stays on its card as a
-`Hung:` line. Defined in claude-config's glossary (`~/.claude/CONTEXT.md`). _Avoid_: stall, stuck call.
+**Hung call**: one tool call of a session's background agent left open past its bound, which the
+session's agent watch wrote to its Mission's `hangs`, recovered or left for the person. One left for
+the person, and not moved on from, is an entry in On you and a `Hung:` line on the Mission's Front
+page; a recovered one shows nowhere. Defined in claude-config's glossary (`~/.claude/CONTEXT.md`).
+_Avoid_: stall, stuck call.
 
 **Queued**: of a Mission, that its launch waits for a slot, past ten sessions working or fourteen
-alive, a mission the PM's own tab holds counting toward neither; shown under waiting with its tag, launched by the Master Chief when one frees. _Avoid_:
-pending, backlog, deferred.
+alive, a mission the PM's own tab holds counting toward neither; folded with the waiting ones on
+Flow, launched by the Master Chief when one frees. _Avoid_: pending, backlog, deferred.
 
-**Action**: the answer a `single` question names in its `action` field, `fire` or `merge`, its
-yes being option 0. While its round is its board's newest and waits on an answer, the Mission's
-card offers it: Fire as a button whose click is that round's Send, Merge as a link to the brief
-at its merge question, which answers nothing. A Fire's yes records the Fire on the Mission, save
-in a round whose answers carry a note or which holds a comment: its session answers those first
-and records the Fire itself. _Avoid_: shortcut, quick answer, command.
+**Action**: the answer a `single` question names in its `action` field, `fire` or `merge`, its yes
+being option 0. It is answered on its round alone; a view's Answer button opens a waiting merge at
+its question. A Fire's yes records the Fire on the Mission, save in a round whose answers carry a
+note or which holds a comment: its session answers those first and records the Fire itself. _Avoid_:
+shortcut, quick answer, command.
 
-**Order**: a Stop or a comment sent from a Mission's card, for the Master Chief to carry to the
-Live session and mark relayed. A request, never a signal: the board ends no process. A
-Hand-started work's card takes none: its session is the person's own tab, which the Master Chief
-passes by, so both are refused. _Avoid_: command, signal, message, kill.
+**Order**: a Stop or a comment sent from a Mission's Front page, for the Master Chief to carry to
+the Live session and mark relayed. A request, never a signal: the board ends no process. A
+Hand-started session or work takes none: it is the person's own tab, which the Master Chief passes
+by. _Avoid_: command, signal, message, kill.
 
 **Relayed**: of a round, answered by the Master Chief on the person's own words, carried verbatim
 with the answer, rather than by a Send on the page. _Avoid_: forwarded, proxied, approved.
 
-**Tab card**: a card on the Missions view for an agent session no Mission launched, a tab the
-person started by hand or a background job, reported by the Session watcher and held only in the
-daemon's memory: its name shows while it runs and is never stored, save a session that sets a
-Track: from that write it holds a Hand-started work, and a session a Hand-started work holds is
-that work's Mission card, never a Tab card, while that work is on the Missions view. Ended, under Released with no
-Stop, when it is a background job with no process, tied to no Mission and blocked on nothing the
-person clears (a usage limit, a browser sign-in or a question it still holds for the person), leaving 24 hours after its last activity;
-else in Needs you while a round it posted waits on the person or it is blocked, else Working
-while busy or while agents or commands it started run, else Waiting with "your turn". It is a Mission card in shape, as tall as its text and its long fields cut short
-under the same fold; while rounds it posted wait on the person, the whole card opens the first. It takes Orders like a Mission's card and counts toward no launch cap. A session a Mission
-holds is that Mission's card, never a Tab card, and a blocked background job left by a session
-whose every Mission is Released or held by another session is no card. _Avoid_: session card, tab
-(unqualified: a browser tab), orphan, hand mission.
+**Hand-started session**: an agent session no Mission launched, a tab the person started by hand or
+a background job, reported by the Session watcher and held only in the daemon's memory: its name
+shows while it runs and is never stored, save a session that sets a Track: from that write it holds
+a Hand-started work, and is that work's line, never one of its own, while that work is on Flow. It
+is on the person while a round it posted waits on them or it is blocked at what they clear (a usage
+limit, a browser sign-in or a question); else a line on Flow saying it was started by hand, its
+folder, and that it is at work, by its own turn or by agents or commands it started, or how long it
+has been idle. Ended, when it is a background job with no process, tied to no Mission and blocked on
+nothing the person clears, it leaves 24 hours after its last activity. It has no page, takes no
+Order and counts toward no launch cap. A session a Mission holds is that Mission's, never one of
+these, nor is a blocked background job left by a session whose every Mission is Released or held by
+another session. `tabs` on the wire. _Avoid_: tab card, tab (unqualified: a browser tab), orphan,
+hand mission.
 
-**Hand-started work**: a Mission a session no Mission launched stored with its first Track write,
-on a key with no record, while the Session watcher lists that session: the record takes the key
-the write names, a hand-started mark, that session bound as a Mission's is, and the boards it
-posted that no Mission holds, which hold it from then. Its Track is never empty. Parked, never
-Stalled; once its last Step is done its session is bound to it no longer and may start another
-work, and once no round of its waits on the person either it is released and off the Missions
-view, its session a Tab card again; a Step reopened or added
-binds that session back, until the session sets another work's Track or joins a Mission, when the
-work gives it up as a leave does and a Step reopened later parks it; its record deleted 30
-days after that last Step (see Retired). Its session holds no launch slot and its card takes no Order. A launch on its key
-clears the mark and makes it the Master Chief's. _Avoid_: hand mission, adopted mission, tab
-mission.
+**Hand-started work**: a Mission a session no Mission launched stored with its first Track write, on
+a key with no record, while the Session watcher lists that session: the record takes the key the
+write names, a hand-started mark, that session bound as a Mission's is, and the boards it posted
+that no Mission holds, which hold it from then. Its Track is never empty. Parked, never Stalled;
+once its last Step is done its session is bound to it no longer and may start another work, and once
+no round of its waits on the person either it is released and off Flow, its session a Hand-started
+session again; a Step reopened or added binds that session back, until the session sets another
+work's Track or joins a Mission, when the work gives it up as a leave does and a Step reopened later
+parks it; its record deleted 30 days after that last Step (see Retired). Its session holds no launch
+slot and it takes no Order. A launch on its key clears the mark and makes it the Master Chief's.
+_Avoid_: hand mission, adopted mission, tab mission.
 
-**Track**: a Mission's landing steps, in order: at most 20 Steps on its record, set and moved by
-any session through the track skill's command (`bin/track.mjs`), which shows it too; the browser
-only reads it, save Done beside a Step's link in Flow's "On you now", which ticks that Step.
-Its current Step is the first not done. Set at a grill's close from the spec's Runbook when that
-holds two or more landing steps; the build's own stages are not Steps. _Avoid_: stage (a
-rendered mock), strip (the screenshot viewer), runbook (the spec's section it is set from),
-pipeline, plan.
+**Track**: a Mission's landing steps, in order: at most 20 Steps on its record, set and moved by any
+session through the track skill's command (`bin/track.mjs`), which shows it too; the browser only
+reads it, save Done beside a Step's link in On you, which ticks that Step. Its current Step is the
+first not done. Set at a grill's close from the spec's Runbook when that holds two or more landing
+steps; the build's own stages are not Steps. _Avoid_: stage (a rendered mock), strip (the screenshot
+viewer), runbook (the spec's section it is set from), pipeline, plan.
 
 **Step**: one landing step of a Track: its kind (merge, apply, deploy, script, click or check),
 its holder, who moves it (the person, an agent, the clock or other work), its state (done, now,
@@ -488,37 +509,32 @@ A retired Mission's current Step reads No agent on it whoever holds it. Every la
 whoever holds it. _Avoid_: stage, task, phase (grill, direct or landing),
 milestone.
 
-**Track bar**: a Track drawn as stops, each its kind's icon, the current one larger, its holder
-and state told apart by icon, fill and a dashed edge, never by colour alone; one vocabulary on a
-Mission card, a round's page, the Track page and Flow, each reading a Step the same off the
-Session watcher's snapshot; a round's page redraws its bar as the Track moves, a saved copy never. Done Steps
-fold to a stack of green circles carrying their count on a card and on Flow, where a click or the
-keyboard opens them in place. Folded on a card (the done stack, the current stop and up to seven
-after it, then a count of the rest), full on a round's page and the Track page. It opens the Track
-page. _Avoid_: progress bar, stepper, strip, segment bar.
+**Track bar**: a Track drawn as stops, each its kind's icon, the current one larger, its holder and
+state told apart by icon, fill and a dashed edge, never by colour alone; one vocabulary on Flow and
+the Front page, each reading a Step the same off the Session watcher's snapshot. On Flow, done Steps
+fold to a stack of green circles carrying their count, which a click or the keyboard opens in place,
+and later ones past the line's room to a count. _Avoid_: progress bar, stepper, strip, segment bar.
 
-**Track page**: one Mission's page of its Track: done of the total, and how many Steps wait on
-the person, on other work and on the clock; the full Track bar; then every Step in order, done
-ones dimmed, "You are here" on the current one, a wait on another Mission's Step linking to that
-Mission's Track page. It holds what the slim Mission card dropped, so a Mission with no Track has
-one too. _Avoid_: timeline page, detail page, mission page.
+**Marks** (of a Mission): Questions, Go page, Build and Landing, how far a Mission with no Track is,
+read from its stored phase and its rounds; one that began at its build has the last two. _Avoid_:
+steps (a Track's), stages, phases.
 
-**Flow**: the tab of the Top bar drawing each unreleased Mission with a Track as one line of
-stops, with an arrow from a Step to each Step of another Mission that waits on it and one dashed
-line for Steps waiting on the same free text. A line that waits on the person, by a Step on the
-person or a round owed, is yellow and leads, its button (Board, GitHub or Link) under the stop that
-waits. Above the lines, "On you now" lists each such Mission, with its buttons and Done beside a
-link's, then every Mission without a Track in needs you; "Moving without you" the current Step of
-each other tracked Mission that an agent, the clock or other work moves, or the person's while an
-agent prepares it or its launch is Queued; "Nobody on it", drawn only with rows, the person's
-current Steps that no agent works on and every retired Mission's current Step. A yellow stop, button or row opens its round or its link;
-any other click on a line opens its Mission's board at the newest round, and a row of "Nobody on
-it", a Mission with no board or "<n> of <N>" the Track page. Later Steps past eleven columns fold
-into "+N", a yellow Step never. Missions with no Track are counted under the lines. _Avoid_: graph, dependency map, gantt, overview.
+**Flow**: the board's home page (`/`): On you, then "Moving without you", a line for every other
+open Mission and Hand-started session, with its Track bar or its Marks, an arrow from a Step to each
+Step of another Mission that waits on it, a dashed line for Steps waiting on the same free text, and
+links to its Go page and latest Landing; then the waiting, parked and stalled Missions, each folded
+under its count. A Released Mission is not on it. _Avoid_: graph, dependency map, gantt, overview,
+Missions view (what it replaced), dashboard.
+
+**On you**: everything only the person can move, an entry each with the button that moves it: a
+Mission that needs them, a session that needs `/mission` again, a Hung call left for them, a
+Hand-started session stopped at what they clear, and a question on a board of no open Mission. Flow
+opens on it and the Top bar counts it. _Avoid_: inbox, to-do, needs you (a Mission state, one kind
+of entry).
 
 **Session watcher**: the process outside the board that posts the running sessions to the daemon
 every interval; the board reads no agent's folder itself. Two missed intervals read it down, and
-the Missions view says so. _Avoid_: scanner, poller, sessions daemon.
+Flow says so. _Avoid_: scanner, poller, sessions daemon.
 
 **Missions notification**: the one native notification for a batch of Missions turning needs you,
 stalled or released within a minute, naming the work or counting it. Silent at the daemon's start,

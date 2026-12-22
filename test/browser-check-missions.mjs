@@ -2,7 +2,7 @@
 // list is one grouped list at 1280, 1440 and 2560, a 62px line a board under "Waiting on you" and
 // "Boards outside a mission", the whole line a link (test/check-boards-list.mjs owns the search); on a 390px touch screen
 // Flow and Boards scroll nothing sideways with every control at least 44px, under a top bar that
-// scrolls away (ADR 124): the Flow and Boards switch page text, the mark and ⋯ floating in the top
+// scrolls away (ADR 176): the Flow and Boards switch page text, the mark and ⋯ floating in the top
 // corners, ⋯ holding Comment, the theme control, the timer's switch and Settings, whose panel
 // opens under ⋯ with the focus; at 1280 the bar is sticky and holds its controls.
 //

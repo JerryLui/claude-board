@@ -2,7 +2,7 @@
 // examples/sample-board.html: a single fictional review -- a kitchen-display
 // app's ticket-routing redesign -- that exercises every content block kind,
 // every widget, an answered state for each, all three comment-anchor flavors
-// and the round pager's two shapes (ADR.md entries 33/42), so a reader can see
+// and both shapes a round takes (ADR.md entries 33, 174), so a reader can see
 // what a filled-in board looks like without cloning the repo or installing
 // anything.
 //
@@ -18,9 +18,10 @@
 // path ADR.md entry 65 added: a sample that never highlighted a diff or a
 // markdown fence would regenerate clean without ever showing either half of
 // the feature it is meant to demonstrate. The board opens on round 2 (its
-// newest round), one chevron ahead of the artifact that started the thread.
+// newest round), its other blocks first and then a question at a time, the artifact that
+// started the thread one entry down in the outline.
 // `npm run demo` posts every block here as ONE round (bin/demo.mjs), so each
-// question has to read right with no earlier round to flip back to.
+// question has to read right with no earlier round to go back to.
 //
 // A page board is never sent (ADR.md entry 35: "a rendered page is a thing you
 // read, not a form you submit"). That is refused in the browser -- src/ui.mjs's
