@@ -671,18 +671,12 @@
     });
   }
 
-  /** Drops the rounds past their days, then the oldest of other boards past the limits;
-   * whether any went. */
+  /** Drops the oldest rounds of other boards past the limits; whether any went. */
   function trim() {
     var chars = 0, bytes = 0, went = false;
-    var oldest = Date.now() - opts.days * 86400000;
-    var live = roundsOldestFirst().filter(function (r) {
-      if (r.at < oldest) { r.keys.forEach(remove); went = true; return false; }
-      chars += r.chars;
-      bytes += r.bytes;
-      return true;
-    });
-    live.forEach(function (r) {
+    var rounds = roundsOldestFirst();
+    rounds.forEach(function (r) { chars += r.chars; bytes += r.bytes; });
+    rounds.forEach(function (r) {
       var frees = chars > opts.chars || (bytes > opts.imageBytes && r.bytes > 0);
       if (r.board === board().id || !frees) return;
       r.keys.forEach(remove);
@@ -878,14 +872,11 @@
     },
 
     sweep: sweep,
-
-    /** What a page that is no board does for the store: trims it, pictures too. */
-    tidy: function () { if (trim()) sweep(); },
   };
 };
   var drafts = openDrafts(function () { return board; }, {
     version: boardVersion, carry: carryPendingToStripShots, landed: function () { readRecast(); },
-    days: 30, chars: 2000000, imageBytes: 209715200,
+    chars: 2000000, imageBytes: 209715200,
   });
 
   function seedAnswers(blockIds, boardData) {
