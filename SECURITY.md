@@ -609,14 +609,26 @@ carrying that particular weight.
 #### The agent answering its own question
 
 The `choose-between-rendered-variants` widget
-puts a rendered block inside each option, and that block may be an HTML stage — an iframe
-running script the *agent* wrote, sitting inside the control the *reviewer* uses to decide.
-So the stage is given no way to reach that decision: inside an option's card the iframe is
-`pointer-events: none`, the selecting click lands on the card in the parent document, and
-no stage-to-parent message can select anything. The distinction this rests on is the one
-that is easy to lose: validating a message's origin and re-deriving its frame from the live
-DOM proves only that *a stage* sent it, never that *a human* did. A stage may propose (mint
-a comment); it may never decide.
+gives each option a rendered block, and that block may be an HTML stage — an iframe running
+script the *agent* wrote, inside or beside the control the *reviewer* uses to decide. So the
+stage is given no way to reach that decision, wherever it is drawn:
+
+- **In a page's flow** (a question on a go page or a landing) it sits inside the option's card.
+  There the iframe is `pointer-events: none`, and the selecting click lands on the card in the
+  parent document.
+- **On a question's own page** it is live, beside the question (ADR 174): the reviewer scrolls it,
+  uses it and comments on it. The pick is the option's button in the board's own document, and
+  nothing done in the stage reaches it.
+- **At full size** it is live too, and Pick is a button in the board's own bar (ADR 181).
+
+No stage-to-parent message can select anything in any of the three. One message comes near it at full
+size: a frame holding the focus may send a navigation key, and an arrow changes the picture in view,
+so the option Pick stands for (ADR 172). A stage's script could send one as the pointer comes down on
+Pick, so Pick does nothing for a moment after a frame's key changed the picture.
+
+The distinction this rests on is the one that is easy to lose: validating a message's origin and
+re-deriving its frame from the live DOM proves only that *a stage* sent it, never that *a human* did.
+A stage may propose (mint a comment, turn to another picture); it may never decide.
 
 #### The one outbound path a stage has
 
