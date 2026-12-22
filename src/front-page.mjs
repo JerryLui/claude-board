@@ -381,6 +381,15 @@ function onFrontComment(e) {
   frontActs.comment(frontView.key, sent).then(function (ok) { if (ok && box.value === sent) box.value = ''; });
 }
 
+// Cmd+Enter in the comment sends it, and Escape takes back the question whether to stop.
+function onFrontKey(e) {
+  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && e.target.closest && e.target.closest('form.front-comment textarea')) onFrontComment(e);
+  else if (e.key === 'Escape' && frontConfirming) {
+    frontConfirming = false;
+    paintFrontSession();
+  }
+}
+
 (function () {
   var mount = frontMount();
   if (!mount) return;
@@ -391,6 +400,7 @@ function onFrontComment(e) {
   });
   mount.querySelector('div.front-acts').addEventListener('click', onFrontAct);
   mount.querySelector('form.front-comment').addEventListener('submit', onFrontComment);
+  document.addEventListener('keydown', onFrontKey);
   graphFront();
   var queued = false;
   window.addEventListener('resize', function () {
