@@ -2003,7 +2003,8 @@ Mission = {
 ```
 
 **A view is what every read answers**: the stored record, its `prs` read through the facts, plus
-fields derived on each read and never stored. `view` is the column the mission shows in:
+fields derived on each read and never stored. `view` is where the mission stands (CONTEXT.md
+"Mission state"), which places it on Flow and Boards:
 `released` while stored released; else `waiting` while it is retired (its `retiredAt` parses,
 ADR 147), whatever its rounds, its session or its `waitingOn`; else `needs-you` when a linked
 board's newest round is open and asks a question or was minted awaited (a lapsed wait still counts; an older round left open does
@@ -2023,8 +2024,10 @@ lists the session's `id` in another live process is not gone: the session runs o
 no launch made). `asking` is whether `view` is `needs-you` by a session's newest round that no hand-over reopened, that session
 waiting on the PM, or by a step waiting by its link, so that work holds no working slot; it is `false` where only a reopened round holds the mission there, behind a
 later round or still its session's newest, its session working on (ADR 155). `waiting` is the
-round the card opens, `{ board, round, postedAt }` by board id, round number and posting time, the
-newest round that holds the mission at needs you, else `null`. `listedAt` is that snapshot's time while it lists the bound session, else `null`.
+newest round that holds the mission at needs you, `{ board, round, postedAt }` by board id, round
+number and posting time, else `null`; a newer one than before is a new question to the notification
+(ADR 128). Opening the mission goes to the one of those rounds that has waited longest
+(`GET /track/:key`). `listedAt` is that snapshot's time while it lists the bound session, else `null`.
 `running` is `{ agents, commands }`, what the bound session left running, while the snapshot lists it
 `idle`, else `null`: a session in its turn, blocked, gone, parked or stalled, a retired work, or
 nothing running.
