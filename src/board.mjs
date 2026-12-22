@@ -27,6 +27,7 @@ import { STATUS_TONES } from './card-status.mjs';
 import { DEFAULT_WAIT_TIMEOUT_MS } from './handoff.mjs';
 import { sessionMatches } from './missions.mjs';
 import { storedImages, decodeThumb } from './images.mjs';
+import { PAGE_NAMES } from './round-name.mjs';
 export { questionBlocks };
 
 // Kind letter for block id minting (`q1`, `d3`, `m2`, ...): kind letter + ordinal
@@ -48,6 +49,17 @@ export const WIDGETS = ['single', 'multi', 'text', 'rank', 'choose-between-rende
 /** What a `single` question's yes does when its mission's card offers it as a button
  * (Fire or Merge): the yes is option 0, and a card click answers the round with it. */
 export const QUESTION_ACTIONS = ['fire', 'merge'];
+
+/** `{ page }` when `blocks` name the round they are posted in, else nothing. The name rides
+ * on a block because a shim passes a block's fields on as it got them, one from before the
+ * name included; it is the round's, so no stored block keeps it. */
+function pageNamedBy(blocks) {
+  const names = [...new Set((blocks || []).map(b => b?.page).filter(page => page != null))];
+  const unknown = names.find(name => !PAGE_NAMES.includes(name));
+  if (unknown !== undefined) throw new Error(`unknown page: ${JSON.stringify(unknown)} (expected one of ${PAGE_NAMES.join(', ')})`);
+  if (names.length > 1) throw new Error(`one post names its round once: its blocks carry page ${names.map(n => `'${n}'`).join(' and ')}`);
+  return names.length ? { page: names[0] } : {};
+}
 
 function hex(n) {
   return randomBytes(n).toString('hex');
@@ -1050,6 +1062,7 @@ export function createBoard({ title, blocks, cwd = null, thread = null, threadCw
   const counters = {};
   const ids = { ...emptyIdLedger(), images };
   const normalized = normalizePost(blocks, 1, counters, boundCwd, ids);
+  const page = pageNamedBy(blocks);
   const awaitFields = mintAwait(normalized, 1, wait, now, awaitTimeoutMs, movingDeadline);
   return {
     id: mintBoardId(),
@@ -1062,7 +1075,7 @@ export function createBoard({ title, blocks, cwd = null, thread = null, threadCw
     // `title` is stored on the round as well as on the board: every later round
     // carries its own (see addRound), and round 1's would otherwise be the only one
     // the page label and the round pager could not name.
-    rounds: [{ n: 1, postedAt: now, status: 'open', sentAt: null, title: title || '', ...awaitFields, ...roundStamp(session, boundCwd) }],
+    rounds: [{ n: 1, postedAt: now, status: 'open', sentAt: null, title: title || '', ...page, ...awaitFields, ...roundStamp(session, boundCwd) }],
     blocks: normalized,
     answers: {},
     comments: [],
@@ -1090,6 +1103,7 @@ export function addRound(board, { blocks, cwd, title, wait = false, awaitTimeout
   ids.openRound = n;
   ids.images = images;
   const normalized = normalizePost(blocks, n, counters, folder, ids);
+  const page = pageNamedBy(blocks);
   const awaitFields = mintAwait(normalized, n, wait, now, awaitTimeoutMs, movingDeadline);
   // Per-round title, stored rather than dropped. `ask` requires a non-empty title on
   // every call and commands/grill.md tells the agent to make it the branch name, so a
@@ -1097,7 +1111,7 @@ export function addRound(board, { blocks, cwd, title, wait = false, awaitTimeout
   // "Round N" headings with the FIRST round's title as the only label on the page.
   // Falls back to the board title so a caller that omits it still gets a labelled
   // round rather than a bare number.
-  board.rounds.push({ n, postedAt: now, status: 'open', sentAt: null, title: title || board.title || '', ...awaitFields, ...roundStamp(session, folder, board.cwd) });
+  board.rounds.push({ n, postedAt: now, status: 'open', sentAt: null, title: title || board.title || '', ...page, ...awaitFields, ...roundStamp(session, folder, board.cwd) });
   board.blocks.push(...normalized);
   board.state = 'open';
   board.updatedAt = now;
@@ -1141,6 +1155,7 @@ export function amendRound(board, { blocks, cwd, title, ownFolder = false, image
   const ids = idLedgerFromBoard(board, openRound.n);
   ids.images = images;
   const normalized = normalizePost(blocks, openRound.n, counters, folder, ids);
+  const page = pageNamedBy(blocks);
   const blockIds = [];
   for (const nb of normalized) {
     const idx = board.blocks.findIndex(b => b.id === nb.id);
@@ -1151,8 +1166,9 @@ export function amendRound(board, { blocks, cwd, title, ownFolder = false, image
   // belonging to an already-sent round), and this function's contract is that a
   // rejected amend leaves the board exactly as it was. An amend that names no title
   // leaves the existing one alone rather than blanking a label the reviewer is
-  // already looking at.
+  // already looking at, and one that names no page keeps the round's.
   if (title) openRound.title = title;
+  Object.assign(openRound, page);
   board.updatedAt = new Date().toISOString();
   return { round: openRound.n, blockIds };
 }

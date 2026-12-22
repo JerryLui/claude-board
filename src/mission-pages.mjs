@@ -1,0 +1,159 @@
+// What a round holds that a reader looks for by name, and every such page of a mission:
+// the one place go pages, landings, pictures and parts are read from stored rounds. Pure:
+// the store summarizes each board through `roundFacts`, and every view over a mission's
+// rounds reads `missionPages`.
+
+import { attrValue } from './anchor.mjs';
+import { roundWantsAnswer } from './badge.mjs';
+import { nameOfRound } from './round-name.mjs';
+
+const STAGE_TAG = /<!--[\s\S]*?(?:-->|$)|<(script|style)(?![\w-])[\s\S]*?(?:<\/\1|$)|<([a-z][\w-]*)(?![\w-])((?:"[^"]*"|'[^']*'|[^><"'])*)>/gi;
+
+/** The names an html stage gives: its parts (`data-part`) and its figures (the `aria-label`
+ * of a `figure`, up to the end of its first sentence, the rest describing it), each in
+ * document order. A stage holding neither is told apart by a plain search, never by a walk
+ * of its tags: a stage runs to megabytes of inlined images. */
+function stageNames(html) {
+  const parts = [];
+  const figures = [];
+  if (typeof html !== 'string' || !/data-part|<figure/i.test(html)) return { parts, figures };
+  for (const [, , tag, attrs] of html.matchAll(STAGE_TAG)) {
+    if (!tag) continue;
+    const part = attrValue(attrs, 'data-part')?.trim();
+    if (part) parts.push(part);
+    const label = tag.toLowerCase() === 'figure' && attrValue(attrs, 'aria-label')?.trim();
+    if (label) figures.push(label.split(/\.(?:\s|$)/)[0]);
+  }
+  return { parts, figures };
+}
+
+/** The pictures and parts of one round's top-level `blocks`, in display order.
+ *
+ * A picture is `{ name, block }`, `block` the id of the block drawing it: a strip's shot, a
+ * diagram, a rendered option or compare side, a titled stage beside a question, a named
+ * figure inside a stage. One nobody named is numbered by what it is ("Graph 2"). A part is a
+ * name: a stage's own parts, or the title of a block that is no stage. */
+function roundContents(blocks) {
+  const pictures = [];
+  const parts = [];
+  const unnamed = { Graph: 0, Picture: 0 };
+  const add = (name, block) => {
+    if (!pictures.some(p => p.name === name && p.block === block)) pictures.push({ name, block });
+  };
+  const drawn = (b, name) => {
+    if (!b) return;
+    if (b.kind !== 'html' && b.kind !== 'mermaid') return visit(b, false);
+    const kind = b.kind === 'mermaid' ? 'Graph' : 'Picture';
+    add(name || b.title || `${kind} ${unnamed[kind] += 1}`, b.id);
+  };
+  const visit = (b, topLevel) => {
+    if (!b) return;
+    if (b.kind === 'mermaid') drawn(b);
+    if (b.kind === 'html') {
+      const names = stageNames(b.html);
+      if (topLevel) parts.push(...names.parts);
+      else if (b.title) add(b.title, b.id);
+      for (const name of names.figures) add(name, b.id);
+    }
+    if (b.kind === 'strip') for (const s of b.shots || []) add(s.title, s.after.id);
+    if (b.kind === 'question') {
+      for (const c of b.context || []) visit(c, false);
+      for (const o of b.options || []) drawn(o?.block, o?.label);
+    }
+    if (b.kind === 'compare') {
+      for (const side of [b.left, b.right]) drawn(side?.block, [b.title, side?.label].filter(Boolean).join(': '));
+    }
+  };
+  for (const b of blocks) {
+    if (b.kind !== 'html' && b.title) parts.push(b.title);
+    try {
+      visit(b, true);
+    } catch {
+      // A hand-edited block this cannot walk names nothing; its board still lists.
+    }
+  }
+  return { pictures, parts: [...new Set(parts)] };
+}
+
+/** Each of `rounds` as stored, with what a reader finds it by: `page` and `named`
+ * (`nameOfRound`), `pictures` and `parts` (`roundContents`), and how it stands: `open` until
+ * it is sent or abandoned, `answered` once sent, `waiting` while it still wants an answer
+ * (`roundWantsAnswer`). `questions` are the board's, flattened. */
+export function roundFacts(rounds, blocks, questions) {
+  const byRound = new Map(rounds.map(r => [r.n, []]));
+  for (const b of Array.isArray(blocks) ? blocks : []) byRound.get(b?.round)?.push(b);
+  return rounds.map(r => ({
+    ...r,
+    ...nameOfRound(r, questions),
+    open: r.status === 'open',
+    answered: r.status === 'sent',
+    waiting: roundWantsAnswer(r, questions),
+    ...roundContents(byRound.get(r.n)),
+  }));
+}
+
+/** Whether the PM said yes to a landing round: a merge question answered by its option 0. */
+const mergeSaid = (board, round) => round.answered && board.blocks.some(q =>
+  q.round === round.n && q.action === 'merge' && q.options.length > 0 && board.answers[q.id]?.choice === q.options[0].label);
+
+/** Numbers landing rounds, oldest first: `landing` counts the mission's landings, `brief`
+ * the briefs of that one. A brief is a later one of the landing before it when its title
+ * numbers it so ("landing brief 2") or that landing never got its yes; a title about other
+ * work starts its own. */
+function numberLandings(found) {
+  const landings = [];
+  return found.map(({ entry, merged }) => {
+    const [, about = '', number] = /^(.*)landing brief\b(?: (\d+))?/i.exec(entry.title || '') || [];
+    const work = about.trim().toLowerCase();
+    let landing = landings.findLast(l => !work || !l.work || l.work === work);
+    if (!landing || !(Number(number) > 1 || !landing.merged)) {
+      landing = { n: landings.length + 1, work, briefs: 0, merged: false };
+      landings.push(landing);
+    }
+    landing.briefs += 1;
+    landing.merged ||= merged;
+    return Object.assign(entry, { landing: landing.n, brief: landing.briefs });
+  });
+}
+
+/** Every page of `mission`, read from the board `summaries` handed in, which `boardSummaries`
+ * makes and which may hold any other board too: `{ go, landings, pictures, questions, rounds }`.
+ *
+ * `rounds` is each round of each board the mission links, once, in the order they were
+ * posted: `{ board, n, href, title, postedAt, sentAt, page, named, open, answered, waiting,
+ * asks, pictures, parts }`. The rest pick from it: `go` its newest go page or null,
+ * `landings` its landings oldest first with `landing` and `brief` (`numberLandings`), so the
+ * last is the latest and their number the count, `questions` the rounds that ask and are
+ * neither, and `pictures` every picture with the `board`, `n` and `href` of its round. A
+ * board linked to no mission reads the same way as `{ boards: [{ id }] }`. */
+export function missionPages(mission, summaries) {
+  const stored = new Map(summaries.map(s => [s.id, s]));
+  const boards = [...new Set((mission.boards || []).map(b => b.id))].map(id => stored.get(id)).filter(Boolean);
+  const found = boards.flatMap(board => board.rounds.map(r => ({
+    merged: mergeSaid(board, r),
+    entry: {
+      board: board.id,
+      n: r.n,
+      href: `/b/${board.id}#round:${r.n}`,
+      title: r.title,
+      postedAt: r.postedAt,
+      sentAt: r.sentAt,
+      page: r.page,
+      named: r.named,
+      open: r.open,
+      answered: r.answered,
+      waiting: r.waiting,
+      asks: board.blocks.some(q => q.round === r.n),
+      pictures: r.pictures,
+      parts: r.parts,
+    },
+  }))).sort((a, b) => Date.parse(a.entry.postedAt) - Date.parse(b.entry.postedAt));
+  const rounds = found.map(f => f.entry);
+  return {
+    go: rounds.findLast(r => r.page === 'go') ?? null,
+    landings: numberLandings(found.filter(f => f.entry.page === 'landing')),
+    pictures: rounds.flatMap(({ board, n, href, pictures }) => pictures.map(p => ({ ...p, board, n, href }))),
+    questions: rounds.filter(r => r.asks && !r.page),
+    rounds,
+  };
+}
