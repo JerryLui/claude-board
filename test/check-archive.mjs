@@ -1083,8 +1083,9 @@ check('opened from disk, an archived mission board has the outline of its own ro
     click('.is-asked .ask-tab[data-ask-picture="today"]');
     assert.equal(pane().getAttribute('data-picture-key'), 'today');
     click('.is-asked .ask-full');
-    assert.ok(document.querySelector('dialog.stage-lens').hasAttribute('open'), 'at full size');
-    click('dialog.stage-lens [data-lens="close"]');
+    assert.ok(document.body.classList.contains('full-size'), 'at full size');
+    click('.fs-bar [data-fs="back"]');
+    assert.equal(document.body.classList.contains('full-size'), false, 'and back');
     click('.ask-step[data-ask-step="1"]');
     assert.equal(document.querySelector('.round-current .is-asked .question-prompt').textContent.trim(), 'When?');
     for (const btn of document.querySelectorAll('.round-download')) assert.equal(resolveComputedProperty(css, btn, true, 'display'), 'none', `no ${btn.className}`);
