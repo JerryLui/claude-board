@@ -38,7 +38,8 @@ export const FULL_BARS = `<div class="fs-bar" role="toolbar" aria-label="Full si
  * message)`, `wired(frame)`, `diagram(block)` puts a drawn diagram's zoom and pan over it and
  * answers its controls, null for none and to take them away, `comments` (`can()`, `on()`,
  * `set(on)`), `option(picture)` the button of the option it draws, `pick(option)`, `download(btn, block)`,
- * which with no block takes back what `btn` says of the last one, null where nothing is saved, and `placed(host)`, called once its pictures have another size.
+ * which with no block takes back what `btn` says of the last one, null where nothing is saved, `placed(host)`, called once its pictures have another size,
+ * and `left()`, called once it has closed.
  *
  * It answers `open(host, btn, el)`, `host` a question, a strip or the block of a picture
  * standing alone, and `el` a block of the picture to stand on; `on()`; `leave()`; `refresh()`, to be called whenever the round or its blocks may
@@ -305,6 +306,7 @@ export function fullSizeClient(page) {
     all('.fs-on', document).forEach(lower);
     if (host) all('iframe.html-stage', body).forEach(function (f) { page.post(f, { type: 'full', on: false }); });
     if (frame) page.post(frame, { type: 'height' });
+    page.left();
     if (page.round() !== was.round) return;
     if (host) page.placed(host);
     var back = strip && (was.moved || atOf(host) !== was.shot);

@@ -4099,7 +4099,7 @@ export const ui = `
       show: showStripShot,
     },
     comments: { on: function () { return commentMode; }, set: setCommentMode },
-    left: function () { outline.placed(); },
+    left: function () { outline.placed(); readRecast(); },
   });
 
   // Full size (src/full-size.mjs): a question's pictures, a strip's screens or a picture
@@ -4143,6 +4143,7 @@ export const ui = `
         if (layer) renderMermaidPins(section.getAttribute('data-block-id'), section.querySelector('pre.mermaid svg'), layer, section);
       });
     },
+    left: readRecast,
   });
 
   // --- wiring, factored so it can run once at hydrate (root = document) and again
@@ -6520,6 +6521,7 @@ export const ui = `
     // scrolled away.
     var top = readonly || askPage.asks(section) ? document.querySelector('div.board-shell') : section;
     if (scroll !== false && top && top.scrollIntoView) top.scrollIntoView({ block: 'start' });
+    readRecast();
   }
 
   // --- a round that asks shows one question at a time (src/question-page.mjs) ---
@@ -6603,6 +6605,20 @@ export const ui = `
    * on a board opened at no round. */
   function keepPlace() {
     if (addressRound() !== currentRound) writeAddress('replaceState', '#round:' + currentRound);
+  }
+
+  // Each round whether an amend made it a page of another kind than the one drawn: a go page's
+  // Fire joined the questions, or the post named it. Its blocks alone do not redraw that.
+  var recast = {};
+
+  /** Reads the page again where that is the round on screen, which its address keeps, and what is
+   * typed and picked there too (src/drafts.mjs). Show and full size are not cut short: each comes
+   * here as it closes. */
+  function readRecast() {
+    if (!recast[currentRound] || show.on() || full.on() || typeof location.reload !== 'function') return;
+    delete recast[currentRound];
+    keepPlace();
+    location.reload();
   }
 
   function showPicture(n, block, which) {
@@ -8507,9 +8523,8 @@ export const ui = `
           placed.push(blockEl);
         });
         placed.forEach(function (el) { renderMermaidBlocks(el); });
-        // An amend can turn the round into a page of another kind (a go page's Fire joins the
-        // questions), which its blocks alone do not redraw. The picks are kept (src/drafts.mjs).
-        if (askPage.asks(roundSection) !== asksOnPages(roundEntry(data.round), board.blocks) && typeof location.reload === 'function') location.reload();
+        recast[data.round] = askPage.asks(roundSection) !== asksOnPages(roundEntry(data.round), board.blocks)
+          || roundSection.getAttribute('data-page') !== ((roundEntry(data.round) || {}).page || null);
       }
     }
 
@@ -8615,6 +8630,7 @@ export const ui = `
         // The round's stages are the one thing the swap keeps: a Send changes no
         // block, so each frame goes out held and the live one stays where it is
         // (swapKeepingStages), the round made over around it.
+        delete recast[data.round];
         if (section) { replacement = swapKeepingStages(section, replacement); } else {
           // This client's DOM never had the round at all (e.g. it missed an
           // earlier 'round' push while disconnected): insert it now rather than

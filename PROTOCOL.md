@@ -3474,6 +3474,9 @@ option's card in a round's flow) opens that picture alone: no names, all else th
   comments are made, pinned and listed on the same elements as beside the question.
 - **A push while it is open** leaves it on its picture; a round that arrives waits, and it closes when
   its question, strip or block is gone, or an amend left it no picture.
+- **An amend that makes the round another kind of page** (a Fire joins its questions, or a post names
+  it) has the page read again, on the round and with what was typed: at once where it is on screen,
+  when it is opened where it is not, and never under Show or full size but as they close.
 
 Checked by `test/check-full-size.mjs`, and
 in a real browser by `test/browser-check-full-size.mjs`.
