@@ -1,8 +1,8 @@
-// Real-browser check for the one top bar Missions (`/`) and Boards (`/boards`) share:
-// every box in it (the bar, the mark, the title, each tab, the timer, Comment, theme)
-// lands on the same pixels on both views, at 1440 and 2560 wide, light and dark; the
-// bar's title and view tabs hold the places they have at 1280, where the round page's
-// wide column is not in force; the boards list and its filter run the bar's whole content
+// Real-browser check for the one top bar Flow (`/`) and Boards (`/boards`) share:
+// every box in it (the bar, the mark, each side of the switch, the two counts, the timer,
+// Comment, theme) lands on the same pixels on both views, at 1440 and 2560 wide, light and
+// dark; the switch and the counts hold the places they have at 1280, where the round page's
+// wide column is not in force; no two of them touch at 600, 760 or 1000; the boards list and its filter run the bar's whole content
 // width; an ordinary board page's own header sits on the same edges; and that header takes
 // a click on its controls only, one on the rest of it landing on the page under it. Layout, which the DOM stand-in has none of
 // (QUIRKS.md "The DOM stand-in's ceilings"): test/check-topbar.mjs holds the markup.
@@ -18,7 +18,7 @@
 // and a scratch store, headless Chrome over the DevTools Protocol. Run twice, with
 // classic scrollbars and with whatever the Mac draws by default (QUIRKS.md "Headless
 // Chrome's scrollbars follow the Mac's Show scroll bars setting"): the boards list here
-// is long enough to scroll while Missions is not, and a bar that shifted by a
+// is long enough to scroll while Flow is not, and a bar that shifted by a
 // scrollbar's width between the two is exactly the move this check is for. On an
 // overlay-scrollbar Mac the board's restyled bar still takes 11px once a page scrolls.
 
@@ -34,7 +34,7 @@ const WIDTHS = [1440, 2560];
 const NARROW = 1280; // under the round page's wide layout (ADR 138)
 const HEIGHT = 900;
 const THEMES = ['light', 'dark'];
-const BOARDS = 60; // enough that the boards scroll at HEIGHT, six a row at 2560, with Missions empty
+const BOARDS = 60; // enough that the boards scroll at HEIGHT, with Flow empty
 
 guardRun('browser-check-topbar', { deadlineMs: 180000 });
 
@@ -54,14 +54,13 @@ const MEASURE_EXPR = `(function () {
   var parts = {
     bar: box('header.board-head'),
     mark: box('header.board-head a.back-to-index'),
-    title: box('header.board-head h1'),
-    'title box': box('header.board-head div.board-head-ident'),
     'timer': box('header.board-head div#pomodoro-widget'),
     'Comment': box('header.board-head button#comment-mode-toggle'),
     'theme': box('header.board-head button#theme-toggle'),
-    'waiting count': box('header.board-head span#waiting-count'),
+    'need you': box('header.board-head span.bar-stat[data-stat="onYou"]'),
+    'active': box('header.board-head span.bar-stat[data-stat="active"]'),
   };
-  tabs.forEach(function (t) { var r = t.getBoundingClientRect(); parts['tab ' + t.textContent.replace(/\\d+ waiting$/, '').trim()] = { left: r.left, top: r.top, width: r.width, height: r.height }; });
+  tabs.forEach(function (t) { var r = t.getBoundingClientRect(); parts['tab ' + t.textContent] = { left: r.left, top: r.top, width: r.width, height: r.height }; });
   return {
     parts: parts,
     content: bar ? { left: bar.getBoundingClientRect().left + parseFloat(cs.paddingLeft), width: bar.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) } : null,
@@ -84,18 +83,19 @@ async function main() {
   try {
     const port = await daemon.port();
     const origin = `http://127.0.0.1:${port}`;
-    const post = body => postJson(`${origin}/api/board`, body, daemon.secret);
+    const post = (url, body) => postJson(url, body, daemon.secret);
+    const board = body => post(`${origin}/api/board`, body);
     for (let i = 0; i < BOARDS; i++) {
-      await post({ title: `Session ${i + 1}`, blocks: [{ kind: 'markdown', text: `Board ${i + 1}` }] });
+      await board({ title: `Session ${i + 1}`, blocks: [{ kind: 'markdown', text: `Board ${i + 1}` }] });
     }
-    // One round waiting, so the Boards tab carries its count.
-    await post({ title: 'Waiting session', wait: true,
+    // One round waiting, so the bar counts it.
+    await board({ title: 'Waiting session', wait: true,
       blocks: [{ kind: 'question', prompt: 'Ready?', widget: 'single', options: [{ label: 'Yes' }] }] });
-    const longBoard = await post({ title: 'An ordinary board',
+    const longBoard = await board({ title: 'An ordinary board',
       blocks: Array.from({ length: 30 }, (_, i) => ({ kind: 'markdown', text: `Paragraph ${i + 1}.\n\nMore text, to scroll.` })) });
     const boardUrl = `${origin}${new URL(longBoard.url).pathname}`;
     // An open question over enough text to scroll: its options pass under the header.
-    const askedBoard = await post({ title: 'A board with a question', wait: true, blocks: [
+    const askedBoard = await board({ title: 'A board with a question', wait: true, blocks: [
       { kind: 'question', prompt: 'Which one?', widget: 'single', options: Array.from({ length: 4 }, (_, i) => ({ label: `Option ${i + 1}` })) },
       ...Array.from({ length: 30 }, (_, i) => ({ kind: 'markdown', text: `Paragraph ${i + 1}.\n\nMore text, to scroll.` })) ] });
     const askedUrl = `${origin}${new URL(askedBoard.url).pathname}`;
@@ -109,7 +109,7 @@ async function main() {
       for (const width of WIDTHS) {
         for (const theme of THEMES) {
           at[`${width} ${theme}`] = {
-            missions: await measureTab(send, onEvent, `${origin}/`, cookie, tabAt(width, theme)),
+            flow: await measureTab(send, onEvent, `${origin}/`, cookie, tabAt(width, theme)),
             boards: await measureTab(send, onEvent, `${origin}/boards`, cookie, tabAt(width, theme)),
             board: await measureTab(send, onEvent, boardUrl, cookie, tabAt(width, theme)),
           };
@@ -117,43 +117,41 @@ async function main() {
       }
 
       for (const width of WIDTHS) {
-        await row(`${mode}, setup at ${width}px: light and dark really differ, the boards list scrolls and Missions does not`, note => {
+        await row(`${mode}, setup at ${width}px: light and dark really differ, the boards list scrolls and Flow does not`, note => {
           const light = at[`${width} light`];
           const dark = at[`${width} dark`];
           note(`background light ${light.boards.background}, dark ${dark.boards.background}`);
           assert.notEqual(light.boards.background, dark.boards.background);
           for (const m of [light, dark]) {
             assert.equal(m.boards.scrolls, true, 'the boards list scrolls');
-            assert.equal(m.missions.scrolls, false, 'Missions does not');
-            assert.ok(m.missions.parts['waiting count'].width > 0, 'the Boards tab shows its count');
+            assert.equal(m.flow.scrolls, false, 'Flow does not');
           }
         });
       }
 
       for (const [key, m] of Object.entries(at)) {
-        await row(`${mode}, at ${key}: every box in the top bar is the same on Missions and on Boards`, note => {
+        await row(`${mode}, at ${key}: every box in the top bar is the same on Flow and on Boards`, note => {
           const wrong = [];
-          for (const [name, b] of Object.entries(m.missions.parts)) {
-            assert.ok(b && b.width > 0, `setup: ${name} found on Missions`);
+          for (const [name, b] of Object.entries(m.flow.parts)) {
+            assert.ok(b && b.width > 0, `setup: ${name} found on Flow`);
             const o = m.boards.parts[name];
             const line = `${name}: ${px(b.left)},${px(b.top)} ${px(b.width)}x${px(b.height)}`;
             note(line);
             if (!o || ['left', 'top', 'width', 'height'].some(k => Math.abs(o[k] - b[k]) > 0.01)) {
-              wrong.push(`${line} on Missions, ${o ? `${px(o.left)},${px(o.top)} ${px(o.width)}x${px(o.height)}` : 'missing'} on Boards`);
+              wrong.push(`${line} on Flow, ${o ? `${px(o.left)},${px(o.top)} ${px(o.width)}x${px(o.height)}` : 'missing'} on Boards`);
             }
           }
-          assert.deepEqual(Object.keys(m.boards.parts).sort(), Object.keys(m.missions.parts).sort());
+          assert.deepEqual(Object.keys(m.boards.parts).sort(), Object.keys(m.flow.parts).sort());
           assert.deepEqual(wrong, []);
         });
 
-        await row(`${mode}, at ${key}: the bar's title box starts where it does at ${NARROW}px, and the view tabs follow it as they do there`, note => {
+        await row(`${mode}, at ${key}: the mark, the switch and the counts sit where they do at ${NARROW}px`, note => {
           const base = narrow[key.split(' ')[1]].parts;
-          const here = m.missions.parts;
-          const gap = p => p['tab Missions'].left - (p['title box'].left + p['title box'].width);
-          note(`title box ${px(here['title box'].left)} + ${px(here['title box'].width)}, tabs ${px(gap(here))} after it; at ${NARROW}px ${px(base['title box'].left)} + ${px(base['title box'].width)}, tabs ${px(gap(base))} after it`);
-          assert.ok(Math.abs(here['title box'].left - base['title box'].left) <= 0.5, 'the title box starts where it does at the narrow width');
-          assert.ok(Math.abs(here['title box'].width - base['title box'].width) <= 0.5, 'and is as wide');
-          assert.ok(Math.abs(gap(here) - gap(base)) <= 0.5, 'the view tabs follow it at the same distance');
+          for (const name of ['mark', 'tab Flow', 'tab Boards', 'need you', 'active']) {
+            const [a, b] = [m.flow.parts[name], base[name]];
+            note(`${name}: ${px(a.left)} + ${px(a.width)}, at ${NARROW}px ${px(b.left)} + ${px(b.width)}`);
+            assert.ok(Math.abs(a.left - b.left) <= 0.5 && Math.abs(a.width - b.width) <= 0.5, name);
+          }
         });
 
         await row(`${mode}, at ${key}: the boards list and its filter run the bar's whole content width`, note => {
@@ -219,10 +217,26 @@ async function main() {
         }
       });
 
+      await post(`${origin}/api/pomodoro/settings`, { enabled: true });
+      for (const width of [600, 760, 1000]) {
+        const m = await measureTab(send, onEvent, `${origin}/`, cookie, tabAt(width, 'light'));
+        await row(`${mode}, at ${width}px with the timer on: no two boxes in the bar touch, and none leaves it`, note => {
+          const boxes = Object.entries(m.parts).filter(([name]) => name !== 'bar');
+          note(boxes.map(([name, b]) => `${name} ${px(b.left)},${px(b.top)} ${px(b.width)}x${px(b.height)}`).join('; '));
+          const bar = m.parts.bar;
+          const wrong = boxes.filter(([, b]) => b.left < bar.left - 0.5 || b.left + b.width > bar.left + bar.width + 0.5).map(([name]) => `${name} leaves the bar`);
+          boxes.forEach(([a, p], i) => boxes.slice(i + 1).forEach(([b, q]) => {
+            if (p.left < q.left + q.width && q.left < p.left + p.width && p.top < q.top + q.height && q.top < p.top + p.height) wrong.push(`${a} over ${b}`);
+          }));
+          assert.deepEqual(wrong, []);
+        });
+      }
+      await post(`${origin}/api/pomodoro/settings`, { enabled: false });
+
       await row(`${mode}: no view scrolls sideways`, note => {
         const wrong = [];
         for (const [key, m] of Object.entries(at)) {
-          for (const view of ['missions', 'boards']) {
+          for (const view of ['flow', 'boards']) {
             const v = m[view];
             if (v.scrollW > v.docW) wrong.push(`${key} ${view}: ${v.scrollW}px of content in a ${v.docW}px document`);
           }

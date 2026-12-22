@@ -24,13 +24,12 @@
   var readonly = (location.protocol === 'file:');
   if (readonly) document.body.classList.add('readonly');
 
-  // The Home mark goes to the overview this browser last opened (HOME_STORAGE_KEY in
-  // src/ui.mjs), Missions when none is remembered or storage is off.
+  // The Home mark goes to Boards when this browser had it open last (HOME_STORAGE_KEY in
+  // src/ui.mjs), else to Flow at '/'.
   try {
-    var home = window.localStorage.getItem('cb-home');
-    if (home === '/boards' || home === '/flow') {
+    if (window.localStorage.getItem('cb-home') === '/boards') {
       var homeLink = document.querySelector('a.back-to-index');
-      if (homeLink) homeLink.setAttribute('href', home);
+      if (homeLink) homeLink.setAttribute('href', '/boards');
     }
   } catch (e) { /* storage off: the mark keeps '/' */ }
 

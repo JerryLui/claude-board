@@ -257,9 +257,9 @@ export function wireCornerMenu(onOpen) {
   });
 }
 
-/** The `localStorage` key holding the overview this browser last opened, '/' (Missions),
- * '/flow' (Flow) or '/boards' (Boards): src/indexpage.mjs's rememberHomeView writes it, and a board page's
- * Home mark reads it. Absent, the mark goes to Missions. */
+/** The `localStorage` key holding the home view this browser last opened, '/' (Flow) or
+ * '/boards': src/indexpage.mjs's rememberHomeView writes it, and a board page's Home mark
+ * reads it. With anything else there the mark goes to Flow. */
 export const HOME_STORAGE_KEY = 'cb-home';
 
 export const ui = `
@@ -288,13 +288,12 @@ export const ui = `
   var readonly = (location.protocol === 'file:');
   if (readonly) document.body.classList.add('readonly');
 
-  // The Home mark goes to the overview this browser last opened (HOME_STORAGE_KEY in
-  // src/ui.mjs), Missions when none is remembered or storage is off.
+  // The Home mark goes to Boards when this browser had it open last (HOME_STORAGE_KEY in
+  // src/ui.mjs), else to Flow at '/'.
   try {
-    var home = window.localStorage.getItem('${HOME_STORAGE_KEY}');
-    if (home === '/boards' || home === '/flow') {
+    if (window.localStorage.getItem('${HOME_STORAGE_KEY}') === '/boards') {
       var homeLink = document.querySelector('a.back-to-index');
-      if (homeLink) homeLink.setAttribute('href', home);
+      if (homeLink) homeLink.setAttribute('href', '/boards');
     }
   } catch (e) { /* storage off: the mark keeps '/' */ }
 

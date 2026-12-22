@@ -1,6 +1,6 @@
 // The sessions a watcher reports, held in memory: every agent session running on this Mac
 // that no mission launched (a tab the PM started by hand, a background job), so the
-// Missions view can show it as a tab card beside the missions (ADR 131).
+// home views can count and show it beside the missions (ADR 131).
 //
 // The board never finds a session itself. A watcher outside it (for Claude Code, one that
 // reads Claude's own session list) posts a full snapshot to `POST /api/sessions` every

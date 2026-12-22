@@ -2000,7 +2000,6 @@ await checkAsync('the expired Send label survives the flush it announces (ablati
     const chip = bar.querySelector('.round-track-row .track-chip');
     return {
       href: bar.querySelector('a.track-bar').getAttribute('href'),
-      form: bar.querySelector('a.track-bar').getAttribute('data-form'),
       stops: bar.querySelectorAll('.track-stop').map(s => s.getAttribute('title')),
       done: bar.querySelectorAll('.track-stop.reads-done').length,
       current: bar.querySelectorAll('.track-stop.track-current').map(s => s.getAttribute('title')),
@@ -2012,7 +2011,6 @@ await checkAsync('the expired Send label survives the flush it announces (ablati
   };
   const FIRST = {
     href: '/track/ROUND_TRACK',
-    form: 'full',
     stops: [
       'Step 1 of 4: Deployed to test, done',
       'Step 2 of 4: Merge the fix, waits on you',

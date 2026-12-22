@@ -581,8 +581,7 @@ static void cb_waiting_caption(int total, char *out, size_t out_len) {
 }
 
 /* The missions row: the counts `GET /api/waiting` carries under `missions` of the missions
- * needing the PM and of those working, as one row that opens the home page (the Missions
- * view). "Missions: 2 need you, 3 working"; a zero count is left out, and with both zero,
+ * needing the PM and of those working, as one row that opens the home page (Flow). "Missions: 2 need you, 3 working"; a zero count is left out, and with both zero,
  * or a daemon that sends no counts, there is no row at all: a row reading "nothing" would
  * be a row of chrome on every popover of a machine that never runs a mission. */
 static void cb_missions_label(int needs_you, int working, char *out, size_t out_len) {
@@ -2691,7 +2690,7 @@ static void cb_open_url(NSURL *url) {
   if (waiting.missions_label[0] != '\0') {
     NSString *missions = [NSString stringWithUTF8String:waiting.missions_label];
     if (missions != nil) {
-      [rows addObject:cb_row_button(missions, @"Open Missions, the board's home page", self,
+      [rows addObject:cb_row_button(missions, @"Open Flow, the board's home page", self,
                                     @selector(pressIndex:), 0)];
     }
   }
@@ -2896,7 +2895,7 @@ static void cb_open_url(NSURL *url) {
 }
 
 /* The overflow row's errand: the Boards view, which lists every board, since the home
- * page is Missions. */
+ * page is Flow. */
 - (void)pressBoards:(id)sender {
   (void)sender;
   [self.popover performClose:nil];

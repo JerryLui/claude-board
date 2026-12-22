@@ -1,10 +1,10 @@
-// The track bar's stops, drawn the same by every view: the Missions card (folded), a round's
-// page, the track page and the Flow tab (full). makeTrackStops is self-contained ES5 so its
+// The track bar's stops, drawn the same by every view: a round's page, the track page
+// and Flow. makeTrackStops is self-contained ES5 so its
 // source travels into a page script whole (`trackStopsScript`) and the server and the browser
-// draw from one copy; its styles are the `.track-*` rules in src/styles.mjs. The full form's
+// draw from one copy; its styles are the `.track-*` rules in src/styles.mjs. The bar's
 // one pitch, a CELL-wide cell for each stop and GAP between, is defined here alone: the
 // stylesheet writes it as `--track-cell` and `--track-gap`, and the Flow tab's arrows are
-// drawn from it, so a step sits at the same offset in every full bar. Flow's full bar passes
+// drawn from it, so a step sits at the same offset in every bar. Flow's passes
 // `fold` and lays its columns by `plan`: the done steps' stack, the stops, then the "+N".
 // A linked stop names its step in `data-stop`.
 
@@ -38,7 +38,6 @@ export function makeTrackStops() {
     clock: ['On the clock', 'clock'], held: ['Other work', 'link'], broken: ['Broken link', 'unlink'],
   };
   var LATER_CHIPS = { you: ['You, later', 'you'], agent: ['Agent, later', 'agent'], clock: ['On the clock', 'clock'], other: ['Other work', 'link'] };
-  var FOLDED_AFTER = 7;
   var CELL = 34;
   var GAP = 22;
   var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -124,18 +123,18 @@ export function makeTrackStops() {
   }
 
   // `link` is the stop's href, or `{ href, blank }`, blank opening it in a new tab.
-  function stop(step, count, current, index, link) {
+  function stop(step, count, current, link) {
     var to = typeof link === 'string' ? { href: link } : link || { href: '' };
     var tag = to.href ? 'a' : 'span';
     return '<' + tag + ' class="track-stop ' + (READ_CLASS[step.reads] || READ_CLASS['to-come']) + ' ' + (HOLDER_CLASS[step.holder] || HOLDER_CLASS.other)
-      + (current ? ' track-current' : '') + '"' + (index ? ' data-i="' + index + '"' : '')
+      + (current ? ' track-current' : '') + '"'
       + (to.href ? ' href="' + esc(to.href) + '"' + (to.blank ? ' target="_blank" rel="noopener noreferrer"' : '')
         + ' data-stop="' + esc(step.id) + '" aria-label="' + esc(stopName(step, count)) + '"' : '')
       + (count ? ' title="' + esc(stopName(step, count)) + '"' : '') + '>' + readingIcon(step) + '</' + tag + '>';
   }
 
-  function gap(done, index) {
-    return '<i class="track-gap' + (done ? ' is-done' : '') + '"' + (index ? ' data-i="' + index + '"' : '') + '></i>';
+  function gap(done) {
+    return '<i class="track-gap' + (done ? ' is-done' : '') + '"></i>';
   }
 
   function stack(tag, count, attrs) {
@@ -220,56 +219,36 @@ export function makeTrackStops() {
       + '" title="' + esc(names.join('\n')) + '" data-holds="' + esc(holds(steps, col.holds)) + '">+' + n + '</span>';
   }
 
-  function folded(steps) {
-    var count = steps.length;
-    var done = steps.filter(function (s) { return s.reads === 'done'; }).length;
-    var open = steps.filter(function (s) { return s.reads !== 'done'; });
-    var out = done ? stack('span', done, ' title="' + esc(doneWords(done)) + '"') : '';
-    if (!open.length) return out;
-    if (done) out += gap(true, 0);
-    out += stop(open[0], count, true, 0);
-    var after = open.slice(1, 1 + FOLDED_AFTER);
-    var beyond = open.length - 1 - after.length;
-    for (var i = 0; i < after.length; i++) out += gap(false, i + 1) + stop(after[i], count, false, i + 1);
-    for (var cut = 0; cut < after.length; cut++) {
-      out += '<span class="track-more" data-cut="' + cut + '">+' + (after.length - cut + beyond) + '</span>';
-    }
-    if (beyond) out += '<span class="track-more track-rest" data-cut="' + after.length + '">+' + beyond + '</span>';
-    return out;
-  }
-
-  function full(steps, stopHref, fold) {
+  function row(steps, stopHref, fold) {
     var count = steps.length;
     var p = fold ? plan(steps, fold) : { cols: steps.map(function (s, i) { return { kind: 'step', at: i }; }), currentAt: currentOf(steps) };
     var isDone = function (col) { return col.kind === 'step' && steps[col.at].reads === 'done'; };
     var out = '';
     p.cols.forEach(function (col, k) {
       var before = p.cols[k - 1];
-      if (k) out += gap(before.kind === 'done' || (isDone(before) && isDone(col)), 0);
+      if (k) out += gap(before.kind === 'done' || (isDone(before) && isDone(col)));
       if (col.kind === 'done') out += doneFold(steps, col, fold);
       else if (col.kind === 'later') out += later(steps, col);
-      else out += stop(steps[col.at], count, col.at === p.currentAt, 0, stopHref ? stopHref(steps[col.at]) : '');
+      else out += stop(steps[col.at], count, col.at === p.currentAt, stopHref ? stopHref(steps[col.at]) : '');
     });
     return out;
   }
 
+  // `opts.stopHref` links each stop, else `opts.href` the whole bar; `opts.fold` as `plan` reads it.
   function bar(steps, opts) {
     var list = Array.isArray(steps) ? steps : [];
     var o = opts || {};
-    var form = o.form === 'full' ? 'full' : 'folded';
     var done = list.filter(function (s) { return s.reads === 'done'; }).length;
     var summary = done + ' of ' + list.length + ' steps done';
-    var stopHref = form === 'full' && typeof o.stopHref === 'function' ? o.stopHref : null;
-    var fold = form === 'full' && o.fold ? o.fold : null;
-    var row = '<span class="track-row">' + (form === 'full' ? full(list, stopHref, fold) : folded(list)) + '</span>';
-    if (stopHref) return '<div class="track-bar" data-form="full" role="group" aria-label="' + esc(summary) + '">' + row + '</div>';
-    return '<a class="track-bar" data-form="' + form + '" href="' + esc(o.href) + '" aria-label="' + esc(summary) + '">' + row + '</a>';
+    var stops = '<span class="track-row">' + row(list, o.stopHref, o.fold) + '</span>';
+    if (o.stopHref) return '<div class="track-bar" role="group" aria-label="' + esc(summary) + '">' + stops + '</div>';
+    return '<a class="track-bar" href="' + esc(o.href) + '" aria-label="' + esc(summary) + '">' + stops + '</a>';
   }
 
   return {
     bar: bar, plan: plan, currentOf: currentOf, line: line, wait: wait, day: day, chip: chip, chipLabel: chipLabel, esc: esc,
     kindIcon: kindIcon, readingIcon: readingIcon, doneStack: function (count) { return stack('span', count, ''); }, href: href, cell: CELL, gap: GAP,
-    stop: function (step, count, current) { return stop(step, count, current, 0, ''); },
+    stop: function (step, count, current) { return stop(step, count, current, ''); },
   };
 }
 
