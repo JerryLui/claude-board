@@ -289,7 +289,7 @@ export const palettes = { dark: DARK, light: LIGHT };
 
 // The dark ground a mission's plan is drawn on, in both themes, and its graph's colours.
 export const planPalette = {
-  '--bg': '#0f2440', '--ink': '#f2f7ff', '--ink-2': '#c6d5eb', '--muted': '#9ab1d0', '--accent': '#7fd8f7', '--accent-ink': '#062030', '--warning': '#ffd078',
+  '--bg': '#0f2440', '--ink': '#f2f7ff', '--ink-2': '#c6d5eb', '--muted': '#9ab1d0', '--accent': '#7fd8f7', '--accent-ink': '#062030', '--warning': '#ffd078', '--critical': '#ffa3a5',
   '--node': '#24456d', '--node-changed': '#17395c', '--node-stop': '#33383f', '--node-line': '#7ba3d4',
   '--grid-line': 'rgba(160, 200, 255, 0.06)',
 };

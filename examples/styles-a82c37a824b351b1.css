@@ -3098,7 +3098,7 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
 .front-phase small { margin-top: 2px; font-size: 13px; font-weight: 500; color: var(--muted); }
 .front-phase [data-mark="to-come"] b { font-weight: 500; color: var(--muted); }
 
-.front-plan { --bg: #0f2440; --ink: #f2f7ff; --ink-2: #c6d5eb; --muted: #9ab1d0; --accent: #7fd8f7; --accent-ink: #062030; --warning: #ffd078; --node: #24456d; --node-changed: #17395c; --node-stop: #33383f; --node-line: #7ba3d4; --grid-line: rgba(160, 200, 255, 0.06); }
+.front-plan { --bg: #0f2440; --ink: #f2f7ff; --ink-2: #c6d5eb; --muted: #9ab1d0; --accent: #7fd8f7; --accent-ink: #062030; --warning: #ffd078; --critical: #ffa3a5; --node: #24456d; --node-changed: #17395c; --node-stop: #33383f; --node-line: #7ba3d4; --grid-line: rgba(160, 200, 255, 0.06); }
 .front-plan { padding: 26px 30px 30px; border-radius: 20px; color: var(--ink); background-color: var(--bg);
   background-image: linear-gradient(var(--grid-line) 1px, transparent 1px), linear-gradient(90deg, var(--grid-line) 1px, transparent 1px); background-size: 28px 28px; }
 .front-plan-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 24px; }
