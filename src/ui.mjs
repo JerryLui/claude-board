@@ -8377,12 +8377,13 @@ export const ui = `
     return false;
   }
 
-  /** The reader is at a question: a round that asks, on screen and unsent, whose agent still
-   * waits or which holds an answer or a note. A round arriving then takes no page. */
+  /** The reader is at an unsent round that holds an answer, a note or a comment not added, or at
+   * one that asks and whose agent still waits. A round arriving then takes no page. */
   function answering() {
     var round = roundEntry(currentRound);
-    if (!round || round.status === 'sent' || !askPage.asks(roundSectionEl(currentRound))) return false;
-    return roundIsCurrentlyAwaited(round, Date.now()) || pageQuestionBlocks().some(function (qb) {
+    if (!round || round.status === 'sent') return false;
+    if (askPage.asks(roundSectionEl(currentRound)) && roundIsCurrentlyAwaited(round, Date.now())) return true;
+    return holdsUnaddedComment(currentRound) || pageQuestionBlocks().some(function (qb) {
       var qid = qb.getAttribute('data-block-id');
       var widget = qb.getAttribute('data-widget');
       return !!notes[qid] || (widget !== 'rank' && answerStands(qid, widget).status !== 'unanswered');

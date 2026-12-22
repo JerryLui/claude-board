@@ -3443,7 +3443,9 @@ page's markup. A go page or a landing keeps its questions in its flow.
   shows its picture; showing a picture picks nothing. A stage fills the pane and scrolls inside.
 - **What lands on its question**: `#question:<round>:<id>`, a picture's address, the questions left, a Send stopped by a
   question unanswered or a comment never added, and Cmd+Enter. An amend, a reload in the same tab and
-  a round arriving while a question waits or holds an answer keep the question on screen.
+  a round arriving while a question waits or holds an answer keep the question on screen. On any other
+  unsent round, a go page or a landing too, a round arriving takes the page only from a reader on the
+  newest round who has no pick, note or comment being typed there.
 
 After a Send or Discuss the page goes back, about a second later, to the view its round was opened
 from: another round of the board, or the address the tab came from (Flow, Boards with its search, a
