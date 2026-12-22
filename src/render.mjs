@@ -231,9 +231,9 @@ export function commentAndThemeItems() {
   ];
 }
 
-/** The ⋯ button and its menu, which float in the top right corner at 560px
- * wide and under while the header scrolls away (src/styles.mjs), the header's
- * mark, '.back-to-index', floating in the left one. `items` is markup, each a
+/** The ⋯ button and its menu, at the right end of the header's one row at 560px
+ * wide and under (src/styles.mjs), the header's mark, '.back-to-index', at the
+ * left one. Wider, a named page alone has them, last in its header. `items` is markup, each a
  * cornerItem or another role="menuitem" button; null draws a separator.
  * src/ui.mjs's wireCornerMenu wires it. */
 export function cornerMenu(items) {
@@ -633,7 +633,7 @@ function renderMarkdownBlock(block, folds = true) {
  * snippet beside its copy button. */
 function renderOptionImage(opt) {
   const image = opt.preview ? previewImage(opt.preview) : null;
-  return image ? `<img class="opt-preview opt-preview-img" src="${escAttr(image)}" alt="">` : '';
+  return image ? `<img class="opt-preview" src="${escAttr(image)}" alt="">` : '';
 }
 
 /** An option's snippet, under the option and never in it: a copy button cannot sit inside
@@ -3065,7 +3065,7 @@ export function stageAgentScript(page = null) {
     new MutationObserver(reportModal).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] });
   }
   window.addEventListener('resize', reportModal);
-${page ? `  kit = (${kitClient.toString()})(post, marked, (${graphDrawing.toString()})(${JSON.stringify(GRAPH_SPACING)}));
+${page ? `  kit = (${kitClient.toString()})(post, marked, (${graphDrawing.toString()})(${JSON.stringify(GRAPH_SPACING)}), function () { if (commentMode) setCommentStops(true); });
 ` : ''}  post({ type: 'ready' });
 })();</script>`;
 }
@@ -3357,9 +3357,11 @@ function mapStages(blocks, fn) {
  * bookkeeping (`stripDaemonOnly`, src/board.mjs, says why); and every html block's
  * `html`, which the page carries once, in the stage's frame. Nothing in src/ui.mjs
  * reads a stage's html off the board: the push diff (src/patch.mjs) sees a stage change through its `sha`, which stays. In its
- * place a stage that names parts, Show steps, figures or graphs carries `marks`, those names as
- * stored (src/stage-marks.mjs), which the page joins to the positions the stage reports. One
- * that names no part carries its headings there instead, the parts full size lists for it.
+ * place `marks` holds, by block id, what each stage that names parts, Show steps, figures or graphs
+ * names, as stored (src/stage-marks.mjs), which the page joins to the positions the stage reports. One
+ * that names no part has its headings there instead, the parts full size lists for it. Beside the
+ * blocks and never in one: a tab open across an update would read each such block as changed,
+ * and draw it again over what is being typed on it.
  *
  * `stageHtml` keeps the html: the copy a page script from before ADR 122 holds, whose
  * diff sees a stage change through its html, so a copy without it would read as every
@@ -3367,13 +3369,16 @@ function mapStages(blocks, fn) {
 export function boardForClient(board, resolvedComments, { stageHtml = false } = {}) {
   const { cwd: _cwd, ...client } = stripDaemonOnly({ ...board, comments: resolvedComments });
   if (!stageHtml) {
+    const named = {};
     client.blocks = mapStages(client.blocks, block => {
       const { html: _html, ...stage } = block;
-      const named = stageMarks(block);
-      const headings = !named.parts.length ? stageHeadings(block) : [];
-      const marks = headings.length ? { ...named, headings } : named;
-      return Object.values(marks).some(names => names.length) ? { ...stage, marks } : stage;
+      const own = stageMarks(block);
+      const headings = !own.parts.length ? stageHeadings(block) : [];
+      const marks = headings.length ? { ...own, headings } : own;
+      if (Object.values(marks).some(names => names.length)) named[block.id] = marks;
+      return stage;
     });
+    if (Object.keys(named).length) client.marks = named;
   }
   return client;
 }
@@ -3905,7 +3910,7 @@ export function renderRoundSection(board, roundN, commentsByBlock) {
   //
   // The label sits in the round's chip line, whose right end holds Download round
   // (src/round-export.mjs), sent or not: a round not yet sent saves a file that
-  // says so at its top.
+  // says so at its top. A named round has neither: both are in the corner menu.
   //
   // A named round draws its page's mark itself; one only read as a go page or a landing says
   // so here, and the header shows the mark for the round on screen (src/styles.mjs).
@@ -3913,7 +3918,7 @@ export function renderRoundSection(board, roundN, commentsByBlock) {
   const readAs = read && !named ? ` data-read="${read}"` : '';
   const asks = asksOnPages(round, blocksForRound);
   const lead = asks && blocksForRound.some(b => b.kind !== 'question');
-  const roundLabel = fullpage ? '' : `
+  const roundLabel = fullpage || page ? '' : `
   <div class="round-chips"><div class="round-label">${escHtml(label)}</div>${ROUND_DOWNLOAD_BUTTON}</div>`;
   return `
 <section class="round ${historical ? 'round-history' : 'round-open'}${current ? ' round-current' : ''}${page ? ' round-named' : ''}${asks ? ' round-asks' : ''}${lead ? ' asks-lead' : ''}"${page ? ` data-page="${page}"` : readAs} data-round="${roundN}" data-round-status="${historical ? 'sent' : 'open'}">${roundLabel}
@@ -4099,6 +4104,7 @@ export function renderBoardPage(board, { stageHtml = false, outline = null } = {
   const initialRoundOpenAwaited = roundIsAwaitedOpen(initialRound);
   const roundMeta = initialRoundOpenAwaited ? { text: '', title: '' }
     : pageBoardPillMeta(initialRound, NaN, fullpage, hasOpenRound(board));
+  const roundLine = `<span class="head-round-label">${escHtml(roundPageLabel(initialRoundInView, (initialRound && initialRound.title) || ''))}</span><span class="head-round-state">${escHtml(roundMeta.text)}</span>`;
   // Status alone, no `fullpage` and no clock -- the identical question
   // src/ui.mjs's refreshPages asks of `roundEntry(currentRound)` to toggle
   // `sent-page`, asked here so the class is on <body> in the served bytes
@@ -4186,7 +4192,7 @@ ${outlineShell(initialOutline)}
         ${namedMark('go')}${namedMark('landing')}
         <h1>${escHtml(board.title || 'Untitled board')}</h1>
         <div class="meta">${escHtml(board.thread)} · ${escHtml(board.id)}</div>
-        <div class="head-round"><span class="head-round-label">${escHtml(roundPageLabel(initialRoundInView, (initialRound && initialRound.title) || ''))}</span><span class="head-round-state">${escHtml(roundMeta.text)}</span></div>
+        <div class="head-round">${roundLine}</div>
       </div>
     </div>
     <div class="board-head-actions">
@@ -4202,6 +4208,7 @@ ${outlineShell(initialOutline)}
       ...commentAndThemeItems(),
       MENU_DOWNLOAD_BUTTON,
       null,
+      `<div class="corner-round" role="presentation">${roundLine}</div>`,
       cornerItem({ label: 'Board', copy: board.id }),
       cornerItem({ label: 'Thread', copy: board.thread }),
     ])}

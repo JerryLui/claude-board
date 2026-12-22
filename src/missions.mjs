@@ -799,6 +799,10 @@ function waitingOf(linked) {
   return hit;
 }
 
+/** The answers a mission's `linked` boards wait for, one per question carrying an `action` (Fire or Merge)
+ * in a linked board's newest round of a session while it waits on the PM, the latest such
+ * (ADR 155). A click answers `question` in `round` of `board`, posted at `postedAt`, with
+ * option 0, whose label is `choice`. A sent or abandoned round, or an older one, reopened or not, offers none. */
 function actionsOf(linked) {
   const actions = [];
   for (const entry of linked) {
@@ -811,14 +815,6 @@ function actionsOf(linked) {
     }
   }
   return actions;
-}
-
-/** The buttons `m`'s card offers: one per question carrying an `action` (Fire or Merge)
- * in a linked board's newest round of a session while it waits on the PM, the latest such
- * (ADR 155). A click answers `question` in `round` of `board`, posted at `postedAt`, with
- * option 0, whose label is `choice`. A sent or abandoned round, or an older one, reopened or not, offers none. */
-export function missionActions(m, { home = boardHome() } = {}) {
-  return actionsOf(linkedBoards(m, home));
 }
 
 /** `m` carries a retired time: its `retiredAt` parses (ADR 147). */
@@ -1001,7 +997,7 @@ export function deriveState(m, { home = boardHome(), now = Date.now(), isAlive =
  * (`goneOf`), `live` (a session holds the mission, `hasLiveSession`), `listedAt` (the time
  * of the snapshot that lists its bound session, the heard-from time beside its own
  * `session.seenAt`, else null), `running` (`waitsOnRunning`), `rejoin`
- * (`rejoinOf`) and `actions` (`missionActions`). `listed` is the session watcher's latest
+ * (`rejoinOf`) and `actions` (`actionsOf`). `listed` is the session watcher's latest
  * snapshot, null while it reads down: then only heartbeats count, as before it. `track` is
  * `{ count, done, current }` (`trackOf`), null with no steps; the stored `steps` come back,
  * each read as `trackOf` reads it, only with `steps: true`. `lookup` answers another work's

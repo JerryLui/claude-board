@@ -58,6 +58,7 @@ packet's `resolved`, redundant beside `lost`) is the shape of that exception.
 | `src/stage-marks.mjs` | what a stage names in its own html (parts, Show steps, figures, graphs, the source of its first graph), read from the stored page, and the join of a stage's reported positions to those names |
 | `src/show.mjs` | Show: a named round one part at a time over the whole screen ("Show"): its button, what it walks, its page script and its rules |
 | `src/full-size.mjs` | full size: a question's pictures or a strip's screens over the whole window ("Full size"): its controls, its page script and its rules |
+| `src/over-page.mjs` | what those two and the question page share: a row of named buttons, and a place on the page held while it settles |
 | `src/comment-stops.mjs` | comment mode by keyboard: what a press would comment on, in a stage and a diagram, as stops of the Tab key |
 | `src/icon.mjs` | the stroke icon the outline, the question page, full size, Show and the front page draw theirs with |
 | `src/theme.mjs` | client-side theme selection: storage key, `THEME_CHANGE_EVENT`, the pre-paint boot script, the control's markup |
@@ -2618,7 +2619,7 @@ its own hears it as one on the shared worker does: a page re-reads its outline a
 when `key` names one, which may link it. Every write to a board publishes it with its mission's key,
 so a round posted, sent or closed on one board reaches the open pages of every board that mission
 links. A page linked to a mission reads it on a connect too, since the daemon replays none it
-missed; a saved copy never re-reads.
+missed, or takes it from its catch-up, whose page carries it; a saved copy never re-reads.
 
 `watcher` is the first thing the stream sends, ahead of any of the others, on every open and
 every reconnect alike: a server-minted id naming this one connection (CONTEXT.md "Watcher"), which
@@ -3067,7 +3068,8 @@ new tab. It is a trust boundary like every other handler here:
   the gesture, and Chrome's own hover bubble already names the target. That click also gives the
   ancestor document its user activation, which is what keeps the open out of the popup blocker.
   The callback token is a fixed literal, so a stage's own script can post a `link` with no
-  reviewer gesture behind it; with no activation to spend, that one meets the blocker.
+  reviewer gesture behind it: it opens nothing unless the page's focus is in that very frame, so a
+  press elsewhere on the board lends it nothing.
   `SECURITY.md`, "The one outbound path a stage has", carries the risk this accepts.
 
 A `link` with no `url` goes to `handleStageAnchor` instead, which scrolls the board and opens
@@ -3182,8 +3184,8 @@ stage: a hint is composed via the same `buildHint`/`composeHint` every other cli
 `innerHTML`), and every anchor field reaches the comment form through
 `setAttribute`/`textContent`, never string-concatenated into markup.
 
-`parts` carries no text. The page's copy of a block that names parts, Show steps, figures or graphs holds
-them as `marks` in place of its html: `{ parts, steps, figures, graphs }`, a part or step
+`parts` carries no text. The page's copy of the board holds what each stage names, by block id, in `marks`
+beside its `blocks`: `{ parts, steps, figures, graphs }`, a part or step
 `{ name, own, hood }`, a figure or graph `{ ref, name }`, read from the stored html by `stageMarks` (`src/stage-marks.mjs`), the reader the
 store's summaries use too. The board joins the positions to those names by place
 (`joinStageMarks`), and drops the whole message when either list is not exactly as long as the stored
@@ -3429,6 +3431,10 @@ wide `<table>` goes in a `<div class="scroll">`.
 
 ### Show
 
+The header over a named round has the board's title and its buttons alone: the board and thread ids, the
+round's number and title, and Download round stand in the corner menu, which such a round has at every
+width.
+
 A named round with a step to show has a **Show** button in the board's header, and in the corner menu
 on a phone; a round only read as a go page or a landing has none. Show fills the screen with one step
 at a time, the browser's full screen where it gives it and the whole window where not, on a served
@@ -3469,7 +3475,9 @@ page's markup. A go page or a landing keeps its questions in its flow.
   shows its picture; showing a picture picks nothing. A stage fills the pane and scrolls inside.
 - **What lands on its question**: `#question:<round>:<id>`, a picture's address, the questions left, a Send stopped by a
   question unanswered or a comment never added, and Cmd+Enter. An amend, a reload in the same tab and
-  a round arriving while a question waits or holds an answer keep the question on screen.
+  a round arriving while a question waits or holds an answer keep the question on screen. On any other
+  unsent round, a go page or a landing too, a round arriving takes the page only from a reader on the
+  newest round who has no pick, note or comment being typed there.
 
 After a Send or Discuss the page goes back, about a second later, to the view its round was opened
 from: another round of the board, or the address the tab came from (Flow, Boards with its search, a
@@ -3492,7 +3500,8 @@ option's card in a round's flow) opens that picture alone: no names, all else th
 - **The bar** has the way back with the question's prompt or the strip's title, the name of every
   picture where there are several, zoom for a diagram, Before for a screen that has one, Comment, Download for a mock or a
   diagram, and Pick on an option's picture. Pick is not there on `today`, a context item, a sent round
-  or a saved file, and is locked in comment mode; it picks and goes back.
+  or a saved file, and is locked in comment mode; it picks and goes back. For 600 ms after a mock's
+  `key` changed the picture it takes no press, since the mock's own script can send one too.
 - **The parts** of the picture in view are listed beside it, in a row under it below 1000px: a mock's
   `data-part` elements, else its `h1` to `h3` headings; a text's headings. Under two there is no list.
 - **Keys**, wherever the focus is, a mock included: left and right change picture and go round, up and
@@ -3503,7 +3512,11 @@ option's card in a round's flow) opens that picture alone: no names, all else th
   and the page round it is hidden, so no frame is moved or loaded twice: a mock keeps its state, and
   comments are made, pinned and listed on the same elements as beside the question.
 - **A push while it is open** leaves it on its picture; a round that arrives waits, and it closes when
-  its question, strip or block is gone.
+  its question, strip or block is gone, or an amend left it no picture.
+- **An amend that makes the round another kind of page** (a Fire joins its questions, or a post names
+  it) has the page read again, on the round and with what was typed: at once where it is on screen,
+  when it is opened where it is not, never under Show or full size but as they close, and not while
+  this tab alone holds something unsent.
 
 Checked by `test/check-full-size.mjs`, and
 in a real browser by `test/browser-check-full-size.mjs`.

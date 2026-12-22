@@ -10,7 +10,7 @@ import { roundFacts } from '../src/mission-pages.mjs';
 import { renderBoardPage } from '../src/render.mjs';
 import { buildRoundPushPayload, buildSubmittedPushPayload } from '../src/server.mjs';
 import { styles } from '../src/styles.mjs';
-import { StandInEvent, StandInLocalStorage, parseHTML, resolveComputedProperty } from './dom-stand-in.mjs';
+import { StandInEvent, StandInHistory, StandInLocalStorage, parseHTML, resolveComputedProperty } from './dom-stand-in.mjs';
 import { sentAnswer, withSendClock } from './send-clock.mjs';
 import { check, flush, pageHarness, runMain, waitFor } from './support.mjs';
 
@@ -304,6 +304,58 @@ async function main() {
       const { es } = loadBoardWithEventSource(renderBoardPage(board), { location });
       es.dispatch('round', JSON.stringify(buildRoundPushPayload(board, 1, 'amend', amendRound(board, { blocks: [more] }).blockIds)));
       assert.equal(location.count, reloads, more.prompt);
+    }
+  });
+
+  await check('an amend that makes the round another kind of page reads it again only once the browser holds what is picked there, never while this tab alone does', () => {
+    for (const [storage, reloads] of [[undefined, 0], [new StandInLocalStorage(), 1]]) {
+      const board = boardOf([pick('One?')]);
+      const location = { protocol: 'http:', count: 0, reload() { this.count++; } };
+      const { document, es } = loadBoardWithEventSource(renderBoardPage(board), { location, storage });
+      answerSingle(document.querySelector('.question-block'), 'Yes');
+      es.dispatch('round', JSON.stringify(buildRoundPushPayload(board, 1, 'amend', amendRound(board, { blocks: [pick('Build it?', { action: 'fire' })] }).blockIds)));
+      assert.equal(location.count, reloads);
+    }
+  });
+
+  await check('an amend that names a round read as a go page, or names a page the other one, reads the page again; one that repeats the name does not', () => {
+    const FIRE = pick('Build it?', { action: 'fire' });
+    for (const [was, named, reloads] of [[null, 'go', 1], ['go', 'landing', 1], ['go', 'go', 0]]) {
+      const board = boardOf([{ ...NOTE, ...(was ? { page: was } : {}) }, FIRE]);
+      const location = { protocol: 'http:', count: 0, reload() { this.count++; } };
+      const { es } = loadBoardWithEventSource(renderBoardPage(board), { location });
+      es.dispatch('round', JSON.stringify(buildRoundPushPayload(board, 1, 'amend', amendRound(board, { blocks: [{ ...NOTE, id: board.blocks[0].id, page: named }] }).blockIds)));
+      assert.equal(location.count, reloads, `${was} named ${named}`);
+    }
+  });
+
+  await check('an amend to a round off screen leaves the reader where they are, and that round is read again when they open it, by its address', () => {
+    const board = boardOf([pick('One?')]);
+    addRound(board, { title: 'Two', blocks: [pick('Two?')], wait: true });
+    const location = { protocol: 'http:', hash: '', count: 0, reload() { this.count++; } };
+    const { document, window, es } = loadBoardWithEventSource(renderBoardPage(board), { location });
+    window.history = new StandInHistory(location);
+    click(document.querySelector('.outline-nav a[data-round="1"]'));
+    es.dispatch('round', JSON.stringify(buildRoundPushPayload(board, 2, 'amend', amendRound(board, { blocks: [pick('Build it?', { action: 'fire' })] }).blockIds)));
+    assert.deepEqual([location.count, roundOnScreen(document).getAttribute('data-round')], [0, '1']);
+    click(document.querySelector('.outline-nav a[data-round="2"]'));
+    assert.deepEqual([location.count, location.hash], [1, '#round:2']);
+  });
+
+  await check('a round arriving takes no go page from a reader with a pick, a note or a comment being typed on it, and takes one that holds nothing', () => {
+    const holds = {
+      nothing: () => {},
+      'a pick': document => answerSingle(document.querySelector('.question-block'), 'Yes'),
+      'a note': document => { const box = document.querySelector('[data-note-for]'); box.value = 'after lunch'; box.dispatchEvent(new StandInEvent('input')); },
+      'a comment not added': document => { document.querySelector('.comment-form input[type=text]').value = 'keep the search'; },
+    };
+    for (const [what, hold] of Object.entries(holds)) {
+      const board = boardOf([mock('a shelf'), NOTE, pick('Build it?', { action: 'fire' })]);
+      const { document, es } = loadBoardWithEventSource(renderBoardPage(board));
+      hold(document);
+      const n = addRound(board, { title: 'Next', blocks: [pick('Next?')] });
+      es.dispatch('round', JSON.stringify(buildRoundPushPayload(board, n, 'new-round', [board.blocks.at(-1).id])));
+      assert.equal(roundOnScreen(document).getAttribute('data-round'), what === 'nothing' ? '2' : '1', what);
     }
   });
 

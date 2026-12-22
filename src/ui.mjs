@@ -67,10 +67,11 @@ import { copyText, wireCopyButtons, withCopyButtons } from './copy.mjs';
 import { openSharedStream, boardVersion, STREAM_WORKER_URL } from './stream-worker.mjs';
 import { activityMinMs } from './activity.mjs';
 import { graphDrawing, graphInFile, GRAPH_SPACING, kitFaces, kitFile, kitFileStyle, kitPalettes, STAGE_KEYS } from './kit.mjs';
-import { joinStageMarks, stageMarksOf } from './stage-marks.mjs';
+import { joinStageMarks } from './stage-marks.mjs';
 import { showSteps, showClient, SHOW_BARS } from './show.mjs';
 import { commentStops } from './comment-stops.mjs';
 import { FULL_BARS, fullSizeClient } from './full-size.mjs';
+import { fillRow, holdPlace } from './over-page.mjs';
 import {
   EXPORT_CSS, PRINT_PAGE_H, decisionRows, exportDate, exportFileName, exportDocument, printScale,
   kitPage, stageOwnSource, mockDocument, STAGE_MARGIN_RESET,
@@ -167,7 +168,7 @@ export function trackDocWidth() {
   }
 }
 
-/** Wires the phone header's ⋯ menu (src/render.mjs's cornerMenu): ⋯ opens and
+/** Wires the ⋯ menu (src/render.mjs's cornerMenu): ⋯ opens and
  * closes it, calling `onOpen`, if given, each time it opens, by press or by key.
  * Arrow keys, Home and End move through its items as Tab does, Escape and a
  * press outside close it, and focus leaving it closes it. An item
@@ -1164,8 +1165,6 @@ export const ui = `
   // band a mock breathing a few pixels either side of it (a loader, an
   // animation) would put the Show full height bar in and out on every frame.
   var STAGE_FOLD_SLACK = 32;
-  // The phone breakpoint, held in step with src/styles.mjs's own.
-  var narrowWindow = window.matchMedia ? window.matchMedia('(max-width: 560px)') : null;
   // How long a smaller height has to hold before a stage shrinks to it. Growth
   // applies at once (content must never sit behind a scrollbar it does not
   // need); a shrink waits, so a mock whose height keeps moving does not jump
@@ -1268,15 +1267,23 @@ export const ui = `
     qsa('.html-stage', document).forEach(function (frame) {
       if (!isWiredStage(frame)) return;
       var section = frame.closest('.html-block');
-      var blockId = section && section.getAttribute('data-block-id');
-      postToStage(frame, {
-        type: 'mode',
-        commentMode: commentMode && pageRoundCommentsAllowed(section),
-        sentRefs: blockId ? sentDomRefsForBlock(blockId) : [],
-        sentTimes: blockId ? sentVideoSecondsForBlock(blockId) : [],
-        theme: activeTheme(),
-      });
+      tellStageMode(frame, section, section && section.getAttribute('data-block-id'), false);
     });
+  }
+  /** Tells 'frame' the three, with 'again' also where it was told the same last: a stage answers
+   * every telling with where its parts are, and refreshAwaitDisplay comes by every 20 seconds. */
+  function tellStageMode(frame, section, blockId, again) {
+    var mode = {
+      type: 'mode',
+      commentMode: commentMode && pageRoundCommentsAllowed(section),
+      sentRefs: blockId ? sentDomRefsForBlock(blockId) : [],
+      sentTimes: blockId ? sentVideoSecondsForBlock(blockId) : [],
+      theme: activeTheme(),
+    };
+    var told = JSON.stringify(mode);
+    if (!again && frame.__cbMode === told) return;
+    frame.__cbMode = told;
+    postToStage(frame, mode);
   }
 
   /** The '.html-stage' frame whose live 'contentWindow' is 'win', or null.
@@ -1351,7 +1358,7 @@ export const ui = `
     // function at all, and would hand a non-awaited (or since-expired) page
     // round's stage 'commentMode: true' straight from the global toggle with
     // no gate in the way.
-    postToStage(frame, { type: 'mode', commentMode: commentMode && pageRoundCommentsAllowed(section), sentRefs: sentDomRefsForBlock(blockId), sentTimes: sentVideoSecondsForBlock(blockId), theme: activeTheme() });
+    tellStageMode(frame, section, blockId, true);
     // A stage that has just announced itself is
     // exactly the moment its own padding is still whatever its markup alone
     // gave it -- the first (and often only) chance to top it up before the
@@ -1374,11 +1381,11 @@ export const ui = `
   var KIT_FACES = ${JSON.stringify(kitFaces)};
   var STAGE_KEYS = ${JSON.stringify(STAGE_KEYS)};
   var joinStageMarks = ${joinStageMarks.toString()};
-  var stageMarksOf = ${stageMarksOf.toString()};
+  function stageMarksOf(blockId) { return (board.marks || {})[blockId] || null; }
   var graphLabel = ${graphLabel.toString()};
 
   function handleStageParts(data, frame, blockId) {
-    var joined = joinStageMarks(stageMarksOf(board.blocks, blockId), data);
+    var joined = joinStageMarks(stageMarksOf(blockId), data);
     if (!joined) return;
     frame.__cbStageParts = joined;
     window.dispatchEvent(new CustomEvent('cb-stage-parts', { detail: { frame: frame, parts: joined.parts, steps: joined.steps } }));
@@ -1441,7 +1448,7 @@ export const ui = `
     // anchor's own 'time'.
     if (time !== null) hint += videoTimeSuffix(time);
     // A graph in a kit page is named as the board stored it, never by its source.
-    var marks = section.querySelector('.html-stage[data-kit]') ? stageMarksOf(board.blocks, blockId) : null;
+    var marks = section.querySelector('.html-stage[data-kit]') ? stageMarksOf(blockId) : null;
     var graph = marks && marks.graphs.filter(function (g) { return g.ref === data.ref; })[0];
     if (graph) hint = graphLabel(graph.name, extractHint(text));
     // No 'editing' argument, deliberately, and unlike every OTHER caller of
@@ -2424,10 +2431,11 @@ export const ui = `
     return url.href;
   }
 
-  /** A stage asking the board to open an address. A refused one changes
-   * nothing at all -- nothing opens, nothing navigates, no trace. */
-  function handleStageLink(data) {
-    var url = stageLinkAddress(data.url);
+  /** A stage asking the board to open an address, which only the reader inside it may ask for:
+   * a press anywhere on the board lets the browser open a tab for some seconds, whoever asks. A
+   * refused one changes nothing at all -- nothing opens, nothing navigates, no trace. */
+  function handleStageLink(data, frame) {
+    var url = document.activeElement === frame ? stageLinkAddress(data.url) : null;
     if (!url) return;
     window.open(url, '_blank', 'noopener');
   }
@@ -2509,7 +2517,7 @@ export const ui = `
       // itself is one this page will open at all. One with no 'url' is an
       // in-page anchor, which the board may have to scroll to
       // (handleStageAnchor).
-      if (data.url !== undefined) handleStageLink(data);
+      if (data.url !== undefined) handleStageLink(data, frame);
       else handleStageAnchor(data, frame);
       return;
     }
@@ -4035,12 +4043,16 @@ export const ui = `
     else showStripShot(strip, Number(btn.getAttribute('data-shot')) - 1);
   });
 
+  var fillRow = ${fillRow.toString()};
+  var holdPlace = ${holdPlace.toString()};
+
   // Show (src/show.mjs): the round on screen one part at a time, where its post named it.
   var show = (${showClient.toString()})({
     steps: ${showSteps.toString()},
     bars: ${JSON.stringify(SHOW_BARS)},
     round: function () { return currentRound; },
     blocks: function () { var r = roundEntry(currentRound); return r && r.page ? blocksOfRound(currentRound) : []; },
+    marks: stageMarksOf,
     section: roundSectionEl,
     block: findBlockEl,
     post: postToStage,
@@ -4050,7 +4062,9 @@ export const ui = `
       show: showStripShot,
     },
     comments: { on: function () { return commentMode; }, set: setCommentMode },
-    left: function () { outline.placed(); },
+    left: function () { outline.placed(); readRecast(); },
+    fillRow: fillRow,
+    holdPlace: holdPlace,
   });
 
   // Full size (src/full-size.mjs): a question's pictures, a strip's screens or a picture
@@ -4094,6 +4108,9 @@ export const ui = `
         if (layer) renderMermaidPins(section.getAttribute('data-block-id'), section.querySelector('pre.mermaid svg'), layer, section);
       });
     },
+    left: readRecast,
+    fillRow: fillRow,
+    holdPlace: holdPlace,
   });
 
   // --- wiring, factored so it can run once at hydrate (root = document) and again
@@ -6269,10 +6286,8 @@ export const ui = `
       var m = pageBoardPillMeta(cur, now, fullpage, !readonly && currentPageSendable());
       meta.textContent = m.text;
       meta.title = m.title;
-      var lineLabel = document.querySelector('span.head-round-label');
-      var lineState = document.querySelector('span.head-round-state');
-      if (lineLabel) lineLabel.textContent = roundPageLabel(currentRound, (cur && cur.title) || '');
-      if (lineState) lineState.textContent = m.text;
+      qsa('span.head-round-label').forEach(function (el) { el.textContent = roundPageLabel(currentRound, (cur && cur.title) || ''); });
+      qsa('span.head-round-state').forEach(function (el) { el.textContent = m.text; });
     }
     var asks = questionBlocks(board);
     outline.show(currentRound, function (n) {
@@ -6493,6 +6508,7 @@ export const ui = `
     // On disk the read-only banner stands over the header, and is part of the page's top.
     var top = readonly || askPage.asks(section) ? document.querySelector('div.board-shell') : section;
     if (scroll !== false && top && top.scrollIntoView) top.scrollIntoView({ block: 'start' });
+    readRecast();
   }
 
   // --- a round that asks shows one question at a time (src/question-page.mjs) ---
@@ -6528,6 +6544,7 @@ export const ui = `
     full: function (question, btn) { full.open(question, btn); },
     kept: askKept,
     keep: keepAsk,
+    fillRow: fillRow,
   });
 
   // --- one picture, in its place (src/picture-link.mjs) ---
@@ -6538,7 +6555,7 @@ export const ui = `
     find: drawnBlock,
     section: function () { return roundSectionEl(currentRound); },
     figure: function (block, which) {
-      var marks = stageMarksOf(board.blocks, block);
+      var marks = stageMarksOf(block);
       var figure = marks && marks.figures[which - 1];
       return figure ? figure.ref : null;
     },
@@ -6575,6 +6592,21 @@ export const ui = `
    * on a board opened at no round. */
   function keepPlace() {
     if (addressRound() !== currentRound) writeAddress('replaceState', '#round:' + currentRound);
+  }
+
+  // Each round whether an amend made it a page of another kind than the one drawn: a go page's
+  // Fire joined the questions, or the post named it. Its blocks alone do not redraw that.
+  var recast = {};
+
+  /** Reads the page again where that is the round on screen, which its address keeps, and what is
+   * typed and picked there too (src/drafts.mjs); not while this tab alone holds some of it. Show
+   * and full size are not cut short: each comes here as it closes. */
+  function readRecast() {
+    if (!recast[currentRound] || show.on() || full.on() || typeof location.reload !== 'function') return;
+    if (drafts.alone(pendingComments)) return;
+    delete recast[currentRound];
+    keepPlace();
+    location.reload();
   }
 
   function showPicture(n, block, which) {
@@ -6678,7 +6710,7 @@ export const ui = `
       var el = section && findBlockEl(section, b.id);
       if (!el) return;
       if (step !== undefined && (el.classList.contains('ask-question') ? el : null) !== step) {
-        (b.kind === 'html' ? (b.marks || { parts: [] }).parts.map(function (p) { return p.name; }) : [b.title]).forEach(function (name) {
+        (b.kind === 'html' ? (stageMarksOf(b.id) || { parts: [] }).parts.map(function (p) { return p.name; }) : [b.title]).forEach(function (name) {
           if (name) spots.push({ name: name, show: function () { askPage.reveal(el); } });
         });
         return;
@@ -8337,12 +8369,13 @@ export const ui = `
     return false;
   }
 
-  /** The reader is at a question: a round that asks, on screen and unsent, whose agent still
-   * waits or which holds an answer or a note. A round arriving then takes no page. */
+  /** The reader is at an unsent round that holds an answer, a note or a comment not added, or at
+   * one that asks and whose agent still waits. A round arriving then takes no page. */
   function answering() {
     var round = roundEntry(currentRound);
-    if (!round || round.status === 'sent' || !askPage.asks(roundSectionEl(currentRound))) return false;
-    return roundIsCurrentlyAwaited(round, Date.now()) || pageQuestionBlocks().some(function (qb) {
+    if (!round || round.status === 'sent') return false;
+    if (askPage.asks(roundSectionEl(currentRound)) && roundIsCurrentlyAwaited(round, Date.now())) return true;
+    return holdsUnaddedComment(currentRound) || pageQuestionBlocks().some(function (qb) {
       var qid = qb.getAttribute('data-block-id');
       var widget = qb.getAttribute('data-widget');
       return !!notes[qid] || (widget !== 'rank' && answerStands(qid, widget).status !== 'unanswered');
@@ -8483,9 +8516,8 @@ export const ui = `
           placed.push(blockEl);
         });
         placed.forEach(function (el) { renderMermaidBlocks(el); });
-        // An amend can turn the round into a page of another kind (a go page's Fire joins the
-        // questions), which its blocks alone do not redraw. The picks are kept (src/drafts.mjs).
-        if (askPage.asks(roundSection) !== asksOnPages(roundEntry(data.round), board.blocks) && typeof location.reload === 'function') location.reload();
+        recast[data.round] = askPage.asks(roundSection) !== asksOnPages(roundEntry(data.round), board.blocks)
+          || roundSection.getAttribute('data-page') !== ((roundEntry(data.round) || {}).page || null);
       }
     }
 
@@ -8591,6 +8623,7 @@ export const ui = `
         // The round's stages are the one thing the swap keeps: a Send changes no
         // block, so each frame goes out held and the live one stays where it is
         // (swapKeepingStages), the round made over around it.
+        delete recast[data.round];
         if (section) { replacement = swapKeepingStages(section, replacement); } else {
           // This client's DOM never had the round at all (e.g. it missed an
           // earlier 'round' push while disconnected): insert it now rather than
@@ -8930,7 +8963,8 @@ export const ui = `
       var node = doc.querySelector('script#board-data[type="application/json"]');
       if (!node) return;
       var fresh = JSON.parse(node.textContent);
-      outline.refresh();
+      var pages = doc.querySelector('aside.outline nav.outline-nav');
+      outline.take(pages ? pages.outerHTML : '');
       if (drawnBoard) board = drawnBoard;
       applyResync(fresh, doc);
       drawnBoard = null;

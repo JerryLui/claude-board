@@ -416,7 +416,8 @@ export function graphDrawing(spacing) {
 
 /** The kit's half of a stage's script, called once by src/render.mjs's stageAgentScript
  * with the stage's own `post` and `marked` (the elements naming an attribute, the order
- * its `parts` report lists them in), and `how`, graphDrawing's answer. It adds a copy button
+ * its `parts` report lists them in), `how`, graphDrawing's answer, and `drew()`, called as a graph
+ * is drawn anew. It adds a copy button
  * to every code block and draws every diagram, and answers what the agent script asks: `node`
  * and `text`, an element as
  * the page was sent, which is what a comment's path and words are made of; `graph`, for a
@@ -435,7 +436,7 @@ export function graphDrawing(spacing) {
  * Inter, a label measured in another font being the wrong size, but not for long.
  *
  * `ready` is repeated until the board answers: this script can run before the board's. */
-export function kitClient(post, marked, how) {
+export function kitClient(post, marked, how, drew) {
   var root = document.documentElement;
   var added = new WeakSet();
   var sources = new Map();
@@ -460,6 +461,13 @@ export function kitClient(post, marked, how) {
     if (sources.has(n)) return sources.get(n);
     if (n.nodeType !== 1) return n.nodeType === 3 ? n.textContent : '';
     return [].map.call(n.childNodes, text).join('');
+  }
+  /** The text of `n` the reader can see: a command holding more than that is not one they chose. */
+  function seenText(n) {
+    if (added.has(n)) return '';
+    if (n.nodeType === 1) return [].map.call(n.childNodes, seenText).join('');
+    var on = n.nodeType === 3 && n.parentElement;
+    return on && (!on.checkVisibility || on.checkVisibility({ opacityProperty: true, visibilityProperty: true })) ? n.textContent : '';
   }
 
   function copy(value) {
@@ -496,7 +504,7 @@ export function kitClient(post, marked, how) {
     say('', 'Copy');
     button.addEventListener('click', function (ev) {
       ev.stopPropagation();
-      if (copy(text(pre))) say('yes', 'Copied'); else say('no', 'Could not copy');
+      if (copy(seenText(pre))) say('yes', 'Copied'); else say('no', 'Could not copy');
       clearTimeout(timer);
       timer = setTimeout(function () { say('', 'Copy'); }, 1600);
     });
@@ -531,7 +539,7 @@ export function kitClient(post, marked, how) {
       g.pre.appendChild(g.box);
       g.pre.setAttribute('data-drawn', '');
     }
-    if (g.shown !== key) { g.box.innerHTML = svg; g.shown = key; }
+    if (g.shown !== key) { g.box.innerHTML = svg; g.shown = key; drew(); }
   }
   /** Sizes the picture to its room, and says whether it fits: at its full size where `whole`
    * asks for that, else with its text at 12px or more. */

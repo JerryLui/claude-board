@@ -2004,6 +2004,7 @@ const OUTBOUND_MOCK ='<a id="out" href="https://example.com/a?x=1">out</a>'
 check('criterion 2: an http/https link opens a new tab with no opener at once, and every other scheme opens and navigates nothing', () => {
   const { document, frame } = mountStage(linkBoard(OUTBOUND_MOCK, false));
   const stageDoc = frame.contentDocument;
+  frame.focus(); // as a press on a link in it leaves the page
   const opens = stubWindowOpen(document);
   const chromeBefore = document.body.children.length;
 
@@ -2047,6 +2048,7 @@ check('criterion 3: the sandbox stays allow-scripts alone, and the parent takes 
     'no sandbox attribute in src/render.mjs may name anything but allow-scripts -- \'allow-popups\' is exactly the alternative the board opening the tab itself exists so none of them needs');
 
   const { document, frame } = mountStage(linkBoard(OUTBOUND_MOCK, false));
+  frame.focus();
   const opens = stubWindowOpen(document);
   const stageWindow = frame.contentWindow;
   const good = { cb: 'cb-stage', type: 'link', url: 'https://example.com/ok' };
@@ -2099,6 +2101,21 @@ check('criterion 3: the sandbox stays allow-scripts alone, and the parent takes 
   document.defaultView.dispatchEvent({ type: 'message', data: good, origin: 'null', source: stageWindow });
   assert.equal(opens.length, 2, 'a genuine open request must still work after a batch of hostile ones');
   assert.equal(opens[1][0], 'https://example.com/ok');
+});
+
+check('a stage opens an address only while the reader is in it: one that asks after a press elsewhere on the page opens nothing', () => {
+  const { document, frame } = mountStage(linkBoard(OUTBOUND_MOCK, false));
+  const opens = stubWindowOpen(document);
+  const ask = () => document.defaultView.dispatchEvent({
+    type: 'message', data: { cb: 'cb-stage', type: 'link', url: 'https://example.com/ok' }, origin: 'null', source: frame.contentWindow,
+  });
+  ask();
+  document.querySelector('button#theme-toggle').focus();
+  ask();
+  assert.deepEqual(opens, []);
+  frame.focus();
+  ask();
+  assert.deepEqual(opens.map(([url]) => url), ['https://example.com/ok']);
 });
 
 // --- 7. A stage's own full-size view --------------------------------------------

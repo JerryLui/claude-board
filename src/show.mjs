@@ -30,8 +30,9 @@ export const SHOW_BARS = `<nav class="show-names" aria-label="Parts of this page
  * `step` the place among the stage's own `data-bit` elements, or null for a block shown whole.
  * A stage gives its steps, a strip is one, and so is any other titled block. Left out is what
  * is between the reader and the agent: a step in a `data-own` element, the questions, and the
- * settled text, which is a markdown block. A `data-hood` step is there only with `hood`. */
-export function showSteps(blocks, hood) {
+ * settled text, which is a markdown block. A `data-hood` step is there only with `hood`.
+ * `marksOf(id)` is what the stage in block `id` names (src/stage-marks.mjs), or null. */
+export function showSteps(blocks, hood, marksOf) {
   var steps = [];
   blocks.forEach(function (b) {
     if (b.kind === 'question' || b.kind === 'markdown') return;
@@ -40,7 +41,7 @@ export function showSteps(blocks, hood) {
       if (title) steps.push({ block: b.id, name: title, step: null, hood: false });
       return;
     }
-    ((b.marks && b.marks.steps) || []).forEach(function (s, i) {
+    ((marksOf(b.id) || {}).steps || []).forEach(function (s, i) {
       if (s.own || (s.hood && !hood)) return;
       steps.push({ block: b.id, name: s.name, step: i, hood: s.hood });
     });
@@ -50,9 +51,10 @@ export function showSteps(blocks, hood) {
 
 /** Show's half of the page's script. `page` is what it asks of src/ui.mjs: `steps` (showSteps),
  * `bars` (SHOW_BARS), `round()` the round on screen, `blocks()` its blocks where its post named
- * it and none elsewhere, `section(n)`, `block(section, id)`, `post(frame, message)`, `strip`
+ * it and none elsewhere, `marks(id)`, showSteps's `marksOf`, `section(n)`, `block(section, id)`, `post(frame, message)`, `strip`
  * (`count(el)`, `at(el)`, `show(el, n)`),
- * `comments` (`on()`, `set(on)`) and `left()`, called once the page stands there again.
+ * `comments` (`on()`, `set(on)`), `left()`, called once the page stands there again, and
+ * `fillRow` and `holdPlace` (src/over-page.mjs).
  *
  * The arrow keys and the two buttons are one walk: inside a strip they go through its screens,
  * then on to the next step, and coming back into one starts at its last screen. The strip's own
@@ -64,10 +66,11 @@ export function showSteps(blocks, hood) {
 export function showClient(page) {
   var root = document.documentElement;
   var opener = document.querySelector('button#show-open');
-  var PIN_MS = 1500, MOST_NAMES = 7;
-  var st = null, bars = null, pinned = null;
+  var MOST_NAMES = 7;
+  var st = null, bars = null, place = page.holdPlace();
 
   function part(selector) { return bars.querySelector(selector); }
+  function steps(hood) { return page.steps(page.blocks(), hood, page.marks); }
   function current() { return st.list[st.at]; }
   function elementOf(step) {
     var section = page.section(st.round);
@@ -103,26 +106,19 @@ export function showClient(page) {
   function drawBars() {
     var names = part('nav.show-names'), step = current(), el = elementOf(step);
     var count = screens(el), at = count ? page.strip.at(el) : 0;
-    while (names.children.length > st.list.length) names.children[names.children.length - 1].remove();
-    while (names.children.length < st.list.length) {
-      var made = document.createElement('button');
-      made.type = 'button';
-      names.appendChild(made);
-    }
     names.classList.toggle('show-many', st.list.length > MOST_NAMES);
-    st.list.forEach(function (s, i) {
-      var button = names.children[i];
-      button.textContent = s.name;
-      button.title = s.name;
-      button.setAttribute('aria-label', s.name);
+    page.fillRow(names, st.list.length, st.at, 'step', function (button, i) {
+      var name = st.list[i].name;
+      button.textContent = name;
+      button.title = name;
+      button.setAttribute('aria-label', name);
       button.setAttribute('data-at', String(i));
       button.classList.toggle('show-past', i < st.at);
-      if (i === st.at) button.setAttribute('aria-current', 'step'); else button.removeAttribute('aria-current');
     });
     part('[data-show="back"]').disabled = st.at === 0 && !(count && at > 0);
     part('[data-show="next"]').disabled = st.at === st.list.length - 1 && !(count && at < count - 1);
     var hood = part('[data-show="hood"]');
-    hood.hidden = !st.hood && !page.steps(page.blocks(), true).some(function (s) { return s.hood; });
+    hood.hidden = !st.hood && !steps(true).some(function (s) { return s.hood; });
     hood.setAttribute('aria-pressed', st.hood ? 'true' : 'false');
     var said = (st.at + 1) + ' of ' + st.list.length + ': ' + step.name;
     if (part('p.show-said').textContent !== said) part('p.show-said').textContent = said;
@@ -173,7 +169,7 @@ export function showClient(page) {
   }
 
   function toggleHood() {
-    var all = page.steps(page.blocks(), !st.hood), was = current(), at = -1;
+    var all = steps(!st.hood), was = current(), at = -1;
     if (st.hood) {
       at = indexOf(all, was);
       if (at === -1 && st.stood) at = indexOf(all, st.stood);
@@ -189,8 +185,9 @@ export function showClient(page) {
   }
 
   function open() {
-    var list = page.steps(page.blocks(), false);
+    var list = steps(false);
     if (st || !list.length) return;
+    place.drop();
     st = { round: page.round(), list: list, at: 0, hood: false, stood: null, told: null, screens: {}, full: false,
       y: window.pageYOffset || 0, comments: page.comments.on() };
     if (st.comments) page.comments.set(false);
@@ -238,28 +235,17 @@ export function showClient(page) {
     leaveScreen();
     page.left();
     if (page.round() !== was.round) return;
-    pin(was.y);
+    // The page is back at once, but the window may take a second to leave the full screen and a
+    // strip's screens to answer their old width: its place is held until both have.
+    place.hold(function () {
+      if (typeof window.scrollTo === 'function' && Math.abs((window.pageYOffset || 0) - was.y) >= 1) window.scrollTo({ top: was.y, left: 0, behavior: 'instant' });
+    }, function () { return !!document.fullscreenElement; });
     if (!opener) return;
     opener.focus({ preventScroll: true });
     // On a phone the button lives in the corner menu, and the control on screen is the menu's.
     var menu = document.querySelector('button.corner-more-btn');
     if (document.activeElement !== opener && menu) menu.focus({ preventScroll: true });
   }
-
-  // The page is back at once, but the window may take a second to leave the full screen and a
-  // strip's screens to answer their old width, so its place is held until both have, or until
-  // the reader moves.
-  function pin(y) {
-    var mine = pinned = {}, until = Date.now() + PIN_MS;
-    (function hold() {
-      if (pinned !== mine || st) return;
-      if (typeof window.scrollTo === 'function' && Math.abs((window.pageYOffset || 0) - y) >= 1) window.scrollTo({ top: y, left: 0, behavior: 'instant' });
-      if (typeof requestAnimationFrame === 'function' && (Date.now() < until || document.fullscreenElement)) requestAnimationFrame(hold);
-    })();
-  }
-  ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach(function (name) {
-    window.addEventListener(name, function () { pinned = null; }, { capture: true, passive: true });
-  });
 
   function press(key) {
     if (key === 'ArrowRight') walk(1);
@@ -284,8 +270,8 @@ export function showClient(page) {
   }
 
   function refresh() {
-    var list = page.steps(page.blocks(), !!st && st.hood);
-    if (opener) opener.hidden = !page.steps(page.blocks(), false).length;
+    var list = steps(!!st && st.hood);
+    if (opener) opener.hidden = !steps(false).length;
     if (!st) return;
     if (page.round() !== st.round || !list.length) { leave(); return; }
     var at = indexOf(list, current());

@@ -443,11 +443,13 @@ export function makeOutline(opts) {
       el.getAttribute('data-round'), el.getAttribute('data-picture'), el.getAttribute('data-outline-part')].join('|');
   }
 
+  var reading = false;
   var refresh = !aside || !opts.url ? function () {} : opts.oneAtATime(function () {
+    reading = true;
     return fetch(opts.url).then(function (r) {
       if (!r.ok) throw new Error('outline read failed: ' + r.status);
       return r.text();
-    }).then(take);
+    }).then(take).finally(function () { reading = false; });
   });
 
   function show(n, waiting) {
@@ -521,5 +523,11 @@ export function makeOutline(opts) {
     window.addEventListener('resize', later);
   }
 
-  return { show: show, refresh: refresh, take: take, shrink: shrink, placed: placed, stepped: stepped };
+  // A read still out may bring what was drawn before this, so another follows it.
+  function hand(text) {
+    if (reading) refresh();
+    take(text);
+  }
+
+  return { show: show, refresh: refresh, take: hand, shrink: shrink, placed: placed, stepped: stepped };
 }

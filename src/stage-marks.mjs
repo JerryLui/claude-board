@@ -1,11 +1,11 @@
 // What an html stage names in its own html: its parts, its Show steps, its figures and its
 // graphs. The one reader of those names. The store's summaries read it (src/mission-pages.mjs),
-// and the page's copy of a block carries it (src/render.mjs's boardForClient), because a
+// and the page's copy of the board carries it (src/render.mjs's boardForClient), because a
 // stage's messages bring no name: the board joins the positions a stage reports to the names
 // it stored itself.
 //
-// `joinStageMarks` and `stageMarksOf` are spliced into the page's script by
-// `.toString()`, so each names nothing outside itself.
+// `joinStageMarks` is spliced into the page's script by `.toString()`, so it names nothing
+// outside itself.
 
 import { attrValue, elementText, figureName, htmlBodyRootFrom, stepsToPath } from './anchor.mjs';
 
@@ -130,22 +130,6 @@ function headingsIn(body) {
     for (let i = node.children.length - 1; i >= 0; i--) open.push(node.children[i]);
   }
   return names;
-}
-
-/** The marks a page's copy of block `id` carries, wherever in `blocks` it sits, or null. */
-export function stageMarksOf(blocks, id) {
-  var found = null;
-  function visit(b) {
-    if (!b || found) return;
-    if (b.id === id) { found = b.marks || null; return; }
-    (b.context || []).forEach(visit);
-    (b.options || []).forEach(function (o) { if (o) visit(o.block); });
-    visit(b.today);
-    [b.left, b.right].forEach(function (side) { if (side) visit(side.block); });
-    (b.shots || []).forEach(function (s) { if (s) { visit(s.after); visit(s.before); } });
-  }
-  (blocks || []).forEach(visit);
-  return found;
 }
 
 /** A stage's `parts` message joined to the `marks` of its block as stored:

@@ -7,7 +7,7 @@ import { createBoard, addRound, amendRound, applySubmit } from '../src/board.mjs
 import { buildRoundPushPayload } from '../src/server.mjs';
 import { renderBoardPage } from '../src/render.mjs';
 import { StandInEvent } from './dom-stand-in.mjs';
-import { check, finish, pageHarness } from './support.mjs';
+import { check, finish, flush, pageHarness } from './support.mjs';
 import { goBlocks, landingBlocks } from './fixtures/kit-pages.mjs';
 
 const { loadBoard, loadBoardWithEventSource, enableCommentMode } = await pageHarness();
@@ -171,6 +171,21 @@ check('Show asks for the full screen, and leaving that by the browser\'s own way
   assert.deepEqual([p.on(), p.document.fullscreenElement], [false, null], 'and leaving Show leaves it');
 });
 
+await check('Show stands over the window where the browser refuses the full screen, now or a moment later', async () => {
+  for (const refuse of [() => { throw new TypeError('Permissions check failed'); }, () => Promise.reject(new TypeError('fullscreen error'))]) {
+    const p = open(boardOf(goPage(), 'go'), { y: 700 });
+    p.document.documentElement.requestFullscreen = refuse;
+    p.click(p.button);
+    await flush(1);
+    assert.deepEqual([p.on(), p.seen()], [true, ['The idea', 'The idea']]);
+    p.press('ArrowRight');
+    assert.equal(p.now(), 'What happens today');
+    p.window.pageYOffset = 0;
+    p.press('Escape');
+    assert.deepEqual([p.on(), p.window.pageYOffset], [false, 700]);
+  }
+});
+
 check('an amend and a new round arriving leave Show open on its part, and a fresh stage is told its step', () => {
   const board = boardOf(goPage(), 'go');
   const p = open(board, { y: 40 });
@@ -198,6 +213,19 @@ check('an amend and a new round arriving leave Show open on its part, and a fres
   p.location.hash = '#round:2';
   p.window.dispatchEvent(new StandInEvent('hashchange'));
   assert.equal(p.button.hidden, true, 'a round of questions has none');
+});
+
+check('an amend that names the page the other one leaves Show open, and the page is read again once it closes', () => {
+  const board = boardOf(goPage(), 'go');
+  const p = open(board);
+  let reads = 0;
+  p.location.reload = () => { reads++; };
+  p.click(p.button);
+  const { id, html, title } = board.blocks[0];
+  p.es.dispatch('round', JSON.stringify(buildRoundPushPayload(board, 1, 'amend', amendRound(board, { blocks: [{ id, kind: 'html', title, html, page: 'landing' }] }).blockIds)));
+  assert.deepEqual([p.on(), p.now(), reads], [true, 'The idea', 0]);
+  p.press('Escape');
+  assert.deepEqual([p.on(), reads], [false, 1]);
 });
 
 check('a round read as a go page only from its title has no Show', () => {
