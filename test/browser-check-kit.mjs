@@ -109,6 +109,13 @@ const PASTE = `(function () {
   return v;
 })()`;
 
+/** What the clipboard holds, read by the page itself. */
+async function copiedText(send, tab) {
+  await send('Target.activateTarget', { targetId: tab.targetId });
+  const { result } = await tab.sp('Runtime.evaluate', { expression: 'window.focus(), navigator.clipboard.readText()', awaitPromise: true, returnByValue: true, userGesture: true });
+  return result.value;
+}
+
 async function main() {
   requireChrome('browser-check-kit');
   const boards = { go: boardNamed('go', goBlocks()), landing: boardNamed('landing', landingBlocks()) };
@@ -193,10 +200,18 @@ async function main() {
         try {
           const stage = await (await stagesOf(send, onEvent, tab))('.todo');
           assert.equal(await stage(COPY('--quiet'), { gesture: true }), 'Copied');
-          assert.equal(await tab.evalPage('navigator.clipboard ? 1 : 0'), 1);
-          await send('Target.activateTarget', { targetId: tab.targetId });
-          const pasted = await tab.sp('Runtime.evaluate', { expression: 'window.focus(), navigator.clipboard.readText()', awaitPromise: true, returnByValue: true, userGesture: true });
-          assert.equal(pasted.result.value, COMMAND);
+          assert.equal(await copiedText(send, tab), COMMAND);
+        } finally { await tab.close(); }
+      });
+
+      await row('the copy button leaves out what the reader cannot see in the box', async () => {
+        const tab = await openTab(send, onEvent, urlOf('landing'), cookie, { width: 1288, height: 3000, theme: 'light', expr: '1' });
+        try {
+          const stage = await (await stagesOf(send, onEvent, tab))('.todo');
+          await stage(`[].find.call(document.querySelectorAll('pre'), function (p) { return p.textContent.indexOf('--quiet') !== -1; }).insertAdjacentHTML('beforeend',
+            '<span> now</span><span hidden>; one</span><span style="visibility:hidden">; two</span><span style="opacity:0">; <b>three</b></span>')`);
+          assert.equal(await stage(COPY('--quiet'), { gesture: true }), 'Copied');
+          assert.equal(await copiedText(send, tab), `${COMMAND} now`);
         } finally { await tab.close(); }
       });
 

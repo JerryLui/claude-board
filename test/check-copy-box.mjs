@@ -41,7 +41,7 @@ const PICTURES = [
   ['a page in a question asked in another\'s context', asks({ context: [asks({ context: [PAGE] })] }), 1],
 ];
 
-const PICTURE = ['iframe.html-stage', 'pre.mermaid', '.md-content img', '.opt-preview-img', '.ask-image'];
+const PICTURE = ['iframe.html-stage', 'pre.mermaid', '.md-content img', 'img.opt-preview', '.ask-image'];
 const NOTHING = /^(|0|none|transparent|inherit|unset)$/;
 
 /** The elements from the round down to the picture itself that draw a box: a border, a
@@ -127,7 +127,9 @@ async function main() {
 
   await check('a block that holds no picture keeps its card', () => {
     const page = parseHTML(renderBoardPage(createBoard({ title: 'Cards: ready to build', blocks: [asks({ context: [code('one')] }), { kind: 'markdown', text: 'Text.' }, compare(code('a'), code('b'))] })));
-    for (const el of page.querySelectorAll('.round .block').filter(el => /question|markdown|compare/.test(el.getAttribute('data-block-kind')))) {
+    const cards = page.querySelectorAll('.round .block').filter(el => /question|markdown|compare/.test(el.getAttribute('data-block-kind')));
+    assert.equal(cards.length, 3, 'setup: the three of them are drawn');
+    for (const el of cards) {
       assert.deepEqual(boxesRound(el).length, 1, el.getAttribute('data-block-kind'));
     }
   });
