@@ -209,7 +209,7 @@ async function main() {
           const find = await stagesOf(send, onEvent, tab);
           const inside = await settled(async () => (await find('.graph'))(GRAPHS), 'the graphs');
           assert.equal(inside.font, true);
-          assert.equal(inside.graphs[0].across, true);
+          assert.equal(inside.graphs[0].across, false, 'turned, beside the outline');
           assert.equal(await (await find('.fold'))(COPY('--quiet'), { gesture: true }), 'Copied');
         } finally { await tab.close(); rmSync(saved.dest, { recursive: true, force: true }); }
       });
