@@ -6597,6 +6597,11 @@ export const ui = `
   // Each round whether an amend made it a page of another kind than the one drawn: a go page's
   // Fire joined the questions, or the post named it. Its blocks alone do not redraw that.
   var recast = {};
+  function noteRecast(round, blocks) {
+    var section = roundSectionEl(round.n);
+    recast[round.n] = !!section && (askPage.asks(section) !== asksOnPages(round, blocks)
+      || section.getAttribute('data-page') !== (round.page || null));
+  }
 
   /** Reads the page again where that is the round on screen, which its address keeps, and what is
    * typed and picked there too (src/drafts.mjs); not while this tab alone holds some of it. Show
@@ -8516,8 +8521,7 @@ export const ui = `
           placed.push(blockEl);
         });
         placed.forEach(function (el) { renderMermaidBlocks(el); });
-        recast[data.round] = askPage.asks(roundSection) !== asksOnPages(roundEntry(data.round), board.blocks)
-          || roundSection.getAttribute('data-page') !== ((roundEntry(data.round) || {}).page || null);
+        if (roundEntry(data.round)) noteRecast(roundEntry(data.round), board.blocks);
       }
     }
 
@@ -8796,6 +8800,8 @@ export const ui = `
     // is the only place this tab hears of it, and a patch that changes no block
     // returns below without ever taking the fresh rounds.
     (fresh.rounds || []).forEach(function (r) { applyDeadline(r.n, r.awaitDeadline); });
+    // So does an amend that only named a round's page.
+    (fresh.rounds || []).forEach(function (r) { noteRecast(r, fresh.blocks); });
     // Ahead of the patch's own early return (that return is what swallowed this)
     // and after computeBoardPatch has read the OLD board -- see the two functions
     // just above.
@@ -8804,7 +8810,7 @@ export const ui = `
     var nowSent = patch.roundsNowSent.concat(roundsSentElsewhere(fresh));
     // Nothing to draw, but the board read is the tab's from here: one that kept its
     // own copy would differ from the daemon's version on every later connect.
-    if (!patch.addedBlockIds.length && !patch.changedBlockIds.length && !nowSent.length) { board = fresh; return; }
+    if (!patch.addedBlockIds.length && !patch.changedBlockIds.length && !nowSent.length) { board = fresh; readRecast(); return; }
     lensClose(); // see applyRoundPush above -- after the no-op early return, not before
 
     var roundOf = {};
