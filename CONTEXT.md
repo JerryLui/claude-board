@@ -155,7 +155,8 @@ hint (names the per-option text this product deleted), cue (ADR 20 spends it on 
 naming).
 
 **Block**: the atomic piece of a board — markdown, code, mermaid, html, compare, strip, or question.
-Everything a board shows is one, drawn as a titled card. _Avoid_: section, element, card (the
+Everything a board shows is one, drawn as a titled card, save in a Named round and for the question on
+a Question page. _Avoid_: section, element, card (the
 look, not the thing).
 
 **Card fields**: the optional title, status chip, one-line summary and folded details any Block
@@ -220,10 +221,11 @@ _Avoid_: tab, preview.
 field; never an option. _Avoid_: before (a Strip's or a comparison's), current design.
 
 **Fold**: a prose item clipped at about a dozen lines under a fade, opened in place by Show
-the rest — per item, wherever the item sits, decided by a count of its source. A Stage outside a
-page board, a variant option or a Question page's pane folds too, past 600px: it scrolls inside at that height, and
-Show full height under the frame opens it in place. A code
-excerpt keeps its own scroll box, and a diagram does not fold. _Avoid_: collapse, truncate, clamp.
+the rest — per item, decided by a count of its source. A Stage folds too, past 600px: it scrolls
+inside at that height, and Show full height under the frame opens it in place. Nothing folds in a
+Question page's pane, which a Stage fills and scrolls in, nor does a Named round's own text; and no
+Stage folds in a Named round, a Page board, a Strip or an option's card. A code excerpt keeps its own
+scroll box, and a diagram does not fold. _Avoid_: collapse, truncate, clamp.
 
 **Commentable**: carrying the comment control and the click-to-anchor gesture — only the
 rendered content kinds, `mermaid` and `html`, wherever they appear; `markdown` and `code` never
@@ -265,7 +267,8 @@ the whole window, one at a time, with the names of the others, the parts of the 
 comments. The same elements as on the page, never a copy. _Avoid_: lens, overlay, lightbox, viewer.
 
 **Pull-out**: the always-visible control in the top-right corner of a Stage or a diagram, its way to
-Full size. _Avoid_: expand pill, expand button, pop-out, corner button.
+Full size. A Page board, a Named round's own Stage and a Picture beside its question have none.
+_Avoid_: expand pill, expand button, pop-out, corner button.
 
 **Packet**: what `ask` returns when a round closes — the round's answers, its comments, and a
 status. _Avoid_: response, result, reply.

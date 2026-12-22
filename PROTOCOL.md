@@ -26,6 +26,7 @@ packet's `resolved`, redundant beside `lost`) is the shape of that exception.
 | `src/picture-link.mjs` | one picture's address on its board's page, and the page's half that shows what it names, in its place |
 | `src/round-name.mjs` | `nameOfRound`: whether a round is a go page or a landing, by the name its post gave it or, without one, by what it asks and how its title ends. Pure and self-contained, so a page's script can carry it |
 | `src/mission-pages.mjs` | what each round holds by name (pictures, parts, how it stands) for the board summaries, and `missionPages`: a mission's go page, landings, pictures, questions and rounds over every board it links. Pure |
+| `src/outline.mjs` | the outline beside a board's page and a front page: `outlineModel` over a mission's view and its pages, `outlineMarkup`, and `makeOutline`, its half in the page, which follows the reader and reads it again |
 | `src/markdown.mjs` | markdown -> HTML + anchor extraction; runs in node and in the browser |
 | `src/anchor.mjs` | element-level (`dom`/`mermaid`) anchor path and hint logic, pure. `src/ui.mjs` carries a duplicate as plain functions, since the served page has no import graph at runtime |
 | `src/resolve.mjs` | content-by-reference resolution and sha snapshotting |
@@ -47,6 +48,10 @@ packet's `resolved`, redundant beside `lost`) is the shape of that exception.
 | `src/away.mjs` | the away setting: reading, writing and removing its file, and the one name it holds |
 | `src/signin-link.mjs` | the sign-in link: its store, the checks on what it may start, the detached start, its two pages |
 | `src/ui.mjs` | client-side script for the board page, exported as a string |
+| `src/question-page.mjs` | a round that asks, one question at a time with its pictures beside it ("A round that asks"): which rounds do, what the pictures are, the layout and its page script |
+| `src/drafts.mjs` | the browser's own copy of what is made on a round and not sent ("Unsent answers") |
+| `src/came-from.mjs` | the address a tab was on before this page, which a Send goes back to |
+| `src/copy.mjs` | the copy button on a code block, a code fence and a command to run: its markup and the page's half of it |
 | `src/styles.mjs` | page CSS, exported as a string |
 | `src/kit.mjs` | the page kit: the colours, type, marks, copy buttons and graph style of a named round's stages ("The page kit"), and the keys a stage may send |
 | `src/stage-marks.mjs` | what a stage names in its own html (parts, Show steps, figures, graphs), read from the stored page, and the join of a stage's reported positions to those names |
@@ -2008,7 +2013,8 @@ Mission = {
 ```
 
 **A view is what every read answers**: the stored record, its `prs` read through the facts, plus
-fields derived on each read and never stored. `view` is the column the mission shows in:
+fields derived on each read and never stored. `view` is where the mission stands (CONTEXT.md
+"Mission state"), which places it on Flow and Boards:
 `released` while stored released; else `waiting` while it is retired (its `retiredAt` parses,
 ADR 147), whatever its rounds, its session or its `waitingOn`; else `needs-you` when a linked
 board's newest round is open and asks a question or was minted awaited (a lapsed wait still counts; an older round left open does
@@ -2028,8 +2034,10 @@ lists the session's `id` in another live process is not gone: the session runs o
 no launch made). `asking` is whether `view` is `needs-you` by a session's newest round that no hand-over reopened, that session
 waiting on the PM, or by a step waiting by its link, so that work holds no working slot; it is `false` where only a reopened round holds the mission there, behind a
 later round or still its session's newest, its session working on (ADR 155). `waiting` is the
-round the card opens, `{ board, round, postedAt }` by board id, round number and posting time, the
-newest round that holds the mission at needs you, else `null`. `listedAt` is that snapshot's time while it lists the bound session, else `null`.
+newest round that holds the mission at needs you, `{ board, round, postedAt }` by board id, round
+number and posting time, else `null`; a newer one than before is a new question to the notification
+(ADR 128). Opening the mission goes to the one of those rounds that has waited longest
+(`GET /track/:key`). `listedAt` is that snapshot's time while it lists the bound session, else `null`.
 `running` is `{ agents, commands }`, what the bound session left running, while the snapshot lists it
 `idle`, else `null`: a session in its turn, blocked, gone, parked or stalled, a retired work, or
 nothing running.
@@ -2836,9 +2844,10 @@ two matching reports.
 
 It is stage-authored like every other field, so the parent (`handleStageHeight` and
 `applyStageHeight`, `src/ui.mjs`) drops a non-finite or non-positive value and caps the rest at
-`STAGE_TRAVEL_CAP` (30,000) before applying its own rules (ADR 119). They apply to every stage
-outside a page board: top level, in a compare side, in a question's context and in a variant
-option. A page board's stage keeps its full-window box and no report is applied to it (ADR 33).
+`STAGE_TRAVEL_CAP` (30,000) before applying its own rules (ADR 119). They apply to every stage in a
+page's flow: top level, in a compare side, in a question's context and in a variant option. Two
+stages have a box no report moves: a page board's, which is the window (ADR 33), and one in a
+question's pane, which is the pane: it scrolls inside, with no fold and no bar (ADR 174).
 
 - **Placeholder.** Until its first report a stage holds 320px (`STAGE_HEIGHT_FLOOR`, the
   `.html-stage` starting height). A board opened in a background tab gets no report until the
@@ -2876,8 +2885,8 @@ for.
 
 No stage reports a width: a frame is as wide as the box it sits in. The board's shell runs as
 wide as the window, up to 2560px (`.board-shell`, `src/styles.mjs`), and from a 1440px window
-every card under its header sits in one 1100px column centred on the window, the window either
-side plain page (ADR 138); below 1440px every card takes the shell's width. A top-level stage,
+every card under its header sits in one 1100px column centred in the room the outline leaves, plain
+page either side of it (ADR 138); below 1440px every card takes the shell's width. A top-level stage,
 diagram or compare spans its card less the card's padding, and so does a stage in the context of a
 question in a page's flow, since a question carrying one lays out in one column (ADR 26). A question on
 a page of its own keeps none of this: its pictures fill the pane beside it ("A round that asks"
@@ -2920,7 +2929,7 @@ the report the stage otherwise sends unasked. Inbound `scroll` is sent only as a
 document itself. Both directions aim at whichever element most recently identified itself as the
 scroller, never at the document by assumption.
 
-`scrollBy` exists because a variant option's stage is the one surface where the reviewer's own
+`scrollBy` exists because a variant option's card is the one surface where the reviewer's own
 wheel can never reach the mock: the frame is `pointer-events: none` inside a `.choice-variant`
 card, so the gesture lands on the card in the parent document, which cannot scroll an
 opaque-origin document either. The parent forwards the notch instead — sent only while the stage
@@ -2932,8 +2941,9 @@ delta whichever unit the wheel reported, and it applies `behavior: 'auto'` — o
 already the reader's granularity.
 
 Forwarding a notch is not a hole in the rule above it: no pointer event reaches the stage, so
-this adds no path from a stage to its own selection, and full size, opened by the stage's
-Pull-out (ADR 120), remains the only place a variant's stage becomes genuinely live.
+this adds no path from a stage to its own selection. A card's stage becomes live at full size,
+opened by its Pull-out (ADR 120). In a question's pane an option's stage is live where it stands,
+with no card round it to pick (ADR 174).
 
 The hover stylesheet is injected lazily, the first time `commentMode` turns true. A read-only
 archive never sends `commentMode: true` (`setCommentMode` refuses to enable comment mode when
@@ -3123,9 +3133,10 @@ stage that fetches it structurally holds no credential; see `src/server.mjs`'s
 ### There is no `select` message, deliberately
 
 No message on this channel selects an option: a `select`-shaped message from a live,
-correctly-addressed stage is inert because no handler is left to act on it, and an `html` option's
-frame renders `pointer-events: none` inside its `.choice-variant` card so a real click over the
-visible mock lands on the card in the parent document instead. Why the message was deleted rather
+correctly-addressed stage is inert because no handler is left to act on it. In a page's flow an `html`
+option's frame renders `pointer-events: none` inside its `.choice-variant` card, so a real click over
+the visible mock lands on the card in the parent document instead; in a question's pane and at full
+size the frame is live, and only the board's own button picks. Why the message was deleted rather
 than guarded: `ADR.md` entry 78.
 
 ### Origin validation
@@ -3524,7 +3535,7 @@ A served board page saves two kinds of file, both made in the tab (`src/ui.mjs`,
 in `src/round-export.mjs`). A `file://` archive saves neither: its controls are hidden and off.
 
 **A round's file** is what Download round saves on a question round or a named one, sent or not,
-and what Pull-out's Download saves for one board diagram. It is a copy of the round as drawn: the
+and what Download saves for one board diagram at full size. It is a copy of the round as drawn: the
 decisions table, every question after the other with its answer, the pick marked and each picture
 under its name (`today` among them), each diagram as SVG, each image as a `data:` URL, and each
 mock inside the round as a still copy, its `srcdoc` with every script, inline handler and
@@ -3550,7 +3561,7 @@ disk it holds every round, under the outline of its own rounds: no other board o
 front page, no Flow. Questions step, pictures open at full size and Show runs as on the board;
 nothing can be answered, and nothing is read from the daemon or any host.
 
-**A mock's own file** is what Pull-out's Download saves for one mock (an `html` block, wherever
+**A mock's own file** is what Download saves for one mock at full size (an `html` block, wherever
 it sits in a round), and what Download round saves for a round drawn full page, which is one
 mock. It is the mock's page, not a copy of the board's:
 

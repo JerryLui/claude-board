@@ -44,8 +44,8 @@ was the only link between sessions, carrying merge orders and approvals across b
 A **local review service**: one always-on UI daemon on this machine, plus a thin MCP server every
 Claude Code session speaks to. The agent hands the daemon a **board** — an ordered list of blocks,
 some rendered content, some questions — and blocks on the answer. A browser page opens. The
-reviewer sees every question of the round with its real context beside it, answers them in any order,
-comments on any block, and submits once. The tool call returns the whole packet as structured data.
+reviewer sees the round's questions one at a time, each with its real context beside it, answers them
+in any order, comments on any mock or diagram, and submits once. The tool call returns the whole packet as structured data.
 
 Two modes, one primitive. A **question board**'s blocks are questions, replacing the
 `AskUserQuestion` loop for anything wider than a couple of questions. An **artifact review**'s
@@ -324,8 +324,10 @@ this reversed the earlier "markdown is never capped" rule once a question's cont
 carrying whole spec sections beside a short explainer. Rejected there: scroll-in-place for prose (a
 reader loses the page's own scroll inside the item) and folding a diagram or a mock under a fade
 (cut in half, unreadable). A mock later got a fold of its own that scrolls instead of clipping
-(below); a diagram still does not fold. Mermaid gets a lens instead, because a scaled-down diagram
-is unreadable rather than merely long. (The first draft justified the code cap by "`.html-stage`
+(below); a diagram still does not fold. It gets a zoom at full size instead, because a scaled-down
+diagram is unreadable rather than merely long. Neither a named round's own text nor a text beside
+its question folds: the one is a page to read through (entry 171), the other has a pane that scrolls
+(entry 174). (The first draft justified the code cap by "`.html-stage`
 is already capped", which was false then: it was FLOORED at 320px. Only the supporting claim was
 wrong.)
 
@@ -348,27 +350,33 @@ deferred.
 and only making it clickable (preserves exactly the ambiguity that prompted this) and a per-round
 chip switcher (honest and scalable, but pointless on a single-round board). Position is read off
 an IntersectionObserver rather than a scroll handler, and clicking jumps to the round that still
-needs an answer, because the badge's job is "take me to the thing that needs an answer".
+needs an answer, because the badge's job is "take me to the thing that needs an answer". [The badge is
+gone: an outline names every round, the ones that wait in amber (entry 173).]
 
-**Mermaid gets a lens, and it is commentable.** Commenting from inside the lens is the point, not
-a bonus: a diagram big enough to need zooming is exactly the one you cannot comment on accurately
-at inline scale. A lens comment is the same comment as an inline one, so it pins on the inline
-diagram after Send. Rejected: a separate overlay recomputed on every pointer move (the
-scroll-tracking cost just avoided on code blocks) and letting pins scale with the diagram (buries
-the node under its own pin at high zoom). Two traps the lens inherits from `/explain`'s — a cloned
-SVG duplicating element ids, and pointer capture retargeting the click — are in `QUIRKS.md`.
+**A diagram zooms and pans at full size, and is commentable there.** Commenting while zoomed in is
+the point, not a bonus: a diagram big enough to need zooming is exactly the one you cannot comment
+on accurately at inline scale. It is the same comment as an inline one, so it pins on the inline
+diagram after Send. The zoom (the lens, in the code) first had a window of its own; it is now a
+layer over the diagram where that stands at full size (entry 181), a clone of its drawing. Rejected:
+a separate overlay recomputed on every pointer move (the scroll-tracking cost just avoided on code
+blocks) and letting pins scale with the diagram (buries the node under its own pin at high zoom).
+Two traps it inherits from `/explain`'s — a cloned SVG duplicating element ids, and pointer capture
+retargeting the click — are in `QUIRKS.md`.
 
-**A stage fits its content, and folds past 600px by scrolling, not clipping** (ADR 119). Every
-stage outside a page board takes its reported height up to 600px, the rendered-variant cap it
-already had; past that it stays 600px tall and scrolls inside, and Show full height in a bar under
-the frame grows it in place to the whole artifact, with Show less folding it back. It replaced a
-fixed 320px box with inner scrollbars and a drag grip, through which a mock inside a question was
-judged as if through a keyhole. Rejected: always full height (a long mock pushes the options a
-screen down), keeping the box and relying on the lens alone, and clipping under a fade the way prose
-folds, which breaks in-page links, keyboard focus and fixed footers inside the mock unless each
-gets its own handling. Top-level stages fold too, one rule as prose folds everywhere; a variant
-option keeps its clip with no bar, since a click on its card picks it. Four rules came out of a
-red-team round, each against a mock that sizes itself from its own frame:
+**A stage in a card fits its content, and folds past 600px by scrolling, not clipping** (ADR 119).
+It takes its reported height up to 600px, the rendered-variant cap it already had; past that it
+stays 600px tall and scrolls inside, and Show full height in a bar under the frame grows it in place
+to the whole artifact, with Show less folding it back. It replaced a fixed 320px box with inner
+scrollbars and a drag grip, through which a mock inside a question was judged as if through a
+keyhole. Rejected: always full height (a long mock pushes the options a screen down), keeping the
+box and relying on the lens alone, and clipping under a fade the way prose folds, which breaks
+in-page links, keyboard focus and fixed footers inside the mock unless each gets its own handling.
+Top-level stages fold too, one rule for every card; a variant option keeps its clip with no bar,
+since a click on its card picks it. Where there is no card there is no fold: a named round's stage
+and a strip's screen are drawn whole at any height, so the page has one scroll (entries 171, 163),
+and a mock beside its question fills the pane and scrolls inside it, the question staying in view
+(entry 174). Four rules came out of a red-team round, each against a mock that sizes itself from its
+own frame:
 
 - **An open is a one-time snapshot**, capped at 30,000px. A mock sized in viewport units grows with
   the frame it is measured in, so an open that followed its reports would never stop growing.
@@ -398,11 +406,12 @@ comment target, and it stays live on a sent round and in an archive,
 since opening a mock to read it is not an answer. Rejected: a corner button on stages only, on
 context stages only, and opening the stage in a new browser tab, which needs a new daemon address
 serving agent HTML and a security round of its own. The cost is the corner itself: the control
-covers the artifact's own top-right corner. A page board and a block that failed to render carry
-none.
+covers the artifact's own top-right corner. A page board, a named round's own stages, which are the
+page, and a block that failed to render carry none; beside a question the Full size button over the
+pictures does its work, so the shown picture's corner stays clear.
 
 **A Pull-out on a held stage says on screen why nothing opened**, which follows from ADR 120's
-always-visible control meeting ADR 122's held frame: such a frame has no stage to copy until a
+always-visible control meeting ADR 122's held frame: such a frame has no stage to show until a
 fill lands it, so a press opens nothing, and a reason given only in a tooltip is one a reader who
 clicks never sees. The control's `title`/`aria-label` say it, and so does a note in the board's
 own document, over the frame's corner, left of the button: "This stage is still loading. Open it
@@ -410,8 +419,8 @@ full size once it shows." while the fill the press started or joined is out, or 
 not load. Press again to retry, or reload the page." once that fill settles with the frame still
 held. The note is `aria-hidden`, since the control's label carries the same words. A round push
 that keeps the frame keeps the note and the control's words, and any fill that puts the stage
-into the frame takes the note away and gives the control back its own words, so the Lens never
-opens beside a note about a stage that already loaded.
+into the frame takes the note away and gives the control back its own words, so no stage that
+already loaded stands beside a note saying it did not.
 
 **References may resolve inside a configured allowlist as well as `cwd`.** `cwd` confinement alone
 means a session can never render the skill, command or agent file it is discussing, a real and
@@ -443,7 +452,8 @@ a question's context stays bare prose in the panel; a titled one there wears the
 smaller scale. The look is the evidence card's, made the board's own so an evidence page is built
 from ordinary blocks and the two cannot drift (ADR 132 gives every block the fields). Rejected:
 flat sections, text set on the page with no card, which leaves two kinds of block. A round its post
-named a go page or a landing is the one exception, a page rather than a set of blocks (ADR 171).
+named a go page or a landing is one exception, a page rather than a set of blocks (ADR 171); a question
+on a page of its own is the other, standing on the page with its pictures beside it (ADR 174).
 
 **Cards in Linear's density, at every width** (ADR 138). A round page's cards share the home
 page's density: 13px card text, 14 by 16 padding, 8px corners (`--r-card`) and 8px between cards;
@@ -451,8 +461,8 @@ a card's title 13px semibold and a nested title 12.5px; the board's title 20px s
 option 13px with its description 12px; markdown headings 16, 14.5 and 13px.
 
 **From a 1440px window, one centred 1100px column** (ADR 138). Every card on a board page, the
-board's title and its meta line sit in one 1100px column (`--round-column`), centred on the window
-with `margin-inline: auto`, and the window either side is plain page; the send bar keeps the same
+board's title and its meta line sit in one 1100px column (`--round-column`), centred in the room the
+outline leaves with `margin-inline: auto`, and either side of it is plain page; the send bar keeps the same
 edges. The header keeps the shell's width, up to 2560px, so its mark, buttons, wash and condensed
 pill stay where they were; only its title block moves onto the column, by a margin that rides the
 condense down to nothing. At 1440px the header's buttons narrow the title box to about 1011px, its
@@ -534,7 +544,8 @@ reads, an unstyled link stays the dark scheme's `#9e9eff` at 1.40:1, and form co
 a light surface). A dark artboard under a dark board is the other way to settle it and a different
 product, not chosen here. The cost: `prefers-color-scheme` inside a stage reads light whatever the
 board's theme, and a template with a dark palette of its own declares `color-scheme: dark` itself.
-The Lens's copy is sent no theme at all. `PROTOCOL.md` "The theme a stage is told" has the rest.
+A named round's own page has no artboard: it stands on the board's ground in the kit's colours for
+either theme (entry 171). `PROTOCOL.md` "The theme a stage is told" has the rest.
 
 **Mermaid is re-initialized and re-run on every switch, then pins are re-wired**, so the
 client script's duplicated palette becomes theme-derived rather than a second source of truth. Pin
@@ -745,7 +756,8 @@ board, where an artifact wants the viewport, and it would have been cheaper to s
 page board condensing while an ordinary board sat static reads as two designs in one product: the
 same chrome behaving by two rules depending on what the caller happened to pass. Uniform behaviour
 costs an ordinary board a reserved flow box for the header, which is the price recorded on the
-entry, and buys one header rather than two.
+entry, and buys one header rather than two. [A question page has since left this rule: its header
+stands in the page, and what stays in view is its bar of steps (entry 174).]
 
 **Why the ramp replaced a boolean flipped at 24px.** A reader resting on that offset flapped the
 entire header on and off, and it could not be animated away: `left: 0; right: 0` to `left: 50%;
