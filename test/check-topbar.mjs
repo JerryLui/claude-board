@@ -133,6 +133,8 @@ async function main() {
       assert.deepEqual(await counts(), [0, 0]);
       const steps = [
         ['a mission a live session works on is active', () => mission('WORKS', {}, { pid: process.pid, id: 'sess-works' }), [0, 1]],
+        ['one stored waiting is not, until agents of its session run', () => mission('WORKS', { state: 'waiting' }), [0, 0]],
+        ['then it is, its session\'s own turn over', () => list(session('sess-works', { pid: process.pid, procStart: start, status: 'idle', running: { agents: 2, commands: 0 } })), [0, 1]],
         ['one whose session is gone, or that no session holds, is not', async () => { await mission('GONE', {}, { pid: await deadPid() }); await mission('HELD_BY_NONE'); }, [0, 1]],
         ['a question on a board outside any mission', () => postBoard(port, SECRET, { title: 'Gamma session', blocks: [QUESTION('G?')], cwd: projectFor(workDir, 'gamma'), wait: true }), [1, 1]],
         ['a mission that waits on the PM, no longer active', () => postBoard(port, SECRET, { title: 'Works asks', mission: 'WORKS', blocks: [QUESTION('Which?')], wait: true }), [2, 0]],

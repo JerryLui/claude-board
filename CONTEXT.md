@@ -388,7 +388,8 @@ session's last act, shows in its own column with what it waits for, or under nee
 Parked while a round it left waits on the person; it never reads stalled. A Step not done is open
 work: the Master Chief retires no Mission holding one, and the board lists and keeps one a person
 retired. A Hand-started work reads needs you while a round of its waits on the person, else its
-stored state while its session runs; parked, never stalled, once that session has ended or, working,
+stored state while its session runs, working in place of waiting while Agents or commands that
+session started still run, as on any Mission; parked, never stalled, once that session has ended or, working,
 gone silent with a Step left; released, and off the page, once no Step is left, whatever its
 session does.
 _Avoid_: status (collides with the Packet's), phase (grill, direct or landing), column, landed
@@ -448,7 +449,7 @@ that work's Mission card, never a Tab card, while that work is on the Missions v
 Stop, when it is a background job with no process, tied to no Mission and blocked on nothing the
 person clears (a usage limit, a browser sign-in or a question it still holds for the person), leaving 24 hours after its last activity;
 else in Needs you while a round it posted waits on the person or it is blocked, else Working
-while busy, else Waiting with "your turn". It is a Mission card in shape, as tall as its text and its long fields cut short
+while busy or while agents or commands it started run, else Waiting with "your turn". It is a Mission card in shape, as tall as its text and its long fields cut short
 under the same fold; while rounds it posted wait on the person, the whole card opens the first. It takes Orders like a Mission's card and counts toward no launch cap. A session a Mission
 holds is that Mission's card, never a Tab card, and a blocked background job left by a session
 whose every Mission is Released or held by another session is no card. _Avoid_: session card, tab
@@ -485,7 +486,8 @@ writes. A wait naming a Step that does not exist, or one that loops back to itse
 link and is never refused. A Step reads on the person, yellow, only while there is something to
 open: a round of its Mission waiting on the person while it is the person's current Step, or its
 link, wherever it sits; a retired Mission's never. The person's current Step with neither reads
-the session: Agent preparing it while busy, Queued, Agent idle while open, else No agent on it.
+the session: Agent preparing it while busy, or what still runs ("3 agents at work") once its turn is
+over with agents or commands of its own running, Queued, Agent idle while open, else No agent on it.
 A retired Mission's current Step reads No agent on it whoever holds it. Every later Step is grey
 whoever holds it. _Avoid_: stage, task, phase (grill, direct or landing),
 milestone.
