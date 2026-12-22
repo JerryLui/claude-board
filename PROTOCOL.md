@@ -980,7 +980,8 @@ GET  /api/waiting                   every round in the store with an OPEN WAIT (
                                     the missions working, for the
                                     Status item's missions row. `onYou` counts what only the
                                     PM can move and `active` the missions a live session
-                                    works on, for the home views' top bar (`src/topbar.mjs`).
+                                    works on, for the home views' top bar (`src/topbar.mjs`);
+                                    Flow counts them off its own `GET /api/missions`.
                                     All three are absent when the missions read fails, which
                                     never fails the list
 GET  /api/events                    SSE: the daemon-wide stream -- timer, settings,
