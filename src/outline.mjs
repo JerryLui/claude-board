@@ -227,15 +227,17 @@ export const outlineBootScript = `(function () {
  *   `picture` pressed there (`pictureKey`); neither on a page that is no board;
  * - `leaving()`: a page of another board is about to open in this tab;
  * - `spots()`: the parts of the page on screen that can be placed now, in order,
- *   `[{ name, top }]` in window coordinates; `clear()`: how far under the window's top a part
+ *   `[{ name, top }]` in window coordinates, or `{ name, show }` for one on a step of the page
+ *   that is not on screen, which `show()` brings there; `clear()`: how far under the window's top a part
  *   lands; `scrollTo(top)`: brings that window coordinate there;
  * - `resized()`: the page's own width moved.
  *
  * Answers `show(n, waits)`, the page now shows round `n`, `waits(n)` whether one of its rounds
  * waits by the page's own account; `refresh()`, read it again;
  * `take(markup)`, draw what was read; `shrink(on)`, the page on
- * screen wants the room (or no longer does), which leaves the reader's kept choice alone; and
- * `placed()`, the parts on screen moved. */
+ * screen wants the room (or no longer does), which leaves the reader's kept choice alone;
+ * `placed()`, the parts on screen moved; and `stepped()`, the reader went to another step of a
+ * page that asks. */
 export function makeOutline(opts) {
   var aside = document.querySelector('aside.outline');
   var shade = document.querySelector('div.outline-shade');
@@ -349,7 +351,7 @@ export function makeOutline(opts) {
     if (!buttons.length) return;
     var line = opts.clear() + 52;
     var on = null;
-    var spots = opts.spots();
+    var spots = opts.spots().filter(function (s) { return !s.show; });
     spots.forEach(function (s) { if (s.top <= line) on = plain(s.name); });
     var end = window.innerHeight + window.pageYOffset >= root.scrollHeight - 4;
     if (end && window.pageYOffset > 0 && spots.length) on = plain(spots[spots.length - 1].name);
@@ -363,13 +365,20 @@ export function makeOutline(opts) {
 
   /** Goes to part `name`; a page still loading is gone to once it says where the part is. */
   function toPart(name) {
-    var spot = opts.spots().filter(function (s) { return plain(s.name) === name; })[0];
+    function find() { return opts.spots().filter(function (s) { return plain(s.name) === name; })[0]; }
+    var spot = find();
+    if (spot && spot.show) { spot.show(); spot = find(); }
     wanted = spot ? null : name;
     if (spot) opts.scrollTo(spot.top);
   }
 
   function placed() {
     if (wanted) toPart(wanted);
+    spy();
+  }
+
+  function stepped() {
+    wanted = null;
     spy();
   }
 
@@ -526,5 +535,5 @@ export function makeOutline(opts) {
     window.addEventListener('resize', later);
   }
 
-  return { show: show, refresh: refresh, take: take, shrink: shrink, placed: placed };
+  return { show: show, refresh: refresh, take: take, shrink: shrink, placed: placed, stepped: stepped };
 }
