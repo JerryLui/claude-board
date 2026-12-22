@@ -386,6 +386,19 @@ async function main() {
       });
     });
 
+    await check('with several rounds waiting, a card\'s Answer opens the one that has waited longest, as opening the mission does, at its Fire or Merge question when it holds one', async () => {
+      await mission('ASKS_TWICE');
+      const rounds = [];
+      for (const [title, action] of [['The older', 'fire'], ['The newer', 'merge']]) {
+        rounds.push(await board({ title, mission: 'ASKS_TWICE', blocks: [ASK('Yes?', { action })] }));
+      }
+      const { missions } = JSON.parse((await get('/api/missions')).body);
+      assert.equal(missions.find(m => m.key === 'ASKS_TWICE').waiting.board, rounds[1].boardId, 'setup: the newer round is the one the mission reads as waiting on');
+      const question = readBoard(rounds[0].boardId, home).blocks.find(b => b.action === 'fire').id;
+      assert.equal((await get('/track/ASKS_TWICE')).headers.location, `/b/${rounds[0].boardId}#round:1`);
+      await bothPaints(doc => assert.deepEqual(rowsIn(cardOf(doc, 'mission', 'data-key', 'ASKS_TWICE')).map(([, buttons]) => buttons), [[['Answer', `/b/${rounds[0].boardId}#question:1:${question}`]]]));
+    });
+
     await check('a question an agent still waits on, on a released mission\'s board or a deleted one\'s, is on the PM; a retired mission\'s is not', async () => {
       const boards = {};
       for (const key of ['FINISHED', 'DELETED', 'CLOSED']) {

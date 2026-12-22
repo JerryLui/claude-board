@@ -2081,7 +2081,9 @@ Each view here also carries where its pages are, off its boards' rounds, and wit
 
 ```
 pages = { go, landing,             // `/b/<board>#round:<n>` of its go page and latest landing, else null
-          landings }               // how many landings it has
+          landings,                // how many landings it has
+          opens }                  // { board, round } opening the mission goes to, the round that has
+                                   // waited longest on the PM; null while it waits on none
 marks = [ { name: 'Questions' | 'Go page' | 'Build' | 'Landing',
             state: 'done' | 'lit' | 'to-come' } ]   // the last two alone when it began at its build
 ```
@@ -3246,7 +3248,18 @@ page) or `verdicts` (a landing), or nothing.
 ```
 
 **A part** is any other section: `<section class="part" data-part="…">`, holding one or more
-`data-bit` elements that each open on an `<h2>`. `sub` is the quiet line under a heading.
+`data-bit` elements that each open on an `<h2>`. `sub` is the quiet line under a heading. Parts that
+follow one another belong in one `html` block: the kit closes the space between two only inside one.
+
+**Words nobody sees** go in a `spoken` span: a screen reader says them, and a comment on the element
+is named by them, so a line can carry what it answers without drawing it. Put it first, with the
+space after it inside.
+
+```html
+<ul class="picks">
+  <li><span class="spoken">Settled B2, ask 14: </span>A set-aside book is listed under its shelf.</li>
+</ul>
+```
 
 **Examples.** `cards` numbers itself. `result` carries the verdict dot: `good`, `warn`, `bad`, or none
 of them for one not shown. `proof` is what a run printed, `<b>` for what happened and `<i>` for what
@@ -3293,18 +3306,20 @@ built, side by side.
 ```
 
 **Under the hood** is the dark band. `head` sets its heading beside the `key`, whose marks are `new`,
-`changed`, `stop` and, with no class, as today. An `<h3>` that opens a step is the step's heading.
+`changed`, `removed`, `stop` and, with no class, as today. `removed` is what goes away, a dashed red
+outline on a node, a part and the key alike; `stop` is where the work refuses. An `<h3>` that opens a step is the step's heading.
 
 ```html
 <section class="hood" data-part="Under the hood" data-hood>
   <div data-bit="How it works">
     <div class="head"><div><h2>Under the hood</h2><p class="sub">One paragraph.</p></div>
-      <ul class="key"><li class="new">New</li><li class="changed">Changed</li><li>As today</li></ul></div>
+      <ul class="key"><li class="new">New</li><li class="changed">Changed</li><li class="removed">Removed</li><li>As today</li></ul></div>
     <figure class="graph" aria-label="How a loan works. The check reads the shelf first.">
       <pre class="mermaid">flowchart LR
   ask[Ana asks] --> read[Read the shelf]:::changed
   read -->|lost| aside[Set aside]:::new
-  read -->|can't tell| stop[Refuse]:::stop</pre></figure>
+  read -->|can't tell| stop[Refuse]:::stop
+  stop --> hold[Lock the shelf]:::removed</pre></figure>
     <ol class="points"><li><b>The check</b> runs before every loan.</li></ol>
   </div>
   <div data-bit="What we change"><h3>What we change</h3> … </div>
@@ -3315,21 +3330,24 @@ built, side by side.
 figure **must carry an `aria-label`**: up to its first full stop that is the graph's name in the
 outline, in the list of pictures and on a comment, and a figure without one is listed in neither and
 commented on as Graph. The rest describes
-the graph to someone who cannot see it. A node takes `:::new`, `:::changed` or `:::stop`; no
+the graph to someone who cannot see it. A node takes `:::new`, `:::changed`, `:::removed` or `:::stop`; no
 `classDef` and no `style`. Escape `&` and `<` in the source as in any HTML. Whatever direction a
 `flowchart` names, it draws left to right from 720px of page width and top to bottom under it, its
-text never under 12px: one too wide shrinks to that, then a wide page tries top to bottom, then the
-picture alone scrolls. Any other mermaid drawing keeps its own layout under the last two rules. A
-source that cannot be drawn is shown as text, with a copy button.
+text never under 12px. One with no room across at full size is laid out again with narrower labels
+and gaps and shrunk to 12px at most, which takes 7 or 8 steps across a 1000px page; a longer one
+turns top to bottom, and only then does the picture scroll. Any other mermaid drawing keeps its own
+layout, shrinks to 12px and then scrolls. A source that cannot be drawn is shown as text, with a copy
+button.
 
-**What changes, per repo.** `new` and `changed` carry their marks; a part the check found otherwise
-adds a tag.
+**What changes, per repo.** `new`, `changed` and `removed` carry their marks; a part the check found
+otherwise adds a tag.
 
 ```html
 <div class="repos">
   <div><h4>shelf-service</h4><p>Keeps the shelves</p>
     <ul class="changes"><li class="new"><b>A set-aside list</b> (<code>aside.json</code>)</li>
-      <li class="changed"><b>The loan rule</b> <em class="tag warn">Built differently</em></li></ul></div>
+      <li class="changed"><b>The loan rule</b> <em class="tag warn">Built differently</em></li>
+      <li class="removed"><b>The shelf lock</b></li></ul></div>
 </div>
 ```
 

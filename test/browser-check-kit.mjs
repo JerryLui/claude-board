@@ -78,6 +78,7 @@ const GRAPHS = `(function () {
       var words = [].filter.call(svg.querySelectorAll('text, .nodeLabel, .edgeLabel p'), function (t) { return t.textContent.trim(); });
       var at = [].slice.call(svg.querySelectorAll('.node')).slice(0, 2).map(function (n) { var b = n.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; });
       return { flow: svg.classList.contains('flowchart'), text: Math.min.apply(null, words.map(function (t) { return parseFloat(getComputedStyle(t).fontSize) * scale; })),
+        spills: [].filter.call(svg.querySelectorAll('.node'), function (n) { var b = n.getBoundingClientRect(), l = n.querySelector('.nodeLabel'); l = l ? l.getBoundingClientRect() : b; return l.left < b.left - 1 || l.right > b.right + 1; }).length,
         across: at.length > 1 && Math.abs(at[1][0] - at[0][0]) > Math.abs(at[1][1] - at[0][1]), scrolls: box.scrollWidth > box.clientWidth + 1 };
     }) };
 })()`;
@@ -135,15 +136,56 @@ async function main() {
             }
             assert.equal(inside.wide, 0, 'a stage scrolls sideways');
             assert.equal(inside.font, true, 'Inter reached the frame');
-            for (const g of inside.graphs) assert.ok(g.text >= 11.99, `a graph's text draws at ${g.text}px`);
-            // The long one needs more than 1006px of page to run across at 12px, what a 1288px
-            // window leaves beside the outline, so up to there it turns.
-            assert.equal(inside.graphs[0].across, width >= 1600, `the long graph runs ${inside.graphs[0].across ? 'across' : 'down'}`);
+            for (const g of inside.graphs) {
+              assert.ok(g.text >= 11.99, `a graph's text draws at ${g.text}px`);
+              if (g.flow) assert.equal(g.spills, 0, 'a label stands wider than its node');
+            }
+            // Eight steps with a fork run across in the 1006px of page a 1288px window leaves
+            // beside the outline, and turn at 820px, too narrow for them at 12px.
+            assert.equal(inside.graphs[0].across, width >= 1288, `the long graph runs ${inside.graphs[0].across ? 'across' : 'down'}`);
             if (width >= 820) assert.equal(inside.graphs[0].scrolls, false, 'and fits');
             if (page === 'landing') assert.equal(inside.graphs[1].across, inside.width >= 720, 'a graph that fits turns at 720px, whatever its source says');
           } finally { await tab.close(); }
         });
       }
+
+      const SPACE = `(function () {
+        return [].slice.call(document.querySelectorAll('body > [data-part] + [data-part]')).map(function (el) { return parseFloat(getComputedStyle(el.previousElementSibling).paddingBottom) + parseFloat(getComputedStyle(el).paddingTop); });
+      })()`;
+      for (const [page, width, want] of [['go', 1288, [64, 60]], ['go', 390, [40, 60]], ['landing', 1288, [52, 52, 52]], ['landing', 390, [28, 36, 36]]]) {
+        await row(`${page}, ${width}px: parts that follow one another stand one space apart, not two`, async () => {
+          const tab = await openTab(send, onEvent, urlOf(page), cookie, { width, height: 900, theme: 'light', expr: '1' });
+          try {
+            assert.deepEqual(await (await (await stagesOf(send, onEvent, tab))('.hero'))(SPACE), want);
+          } finally { await tab.close(); }
+        });
+      }
+
+      await row('spoken words take no room on the page and name a comment on their line; what is removed wears a dashed outline', async () => {
+        const tab = await openTab(send, onEvent, urlOf('go'), cookie, { width: 1288, height: 6000, theme: 'light', expr: '1' });
+        try {
+          const find = await stagesOf(send, onEvent, tab);
+          const story = await find('.spoken');
+          assert.deepEqual(await story(`(function () { var el = document.querySelector('.spoken'), r = el.getBoundingClientRect(); return [r.width, r.height, getComputedStyle(el).clipPath, el.parentElement.innerText.indexOf('Settled B2')]; })()`), [1, 1, 'inset(50%)', 0]);
+          await tab.evalPage(`document.querySelector('#comment-mode-toggle').click()`);
+          await sleep(200);
+          await story(`document.querySelector('.spoken').parentElement.dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
+          await sleep(200);
+          assert.match(await tab.evalPage(`document.querySelector('.comment-form.open').closest('.block').querySelector('.comment-target').textContent`), /Settled B2, ask 14: A new shelf/);
+          const hood = await find('.graph');
+          await settled(() => hood(GRAPHS), 'the graphs');
+          assert.deepEqual(await hood(`(function () {
+            var red = getComputedStyle(document.querySelector('.hood')).getPropertyValue('--critical').trim(), probe = document.createElement('i');
+            probe.style.color = red;
+            document.body.appendChild(probe);
+            red = getComputedStyle(probe).color;
+            probe.remove();
+            var mark = function (s) { var cs = getComputedStyle(document.querySelector(s), '::before'); return [cs.borderTopStyle, cs.borderTopColor === red]; };
+            var node = getComputedStyle(document.querySelector('.kit-drawn .node.removed rect'));
+            return [mark('.key .removed'), mark('.changes .removed'), [node.strokeDasharray !== 'none', node.stroke === red]];
+          })()`), [['dashed', true], ['dashed', true], [true, true]]);
+        } finally { await tab.close(); }
+      });
 
       await row('the copy button copies the box\'s exact text in the frame', async () => {
         await send('Browser.grantPermissions', { permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] }).catch(() => {});
@@ -209,7 +251,7 @@ async function main() {
           const find = await stagesOf(send, onEvent, tab);
           const inside = await settled(async () => (await find('.graph'))(GRAPHS), 'the graphs');
           assert.equal(inside.font, true);
-          assert.equal(inside.graphs[0].across, false, 'turned, beside the outline');
+          assert.equal(inside.graphs[0].across, true);
           assert.equal(await (await find('.fold'))(COPY('--quiet'), { gesture: true }), 'Copied');
         } finally { await tab.close(); rmSync(saved.dest, { recursive: true, force: true }); }
       });

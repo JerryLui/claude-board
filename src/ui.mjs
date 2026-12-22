@@ -4441,7 +4441,20 @@ export const ui = `
   function refreshStrips() {
     var counts = commentCountsByBlock();
     qsa('.strip-viewing').forEach(function (strip) { drawStrip(strip, counts); });
+    groundStripBars();
   }
+
+  /** Marks each strip whose controls stand over its screen, stuck under the header. */
+  function groundStripBars() {
+    qsa('.strip-viewing').forEach(function (strip) {
+      var bar = strip.querySelector('.strip-bar');
+      var row = strip.querySelector('.strip-row');
+      if (!bar || !row) return;
+      strip.classList.toggle('strip-over', bar.getBoundingClientRect().bottom > row.getBoundingClientRect().top);
+    });
+  }
+  // Captured, since in Show the strip scrolls inside its own block, not the window.
+  document.addEventListener('scroll', groundStripBars, { capture: true, passive: true });
 
   function showStripShot(strip, at) {
     var count = qsa('.strip-shot', strip).length;
@@ -5148,7 +5161,7 @@ export const ui = `
     });
     qsa('details', copy).forEach(function (d) { d.setAttribute('open', ''); });
     qsa('.folded, .stage-folded, .stage-opened, .stage-scrolls, .strip-viewing, .strip-before-measuring', copy).forEach(function (el) {
-      el.classList.remove('folded', 'stage-folded', 'stage-opened', 'stage-scrolls', 'strip-viewing', 'strip-measuring', 'strip-before-measuring');
+      el.classList.remove('folded', 'stage-folded', 'stage-opened', 'stage-scrolls', 'strip-viewing', 'strip-over', 'strip-measuring', 'strip-before-measuring');
     });
     qsa('.note-field', copy).forEach(function (field) {
       if (!field.textContent.trim() && !field.querySelector('img')) field.remove();
