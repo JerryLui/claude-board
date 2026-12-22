@@ -13,7 +13,7 @@ import { STRANDED_BANNER, SUPPRESSED } from './board.mjs';
 import { roundIsAwaitedOpen, waitingRounds } from './badge.mjs';
 import { notifyRound, withdrawClickChild, CLICK_LIFETIME_MAX_MS } from './notify.mjs';
 import { readDoc as readPomodoroDoc, bannerLevel } from './pomodoro.mjs';
-import { folderName } from './indexpage.mjs';
+import { folderName } from './boards-list.mjs';
 
 /** How long a board has to go without being Attended before the daemon announces that a
  * round on it is Stranded (CONTEXT.md "Stranded"). Five seconds [was fifteen; narrowed

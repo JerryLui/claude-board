@@ -70,6 +70,10 @@
   --warning-border-strong: rgba(229, 176, 77, 0.45);
   --warning-ring: rgba(229, 176, 77, 0.5);
   --warning-fade: rgba(229, 176, 77, 0);
+  --go: #62cdf2;
+  --go-soft: rgba(98, 205, 242, 0.14);
+  --land: #bba6ff;
+  --land-soft: rgba(187, 166, 255, 0.15);
   --critical: #f0757a;
   --critical-soft: rgba(240, 117, 122, 0.08);
   --critical-border: rgba(240, 117, 122, 0.25);
@@ -122,6 +126,10 @@
   --warning-border-strong: rgba(128, 83, 0, 0.45);
   --warning-ring: rgba(128, 83, 0, 0.5);
   --warning-fade: rgba(128, 83, 0, 0);
+  --go: #0b6a90;
+  --go-soft: rgba(13, 111, 150, 0.12);
+  --land: #6539c4;
+  --land-soft: rgba(105, 65, 198, 0.11);
   --critical: #b81b1b;
   --critical-soft: rgba(184, 27, 27, 0.08);
   --critical-border: rgba(184, 27, 27, 0.25);
@@ -174,6 +182,10 @@
   --warning-border-strong: rgba(128, 83, 0, 0.45);
   --warning-ring: rgba(128, 83, 0, 0.5);
   --warning-fade: rgba(128, 83, 0, 0);
+  --go: #0b6a90;
+  --go-soft: rgba(13, 111, 150, 0.12);
+  --land: #6539c4;
+  --land-soft: rgba(105, 65, 198, 0.11);
   --critical: #b81b1b;
   --critical-soft: rgba(184, 27, 27, 0.08);
   --critical-border: rgba(184, 27, 27, 0.25);
@@ -1923,66 +1935,67 @@ body.home-page .mode-toggle:disabled { opacity: 0.5; cursor: default; }
    it is empty until something has happened. */
 .pomodoro-settings-status { font-size: 11px; color: var(--muted); align-self: center; }
 
-.search-form { display: flex; gap: var(--space-2); margin: 0 0 var(--space-3); }
-.search-input { flex: 1; min-width: 0; height: 32px; background: var(--panel-2); border: 1px solid var(--hairline); color: var(--ink);
-  border-radius: var(--r-sm); padding: 0 10px; font: inherit; font-size: 13px;
+.search-form { display: flex; gap: var(--space-2); margin: 0 0 22px; }
+.search-input { flex: 1; min-width: 0; height: 46px; background: var(--panel-2); border: 1px solid var(--hairline); color: var(--ink);
+  border-radius: var(--r-md); padding: 0 16px; font: inherit; font-size: 16px; appearance: none;
   transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease); }
-.search-btn { height: 32px; background: var(--accent); color: var(--accent-ink); border: none; border-radius: var(--r-sm);
-  padding: 0 14px; font: inherit; font-size: 13px; font-weight: 600; transition: filter var(--dur) var(--ease); }
+.search-btn { height: 46px; background: var(--accent); color: var(--accent-ink); border: none; border-radius: var(--r-md);
+  padding: 0 20px; font: inherit; font-size: 15px; font-weight: 600; transition: filter var(--dur) var(--ease); }
 .search-btn:hover { filter: brightness(1.08); }
-
-/* No '.search-results' / '.result-*' rules any more: the box filters the thread
-   list in place (src/indexpage.mjs filterThreads) instead of rendering a second
-   set of block-level result cards beneath it, so the rows a query produces are
-   .thread-item rows and are already styled below. */
 
 .empty-state { color: var(--muted); font-size: 13px; background: var(--panel); border: 1px dashed var(--hairline);
   border-radius: var(--r-md); padding: var(--space-5); text-align: center; }
 
-/* The Boards view at every width: one panel, a group header and then one 38px line per
-   board (src/indexpage.mjs renderThreadRows), boards with a round waiting on the reader
-   under "Waiting on you" first, the rest under "Earlier". A line is its dot, the
-   headline cut to one line, the rounds-left chip where any, then fixed columns for the
-   folder, round count, last update and thread id; the whole line is the link. */
-.thread-list { background: var(--panel); border: 1px solid var(--hairline); border-radius: var(--r-md);
-  overflow: hidden; box-shadow: var(--shadow-1); }
-.thread-list > .empty-state { border: 0; border-radius: 0; background: none; }
-.thread-group-head { display: flex; align-items: center; gap: var(--space-2); height: 32px; margin: 0; padding: 0 14px;
-  background: var(--panel-2); border-bottom: 1px solid var(--hairline); font-size: 13px; font-weight: 600; color: var(--ink); }
-.thread-group-count { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
-.thread-group-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--warning); }
-.thread-group[data-group="earlier"] .thread-group-dot { background: none; border: 1.5px solid var(--muted); opacity: 0.6; }
-.thread-item { display: flex; align-items: center; gap: var(--space-3); height: 38px; padding: 0 14px;
-  border-bottom: 1px solid var(--hairline); font-size: 13px; text-decoration: none; color: var(--ink);
+/* The Boards view (src/boards-list.mjs): one line a mission, then one a board outside any,
+   under group heads. A mission's title link covers its line, its page links above it; a
+   board's whole line is one link. */
+.thread-group-head { display: flex; align-items: baseline; gap: var(--space-2); margin: 22px 0 6px; padding: 0 14px;
+  font-size: 21px; font-weight: 700; letter-spacing: -0.02em; color: var(--ink); }
+.thread-group:first-child .thread-group-head { margin-top: 0; }
+.thread-group-count { color: var(--muted); font-size: 15px; font-weight: 500; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+.mission-line, .thread-item { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto 140px; gap: 2px 18px;
+  align-items: center; min-height: 62px; padding: 8px 14px; border-radius: var(--r-md); text-decoration: none; color: var(--ink);
   transition: background-color var(--dur) var(--ease); }
-.thread-group:last-child .thread-item:last-child { border-bottom: 0; }
-.thread-item:hover { background: color-mix(in srgb, var(--panel-2), var(--panel-3)); }
-.thread-item:focus-visible { outline: none; box-shadow: inset var(--ring); }
-/* headline: the board title (or, title-less, the project folder name), cut to one line */
-.thread-title { flex: 1; min-width: 0; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.thread-path { flex: none; width: 110px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.thread-rounds { flex: none; width: 70px; text-align: right; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-.thread-updated { flex: none; width: 104px; text-align: right; color: var(--muted); font-size: 12px; white-space: nowrap; }
-.thread-id { flex: none; width: 96px; color: var(--muted); font-size: 12px; white-space: nowrap;
-  font-family: ui-monospace, "SF Mono", Menlo, monospace; }
-.thread-status { display: flex; align-items: center; flex: none; }
-.settled-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; border: 1.5px solid var(--muted); opacity: 0.6; }
+.mission-line:hover, .thread-item:hover { background: var(--panel-2); }
+.thread-item:focus-visible, .mission-line:has(> .line-main > .mission-line-title:focus-visible) { outline: none; box-shadow: inset var(--ring); }
+.line-main { min-width: 0; }
+.mission-line-title, .thread-title { display: block; font-size: 16.5px; font-weight: 600; letter-spacing: -0.012em; line-height: 1.3;
+  color: var(--ink); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mission-line-title::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.mission-line-title:hover { color: var(--ink); }
+.mission-line-title:focus-visible { outline: none; }
+.line-sub, .line-match { display: flex; min-width: 0; gap: 10px; font-size: 14.5px; line-height: 1.4; color: var(--muted); white-space: nowrap; }
+.line-round, .line-match-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.line-day { flex: none; }
+.line-match { width: fit-content; max-width: 100%; color: var(--ink-2); text-decoration: none; }
+.line-match b { flex: none; font-weight: 600; }
+a.line-match { position: relative; z-index: 1; }
+a.line-match:hover .line-match-text { text-decoration: underline; }
+.thread-list mark { background: var(--accent-soft); color: inherit; border-radius: 3px; box-shadow: 0 0 0 2px var(--accent-soft); }
+.line-pages { display: flex; gap: var(--space-2); justify-content: flex-end; }
+.line-page { position: relative; z-index: 1; display: inline-flex; gap: 5px; align-items: center; justify-content: center; min-width: 34px; height: 34px;
+  padding: 0 8px; border-radius: 10px; font-size: 14.5px; font-weight: 700; font-variant-numeric: tabular-nums; text-decoration: none; }
+.line-page[data-page="go"] { color: var(--go); background: var(--go-soft); }
+.line-page[data-page="landing"] { color: var(--land); background: var(--land-soft); }
+.line-page:hover { box-shadow: inset 0 0 0 1.5px currentColor; }
+.line-page:focus-visible, .line-match:focus-visible { outline: none; box-shadow: var(--ring); }
+.line-state, .thread-updated { grid-column: 3; text-align: right; font-size: 14.5px; color: var(--muted); white-space: nowrap; }
+.mission-line[data-state="needs-you"] .line-state { color: var(--warning); font-weight: 600; }
+.mission-line[data-state="stalled"] .line-state { color: var(--critical); }
+.thread-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.thread-rounds { flex: none; font-variant-numeric: tabular-nums; }
+.thread-id { flex: none; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12px; line-height: 20px; }
+.thread-status { display: flex; align-items: center; gap: var(--space-2); }
 .live-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--warning); display: inline-block;
   box-shadow: 0 0 0 0 var(--warning-ring); animation: cb-pulse 2.4s var(--ease) infinite; }
 @keyframes cb-pulse {
   70% { box-shadow: 0 0 0 7px var(--warning-fade); }
   100% { box-shadow: 0 0 0 0 var(--warning-fade); }
 }
-/* Only ever rendered when count > 0 -- there is no zero state
-   to style, so the amber "waiting on you" treatment is the whole rule. */
 .rounds-left-badge { display: inline-flex; align-items: center; height: 20px; font-size: 11.5px; font-weight: 600;
   font-variant-numeric: tabular-nums; white-space: nowrap;
   color: var(--warning); background: var(--warning-soft); border: 1px solid var(--warning-border-strong);
   border-radius: var(--r-pill); padding: 0 8px; }
-/* a window too narrow for every column keeps the headline and drops the folder and id */
-@media (max-width: 760px) {
-  .thread-path, .thread-id { display: none; }
-}
 
 /* Flow's boxes (src/flow.mjs), a head and its count over a list, and the kit a work's facts
    are drawn with (src/mission-facts.mjs). */
@@ -2937,13 +2950,17 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
   .pomodoro-field input[type="number"] { width: 96px; height: 44px; }
   .pomodoro-field select { max-width: 60%; height: 44px; }
 
-  .search-form { flex-wrap: nowrap; }
-  .search-input, .search-btn { height: 44px; }
-  .thread-item { position: relative; height: auto; min-height: 44px; flex-wrap: wrap; row-gap: 2px; padding: 9px 14px 9px 34px; }
-  .thread-item > :first-child { position: absolute; left: 14px; top: 17px; }
-  .thread-title { flex: 1 0 100%; }
-  .thread-rounds { width: auto; }
-  .thread-updated { width: auto; margin-left: auto; }
+  .mission-line, .thread-item { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; padding: 10px 14px; }
+  .line-main { grid-column: 1 / -1; }
+  .mission-line-title, .thread-title { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .mission-line .line-pages { grid-column: 1; justify-content: flex-start; }
+  .line-page { min-width: 44px; height: 44px; }
+  .mission-line .line-state { grid-column: 2; }
+  .thread-item .thread-updated { position: absolute; right: 14px; bottom: 10px; }
+  .thread-item .line-sub { padding-right: 120px; }
+  .line-match-text { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+  a.line-match { min-height: 44px; padding: 9px 0; align-items: baseline; }
+  .thread-id { display: none; }
   .mission-pr { position: relative; }
   .mission-pr::before { content: ""; position: absolute; z-index: 1; inset: -12px 0; }
   /* The condense is suppressed below this breakpoint: '--pill-half' is measured

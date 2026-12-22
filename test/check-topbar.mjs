@@ -167,7 +167,7 @@ async function main() {
       assert.equal(await onYou(), before + 1);
     });
 
-    await check('the Boards view keeps the filter: the box submits to /boards and the list holds only what matches', async () => {
+    await check('the Boards view keeps the search: the box submits to /boards and the list holds only what matches', async () => {
       const doc = parseHTML((await get(port, '/boards?q=beta')).body);
       const form = doc.querySelector('form.search-form');
       assert.equal(form.getAttribute('action'), '/boards');
@@ -176,7 +176,7 @@ async function main() {
       assert.equal(doc.querySelector('div.thread-list').getAttribute('data-query'), 'beta');
       assert.deepEqual(doc.querySelectorAll('div.thread-title').map(t => t.textContent.trim()), ['Beta session']);
       const all = parseHTML((await get(port, '/boards')).body).querySelectorAll('div.thread-title').map(t => t.textContent.trim());
-      assert.deepEqual(all.sort(), ['Alpha session', 'Beta session', 'Gamma session', 'Tab asks', 'Works asks']);
+      assert.deepEqual(all.sort(), ['Alpha session', 'Beta session', 'Gamma session', 'Tab asks'], 'every board outside a mission');
     });
 
     await check('an old /?q= link lands on the Boards view with its query', async () => {

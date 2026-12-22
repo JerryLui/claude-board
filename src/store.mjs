@@ -223,7 +223,7 @@ export const MISSION_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 /** When `m`'s work ended, as epoch ms, or NaN: its `retiredAt`, else, for a hand-started
  * work, which nothing retires, the latest done time of a track whose every step is done.
  * Read off the record alone: its session may still live. */
-function missionEndedAt(m) {
+export function missionEndedAt(m) {
   const retired = Date.parse(m.retiredAt);
   if (Number.isFinite(retired) || m.handStarted !== true) return retired;
   if (!Array.isArray(m.steps) || !m.steps.length || hasOpenStep(m)) return NaN;
@@ -596,7 +596,8 @@ function memoizedDir(dir, read) {
  * standing (`roundFacts`); `blocks` its question blocks alone,
  * flattened (`questionsOf`, so a block it cannot walk still leaves the board listed as
  * `readBoard` reads it), each with what an asker reads and what search reads; `answers` each
- * question's chosen values and note; `stamp` the file's. Round state that hangs on the
+ * question's chosen values and note; `comments` each comment's text, round and time; `stamp`
+ * the file's. Round state that hangs on the
  * clock is not settled here: `atRead` settles it at each read. */
 function summarize(board, stamp) {
   if (!board || typeof board !== 'object') return null;
@@ -627,6 +628,8 @@ function summarize(board, stamp) {
       options: (Array.isArray(q.options) ? q.options : []).map(o => ({ label: o && o.label })),
     })),
     answers,
+    comments: (Array.isArray(board.comments) ? board.comments : []).filter(c => c && typeof c.text === 'string')
+      .map(c => ({ round: c.round, text: c.text, createdAt: c.createdAt })),
     stamp,
   }));
 }
@@ -671,19 +674,22 @@ export function boardSummary(id, home = boardHome()) {
   return summary ? atRead(summary, Date.now()) : null;
 }
 
-/** Archive search: what was asked (question prompts, option labels), what was
- * answered (chosen values and notes) and when (round timestamps), across every
- * board in the store — see PROTOCOL.md "HTTP surface". Read off the board summaries
+/** Archive search: the name of each board and of each round on it, a go page or a landing
+ * told apart, what was asked (question prompts, option labels), what was answered (chosen
+ * values, notes and comments) and when, across every board in the store — see PROTOCOL.md
+ * "HTTP surface". Read off the board summaries `boards`
  * (`boardSummaries`), which parse only the board files that changed since the last read,
  * so a search repeated over an unchanged store reads no board file.
  *
  * Returns one result per match (a board can contribute several), newest first:
- * `{ boardId, thread, cwd, title, kind, text, at }`, `kind` one of
- * `'title' | 'question' | 'option' | 'answer' | 'note'`. */
-export function searchBoards(query, home = boardHome()) {
+ * `{ boardId, thread, cwd, title, kind, text, at, round? }`, `round` the round's number and
+ * `kind` one of `'title' | 'go' | 'landing' | 'round' | 'question' | 'option' | 'answer' |
+ * 'note' | 'comment'`. A round titled as its board is not found a second time, save a go page
+ * or a landing. */
+export function searchBoards(query, home = boardHome(), boards = null) {
   const q = (query || '').toLowerCase().trim();
   if (!q) return [];
-  const boards = boardSummaries(home);
+  boards ??= boardSummaries(home);
   const results = [];
 
   const roundStamp = (board, roundN, fallback) => {
@@ -704,16 +710,26 @@ export function searchBoards(query, home = boardHome()) {
       results.push({ ...base, kind: 'title', text: board.title, at: board.createdAt });
     }
 
+    for (const r of board.rounds) {
+      if (!low(r.title).includes(q) || (!r.page && r.title === board.title)) continue;
+      results.push({ ...base, kind: r.page || 'round', text: r.title, at: r.sentAt || r.postedAt || board.createdAt, round: r.n });
+    }
+
+    for (const c of board.comments) {
+      if (low(c.text).includes(q)) results.push({ ...base, kind: 'comment', text: c.text, at: c.createdAt, round: c.round });
+    }
+
     for (const blk of board.blocks) {
       const askedAt = roundStamp(board, blk.round, board.createdAt);
+      const round = blk.round;
 
       if (low(blk.prompt).includes(q)) {
-        results.push({ ...base, kind: 'question', text: blk.prompt, at: askedAt });
+        results.push({ ...base, kind: 'question', text: blk.prompt, at: askedAt, round });
       }
 
       for (const opt of blk.options || []) {
         if (low(opt.label).includes(q)) {
-          results.push({ ...base, kind: 'option', text: `${opt.label} — option for "${blk.prompt}"`, at: askedAt });
+          results.push({ ...base, kind: 'option', text: `${opt.label} — option for "${blk.prompt}"`, at: askedAt, round });
         }
       }
 
@@ -725,11 +741,11 @@ export function searchBoards(query, home = boardHome()) {
         : (answer.choice != null ? [answer.choice] : []);
       for (const c of choices) {
         if (low(c).includes(q)) {
-          results.push({ ...base, kind: 'answer', text: `${c} — answer to "${blk.prompt}"`, at: answeredAt });
+          results.push({ ...base, kind: 'answer', text: `${c} — answer to "${blk.prompt}"`, at: answeredAt, round });
         }
       }
       if (answer.note && low(answer.note).includes(q)) {
-        results.push({ ...base, kind: 'note', text: answer.note, at: answeredAt });
+        results.push({ ...base, kind: 'note', text: answer.note, at: answeredAt, round });
       }
     }
   }
