@@ -45,7 +45,7 @@ export const FULL_BARS = `<div class="fs-bar" role="toolbar" aria-label="Full si
  * have changed; `draw()`, whenever what the bar says may have; `placed()`, a stage was
  * scrolled; and `key(ev)`, true for every key pressed while it is open. */
 export function fullSizeClient(page) {
-  var HOLD_MS = 1500, JUMP_MS = 900, NEAR = 60, AIR = 12;
+  var HOLD_MS = 1500, JUMP_MS = 900, STEERED_MS = 600, NEAR = 60, AIR = 12;
   var st = null, bars = null, held = null;
 
   function all(sel, from) { return [].slice.call(from.querySelectorAll(sel)); }
@@ -268,7 +268,7 @@ export function fullSizeClient(page) {
     var strip = isStrip(host), shot = inView(host);
     var share0 = strip ? share(shot, page.strip.clear(host)) : 0;
     st = { id: host.getAttribute('data-block-id'), round: page.round(), y: window.pageYOffset || 0, btn: strip ? null : btn,
-      part: null, partUntil: 0, shot: strip ? atOf(host) : 0, moved: false };
+      part: null, partUntil: 0, pickFrom: 0, shot: strip ? atOf(host) : 0, moved: false };
     bars = document.createElement('div');
     bars.className = 'fs-bars';
     bars.innerHTML = page.bars;
@@ -343,6 +343,7 @@ export function fullSizeClient(page) {
     if (button.hasAttribute('data-fs-picture')) see(Number(button.getAttribute('data-fs-picture')));
     else if (button.hasAttribute('data-fs-part')) goToPart(Number(button.getAttribute('data-fs-part')));
     else if (name === 'back') { leave(); return; }
+    else if (name === 'pick' && Date.now() < st.pickFrom) return;
     else if (name === 'pick') { page.pick(page.option(el)); leave(); return; }
     else if (name === 'comment') page.comments.set(!page.comments.on());
     else if (name === 'download') { if (page.download) page.download(button, drawnIn(el)); return; }
@@ -373,7 +374,13 @@ export function fullSizeClient(page) {
     if (document.activeElement === document.body) focusPicture();
   }
 
-  window.addEventListener('cb-stage-key', function (ev) { if (st) press(ev.detail.key); });
+  // A mock's own script can send a key too, as the pointer comes down on Pick: that press must
+  // not pick the picture the key brought in.
+  window.addEventListener('cb-stage-key', function (ev) {
+    if (!st) return;
+    if (ev.detail.key === 'ArrowLeft' || ev.detail.key === 'ArrowRight') st.pickFrom = Date.now() + STEERED_MS;
+    press(ev.detail.key);
+  });
   // Heard from a fresh document too, which has yet to be told it is at full size.
   window.addEventListener('cb-stage-parts', function (ev) {
     if (!st || frameOf(inView(hostNow())) !== ev.detail.frame) return;

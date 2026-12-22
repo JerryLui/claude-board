@@ -3461,7 +3461,8 @@ option's card in a round's flow) opens that picture alone: no names, all else th
 - **The bar** has the way back with the question's prompt or the strip's title, the name of every
   picture where there are several, zoom for a diagram, Before for a screen that has one, Comment, Download for a mock or a
   diagram, and Pick on an option's picture. Pick is not there on `today`, a context item, a sent round
-  or a saved file, and is locked in comment mode; it picks and goes back.
+  or a saved file, and is locked in comment mode; it picks and goes back. For 600 ms after a mock's
+  `key` changed the picture it takes no press, since the mock's own script can send one too.
 - **The parts** of the picture in view are listed beside it, in a row under it below 1000px: a mock's
   `data-part` elements, else its `h1` to `h3` headings; a text's headings. Under two there is no list.
 - **Keys**, wherever the focus is, a mock included: left and right change picture and go round, up and
