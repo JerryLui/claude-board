@@ -1861,7 +1861,7 @@ a.line-match:hover .line-match-text { text-decoration: underline; }
   .track-bar:not(.flow-stops > *) { --track-gap: 10px; }
 }
 .track-bar { display: block; color: inherit; text-decoration: none; border-radius: var(--r-sm); }
-a.track-bar:focus-visible, .track-bar a.track-stop:focus-visible, button.track-done:focus-visible, .track-later:focus-visible,
+.track-bar a.track-stop:focus-visible, button.track-done:focus-visible, .track-later:focus-visible,
 a.flow-title:focus-visible, .page-link:focus-visible, .flow-open:focus-visible, .flow-done:focus-visible, .flow-legend > summary:focus-visible, .flow-fold > summary:focus-visible { outline: none; box-shadow: var(--ring); }
 .track-bar .track-row { display: grid; grid-template-columns: repeat(auto-fill, var(--track-cell) var(--track-gap));
   grid-auto-rows: var(--track-cell); justify-content: start; align-items: center; justify-items: center; row-gap: var(--track-gap); min-height: 0; }

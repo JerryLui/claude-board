@@ -62,6 +62,9 @@
   // { id, name, size, data } with 'data' the data: URL a submit carries. A queued
   // comment takes its form's list with it ('images' on its pendingComments entry).
   var draftImages = {};
+  // The names of a composer's kept pictures that have not come back, keyed alike: a load could
+  // not read them, or the box was opened on a queued comment still waiting for its own.
+  var waitingImages = {};
   // blockId -> the open comment box on it that holds something not added yet, as
   // keepCommentForm reads it off the form.
   var formDrafts = {};
@@ -484,6 +487,8 @@
 
   function keyOf(round, kind, id) { return ['cb-draft', board().id, round, kind, id].join(':'); }
 
+  function roundOf(key) { return Number(key.split(':')[2]); }
+
   function isBlock(v) { return !!v && typeof v === 'object' && !!v.id && !!v.kind; }
 
   function blockAt(id) {
@@ -604,6 +609,7 @@
       list.forEach(function (img) { store.put({ id: img.id, name: img.name, size: img.size, data: img.data }); });
     }).then(function () {
       list.forEach(function (img) { pictures[img.id] = true; });
+      opts.landed();
     }).catch(function () { /* kept in the tab alone */ });
   }
 
@@ -618,7 +624,7 @@
   // Each of a strip's screens takes a new id when the strip is posted again, so a comment
   // on one is kept with the strip's titles, by which opts.carry finds its screen.
   function commentField(c, top) {
-    var v = { id: c.id, blockId: c.blockId, anchor: c.anchor, text: c.text };
+    var v = { id: c.id, blockId: c.blockId, anchor: c.anchor, text: c.text, under: top.id };
     if (c.lostScreen) v.lostScreen = c.lostScreen;
     else if (top.kind === 'strip') {
       v.strip = { id: top.id, kind: 'strip', shots: (top.shots || []).map(function (s) {
@@ -630,6 +636,12 @@
 
   /** The block a queued comment is kept under: its own, or the strip its screen left. */
   function homeOf(c) { return blockAt(c.lostScreen ? c.lostScreen.strip : c.blockId); }
+
+  /** What this tab would write of a queued comment now, null where its block is gone. */
+  function jsonOf(c) {
+    var home = homeOf(c);
+    return home && JSON.stringify(commentField(c, home.top));
+  }
 
   /** Whether the board already holds queued comment `c` as sent, by another tab that
    * brought back the same one: a sent comment carries no queue id, so it is known by what
@@ -702,31 +714,40 @@
       else if (roundOpen(home.round)) put(key, { at: Date.now(), of: printOf(home.block), v: value });
     },
 
-    /** Keeps the pictures on one composer ('note:<id>', 'answer:<id>', 'comment:<id>'). */
-    keepImages: function (composer, list) {
+    /** Keeps the pictures on one composer ('note:<id>', 'answer:<id>', 'comment:<id>'), and the
+     * names of those of it that have not come back (`waiting`). */
+    keepImages: function (composer, list, waiting) {
       var home = blockAt(composer.split(':')[1]);
       if (!home) return;
       var key = keyOf(home.round, 'images', composer);
-      hold(key, composer.split(':')[1], null, list, list);
-      if (!list.length) return remove(key);
+      var refs = (waiting || []).concat(refsOf(list));
+      hold(key, composer.split(':')[1], null, refs, list);
+      if (!refs.length) return remove(key);
       if (!roundOpen(home.round)) return;
       // The field first: sweep() deletes a picture no field names.
-      put(key, { at: Date.now(), images: refsOf(list) });
+      put(key, { at: Date.now(), images: refs });
       putImages(list);
     },
 
-    /** Keeps the queue as it now stands, writing only the comments this tab changed. */
+    /** Keeps the queue as it now stands, writing only the comments this tab changed. Each is
+     * marked with the top-level block it sits in (`under`), which outlives an amend that takes
+     * its own block away: such a comment stays as it was last written. */
     keepComments: function (list) {
       var queued = {};
       list.forEach(function (c) {
         queued[c.id] = true;
+        if (c.elsewhere) return;
         var home = homeOf(c);
         if (!home || !roundOpen(home.round)) return;
+        c.under = home.top.id;
         var field = commentField(c, home.top);
         var json = JSON.stringify(field);
         if (keptComments[c.id] && keptComments[c.id].json === json) return;
         var key = keyOf(home.round, 'comment', c.id);
+        var was = stored(key) !== null;
         put(key, Object.assign({ at: Date.now() }, field));
+        // No room for the new words: a tab that brought the old ones back hears they are old.
+        if (was && stored(key) === null) put(key, { at: Date.now(), reworded: true });
         keptComments[c.id] = { key: key, json: json, text: stored(key) };
         putImages(c.images || []);
       });
@@ -735,7 +756,7 @@
         var key = keptComments[id].key;
         // Said rather than removed, or a tab that brought the same comment back would send it:
         // a key that is only missing was sent, or made room for something else.
-        if (roundOpen(Number(key.split(':')[2]))) put(key, { at: Date.now(), gone: true });
+        if (roundOpen(roundOf(key))) put(key, { at: Date.now(), gone: true });
         else remove(key);
         delete keptComments[id];
       });
@@ -743,8 +764,9 @@
 
     /** The queue `list` as the other tabs of this board have left it: a comment one of them
      * reworded since this tab read it reads as it does there, `waiting` naming the pictures
-     * whose bytes this tab lacks, and one deleted there is gone. `list` itself when no tab
-     * changed any. */
+     * whose bytes this tab lacks, and one deleted there is gone. One reworded there in words
+     * the store had no room for is `elsewhere`: they stand in that tab alone, and these are
+     * old. `list` itself when no tab changed any. */
     fromOtherTabs: function (list) {
       var changed = false;
       var now = [];
@@ -753,18 +775,21 @@
         var text = kept ? stored(kept.key) : null;
         if (text === null || text === kept.text) { now.push(c); return; }
         var f = JSON.parse(text);
-        if (f.gone) { delete keptComments[c.id]; changed = true; return; }
-        var home = homeOf(c);
-        if (!home) { now.push(c); return; }
+        changed = true;
+        if (f.gone) { delete keptComments[c.id]; return; }
+        if (!f.v) {
+          keptComments[c.id] = { key: kept.key, json: kept.json, text: text };
+          now.push(Object.assign({}, c, { elsewhere: true }));
+          return;
+        }
         var here = {};
         (c.images || []).forEach(function (img) { here[img.id] = img; });
-        var next = Object.assign({}, c, { anchor: f.v.anchor, text: f.v.text, waiting: undefined });
+        var next = Object.assign({}, c, { anchor: f.v.anchor, text: f.v.text, waiting: undefined, elsewhere: undefined });
         next.images = f.images.map(function (ref) { return here[ref.id]; }).filter(Boolean);
         var lacking = f.images.filter(function (ref) { return !here[ref.id]; });
         if (lacking.length) next.waiting = lacking;
         // As this tab would write it, so it does not write back what it just read.
-        keptComments[c.id] = { key: kept.key, json: JSON.stringify(commentField(next, home.top)), text: text };
-        changed = true;
+        keptComments[c.id] = { key: kept.key, json: jsonOf(next), text: text };
         now.push(next);
       });
       return changed ? now : list;
@@ -783,10 +808,10 @@
         return stored(key) !== null && images.every(function (img) { return pictures[img.id]; });
       }
       var comments = list.filter(function (c) {
-        var home = homeOf(c);
-        // A comment whose one picture is lost has nothing more to lose.
-        return (c.text || (c.images || []).length > 0)
-          && !(home && roundOpen(home.round) && stands(keyOf(home.round, 'comment', c.id), c.images || []));
+        var kept = keptComments[c.id];
+        // A comment whose one picture is lost has nothing more to lose, nor has one in old words.
+        return !c.elsewhere && (c.text || (c.images || []).length > 0)
+          && !(kept && roundOpen(roundOf(kept.key)) && stands(kept.key, c.images || []) && !JSON.parse(stored(kept.key)).reworded);
       });
       var fields = Object.keys(held).some(function (key) {
         var home = blockAt(held[key].block);
@@ -797,7 +822,13 @@
       return comments.length || fields ? { comments: comments } : null;
     },
 
-    undelivered: function (list) { return list.filter(function (c) { return !delivered(c); }); },
+    /** `list` without what went out: a comment the board holds as sent, and the old words of
+     * one another tab reworded, once their round is sent. */
+    undelivered: function (list) {
+      return list.filter(function (c) {
+        return !delivered(c) && !(c.elsewhere && roundIs(roundOf(keptComments[c.id].key), true));
+      });
+    },
 
     /** Puts what is kept for this board into `state` (`selections`, `notes`, `deferred`,
      * `forms`), and answers the queued comments and the composers' pictures, whose bytes
@@ -819,9 +850,8 @@
         if (f.images.length) c.waiting = f.images;
         if (c.strip) c = opts.carry([c], { blocks: [c.strip] }, board())[0];
         delete c.strip;
-        var home = homeOf(c);
-        if (!home || delivered(c)) return remove(f.key);
-        keptComments[c.id] = { key: f.key, json: JSON.stringify(commentField(c, home.top)), text: stored(f.key) };
+        if (delivered(c)) return remove(f.key);
+        keptComments[c.id] = { key: f.key, json: jsonOf(c), text: stored(f.key) };
         comments.push(c);
       });
       comments.sort(function (a, b) { return a.id - b.id; });
@@ -851,7 +881,7 @@
   };
 };
   var drafts = openDrafts(function () { return board; }, {
-    version: boardVersion, carry: carryPendingToStripShots,
+    version: boardVersion, carry: carryPendingToStripShots, landed: function () { readRecast(); },
     days: 30, chars: 2000000, imageBytes: 209715200,
   });
 
@@ -999,7 +1029,11 @@
       else if (!String(input.value || '').trim()) input.value = '';
       // Its images follow the same rule: an edit shows the entry's own, and any
       // other open keeps whatever the draft already holds.
-      if (editing) setDraftImages('comment:' + blockId, (editing.images || []).slice());
+      if (editing) {
+        if (editing.waiting) waitingImages['comment:' + blockId] = editing.waiting.slice();
+        else delete waitingImages['comment:' + blockId];
+        setDraftImages('comment:' + blockId, (editing.images || []).slice());
+      }
       keepCommentForm(form);
       input.focus();
     }
@@ -1377,10 +1411,11 @@
     item.setAttribute('data-pending-id', String(entry.id));
     var label = document.createElement('span');
     var lost = entry.lostScreen;
-    label.className = 'comment-anchor' + (lost ? ' comment-lost' : '');
+    label.className = 'comment-anchor' + (lost || blockTaken(entry) ? ' comment-lost' : '');
     label.textContent = '#' + n + ' · ' + (lost
       ? 'lost: screen ' + lost.title + (lost.side === 'before' ? ' (before)' : '')
-      : pendingAnchorTag(entry.anchor));
+      : blockTaken(entry) ? 'lost: an update took away what it was on' : pendingAnchorTag(entry.anchor)
+        + (entry.elsewhere ? ' · reworded in another tab' : ''));
     item.appendChild(label);
     var lostPicture = entry.waiting && !(entry.images || []).length;
     item.appendChild(document.createTextNode(entry.text || (lostPicture ? 'a picture that could not be brought back' : '')));
@@ -1422,23 +1457,31 @@
     qsa('.strip-lost', document).forEach(function (el) { el.replaceWith(); });
     var base = nextCommentNumber();
     pendingComments.forEach(function (entry, i) {
-      var list = entry.lostScreen ? stripLostList(entry.lostScreen.strip) : document.querySelector('div#comment-list-' + entry.blockId);
+      var list = entry.lostScreen || blockTaken(entry) ? lostList(entry.lostScreen ? entry.lostScreen.strip : entry.under)
+        : document.querySelector('div#comment-list-' + entry.blockId);
       if (list) list.appendChild(renderPendingCommentItem(entry, base + i));
     });
     refreshStrips();
     drafts.keepComments(pendingComments);
   }
 
-  /** The list at the foot of strip 'id' holding its comments whose screen left it on an
-   * update (carryPendingToStripShots): a strip has no comment list of its own. */
-  function stripLostList(id) {
-    var strip = findBlockEl(document, id);
-    if (!strip) return null;
-    var list = strip.querySelector('.strip-lost');
+  /** An update took away the block queued comment 'c' was on: an amended question gives each
+   * of its pictures a new id. No Send takes it, as the daemon would drop it. */
+  function blockTaken(c) { return !c.lostScreen && !drafts.holds(c.blockId); }
+
+  /** The list at the foot of top-level block 'id' holding its comments an update left nowhere
+   * else to sit: those on a screen that left a strip (carryPendingToStripShots), or on a block
+   * that is gone. */
+  function lostList(id) {
+    var block = findBlockEl(document, id);
+    if (!block) return null;
+    var list = block.querySelector('.strip-lost');
     if (list) return list;
     list = document.createElement('div');
     list.className = 'comment-list strip-lost';
-    strip.appendChild(list);
+    var foot = block.querySelector('.ask-foot');
+    if (foot) foot.parentElement.insertBefore(list, foot);
+    else block.appendChild(list);
     return list;
   }
 
@@ -2958,7 +3001,7 @@
     return url.href;
   }
 
-  /** A stage asking the board to open an address, which only the reader inside it may ask for:
+  /** A stage asking the board to open an address, taken only from the frame that has the focus:
    * a press anywhere on the board lets the browser open a tab for some seconds, whoever asks. A
    * refused one changes nothing at all -- nothing opens, nothing navigates, no trace. */
   function handleStageLink(data, frame) {
@@ -4618,7 +4661,7 @@
   var holdPlace = function holdPlace(moved) {
   var HOLD_MS = 1500, held = null;
   ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach(function (name) {
-    window.addEventListener(name, function () { held = null; if (moved) moved(); }, { capture: true, passive: true });
+    window.addEventListener(name, function (ev) { held = null; if (moved) moved(ev); }, { capture: true, passive: true });
   });
   return {
     on: function () { return !!held; },
@@ -4917,7 +4960,7 @@
   var full = (function fullSizeClient(page) {
   var JUMP_MS = 900, STEERED_MS = 600, NEAR = 60, AIR = 12;
   var st = null, bars = null;
-  var place = page.holdPlace(function () { if (st) st.partUntil = 0; });
+  var place = page.holdPlace(function (ev) { if (st && ev.key !== 'Escape') st.partUntil = 0; });
 
   function all(sel, from) { return [].slice.call(from.querySelectorAll(sel)); }
   function isStrip(host) { return host.classList.contains('strip-block'); }
@@ -4984,7 +5027,8 @@
     return on;
   }
 
-  function goToPart(i) {
+  /** Goes to part `i`, `now` without the way there. */
+  function goToPart(i, now) {
     var host = hostNow(), el = inView(host), part = partsOf(host, el)[i];
     if (!part) return;
     st.part = i;
@@ -4992,8 +5036,8 @@
     st.partUntil = Date.now() + JUMP_MS;
     place.drop();
     var scroller = scrollerOf(host, el);
-    if (scroller) scroller.scrollTo({ top: scroller.scrollTop + part.top - AIR, behavior: 'smooth' });
-    else page.post(frameOf(el), { type: 'part', of: part.of, at: part.at });
+    if (scroller) scroller.scrollTo({ top: scroller.scrollTop + part.top - AIR, behavior: now ? 'instant' : 'smooth' });
+    else page.post(frameOf(el), { type: 'part', of: part.of, at: part.at, now: !!now });
     drawParts();
   }
 
@@ -5136,6 +5180,8 @@
 
   function leave() {
     var was = st, host = hostNow();
+    // Left on the way to a part, the picture comes back at that part and not halfway.
+    if (host && st.part !== null && Date.now() < st.partUntil) goToPart(st.part, true);
     var strip = !!host && isStrip(host), shot = strip ? inView(host) : null;
     var body = host && bodyOf(host);
     var depth = strip ? share(shot, body.getBoundingClientRect().top) : 0;
@@ -5565,6 +5611,8 @@
       if (afterImageReads('comment:' + blockId, function () { addComment(null); })) return;
       // An image says something on its own: a comment needs words or an image.
       if (!text && !draftImages['comment:' + blockId]) return;
+      var waiting = waitingImages['comment:' + blockId];
+      delete waitingImages['comment:' + blockId];
       var anchorKind = form.getAttribute('data-anchor-kind') || 'block';
       var anchorRef = form.getAttribute('data-anchor-ref') || '';
       var anchorLabel = form.getAttribute('data-anchor-label') || '';
@@ -5597,11 +5645,12 @@
       var images = takeDraftImages('comment:' + blockId);
       if (editing) {
         // A new entry, so a Send in flight with the old words does not take the new ones off the queue.
+        // A picture that has not come back was never shown in the box, so nobody took it off.
         pendingComments = pendingComments.map(function (c) {
-          return c === editing ? Object.assign({}, c, { anchor: anchor, text: text, images: images, waiting: undefined }) : c;
+          return c === editing ? Object.assign({}, c, { anchor: anchor, text: text, images: images, waiting: waiting || c.waiting, elsewhere: undefined }) : c;
         });
       } else {
-        pendingComments.push({ id: nextPendingId++, blockId: blockId, anchor: anchor, text: text, images: images });
+        pendingComments.push({ id: nextPendingId++, blockId: blockId, anchor: anchor, text: text, images: images, waiting: waiting });
       }
       reportActivity(form);
       // The whole layer is re-rendered rather than one pin appended, so the
@@ -6431,6 +6480,7 @@
       var input = openForm.querySelector('input[type=text]');
       if (input) input.value = '';
       var openBlockId = openForm.getAttribute('data-block-id');
+      delete waitingImages['comment:' + openBlockId];
       setDraftImages('comment:' + openBlockId, []);
       var openTarget = document.querySelector('div#comment-target-' + openBlockId);
       if (openTarget) openTarget.classList.remove('open');
@@ -6507,7 +6557,7 @@
 
   function setDraftImages(key, list) {
     showDraftImages(key, list);
-    drafts.keepImages(key, list);
+    drafts.keepImages(key, list, waitingImages[key]);
     var form = key.indexOf('comment:') === 0 && document.querySelector('form#comment-form-' + key.slice(8));
     if (form) keepCommentForm(form);
   }
@@ -6548,6 +6598,9 @@
   /** Whether queued comment 'c' says anything: one that was a picture alone, which the
    * browser could not hand back, does not, and no Send takes it off the queue as sent. */
   function saysSomething(c) { return !!c.text || (c.images || []).length > 0; }
+
+  /** Whether a Send may take queued comment 'c': it says something, and in its last words. */
+  function goesOut(c) { return saysSomething(c) && !c.elsewhere; }
 
   /** Queued comments as a submit carries them: an 'images' list of data: URLs,
    * the key absent when there are none. */
@@ -6639,6 +6692,7 @@
     Object.keys(waiting).forEach(function (k) {
       try { waiting[k].go(); } catch (e) { if (window.console) console.error('A press held for an image failed', e); }
     });
+    readRecast();
   }
 
   /** The image files in a clipboard or a drop, in order. */
@@ -6744,6 +6798,7 @@
     }
     imageReads++;
     drafts.readImages(ids).then(function (found) {
+      takeFromOtherTabs(); // a comment given its pictures is written anew
       function back(refs) { return refs.map(function (ref) { return found[ref.id]; }).filter(Boolean); }
       rows.forEach(function (row) {
         var here = draftImages[row.key] || [];
@@ -6751,6 +6806,13 @@
         // Written again only where it differs from what is kept already.
         if (here.length || list.length < row.refs.length) setDraftImages(row.key, list.concat(here));
         else showDraftImages(row.key, list);
+      });
+      Object.keys(waitingImages).forEach(function (key) {
+        var here = draftImages[key] || [];
+        var came = back(waitingImages[key]).filter(function (img) { return !here.some(function (h) { return h.id === img.id; }); });
+        waitingImages[key] = waitingImages[key].filter(function (ref) { return !found[ref.id]; });
+        if (!waitingImages[key].length) delete waitingImages[key];
+        if (came.length) setDraftImages(key, came.concat(here));
       });
       pendingComments.forEach(function (c) {
         if (!c.waiting) return;
@@ -6761,7 +6823,10 @@
       refreshPins(document);
       sayLost(ids.filter(function (id) { return !found[id]; }).length);
       drafts.sweep();
-    }, function () { sayLost(ids.length); }).then(imageReadDone, imageReadDone);
+    }, function () {
+      rows.forEach(function (row) { waitingImages[row.key] = row.refs; });
+      sayLost(ids.length);
+    }).then(imageReadDone, imageReadDone);
   }
 
   /** Takes on what the other tabs of this board did to the queued comments: each time the
@@ -7528,6 +7593,11 @@
    * Send button back (setSendBarEnabled is otherwise driven purely by which page
    * you are on). submitBoard owns both edges of this. */
   var submitInFlight = false;
+  // How many page rounds' own Sends are out (submitPageRound), which leave the send bar alone.
+  var pageSubmitsOut = 0;
+
+  // What is said of each round whose held press was over before it went, for the return to it.
+  var leftUnsent = {};
 
   /** Can Send answer the page on screen? The newest unsent page always (whatever
    * it asks), and an older unsent page only while it asks something: an agent
@@ -7839,6 +7909,10 @@
     // On disk the read-only banner stands over the header, and is part of the page's top.
     var top = readonly || askPage.asks(section) ? document.querySelector('div.board-shell') : section;
     if (scroll !== false && top && top.scrollIntoView) top.scrollIntoView({ block: 'start' });
+    if (flipped && leftUnsent[n]) {
+      if (roundEntry(n).status !== 'sent') sayInSendBar(n, leftUnsent[n]);
+      delete leftUnsent[n];
+    }
     readRecast();
   }
 
@@ -8206,13 +8280,20 @@
   // Each round whether an amend made it a page of another kind than the one drawn: a go page's
   // Fire joined the questions, or the post named it. Its blocks alone do not redraw that.
   var recast = {};
+  function noteRecast(round, blocks) {
+    var section = roundSectionEl(round.n);
+    recast[round.n] = !!section && (askPage.asks(section) !== asksOnPages(round, blocks)
+      || section.getAttribute('data-page') !== (round.page || null));
+  }
 
   /** Reads the page again where that is the round on screen, which its address keeps, and what is
-   * typed and picked there too (src/drafts.mjs); not while this tab alone holds some of it. Show
-   * and full size are not cut short: each comes here as it closes. */
+   * typed and picked there too (src/drafts.mjs); not while this tab alone holds some of it, a
+   * picture is being read or a Send is out. Show and full size are not cut short: each comes here
+   * as it closes, and so does a picture once it is read and once it is kept, and a Send once it
+   * is answered. */
   function readRecast() {
     if (!recast[currentRound] || show.on() || full.on() || typeof location.reload !== 'function') return;
-    if (drafts.alone(pendingComments)) return;
+    if (imageReads || submitInFlight || pageSubmitsOut || drafts.alone(pendingComments)) return;
     delete recast[currentRound];
     keepPlace();
     location.reload();
@@ -8486,6 +8567,8 @@
     var on = null;
     var spots = opts.spots().filter(function (s) { return !s.show; });
     spots.forEach(function (s) { if (s.top <= line) on = plain(s.name); });
+    // Under a page's own head the first part is the one in view, though it has yet to reach the line.
+    if (on === null && spots.length && spots[0].top < window.innerHeight) on = plain(spots[0].name);
     var end = window.innerHeight + window.pageYOffset >= root.scrollHeight - 4;
     if (end && window.pageYOffset > 0 && spots.length) on = plain(spots[spots.length - 1].name);
     buttons.forEach(function (b) {
@@ -8500,7 +8583,7 @@
   function toPart(name) {
     function find() { return opts.spots().filter(function (s) { return plain(s.name) === name; })[0]; }
     var spot = find();
-    if (spot && spot.show) { spot.show(); spot = find(); }
+    if (spot && spot.show) { spot.show(); spy(); spot = find(); }
     wanted = spot ? null : name;
     if (spot) opts.scrollTo(spot.top);
   }
@@ -8968,11 +9051,11 @@
    * unsent page's. Every other comment stays queued for its own page, and one whose
    * screen left its strip stays queued until deleted: the daemon drops a comment naming
    * no block, so Send holds it back and says so (heldBackText), as it does one whose block
-   * an amend took away (moveOnAfter). */
+   * an amend took away. */
   function commentsSentFrom(n) {
     var newest = n === openRoundNumber();
     return pendingComments.filter(function (c) {
-      if (c.lostScreen || !saysSomething(c) || !drafts.holds(c.blockId)) return false;
+      if (c.lostScreen || !goesOut(c) || blockTaken(c)) return false;
       var round = roundOfBlockEl(c.blockId);
       return round === n || (newest && !roundOwesAnswer(roundEntry(round)));
     });
@@ -9010,7 +9093,16 @@
       heldWayOut = null;
       setSendBarEnabled(currentPageSendable());
     }
-    if (afterImageReads('send', function () { letGo(); submitBoard(action); }, letGo)) {
+    // The page on screen is the one sent, so a press is over once another is there.
+    var pressedOn = currentRound;
+    function stillThere() {
+      letGo();
+      if (currentRound === pressedOn) return true;
+      leftUnsent[pressedOn] = 'Round ' + pressedOn + ' was not sent, as you left it while its pictures were loading.';
+      sayInSendBar(currentRound, leftUnsent[pressedOn]);
+      return false;
+    }
+    if (afterImageReads('send', function () { if (stillThere()) submitBoard(action); }, stillThere)) {
       heldWayOut = action;
       var other = action === 'discuss' ? sendBtn : discussBtn;
       if (other) other.disabled = true;
@@ -9083,12 +9175,12 @@
       // A comment that stayed behind keeps its provisional pin.
       pendingComments = pendingComments.filter(function (c) { return comments.indexOf(c) === -1; });
       sentImageKeys.forEach(function (key) { setDraftImages(key, []); });
+      var heldBack = heldBackText();
       applyOwnSend(result);
       refreshPins(document);
       clearPendingMark();
-      var said = sentText(action) + heldBackText();
-      if (sendStatus) sendStatus.textContent = said;
-      moveOnAfter(round, said);
+      if (sendStatus) sendStatus.textContent = sentText(action) + heldBack;
+      moveOnAfter(round, action, heldBack);
       // Deliberately NOT re-enabled here: the round is out.
     }).catch(function (err) {
       submitInFlight = false;
@@ -9096,7 +9188,7 @@
       // Nothing went out, so the page on screen gets its Send back for a retry --
       // unless a flip mid-flight left a page Send cannot answer on screen.
       setSendBarEnabled(currentPageSendable());
-    });
+    }).then(readRecast);
   }
 
   /** The tab that sent closes its round from its own Send's answer: 'stages: held' in
@@ -9119,38 +9211,53 @@
   /** Where the page goes once the PM's own Send or Discuss of round 'sent' went out: the
    * view that round was opened from, or Flow where the tab came from no view of the board,
    * whatever else waits here. What is unsent stays in the browser (src/drafts.mjs), so the page
-   * stays where this tab alone holds some of it, and says so after 'said'. */
-  function moveOnAfter(sent, said) {
+   * stays where this tab alone holds some of it, and says so. What the Send held back
+   * ('heldBack') is said on the round it goes back to as well: a second is too short to read. */
+  function moveOnAfter(sent, action, heldBack) {
     if (readonly) return;
     setTimeout(function () {
       if (currentRound !== sent) return;
       var back = cameFrom.back();
       var round = (board.rounds || []).find(function (r) { return roundAddress(r.n) === back; });
       var alone = round ? null : drafts.alone(pendingComments);
-      if (alone) { sayInSendBar(sent, said + aloneText(alone.comments)); return; }
+      if (alone) { sayInSendBar(sent, sentText(action) + heldBack + aloneText(alone.comments)); return; }
       cameFrom.goBack();
       if (!round) { location.href = back; return; }
       if (sendStatus) sendStatus.textContent = '';
       goToRound(round.n);
+      if (heldBack) sayInSendBar(round.n, heldBack.trim());
     }, MOVE_ON_MS);
   }
 
-  /** Names the comments word for word: one whose block is gone is drawn nowhere else. */
+  function wordsOf(comments) {
+    return comments.map(function (c) { return c.text ? '“' + c.text + '”' : 'a picture'; }).join(', ');
+  }
+
+  /** Names the comments but those heldBackText has just named. */
   function aloneText(comments) {
-    var words = comments.map(function (c) { return c.text ? '“' + c.text + '”' : 'a picture'; });
-    return ' This page stays, as it alone holds what you have not sent' + (words.length ? ': ' + words.join(', ') : '') + '.';
+    var words = wordsOf(comments.filter(function (c) { return !blockTaken(c); }));
+    return ' This page stays, as it alone holds what you have not sent' + (words ? ': ' + words : '') + '.';
   }
 
   function sentText(action) {
     return action === 'discuss' ? 'Handed over to chat.' : 'Sent.';
   }
 
+  /** What a Send of any round leaves queued because the daemon would drop it, or because
+   * another tab alone holds its last words; '' for none. */
   function heldBackText() {
     var held = pendingComments.filter(function (c) { return c.lostScreen; }).length;
-    if (!held) return '';
-    return held === 1
+    var taken = pendingComments.filter(function (c) { return blockTaken(c) && saysSomething(c); });
+    var elsewhere = pendingComments.filter(function (c) { return c.elsewhere && !blockTaken(c); }).length;
+    return (!held ? '' : held === 1
       ? ' 1 comment was not sent, as its screen left the strip: it is still listed there.'
-      : ' ' + held + ' comments were not sent, as their screens left the strip: they are still listed there.';
+      : ' ' + held + ' comments were not sent, as their screens left the strip: they are still listed there.')
+      + (!taken.length ? '' : (taken.length === 1
+        ? ' 1 comment was not sent, as an update took away what it was on: '
+        : ' ' + taken.length + ' comments were not sent, as an update took away what they were on: ') + wordsOf(taken) + '.')
+      + (!elsewhere ? '' : elsewhere === 1
+        ? ' 1 comment was not sent, as another tab holds its last words.'
+        : ' ' + elsewhere + ' comments were not sent, as another tab holds their last words.');
   }
 
   function holdsUnaddedComment(n) {
@@ -9239,6 +9346,11 @@
     submitPageRound(roundN, 'send');
   }
 
+  function pageFrozen(roundN) {
+    var section = roundSectionEl(roundN);
+    return !!section && !!section.querySelector('.page-comments.expired');
+  }
+
   /** Turns off the button beside the page round's held 'action', or with 'held'
    * false hands it back, unless the round has closed meanwhile (sent, or frozen at
    * its deadline). */
@@ -9247,7 +9359,7 @@
     var other = section && section.querySelector(action === 'discuss' ? '.page-send-btn' : '.page-discuss-btn');
     if (!other) return;
     var round = roundEntry(roundN);
-    var closed = !round || round.status === 'sent' || !!section.querySelector('.page-comments.expired');
+    var closed = !round || round.status === 'sent' || pageFrozen(roundN);
     if (held) other.disabled = true;
     else if (!closed) other.disabled = false;
   }
@@ -9286,15 +9398,19 @@
       delete heldPageWayOut[roundN];
       setPageWayOutHeld(roundN, action, false);
     }
-    // The deadline's flush, which nobody pressed, goes whatever is lost: the words would
-    // else wait for a press on a panel that takes none.
-    if (afterImageReads('page:' + roundN, function () { letGo(); submitPageRound(roundN, action, pressed); }, pressed ? letGo : null)) {
+    // Once the deadline has frozen the panel no press can follow, so what goes then goes whatever
+    // is lost: its own flush, and a press it came upon, which goes on as that flush.
+    function lost() {
+      letGo();
+      if (pageFrozen(roundN)) submitPageRound(roundN, action);
+    }
+    if (afterImageReads('page:' + roundN, function () { letGo(); submitPageRound(roundN, action, pressed); }, pressed ? lost : null)) {
       heldPageWayOut[roundN] = action;
       setPageWayOutHeld(roundN, action, true);
       return;
     }
     var blockId = blocks[0].id;
-    var mine = pendingComments.filter(function (c) { return c.blockId === blockId && saysSomething(c); });
+    var mine = pendingComments.filter(function (c) { return c.blockId === blockId && goesOut(c); });
     if (!pressed && !mine.length) return;
     var tooMuch = sendImagesRefusal([], mine);
     if (tooMuch) {
@@ -9310,6 +9426,7 @@
     // can never fire this twice.
     if (pageSendBtn) pageSendBtn.disabled = true;
     if (pageDiscussBtn) pageDiscussBtn.disabled = true;
+    pageSubmitsOut++;
     fetch('/api/board/' + boardId + '/submit', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -9325,12 +9442,13 @@
     }).then(function (result) {
       if (result && result.alreadySent) return;
       pendingComments = pendingComments.filter(function (c) { return mine.indexOf(c) === -1; });
+      var heldBack = heldBackText();
       applyOwnSend(result);
       refreshPins(document);
       clearPendingMark();
       if (!pressed) return;
-      sayInSendBar(roundN, sentText(action));
-      moveOnAfter(roundN, sentText(action));
+      sayInSendBar(roundN, sentText(action) + heldBack);
+      moveOnAfter(roundN, action, heldBack);
     }).catch(function () {
       // Nothing went out -- hand the controls back so the reviewer can retry,
       // the same recovery submitBoard's own catch performs. Except on a panel
@@ -9338,10 +9456,12 @@
       // is over, retrying is not on offer, and re-enabling would leave a control
       // that CSS has already hidden still live to a keyboard -- exactly the
       // "locked twice" rule QUIRKS.md states for every other read-only surface.
-      var frozen = section && section.querySelector('.page-comments.expired');
-      if (frozen) return;
+      if (pageFrozen(roundN)) return;
       if (pageSendBtn) pageSendBtn.disabled = false;
       if (pageDiscussBtn) pageDiscussBtn.disabled = false;
+    }).then(function () {
+      pageSubmitsOut--;
+      readRecast();
     });
   }
 
@@ -10347,6 +10467,8 @@
     // with no guard at all -- the two controls must never disagree.
     disarmSend();
     var patch = computeBoardPatch(board, data.board);
+    // First, as a comment that follows its screen is written anew, over another tab's words.
+    takeFromOtherTabs();
     pendingComments = carryPendingToStripShots(pendingComments, board, data.board);
     // Advance the closure's board to the post-push state now, BEFORE any DOM
     // work below: the pin rendering wireRoot and renderMermaidBlocks drive reads
@@ -10471,8 +10593,7 @@
           placed.push(blockEl);
         });
         placed.forEach(function (el) { renderMermaidBlocks(el); });
-        recast[data.round] = askPage.asks(roundSection) !== asksOnPages(roundEntry(data.round), board.blocks)
-          || roundSection.getAttribute('data-page') !== ((roundEntry(data.round) || {}).page || null);
+        if (roundEntry(data.round)) noteRecast(roundEntry(data.round), board.blocks);
       }
     }
 
@@ -10746,11 +10867,14 @@
     var patch = computeBoardPatch(board, fresh);
     // Before adoptClosedRounds takes the board to the snapshot, which would
     // leave the replays' carry comparing the board with itself.
+    takeFromOtherTabs(); // see applyRoundPush above
     pendingComments = carryPendingToStripShots(pendingComments, board, fresh);
     // A deadline moved while this tab's stream was down (ADR 145): the snapshot
     // is the only place this tab hears of it, and a patch that changes no block
     // returns below without ever taking the fresh rounds.
     (fresh.rounds || []).forEach(function (r) { applyDeadline(r.n, r.awaitDeadline); });
+    // So does an amend that only named a round's page.
+    (fresh.rounds || []).forEach(function (r) { noteRecast(r, fresh.blocks); });
     // Ahead of the patch's own early return (that return is what swallowed this)
     // and after computeBoardPatch has read the OLD board -- see the two functions
     // just above.
@@ -10759,7 +10883,7 @@
     var nowSent = patch.roundsNowSent.concat(roundsSentElsewhere(fresh));
     // Nothing to draw, but the board read is the tab's from here: one that kept its
     // own copy would differ from the daemon's version on every later connect.
-    if (!patch.addedBlockIds.length && !patch.changedBlockIds.length && !nowSent.length) { board = fresh; return; }
+    if (!patch.addedBlockIds.length && !patch.changedBlockIds.length && !nowSent.length) { board = fresh; readRecast(); return; }
     lensClose(); // see applyRoundPush above -- after the no-op early return, not before
 
     var roundOf = {};
