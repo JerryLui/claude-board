@@ -104,16 +104,18 @@ export function openDrafts(board, opts) {
     return Object.keys(by).map(function (name) { return by[name]; }).sort(function (a, b) { return a.at - b.at; });
   }
 
+  /** Writes a field, or takes away what the store still has of it where there is no room: the
+   * older words brought back would read as the last ones. */
   function put(key, field) {
     var text = JSON.stringify(field);
-    if (text.length > opts.chars) return;
+    if (text.length > opts.chars) return remove(key);
     for (;;) {
       try { window.localStorage.setItem(key, text); return; } catch (e) {
         var oldest = roundsOldestFirst().filter(function (r) { return r.board !== board().id; })[0];
-        if (!oldest) return;
+        if (!oldest) return remove(key);
         oldest.keys.forEach(remove);
         // A store that will not let go of a key would be asked for it for ever.
-        if (fields().some(function (f) { return f.key === oldest.keys[0]; })) return;
+        if (fields().some(function (f) { return f.key === oldest.keys[0]; })) return remove(key);
       }
     }
   }

@@ -3511,7 +3511,7 @@ send bar. A comment on a strip's screen follows that screen by its title, as it 
   other boards go, the longest untouched first. A write the browser refuses makes room the same way.
 
 Storage that is off, full or refused never breaks the page: what cannot be kept lives in the tab
-alone. A page round whose wait ended while no tab was open sends its kept comments when the page is
+alone, and the store's older copy of that field goes, so no reload brings back words since changed. A page round whose wait ended while no tab was open sends its kept comments when the page is
 next opened, as an open tab does at the deadline.
 
 ## Saved files (ADR 154)
