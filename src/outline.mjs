@@ -7,6 +7,7 @@
 
 import { questionBlocks } from './badge.mjs';
 import { missionPages, roundFacts } from './mission-pages.mjs';
+import { pictureFragment, pictureKey } from './picture-link.mjs';
 import { markSvg } from './styles.mjs';
 import { frontHref, pageMark } from './track-bar.mjs';
 
@@ -61,6 +62,17 @@ function landingEntries(landings) {
   return [{ ...all[0], label: 'First brief', later: [] }, ...all[0].later];
 }
 
+/** `pictures` (`{ name, round, … }`), each with the `note` its row carries: its round, where
+ * a picture of another round has the same name, and that round's day too where a second
+ * board has a round of that number among them. */
+function noted(pictures) {
+  return pictures.map(p => {
+    const others = pictures.filter(q => q.name === p.name && q.round !== p.round);
+    const day = others.some(q => q.round.n === p.round.n) ? `, ${dayOf(p.round.postedAt)}` : '';
+    return { ...p, note: others.length ? `Round ${p.round.n}${day}` : '' };
+  });
+}
+
 /** The outline of one mission, or of one board outside any: `{ name, state, step, front,
  * groups }`, or null where there is nothing to move between: a board of no mission holding a
  * single round that is no go page or landing.
@@ -71,7 +83,8 @@ function landingEntries(landings) {
  * `entry` the round its own row is, when that row is one, else `to` the round that row goes
  * to, the oldest of the group that waits or its newest; `waiting` the rounds that wait on the
  * PM, drawn on their own whether the group is open or not; `entries` the ones it folds, each
- * `{ round, label, note, later? }`. */
+ * `{ round, label, note, later? }`; `pictures` its pictures, each `{ name, block, at?, round,
+ * note }`. */
 export function outlineModel(view, pages, { title = '' } = {}) {
   const { rounds, landings } = pages;
   if (!view && rounds.length < 2 && !rounds.some(r => r.page)) return null;
@@ -94,7 +107,7 @@ export function outlineModel(view, pages, { title = '' } = {}) {
     : { note: count > 1 ? String(count) : `${landings.length} briefs`, entries: landings.length ? landingEntries(landings) : [] });
 
   const pictured = rounds.filter(r => r.pictures.length);
-  const pictures = [...pictured].reverse().flatMap(r => r.pictures.map(p => ({ ...p, round: r })));
+  const pictures = noted([...pictured].reverse().flatMap(r => r.pictures.map(p => ({ ...p, round: r }))));
   add('pictures', 'Pictures', pictured, { pictures, note: String(pictures.length), to: pictured.at(-1) });
 
   const listed = (id, label, of, said) => {
@@ -157,7 +170,8 @@ export function namedMark(page) {
 
 /** The outline's content: its `nav`, or an empty string for a null `model`. `board` and
  * `round` name the entry on screen, or `front` says the front page is; an entry of `board`
- * links by its fragment alone, so it works on a page opened from disk. */
+ * links by its fragment alone, so it works on a page opened from disk. A picture links to
+ * itself (src/picture-link.mjs). */
 export function outlineMarkup(model, { board = null, round = null, front = false } = {}) {
   if (!model) return '';
   const here = r => r.board === board;
@@ -174,7 +188,10 @@ export function outlineMarkup(model, { board = null, round = null, front = false
     : '');
   const entry = e => `<li><a class="outline-entry${marks(e.round)}" href="${esc(href(e.round))}"${at(e.round)}${hint(e.round)}${aria(e.round)}><span class="outline-label">${esc(e.label)}${says(e.round)}</span><small>${esc(e.note)}</small></a>${parts(e.round)}${e.later?.length ? list(e.later, 'outline-later') : ''}</li>`;
   const list = (entries, cls) => (entries.length ? `<ul class="${cls}">${entries.map(entry).join('')}</ul>` : '');
-  const picture = p => `<li><a class="outline-entry outline-picture" href="${esc(href(p.round))}"${at(p.round)} data-picture="${esc(p.block)}" title="${esc(`${p.name} · ${shortTitle(p.round)}`)}"><span class="outline-label">${esc(p.name)}</span></a></li>`;
+  const picture = p => {
+    const link = `${here(p.round) ? '' : `/b/${p.round.board}`}${pictureFragment(p.round.n, p)}`;
+    return `<li><a class="outline-entry outline-picture" href="${esc(link)}"${at(p.round)} data-picture="${esc(pictureKey(p))}" title="${esc(`${p.name} · ${shortTitle(p.round)}`)}"><span class="outline-label">${esc(p.name)}</span>${p.note ? `<small>${esc(p.note)}</small>` : ''}</a></li>`;
+  };
 
   const group = g => {
     const own = g.entry ? parts(g.entry) : '';
@@ -220,8 +237,9 @@ export const outlineBootScript = `(function () {
  * - `keys`, `beside`: `{ slim, groups }`, the storage keys, and `OUTLINE_BESIDE_PX`;
  * - `kept`: the page has the browser's storage; `url`: where `refresh` reads the markup again
  *   (GET, the `outlineMarkup` or an empty body), null on a page that hands it to `take`;
- * - `board`, `go(n, picture)`: the board on screen and how it shows its round `n`, at the block
- *   `picture` where a picture was pressed; neither on a page that is no board;
+ * - `board`, `go(n, picture)`: the board on screen and how it shows its round `n`, at the
+ *   `picture` pressed there (`pictureKey`); neither on a page that is no board;
+ * - `leaving()`: a page of another board is about to open in this tab;
  * - `spots()`: the parts of the page on screen that can be placed now, in order,
  *   `[{ name, top }]` in window coordinates; `clear()`: how far under the window's top a part
  *   lands; `scrollTo(top)`: brings that window coordinate there;
@@ -489,8 +507,8 @@ export function makeOutline(opts) {
         toPart(plain(hit.getAttribute('data-outline-part')));
         return;
       }
-      if (!opts.go || hit.getAttribute('data-board') !== opts.board) return;
-      if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button > 0) return;
+      if (!opts.go || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button > 0) return;
+      if (hit.getAttribute('data-board') !== opts.board) { opts.leaving(); return; }
       ev.preventDefault();
       if (drawerOpen()) draw(false);
       opts.go(Number(hit.getAttribute('data-round')), hit.getAttribute('data-picture'));

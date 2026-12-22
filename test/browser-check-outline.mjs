@@ -5,7 +5,7 @@
 // keeping the focus inside and closing on Esc. Nothing scrolls sideways, every text in it
 // clears 4.5:1 on the background drawn under it, and a phone's targets are 44px. A press on a
 // part brings that part under the header and marks it while scrolling, the marks follow a
-// round answered on another board, a kept shrunk outline is drawn shrunk from the first
+// round answered on another board, a picture's address brings that picture under the header, a kept shrunk outline is drawn shrunk from the first
 // paint, and a page opened from disk moves between its rounds. Layout and a real press are
 // what the DOM stand-in has none of (QUIRKS.md "The DOM stand-in's ceilings"):
 // test/check-outline.mjs holds what it lists and how it answers.
@@ -21,7 +21,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { sessionToken } from '../src/secret.mjs';
 import { readBoard } from '../src/store.mjs';
-import { runMain } from './support.mjs';
+import { runMain, waitFor } from './support.mjs';
 import { copyArchive, guardRun, openPhone, openTab, postJson, pressKey, requireChrome, row, startScratchDaemon, withChrome } from './browser-support.mjs';
 
 guardRun('browser-check-outline', { deadlineMs: 300000 });
@@ -58,6 +58,27 @@ async function seed(origin, secret, home) {
   await round('Lost books: landing brief 2', [ask(['Merge', 'Hold'], 'merge')], b);
   assert.deepEqual([a, b].map(id => readBoard(id, home).rounds.length), [4, 2], 'setup: four rounds and two');
   return { a, b, send };
+}
+
+/** Two boards of one mission: one whose sent first round holds a stage twice
+ * the window's height, a figure 700px down the next, a graph and a strip; and one to
+ * reach them from. */
+async function seedPictures(origin, secret) {
+  const post = (route, body) => postJson(`${origin}${route}`, body, secret);
+  await post('/api/mission/PICTURES', { title: 'A shelf drawn', state: 'working' });
+  const round = async (title, blocks, boardId) => (await post('/api/board', { title, blocks, mission: 'PICTURES', ...(boardId ? { boardId } : { fresh: true }) })).boardId;
+  const tall = height => ({ kind: 'html', html: `<div style="height:${height}px">A shelf</div>` });
+  const board = await round('Shelf: the plan', [
+    { ...tall(1800), page: 'go' },
+    { kind: 'html', html: `<style>body { margin: 0 }</style><div style="height:700px">Over it</div><figure aria-label="The deep shelf. Four deep." style="margin:0;height:300px"></figure><div style="height:900px"></div>` },
+    { kind: 'markdown', text: 'Between them. '.repeat(200) },
+    { kind: 'mermaid', title: 'Order of work', text: 'flowchart TB\n  a[Read] --> b[Check]\n  b --> c[Lend]' },
+    { kind: 'strip', title: 'Screens', shots: ['The shelf', 'The desk', 'The door'].map((title, i) => ({ title, after: tall(700 + i * 300) })) },
+    tall(1500),
+  ]);
+  await post(`/api/board/${board}/submit`, { action: 'send', round: 1, answers: [], comments: [] });
+  await round('Shelf: a last word', [{ kind: 'markdown', text: 'Built. '.repeat(900) }], board);
+  return { board, other: await round('Shelf: elsewhere', [{ kind: 'markdown', text: 'Here.' }]) };
 }
 
 const READ = `(function () {
@@ -223,6 +244,58 @@ async function main() {
           await tab.until(`(document.querySelector('.outline-part.is-on') || {}).textContent === 'The checklist'`, 'the last part marked');
         } finally { await tab.close(); }
       });
+
+      const pics = await seedPictures(origin, daemon.secret);
+      for (const view of [{ width: 1288, height: 900, theme: 'light' }, { width: 390, height: 844, theme: 'dark' }]) {
+        await row(`at ${view.width} an address naming a picture brings it under the header, whatever was still to be drawn over it, and Back finds the picture before it; a reader who scrolls is left alone`, async note => {
+          const under = (tab, sel, frame) => tab.evalPage(`(function () { var r = document.querySelector('.round-current'); var el = ${frame ? `r.querySelectorAll('iframe.html-stage')[${frame}]` : `r.querySelector(${JSON.stringify(sel)})`}; var b = el.getBoundingClientRect();
+            return { top: Math.round(b.top), bottom: Math.round(b.bottom), y: Math.round(window.pageYOffset), round: r.getAttribute('data-round'), at: (r.querySelector('.strip-at') || {}).textContent, head: Math.round(parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--head-clear'))) }; })()`);
+          const links = await (async () => {
+            const tab = await open(`${origin}/b/${pics.other}`, view);
+            try { return Object.fromEntries(await tab.evalPage(`[].map.call(document.querySelectorAll('.outline-picture'), function (a) { return [a.querySelector('.outline-label').textContent, a.getAttribute('href')]; })`)); } finally { await tab.close(); }
+          })();
+          const figureTop = 700;
+          // A stage outside the window reports no height, so its box waits until it is near.
+          const settled = async tab => {
+            await waitFor(() => tab.evalPage(`[].every.call(document.querySelectorAll('.round-current .html-stage'), function (f) { var b = f.getBoundingClientRect(); return !b.height || b.bottom < 0 || b.top > window.innerHeight || f.__cbStageBox > 320; })`), { what: 'the stages in the window at their height' });
+            await tab.quiet();
+          };
+          for (const [name, sel, frame] of [['The deep shelf', null, 1], ['Order of work', '.mermaid-block', 0], ['The door', '.strip-block', 0]]) {
+            const tab = await open(origin + links[name], view);
+            try {
+              await settled(tab);
+              const m = await under(tab, sel, frame);
+              const top = m.top + (frame ? figureTop : 0);
+              note(`${name} at ${top}px, the header clears ${m.head}px`);
+              assert.ok(Math.abs(top - m.head) <= 2, `${name} stands at ${top}px, not ${m.head}px`);
+              if (name === 'The door') assert.equal(m.at, '3 of 3');
+              await keep(tab, `picture-${name.replace(/ /g, '-')}-${view.width}`);
+            } finally { await tab.close(); }
+          }
+          const tab = await open(`${origin}/b/${pics.board}`, view);
+          try {
+            await settled(tab);
+            const go = async name => { await tab.evalPage(`document.querySelector('.outline-picture[href="${links[name].slice(links[name].indexOf('#'))}"]').click()`); await settled(tab); };
+            await go('Order of work');
+            await go('The door');
+            await tab.evalPage('history.back()');
+            await tab.until(`location.hash.indexOf(':m') > 0`, 'the address before it');
+            await tab.quiet();
+            const back = await under(tab, '.mermaid-block', 0);
+            assert.ok(Math.abs(back.top - back.head) <= 2, `back at ${back.top}px`);
+            await tab.evalPage('history.back()');
+            await tab.until(`document.querySelector('.round-current').getAttribute('data-round') === '2'`, 'the round the first press was made on');
+            await go('Order of work');
+            await tab.evalPage(`window.scrollBy(0, 300)`);
+            await tab.quiet();
+            const moved = await under(tab, '.mermaid-block', 0);
+            await tab.evalPage(`document.querySelector('.round-current .markdown-block').style.minHeight = '900px'`);
+            await tab.quiet();
+            const after = await under(tab, '.mermaid-block', 0);
+            assert.ok(after.top < after.head - 100 || after.top > after.head + 100, `${moved.top}px, then brought back to ${after.top}px`);
+          } finally { await tab.close(); }
+        });
+      }
 
       await row('in a window too short for it the outline scrolls by itself, its button stays at its foot, and the round flipped to is brought in sight', async note => {
         const tab = await open(`${origin}/b/${a}`, { width: 1288, height: 420, theme: 'light' });
