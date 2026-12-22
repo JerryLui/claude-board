@@ -1,0 +1,254 @@
+// Real-browser check for the outline left of the page (src/outline.mjs), at 390, 820, 1288
+// and 1600px in the light and the dark theme: from 1000px it stands beside the page, 282px
+// wide or 66px shrunk, over nothing, the header, the cards and the send bar whole in what is
+// left; under that it is a drawer over an inert page, opened by a button that covers no text,
+// keeping the focus inside and closing on Esc. Nothing scrolls sideways, every text in it
+// clears 4.5:1 on the background drawn under it, and a phone's targets are 44px. A press on a
+// part brings that part under the header and marks it while scrolling, the marks follow a
+// round answered on another board, a kept shrunk outline is drawn shrunk from the first
+// paint, and a page opened from disk moves between its rounds. Layout and a real press are
+// what the DOM stand-in has none of (QUIRKS.md "The DOM stand-in's ceilings"):
+// test/check-outline.mjs holds what it lists and how it answers.
+//
+// NOT wired into test/run.mjs's `checks` array, on purpose: that suite has to pass on a
+// machine with no Chrome installed. Run this one by hand, with CLAUDE_BOARD_OUTLINE_KEEP set
+// to a folder to keep a screenshot of every view:
+//
+//   node test/browser-check-outline.mjs
+
+import assert from 'node:assert/strict';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { sessionToken } from '../src/secret.mjs';
+import { readBoard } from '../src/store.mjs';
+import { runMain } from './support.mjs';
+import { copyArchive, guardRun, openPhone, openTab, postJson, pressKey, requireChrome, row, startScratchDaemon, withChrome } from './browser-support.mjs';
+
+guardRun('browser-check-outline', { deadlineMs: 300000 });
+
+const VIEWS = [390, 820, 1288, 1600].flatMap(width => ['light', 'dark'].map(theme => ({ width, height: width === 390 ? 844 : 900, theme })));
+const BESIDE = 1000;
+const WIDE = 282;
+const SLIM = 66;
+
+const ask = (labels, action) => ({ kind: 'question', prompt: 'Which shelf?', widget: 'single', options: labels.map(label => ({ label })), ...(action ? { action } : {}) });
+const part = (name, height) => `<section class="part" data-part="${name}" style="min-height:${height}px"><h2>${name}</h2><p>On Monday Bo reports a lost atlas.</p></section>`;
+const PARTS = ['Top', 'What happens today', 'Under the hood', 'The steps to done'];
+const GO = [
+  { kind: 'html', page: 'go', html: PARTS.map((name, i) => part(name, 500 + i * 200)).join('') },
+  { kind: 'markdown', title: 'The checklist', text: 'One line.' },
+];
+const ARTIFACT = '<div style="height:2000px">A shelf plan</div>';
+const LONG = 'Lost books: a question whose title is far too long to stand on one line of an outline';
+
+async function seed(origin, secret, home) {
+  const post = (route, body) => postJson(`${origin}${route}`, body, secret);
+  await post('/api/mission/SHELF', { title: 'A lost book no longer blocks the shelf', state: 'working' });
+  const round = (title, blocks, boardId) => post('/api/board', { title, blocks, mission: 'SHELF', ...(boardId ? { boardId } : { fresh: true }) });
+  const send = (boardId, n) => post(`/api/board/${boardId}/submit`, { action: 'send', round: n, answers: [], comments: [] });
+  const a = (await round('Lost books: two questions', [ask(['One', 'Two'])])).boardId;
+  await send(a, 1);
+  await round('Lost books: ready to build', [...GO, ask(['Fire', 'Hold'], 'fire')], a);
+  await send(a, 2);
+  await round('Lost books: the plan drawn', [{ kind: 'html', html: ARTIFACT }], a);
+  await send(a, 3);
+  await round(LONG, [{ kind: 'markdown', text: 'Read this first. '.repeat(200) }, ask(['One', 'Two']), ask(['Left', 'Right'])], a);
+  const b = (await round('Lost books: landing brief', [ask(['Merge', 'Hold'], 'merge')])).boardId;
+  await send(b, 1);
+  await round('Lost books: landing brief 2', [ask(['Merge', 'Hold'], 'merge')], b);
+  assert.deepEqual([a, b].map(id => readBoard(id, home).rounds.length), [4, 2], 'setup: four rounds and two');
+  return { a, b, send };
+}
+
+const READ = `(function () {
+  function box(el) { var r = el.getBoundingClientRect(); return { x: r.left, y: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; }
+  function shown(el) { return !!el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden'; }
+  function all(sel) { return [].slice.call(document.querySelectorAll(sel)).filter(shown); }
+  var probe = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  // A CSS colour painted over an opaque base, as [r, g, b].
+  function over(base, css) { probe.fillStyle = 'rgb(' + base.join(',') + ')'; probe.fillRect(0, 0, 1, 1); probe.fillStyle = css; probe.fillRect(0, 0, 1, 1); return [].slice.call(probe.getImageData(0, 0, 1, 1).data, 0, 3); }
+  function under(el) { var up = []; for (var n = el; n; n = n.parentElement) up.unshift(getComputedStyle(n).backgroundColor); return up.reduce(over, [255, 255, 255]); }
+  function lum(c) { var v = c.map(function (x) { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; }
+  function ratio(el) { var bg = under(el), fg = over(bg, getComputedStyle(el).color), a = lum(fg), b = lum(bg); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); }
+  var aside = document.querySelector('aside.outline');
+  var texts = all('aside.outline .outline-label, aside.outline small, aside.outline .outline-head b, aside.outline .outline-state, aside.outline .outline-state em, aside.outline .outline-part, .outline-open, .page-mark')
+    .filter(function (el) { return el.textContent.trim(); });
+  var opener = document.querySelector('.outline-open');
+  var textsUnder = shown(opener) ? all('.board-head h1, .board-head .meta, .head-round, .page-mark').filter(function (el) {
+    var a = box(el), b = box(opener);
+    return a.x < b.r - 0.5 && a.r > b.x + 0.5 && a.y < b.b - 0.5 && a.b > b.y + 0.5;
+  }).map(function (el) { return el.className || el.tagName; }) : [];
+  return {
+    scrollW: document.documentElement.scrollWidth, clientW: document.documentElement.clientWidth,
+    aside: shown(aside) ? box(aside) : null, asideSideways: aside.scrollWidth > aside.clientWidth,
+    shell: box(document.querySelector('.board-shell')), head: box(document.querySelector('.board-head')),
+    cards: all('.round-current .block').map(box), send: all('.send-bar').map(box),
+    opener: shown(opener) ? box(opener) : null, textsUnder: textsUnder,
+    low: texts.filter(function (el) { return ratio(el) < 4.5; }).map(function (el) { return el.textContent.trim() + ' ' + ratio(el).toFixed(2); }), texts: texts.length,
+    small: all('aside.outline a, aside.outline button').map(function (el) { var r = box(el); return { t: el.className + ' ' + el.textContent.trim(), w: r.w, h: r.h }; }).filter(function (t) { return t.w < 44 || t.h < 44; }),
+    round: document.querySelector('.round-current').getAttribute('data-round'),
+    slim: document.documentElement.getAttribute('data-outline') === 'slim',
+    focusIn: aside.contains(document.activeElement), focus: document.activeElement.className,
+    on: all('.outline-part.is-on').map(function (el) { return el.textContent; }),
+    waiting: all('aside.outline .outline-waiting .outline-label').map(function (el) { return el.firstChild.data; }),
+  };
+})()`;
+
+async function main() {
+  requireChrome('browser-check-outline');
+  const daemon = await startScratchDaemon('cb-outline');
+  try {
+    const origin = `http://127.0.0.1:${await daemon.port()}`;
+    const { a, b, send: sendRound } = await seed(origin, daemon.secret, daemon.home);
+    const cookie = sessionToken(daemon.secret);
+    await withChrome({ tag: 'cb-outline', classicScrollbars: true }, async ({ send, onEvent }) => {
+      const open = async (url, view) => {
+        const tab = view.width === 390
+          ? await openPhone(send, onEvent, url, cookie, { theme: view.theme })
+          : await openTab(send, onEvent, url, cookie, { ...view, expr: '1' });
+        await tab.evalPage(`document.documentElement.style.scrollBehavior = 'auto'`);
+        return tab;
+      };
+      const read = async tab => { await tab.quiet(); return tab.evalPage(READ); };
+      const press = async (tab, sel) => { await tab.evalPage(`document.querySelector(${JSON.stringify(sel)}).click()`); return read(tab); };
+      const keep = async (tab, name) => {
+        const dir = process.env.CLAUDE_BOARD_OUTLINE_KEEP;
+        if (!dir) return;
+        mkdirSync(dir, { recursive: true });
+        const { data } = await tab.sp('Page.captureScreenshot', { format: 'png' });
+        writeFileSync(path.join(dir, `${name}.png`), Buffer.from(data, 'base64'));
+      };
+      const flip = (tab, n) => press(tab, `.outline-nav a[data-round="${n}"][data-board="${a}"]`);
+
+      for (const view of VIEWS) {
+        const at = `at ${view.width} ${view.theme}`;
+        const clean = m => {
+          assert.ok(m.scrollW <= m.clientW, `the page scrolls sideways: ${m.scrollW}px in ${m.clientW}px`);
+          assert.equal(m.asideSideways, false, 'the outline scrolls sideways');
+          assert.deepEqual(m.low, [], 'text under 4.5:1');
+          assert.deepEqual(m.textsUnder, [], 'the Outline button covers text');
+        };
+        if (view.width >= BESIDE) {
+          await row(`${at}: the outline stands beside the page, wide and shrunk, on a question, a go page and a page the width of the window, over none of it`, async note => {
+            const tab = await open(`${origin}/b/${a}`, view);
+            try {
+              for (const n of [4, 2, 3, 1]) {
+                const wide = await flip(tab, n);
+                assert.equal(wide.round, String(n), 'setup: the round flipped to');
+                const slim = await press(tab, '.outline-shrink');
+                await keep(tab, `round-${n}-${view.width}-${view.theme}-slim`);
+                const back = await press(tab, '.outline-shrink');
+                await keep(tab, `round-${n}-${view.width}-${view.theme}`);
+                note(`round ${n}: page from ${wide.shell.x} wide, ${slim.shell.x} shrunk; ${wide.texts} texts`);
+                for (const [m, width] of [[wide, WIDE], [slim, SLIM], [back, WIDE]]) {
+                  clean(m);
+                  assert.deepEqual([m.aside.x, m.aside.y, m.aside.w, m.aside.h], [0, 0, width, view.height]);
+                  assert.equal(m.opener, null, 'no Outline button beside it');
+                  const under = [m.shell, m.head, ...m.cards, ...m.send].filter(box => box.w > 0 && (box.x < width - 0.5 || box.r > m.clientW + 0.5));
+                  assert.deepEqual(under, [], `round ${n}: under the outline, or past the window`);
+                }
+              }
+            } finally { await tab.close(); }
+          });
+        } else {
+          await row(`${at}: the outline is a drawer behind its button, the focus inside it, Tab never leaving it, and Esc closing it back to the button`, async note => {
+            const tab = await open(`${origin}/b/${a}`, view);
+            try {
+              const shut = await read(tab);
+              await keep(tab, `round-4-${view.width}-${view.theme}`);
+              clean(shut);
+              assert.equal(shut.aside, null, 'shut, nothing of it shows');
+              assert.equal(shut.shell.x, 0, 'and it takes no room');
+              assert.ok(shut.opener, 'its button shows');
+              if (view.width === 390) assert.deepEqual([shut.opener.w, shut.opener.h], [44, 44]);
+              const drawn = await press(tab, '.outline-open');
+              await keep(tab, `round-4-${view.width}-${view.theme}-drawer`);
+              clean(drawn);
+              note(`the drawer ${drawn.aside.w}px of ${view.width}px, ${drawn.texts} texts`);
+              assert.deepEqual([drawn.aside.x, drawn.focusIn], [0, true]);
+              assert.ok(drawn.aside.r < view.width, 'the page shows beside it');
+              if (view.width === 390) assert.deepEqual(drawn.small, [], 'targets under 44px');
+              const seen = [];
+              for (let i = 0; i < 25; i++) {
+                await pressKey(tab, 'Tab');
+                seen.push((await tab.evalPage(READ)).focusIn);
+              }
+              assert.deepEqual(seen.filter(inside => !inside), [], 'Tab left the drawer');
+              await pressKey(tab, 'Escape');
+              const closed = await read(tab);
+              assert.deepEqual([closed.aside, closed.focus.includes('outline-open')], [null, true]);
+              await press(tab, '.outline-open');
+              const picked = await flip(tab, 1);
+              assert.deepEqual([picked.round, picked.aside], ['1', null], 'a pick shows its round and closes it');
+            } finally { await tab.close(); }
+          });
+        }
+      }
+
+      await row('a press on a part brings it under the header, the part in view is marked while scrolling, and the last one at the page\'s end', async note => {
+        const tab = await open(`${origin}/b/${a}#round:2`, { width: 1288, height: 900, theme: 'light' });
+        try {
+          await tab.until(`document.querySelector('.round-current[data-round="2"]') && document.querySelector('.outline-part.is-on')`, 'the go page marking its first part');
+          assert.deepEqual((await read(tab)).on, ['Top']);
+          const topOf = name => tab.evalPage(`(function () { var f = document.querySelector('.round-current iframe.html-stage'); var p = f.__cbStageParts.parts.filter(function (p) { return p.name === ${JSON.stringify(name)}; })[0]; return f.getBoundingClientRect().top + p.top; })()`);
+          for (const name of ['Under the hood', 'What happens today']) {
+            const m = await press(tab, `.outline-part[data-outline-part="${name}"]`);
+            const top = await topOf(name);
+            note(`${name} at ${Math.round(top)}px`);
+            assert.ok(top >= m.head.b - 1 && top < 140, `${name} lands at ${top}px, the header ends at ${m.head.b}px`);
+            await tab.until(`(document.querySelector('.outline-part.is-on') || {}).textContent === ${JSON.stringify(name)}`, `${name} marked`);
+          }
+          await tab.evalPage(`window.scrollTo(0, document.documentElement.scrollHeight)`);
+          await tab.until(`(document.querySelector('.outline-part.is-on') || {}).textContent === 'The checklist'`, 'the last part marked');
+        } finally { await tab.close(); }
+      });
+
+      await row('a kept shrunk outline is drawn shrunk on the next page, before its script runs', async () => {
+        const view = { width: 1288, height: 900, theme: 'dark' };
+        const first = await open(`${origin}/b/${a}`, view);
+        assert.equal((await press(first, '.outline-shrink')).slim, true);
+        await first.close();
+        const next = await openTab(send, onEvent, `${origin}/b/${b}`, cookie, { ...view, expr: '1',
+          prepare: sp => sp('Page.addScriptToEvaluateOnNewDocument', { source: `new MutationObserver(function (_, o) { if (!document.querySelector('aside.outline')) return; o.disconnect(); window.__first = document.documentElement.getAttribute('data-outline'); }).observe(document, { childList: true, subtree: true });` }) });
+        assert.equal(await next.evalPage('window.__first'), 'slim');
+        assert.equal((await read(next)).aside.w, SLIM);
+        await press(next, '.outline-shrink');
+        await next.close();
+      });
+
+      await row('a round answered on one board leaves the amber of a page open on the other', async note => {
+        const tab = await open(`${origin}/b/${b}`, { width: 1288, height: 900, theme: 'light' });
+        try {
+          const before = await read(tab);
+          assert.equal(before.waiting.length, 1);
+          await sendRound(a, 4);
+          await tab.until(`!document.querySelector('.outline-waiting')`, 'the answered question leaving the amber');
+          note(`"${before.waiting[0].slice(0, 30)}…" folded`);
+          assert.equal((await read(tab)).round, '2', 'the page stays');
+        } finally { await tab.close(); }
+      });
+
+      const saved = copyArchive(path.join(daemon.home, 'pages'), a, 'cb-outline-saved');
+      for (const width of [1288, 390]) {
+        await row(`at ${width} a saved board moves between its own rounds from its outline, with no daemon`, async () => {
+          const tab = await open(saved.pageUrl, { width, height: width === 390 ? 844 : 900, theme: 'light' });
+          try {
+            if (width === 390) await press(tab, '.outline-open');
+            await keep(tab, `saved-${width}`);
+            assert.equal(await tab.evalPage(`document.querySelectorAll('.outline-nav a:not([href^="#round:"])').length`), 1, 'no address but Flow\'s');
+            assert.equal(await tab.evalPage(`document.querySelector('.outline-home').getClientRects().length`), 0, 'which is not drawn');
+            const m = await flip(tab, 1);
+            assert.equal(m.round, '1');
+            assert.ok(m.scrollW <= m.clientW);
+          } finally { await tab.close(); }
+        });
+      }
+      rmSync(saved.dest, { recursive: true, force: true });
+    });
+  } finally {
+    await daemon.stop();
+  }
+}
+
+await runMain(null, main, { failText: n => `${n} row(s) FAILED` });
+console.log('\nall rows ok');

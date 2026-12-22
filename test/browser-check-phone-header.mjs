@@ -9,7 +9,7 @@
 // a read-only page has no home button; a link to an anchor inside a stage lands its target
 // just under the two buttons. A full-page round pads
 // its mock under the two buttons, and they leave while the mock's own full-size view is
-// open. At 1280 the header, its condensing pill and the round caption are as before.
+// open. At 1280 the header, its condensing pill are as before.
 //
 // Layout, hit-testing and focus, which the DOM stand-in has none of (QUIRKS.md "The DOM
 // stand-in's ceilings").
@@ -121,7 +121,7 @@ const OVER_CARDS_EXPR = `(function () {
     return cards.some(function (c) { return r.left < c.right && r.right > c.left && r.top < c.bottom && r.bottom > c.top; });
   }).map(function (el) { return el.classList[0] || el.tagName.toLowerCase(); });
 })()`;
-const OVER_CARDS_ALLOWED = ['back-to-index', 'corner-more-btn', 'round-pager-dock', 'send-bar', 'back-to-top', 'notice'];
+const OVER_CARDS_ALLOWED = ['back-to-index', 'outline-open', 'corner-more-btn', 'send-bar', 'back-to-top', 'notice'];
 
 /** With CLAUDE_BOARD_PHONE_HEADER_KEEP set to a folder, a screenshot of the tab there. */
 async function keep(tab, name) {
@@ -212,7 +212,7 @@ async function main() {
         });
       }
 
-      await row('at 390 by 844 nothing fixed lies over the round\'s cards save the two corner buttons, the pill, the send bar, Back to top and notices', async note => {
+      await row('at 390 by 844 nothing fixed lies over the round\'s cards save the corner buttons, the Outline button, the send bar, Back to top and notices', async note => {
         const tab = await openPhone(send, onEvent, roundUrl, cookie);
         try {
           const seen = new Set();
@@ -223,7 +223,7 @@ async function main() {
             for (const name of await tab.evalPage(OVER_CARDS_EXPR)) seen.add(name);
           }
           note(`scrolled through ${height}px; over the cards: ${[...seen].join(', ')}`);
-          assert.ok(seen.has('round-pager-dock') && seen.has('back-to-index') && seen.has('corner-more-btn'), 'setup: the pill and the corner buttons lie over the cards somewhere');
+          assert.ok(seen.has('back-to-index') && seen.has('corner-more-btn'), 'setup: the corner buttons lie over the cards somewhere');
           assert.deepEqual([...seen].filter(name => !OVER_CARDS_ALLOWED.includes(name)), [], 'nothing else fixed lies over a card');
         } finally {
           await tab.close();
@@ -436,14 +436,14 @@ async function main() {
         }
       });
 
-      await row('at 1280 the header, its condensing pill and the round caption are as before', async note => {
+      await row('at 1280 the header, its condensing pill are as before', async note => {
         const tab = await openTab(send, onEvent, roundUrl, cookie, { width: 1280, height: 900, theme: 'dark', expr: '1' });
         try {
           const read = () => tab.evalPage(`(function () {
             function shown(sel) { var el = document.querySelector(sel); return !!el && el.checkVisibility({ checkVisibilityCSS: true }); }
             return {
               position: getComputedStyle(document.querySelector('header.board-head')).position,
-              controls: ['button#comment-mode-toggle', 'button#theme-toggle', '.board-head .meta', '.round-current .round-chips', '.round-pager-caption'].map(shown),
+              controls: ['button#comment-mode-toggle', 'button#theme-toggle', '.board-head .meta', '.round-current .round-chips'].map(shown),
               phone: ['.head-round', '.corner-more', 'div.corner-menu'].map(shown),
               home: document.querySelector('a.back-to-index').getBoundingClientRect().width,
               condensed: document.body.classList.contains('stage-scrolled'),

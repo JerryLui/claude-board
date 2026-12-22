@@ -789,7 +789,7 @@ async function runRows({ send, sp, stages }) {
         return { centre: at(${s1.bar.top + s1.bar.h / 2}), foot: at(${barBottom - 1}) };
       })()`);
       // The bottom chrome the page is showing, each box where it stands.
-      const chrome = await evalPage(`['.send-bar', '.questions-left-pill', '.round-pager-dock'].map(function (sel) {
+      const chrome = await evalPage(`['.send-bar', '.questions-left-pill'].map(function (sel) {
         var el = document.querySelector(sel);
         var r = el ? el.getBoundingClientRect() : null;
         return r && r.height > 0 ? { sel: sel, top: r.top } : null;
@@ -1094,8 +1094,6 @@ const INK_PROBE_MARKUP = `<p id="ink-body" style="margin:0;${INK_FACE}">Body tex
   + `<p style="margin:0;${INK_FACE}"><a id="ink-link" href="#ink-body">A link</a></p>`
   + `<p style="margin:0"><input id="ink-input" value="Input text" style="${INK_FACE}"></p>`
   + `<p style="margin:0"><button id="ink-button" style="${INK_FACE}">A button</button></p>`
-  // Centred and narrow: clear of the pager chevrons a page board floats over its
-  // stage's left and right edges.
   + '<div id="ink-empty" style="height:120px;width:400px;margin:0 auto"></div>';
 const INK_MOCK = `<div data-mock="ink">${INK_PROBE_MARKUP}</div>`;
 

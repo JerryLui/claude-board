@@ -2788,7 +2788,7 @@ body.has-outline .outline { display: flex; flex-direction: column; padding: 14px
 .outline-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .outline small { flex: none; font-size: 12.5px; color: var(--muted); white-space: nowrap; }
 .outline-nav { display: flex; flex-direction: column; gap: 2px; }
-.outline-home { display: flex; align-items: center; gap: 11px; min-height: 42px; padding: 0 8px; border-radius: 11px;
+.outline-home { display: flex; align-items: center; gap: 11px; min-height: 44px; padding: 0 8px; border-radius: 11px;
   font-size: 14.5px; font-weight: 600; }
 .outline a.outline-home { color: var(--ink-2); }
 .outline-head { padding: 8px 10px 12px; }
