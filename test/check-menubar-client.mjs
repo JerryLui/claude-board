@@ -2198,7 +2198,7 @@ async function main() {
       });
   });
 
-  await check('structurally: the "N more waiting" row opens the Boards view (/boards), and the missions row the home page (/), Missions', () => {
+  await check('structurally: the "N more waiting" row opens the Boards view (/boards), and the missions row the home page (/), Flow', () => {
     const source = readFileSync(path.join(repoRoot, 'bin', 'menubar.m'), 'utf8');
     const body = method => source.slice(source.indexOf(`- (void)${method}:(id)sender`), source.indexOf('\n}', source.indexOf(`- (void)${method}:(id)sender`)));
     assert.match(body('pressBoards'), /cb_open_url\(cb_index_url\(@"boards"\)\)/, 'the overflow row\'s action opens /boards');

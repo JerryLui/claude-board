@@ -101,7 +101,7 @@ export function trackPageParts(view, overview) {
     + '<p class="track-ident">' + esc(m.key) + ' · ' + esc(m.phase) + '</p>'
     + '<p class="track-counts">' + (tracked ? countsLine() : 'No track') + '</p></header>';
   if (!tracked) return head + facts();
-  return head + trackStops.bar(steps, { form: 'full', stopHref: function (s) { return '#step-' + s.id; } })
+  return head + trackStops.bar(steps, { stopHref: function (s) { return '#step-' + s.id; } })
     + '<ol class="track-steps">' + steps.map(row).join('') + '</ol>' + facts();
 }
 

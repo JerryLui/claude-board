@@ -381,7 +381,7 @@ export function flowParts(overview, opened, acts) {
     rows += '<div class="flow-line' + (asked['~' + m.key].length ? ' flow-on-you' : '') + '" data-key="' + esc(m.key) + '" data-href="' + esc(href) + '"><div class="flow-name">'
       + '<a class="flow-title" href="' + esc(href) + '">' + esc(titleOf(m)) + '</a>'
       + '<a class="flow-sub" href="' + esc(trackStops.href(m.key)) + '" title="' + esc(sub) + '">' + esc(sub) + '</a></div>'
-      + '<div class="flow-stops">' + trackStops.bar(m.steps, { form: 'full', fold: folds[r], stopHref: function (s) {
+      + '<div class="flow-stops">' + trackStops.bar(m.steps, { fold: folds[r], stopHref: function (s) {
         var o = firstOpen['~' + s.id];
         return o ? { href: o.href, blank: o.kind === 'link' } : href;
       } }) + label + '</div></div>';
