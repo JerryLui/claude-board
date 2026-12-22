@@ -45,6 +45,9 @@
 - **A session whose agents or commands still run reads as worked on (ADR 182)**: a session watcher may
   send `running: { agents, commands }`, and the views say what runs in place of an idle agent. A
   board older than the field refuses it, so update the board first.
+- **No bar stands over text (ADR 40)**: a board's header and its send bar have a solid ground, on a phone
+  one row that stays, and only an artifact that fills the window still condenses its header into the
+  pill. With comment mode on, the Tab key reaches what a pointer can comment on.
 - **Smaller things**: every code block, code fence and command has a copy button, the "not authorized"
   page's too; a strip's buttons and jump row stay in view, and a phone shows the same viewer; a
   picture stands in one box, not two; a tab whose stream worker never starts opens a stream of its

@@ -463,9 +463,8 @@ option 13px with its description 12px; markdown headings 16, 14.5 and 13px.
 **From a 1440px window, one centred 1100px column** (ADR 138). Every card on a board page, the
 board's title and its meta line sit in one 1100px column (`--round-column`), centred in the room the
 outline leaves with `margin-inline: auto`, and either side of it is plain page; the send bar keeps the same
-edges. The header keeps the shell's width, up to 2560px, so its mark, buttons, wash and condensed
-pill stay where they were; only its title block moves onto the column, by a margin that rides the
-condense down to nothing. At 1440px the header's buttons narrow the title box to about 1011px, its
+edges. The header keeps the shell's width, up to 2560px, so its mark, its buttons and its ground
+stay where they were; only its title block moves onto the column, by a margin. At 1440px the header's buttons narrow the title box to about 1011px, its
 left edge still on the column. Inside a card:
 
 - Prose carries no line-length cap: a line of text runs the card's width, about 130 characters at
@@ -743,21 +742,21 @@ own questions, which is strictly worse than the link it replaces, where COOP sev
 served-file route was therefore never framed either — it answered with `X-Frame-Options: DENY` and
 `frame-ancestors 'none'` for as long as it existed, before entry 38 deleted it.
 
-### Entry 40 — the condense is a ramp, not a boolean
+### Entry 40 — the condense is a ramp, not a boolean, and only over a full-window artifact
 
-**Why no control on the header.** The header has to be minimizable, and a control is the obvious way
+**Why no control on the header.** Over an artifact that fills the window the header has to be minimizable, and a control is the obvious way
 to do it, but every treatment that puts one there spends a click and a piece of permanent chrome on
 a state the reader's own scrolling already announces. Scroll position is a signal already being
 generated for free and read by nobody; a button asks the reader to restate it deliberately. So the
 scroll drives the condense and the header gains no control at all.
 
-**Why every board condenses, not only a page board.** Condensing was first worth having for a page
-board, where an artifact wants the viewport, and it would have been cheaper to scope it there. But a
-page board condensing while an ordinary board sat static reads as two designs in one product: the
-same chrome behaving by two rules depending on what the caller happened to pass. Uniform behaviour
-costs an ordinary board a reserved flow box for the header, which is the price recorded on the
-entry, and buys one header rather than two. [A question page has since left this rule: its header
-stands in the page, and what stays in view is its bar of steps (entry 174).]
+**Why every other header is a bar that stays (amended 2026-12-22).** An artifact wants the viewport,
+and what passes under the pill there is a mock. Everywhere else it is text, and no bar may stand over
+text: so the header is one bar with a solid ground as wide as the window, and the send bar has the same
+ground. **Rejected: every board condensing alike**, the rule until then, for one header rather than two:
+its pill and its fading wash stood over whatever line scrolled under them, and over a solid ground a
+pill gives nothing back. A question page's header stands in the page, and what stays in view is its
+bar of steps (entry 174).
 
 **Why the ramp replaced a boolean flipped at 24px.** A reader resting on that offset flapped the
 entire header on and off, and it could not be animated away: `left: 0; right: 0` to `left: 50%;
@@ -768,13 +767,14 @@ reader's own finger, which is the feedback the instant flip used to get from the
 percentage inset interpolates where an intrinsic width does not, which is why the pill's half-width
 is a measurement of the surviving controls rather than a fact about the content.
 
-**Why a phone's header scrolls away (amended 2026-11-25).** Below 560px the header stacked into two
-rows and a round-title box, so the first card started about 175px down an 844px screen. **Rejected:
-a slim fixed one-row bar** (mark, a clipped title, ⋯), which kept the round named while scrolling and
-put nothing over the content; the PM chose the page text that scrolls away, with only home and ⋯
-floating, for the screen it gives back. **Rejected: the countdown on the send bar, and Comment as a
-third floating button**: the deadline is read at the page's top, and Comment lives in ⋯ with theme,
-Download round and the ids.
+**Why a phone's header is one row that stays (amended 2026-12-22).** Below 560px the header once
+stacked into two rows and a round-title box, so the first card started about 175px down an 844px
+screen. The slim bar of one row (the mark, the Outline button, a clipped title over the state line, ⋯)
+takes 60px, keeps the round and its deadline in sight and stands over nothing. **Rejected: page text
+that scrolls away, with only home and ⋯ floating**, the header from 2026-11-25, for the screen it gives
+back: the two buttons covered the text that passed under them. They float only over an artifact that
+fills the window. **Rejected: the countdown on the send bar, and Comment as a button of its own**: the
+deadline is on the state line, and Comment lives in ⋯ with theme, Download round and the ids.
 
 ### Entry 42 — rounds are the board's pages
 
@@ -868,9 +868,9 @@ overlay scrollbars, where the gutter rule reserves nothing on a page that does n
 and a long one differed by 11px until the home views scrolled their root always; and the first width read
 could predate the root's scrollbar (QUIRKS.md has both).
 
-**Why the phone's top bar scrolls away too.** A board page's header on a phone is page text with the mark
-and ⋯ floating (entry 40), and the same reason holds here: a stacked bar took two rows before the first
-card. The counts stand on a second line. The timer reaches ⋯ as its switch and its Settings; its
+**Why the phone's top bar is that row too.** A board page's header on a phone is one solid row that
+stays (entry 40), and the same reason holds here: the page text that scrolled away left the mark and ⋯
+floating over the lines. The counts stand on a second line. The timer reaches ⋯ as its switch and its Settings; its
 countdown, Restart and Forward are not carried over. The settings panel opens as a sheet under ⋯, since
 the bar that anchors it on a wider window is not drawn.
 

@@ -2585,7 +2585,7 @@ body.page-board .round-meta { border-left: 1px solid var(--hairline); padding-le
 body.page-board .round-meta:empty { display: none; }
 
 /* --- every other page's header: one bar with a solid ground, which what scrolls passes
-   under, so nothing of the bar ever stands over text (AC 42). It never condenses: over a
+   under, so nothing of the bar ever stands over text (ADR 40). It never condenses: over a
    ground as wide as the window a pill would give back nothing. ---
 
    The ground is a layer of its own because the bar is only as wide as the column. '--doc-w'

@@ -244,21 +244,23 @@ _Avoid_: fullpage board, artifact board, embed.
 **Band**: the space a board's floating chrome occupies over a Stage — the header at the top, the
 comment panel at the bottom. _Avoid_: clearance, safe area, gutter, offset, the 96px.
 
-**Top strip**: the header as a reader meets it, the strip across the top of every board page
-holding the title and the controls; scrolled, it condenses to the Pill. It takes clicks on its
+**Top strip**: the header as a reader meets it, the bar across the top of every board page
+holding the title and the controls, solid over what scrolls under it; a Question page's scrolls away
+with the page. Over a Page board it floats: scrolled, it condenses to the Pill, it takes clicks on its
 title and controls alone, a click on its empty part reaching the page under it, and it leaves
-while a mock drawn full page shows its own full-size view. On a phone (560px wide and under) it
-is the Phone header instead. _Avoid_: toolbar, nav, top bar.
+while the mock shows its own full-size view. A Named round's has a ⋯ button for the board's ids, the
+round and Download round. On a phone (560px wide and under) it is the Phone header instead. _Avoid_: toolbar, nav, top bar.
 
-**Phone header**: the top strip at 560px wide and under: the title and the State line as page text
-that scrolls away, with the mark and a ⋯ button floating in the top corners, ⋯ holding the strip's
-controls and the board's ids. The Top bar turns into one the same way, its tabs the page text. _Avoid_: mobile nav, hamburger.
+**Phone header**: the top strip at 560px wide and under: one row that stays, the mark, the title over
+the State line, and a ⋯ button holding the strip's controls and the board's ids. Over a Page board the
+title slides away as the artifact scrolls and the buttons float. The Top bar turns into one the same
+way, its tabs in the title's place. _Avoid_: mobile nav, hamburger.
 
 **State line**: the line under a phone header's title naming the round in view and its state, the
-deadline while it is awaited. _Avoid_: subtitle, round badge.
+deadline while it is awaited; a Named round's stands in ⋯. _Avoid_: subtitle, round badge.
 
-**Pill**: the header once it condenses while scrolling — the mark, the comment toggle, Download
-round's icon on a Page board, the theme control and the state label, in that order, on a floating
+**Pill**: a Page board's header once it condenses while scrolling — the mark, the comment toggle, Download
+round's icon, the theme control and the state label, in that order, on a floating
 centred band. Also names the unanswered-count chip elsewhere in this codebase, a collision left
 unresolved. _Avoid_: capsule, chip, bar, collapse, minimize, shrink.
 
