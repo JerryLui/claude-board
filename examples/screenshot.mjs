@@ -55,6 +55,7 @@
 // which is a pure function of JSON): a screenshot is a function of the installed
 // Chrome build and its fonts, so it will never be byte-stable across machines. This script is the regeneration guarantee instead.
 
+import { chromePath } from '../test/chrome-path.mjs';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -63,7 +64,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { renderBoardPage } from '../src/render.mjs';
 
-const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const CHROME = chromePath();
 const examplesDir = path.dirname(fileURLToPath(import.meta.url));
 const heroOut = path.join(examplesDir, 'sample-board.png');
 const pageOut = path.join(examplesDir, 'sample-board-comments.png');
@@ -174,7 +175,7 @@ const chrome = spawn(CHROME, [
   // that (screenshot bytes we commit, the page URL we send) crosses to a
   // browser we do not own. Reading the port back out of our OWN profile
   // directory binds the channel to the process we actually started.
-  '--headless=new', '--disable-gpu', '--hide-scrollbars', '--force-color-profile=srgb',
+  '--headless=new', '--disable-gpu', '--use-mock-keychain', '--hide-scrollbars', '--force-color-profile=srgb',
   '--remote-debugging-port=0', `--user-data-dir=${profile}`,
   '--window-size=1440,900', 'about:blank',
 ], { stdio: 'ignore' });
