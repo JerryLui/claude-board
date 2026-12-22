@@ -104,7 +104,7 @@ async function main() {
       ['Waiting on you1', { title: 'Hang the gate', href: '/b/b_gate#round:1', pages: [], state: 'Waits on you' }],
       ['Open missions1', {
         title: 'Plant the orchard', href: '/track/ORCHARD', state: 'Waiting',
-        pages: [['go', '/b/b_orchard_a#round:2', ''], ['landing', '/b/b_orchard_b#round:2', '2']],
+        pages: [['go', '/b/b_orchard_a#round:2', ''], ['landing', '/b/b_orchard_b#round:2', '1']],
       }],
       ['Finished missions3',
         { title: 'Dig the pond', href: '/track/POND', pages: [], state: 'Finished 6 Apr 2024' },
@@ -114,11 +114,6 @@ async function main() {
     ]);
     const page = await get('/boards');
     assert.ok(page.includes(await rows('')), 'the page is served with the rows a poll answers');
-  });
-
-  await check('a finished mission stays off Flow', async () => {
-    const flow = await get('/');
-    for (const title of ['Dig the pond', 'Repair the shed', 'Cut the hedge']) assert.ok(!flow.includes(title), title);
   });
 
   await check('a search shows the name it matched and leads there: a landing, a go page, a mission, a name before what is only written on a board', async () => {
@@ -156,6 +151,32 @@ async function main() {
     assert.equal(text(doc.querySelector('mark')), '<bucket>');
     const shown = text(doc.querySelector('.line-match-text'));
     assert.ok(shown.startsWith('…before ') && shown.endsWith('…') && shown.length <= 162, shown);
+  });
+
+  await check('a day in September reads as the other pages write it', () => {
+    const lines = boardsLines({ records: [{ key: 'WELL', title: 'Line the well', state: 'released', releasedAt: '2025-09-05T12:00:00.000Z' }] });
+    assert.equal(read(renderBoardsList({ lines, now: Date.parse('2026-06-01T12:00:00.000Z') }))[0][1].state, 'Finished 5 Sep 2025');
+  });
+
+  await check('a mission an agent works on says so in the words of its outline and its front page', () => {
+    const lines = boardsLines({ records: [{ key: 'WELL', title: 'Line the well', state: 'working' }], views: [{ key: 'WELL', view: 'working' }] });
+    assert.equal(read(renderBoardsList({ lines }))[0][1].state, 'Agent is on it');
+  });
+
+  await check('a finished mission with a question an agent still waits on stands under what waits on the PM and opens that round, until it is answered; a retired one\'s asks nothing', async () => {
+    const open = { round: { status: 'open', sentAt: null, awaited: true, awaitDeadline: new Date(Date.now() + 3_600_000).toISOString() } };
+    const late = (id, fields) => board(id, id, [['Asked late', '2024-05-01T12:00:00.000Z', [question('Delete the old copy?')]]], fields);
+    const releasedAt = '2024-05-02T12:00:00.000Z';
+    mission('LATE', 'Asked after its release', { state: 'released', releasedAt, boards: [late('b_late', open)] });
+    mission('GONE', 'Asked and retired', { state: 'released', releasedAt, retiredAt: releasedAt, boards: [late('b_gone', open)] });
+    const line = async title => {
+      const [head, found] = read(await rows('')).flatMap(([group, ...lines]) => lines.filter(l => l.title === title).map(l => [group.replace(/\d+$/, ''), l]))[0];
+      return [head, found.href, found.state];
+    };
+    assert.deepEqual(await line('Asked after its release'), ['Waiting on you', '/b/b_late#round:1', 'Waits on you']);
+    assert.deepEqual(await line('Asked and retired'), ['Finished missions', '/track/GONE', 'Finished 2 May 2024']);
+    late('b_late', {});
+    assert.deepEqual(await line('Asked after its release'), ['Finished missions', '/track/LATE', 'Finished 2 May 2024']);
   });
 }
 

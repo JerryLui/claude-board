@@ -5,7 +5,7 @@
 // test/check-http.mjs's.
 
 import assert from 'node:assert/strict';
-import { createBoard } from '../src/board.mjs';
+import { addRound, createBoard } from '../src/board.mjs';
 import { sessionsMovedOn } from '../src/missions.mjs';
 import { boardLink, createSessionList, deriveTabs, DEFAULT_INTERVAL_MS, ENDED_TAB_MS, MAX_SESSIONS, MAX_NAME_CHARS } from '../src/sessions.mjs';
 import { check, runMain } from './support.mjs';
@@ -231,6 +231,21 @@ async function main() {
       ['answered', 'waiting', []],
       ['resumed-new', 'needs-you', [{ board: resumedBoard.id, round: 1 }]],
     ]);
+  });
+
+  await check('a session is on the PM by its newest round on a board and by one a hand-over reopened, never by an older question it has asked past', () => {
+    const tab = session({ id: 'asks-on', pid: 1101 });
+    for (const [what, statuses, reopened, want] of [
+      ['two older questions left open', ['open', 'open', 'open'], [], ['needs-you', [3]]],
+      ['the newest one answered', ['open', 'open', 'sent'], [], ['waiting', []]],
+      ['an older one reopened', ['open', 'open', 'open'], [1], ['needs-you', [1, 3]]],
+    ]) {
+      const board = questionBoard({ pid: 1101, procStart: tab.procStart, id: 'asks-on' });
+      for (const title of ['again', 'once more']) addRound(board, { title, blocks: [{ kind: 'question', prompt: 'Go now?', widget: 'single', options: [{ label: 'Yes' }] }] });
+      board.rounds.forEach((r, i) => Object.assign(r, { status: statuses[i], ...(reopened.includes(r.n) ? { reopenedAt: r.postedAt } : {}) }));
+      const [{ state, rounds }] = deriveTabs({ sessions: [tab], boards: [boardLink(board)] });
+      assert.deepEqual([state, rounds.map(r => r.round)], want, what);
+    }
   });
 
   await check('a session a mission holds or held is no tab: its bound id or pid, the id or pid its last launch ended, a job id that is the bound id\'s first 8 characters, or a poster of a mission\'s board; a hand-started work\'s session is its one card the same way, by its id or, listed under a new id after a /clear, by its process', () => {

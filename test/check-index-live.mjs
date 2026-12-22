@@ -44,6 +44,7 @@ import { makeMissionFacts } from '../src/mission-facts.mjs';
 import { makeTrackStops } from '../src/track-bar.mjs';
 import { boardSummaries, boardSummary, searchBoards, writeMission } from '../src/store.mjs';
 import { createIndexRows } from '../src/index-rows.mjs';
+import { createSessionList } from '../src/sessions.mjs';
 import { createMissionsCache, MISSIONS_CACHE_MS } from '../src/missions-cache.mjs';
 import { StandInEvent, fetchSettler, parseHTML } from './dom-stand-in.mjs';
 import { check, runMain, secretHome, writeStub, rawRequest, projectFor, pageHarness, postBoard, sleep, listBoards } from './support.mjs';
@@ -361,6 +362,32 @@ async function main() {
       await postBoard(port, SECRET, { boardId: posted.boardId, blocks: [QUESTION('Amended?')] });
       const amended = JSON.parse((await rawRequest(port, 'GET', '/api/index/rows', { headers: { [SECRET_HEADER]: SECRET } })).body);
       assert.notEqual(amended.html, added.html, 'a board rewritten in place must be picked up too');
+    });
+
+    await check('the index\'s rows stay as built while the session watcher lists a mission\'s session once more, and are built again when the mission\'s state moves with no file written', () => {
+      let builds = 0;
+      let clock = Date.now();
+      const at = new Date(clock).toISOString();
+      const session = { id: 'sess-listed', pid: process.pid, procStart: '2026-12-01T08:00:00Z' };
+      writeMission({ key: 'LISTED', title: 'A listed mission', phase: 'direct', state: 'waiting', createdAt: at, updatedAt: at, boards: [], prs: [], orders: [], history: [], session: { ...session, startedAt: at, seenAt: at } }, home);
+      const sessions = createSessionList({ now: () => clock });
+      const cache = createMissionsCache({ home, now: () => clock, sessions });
+      const index = createIndexRows({ home, now: () => clock, build: opts => { builds += 1; return renderBoardsList(opts); } });
+      const poll = running => {
+        sessions.replace({ intervalMs: 600_000, sessions: [{ ...session, kind: 'interactive', jobId: null, cwd: '/Users/pm/work/repo', login: null, name: null, status: 'idle', reason: null, ...(running ? { running } : {}) }] });
+        index.rows('', cache.look(clock));
+        const { view, listedAt } = cache.look(clock).overview().missions.find(m => m.key === 'LISTED');
+        return [view, listedAt];
+      };
+      try {
+        assert.deepEqual([poll(), builds], [['waiting', at], 1]);
+        clock += MISSIONS_CACHE_MS;
+        assert.deepEqual([poll(), builds], [['waiting', new Date(clock).toISOString()], 1], 'listed again, later');
+        assert.deepEqual([poll({ agents: 1, commands: 0 })[0], builds], ['working', 2]);
+      } finally {
+        sessions.close();
+        rmSync(path.join(home, 'missions', 'LISTED.json'));
+      }
     });
 
     await check('the index\'s rows are built once while no board or mission changed, and again once one changes or a wait lapses', async () => {

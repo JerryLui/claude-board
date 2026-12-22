@@ -437,12 +437,12 @@ async function main() {
       await push({ title: 'A note', blocks: [NOTE] });
       const [first, latest] = [`/b/${go.boardId}#round:1`, `/b/${go.boardId}#round:3`];
       await bothPaints(doc => {
-        assert.deepEqual(pagesIn(lineOf(doc, 'PAGES')), [['go', first, ''], ['landing', latest, '2']]);
+        assert.deepEqual(pagesIn(lineOf(doc, 'PAGES')), [['go', first, ''], ['landing', latest, '1']]);
         assert.deepEqual(pagesIn(lineOf(doc, 'WORKING_DIRECT_NONE')), []);
         assert.equal(lineOf(doc, 'PAGES').querySelector('a.flow-title').getAttribute('href'), '/track/PAGES');
       });
       await push({ title: 'One more', blocks: [ASK('Merge?')] });
-      await bothPaints(doc => assert.deepEqual(pagesIn(cardOf(doc, 'mission', 'data-key', 'PAGES')), [['go', first, ''], ['landing', latest, '2']]));
+      await bothPaints(doc => assert.deepEqual(pagesIn(cardOf(doc, 'mission', 'data-key', 'PAGES')), [['go', first, ''], ['landing', latest, '1']]));
     });
 
     await check('the marks on Flow are read from what the board stores: the phase, its history and the mission\'s rounds', async () => {

@@ -174,6 +174,7 @@ async function main() {
       [href(c, 2), 2, 1],
       [href(c, 3), 3, 1],
     ]);
+    assert.equal(pages.landingCount, 3, 'five briefs of three landings');
     assert.deepEqual(pages.questions.map(r => [r.href, r.open, r.answered, r.waiting]), [
       [href(a, 1), false, true, false],
       [href(c, 4), true, false, true],
@@ -181,6 +182,36 @@ async function main() {
     const sketch = pages.rounds[1];
     assert.deepEqual([sketch.asks, sketch.open, sketch.waiting], [false, true, false]);
     assert.deepEqual(pages.pictures, [{ name: 'Sketch', block: sketch.pictures[0].block, board: c, n: 1, href: `/b/${c}#picture:1:${sketch.pictures[0].block}` }]);
+  });
+
+  /** Each landing of one board whose rounds, an hour apart, are `titles`, none merged:
+   * `[landing, brief, work]`. */
+  const landingsOf = titles => {
+    const id = storeBoard(titles.map((title, i) => [title, `2026-12-02T0${i + 1}:00:00.000Z`, [MERGE], { status: 'abandoned' }]));
+    return missionPages({ boards: [{ id }] }, boardSummaries(home)).landings.map(l => [l.landing, l.brief, l.work]);
+  };
+
+  await check('a landing\'s briefs are one landing however its work is set off from "landing brief"', () => {
+    assert.deepEqual(landingsOf(['Shed: landing brief', 'Shed landing brief 2', 'shed, landing brief 3, your preview']), [[1, 1, 'Shed'], [1, 2, 'Shed'], [1, 3, 'shed']]);
+  });
+
+  await check('a landing whose title does not say so goes by the work before its colon, so two works\' landings stay two', () => {
+    assert.deepEqual(landingsOf(['Shed: built', 'Fence: built', 'Shed: the roof mended', 'Fence: landing brief']), [[1, 1, 'Shed'], [2, 1, 'Fence'], [1, 2, 'Shed'], [2, 2, 'Fence']]);
+  });
+
+  await check('a graph in a stage outside a named figure, one written in a text, and a titled mock on its own are pictures too; a go page\'s own stage is none', () => {
+    const drawn = '<pre class="mermaid">flowchart LR\n a --&gt; b</pre>';
+    const fence = '```mermaid\nflowchart LR\n  a --> b\n```';
+    const stage = { kind: 'html', title: 'The whole plan', html: `<h1>Shed</h1>${drawn}<figure aria-label="The roof. Felt last.">${drawn}</figure><figure>${drawn}</figure>` };
+    const picturesOf = blocks => {
+      const board = createBoard({ title: 'Garden shed', blocks });
+      writeBoard(board, home);
+      return boardSummaries(home).find(s => s.id === board.id).rounds[0].pictures.map(p => [p.name, board.blocks.findIndex(b => b.id === p.block), p.at]);
+    };
+    const inside = [['Graph 1', 0, 1], ['The roof', 0, 2], ['Graph 2', 0, 3]];
+    assert.deepEqual(picturesOf([{ ...stage, page: 'go' }]), inside);
+    assert.deepEqual(picturesOf([{ ...stage, title: undefined }, note(`First\n\n${fence}\n\nthen\n\n${fence}`), { kind: 'html', title: 'The yard', html: '<p>yard</p>' }]),
+      [...inside, ['Graph 3', 1, 1], ['Graph 4', 1, 2], ['The yard', 2, undefined]]);
   });
 }
 
