@@ -8,7 +8,7 @@
 // `showSteps` and `showClient` are spliced into the page's script by `.toString()`, so each
 // names nothing outside itself.
 
-const icon = (shapes, size) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${shapes}</svg>`;
+import { strokeIcon as icon } from './icon.mjs';
 
 export const SHOW_ICON = icon('<path d="M8 16L18 6M9.5 6H18v8.5"/>', 15);
 

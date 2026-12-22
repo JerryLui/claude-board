@@ -6,7 +6,7 @@ const HOUR = 3600_000;
 const ago = ms => new Date(Date.now() - ms).toISOString();
 const step = (id, label, kind, holder, more = {}) => ({ id, label, kind, holder, ...more });
 const graph = (label, source) => `<div class="hood"><h2>Under the hood</h2><p>What the stage says beside its graph.</p><figure class="graph" aria-label="${label}"><pre class="mermaid">${source}</pre></figure></div>`;
-const FLOW = `flowchart LR
+const FLOW = `flowchart TB
   A[A reader asks for a loan] --> B{Is it on the shelf?}
   B -->|yes| C[Lent for 14 days]:::changed
   B -->|no| D[Put on the waiting list]:::new

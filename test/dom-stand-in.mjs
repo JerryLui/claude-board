@@ -1939,7 +1939,7 @@ export function withFrameClock(fn) {
 //
 // The hop in `settle` is what closes the page's own reaction chain: a request's
 // `.then` work (json -> patch -> in-flight flag cleared -> maybe ANOTHER fetch,
-// src/indexpage.mjs patchRows' rowsPending replay) is all microtasks against a
+// src/one-at-a-time.mjs's replay) is all microtasks against a
 // buffered body, and a macrotask fires after every pending microtask -- so by the
 // time the hop lands, a chained fetch is already in `inFlight` and the loop goes
 // around again. Exit means quiescent, not "probably done by now".

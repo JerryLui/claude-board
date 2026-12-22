@@ -297,12 +297,12 @@ await check('Download round on a round drawn full page saves its one mock\'s own
 });
 
 // A diagram library that draws each source as a picture naming what it was asked: its first
-// words, the direction and the ink, as wide as the source is long.
-function drawingStub() {
+// words, the direction and the ink, as wide as the source is long. What it was set to goes in `configs`.
+function drawingStub(configs) {
   let ink = '';
   return {
     run() {},
-    initialize(config) { ink = config.themeVariables?.primaryTextColor || 'its own'; },
+    initialize(config) { configs.push(config); ink = config.themeVariables?.primaryTextColor || 'its own'; },
     async render(id, source) {
       if (source.includes('broken')) throw new Error('no such diagram');
       const way = /(?:flowchart|graph) (LR|TB)/.exec(source)?.[1] || 'as sent';
@@ -312,13 +312,13 @@ function drawingStub() {
 }
 
 /** The file Download round saves for the last round of `board`, parsed, with its text. */
-async function savedRound(board, theme) {
+async function savedRound(board, theme, configs = []) {
   const stubs = savingStubs('');
   const parser = globalThis.DOMParser;
   globalThis.DOMParser = class { parseFromString(html) { return parseHTML(html); } };
   try {
     const page = renderBoardPage(board).replace('<html ', `<html data-theme="${theme}" `);
-    const document = loadSaving(page, stubs, { mermaid: drawingStub() });
+    const document = loadSaving(page, stubs, { mermaid: drawingStub(configs) });
     document.styleSheets = [{ cssRules: [{ cssText: interFaces }] }];
     press(document.querySelector('.round-current .round-chips .round-download'));
     await waitFor(() => stubs.saved.length && stubs.saved[0].name, { what: 'the round\'s file' });
@@ -332,8 +332,9 @@ async function savedRound(board, theme) {
 
 const namedBoard = (page, blocks) => createBoard({ title: 'Shelves', blocks: blocks.map(({ id, ...b }, i) => (i ? b : { ...b, page })) });
 
-await check('a saved go page is its page: the board and the round on one line, no decisions table, each stage\'s own markup under the kit\'s rules, every graph drawn each way its page tries, Inter once and no script', async () => {
-  const { html, file } = await savedRound(namedBoard('go', goBlocks()), 'dark');
+await check('a saved go page is its page: the board and the round on one line, no decisions table, each stage\'s own markup under the kit\'s rules, every graph drawn each way its page tries by an engine handed no securityLevel, Inter once and no script', async () => {
+  const configs = [];
+  const { html, file } = await savedRound(namedBoard('go', goBlocks()), 'dark', configs);
   assert.equal(html.split('@font-face').length - 1, 4, 'one face a weight, in the file once');
   assert.doesNotMatch(html, /<script/i);
   assert.equal(file.documentElement.getAttribute('data-theme'), 'dark', 'the theme it was read in');
@@ -351,6 +352,7 @@ await check('a saved go page is its page: the board and the round on one line, n
   assert.deepEqual(graphs.map(g => g.querySelectorAll('svg').map(svg => svg.textContent)),
     [[`LR, ${ink}`, `LR, ${ink}`, `TB, ${ink}`], [`LR, ${ink}`, `LR, ${ink}`, `TB, ${ink}`], [`as sent, ${ink}`]], 'drawn, none left as its source');
   assert.deepEqual([...new Set(html.match(/id="cb-kit-diagram-\d+"/g))].length, 7, 'each under an id of its own');
+  assert.deepEqual([configs.length, configs.filter(config => 'securityLevel' in config)], [7, []], 'the engine\'s own strict one holds in the board\'s origin');
 });
 
 await check('a graph on the page\'s own ground is in a dark file twice, in the page\'s ink for the screen and in the light one for paper, and in a light file once; one the library cannot draw stays as its source', async () => {

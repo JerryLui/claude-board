@@ -9,7 +9,7 @@
 // `kitFileStyle` and `graphInFile` into the page's own script, so each names nothing outside
 // itself.
 
-import { interFaces, palettes } from './styles.mjs';
+import { hoodPalette, interFaces, palettes } from './styles.mjs';
 
 /** Inter as the board's own '@font-face' rules, for src/ui.mjs to send a kit stage. */
 export const kitFaces = interFaces;
@@ -44,19 +44,7 @@ export const kitPalettes = {
     '--node': '#1c263a', '--node-stop': '#2d281d', '--node-line': '#64789b',
     '--go-node': '#0f2a3a', '--land-node': '#241c40', '--graph-ground': palettes.dark['--bg'],
   },
-  hood: {
-    '--bg': '#0f2440', '--ink': '#f2f7ff', '--ink-2': '#c6d5eb', '--muted': '#9ab1d0',
-    '--accent': '#9cc4ff',
-    '--go': '#7fd8f7', '--on-go': '#062030', '--go-soft': 'rgba(127, 216, 247, 0.2)',
-    '--land': '#c5b3ff', '--on-land': '#1a0f3a', '--land-soft': 'rgba(197, 179, 255, 0.2)',
-    '--band': 'rgba(255, 255, 255, 0.07)', '--tone': 'rgba(255, 255, 255, 0.12)', '--raise': '#2b3d57',
-    '--good': '#7be8a8', '--good-soft': 'rgba(123, 232, 168, 0.18)',
-    '--warning': '#ffd078', '--warning-soft': 'rgba(255, 208, 120, 0.18)',
-    '--critical': '#ffa3a5', '--critical-soft': 'rgba(255, 163, 165, 0.18)',
-    '--line': 'rgba(160, 200, 255, 0.32)', '--dash': 'rgba(160, 200, 255, 0.4)',
-    '--node': '#24456d', '--node-stop': '#33383f', '--node-line': '#7ba3d4',
-    '--go-node': '#17395c', '--land-node': '#2c3167', '--graph-ground': '#0f2440',
-  },
+  hood: hoodPalette,
 };
 
 const tokens = palette => Object.entries(palette).map(([name, value]) => `${name}:${value}`).join(';');

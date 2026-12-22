@@ -6,47 +6,24 @@
 // ES5 that indexScript carries too, after src/mission-facts.mjs's kit and makeMissionActs.
 
 import { createHash } from 'node:crypto';
-import { attrValue, decodeEntities } from './anchor.mjs';
-import { GRAPH_SPACING } from './kit.mjs';
+import { strokeIcon } from './icon.mjs';
+import { GRAPH_SPACING, graphDrawing } from './kit.mjs';
 import { MERMAID_ASSET } from './vendor/mermaid/index.mjs';
 import { makeMissionActs } from './mission-acts.mjs';
 import { hangsLeft, makeMissionFacts, STATE_WORDS } from './mission-facts.mjs';
 import { missionMarks } from './mission-marks.mjs';
 import { HANG_OUTCOMES } from './missions.mjs';
 import { makeOutline, OUTLINE_BESIDE_PX, OUTLINE_GROUPS_KEY, OUTLINE_KEY } from './outline.mjs';
-import { frontHref, makeTrackStops } from './track-bar.mjs';
+import { firstGraph } from './stage-marks.mjs';
+import { dayOf, esc, frontHref, makeTrackStops } from './track-bar.mjs';
 
 const trackStops = makeTrackStops();
-const { dayOf, esc } = trackStops;
 const missionFacts = makeMissionFacts(HANG_OUTCOMES, esc);
-
-const GRAPH_TAG = /<!--[\s\S]*?(?:-->|$)|<(script|style)(?![\w-])[\s\S]*?(?:<\/\1|$)|<(\/?[a-z][\w-]*)(?![\w-])((?:"[^"]*"|'[^']*'|[^><"'])*)>/gi;
-
-/** The first graph drawn in an html stage: the source in its first `mermaid` element, named
- * by the figure round it as `missionPages` names one. */
-function stageGraph(html) {
-  if (typeof html !== 'string' || !/\bmermaid\b/.test(html)) return null;
-  let label = null;
-  for (const m of html.matchAll(GRAPH_TAG)) {
-    const [whole, , tag, attrs] = m;
-    if (!tag) continue;
-    const name = tag.toLowerCase();
-    if (name === 'figure') label = attrValue(attrs, 'aria-label')?.trim() || null;
-    else if (name === '/figure') label = null;
-    else if (/(?:^|\s)mermaid(?:\s|$)/.test(attrValue(attrs, 'class') || '')) {
-      const from = m.index + whole.length;
-      const to = html.toLowerCase().indexOf(`</${name}`, from);
-      const source = decodeEntities(html.slice(from, to === -1 ? undefined : to)).trim();
-      if (source) return { name: label && label.split(/\.(?:\s|$)/)[0], source };
-    }
-  }
-  return null;
-}
 
 function blockGraph(b, name = null) {
   if (!b) return null;
   if (b.kind === 'mermaid') return b.text?.trim() ? { name: b.title || name, source: b.text.trim() } : null;
-  if (b.kind === 'html') return stageGraph(b.html);
+  if (b.kind === 'html') return firstGraph(b);
   const inside = b.kind === 'question' ? [...(b.context || []).map(c => [c]), ...(b.options || []).map(o => [o?.block, o?.label]), [b.today, 'Today']]
     : b.kind === 'compare' ? [b.left, b.right].map(side => [side?.block, side?.label]) : [];
   for (const [block, label] of inside) {
@@ -73,9 +50,8 @@ const PR_WORDS = {
 const KINDS = { merge: 'Merge', apply: 'Apply', deploy: 'Deploy', script: 'Script', click: 'Click', check: 'Check' };
 const ORDINALS = ['', '', 'second', 'third', 'fourth', 'fifth'];
 
-const icon = paths => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
-const QUESTION = icon('<path d="M9 9a3 3 0 1 1 4.6 2.5c-1 .7-1.6 1.2-1.6 2.5M12 17.6v.1"/>');
-const CHEVRON = icon('<path d="M9.5 6l6 6-6 6"/>');
+const QUESTION = strokeIcon('<path d="M9 9a3 3 0 1 1 4.6 2.5c-1 .7-1.6 1.2-1.6 2.5M12 17.6v.1"/>');
+const CHEVRON = strokeIcon('<path d="M9.5 6l6 6-6 6"/>');
 
 function headPart({ view }) {
   // What its session left running, unless the step it prepares says it.
@@ -88,14 +64,15 @@ function headPart({ view }) {
     + (view.summary ? `<p class="front-lead">${esc(view.summary)}</p>` : '');
 }
 
-/** What only the PM can put right about its session: `/mission` typed again in its tab, and a
- * call an agent hung on and left. */
+/** What only the PM can put right about its session: `/mission` typed again in its tab, with
+ * the command to copy, and a call an agent hung on and left. */
 function alertsPart({ view, nowMs }) {
   const lines = [];
-  if (view.rejoin) lines.push(['rejoin', missionFacts.rejoinLine(view.rejoin, nowMs), `Since ${view.rejoin.since}`]);
-  for (const h of hangsLeft(view)) lines.push(['hang', missionFacts.hangLine(h, nowMs), `Hung at ${h.at}`]);
+  const command = esc(`/mission ${view.key}`);
+  if (view.rejoin) lines.push([missionFacts.rejoinLine(view.rejoin, nowMs), `Since ${view.rejoin.since}`, `<button type="button" class="front-btn" data-copy="${command}">Copy ${command}</button>`]);
+  for (const h of hangsLeft(view)) lines.push([missionFacts.hangLine(h, nowMs), `Hung at ${h.at}`, '']);
   return lines.length
-    ? `<ul class="front-alerts">${lines.map(([kind, text, title]) => `<li data-alert="${kind}" title="${esc(title)}">${esc(text)}</li>`).join('')}</ul>` : '';
+    ? `<ul class="front-alerts">${lines.map(([text, title, copy]) => `<li title="${esc(title)}">${esc(text)}${copy}</li>`).join('')}</ul>` : '';
 }
 
 function nowPart({ view }) {
@@ -240,15 +217,12 @@ ${frontParts({ view, pages, graph, now }).map(p => `<div class="front-part" data
 </section>`;
 }
 
-/** Draws the graph's source in its place with the board's engine, over again as the room for
- * it moves: as its agent wrote it, laid out closer (`spacing`, src/kit.mjs's GRAPH_SPACING)
- * where that has no room at full size, turned to run downwards where that leaves it unreadably
- * small, and scrolled where that does not help. A graph that cannot be drawn stays as its
- * source. Runs in the page. */
-function makeFrontGraph(asset, spacing) {
-  // 12px, the page kit's smallest, of the engine's 16.
-  var LEAST = 0.75;
-  var FLOW = /^([ \t]*(?:flowchart|graph))(?:-elk)?(?:[ \t]+(?:LR|RL|TB|TD|BT))?(?=[ \t]*(?:;|$))/m;
+/** Draws the graph's source in its place with the board's engine, the ways and in the colours
+ * `how` (src/kit.mjs's graphDrawing) gives a go page's own graphs, over again as the room for
+ * it moves. A graph that cannot be drawn stays as its source. Runs in the page. */
+function makeFrontGraph(asset, how) {
+  // Of the engine's 16px.
+  var least = how.LEAST_TEXT / 16;
   var loading = null;
   var seq = 0;
   var pass = 0;
@@ -266,23 +240,6 @@ function makeFrontGraph(asset, spacing) {
     return loading;
   }
 
-  function config(box, space) {
-    var css = window.getComputedStyle(box);
-    var v = function (name) { return css.getPropertyValue(name).trim(); };
-    var ink = v('--ink'), node = v('--node'), line = v('--node-line'), ground = v('--bg');
-    return {
-      startOnLoad: false, suppressErrorRendering: true, theme: 'base', flowchart: space,
-      themeVariables: {
-        fontFamily: 'Inter, system-ui, sans-serif', fontSize: '16px', background: ground, primaryColor: node, primaryTextColor: ink, primaryBorderColor: node,
-        lineColor: line, textColor: ink, secondaryColor: node, secondaryTextColor: ink, tertiaryColor: ground, tertiaryTextColor: ink, tertiaryBorderColor: line,
-        mainBkg: node, nodeBorder: node, nodeTextColor: ink, titleColor: ink, edgeLabelBackground: ground, clusterBkg: ground, clusterBorder: line,
-        noteBkgColor: node, noteTextColor: ink, noteBorderColor: line, actorBkg: node, actorBorder: node, actorTextColor: ink, actorLineColor: line,
-        signalColor: line, signalTextColor: ink, labelBoxBkgColor: node, labelBoxBorderColor: line, labelTextColor: ink, loopTextColor: ink,
-        attributeBackgroundColorOdd: ground, attributeBackgroundColorEven: node, rowOdd: ground, rowEven: node,
-      },
-    };
-  }
-
   function place(box, svg, whole) {
     var held = box.querySelector('div') || box.appendChild(document.createElement('div'));
     held.innerHTML = svg;
@@ -291,9 +248,9 @@ function makeFrontGraph(asset, spacing) {
     var width = el.viewBox.baseVal.width;
     var scale = Math.min(1, box.clientWidth / width);
     el.style.maxWidth = 'none';
-    el.style.width = Math.max(scale, LEAST) * width + 'px';
-    if (scale < LEAST) box.setAttribute('tabindex', '0'); else box.removeAttribute('tabindex');
-    return scale >= (whole ? 1 : LEAST);
+    el.style.width = Math.max(scale, least) * width + 'px';
+    if (scale < least) box.setAttribute('tabindex', '0'); else box.removeAttribute('tabindex');
+    return scale >= (whole ? 1 : least);
   }
 
   function draw(box) {
@@ -302,18 +259,15 @@ function makeFrontGraph(asset, spacing) {
     var mine = ++pass;
     var source = pre.textContent;
     if (!drawn || drawn.box !== box) drawn = { box: box, svgs: {} };
-    var ways = [{ name: 'asked', source: source, space: spacing.roomy }];
-    if (FLOW.test(source)) {
-      ways[0].whole = true;
-      ways.push({ name: 'closer', source: source, space: spacing.tight }, { name: 'down', source: source.replace(FLOW, '$1 TB'), space: spacing.roomy });
-    }
+    var svgs = drawn.svgs;
+    var ways = how.ways(source, document.documentElement.clientWidth < how.NARROW);
     function render(way) {
-      if (drawn.svgs[way.name]) return Promise.resolve(drawn.svgs[way.name]);
-      var mineToo = drawn;
+      if (svgs[way.name]) return Promise.resolve(svgs[way.name]);
       return engine().then(function (m) {
-        m.initialize(config(box, way.space));
-        return m.render('front-graph-' + (++seq), way.source);
-      }).then(function (out) { return (mineToo.svgs[way.name] = out.svg); });
+        var css = window.getComputedStyle(box);
+        m.initialize(how.config(function (name) { return css.getPropertyValue(name).trim(); }));
+        return m.render('front-graph-' + (++seq), how.turned(source, way));
+      }).then(function (out) { return (svgs[way.name] = out.svg); });
     }
     function next(i) {
       return render(ways[i]).then(function (svg) {
@@ -335,10 +289,16 @@ ${frontSession.toString()}
 ${makeFrontGraph.toString()}
 var frontView = null;
 var frontConfirming = false;
-var frontReading = null;
-var frontAgain = false;
+var readFront = oneAtATime(function () {
+  return fetch(frontMount().getAttribute('data-url') + '?parts', { credentials: 'same-origin' })
+    .then(function (r) {
+      if (!r.ok) throw new Error('front page fetch failed: ' + r.status);
+      return r.json();
+    })
+    .then(paintFront);
+});
 var frontActs = makeMissionActs(postMissionJson, readFront, paintFrontSession);
-var drawFrontGraph = makeFrontGraph(${JSON.stringify(MERMAID_ASSET)}, ${JSON.stringify(GRAPH_SPACING)});
+var drawFrontGraph = makeFrontGraph(${JSON.stringify(MERMAID_ASSET)}, (${graphDrawing.toString()})(${JSON.stringify(GRAPH_SPACING)}));
 
 var makeOutline = ${makeOutline.toString()};
 var frontOutline = frontMount() ? makeOutline({
@@ -355,33 +315,16 @@ function graphFront() {
   return drawFrontGraph(frontMount().querySelector('div.front-graph'));
 }
 
-function readFront() {
-  if (frontReading) { frontAgain = true; return frontReading; }
-  frontReading = fetch(frontMount().getAttribute('data-url') + '?parts', { credentials: 'same-origin' })
-    .then(function (r) {
-      if (!r.ok) throw new Error('front page fetch failed: ' + r.status);
-      return r.json();
-    })
-    .then(paintFront)
-    .catch(function () {})
-    .then(function () {
-      frontReading = null;
-      if (!frontAgain) return null;
-      frontAgain = false;
-      return readFront();
-    });
-  return frontReading;
-}
-
 function paintFront(data) {
   data.parts.forEach(function (p) {
     var node = frontMount().querySelector('div[data-front="' + p.name + '"]');
     if (!node || node.getAttribute('data-print') === p.print) return;
     var held = document.activeElement;
-    var href = held && held.closest && held.closest('div[data-front="' + p.name + '"]') ? held.getAttribute('href') : null;
+    var does = function (el) { return el.getAttribute('href') || el.getAttribute('data-copy'); };
+    var did = held && held.closest && held.closest('div[data-front="' + p.name + '"]') ? does(held) : null;
     node.innerHTML = p.html;
     node.setAttribute('data-print', p.print);
-    var heir = href && Array.prototype.filter.call(node.querySelectorAll('a[href]'), function (a) { return a.getAttribute('href') === href; })[0];
+    var heir = did && Array.prototype.filter.call(node.querySelectorAll('a[href], button[data-copy]'), function (el) { return does(el) === did; })[0];
     if (heir) heir.focus({ preventScroll: true });
     if (p.name === 'plan') graphFront();
   });
@@ -429,12 +372,26 @@ function onFrontComment(e) {
   frontActs.comment(frontView.key, sent).then(function (ok) { if (ok && box.value === sent) box.value = ''; });
 }
 
+// Cmd+Enter in the comment sends it, and Escape takes back the question whether to stop.
+function onFrontKey(e) {
+  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && e.target.closest && e.target.closest('form.front-comment textarea')) onFrontComment(e);
+  else if (e.key === 'Escape' && frontConfirming) {
+    frontConfirming = false;
+    paintFrontSession();
+  }
+}
+
 (function () {
   var mount = frontMount();
   if (!mount) return;
   frontView = JSON.parse(mount.getAttribute('data-session'));
+  mount.addEventListener('click', function (e) {
+    var copies = e.target && e.target.closest ? e.target.closest('button[data-copy]') : null;
+    if (copies) copyWords(copies);
+  });
   mount.querySelector('div.front-acts').addEventListener('click', onFrontAct);
   mount.querySelector('form.front-comment').addEventListener('submit', onFrontComment);
+  document.addEventListener('keydown', onFrontKey);
   graphFront();
   var queued = false;
   window.addEventListener('resize', function () {

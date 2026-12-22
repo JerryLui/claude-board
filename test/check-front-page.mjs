@@ -10,6 +10,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { SECRET_HEADER } from '../src/secret.mjs';
 import { startServer } from '../src/server.mjs';
+import { roundGraph } from '../src/front-page.mjs';
 import { readBoard, readMission, writeBoard, writeMission } from '../src/store.mjs';
 import { StandInEvent, fetchSettler, parseHTML } from './dom-stand-in.mjs';
 import { check, deadPid, pageHarness, postBoard, rawRequest, runMain, secretHome, sessionCookieHeader, writeHeaders, writeStub } from './support.mjs';
@@ -71,15 +72,25 @@ const part = (doc, name) => doc.querySelector(`div[data-front="${name}"]`);
 const shown = doc => PARTS.filter(name => part(doc, name).innerHTML !== '');
 const facts = doc => doc.querySelectorAll('dl.front-now dt').map((dt, i) => [text(dt), text(doc.querySelectorAll('dl.front-now dd')[i])]);
 const cards = doc => doc.querySelectorAll('a.front-card').map(a => [a.getAttribute('data-card'), text(a.querySelector('b')), text(a.querySelector('small')), a.getAttribute('href')]);
-const alerts = doc => doc.querySelectorAll('ul.front-alerts li').map(text);
+const alerts = doc => doc.querySelectorAll('ul.front-alerts li').map(li => text(li.childNodes[0]).trim());
 const buttons = doc => doc.querySelectorAll('div.front-acts button').map(text);
 const takesComment = doc => !doc.querySelector('form.front-comment').hasAttribute('hidden');
 const sessionShown = doc => !doc.querySelector('section.front-session').hasAttribute('hidden');
 
-async function openTab(key) {
-  const tab = loadIndexAgainstDaemon(port, { secret: SECRET, html: (await get(`/track/${key}/front`)).body, stream: true, settler });
+async function openTab(key, more = {}) {
+  const tab = loadIndexAgainstDaemon(port, { secret: SECRET, html: (await get(`/track/${key}/front`)).body, stream: true, settler, ...more });
   await settler.settle();
   return tab;
+}
+
+const button = (doc, label) => doc.querySelectorAll('div.front-acts button').find(b => text(b) === label);
+async function press(el) {
+  el.dispatchEvent(new StandInEvent('click', { bubbles: true }));
+  await settler.settle();
+}
+async function keyDown(el, name, more = {}) {
+  el.dispatchEvent(new StandInEvent('keydown', { key: name, bubbles: true, cancelable: true, ...more }));
+  await settler.settle();
 }
 
 const FLOW = 'flowchart LR\n  A[Loan asked] --> B{On shelf?}\n  B -->|no| C["Wait & tell"]';
@@ -218,6 +229,36 @@ async function main() {
       assert.deepEqual([shown(doc).includes('plan'), cards(doc)], [false, [['go', 'Go page', `Posted ${TODAY}`, `/b/${boardId}#round:1`]]]);
     });
 
+    await check('a go page\'s graph runs left to right on a wide window, whatever direction its source names, and top to bottom under 720px', async () => {
+      await store('TURNS');
+      const tab = await openTab('TURNS');
+      const asked = [];
+      tab.document.defaultView.mermaid = { initialize() {}, render: async (id, source) => { asked.push(source); return { svg: '<svg></svg>' }; } };
+      try {
+        for (const [width, sent, drawn] of [[1288, 'flowchart TB', 'flowchart LR'], [719, 'flowchart LR', 'flowchart TB']]) {
+          tab.document.documentElement.clientWidth = width;
+          asked.length = 0;
+          await round('TURNS', 'Loans: ready to build', [{ kind: 'mermaid', text: `${sent}\n  Asked --> Lent` }]);
+          tab.stream.dispatch('missions', '{}');
+          await settler.settle();
+          assert.deepEqual(asked[0]?.match(/^flowchart.*$/gm), [drawn], `${width}px`);
+        }
+      } finally {
+        tab.restoreFetch();
+      }
+    });
+
+    await check('a stage is read for its graph once, however often its page is, one with no graph too', () => {
+      for (const [sha, html, name] of [['front-graph-1', `<figure aria-label="The loan"><pre class="mermaid">${escaped}</pre></figure>`, 'The loan'], ['front-graph-2', '<p>No mermaid here.</p>', undefined]]) {
+        let reads = 0;
+        const stage = { kind: 'html', round: 1, sha, get html() { reads += 1; return html; } };
+        assert.equal(roundGraph([stage], 1)?.name, name);
+        const first = reads;
+        assert.equal(roundGraph([stage], 1)?.name, name);
+        assert.equal(reads, first, sha);
+      }
+    });
+
     await check('its latest landing by number and brief, and its open question: the one that has waited longest named, how many there are, a Merge opened at its question', async () => {
       await store('LANDS', { phase: 'landing' });
       const at = pid => ({ session: { pid, procStart: '2026-01-01T10:00:00Z' } });
@@ -280,6 +321,29 @@ async function main() {
       }
     });
 
+    await check('the command a session needs again has a copy button beside it, which copies its exact text and says so; a hung call has none', async () => {
+      const id = 'front-copies';
+      const procStart = '2026-01-01T10:00:00Z';
+      await store('COPIES', { hangs: [{ agent: 'Walker', at: minutesAgo(5), outcome: 'reported' }] });
+      await post('/api/mission/COPIES/session', { pid: process.pid, procStart, id });
+      await post('/api/sessions', { intervalMs: 600_000, sessions: [{ id: `${id}-cleared`, pid: process.pid, procStart, kind: 'interactive', jobId: null, cwd: '/Users/pm/shed', login: null, name: null, status: 'idle', reason: null }] });
+      const navigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+      const copied = [];
+      Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { writeText: async words => { copied.push(words); } } } });
+      const tab = await openTab('COPIES');
+      const copies = () => tab.document.querySelectorAll('ul.front-alerts button').map(text);
+      try {
+        assert.deepEqual(copies(), ['Copy /mission COPIES']);
+        await press(tab.document.querySelector('ul.front-alerts button'));
+        assert.deepEqual([copied, copies()], [['/mission COPIES'], ['Copied']]);
+      } finally {
+        Object.defineProperty(globalThis, 'navigator', navigator);
+        tab.restoreFetch();
+        await post('/api/sessions', { intervalMs: 600_000, sessions: [] });
+        await post('/api/mission/COPIES/leave', { id });
+      }
+    });
+
     await check('a live session takes a Stop, asked for twice, and a comment, each shown until it is passed on; a repaint keeps what is typed', async () => {
       await store('LIVE');
       await post('/api/mission/LIVE/session', { pid: process.pid, id: 'front-live' });
@@ -313,6 +377,47 @@ async function main() {
         const relayed = readMission('LIVE', home).orders;
         for (const { id } of relayed) await post(`/api/mission/LIVE/order/${id}/ack`, {});
         assert.deepEqual((await served('LIVE')).querySelectorAll('p.front-order').map(text), ['Stop relayed: the session finishes its step, writes its Handoff and ends']);
+      } finally {
+        tab.restoreFetch();
+      }
+    });
+
+    await check('Cmd+Enter in the comment sends it, and Escape takes back the question whether to stop', async () => {
+      await store('KEYS');
+      await post('/api/mission/KEYS/session', { pid: process.pid, id: 'front-keys' });
+      const tab = await openTab('KEYS');
+      const orders = () => (readMission('KEYS', home).orders || []).map(o => [o.kind, o.text]);
+      const box = tab.document.querySelector('textarea');
+      try {
+        box.value = 'Keep the old shelf';
+        await keyDown(box, 'Enter');
+        assert.deepEqual([orders(), box.value], [[], 'Keep the old shelf'], 'Enter alone is a line break');
+        await keyDown(box, 'Enter', { metaKey: true });
+        assert.deepEqual([orders(), box.value], [[['comment', 'Keep the old shelf']], '']);
+        await press(button(tab.document, 'Stop the session'));
+        assert.deepEqual(buttons(tab.document), ['Stop it', 'Keep it working'], 'setup: it asks first');
+        await keyDown(button(tab.document, 'Stop it'), 'Escape');
+        assert.deepEqual([buttons(tab.document), orders().length], [['Stop the session'], 1]);
+      } finally {
+        tab.restoreFetch();
+      }
+    });
+
+    await check('a comment or a Stop the daemon refuses says so on the page, which keeps what was typed and offers the Stop again', async () => {
+      await store('REFUSED');
+      await post('/api/mission/REFUSED/session', { pid: process.pid, id: 'front-refused' });
+      const tab = await openTab('REFUSED', { noCookieFor: ['/api/mission/REFUSED/order'] });
+      const { document } = tab;
+      const said = () => document.querySelectorAll('p.mission-error').map(text);
+      try {
+        assert.deepEqual(said(), []);
+        document.querySelector('textarea').value = 'Keep the old shelf';
+        document.querySelector('form.front-comment').dispatchEvent(new StandInEvent('submit', { bubbles: true, cancelable: true }));
+        await settler.settle();
+        assert.deepEqual([said(), document.querySelector('textarea').value], [['Could not send the comment (401)'], 'Keep the old shelf']);
+        await press(button(document, 'Stop the session'));
+        await press(button(document, 'Stop it'));
+        assert.deepEqual([said(), buttons(document), document.querySelectorAll('p.front-order').length], [['Could not send the stop (401)'], ['Stop the session'], 0]);
       } finally {
         tab.restoreFetch();
       }

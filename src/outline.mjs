@@ -6,11 +6,12 @@
 // The rules are the `.outline-*` ones in src/styles.mjs.
 
 import { questionBlocks } from './badge.mjs';
+import { strokeIcon } from './icon.mjs';
 import { STATE_WORDS } from './mission-facts.mjs';
 import { missionPages, roundFacts } from './mission-pages.mjs';
 import { pictureFragment, pictureKey } from './picture-link.mjs';
 import { markSvg } from './styles.mjs';
-import { dayOf, frontHref, pageMark } from './track-bar.mjs';
+import { dayOf, esc, frontHref, pageMark } from './track-bar.mjs';
 
 /** The browser's keys for what the reader chose: 'slim' or nothing, and a JSON map of the
  * groups opened (true) or closed (false) by hand. */
@@ -133,10 +134,7 @@ export function boardPages(board) {
   return missionPages({ boards: [{ id: board.id }] }, [summary]);
 }
 
-const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-
-const icon = (paths, size = 16) =>
-  `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+const icon = (paths, size = 16) => strokeIcon(paths, size);
 const LIST = '<path d="M9 6.5h11M9 12h11M9 17.5h11M4.6 6.5h.1M4.6 12h.1M4.6 17.5h.1"/>';
 const ICONS = {
   front: icon('<path d="M4 11l8-6.5 8 6.5M6.5 9.5V19h11V9.5"/>'),
@@ -222,7 +220,8 @@ export const outlineBootScript = `(function () {
  *
  * - `keys`, `beside`: `{ slim, groups }`, the storage keys, and `OUTLINE_BESIDE_PX`;
  * - `kept`: the page has the browser's storage; `url`: where `refresh` reads the markup again
- *   (GET, the `outlineMarkup` or an empty body), null on a page that hands it to `take`;
+ *   (GET, the `outlineMarkup` or an empty body), with `oneAtATime` (src/one-at-a-time.mjs) for
+ *   it, null on a page that hands it to `take`;
  * - `board`, `go(n, picture)`: the board on screen and how it shows its round `n`, at the
  *   `picture` pressed there (`pictureKey`); neither on a page that is no board;
  * - `leaving()`: a page of another board is about to open in this tab;
@@ -254,8 +253,6 @@ export function makeOutline(opts) {
   var hereShut = false;
   var wanted = null;
   var drawn = null;
-  var reading = false;
-  var again = false;
 
   function all(sel, from) { return Array.prototype.slice.call((from || aside).querySelectorAll(sel)); }
   function read(key) { try { return stored ? window.localStorage.getItem(key) : null; } catch (e) { return null; } }
@@ -446,23 +443,12 @@ export function makeOutline(opts) {
       el.getAttribute('data-round'), el.getAttribute('data-picture'), el.getAttribute('data-outline-part')].join('|');
   }
 
-  /** One read at a time; a call while one is out reads once more after it. */
-  function refresh() {
-    if (!aside || !opts.url) return;
-    if (reading) { again = true; return; }
-    reading = true;
-    fetch(opts.url).then(function (r) {
+  var refresh = !aside || !opts.url ? function () {} : opts.oneAtATime(function () {
+    return fetch(opts.url).then(function (r) {
       if (!r.ok) throw new Error('outline read failed: ' + r.status);
       return r.text();
-    }).then(take).catch(function () {
-      // It stays as drawn; the next change or connect reads it again.
-    }).then(function () {
-      reading = false;
-      if (!again) return;
-      again = false;
-      refresh();
-    });
-  }
+    }).then(take);
+  });
 
   function show(n, waiting) {
     if (!aside) return;

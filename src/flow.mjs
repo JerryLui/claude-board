@@ -82,9 +82,9 @@ export function flowParts(overview, opened, acts) {
   }
 
   function barOf(m, cols, stopHref) {
-    return trackStops.bar(m.steps, { fold: { key: m.key, open: isOpen(m.key), max: cols }, tips: true, stopHref: stopHref || function (s) {
+    return trackStops.bar(m.steps, { key: m.key, open: isOpen(m.key), max: cols }, stopHref || function (s) {
       return trackStops.front(m.key) + '#step-' + encodeURIComponent(s.id);
-    } });
+    });
   }
 
   // The one line under a mission's name: what is wrong with its session or how it was
@@ -407,12 +407,13 @@ export function flowParts(overview, opened, acts) {
       + (sending[ref] === true ? ' disabled aria-busy="true"' : sending[ref] !== undefined ? ' disabled' : '') + '>Done</button>';
   }
 
-  // One card of On you: its title, a row for each thing asked with its buttons, and a
-  // mission's steps or marks under them. `href` is where a click beside the buttons goes.
-  function card(kind, attrs, title, asks, foot) {
+  // One card of On you: its title, what is wrong with its session if anything (`wrong`), a row
+  // for each thing asked with its buttons, and a mission's steps or marks under them. `href` is where a click beside the buttons goes.
+  function card(kind, attrs, title, asks, foot, wrong) {
     var first = asks[0].href ? asks[0] : null;
     return '<li class="flow-ask" data-entry="' + kind + '"' + attrs + (first ? ' data-href="' + esc(first.href) + '"' + (first.blank ? ' data-blank=""' : '') : '') + '>'
       + '<h3 class="flow-ask-title" title="' + esc(title) + '">' + esc(title) + '</h3>'
+      + (wrong ? '<p class="flow-ask-line">' + esc(wrong) + '</p>' : '')
       + asks.map(function (a) {
         return '<div class="flow-ask-row"' + (a.href ? ' data-href="' + esc(a.href) + '"' + (a.blank ? ' data-blank=""' : '') : '') + '><p class="flow-ask-line" title="' + esc(plain(a.line)) + '">' + a.line + '</p>'
           + '<span class="flow-ask-acts">' + a.acts + '</span></div>' + (a.refusal ? '<p class="flow-refusal" role="alert">' + esc(a.refusal) + '</p>' : '');
@@ -436,7 +437,7 @@ export function flowParts(overview, opened, acts) {
     return card('mission', ' data-key="' + esc(m.key) + '"', title, asks, (stepsOf(m).length ? barOf(m, CARD_COLS, function (s) {
       var o = firstOpen['~' + s.id];
       return o ? { href: o.href, blank: o.kind === 'link' } : trackStops.front(m.key) + '#step-' + encodeURIComponent(s.id);
-    }) : marksOf(m)) + pageLinks(m));
+    }) : marksOf(m)) + pageLinks(m), m.gone && missionFacts.goneLine(m.gone, nowMs));
   }
 
   function entryCard(e) {
@@ -612,7 +613,7 @@ function onFlowClick(e) {
   }
   var copies = t.closest('button[data-copy]');
   if (copies) {
-    flowCopy(copies);
+    copyWords(copies);
     return;
   }
   var stack = t.closest('button[data-fold]');
@@ -637,30 +638,14 @@ function onFlowClick(e) {
   else location.href = href;
 }
 
-// A page read over plain http on another device has no clipboard API: there a field is
-// selected and copied.
-function flowCopy(btn) {
-  var said = function (word) {
-    btn.textContent = word;
-    setTimeout(function () { btn.textContent = 'Copy'; }, 1200);
-  };
-  var text = btn.getAttribute('data-copy');
-  if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(text).then(function () { said('Copied'); }, function () { said('Not copied'); });
-    return;
-  }
-  var field = document.createElement('textarea');
-  field.value = text;
-  field.setAttribute('readonly', '');
-  field.style.position = 'fixed';
-  field.style.opacity = '0';
-  document.body.appendChild(field);
-  field.select();
-  var ok = false;
-  try { ok = document.execCommand('copy'); } catch (err) {}
-  field.remove();
-  btn.focus();
-  said(ok ? 'Copied' : 'Not copied');
+// Puts the words a button carries in data-copy on the clipboard, and says on it for a moment
+// whether they are there.
+function copyWords(btn) {
+  btn.copyLabel = btn.copyLabel || btn.textContent;
+  copyText(btn.getAttribute('data-copy'), btn.parentElement, function (ok) {
+    btn.textContent = ok ? 'Copied' : 'Not copied';
+    setTimeout(function () { btn.textContent = btn.copyLabel; }, 1200);
+  });
 }
 
 // One tip for every mark that carries data-tip, over it while the pointer or the focus is on

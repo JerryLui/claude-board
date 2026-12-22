@@ -286,11 +286,25 @@ const LIGHT = {
 // active theme's colors up instead of hand-maintaining a second copy of the palette.
 export const palettes = { dark: DARK, light: LIGHT };
 
-// The dark ground a mission's plan is drawn on, in both themes, and its graph's colours.
+// The dark band a go page and a landing say how it is built on (src/kit.mjs), in both themes.
+export const hoodPalette = {
+  '--bg': '#0f2440', '--ink': '#f2f7ff', '--ink-2': '#c6d5eb', '--muted': '#9ab1d0',
+  '--accent': '#9cc4ff',
+  '--go': '#7fd8f7', '--on-go': '#062030', '--go-soft': 'rgba(127, 216, 247, 0.2)',
+  '--land': '#c5b3ff', '--on-land': '#1a0f3a', '--land-soft': 'rgba(197, 179, 255, 0.2)',
+  '--band': 'rgba(255, 255, 255, 0.07)', '--tone': 'rgba(255, 255, 255, 0.12)', '--raise': '#2b3d57',
+  '--good': '#7be8a8', '--good-soft': 'rgba(123, 232, 168, 0.18)',
+  '--warning': '#ffd078', '--warning-soft': 'rgba(255, 208, 120, 0.18)',
+  '--critical': '#ffa3a5', '--critical-soft': 'rgba(255, 163, 165, 0.18)',
+  '--line': 'rgba(160, 200, 255, 0.32)', '--dash': 'rgba(160, 200, 255, 0.4)',
+  '--node': '#24456d', '--node-stop': '#33383f', '--node-line': '#7ba3d4',
+  '--go-node': '#17395c', '--land-node': '#2c3167', '--graph-ground': '#0f2440',
+};
+
+// The front page's plan: a go page's band, its accent and its changed nodes that page's own.
 export const planPalette = {
-  '--bg': '#0f2440', '--ink': '#f2f7ff', '--ink-2': '#c6d5eb', '--muted': '#9ab1d0', '--accent': '#7fd8f7', '--accent-ink': '#062030', '--warning': '#ffd078', '--critical': '#ffa3a5',
-  '--node': '#24456d', '--node-changed': '#17395c', '--node-stop': '#33383f', '--node-line': '#7ba3d4',
-  '--grid-line': 'rgba(160, 200, 255, 0.06)',
+  ...hoodPalette, '--accent': hoodPalette['--go'], '--accent-ink': hoodPalette['--on-go'], '--node-changed': hoodPalette['--go-node'],
+  '--k-node': hoodPalette['--go-node'], '--grid-line': 'rgba(160, 200, 255, 0.06)',
 };
 
 // The tab mark: a board -- two quiet rows and one emphasised row, the open
@@ -2984,6 +2998,7 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
 .front-hd small { margin-left: 8px; font-size: 14px; font-weight: 500; letter-spacing: 0; color: var(--muted); }
 .front-alerts { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .front-alerts li { padding: 12px 16px; border-radius: var(--r-lg); font-size: 15px; font-weight: 600; line-height: 1.45; color: var(--warning-ink); background: var(--warning-soft); overflow-wrap: anywhere; }
+.front-alerts li:has(.front-btn) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .front-now { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 18px 40px; margin: 0; }
 .front-now dt { font-size: 14px; font-weight: 600; line-height: 20px; color: var(--muted); }
 .front-now dd { margin: 2px 0 0; font-size: 16px; line-height: 1.5; color: var(--ink); overflow-wrap: anywhere; }
@@ -3035,6 +3050,7 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
 :is(.front-graph, [id^="dfront-graph"], [id^="dcb-kit-diagram"], [id^="dcb-stage-diagram"]) foreignObject div[style*="break-spaces"] { max-width: none !important; }
 .front-graph foreignObject p { margin: 0; font-size: inherit; line-height: inherit; color: inherit; }
 .front-graph .node rect { rx: 13px; ry: 13px; }
+.front-graph .node :is(rect, polygon, path, circle) { stroke: var(--node) !important; }
 .front-graph .node.new :is(rect, polygon, path, circle) { fill: var(--accent) !important; stroke: var(--accent) !important; }
 .front-graph .node.new :is(.nodeLabel, .nodeLabel p) { color: var(--accent-ink) !important; font-weight: 600 !important; }
 .front-graph .node.changed :is(rect, polygon, path, circle) { fill: var(--node-changed) !important; stroke: var(--accent) !important; }

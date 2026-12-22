@@ -554,8 +554,8 @@ saved go page or landing, and on a mission's front page, which draws the first g
 the engine's own `strict` level, which binds no script to a node and cleans the drawing before handing
 it over. It is the engine's default and nothing here sets `securityLevel`, so nothing here can loosen
 it: a directive inside a source that names it is ignored by the engine, and a stage's config passes a
-list that leaves it out. `test/check-front-page.mjs` holds that for the front page and
-`test/check-mermaid-stage.mjs` for a stage.
+list that leaves it out. `test/check-front-page.mjs` holds that for the front page,
+`test/check-round-download.mjs` for a saved page and `test/check-mermaid-stage.mjs` for a stage.
 
 mermaid 11.16.1 — upstream's own single self-contained IIFE build, `dist/mermaid.min.js`, not
 the ESM entry — is vendored at `src/vendor/mermaid/mermaid.min.js`, byte-identical to the npm

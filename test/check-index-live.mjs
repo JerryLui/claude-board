@@ -957,6 +957,29 @@ async function main() {
       }
     });
 
+    await check('Flow draws the bar\'s counts from the missions it reads: a push that moves them costs that one read', async () => {
+      const tab = openIndexTab(port, { html: (await rawRequest(port, 'GET', '/', { headers: { [SECRET_HEADER]: SECRET } })).body });
+      const viaDaemon = globalThis.fetch;
+      const reads = [];
+      const stats = () => tab.document.querySelectorAll('span.bar-stat').map(el => el.textContent);
+      const write = async (route, body) => assert.equal((await rawRequest(port, 'POST', route, { headers: { 'content-type': 'application/json', [SECRET_HEADER]: SECRET }, body: JSON.stringify(body) })).status, 200, `setup: ${route}`);
+      try {
+        await settle();
+        globalThis.fetch = (url, opts) => { reads.push(String(url)); return viaDaemon(url, opts); };
+        await write('/api/mission/ONE_READ', { title: 'One read', phase: 'direct', state: 'working' });
+        await write('/api/mission/ONE_READ/session', { pid: process.pid, id: 'sess-one-read' });
+        await write('/api/mission/ONE_READ_ASKS', { title: 'One read asks', phase: 'direct', state: 'needs-you' });
+        await tab.push('missions', {});
+        assert.deepEqual(reads, ['/api/missions?steps=1']);
+        const { onYou, active } = JSON.parse((await rawRequest(port, 'GET', '/api/waiting', { headers: { [SECRET_HEADER]: SECRET } })).body);
+        assert.ok(onYou && active, 'setup: something on the PM and something active');
+        assert.deepEqual(stats(), [onYou === 1 ? '1 needs you' : `${onYou} need you`, `${active} active`]);
+      } finally {
+        globalThis.fetch = viaDaemon;
+        tab.restoreFetch();
+      }
+    });
+
     await check('criterion 1: a change landing while a fetch is outstanding is remembered, not dropped -- one more fetch, without waiting for a tick', async () => {
       // Two boards land two milliseconds apart. The first push sends a fetch, and the
       // answer to it is rendered by the daemon BEFORE the second board exists; the

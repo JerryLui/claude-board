@@ -10,11 +10,12 @@ import { BLANK_ICON, commentAndThemeItems, commentModeToggle, cornerMenu, corner
 import { trackDocWidth, wireCornerMenu, HOME_STORAGE_KEY } from './ui.mjs';
 import { copyText } from './copy.mjs';
 import { HANG_OUTCOMES } from './missions.mjs';
-import { trackStopsScript } from './track-bar.mjs';
+import { esc, trackStopsScript } from './track-bar.mjs';
 import { flowParts, flowScript } from './flow.mjs';
+import { oneAtATime } from './one-at-a-time.mjs';
 import { renderBoardsList } from './boards-list.mjs';
 import { missionFactsScript } from './mission-facts.mjs';
-import { barNotices, barStats } from './topbar.mjs';
+import { activeCount, barNotices, barStats } from './topbar.mjs';
 import { frontPageBody, frontPageScript } from './front-page.mjs';
 import { OUTLINE_BUTTON, outlineBootScript, outlineShell } from './outline.mjs';
 // formatCountdown only -- src/pomodoro.mjs's document shape, HTTP surface and
@@ -27,22 +28,11 @@ import { formatCountdown } from './pomodoro.mjs';
 import { pomodoroWidget, TOMATO_ICON, REST_ICON } from './pomodoro-widget.mjs';
 import { openSharedStream, STREAM_WORKER_URL } from './stream-worker.mjs';
 
-function escHtml(s) {
-  return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
-
-function escAttr(s) {
-  return escHtml(s).replace(/"/g, '&quot;');
-}
-
 // The one read of the missions behind every view of them, spliced into indexScript after the
 // Flow and front page clients: each wake fetches once for the mount the page holds, Flow's
-// from the missions and a front page's from its own address (readFront). One fetch at a time, one more owed for any wake while it
-// is out, as patchRows; a failed read leaves every view as drawn. Each read counts itself
+// from the missions and a front page's from its own address (readFront). Each read counts itself
 // (missionViewsAsked), so Flow can tell a read asked after its Done from one already out.
 const missionViewsScript = `
-var missionViewsInFlight = false;
-var missionViewsPending = false;
 var missionViewsAsked = 0;
 var barNoticesHtml = null;
 
@@ -62,11 +52,7 @@ function paintBarNotices(data) {
   barNoticesHtml = html;
 }
 
-function patchMissionViews() {
-  if (frontMount()) return readFront();
-  if (!flowMount()) return;
-  if (missionViewsInFlight) { missionViewsPending = true; return; }
-  missionViewsInFlight = true;
+var readMissionViews = oneAtATime(function () {
   var asked = ++missionViewsAsked;
   return fetch('/api/missions?steps=1', { credentials: 'same-origin' })
     .then(function (r) {
@@ -76,16 +62,13 @@ function patchMissionViews() {
     .then(function (data) {
       if (!data || !Array.isArray(data.missions)) return;
       paintBarNotices(data);
+      if (Array.isArray(data.onYou)) paintBarCounts({ onYou: data.onYou.length, active: activeCount(data) });
       paintFlow(data, asked);
-    })
-    .catch(function () {})
-    .then(function () {
-      missionViewsInFlight = false;
-      if (missionViewsPending) {
-        missionViewsPending = false;
-        return patchMissionViews();
-      }
     });
+});
+
+function patchMissionViews() {
+  return frontMount() ? readFront() : flowMount() ? readMissionViews() : null;
 }
 patchMissionViews();
 `;
@@ -209,31 +192,6 @@ function refresh() {
 // served with it, and reading innerHTML back to fingerprint it would be a parse
 // per tick for one saved write on one tick).
 var lastRowsHtml = null;
-// One fetch at a time, and exactly one more owed if anything asked while that one
-// was out. A daemon answering slower than its callers would otherwise accumulate an
-// outstanding request per call, and responses can land out of order -- a slow first
-// answer arriving after a fast second one differs from lastRowsHtml and patches the
-// OLDER rows in over the newer ones.
-//
-// Dropping the overlapping call outright was right while the tick was the only
-// caller: the next tick was fifteen seconds away and asked the same question, so the
-// cost was one interval of a list that was at most one interval stale anyway. A push
-// is a different caller making a different promise -- within a second -- and a store
-// change landing during the round trip of the one before it is precisely what a drop
-// loses: the answer already on the wire was rendered before that change existed, and
-// nothing else was going to ask. Two boards posted two milliseconds apart is the
-// whole window, and it is enough. So an overlapping call is REMEMBERED here and
-// re-run once the outstanding fetch settles.
-//
-// Coalesced, not queued: however many calls arrive during one round trip, they owe
-// exactly one more fetch between them, which keeps both properties this guard exists
-// for -- never more than one request outstanding, and never two answers in flight
-// that could cross, since the re-run only starts after the previous one has landed.
-// Re-run on BOTH settle paths, for the same reason rowsInFlight is cleared after the
-// catch rather than beside it: a failed fetch that swallowed the push it was hiding
-// would strand the list for the life of the tab.
-var rowsInFlight = false;
-var rowsPending = false;
 
 // The index fetches its rows and patches the LIST, never the page (ADR 77). Not a
 // reload, and that is the load-bearing half -- replacing only the list's contents
@@ -265,12 +223,10 @@ var rowsPending = false;
 // so a row can never hold client-side state of its own (nothing on it does today
 // -- a row is a link). Upgrade path: key the rows by data-thread-id and patch
 // per row.
-function patchRows() {
+var patchRows = oneAtATime(function () {
   var list = document.querySelector('div.thread-list');
-  if (!list) return;
-  if (rowsInFlight) { rowsPending = true; return; }
+  if (!list) return null;
   var q = list.getAttribute('data-query') || '';
-  rowsInFlight = true;
   return fetch('/api/index/rows?q=' + encodeURIComponent(q), { credentials: 'same-origin' })
     .then(function (r) {
       if (!r.ok) throw new Error('index rows fetch failed: ' + r.status);
@@ -284,36 +240,22 @@ function patchRows() {
       // The rows arrive carrying absolute stamps, exactly as the server-rendered
       // ones did; this is what turns them relative again.
       refresh();
-    })
-    .catch(function () { /* leave the list as it is: see this function's comment */ })
-    // Cleared on BOTH paths, and after the catch rather than beside it: a failed
-    // poll that left this set would stop the list updating for the life of the
-    // tab, which is a worse outcome than the pile-up it guards against. The
-    // remembered call is paid off here, in the same place and for the same reason
-    // -- and the flag is cleared BEFORE the re-run, so a push arriving during THAT
-    // fetch is remembered again rather than lost to the one already being served.
-    .then(function () {
-      rowsInFlight = false;
-      if (rowsPending) {
-        rowsPending = false;
-        patchRows();
-      }
     });
-}
+});
 
 // The bar's two counts (renderTopBar): what is on the PM and the missions an agent works on
-// now, as GET /api/waiting answers them. Asked on every stream event that can move either and
-// on the tick, since a wait that lapses or a session that dies sends no event of its own. One
-// fetch at a time and one more owed, as patchRows; a failed read, or an answer without the
-// counts, leaves them as drawn.
-var barCountsInFlight = false;
-var barCountsPending = false;
+// now, as GET /api/waiting answers them; Flow, whose own read holds both, draws them from that
+// (readMissionViews). Asked on every stream event that can move either and
+// on the tick, since a wait that lapses or a session that dies sends no event of its own. A
+// failed read, or an answer without the counts, leaves them as drawn.
 var barStatsHtml = null;
-function patchBarCounts() {
-  var mount = document.querySelector('div.bar-stats');
-  if (!mount) return;
-  if (barCountsInFlight) { barCountsPending = true; return; }
-  barCountsInFlight = true;
+function paintBarCounts(counts) {
+  var html = barStats(counts);
+  if (html !== barStatsHtml) document.querySelector('div.bar-stats').innerHTML = html;
+  barStatsHtml = html;
+}
+var patchBarCounts = oneAtATime(function () {
+  if (flowMount() || !document.querySelector('div.bar-stats')) return null;
   return fetch('/api/waiting', { credentials: 'same-origin' })
     .then(function (r) {
       if (!r.ok) throw new Error('waiting fetch failed: ' + r.status);
@@ -321,19 +263,9 @@ function patchBarCounts() {
     })
     .then(function (data) {
       if (!data || typeof data.onYou !== 'number' || typeof data.active !== 'number') return;
-      var html = barStats(data);
-      if (html !== barStatsHtml) mount.innerHTML = html;
-      barStatsHtml = html;
-    })
-    .catch(function () {})
-    .then(function () {
-      barCountsInFlight = false;
-      if (barCountsPending) {
-        barCountsPending = false;
-        return patchBarCounts();
-      }
+      paintBarCounts(data);
     });
-}
+});
 
 // The top bar's wash runs the window's full width: '--doc-w', kept by trackDocWidth
 // (src/ui.mjs), spliced in after this script's own text and started there, the same
@@ -1200,8 +1132,8 @@ function initIndexStream() {
   es.addEventListener('missions', function () { patchRows(); patchMissionViews(); patchBarCounts(); });
 }
 initIndexStream();
-` + '\n' + barStats.toString() + '\n' + barNotices.toString() + '\nvar HANG_OUTCOMES = ' + JSON.stringify(HANG_OUTCOMES) + ';\n' + trackStopsScript + '\n' + missionFactsScript
-  + '\n' + flowParts.toString() + '\n' + flowScript
+` + '\n' + activeCount.toString() + '\n' + barStats.toString() + '\n' + barNotices.toString() + '\nvar HANG_OUTCOMES = ' + JSON.stringify(HANG_OUTCOMES) + ';\n' + trackStopsScript + '\n' + missionFactsScript
+  + '\n' + oneAtATime.toString() + '\n' + flowParts.toString() + '\n' + flowScript
   + '\n' + frontPageScript + missionViewsScript
   + '\n' + trackDocWidth.toString() + '\ntrackDocWidth();\n'
   + '\nvar copyText = ' + copyText.toString() + ';'
@@ -1281,7 +1213,7 @@ ${body}
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>${escHtml(title)}</title>
+<title>${esc(title)}</title>
 ${faviconLink}
 <script>${themeBootScript}</script>
 <script>${cameFromScript}</script>${outline ? `\n<script>${outlineBootScript}</script>` : ''}
@@ -1322,11 +1254,11 @@ export function renderFrontPage({ view, pages, graph = null, outline = '', count
 export function renderIndexPage({ rowsHtml = renderBoardsList(), query = '', pomodoroEnabled = true, counts = null } = {}) {
   const find = 'Find a mission, a go page or a landing by name';
   const body = `  <form class="search-form" action="/boards" method="get" role="search">
-    <input class="search-input" type="search" name="q" placeholder="${find}" aria-label="${find}" value="${escAttr(query)}">
+    <input class="search-input" type="search" name="q" placeholder="${find}" aria-label="${find}" value="${esc(query)}">
     <button class="search-btn" type="submit">Find</button>
   </form>
 
-  <div class="thread-list" data-query="${escAttr(query)}">
+  <div class="thread-list" data-query="${esc(query)}">
     ${rowsHtml}
   </div>`;
   return renderHomePage({ active: 'boards', title: 'Boards - claude-board', body, counts, pomodoroEnabled });

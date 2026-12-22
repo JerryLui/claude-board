@@ -32,6 +32,7 @@ packet's `resolved`, redundant beside `lost`) is the shape of that exception.
 | `src/resolve.mjs` | content-by-reference resolution and sha snapshotting |
 | `src/render.mjs` | board JSON -> complete HTML page (pure function) |
 | `src/indexpage.mjs` | the two home views and a mission's front page under one top bar: Flow at `/` and `/flow`, and the Boards view at `/boards` with its search |
+| `src/one-at-a-time.mjs` | one read out at a time with one more owed, the guard of every page that reads again on a push |
 | `src/boards-list.mjs` | the Boards view's list: every mission, open or finished, then every board outside one, and what a search finds and shows of them (`src/index-rows.mjs` keeps its rows between polls) |
 | `src/topbar.mjs` | what the top bar says beside its switch: what only the PM can move (`onPm`), the missions an agent works on now, and Flow's lines under it |
 | `src/front-page.mjs` | a mission's front page, its parts drawn by the server and swapped by the page script as they move, its go page's first graph drawn by the page with the vendored engine; and the round a mission opens on |
@@ -54,10 +55,11 @@ packet's `resolved`, redundant beside `lost`) is the shape of that exception.
 | `src/copy.mjs` | the copy button on a code block, a code fence and a command to run: its markup and the page's half of it |
 | `src/styles.mjs` | page CSS, exported as a string |
 | `src/kit.mjs` | the page kit: the colours, type, marks, copy buttons and graph style of a named round's stages ("The page kit"), and the keys a stage may send |
-| `src/stage-marks.mjs` | what a stage names in its own html (parts, Show steps, figures, graphs), read from the stored page, and the join of a stage's reported positions to those names |
+| `src/stage-marks.mjs` | what a stage names in its own html (parts, Show steps, figures, graphs, the source of its first graph), read from the stored page, and the join of a stage's reported positions to those names |
 | `src/show.mjs` | Show: a named round one part at a time over the whole screen ("Show"): its button, what it walks, its page script and its rules |
 | `src/full-size.mjs` | full size: a question's pictures or a strip's screens over the whole window ("Full size"): its controls, its page script and its rules |
 | `src/comment-stops.mjs` | comment mode by keyboard: what a press would comment on, in a stage and a diagram, as stops of the Tab key |
+| `src/icon.mjs` | the stroke icon the outline, the question page, full size, Show and the front page draw theirs with |
 | `src/theme.mjs` | client-side theme selection: storage key, `THEME_CHANGE_EVENT`, the pre-paint boot script, the control's markup |
 | `src/patch.mjs` | pure board-JSON diff (added/changed block ids, rounds now sent), imported by the checks AND spliced verbatim into `src/ui.mjs` via `computeBoardPatch.toString()` |
 | `src/badge.mjs` | pure, DOM-free facts about a round: the badge's label, `isPageRound`/`questionBlocks`, and the whole *Awaited* predicate family (`roundIsAwaited`, `closeLapsedAwaitedRounds`, the countdown and pill text). Imported by the store, the server and the index AND spliced verbatim into `src/ui.mjs`, so both sides answer "is anyone listening" from one definition |
@@ -996,7 +998,8 @@ GET  /api/waiting                   every round in the store with an OPEN WAIT (
                                     the missions working, for the
                                     Status item's missions row. `onYou` counts what only the
                                     PM can move and `active` the missions a live session
-                                    works on, for the home views' top bar (`src/topbar.mjs`).
+                                    works on, for the home views' top bar (`src/topbar.mjs`);
+                                    Flow counts them off its own `GET /api/missions`.
                                     All three are absent when the missions read fails, which
                                     never fails the list
 GET  /api/events                    SSE: the daemon-wide stream -- timer, settings,
