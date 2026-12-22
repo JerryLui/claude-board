@@ -13,7 +13,7 @@ import { parseHTML, StandInEvent } from './dom-stand-in.mjs';
 import { check, finish, pageHarness } from './support.mjs';
 import { goBlocks, landingBlocks, COMMAND } from './fixtures/kit-pages.mjs';
 
-const { loadBoard, enableCommentMode } = await pageHarness();
+const { loadBoard, loadBoardWithEventSource, enableCommentMode, withFetchCapture } = await pageHarness();
 const posted = blocks => blocks.map(({ id: _id, ...block }) => block);
 const PICTURE = '<p>A picture of the shelf</p>';
 
@@ -166,6 +166,19 @@ check('the positions a stage reports carry no text, and the board joins them to 
   const last = heard.at(-1);
   assert.deepEqual({ parts: last.parts, steps: last.steps }, joined);
   assert.equal(last.frame, frame);
+});
+
+check('a repaint that changes nothing for a stage sends it nothing, so it does not say again where its parts are', () => {
+  const { document, es } = loadBoardWithEventSource(renderBoardPage(boardOf([{ kind: 'html', html: NAMED }, { kind: 'markdown', text: 'x' }], 'go')));
+  const frame = document.querySelector('.html-stage');
+  frame.loadSrcdoc();
+  const told = [], said = [];
+  frame.contentWindow.addEventListener('message', ev => { if (ev.data && ev.data.type === 'mode') told.push(ev.data.commentMode); });
+  document.defaultView.addEventListener('message', ev => { if (ev.data && ev.data.type === 'parts') said.push(ev.data); });
+  withFetchCapture(() => { for (let i = 0; i < 3; i++) es.dispatch('awaitExpired', JSON.stringify({ round: 1 })); });
+  assert.deepEqual([told, said.length], [[], 0]);
+  enableCommentMode(document);
+  assert.deepEqual([told, said.length], [[true], 1], 'and a change reaches it');
 });
 
 check('a hostile "parts" message is dropped whole and leaves the last good list standing', () => {

@@ -333,6 +333,23 @@ async function main() {
     assert.deepEqual(read, [`/b/${a}?outline`]);
   });
 
+  await check('a catch-up draws the outline the page it read carries, with no read of its own', async () => {
+    const boards = await mission('CATCH');
+    const { document, es } = loadBoardWithEventSource(await get(`/b/${boards.a}`));
+    await round('CATCH', 'Shed: a late question', [PICK], boards.b);
+    const parser = globalThis.DOMParser;
+    globalThis.DOMParser = class { parseFromString(text) { return parseHTML(text); } };
+    try {
+      const read = await reading(async () => {
+        connectStream(es, 'another version');
+        await waitFor(() => inGroup(outline(document), 'questions', 'outline-waiting').includes('A late question'), { what: 'the outline drawn again' });
+        await flush();
+      });
+      assert.deepEqual(read, [`/b/${boards.a}?stages=held`]);
+      assert.equal(outline(document).querySelector('a.is-current').getAttribute('data-round'), '3', 'and the round on screen is still marked');
+    } finally { globalThis.DOMParser = parser; }
+  });
+
   await check('one read of the outline is out at a time, the changes while it is out reading once more after it', async () => {
     const { es } = loadBoardWithEventSource(await get(`/b/${a}`));
     const original = globalThis.fetch;

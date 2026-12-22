@@ -215,6 +215,19 @@ check('an amend and a new round arriving leave Show open on its part, and a fres
   assert.equal(p.button.hidden, true, 'a round of questions has none');
 });
 
+check('an amend that names the page the other one leaves Show open, and the page is read again once it closes', () => {
+  const board = boardOf(goPage(), 'go');
+  const p = open(board);
+  let reads = 0;
+  p.location.reload = () => { reads++; };
+  p.click(p.button);
+  const { id, html, title } = board.blocks[0];
+  p.es.dispatch('round', JSON.stringify(buildRoundPushPayload(board, 1, 'amend', amendRound(board, { blocks: [{ id, kind: 'html', title, html, page: 'landing' }] }).blockIds)));
+  assert.deepEqual([p.on(), p.now(), reads], [true, 'The idea', 0]);
+  p.press('Escape');
+  assert.deepEqual([p.on(), reads], [false, 1]);
+});
+
 check('a round read as a go page only from its title has no Show', () => {
   const p = open(boardOf(goPage(), null, 'Lost books: ready to build'));
   assert.equal(p.button.hidden, true);

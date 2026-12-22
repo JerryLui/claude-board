@@ -314,6 +314,18 @@ check('a key the mock sends moves the picture and leaves Pick dead for a moment,
   assert.deepEqual([p.on(), p.picked()], [false, ['Rows']]);
 });
 
+check('an amend that turns the round into a go page leaves a picture open, and the page is read again once it closes', () => {
+  const board = boardOf([DESIGNS]);
+  const location = { protocol: 'http:', count: 0, reload() { this.count++; } };
+  const p = open(board, { location });
+  p.full('Covers');
+  const { blockIds } = amendRound(board, { blocks: [{ kind: 'question', prompt: 'Build it?', widget: 'single', options: [{ label: 'Fire' }, { label: 'Hold' }], action: 'fire' }] });
+  p.es.dispatch('round', JSON.stringify(buildRoundPushPayload(board, 1, 'amend', blockIds)));
+  assert.deepEqual([p.on(), p.names().at, location.count], [true, 'Covers', 0]);
+  p.press('Escape');
+  assert.deepEqual([p.on(), location.count], [false, 1]);
+});
+
 check('nothing opens or moves while Show is open', () => {
   const p = open(boardOf([{ ...mock('<header data-part="Top" data-bit="Top"><h1>Go</h1></header>'), page: 'go' }, STRIP]));
   click(p.document.querySelector('button#show-open'));
