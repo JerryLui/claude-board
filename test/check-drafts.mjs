@@ -15,7 +15,7 @@ import { StandInEvent, StandInLocalStorage, parseHTML } from './dom-stand-in.mjs
 import { withSendClock } from './send-clock.mjs';
 import { check, checkAsync, finish, flush, pageHarness } from './support.mjs';
 
-const { loadBoard, loadBoardWithEventSource, answerSingle, click, deferBlock } = await pageHarness();
+const { loadBoard, loadBoardWithEventSource, answerSingle, click, deferBlock, enableCommentMode } = await pageHarness();
 
 const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000', 'hex');
 const GIF = Buffer.from('474946383961010001000000002c00000000010001000002024401003b', 'hex');
@@ -704,7 +704,7 @@ for (const [button, action] of [['.page-send-btn', 'send'], ['.page-discuss-btn'
 }
 
 for (const [button, action] of [['send-btn', 'send'], ['discuss-btn', 'discuss']]) {
-  await checkAsync(`a press of ${action} held for a picture sends no other round, though the reader goes to one before it lands`, async () => {
+  await checkAsync(`a press of ${action} held for a picture sends no other round where the reader goes to one before it lands, and says so there and on the round it was for`, async () => {
     const board = twoRounds();
     const chrome = browser();
     const { document } = await chrome.open(board);
@@ -717,9 +717,45 @@ for (const [button, action] of [['send-btn', 'send'], ['discuss-btn', 'discuss']
       await flush();
       assert.deepEqual(clock.posts.map(p => p.body.round), []);
       assert.equal(back.getElementById(button).disabled, false, 'the press is over: the round on screen may be sent');
+      const says = 'Round 2 was not sent, as you left it while its pictures were loading.';
+      assert.equal(sendSays(back), says);
+      click(back.getElementById('send-btn'));
+      assert.notEqual(sendSays(back), says, 'setup failure: the guard must have spoken over it');
+      click(back.querySelector('.outline-nav a[data-round="2"]'));
+      assert.equal(sendSays(back), says);
     });
   });
 }
+
+await checkAsync('a queued comment opened for editing while its picture is on its way back shows the picture once it lands, and keeps it with its new words', async () => {
+  const board = createBoard({ title: 'Edited early', blocks: [single('Ship it?'), { kind: 'html', html: '<p id="lede">a mock</p>' }] });
+  const chrome = browser();
+  const openOnLede = document => {
+    const stage = document.querySelector('.html-stage');
+    if (!stage.contentDocument.getElementById('lede')) stage.loadSrcdoc();
+    enableCommentMode(document);
+    stage.contentDocument.getElementById('lede').dispatchEvent(new StandInEvent('click'));
+  };
+  const { document } = await chrome.open(board);
+  openOnLede(document);
+  type(fieldOf(document, 'h1'), 'see the shot');
+  await paste(fieldOf(document, 'h1'), PNG, 'image/png');
+  add(document, 'h1');
+  await flush();
+
+  const early = chrome.load(board).document;
+  openOnLede(early);
+  assert.equal(formOf(early, 'h1').hasAttribute('data-editing-id'), true, 'setup failure: the box must hold the queued comment');
+  assert.equal(formOf(early, 'h1').querySelectorAll('.thumb-img').length, 0, 'setup failure: its picture must still be on its way');
+  await flush();
+  assert.deepEqual(formOf(early, 'h1').querySelectorAll('.thumb-img').map(i => i.getAttribute('src')), [PNG_URL]);
+  type(fieldOf(early, 'h1'), 'like this');
+  add(early, 'h1');
+  await flush();
+  for (const page of [early, (await chrome.open(board)).document]) {
+    assert.deepEqual([queued(page), page.querySelectorAll('.comment-pending .thumb-img').map(i => i.getAttribute('src'))], [['like this'], [PNG_URL]]);
+  }
+});
 
 for (const [what, change, seen] of [
   ['a queued comment reworded', async document => editQueued(document, 'h1', 'like this'), document => document.querySelector('.comment-pending')],
