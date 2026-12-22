@@ -22,6 +22,7 @@
 import { readFileSync } from 'node:fs';
 import { MERMAID_NODE_SELECTOR } from './anchor.mjs';
 import { TRACK_CELL, TRACK_GAP } from './track-bar.mjs';
+import { SHOW_CSS } from './show.mjs';
 
 /** The Inter weights the stylesheet carries. The rules ask for 400 to 700, 550 and 650
  * among them; CSS weight matching takes 550 to the 600 face and 650 to the 700 one, so
@@ -3479,4 +3480,4 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
     max-height: calc(100dvh - 68px - env(safe-area-inset-top, 0px)); overflow-y: auto; overscroll-behavior: contain;
     visibility: visible; box-shadow: var(--shadow-2); }
 }
-`;
+${SHOW_CSS}`;
