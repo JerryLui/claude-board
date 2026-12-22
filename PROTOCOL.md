@@ -215,7 +215,7 @@ a landing, with a number, a short note after a comma or one in brackets behind i
 `missionPages(mission, summaries)` (`src/mission-pages.mjs`) reads every round of every board a
 mission links, each once, as `{ go, landings, landingCount, pictures, questions, rounds }`. A round there has
 `board`, `n`, `href` (`/b/<board>#round:<n>`), `title`, `postedAt`, `sentAt`, `page`, `named`,
-`asks`, `open`, `answered`, `waiting`, `owed`, `pictures` (`[{ name, block, at? }]`) and `parts`
+`asks`, `open`, `answered`, `waiting`, `owed`, `awaited`, `pictures` (`[{ name, block, at? }]`) and `parts`
 (`[name]`). `waiting` is a round still open that asks; `owed` one of those whose answer is owed, its
 session's newest on the board or one a hand-over reopened (`owedRounds`, `src/badge.mjs`).
 `go` is the newest go page; `landings` run oldest first, each with `work`, what its title names (the
@@ -861,7 +861,9 @@ GET  /flow                          for each other open mission with its steps o
                                     lives
 GET  /boards?q=                     the Boards view, in four groups: what waits on the PM, the
                                     other open missions, the finished ones (each `/flow`
-                                    leaves out) newest first with the day they finished, and
+                                    leaves out, save one an agent still waits on an answer
+                                    of, which waits on the PM) newest first with the day they
+                                    finished, and
                                     every board no mission links. A mission is one line
                                     however many boards it links, with its go page and its
                                     latest landing. `q` keeps the lines `/api/search` finds a

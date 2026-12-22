@@ -37,19 +37,24 @@ function finishedAt(m) {
 }
 
 /** Mission `m`'s line. `view` is its entry in the overview Flow draws, so a mission is
- * finished here exactly when Flow leaves it out: no entry, or one that reads released. */
+ * finished here exactly when Flow leaves it out: no entry, or one that reads released. One with
+ * a question an agent still waits on waits on the PM all the same, as Flow's On you has it
+ * (src/topbar.mjs `onPm`), unless it is retired. */
 function missionLine(m, view, boards) {
-  const finished = !view || view.view === 'released';
   const pages = missionPages(m, boards);
   const { go, landings, landingCount, rounds } = pages;
-  const owed = view ? openingRound(view, pages) : null;
+  const off = !view || view.view === 'released';
+  const retired = Number.isFinite(Date.parse(m.retiredAt));
+  const owed = !off ? openingRound(view, pages) : retired ? null : rounds.find(r => r.awaited) ?? null;
+  const finished = off && !owed;
+  const state = finished ? 'finished' : off ? 'needs-you' : view.view;
   return {
     kind: 'mission',
-    group: finished ? 'finished' : view.view === 'needs-you' ? 'waiting' : 'open',
+    group: finished ? 'finished' : state === 'needs-you' ? 'waiting' : 'open',
     key: m.key,
     title: m.title || m.key,
     href: owed ? owed.href : trackHref(m.key),
-    state: finished ? 'finished' : view.view,
+    state,
     finishedAt: finished ? finishedAt(m) : null,
     activeAt: boards.reduce((max, b) => (stamp(b) > max ? stamp(b) : max), '') || String(m.updatedAt ?? ''),
     go,

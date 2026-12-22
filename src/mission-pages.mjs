@@ -3,7 +3,7 @@
 // the store summarizes each board through `roundFacts`, and every view over a mission's
 // rounds reads `missionPages`.
 
-import { owedRounds, roundWantsAnswer } from './badge.mjs';
+import { owedRounds, roundIsAwaitedOpen, roundWantsAnswer } from './badge.mjs';
 import { pictureFragment } from './picture-link.mjs';
 import { nameOfRound } from './round-name.mjs';
 import { stageMarks } from './stage-marks.mjs';
@@ -122,7 +122,7 @@ function numberLandings(found) {
  *
  * `rounds` is each round of each board the mission links, once, in the order they were
  * posted: `{ board, n, href, title, postedAt, sentAt, page, named, open, answered, waiting,
- * owed, asks, pictures, parts }`. The rest pick from it: `go` its newest go page or null,
+ * owed, awaited, asks, pictures, parts }`, `awaited` while an agent still waits on it. The rest pick from it: `go` its newest go page or null,
  * `landings` every brief of its landings, oldest first, with `landing`, `brief` and `work`
  * (`numberLandings`), so the last is the latest, `landingCount` how many landings those briefs
  * are of, `questions` the rounds that ask and are neither, and `pictures` every picture with
@@ -147,6 +147,7 @@ export function missionPages(mission, summaries) {
       answered: r.answered,
       waiting: r.waiting,
       owed: r.owed,
+      awaited: roundIsAwaitedOpen(r),
       asks: board.blocks.some(q => q.round === r.n),
       pictures: r.pictures,
       parts: r.parts,

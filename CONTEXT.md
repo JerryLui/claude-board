@@ -384,7 +384,7 @@ the refusal), detached, bot.
 links, and of every board outside one, at `/boards`, in four groups: Waiting on you, Open missions,
 Finished missions, Boards outside a mission. Its search finds a Mission, a Go page or a Landing by
 name, and what was asked, answered or commented. A Mission is finished here exactly when Flow leaves
-it out. _Avoid_: index, index page, archive.
+it out, unless an agent still waits on a question of its board. _Avoid_: index, index page, archive.
 
 **Top bar**: the board page's own header on Flow, the Boards view and a Front page: the switch
 between Flow and Boards, how many things are on the person, and how many Missions an agent works on
