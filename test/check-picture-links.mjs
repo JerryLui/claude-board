@@ -24,7 +24,7 @@ const PLAN = [
   { kind: 'strip', title: 'Screens', shots: ['Front', 'Back', 'Roof'].map(title => ({ title, after: mock(title), before: mock(`${title} before`) })) },
   graph('Order of work'),
   { kind: 'compare', title: 'Door', left: { label: 'Now', block: mock('a door') }, right: { label: 'After', block: mock('a wider door') } },
-  { kind: 'markdown', text: 'Bought in this order.\n\n```mermaid\nflowchart LR\n  felt --> nails\n```' },
+  { kind: 'markdown', text: 'Bought in this order. '.repeat(200) + '\n\n```mermaid\nflowchart LR\n  felt --> nails\n```' },
   { kind: 'html', html: '<p>Built in this order.</p><pre class="mermaid">flowchart LR\n  floor --&gt; walls</pre>' },
   mock('the yard', { title: 'The yard' }),
 ];
@@ -177,6 +177,14 @@ async function main() {
     click(page.name('Every nail'));
     await page.settle();
     assert.equal(rings[0].closest('details').open, true);
+  });
+
+  await check('a graph under the fold of its text is unfolded', async () => {
+    const page = open(await get(`/b/${a}`));
+    const text = page.document.querySelectorAll('.markdown-block').find(b => b.textContent.includes('felt'));
+    assert.equal(text.classList.contains('folded'), true, 'setup: a text long enough to fold');
+    click(page.name('Graph 1'));
+    assert.equal(text.classList.contains('folded'), false);
   });
 
   await check('Back goes to the round the press was made on, then a second picture\'s Back to the first; a move inside a question page adds nothing to go back through', async () => {
