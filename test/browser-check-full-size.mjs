@@ -4,7 +4,8 @@
 // phone's targets are 44px. The keys work after a real click inside a mock, in either kind of
 // focus; a part is gone to in the mock's own scroll and in an inner pane's; Esc comes back with
 // the mock still loaded, on what the reader had at the top; a diagram zooms and pans; a comment
-// is pinned where the click was; and a strip's screens, in a landing, come back the same way.
+// is pinned where the click was; and a strip's screens, in a landing, come back the same way, as do
+// a mock and a diagram standing alone.
 // Layout, focus in a frame, scrolling and the top layer are what the DOM stand-in has none of
 // (QUIRKS.md "The DOM stand-in's ceilings"): test/check-full-size.mjs holds which picture, which
 // part and which question.
@@ -59,6 +60,10 @@ const BLOCKS = [
   { kind: 'question', prompt: 'When is a book lost?', widget: 'multi', options: [{ label: 'After 30 days' }, { label: 'The short call', preview: 'shelf.find(id)' }],
     context: [{ kind: 'markdown', text: `# The three cases\n\n${TEXT.repeat(20)}\n\n## Late\n\n${TEXT.repeat(30)}\n\n## Lost\n\n${TEXT.repeat(30)}` }, { kind: 'code', lang: 'js', text: Array.from({ length: 90 }, (_, i) => `const day${i} = shelf.days(${i});`).join('\n') }, { kind: 'markdown', text: '![The photo](/shelf.png)' }] },
 ];
+const ALONE = [
+  { kind: 'markdown', text: TEXT.repeat(6) }, { kind: 'html', title: 'The shelf page', summary: 'What a borrower sees.', html: PLAIN },
+  { kind: 'mermaid', title: 'How a loan works', text: 'flowchart LR\n  a[Search] --> b[Shelf]\n  b --> c[Loan]\n  c --> d[Return]' }, { kind: 'markdown', text: TEXT.repeat(40) },
+];
 const LANDING = [
   { kind: 'html', page: 'landing', title: 'Top', html: '<header class="hero" data-part="The result"><h1>A lost book no longer blocks the shelf</h1></header>' },
   { kind: 'strip', title: 'The screens', shots: [
@@ -79,7 +84,7 @@ const READ = `(function () {
   function ratio(el) { var bg = under(el), fg = over(bg, getComputedStyle(el).color), a = lum(fg), b = lum(bg); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); }
   var on = document.querySelector('.fs-on');
   var controls = all('.fs-bars button');
-  var pic = on && (all('.ask-picture', on)[0] || all('.strip-shot', on)[0]);
+  var pic = on && (all('.ask-picture', on)[0] || all('.strip-shot', on)[0] || on);
   var frame = pic && pic.querySelector('iframe');
   return {
     on: document.body.classList.contains('full-size'), name: (document.querySelector('.fs-names [aria-current]') || {}).textContent,
@@ -167,6 +172,51 @@ async function main() {
       const TOP = `(function () { var at = [].slice.call(document.querySelectorAll('h1, h2')).map(function (h) { return [h.textContent, Math.round(h.getBoundingClientRect().top)]; }).filter(function (h) { return h[1] > -40; })[0]; return at.concat(!!window.__mark); })()`;
       const wide = { width: 1288, height: 900, theme: 'light' };
       const middle = async tab => { const { frame } = await read(tab); await clickAt(tab, { x: Math.round(frame.x + frame.w / 2), y: Math.round(frame.y + frame.h / 2) }); };
+
+      for (const view of VIEWS) {
+        const at = `${view.width} ${view.theme}`;
+        await row(`at ${at}: a mock and a diagram standing alone fill the window the same way, with no names; a comment is pinned where the click was, the mock scrolls inside, nothing under it moves, and Esc comes back to the same place`, async note => {
+          // A board of its own each: the browser keeps what is not sent.
+          const { boardId: alone } = await post({ title: 'Shelves: two pictures', fresh: true, blocks: ALONE });
+          const tab = await open(`${origin}/b/${alone}`, view);
+          try {
+            for (const [what, sel, target] of [['mock', '.html-block', '.html-stage'], ['diagram', '.mermaid-block', '.lens-stage']]) {
+              const under = `Math.round(document.querySelector('.round-current .markdown-block:last-of-type, .round-current > .block:nth-last-of-type(1)').getBoundingClientRect().top)`;
+              await tab.until(`document.querySelector('${sel} .pull-out')${what === 'diagram' ? ` && document.querySelector('${sel} pre.mermaid svg')` : ''}`, `the ${what} drawn`);
+              await tab.evalPage(`document.querySelector('${sel} .pull-out').scrollIntoView({ block: 'center', behavior: 'instant' }); 1`);
+              await tab.quiet();
+              const before = await tab.evalPage(`[Math.round(pageYOffset), ${under}]`);
+              await press(tab, `${sel} .pull-out`);
+              const seen = await tab.evalPage(`(function () {
+                var b = function (el) { var r = el.getBoundingClientRect(); return { x: r.left, y: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; };
+                return { on: document.querySelector('.fs-on').matches('${sel}'), names: document.querySelector('.fs-names').getClientRects().length, bar: b(document.querySelector('.fs-bar')),
+                  pic: b(document.querySelector('.fs-on ${target}')), under: ${under}, sideways: document.documentElement.scrollWidth - innerWidth };
+              })()`);
+              const read1 = await read(tab);
+              await keep(tab, `alone-${what}-${view.width}-${view.theme}`);
+              note(`${what}: ${Math.round(seen.pic.w)}x${Math.round(seen.pic.h)} under a ${Math.round(seen.bar.h)}px bar`);
+              assert.deepEqual([seen.on, seen.names, seen.under, read1.under, read1.low, read1.out], [true, 0, before[1], [], [], []], what);
+              assert.ok(seen.sideways <= 0 && seen.pic.y >= seen.bar.b - 1 && seen.pic.h >= view.height * 0.66 && seen.pic.w >= view.width - 262, JSON.stringify(seen));
+              if (what === 'mock') assert.ok(read1.parts.length > 1, 'its parts are listed');
+              await press(tab, '.fs-tool[data-fs="comment"]');
+              const spot = await tab.evalPage(what === 'mock'
+                ? `(function () { var r = document.querySelector('.fs-on iframe').getBoundingClientRect(); return { x: r.left + 60, y: r.top + 60 }; })()`
+                : `(function () { var r = document.querySelectorAll('.fs-on .lens-canvas .node')[1].getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+              await clickAt(tab, spot);
+              await tab.until(`document.querySelector('.fs-on .comment-form.open')`, `the ${what}'s comment form`);
+              await tab.evalPage(`(function () { var f = document.querySelector('.fs-on .comment-form.open'); f.querySelector('input[type=text]').value = 'Say copies'; f.requestSubmit(); })()`);
+              await tab.until(`document.querySelector('.fs-on ${what === 'mock' ? '' : '.lens-canvas '}.anchor-pin')`, `the ${what}'s pin`);
+              assert.equal(await tab.evalPage(`document.querySelectorAll('.fs-on .comment-item').length`), 1);
+              await press(tab, '.fs-tool[data-fs="comment"]');
+              await key(tab, 'Escape');
+              await settle(tab, r => !r.on && Math.abs(r.y - before[0]) <= 1, `the ${what} back at ${before[0]}px`);
+              assert.equal(await tab.evalPage(`document.activeElement === document.querySelector('${sel} .pull-out')`), true);
+            }
+          } finally {
+            await tab.close();
+          }
+        });
+      }
 
       await row('after a click inside a mock the keys go on: up and down its headings in its own scroll, left and right the pictures, and Esc comes back to the mock as it was left, still loaded, the same heading at its top', async note => {
         const tab = await open(`${origin}/b/${boardId}`, wide);

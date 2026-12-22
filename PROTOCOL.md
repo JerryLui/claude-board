@@ -55,7 +55,7 @@ packet's `resolved`, redundant beside `lost`) is the shape of that exception.
 | `src/theme.mjs` | client-side theme selection: storage key, `THEME_CHANGE_EVENT`, the pre-paint boot script, the control's markup |
 | `src/patch.mjs` | pure board-JSON diff (added/changed block ids, rounds now sent), imported by the checks AND spliced verbatim into `src/ui.mjs` via `computeBoardPatch.toString()` |
 | `src/badge.mjs` | pure, DOM-free facts about a round: the badge's label, `isPageRound`/`questionBlocks`, and the whole *Awaited* predicate family (`roundIsAwaited`, `closeLapsedAwaitedRounds`, the countdown and pill text). Imported by the store, the server and the index AND spliced verbatim into `src/ui.mjs`, so both sides answer "is anyone listening" from one definition |
-| `src/lens.mjs` | the diagram lens's view math, pure |
+| `src/lens.mjs` | the view math of a diagram's zoom and pan at full size, pure |
 | `src/prose-check.mjs` | the prose-vs-shim checker (below). Ships from `src/` so a caller outside this repo can import it |
 | `src/cues.mjs` | the cue vocabulary: the closed set of legal cue values, enumerated live from BOTH sound directories (`/System/Library/Sounds` and `~/Library/Sounds`, ADR 20) plus `"None"`, memoised on a 5-second TTL |
 | `src/pomodoro.mjs` | the global pomodoro clock: the pure boundary rule, the pomodoro day above it (05:00 to 05:00, ADR 67), the document's shape on disk, the impure shell the daemon boots. Absolute deadlines, so a restart is invisible and a deadline slept through expires silently |
@@ -427,12 +427,10 @@ An amend into the open round stores them the same way.
 
 **`action`** is `'fire'` or `'merge'`, on a `single` question only, and absent on one that carries
 none: the question's yes is option 0, and while its round, its board's newest, waits on an
-answer, the card of the mission whose board it is offers that yes as a Fire or Merge button. A Fire click answers the round
-through `POST /api/board/:id/submit`, that question set to option 0's label and the body marked
-`via: 'card'`, exactly as a Send with that pick would. Merge answers nothing: it is a link to
+answer, the mission whose board it is links to that question from Flow and its front page:
 `/b/<id>#question:<round>:<question id>`, which the round page resolves by flipping to that
 round and putting that question on screen with the focus, so the merge is answered on the brief. A `fire` question answered yes, from the
-card, the page or a relay, records `fire` on the mission (the submit route below), unless its
+page or a relay, records `fire` on the mission (the submit route below), unless its
 round carries a note or a comment. Any other
 value, or an `action` on another widget, is a 400.
 
@@ -942,8 +940,8 @@ POST /api/stream/:id/watch          { tab, board, held? } -> { watcher, version 
 POST /api/stream/:id/unwatch        { watcher } -> { ok }: that tab went away
 POST /api/stream/:id/beat           { watchers } -> { unknown }: the worker still holds
                                     these tabs; `unknown` names the ones the daemon dropped
-POST /api/board/:id/submit          { round, action: 'send'|'discuss', via?: 'card', answers,
-                                    comments, stages?: 'held' } -> { ok: true, board, round,
+POST /api/board/:id/submit          { round, action: 'send'|'discuss', answers, comments,
+                                    stages?: 'held' } -> { ok: true, board, round,
                                     submitted? }
 POST /api/board/:id/abandon         {} -> { ok: true, rounds }; closes every round still
                                     open on a board a conversation walked away from
@@ -1493,8 +1491,6 @@ page the reviewer sent from, which may be any unsent round (ADR 134).
   comments: [ { blockId, anchor, text } ],        // n, createdAt, round assigned server-side
   // either an answer or a comment may also carry
   //   images: [ 'data:image/<png|jpeg|gif|webp>;base64,...' ]
-  via: 'card',                                    // optional: sent only by a home page still
-                                                  // open from before 2026-12-22
   stages: 'held',                                 // optional: sent by the page, asking for
                                                   // `submitted` in the answer
 }
@@ -1555,11 +1551,12 @@ The page renders both as buttons in one `.send-bar` (`#send-btn`, `#discuss-btn`
 **A Fire records itself on the mission.** When the round just sent holds a `single` question
 carrying `action: 'fire'` answered with option 0's label, and its board is linked to a mission
 (`board.mission`), the submit writes `fire: { at, by }` on that mission, `at` the daemon's time
-and `by` `'card'` for a body carrying `via: 'card'`, else `'round'`. It
+and `by` `'round'`; `'card'` stands in records from when the Missions page's cards could fire,
+and a page still open from then, whose body carries `via: 'card'`, is answered as any Send. It
 is the board's own write, so a Fire reaches the mission whether or not the grill session that
 asked is still alive to copy it, and `missions` goes out on the daemon-wide stream. Any other pick,
 or a `merge` question, writes nothing, and so does a Fire whose round holds an answer with a
-note or a comment, from the card, the page or a relay alike: the grill session reads the note
+note or a comment, from the page or a relay alike: the grill session reads the note
 (`read`, or its packet), the mission's `fire` still unset and the session still holding it, and
 answers it on the board, or writes `fire` itself through the mission write. A mission record that cannot be read or written is warned
 and the submit still answers 200, the round sent. A repeat on the sent round is the 409 above, so
@@ -2930,7 +2927,7 @@ delta whichever unit the wheel reported, and it applies `behavior: 'auto'` — o
 already the reader's granularity.
 
 Forwarding a notch is not a hole in the rule above it: no pointer event reaches the stage, so
-this adds no path from a stage to its own selection, and the Lens, opened by the stage's
+this adds no path from a stage to its own selection, and full size, opened by the stage's
 Pull-out (ADR 120), remains the only place a variant's stage becomes genuinely live.
 
 The hover stylesheet is injected lazily, the first time `commentMode` turns true. A read-only
@@ -2944,8 +2941,8 @@ or `dark` leaves the attribute as it was. A template that conditions its colors 
 follows the board that way, in a read-only archive too.
 
 The stage's `color-scheme` is not the board's to set. The artboard behind a stage (`--stage-bg`)
-is a light neutral in both palettes, `#c3c6cd` dark and `#e6e8ee` light, and both frames
-(`.html-stage`, `.stage-lens-frame`) declare `color-scheme: light`, so a mock that sets no color
+is a light neutral in both palettes, `#c3c6cd` dark and `#e6e8ee` light, and its frame
+(`.html-stage`) declares `color-scheme: light`, so a mock that sets no color
 draws the browser's light-scheme defaults on it whatever the board's theme. Measured in Chrome on
 the dark artboard: black text 12.28:1, the `#0000ee` link blue 5.50:1, a text input 21:1 on its
 own white field, a button 18.26:1 on its own face. The frame's declaration and the document's
@@ -2960,13 +2957,6 @@ frame an opaque canvas of the document's scheme. So:
   wherever it paints no background.
 - `prefers-color-scheme` inside a stage follows the frame's declaration, so it reads light
   whatever the board's theme or the OS.
-
-The Lens's copy is told the theme as well, parent to frame only. It is not a wired stage: its
-`ready` is never answered and no message from it is acted on. Once its document has loaded, and
-again on every theme change while the Lens is open, the board posts it one `mode` carrying
-`commentMode: false`, an empty `sentRefs` and the resolved `theme`, whatever the board's own
-comment mode. So the copy carries the same `data-theme` as the stage in its block, a template
-draws the same side of its palette in both, and the Lens stays view-only.
 
 `band` exists because the parent's header, the dock
 and the comment rail float **over** the frame rather
@@ -3464,24 +3454,26 @@ tab's `sessionStorage` as the tab leaves it (`src/came-from.mjs`).
 ### Full size
 
 The Full size button over a question's pictures, whatever the picture is, or the Pull-out on a strip's
-screen, opens those pictures over the whole window (`src/full-size.mjs`), on the one in view.
+screen, opens those pictures over the whole window (`src/full-size.mjs`), on the one in view. The
+Pull-out on a mock or a diagram anywhere else (top level, a compare side, a context item or an
+option's card in a round's flow) opens that picture alone: no names, all else the same.
 
 - **The bar** has the way back with the question's prompt or the strip's title, the name of every
-  picture, zoom for a diagram, Before for a screen that has one, Comment, Download for a mock or a
+  picture where there are several, zoom for a diagram, Before for a screen that has one, Comment, Download for a mock or a
   diagram, and Pick on an option's picture. Pick is not there on `today`, a context item, a sent round
   or a saved file, and is locked in comment mode; it picks and goes back.
 - **The parts** of the picture in view are listed beside it, in a row under it below 1000px: a mock's
   `data-part` elements, else its `h1` to `h3` headings; a text's headings. Under two there is no list.
 - **Keys**, wherever the focus is, a mock included: left and right change picture and go round, up and
   down go to the part before or after, `Esc` goes back. A field keeps its arrows, and no chord sends.
-- **The way back** is the same question or strip, the picture then in view, and the place in it.
+- **The way back** is the same question, strip or block, the picture then in view, and the place in it.
 - **The pictures stand where they stood in the document.** Their box goes to the browser's top layer
   and the page round it is hidden, so no frame is moved or loaded twice: a mock keeps its state, and
   comments are made, pinned and listed on the same elements as beside the question.
 - **A push while it is open** leaves it on its picture; a round that arrives waits, and it closes when
-  its question or strip is gone.
+  its question, strip or block is gone.
 
-A stage or a diagram anywhere else opens alone, in the Lens. Checked by `test/check-full-size.mjs`, and
+Checked by `test/check-full-size.mjs`, and
 in a real browser by `test/browser-check-full-size.mjs`.
 
 ## Unsent answers (the browser's own copy)

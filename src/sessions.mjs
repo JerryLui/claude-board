@@ -345,7 +345,7 @@ function missionSessions(missions, { home, now }) {
   return { ids, pids };
 }
 
-/** What a tab card needs of one board, or null for a board no session posted: its id, the
+/** What a hand-started session's entry needs of one board, or null for a board no session posted: its id, the
  * session it holds (`bindBoardSession`), the mission it belongs to, and the rounds still
  * waiting on the PM (src/missions.mjs `roundWantsAnswer`), every one of them: a mission's
  * own needs-you reads that rule on each session's newest round and on a round a hand-over
@@ -384,7 +384,7 @@ export function commandOf(name) {
   return m ? m[1] : null;
 }
 
-/** The tab cards for `sessions` (the list's `entries()`): every listed session but a
+/** The hand-started sessions among `sessions` (the list's `entries()`): every listed session but a
  * mission's. A session is a mission's when a mission record holds or held it, by its id,
  * its pid, or its job id being a held id's first 8 characters (a background job's id is
  * its session's short form); or when it posted a board that belongs to a mission holding

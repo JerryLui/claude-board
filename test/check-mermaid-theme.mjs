@@ -698,18 +698,18 @@ await check('the lens: a theme switch while the lens is OPEN re-clones the redra
   const pullOut = document.querySelector('.mermaid-block .pull-out');
   assert.ok(pullOut, 'setup failure: no .pull-out rendered');
   pullOut.dispatchEvent(new StandInEvent('click'));
-  const canvas = document.querySelector('.diagram-lens .lens-canvas');
+  const canvas = document.querySelector('.fs-on .lens-canvas');
   assert.ok(canvas, 'setup failure: the lens did not open');
   assert.equal(canvas.querySelector('svg').getAttribute('id'), inlineBefore.getAttribute('id'),
     'setup failure: the lens must open holding a clone of the CURRENT inline svg');
-  const pinsBefore = document.querySelectorAll('.diagram-lens .anchor-pin');
+  const pinsBefore = document.querySelectorAll('.lens-canvas .anchor-pin');
   assert.equal(pinsBefore.length, 1, 'setup failure: the sent comment must pin inside the lens before any switch');
   const transformBefore = canvas.style.transform;
-  const pctBefore = document.querySelector('.diagram-lens .lens-pct').textContent;
+  const pctBefore = document.querySelector('.fs-zoom .lens-pct').textContent;
   assert.ok(transformBefore, 'setup failure: the lens must have applied a view transform on open');
 
-  // The OS flips while System is in force -- the one path that reaches an open,
-  // modal lens at all.
+  // The OS flips while System is in force -- the one path that reaches an open
+  // lens at all: the theme control is off the screen.
   // The stand-in starts dark, so a flip to LIGHT is the one that actually
   // changes anything -- and it is also the direction the defect was found in.
   window._setSystemPrefersDark(false);
@@ -719,20 +719,20 @@ await check('the lens: a theme switch while the lens is OPEN re-clones the redra
   assert.notEqual(inlineAfter.getAttribute('id'), inlineBefore.getAttribute('id'),
     'setup failure: the switch must actually have redrawn the inline diagram');
 
-  const lensSvgs = document.querySelectorAll('.diagram-lens .lens-canvas svg');
+  const lensSvgs = document.querySelectorAll('.fs-on .lens-canvas svg');
   assert.equal(lensSvgs.length, 1, `the lens canvas must hold exactly one diagram after a retheme, got ${lensSvgs.length}`);
   assert.equal(lensSvgs[0].getAttribute('id'), inlineAfter.getAttribute('id'),
     'the open lens is still showing a clone of the svg the redraw replaced -- it must be re-cloned from the freshly redrawn one, or the reviewer sees a dark diagram inside light chrome');
 
   assert.equal(canvas.style.transform, transformBefore,
     'the reviewer\'s pan/zoom must survive a retheme they did not ask for -- the source is unchanged, so the layout is unchanged and there is nothing to refit');
-  assert.equal(document.querySelector('.diagram-lens .lens-pct').textContent, pctBefore,
+  assert.equal(document.querySelector('.fs-zoom .lens-pct').textContent, pctBefore,
     'and the zoom readout must agree with the transform it reports');
 
-  const layer = document.querySelector('.diagram-lens .pin-layer');
+  const layer = document.querySelector('.lens-canvas .pin-layer');
   assert.ok(layer && layer.parentElement === canvas,
     'the pin layer must still be a child of the canvas -- re-cloning must not orphan it inside the replaced svg\'s place');
-  assert.equal(document.querySelectorAll('.diagram-lens .anchor-pin').length, 1,
+  assert.equal(document.querySelectorAll('.lens-canvas .anchor-pin').length, 1,
     'the pin must be redrawn against the NEW clone: renderLensPins measures positions off the very element the retheme just replaced');
 });
 

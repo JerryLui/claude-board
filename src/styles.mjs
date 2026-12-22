@@ -69,7 +69,7 @@ const DARK = {
   '--panel-3': '#1e2839',
   '--scrollbar-hover': '#2c3852',
   '--history-bg': 'rgba(19, 26, 39, 0.55)',
-  // The html stage's artboard ('.html-stage', '.stage-lens-frame'). Neutral and
+  // The html stage's artboard ('.html-stage'). Neutral and
   // per-palette, and not a page surface: a mock owns its own background, so this
   // is only ever what shows through one that paints none. Two constraints decide
   // the value and they pull opposite ways:
@@ -617,8 +617,7 @@ body.sent-page input, body.sent-page textarea, body.sent-page button.card-choice
    and matching the toggle above, which is display:none under this same class.
    The comment LIST is untouched, here as everywhere: what was already said
    stays readable on a settled round -- that is most of why anyone flips back to
-   one. The rule keys on the block button alone, never '.comment-form', which
-   the lens still hosts a copy of (.lens-form-host) for a round that is open. */
+   one. The rule keys on the block button alone. */
 body.sent-page .comment-btn { display: none; }
 
 .blocks { display: flex; flex-direction: column; gap: var(--space-6); }
@@ -674,7 +673,7 @@ body.page-board .head-download { display: inline-flex; }
    note under the control that was pressed, in the chrome of the note a held
    stage's Pull-out wears ('.pull-out-note'), with its still amber dot. It hangs
    from the control's right edge, over the mock, and takes no pointer. */
-.round-download, .lens-btn[data-lens="download"] { position: relative; }
+.round-download { position: relative; }
 .download-note { position: absolute; top: calc(100% + 8px); right: 0; z-index: 30; width: max-content; max-width: min(340px, 70vw);
   display: flex; align-items: center; gap: 8px; padding: 5px 10px; text-align: left; white-space: normal;
   border: 1px solid var(--warning-border-strong); border-radius: var(--r-sm); background: var(--panel);
@@ -682,7 +681,7 @@ body.page-board .head-download { display: inline-flex; }
   letter-spacing: 0; text-transform: none; pointer-events: none; cursor: default; }
 .download-note::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--warning); }
 /* a Finder-opened archive cannot read its own stylesheet back to save it */
-body.readonly .round-download, body.readonly [data-lens="download"], body.readonly [data-fs="download"] { display: none; }
+body.readonly .round-download, body.readonly [data-fs="download"] { display: none; }
 .round-history .block { background: var(--history-bg); box-shadow: none; }
 .round-history .md-content, .round-history .question-prompt { opacity: 0.86; }
 /* the round's own bottom -- a divider with a tag
@@ -759,9 +758,9 @@ body.readonly .round-download, body.readonly [data-lens="download"], body.readon
 .block.bare .html-stage { border: 0; }
 .round .bare .strip-shot, .round .bare .compare-side { background: none; border: 0; padding: 0; box-shadow: none; }
 .html-stage[data-kit] { border: 0; border-radius: 0; background: none; color-scheme: inherit; }
-.round-named > .bare:not(.html-block), .round-named .bare > .comment-form, .round-named .bare > .comment-list:not(:empty) { margin: 36px var(--page-gutter); }
-@container (max-width: 1040px) { .round-named > .bare:not(.html-block), .round-named .bare > .comment-form, .round-named .bare > .comment-list:not(:empty) { margin-inline: 44px; } }
-@container (max-width: 719.98px) { .round-named > .bare:not(.html-block), .round-named .bare > .comment-form, .round-named .bare > .comment-list:not(:empty) { margin-inline: 20px; } }
+.round-named > .bare:not(.html-block, .fs-on), .round-named .bare > .comment-form, .round-named .bare > .comment-list:not(:empty) { margin: 36px var(--page-gutter); }
+@container (max-width: 1040px) { .round-named > .bare:not(.html-block, .fs-on), .round-named .bare > .comment-form, .round-named .bare > .comment-list:not(:empty) { margin-inline: 44px; } }
+@container (max-width: 719.98px) { .round-named > .bare:not(.html-block, .fs-on), .round-named .bare > .comment-form, .round-named .bare > .comment-list:not(:empty) { margin-inline: 20px; } }
 .bare > .card-head > .card-title, .bare > .question-head .card-title { font-size: 28px; line-height: 1.2; font-weight: 700; letter-spacing: -0.022em; }
 .bare > .md-content, .bare > .card-summary { font-size: 16px; color: var(--ink-2); }
 .bare > .card-details > summary { font-size: 15px; padding: 11px 18px; border-radius: 12px; background: var(--page-soft); color: var(--ink); }
@@ -770,9 +769,9 @@ body.readonly .round-download, body.readonly [data-lens="download"], body.readon
 .bare-tools:focus-within, body.comment-mode .bare-tools { opacity: 1; pointer-events: auto; }
 .round-named .round-label { background: none; border: 0; padding: 0; letter-spacing: 0; text-transform: none; font-size: 13px; font-weight: 500; color: var(--muted); }
 .round-named .round-end .line { visibility: hidden; }
-body:has(.round-current.round-named)::before { position: absolute; height: 560px; }
-body:has(.round-current[data-page="go"])::before { background: radial-gradient(900px 460px at 14% -8%, var(--go-glow), transparent 72%); }
-body:has(.round-current[data-page="landing"])::before { background: radial-gradient(900px 460px at 14% -8%, var(--land-glow), transparent 72%); }
+body[data-round-page]::before { position: absolute; height: 560px; }
+body[data-round-page="go"]::before { background: radial-gradient(900px 460px at 14% -8%, var(--go-glow), transparent 72%); }
+body[data-round-page="landing"]::before { background: radial-gradient(900px 460px at 14% -8%, var(--land-glow), transparent 72%); }
 
 .md-content h1, .md-content h2, .md-content h3, .md-content h4 { font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; margin: 1.1em 0 0.5em; }
 .md-content > :first-child { margin-top: 0; }
@@ -918,7 +917,7 @@ body:has(.round-current[data-page="landing"])::before { background: radial-gradi
 .context-item > .md-content > :first-child { margin-top: 0; }
 .context-item > .md-content > :last-child { margin-bottom: 0; }
 /* The controls a commentable item wears in place of the kicker the panel
-   dropped -- the comment button. The way into the lens is the Pull-out in the
+   dropped -- the comment button. The way to full size is the Pull-out in the
    frame's own corner, as at the top level, never a control here. */
 .context-tools { display: flex; gap: 6px; margin-top: 6px; }
 /* A code excerpt's source label (path and line range), demoted from the card's
@@ -957,8 +956,8 @@ body:has(.round-current[data-page="landing"])::before { background: radial-gradi
    beside '.comment-btn' further down). A class of its own, and never
    '.pull-out': that class is what the readonly and sent-round disable loops
    carve out BY NAME (src/ui.mjs) and what the page-board checks count, so a
-   second control wearing it would be counted as a lens control that is not
-   there. */
+   second control wearing it would be counted as a way to full size that is
+   not there. */
 .fold-toggle { margin-top: 6px; }
 .question-prompt { font-size: 13px; font-weight: 600; line-height: 1.4; margin: 0 0 var(--space-3); }
 /* A widget that takes several picks says so, in plain words, under the prompt. */
@@ -1393,8 +1392,7 @@ body.readonly .paste-hint { display: none; }
 .anchor-pin.pin-pending { background: var(--panel); color: var(--accent);
   border: 1px dashed var(--accent); line-height: 18px; }
 
-/* The Pull-out (ADR.md entry 120): the one way into the lens, or for a strip's
-   screen to full size (src/full-size.mjs), in the top-right
+/* The Pull-out (ADR.md entry 120): the one way to full size (src/full-size.mjs), in the top-right
    corner of every stage's and diagram's frame -- the positioned '.stage-wrap'
    above, wherever that frame sits (top level, a compare side, a question's
    context, a variant option). Always visible, never revealed on hover: nothing
@@ -1402,7 +1400,7 @@ body.readonly .paste-hint { display: none; }
    touch. It comes after the pin layer in the same wrapper, so it paints over a
    pin that lands under the corner.
    Hidden while comment mode is on, so the artifact's own top-right corner stays
-   a comment target (the lens is view-only). One rule on the body class
+   a comment target. One rule on the body class
    setCommentMode (src/ui.mjs) toggles, so turning the mode off brings it
    straight back with nothing to restore. */
 .pull-out { position: absolute; top: 8px; right: 8px; width: 28px; height: 28px; padding: 0;
@@ -1482,50 +1480,17 @@ ${mermaidNodeRule('body.comment-mode:not(.readonly) .mermaid-block svg g', ':hov
 body.comment-mode:not(.readonly) .mermaid-block svg g.cb-anchor-sent { cursor: not-allowed; }
 body.comment-mode:not(.readonly) .mermaid-block svg g.cb-anchor-sent:hover { outline: none; }
 
-/* --- the diagram lens ----------
-   A full-viewport <dialog> src/ui.mjs builds once, lazily, and reuses: drag pans,
-   scroll zooms, fit and 1:1 reset the view. Modelled on /explain's lens
-   (~/.claude/skills/explain/template.html), with two differences that are the
-   whole reason this one exists -- it is opened only by the explicit .pull-out
-   (never by clicking the diagram, which keeps its comment meaning), and its
-   contents are commentable.
-
-   Every value below is a token from :root, and so, now, is the mermaid diagram
-   INSIDE the lens: this comment used to say those colours were 'hardcoded' in
-   src/ui.mjs, which was true when this shipped and stopped being true when
-   the light theme landed -- 'mermaidThemeVariables()' reads the live computed
-   value of a CSS token per mermaid variable through MERMAID_TOKEN_MAP (QUIRKS.md
-   "Two stylesheets, one palette", which records the same correction; only the
-   html stage's own injected stylesheet still carries a literal hex, and it is
-   one value for two stage surfaces because it clears 3:1 on both, not because
-   the stage is one colour). The lens clones an already-rendered SVG, so it
-   inherits whatever the ACTIVE palette produced and adds no colour of its own --
-   but that also means a clone taken before a theme switch is stale, which is what
-   src/ui.mjs's lensRetheme exists to fix. */
-.diagram-lens { width: 100vw; height: 100vh; max-width: 100vw; max-height: 100vh;
-  margin: 0; padding: 0; border: none; background: var(--bg); color: var(--ink); overflow: hidden; }
-.diagram-lens[open] { display: flex; flex-direction: column; }
-.diagram-lens::backdrop { background: var(--bg); }
-.lens-bar { display: flex; align-items: center; gap: var(--space-2); flex: none;
-  padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--hairline);
-  background: var(--panel); font-size: 11px; }
-.lens-title { letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600;
-  color: var(--accent); margin-right: auto; }
-.lens-hint { color: var(--muted); font-style: italic; }
+/* --- the diagram lens: a diagram's zoom and pan at full size ----------
+   The lens clones an already-rendered SVG, so it inherits whatever the ACTIVE
+   palette produced and adds no colour of its own -- but that also means a clone
+   taken before a theme switch is stale, which is what src/ui.mjs's lensRetheme
+   exists to fix. */
 .lens-pct { color: var(--ink-2); min-width: 46px; text-align: right; font-variant-numeric: tabular-nums; }
 .lens-btn { background: var(--panel-2); border: 1px solid var(--hairline); color: var(--ink-2);
   border-radius: var(--r-sm); padding: 4px 11px; font: inherit; font-size: 11px; font-weight: 600;
   transition: border-color var(--dur) var(--ease), color var(--dur) var(--ease); }
 .lens-btn:hover { border-color: var(--accent); color: var(--accent); }
-/* The block's OWN comment form is moved in here while the lens is open (src/ui.mjs
-   lensAdopt) rather than duplicated -- "the same comment as one
-   minted inline" is then true of the markup, not just of the anchor: one <form>,
-   one submit handler, one pendingComments queue. Collapses to nothing while the
-   form is closed, which is its state until a node is actually clicked. */
-.lens-form-host { flex: none; padding: 0 var(--space-4); background: var(--panel); }
-.lens-form-host .comment-form { margin: var(--space-2) 0; }
-.lens-form-host .comment-target { margin-top: var(--space-2); }
-.lens-stage { flex: 1; position: relative; overflow: hidden; cursor: grab;
+.lens-stage { overflow: hidden; cursor: grab;
   touch-action: none; user-select: none; }
 .lens-stage.lens-dragging { cursor: grabbing; }
 /* transform-origin at the top-left is what makes src/lens.mjs's view math mean
@@ -1542,55 +1507,6 @@ ${mermaidNodeRule('body.comment-mode:not(.readonly) .lens-canvas svg g', ':hover
    exactly the same reason and by exactly the same mechanism as it is inline */
 body.comment-mode:not(.readonly) .lens-canvas svg g.cb-anchor-sent { cursor: not-allowed; }
 body.comment-mode:not(.readonly) .lens-canvas svg g.cb-anchor-sent:hover { outline: none; }
-
-/* --- the html-stage lens --------------------
-   The second lens src/ui.mjs builds, wearing the first one's chrome ('.lens-bar',
-   '.lens-title', '.lens-btn' above are shared verbatim) and none of its view
-   maths: what it frames is a live iframe, which scrolls and lays itself out on
-   its own, not a cloned SVG on a pannable canvas. Hence no cursor: grab, no
-   touch-action and no user-select here -- every one of those would fight the
-   mock's own pointer input, which is the whole point.
-
-   Three things this layout is load-bearing for, none of them decoration:
-   - 'min-height: 0' on the body. A flex child's default min-height is auto, i.e.
-     'never smaller than my content' -- and an iframe's content is a whole
-     document, so without this the body grows past the dialog and the frame
-     scrolls the PAGE instead of scrolling itself.
-   - the body's padding is the lens's clickable surround. src/ui.mjs closes on a
-     click landing on the dialog or on this element (the backdrop
-     half); a dialog that filled the viewport edge to edge with the frame would
-     leave nothing outside the stage to aim at.
-   - the frame is sized in CSS, not by the stage. An iframe's intrinsic size is
-     300x150 regardless of what it holds, so 'a mock with its own scrollable
-     content can be scrolled here' needs a real box given from this side.
-   The frame is 'color-scheme: light' for the reason '.html-stage' is: its
-   document is never told a theme, so it is always a light one, and a frame
-   that inherited the dark page's scheme would show it on an opaque white
-   canvas in place of the artboard. */
-.stage-lens { width: 100vw; height: 100vh; max-width: 100vw; max-height: 100vh;
-  margin: 0; padding: 0; border: none; background: var(--bg); color: var(--ink); overflow: hidden; }
-.stage-lens[open] { display: flex; flex-direction: column; }
-.stage-lens::backdrop { background: var(--bg); }
-.stage-lens-body { flex: 1; min-height: 0; padding: var(--space-4); background: var(--bg); }
-.stage-lens-frame { display: block; width: 100%; height: 100%; border: 1px solid var(--hairline);
-  border-radius: var(--r-md); background: var(--stage-bg); color-scheme: light; }
-/* the pick control's slot, between the title (which
-   carries 'margin-right: auto') and close. Note what is NOT in the two rules
-   above, and is load-bearing for this one: neither the body nor the frame is
-   positioned or given a z-index, so the framed stage stays in normal flow BELOW
-   this bar and a mock has no way to paint over the one control that records an
-   answer. The stage is a cross-origin iframe -- it renders only inside its own
-   box -- so "outside the frame" is a structural guarantee here rather than a
-   stacking-order race. */
-.lens-actions { display: inline-flex; align-items: center; gap: var(--space-2); }
-/* the one control in either lens that RECORDS something, so it does not wear the
-   same quiet chrome as 'close' beside it: accent-filled, the same visual weight
-   .btn-primary gives Send. Disabled when the pick would be refused anyway (a
-   historical round, comment mode -- src/ui.mjs's stageLensPick), which has to
-   look unavailable rather than merely unresponsive. */
-.lens-pick { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); overflow-wrap: anywhere; }
-.lens-pick:hover:not(:disabled) { border-color: var(--accent); color: var(--accent-ink); filter: brightness(1.08); }
-.lens-pick:disabled { background: var(--panel-2); border-color: var(--hairline); color: var(--muted); cursor: not-allowed; }
 
 /* the generic comment-mode hover outline ("before
    committing the reviewer can see exactly which element will be anchored"). Set
@@ -1627,7 +1543,7 @@ body.comment-mode .blocks { cursor: crosshair; }
   background: none; border: none; border-radius: 0; padding: 0; box-shadow: none; }
 .variant-card .compare-side { background: none; border: none; padding: 0; }
 /* With no card to part it from its neighbours, the block's own space does. */
-body:not(.page-board) .round:not(.round-named) > .html-block, body:not(.page-board) .round:not(.round-named) > .strip-block,
+body:not(.page-board) .round:not(.round-named) > .html-block:not(.fs-on), body:not(.page-board) .round:not(.round-named) > .strip-block,
 body:not(.page-board) .round:not(.round-named) > .block[data-unboxed] { margin-block: var(--space-4); }
 /* An option drawn as a page wears its pick, and the pointer over it, on the page's own
    frame and beside its name. */
@@ -2991,8 +2907,8 @@ body.readonly .outline-home { display: none; }
 .page-mark-icon { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; background: currentColor; }
 .page-mark-icon svg { color: var(--bg); }
 .board-head-ident .page-mark { float: left; min-height: 32px; margin-right: 12px; }
-body:has(.round-current[data-read="go"]) .board-head-ident .page-mark[data-page="go"],
-body:has(.round-current[data-read="landing"]) .board-head-ident .page-mark[data-page="landing"] { display: inline-flex; }
+body[data-round-read="go"] .board-head-ident .page-mark[data-page="go"],
+body[data-round-read="landing"] .board-head-ident .page-mark[data-page="landing"] { display: inline-flex; }
 
 /* --- width: one centred column for a round's cards, its title and meta line ---
    '.board-shell' runs as wide as the window (up to 2560px). Under 1440px the
@@ -3167,12 +3083,8 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
   .page-comments { width: calc(100vw - 2 * var(--space-2)); }
   .page-send-bar { gap: var(--space-2); }
   .page-comment-hint { flex-basis: 100%; }
-  .diagram-lens, .stage-lens, body.page-board .html-stage { height: 100dvh; max-height: 100dvh; }
-  .lens-bar { flex-wrap: wrap; padding: var(--space-1) var(--space-2); padding-top: max(var(--space-1), env(safe-area-inset-top)); }
-  .diagram-lens .lens-title, body:not(.comment-mode) .lens-hint { display: none; }
-  .lens-pct { margin-right: auto; }
+  body.page-board .html-stage { height: 100dvh; max-height: 100dvh; }
   .lens-btn { min-width: 44px; min-height: 44px; }
-  .stage-lens-body { padding: var(--space-2); padding-bottom: max(var(--space-2), env(safe-area-inset-bottom)); }
 
   .pomodoro-widget, .pomodoro-settings { position: static; }
   .pomodoro-widget { margin-right: auto; }
@@ -3458,7 +3370,7 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
 .ask-full:hover { background: var(--accent-soft); }
 
 /* the bar's height where it stands, in one row or two */
-:root:has(body.asks-page) { --head-clear: 62px; }
+:root:has(> body.asks-page) { --head-clear: 62px; }
 body.asks-page::before { content: none; }
 body.asks-page:not(.page-board) .board-shell { display: flex; flex-direction: column; box-sizing: border-box; min-height: 100vh; min-height: 100dvh; }
 body.asks-page:not(.page-board) .board-head { position: static; margin-bottom: 0; background: none; backdrop-filter: none; }
@@ -3545,7 +3457,7 @@ body.asks-page .round-asks:not(.asks-lead) > .block:not(.ask-question) { positio
 
 @media (min-width: 1000px) {
   /* both, so the body clips what a library leaves under the page and the window has none to scroll */
-  :root:has(body.asks-split), body.asks-split { overflow: hidden; }
+  :root:has(> body.asks-split), body.asks-split { overflow: hidden; }
   body.asks-split { position: relative; height: 100vh; height: 100dvh; min-height: 0; }
   body.asks-split:not(.page-board) .board-shell { height: 100vh; height: 100dvh; padding-bottom: 0; overflow: hidden; }
   body.asks-page .round-asks > .ask-question.has-pictures { display: grid; grid-template-columns: clamp(340px, 26vw, 440px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); align-items: stretch; gap: 28px; }
@@ -3560,7 +3472,7 @@ body.asks-page .round-asks:not(.asks-lead) > .block:not(.ask-question) { positio
   body.asks-page:not(.page-board) .send-bar { flex-wrap: wrap; gap: 8px; }
   body.asks-page .ask-steps { flex: 1 0 100%; }
   body.asks-page .send-bar .questions-left-pill { margin-right: auto; }
-  :root:has(body.asks-page) { --head-clear: 110px; }
+  :root:has(> body.asks-page) { --head-clear: 110px; }
 }
 @media (max-width: 560px) {
   body.asks-page:not(.page-board) .send-bar { top: calc(60px + env(safe-area-inset-top, 0px)); padding-bottom: 16px; }
@@ -3569,7 +3481,7 @@ body.asks-page .round-asks:not(.asks-lead) > .block:not(.ask-question) { positio
   body.asks-page .send-bar .questions-left-pill { display: none; }
   body.asks-page .send-bar :is(.btn-send, .btn-discuss), .ask-step, .ask-tab { min-height: 44px; }
   body.asks-page .send-bar .send-status { margin: 0; }
-  :root:has(body.asks-page) { --head-clear: 174px; }
+  :root:has(> body.asks-page) { --head-clear: 174px; }
   .asks-page .ask-question .question-prompt { font-size: 23px; }
   .ask-full { width: 44px; padding: 0; justify-content: center; }
   .ask-full > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

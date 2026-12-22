@@ -42,8 +42,9 @@ import { boardsLines, renderBoardsList } from '../src/boards-list.mjs';
 import { HANG_OUTCOMES } from '../src/missions.mjs';
 import { makeMissionFacts } from '../src/mission-facts.mjs';
 import { makeTrackStops } from '../src/track-bar.mjs';
-import { boardSummaries, boardSummary, searchBoards } from '../src/store.mjs';
+import { boardSummaries, boardSummary, searchBoards, writeMission } from '../src/store.mjs';
 import { createIndexRows } from '../src/index-rows.mjs';
+import { createMissionsCache, MISSIONS_CACHE_MS } from '../src/missions-cache.mjs';
 import { StandInEvent, fetchSettler, parseHTML } from './dom-stand-in.mjs';
 import { check, runMain, secretHome, writeStub, rawRequest, projectFor, pageHarness, postBoard, sleep, listBoards } from './support.mjs';
 
@@ -369,8 +370,9 @@ async function main() {
         return renderBoardsList(opts);
       };
       let clock = Date.now();
-      let missions = { missions: [] };
-      const rows = createIndexRows({ home, build, overview: () => missions, now: () => clock });
+      const cache = createMissionsCache({ home, now: () => clock });
+      const index = createIndexRows({ home, build, now: () => clock });
+      const rows = { rows: query => index.rows(query, cache.look(clock)) };
       const posted = await postBoard(port, SECRET, { title: 'Counted rows', blocks: [QUESTION('Counted?')], cwd: projectFor(workDir, 'omicron') });
       const file = path.join(home, 'boards', `${posted.boardId}.json`);
       const stored = JSON.parse(readFileSync(file, 'utf8'));
@@ -404,11 +406,14 @@ async function main() {
       rows.rows('');
       assert.equal(builds, 4, 'and kept after it');
 
-      missions = { missions: [] };
+      clock += MISSIONS_CACHE_MS;
       rows.rows('');
-      assert.equal(builds, 5, 'built again once the missions were read again');
-      missions = null;
-      assert.ok(rows.rows('').includes('Counted rows, another'), 'missions that cannot be read leave the boards listed');
+      assert.equal(builds, 4, 'the missions read again, and none changed');
+      writeMission({ key: 'COUNTED', title: 'A counted mission', phase: 'grill', state: 'working', createdAt: new Date(clock).toISOString(), updatedAt: new Date(clock).toISOString(), boards: [], prs: [], orders: [], history: [] }, home);
+      assert.ok(rows.rows('').includes('A counted mission'));
+      assert.equal(builds, 5, 'built again once a mission changed');
+      const unread = { ...cache.look(clock), overview: () => { throw new Error('no missions today'); } };
+      assert.ok(index.rows('', unread).includes('Counted rows, another'), 'missions that cannot be read leave the boards listed');
     });
 
     await check('two polls of the rows endpoint with no board changed answer the same html, a filtered poll between them included', async () => {

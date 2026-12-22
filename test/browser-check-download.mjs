@@ -787,7 +787,7 @@ const noteGone = (tab, control) => tab.evalPage(`!document.querySelector(${JSON.
 /** Blocks, on `tab`, every request whose address matches one of `urls`; none with []. */
 const blockRequests = (tab, urls) => tab.sp('Network.setBlockedURLs', { urls });
 
-const LENS_DOWNLOAD = 'dialog.stage-lens [data-lens="download"]';
+const FULL_DOWNLOAD = '.fs-bar [data-fs="download"]';
 const STRIP_DOWNLOAD = 'header.board-head .board-head-actions .head-download';
 
 /** The files in `dir` once the next download to begin has completed and stands there under its
@@ -870,7 +870,18 @@ async function main() {
       const cookie = sessionToken(daemon.secret);
       let boardSession = null;
       const board = await openTab(send, onEvent, boardUrl, cookie, { width: 1280, height: 900, theme: 'dark',
-        expr: `document.querySelector('.round-current').getAttribute('data-round')`, prepare: (sp, sessionId) => { boardSession = sessionId; } });
+        expr: `document.querySelector('.round-current').getAttribute('data-round')`, prepare: async (sp, sessionId) => {
+          boardSession = sessionId;
+          // An unseen frame reports its height or never does as Chrome throttles it, so the wide
+          // mock's reports are held back until Download asks it for one: heard ahead of the page.
+          await sp('Page.addScriptToEvaluateOnNewDocument', { source: `if (window === top) {
+            window.__cbHeld = true;
+            window.addEventListener('message', function (ev) {
+              var frame = document.querySelector('[data-block-id="h3"] iframe');
+              if (window.__cbHeld && frame && ev.source === frame.contentWindow && ev.data && ev.data.type === 'height') ev.stopImmediatePropagation();
+            });
+          }` });
+        } });
 
       const offline = async sp => { await sp('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 }); };
       // The type of each blob the page hands the browser to save, in order.
@@ -949,27 +960,25 @@ async function main() {
       const stageH = await board.until(`document.querySelector('[data-block-id="h1"] iframe').__cbStageContentH`, 'the stage reporting its height');
 
       // Pull-out, the full-window view of one mock or one diagram, and its own Download.
-      const barOf = lens => `[].slice.call(document.querySelectorAll('dialog.${lens} .lens-bar .lens-btn')).map(function (b) { return b.textContent.trim(); })`;
+      const back = async what => {
+        await board.evalPage(`document.querySelector('.fs-back').click()`);
+        await board.until(`!document.body.classList.contains('full-size')`, `${what} back on the page`);
+      };
       await board.evalPage(`document.querySelector('[data-block-id="h1"] .pull-out').click()`);
-      await board.until(`document.querySelector('dialog.stage-lens[open] iframe')`, 'the mock pulled out');
-      const mockBar = await board.evalPage(barOf('stage-lens'));
-      const mockDownload = await downloadFrom(send, onEvent, board, `document.querySelector('dialog.stage-lens [data-lens="download"]').click()`);
-      await board.evalPage(`document.querySelector('dialog.stage-lens [data-lens="close"]').click()`);
-      await board.until(`!document.querySelector('dialog.stage-lens[open]')`, 'the mock\'s Pull-out closed');
+      await board.until(`document.querySelector('[data-block-id="h1"].fs-on')`, 'the mock pulled out');
+      const mockDownload = await downloadFrom(send, onEvent, board, `document.querySelector('${FULL_DOWNLOAD}').click()`);
+      await back('the mock');
       await board.until(`document.querySelector('[data-block-id="m1"] pre.mermaid svg')`, 'the diagram drawn');
       await board.evalPage(`document.querySelector('[data-block-id="m1"] .pull-out').click()`);
-      await board.until(`document.querySelector('dialog.diagram-lens[open] svg')`, 'the diagram pulled out');
-      const diagramBar = await board.evalPage(barOf('diagram-lens'));
-      const diagramDownload = await downloadFrom(send, onEvent, board, `document.querySelector('dialog.diagram-lens [data-lens="download"]').click()`);
-      await board.evalPage(`document.querySelector('dialog.diagram-lens [data-lens="close"]').click()`);
-      await board.until(`!document.querySelector('dialog.diagram-lens[open]')`, 'the diagram\'s Pull-out closed');
+      await board.until(`document.querySelector('[data-block-id="m1"].fs-on .lens-canvas svg')`, 'the diagram pulled out');
+      const diagramDownload = await downloadFrom(send, onEvent, board, `document.querySelector('${FULL_DOWNLOAD}').click()`);
+      await back('the diagram');
       const oneMock = await openSaved(send, onEvent, mockDownload.file, cookie, offline);
       const oneDiagram = await measureTab(send, onEvent, pathToFileURL(diagramDownload.file).href, cookie,
         { width: 1280, height: 900, theme: 'dark', expr: ONE_EXPR, prepare: offline });
-      await row('Pull-out on a mock has a Download beside close, which saves the mock alone as its own page: its source under a head of its own, its script run when opened offline', note => {
+      await row('Pull-out on a mock has a Download, which saves the mock alone as its own page: its source under a head of its own, its script run when opened offline', note => {
         const bytes = readFileSync(mockDownload.file, 'utf8');
-        note(`${mockBar.join(' | ')}; ${mockDownload.files.join(', ')}, ${bytes.length} bytes; its script wrote "${oneMock.late}"`);
-        assert.deepEqual(mockBar.slice(-2), ['download', 'close']);
+        note(`${mockDownload.files.join(', ')}, ${bytes.length} bytes; its script wrote "${oneMock.late}"`);
         assert.deepEqual(mockDownload.files, ['download-fixture-ready-to-build-round-1-mock-h1.html']);
         assert.ok(bytes === SAVED_HEAD + ROUND_1.find(b => b.id === 'h1').html, 'the mock\'s source as posted: no diagram, so no library, and nothing of the board\'s');
         assert.equal(oneMock.late, 'ran', 'its own script ran');
@@ -978,8 +987,7 @@ async function main() {
       });
       await row('Pull-out on a diagram has the same Download, which saves that diagram alone, drawn, as one file that opens offline', note => {
         const bytes = readFileSync(diagramDownload.file, 'utf8');
-        note(`${diagramBar.join(' | ')}; ${diagramDownload.files.join(', ')}, ${bytes.length} bytes, the diagram ${oneDiagram.svg && Math.round(oneDiagram.svg.width)}x${oneDiagram.svg && Math.round(oneDiagram.svg.height)}`);
-        assert.deepEqual(diagramBar.slice(-4), ['fit', '1:1', 'download', 'close']);
+        note(`${diagramDownload.files.join(', ')}, ${bytes.length} bytes, the diagram ${oneDiagram.svg && Math.round(oneDiagram.svg.width)}x${oneDiagram.svg && Math.round(oneDiagram.svg.height)}`);
         assert.deepEqual(diagramDownload.files, ['download-fixture-ready-to-build-round-1-diagram-m1.html']);
         assert.doesNotMatch(bytes, /<script/i);
         assert.deepEqual(oneDiagram.meta, ['Round 1', 'One diagram']);
@@ -996,7 +1004,7 @@ async function main() {
         return { top: frame.getBoundingClientRect().top, windowBottom: window.innerHeight, reported: frame.__cbStageContentH || 0 };
       })()`);
       const done = waitForDownload(onEvent, downloads);
-      await board.evalPage(`document.querySelector('.round[data-round="1"] .round-download').click()`);
+      await board.evalPage(`window.__cbHeld = false; document.querySelector('.round[data-round="1"] .round-download').click()`);
       const files = await done;
       const savedTypes = await board.evalPage('window.__savedTypes');
       await board.close();
@@ -1357,23 +1365,17 @@ async function main() {
       const drawnTab = await openTab(send, onEvent, drawnUrl, cookie, { width: 1280, height: 900, theme: 'dark',
         expr: `document.querySelector('.round-current').getAttribute('data-round')` });
       await drawnTab.evalPage(`document.querySelector('[data-block-id="h6"] .pull-out').click()`);
-      await drawnTab.until(`document.querySelector('dialog.stage-lens[open] iframe')`, 'the diagram-drawing mock pulled out');
+      await drawnTab.until(`document.querySelector('[data-block-id="h6"].fs-on')`, 'the diagram-drawing mock pulled out');
       // First with the board not handing over its diagram library, then with it.
       await blockRequests(drawnTab, ['*/mermaid-*.js']);
-      const libraryRefused = await failedDownload(send, drawnTab, LENS_DOWNLOAD);
+      const libraryRefused = await failedDownload(send, drawnTab, FULL_DOWNLOAD);
       await blockRequests(drawnTab, []);
-      const loaderDownload = await downloadFrom(send, onEvent, drawnTab, `document.querySelector('${LENS_DOWNLOAD}').click()`);
-      const libraryNoteGone = await noteGone(drawnTab, LENS_DOWNLOAD);
+      const loaderDownload = await downloadFrom(send, onEvent, drawnTab, `document.querySelector('${FULL_DOWNLOAD}').click()`);
+      const libraryNoteGone = await noteGone(drawnTab, FULL_DOWNLOAD);
       const pullOutAndSave = async (id, what) => {
-        // Until the dialog's own 'close' has been heard: it lands a task after the press, and
-        // the page tears the lens down on it, a lens opened again meanwhile included.
-        await drawnTab.sp('Runtime.evaluate', { awaitPromise: true, expression: `new Promise(function (resolve) {
-          document.querySelector('dialog.stage-lens').addEventListener('close', function () { setTimeout(resolve, 0); }, { once: true });
-          document.querySelector('dialog.stage-lens [data-lens="close"]').click();
-        })` });
-        await drawnTab.evalPage(`document.querySelector('[data-block-id="${id}"] .pull-out').click()`);
-        await drawnTab.until(`document.querySelector('dialog.stage-lens[open] iframe')`, `${what} pulled out`);
-        return downloadFrom(send, onEvent, drawnTab, `document.querySelector('${LENS_DOWNLOAD}').click()`);
+        await drawnTab.evalPage(`document.querySelector('.fs-back').click(); document.querySelector('[data-block-id="${id}"] .pull-out').click()`);
+        await drawnTab.until(`document.querySelector('[data-block-id="${id}"].fs-on')`, `${what} pulled out`);
+        return downloadFrom(send, onEvent, drawnTab, `document.querySelector('${FULL_DOWNLOAD}').click()`);
       };
       const bareDownload = await pullOutAndSave('h8', 'the bare diagram');
       const reachDownload = await pullOutAndSave('h9', 'the reaching mock');

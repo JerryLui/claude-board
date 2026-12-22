@@ -540,12 +540,9 @@ export const ui = `
   // The fold is a reading convenience over content the archive already
   // carries in its own bytes -- disabling it would leave a reader looking at a
   // fade with no way past it, which is strictly worse than not folding at all.
-  // As for the lens: 'The lens is view-only under body.readonly. Pan and zoom work in a
-  // standalone archive (pure JS, no network, consistent with the archive's
-  // guarantee); the comment gesture inside it is gated exactly like every other
-  // comment gesture' -- so the control that OPENS it has to stay live, while the
-  // gesture INSIDE it stays gated by the same 'readonly || !commentMode' guard
-  // every other anchor-minting handler carries. Skipped by class here rather
+  // As for the Pull-out: full size works in a standalone archive (pure JS, no network),
+  // and its comment gesture is gated by the same 'readonly || !commentMode' guard every
+  // other anchor-minting handler carries. Skipped by class here rather
   // than re-enabled afterwards, so there is never a frame in which it is
   // disabled. (The round badge is the counter-example this is written
   // against: it became a <button>, this loop disabled it, and nobody noticed
@@ -597,12 +594,7 @@ export const ui = `
   //
   // The lookups here follow this file's tag-qualified id rule (stated once, at
   // the board-data lookup above). Two of them are worth naming: 'comment-list-'
-  // is a <div>, not a <ul>, checked against src/render.mjs rather than assumed;
-  // and the qualifier survives the diagram lens, since lensAdopt MOVES the real
-  // div#comment-target-/form#comment-form- into a <dialog> appended to
-  // document.body -- both stay in THIS document, so a document-rooted qualified
-  // selector still finds exactly one of each while the lens is open (what it
-  // leaves behind is a <span class="lens-slot">, which carries no id at all).
+  // is a <div>, not a <ul>, checked against src/render.mjs rather than assumed.
   function openCommentForm(blockId, anchorKind, anchorRef, anchorHint, anchorDomRef, editing, anchorTime) {
     var form = document.querySelector('form#comment-form-' + blockId);
     if (!form) return;
@@ -1992,7 +1984,7 @@ export const ui = `
    * mock's own document, and the parent cannot scroll an opaque-origin document
    * itself. Forwarding the NOTCH rather than relaxing that rule is the whole
    * point -- no pointer event reaches the stage, so this adds no path from a
-   * stage to its own selection; the lens (the Pull-out) stays the place
+   * stage to its own selection; full size (the Pull-out) stays the place
    * a stage becomes genuinely live.
    *
    * Returns nothing; the caller is the listener, and the only side effects are
@@ -2791,32 +2783,13 @@ export const ui = `
 
   // --- the diagram lens -----------------------------
   //
-  // "A mermaid block carries a Pull-out (ADR.md entry 120) that opens the
-  // diagram in a full-viewport lens: drag pans, scroll zooms, with fit and 1:1
-  // controls." "A mermaid node can be commented on from inside the
-  // lens, and that comment is the same comment as one minted inline -- same
-  // anchor, and its pin appears on the inline diagram after Send."
-  //
-  // Modelled on /explain's lens (~/.claude/skills/explain/template.html), as the
-  // spec's Decision directs, and differing from it in the three places that
-  // matter here:
-  //
-  //   1. It is opened by the explicit .pull-out ONLY, never by clicking the
-  //      diagram. /explain has no other meaning for a diagram click; this page
-  //      does (comment on this node), and the spec is explicit that "the click
-  //      gesture on a diagram keeps its current meaning in both modes".
-  //   2. It is COMMENTABLE, through mintMermaidComment above -- the same
-  //      function the inline gesture calls, so "the same comment"
-  //      is structural.
-  //   3. The block's own comment <form> is MOVED in here while it is open rather
-  //      than duplicated (lensAdopt below). A showModal()'d <dialog> makes the
-  //      rest of the document inert, so a form left behind it could be opened
-  //      and never typed into -- and a second form would be a second submit
-  //      handler, i.e. exactly the "second parallel kind of comment" this
-  //      exists to avoid.
+  // The zoom and pan a diagram has at full size (src/full-size.mjs): drag pans, scroll
+  // zooms, with fit and 1:1 in the bar. It lies over the diagram where that stands, so the
+  // block's own comment form is beside it, and a node clicked in it is commented on through
+  // mintMermaidComment above, the function the inline gesture calls: the same comment.
   //
   // THE CLONED-ID TRAP, which the spec names rather than leaving to be
-  // discovered: /explain's lensOpen clones the SVG, and a clone carries
+  // discovered: lensOpen clones the SVG, and a clone carries
   // duplicate element ids -- with the lens open, every mermaid node id exists
   // TWICE in this document. So nothing in here ever resolves an id against
   // 'document'. Node identity crosses between the two copies structurally
@@ -2846,8 +2819,8 @@ export const ui = `
   // { x, y, s } -- what 'translate(x, y) scale(s)' on .lens-canvas means, with
   // that element's transform-origin pinned to its own top-left (src/styles.mjs).
   var lensView = { x: 0, y: 0, s: 1 };
-  // Built lazily on the first open and reused for every diagram afterwards:
-  // one <dialog>, whose listeners are registered exactly once. A per-block lens
+  // Built lazily on the first open and reused for every diagram afterwards,
+  // its listeners registered exactly once. A per-block lens
   // would re-register pan/zoom handlers on every open, which is the same
   // stacked-listener failure every wiring loop in this file is scoped to avoid.
   var lens = null;
@@ -2872,44 +2845,26 @@ export const ui = `
     return twin.getAttribute('id') === node.getAttribute('id') ? twin : null;
   }
 
-  function lensButton(action, label) {
+  function lensButton(action, label, press) {
     var b = document.createElement('button');
     b.type = 'button';
     b.className = 'lens-btn';
     b.setAttribute('data-lens', action);
     b.textContent = label;
+    b.addEventListener('click', press);
     return b;
   }
 
   function buildLens() {
     if (lens) return lens;
-    var dlg = document.createElement('dialog');
-    dlg.className = 'diagram-lens';
-    dlg.setAttribute('aria-label', 'Diagram lens');
-
-    var bar = document.createElement('div');
-    bar.className = 'lens-bar';
-    var title = document.createElement('span');
-    title.className = 'lens-title';
-    title.textContent = 'Diagram lens';
-    var hint = document.createElement('span');
-    hint.className = 'lens-hint';
     var pct = document.createElement('span');
     pct.className = 'lens-pct';
     pct.textContent = '100%';
-    bar.appendChild(title);
-    bar.appendChild(hint);
     var tools = document.createElement('span');
     tools.className = 'lens-tools';
     tools.appendChild(pct);
-    tools.appendChild(lensButton('fit', 'fit'));
-    tools.appendChild(lensButton('one', '1:1'));
-    bar.appendChild(tools);
-    bar.appendChild(lensButton('download', 'download'));
-    bar.appendChild(lensButton('close', 'close'));
-
-    var formHost = document.createElement('div');
-    formHost.className = 'lens-form-host';
+    tools.appendChild(lensButton('fit', 'fit', lensDoFit));
+    tools.appendChild(lensButton('one', '1:1', lensDoOneToOne));
 
     var stage = document.createElement('div');
     stage.className = 'lens-stage';
@@ -2926,15 +2881,8 @@ export const ui = `
     canvas.appendChild(layer);
     stage.appendChild(canvas);
 
-    dlg.appendChild(bar);
-    dlg.appendChild(formHost);
-    dlg.appendChild(stage);
-    document.body.appendChild(dlg);
-
-    lens = { dlg: dlg, bar: bar, tools: tools, hint: hint, pct: pct, formHost: formHost, stage: stage,
-      canvas: canvas, layer: layer, slots: [], open: false,
+    lens = { tools: tools, pct: pct, stage: stage, canvas: canvas, layer: layer, open: false,
       blockId: null, section: null, svg: null, clone: null, size: { w: 1, h: 1 } };
-    wireLensChrome();
     wireLensStage();
     return lens;
   }
@@ -3015,54 +2963,10 @@ export const ui = `
     lensScalePins();
   }
 
-  function lensUpdateHint() {
-    if (!lens || !lens.hint) return;
-    lens.hint.textContent = (commentMode && !readonly)
-      ? 'drag pans · scroll zooms · click a node to comment on it'
-      : 'drag pans · scroll zooms';
-  }
-
-  /** Move 'el' into the lens, leaving a placeholder where it was so it can be put
-   * back exactly where it came from. Used for the block's own comment form and
-   * its "commenting on:" label -- see this section's design comment for why they
-   * are moved rather than copied. Listeners survive a move, which is the whole
-   * reason this works: the form that submits from inside the lens is the same
-   * element, with the same submit handler, as the one that submits inline. */
-  function lensAdopt(el) {
-    if (!lens || !el) return;
-    var slot = document.createElement('span');
-    slot.className = 'lens-slot';
-    el.replaceWith(slot);
-    lens.slots.push({ slot: slot, el: el });
-    lens.formHost.appendChild(el);
-  }
-
-  function lensReturnAdopted() {
-    if (!lens) return;
-    lens.slots.forEach(function (s) {
-      // Detach from the lens explicitly before re-inserting: a real DOM insert
-      // would move the node for us, but this file's DOM stand-in appends without
-      // unlinking, and a form present in two childNodes lists at once is a bug
-      // that would only ever show up in a check.
-      if (s.el.replaceWith) s.el.replaceWith();
-      s.slot.replaceWith(s.el);
-    });
-    lens.slots = [];
-  }
-
-  /** 'over' is the '.stage-wrap' the diagram stands in at full size (src/full-size.mjs): the
-   * canvas goes over the diagram there, beside the block's own comment form, and no dialog
-   * opens. */
+  /** Lays the diagram 'svg' of 'section' over 'over', the '.stage-wrap' it stands in. */
   function lensOpen(section, blockId, svg, over) {
-    if (!svg || !svg.cloneNode) return;
+    if (!svg.cloneNode) return;
     var l = buildLens();
-    // Already open: refuse rather than re-enter. A modal <dialog> makes the rest
-    // of the document inert, so no second Pull-out is reachable while one
-    // is open -- and showModal() on an already-open dialog throws, while the
-    // close it would need first fires its 'close' event on a LATER task, so
-    // "close then reopen" here would tear the new lens down a tick after
-    // building it.
-    if (l.open) return;
     // Natural size: the viewBox if mermaid emitted one (its own coordinate
     // space, independent of however wide the block happens to be right now),
     // falling back to the rendered box.
@@ -3087,22 +2991,7 @@ export const ui = `
     l.clone = clone;
     l.size = { w: w, h: h };
     l.open = true;
-    if (over) {
-      over.appendChild(l.stage);
-      lensDoFit();
-      renderLensPins();
-      return;
-    }
-    // Under readonly there is no comment gesture to host a form for, and every
-    // input on the page is hard-disabled anyway -- so nothing is moved, and the
-    // archive's lens is exactly what the spec asks for: pan and zoom, nothing else.
-    if (!readonly) {
-      lensAdopt(document.querySelector('div#comment-target-' + blockId));
-      lensAdopt(document.querySelector('form#comment-form-' + blockId));
-    }
-    if (l.dlg.showModal) l.dlg.showModal();
-    else l.dlg.setAttribute('open', ''); // no <dialog> support (this repo's DOM stand-in)
-    lensUpdateHint();
+    over.appendChild(l.stage);
     lensDoFit();
     renderLensPins();
   }
@@ -3126,20 +3015,17 @@ export const ui = `
    * showing a dark diagram inside light chrome (or the reverse) until it is
    * closed and reopened.
    *
-   * Reachable WITHOUT the theme control: a modal dialog makes the rest of the
-   * document inert, so the control itself cannot be clicked while the lens is
-   * open -- but src/theme.mjs dispatches the same event on a live OS
-   * light/dark switch while System is in force (its own matchMedia listener),
-   * which is exactly the reader who leaves a diagram open at sunset.
+   * The theme control is off the screen at full size, but src/theme.mjs
+   * dispatches the same event on a live OS light/dark switch while System is
+   * in force (its own matchMedia listener): the reader who leaves a diagram
+   * open at sunset.
    *
    * Re-clones from the fresh svg and keeps the reviewer's current pan and zoom:
    * the source text is identical across a redraw, so the layout is identical
    * too and only the colours moved -- resetting the view here would throw away
    * a position the reviewer had panned to for a change they did not ask for.
    * The pins have to be redrawn regardless, since renderLensPins measures them
-   * off the clone that was just replaced. wireDiagramPullOut already re-reads
-   * the live svg on click, so a lens opened AFTER a redraw was never affected;
-   * this is only ever about one already open. */
+   * off the clone that was just replaced. */
   function lensRetheme() {
     if (!lens || !lens.open || !lens.section) return;
     var fresh = lens.section.querySelector('pre.mermaid svg');
@@ -3164,19 +3050,11 @@ export const ui = `
     renderLensPins();
   }
 
-  /** Undo everything lensOpen did. Reached both ways a modal dialog can close --
-   * the close button (lensClose -> dlg.close() -> the 'close' event) and Esc,
-   * which the browser handles itself and which would otherwise strand the
-   * block's comment form inside a hidden dialog. */
-  function lensTeardown() {
+  function lensClose() {
     if (!lens || !lens.open) return;
     lens.open = false;
-    if (lens.stage.parentElement !== lens.dlg) {
-      lens.dlg.appendChild(lens.stage);
-      lens.bar.insertBefore(lens.tools, lens.bar.querySelector('[data-lens="download"]'));
-    }
-    lensReturnAdopted();
-    lens.dlg.removeAttribute('open');
+    lens.stage.replaceWith();
+    lens.tools.replaceWith();
     lens.canvas.innerHTML = '';
     lens.canvas.appendChild(lens.layer);
     lens.layer.innerHTML = '';
@@ -3186,43 +3064,14 @@ export const ui = `
     lens.clone = null;
   }
 
-  function lensClose() {
-    if (!lens || !lens.open) return;
-    // close() first, teardown second, and never the other way round: removing the
-    // 'open' attribute by hand hides a modal dialog without taking it out of the
-    // top layer, leaving the whole page inert behind an invisible sheet. The
-    // 'close' event this fires lands on a later task and finds lensTeardown
-    // already done (it is idempotent), which is also what makes the Esc path --
-    // where the browser closes the dialog and only then tells us -- work.
-    if (lens.dlg.close) lens.dlg.close();
-    lensTeardown();
-  }
-
-  function wireLensChrome() {
-    var l = lens;
-    l.dlg.addEventListener('close', function () { lensTeardown(); });
-    qsa('.lens-btn', l.bar).forEach(function (b) {
-      b.addEventListener('click', function () {
-        var act = b.getAttribute('data-lens');
-        if (act === 'close') { lensClose(); return; }
-        if (act === 'download') {
-          lensDownload(b, l.section, l.svg && l.svg.closest && l.svg.closest('pre.mermaid'), 'diagram', l.blockId);
-          return;
-        }
-        if (act === 'one') lensDoOneToOne();
-        else lensDoFit();
-      });
-    });
-  }
-
   function wireLensStage() {
     var l = lens;
     var stage = l.stage;
 
     stage.addEventListener('wheel', function (ev) {
       if (!lens.open) return;
-      // Non-passive on purpose: without preventDefault the page behind the
-      // dialog scrolls instead of the diagram zooming.
+      // Non-passive on purpose: without preventDefault the page scrolls
+      // instead of the diagram zooming.
       if (ev.preventDefault) ev.preventDefault();
       // A trackpad pinch arrives as a wheel event with ctrlKey set, an order of
       // magnitude coarser per notch than an ordinary scroll.
@@ -3379,7 +3228,7 @@ export const ui = `
    * (src/render.mjs's pullOut) in the frame's corner so it exists in a
    * standalone archive's own bytes; this only binds it, and removes it outright
    * when mermaid left no SVG behind (engine missing, invalid chart) rather than
-   * leaving a control that opens an empty lens. */
+   * leaving a control that opens nothing. */
   function wireDiagramPullOut(section, blockId, svg) {
     var btn = section.querySelector('.pull-out');
     if (!btn) return;
@@ -3388,148 +3237,14 @@ export const ui = `
     btn.__cbPullOutWired = true;
     btn.addEventListener('click', function (ev) {
       if (ev && ev.preventDefault) ev.preventDefault();
-      // Re-read the live SVG rather than trusting the one captured at wire time:
-      // a re-render (a theme change, an amended block) replaces it.
-      var live = section.querySelector('pre.mermaid svg') || svg;
-      lensOpen(section, blockId, live);
+      full.open(section, btn);
     });
-  }
-
-  // --- the html-stage lens --------------------
-  //
-  // "Every html stage carries a Pull-out that opens the stage in the
-  // lens" (ADR.md entry 120), and "inside the lens the stage receives real pointer input: a mock
-  // with its own scrollable content can be scrolled there".
-  //
-  // It BORROWS THE DIAGRAM LENS'S CHROME, NOT ITS VIEW MATHS (the spec's Out of
-  // Scope says so in as many words): same full-viewport <dialog>, same
-  // '.lens-bar' / '.lens-title' / '.lens-btn' vocabulary, built once and reused.
-  // But its contents are a LIVE BROWSING CONTEXT, not a cloned SVG on a pannable
-  // canvas -- an iframe scrolls, zooms and lays itself out on its own, so
-  // lensZoomAt/lensFit/lensOneToOne and the whole clone-and-transform path above
-  // have nothing to do here. A second <dialog> rather than a mode flag on the
-  // first: they share no state, only styling, and folding two unrelated stages
-  // into one element is how the diagram lens's pan/zoom listeners would end up
-  // firing over an iframe.
-  //
-  // THE FRAME IS A SECOND MOUNT OF THE SAME SRCDOC, AND DELIBERATELY NOT A
-  // '.html-stage'. findStageFrame (above) identifies a message's sender by
-  // walking qsa('.html-stage', document) and comparing event.source to each
-  // frame's contentWindow, and that walk carries an ASSUMPTION rather than just a
-  // lookup: every mounted '.html-stage' is exactly one block's inline stage, so
-  // the frame it finds names the block ('.html-block' ancestor), the pin layer to
-  // draw into and the sentRefs to send. A second frame wearing that class for the
-  // same block makes the claim false -- 'ready' would re-run handleStageReady for
-  // an already-wired block, and the two frames' 'positions' replies would race
-  // for one pin layer (which keeps only the latest requestId, so the loser's pins
-  // vanish). So the lens frame carries '.stage-lens-frame' and never
-  // '.html-stage': findStageFrame returns null for it and its messages are
-  // dropped at the identity check, before any shape validation -- a strictly
-  // SMALLER surface than the inline stage has, which is the direction to fail in
-  // for a frame whose whole content is agent-authored. What it costs is
-  // element-level commenting inside the lens copy: its 'ready' is never answered,
-  // and the one message it is ever sent carries the theme with comment mode off
-  // (tellStageLensTheme, below). The inline stage is unchanged, and for a variant
-  // option the spec had already given that up to the inertness rule.
-  //
-  // A COPY, NOT THE INLINE FRAME MOVED IN (which is what lensAdopt does for the
-  // block's comment form). Re-parenting an <iframe> destroys and recreates its
-  // browsing context, so "move it in, move it back" is two reloads of the mock --
-  // and while it sat in the dialog it would be outside its own '.html-block', so
-  // findStageFrame would match it while the closest('.html-block') lookup right
-  // after returned null: every message from the block's own stage silently
-  // dropped for as long as the lens was open.
-  //
-  // POINTER-EVENTS, i.e. why this costs nothing at the trust boundary.
-  // '.choice-variant .html-stage { pointer-events: none; }' (src/styles.mjs) is a
-  // security rule, not a style choice (the spec's Decisions pin it verbatim).
-  // Nothing here relaxes it: the lens frame is neither inside a '.choice-variant'
-  // card nor a '.html-stage', so the rule simply does not address it. "The lens is
-  // where a stage becomes live" (ADR 22) is implemented by mounting a second copy
-  // somewhere the rule was never about, never by weakening the rule.
-  //
-  // THE SANDBOX IS COPIED, NEVER RE-SPELLED. The attribute is read off the inline
-  // frame and set on the copy before it is attached, so the two are sandboxed
-  // identically by construction and there is no moment in which agent script
-  // could run under a weaker one. A lens frame that gained 'allow-same-origin'
-  // would re-open that chain wholesale (test/check-stage-isolation.mjs's header),
-  // so a frame with no sandbox attribute at all is refused outright rather than
-  // mounted: fail closed, because the failure this guards is total.
-  //
-  // THE PICK CONTROL lives in the bar, in the '.lens-actions' slot between the
-  // title and close. See stageLensPick below for why that address is the security
-  // property and not a layout preference.
-  var stageLens = null;
-
-  function buildStageLens() {
-    if (stageLens) return stageLens;
-    var dlg = document.createElement('dialog');
-    dlg.className = 'stage-lens';
-    dlg.setAttribute('aria-label', 'Stage lens');
-
-    var bar = document.createElement('div');
-    bar.className = 'lens-bar';
-    var title = document.createElement('span');
-    title.className = 'lens-title';
-    title.textContent = 'Stage lens';
-    // The pick control's slot, filled per open (stageLensPick) rather than
-    // built once: which control belongs here is a fact about the stage being
-    // opened, not about the lens, and "a lens opened from a
-    // standalone stage carries no such control" is exactly the case where it
-    // has to be empty. Emptied on teardown too, so a stale control can never
-    // outlive the option it named.
-    var actions = document.createElement('span');
-    actions.className = 'lens-actions';
-    bar.appendChild(title);
-    bar.appendChild(actions);
-    bar.appendChild(lensButton('download', 'download'));
-    // The dialog opens with its focus on close, as it did while close was the
-    // bar's first control: Enter straight after a Pull-out still closes it.
-    var close = lensButton('close', 'close');
-    close.setAttribute('autofocus', '');
-    bar.appendChild(close);
-
-    var body = document.createElement('div');
-    body.className = 'stage-lens-body';
-
-    dlg.appendChild(bar);
-    dlg.appendChild(body);
-    document.body.appendChild(dlg);
-
-    stageLens = { dlg: dlg, bar: bar, actions: actions, body: body, frame: null,
-      blockId: null, section: null, card: null, opener: null, open: false };
-    wireStageLensChrome();
-    return stageLens;
-  }
-
-  /** Tell the lens's copy of a stage the board's theme, and nothing else.
-   *
-   * The copy is not a wired stage (this section's design comment): its 'ready'
-   * is never answered and broadcastStageMode never reaches it. Left untold it
-   * carries no 'data-theme' at all, so a mock that keys its palette on that
-   * attribute falls back to its own 'prefers-color-scheme' query, and that reads
-   * light inside every stage frame (src/styles.mjs declares both frames
-   * 'color-scheme: light'). On a dark board such a mock drew dark in its block
-   * and light in the lens.
-   *
-   * It rides the 'mode' message a wired stage already hears, with comment mode
-   * off and no sent refs whatever the board's own state is: the lens is
-   * view-only, and the copy's agent reports no gesture while it believes comment
-   * mode is off. Parent to frame only. Nothing here makes the copy a sender this
-   * page listens to: findStageFrame still returns null for it.
-   *
-   * Called when the copy's document has loaded (stageLensOpen) and on every
-   * theme change while the lens is open. */
-  function tellStageLensTheme() {
-    var l = stageLens;
-    if (!l || !l.open || !l.frame) return;
-    postToStage(l.frame, { type: 'mode', commentMode: false, sentRefs: [], theme: activeTheme() });
   }
 
   var STAGE_LOADING_NOTE = 'This stage is still loading. Open it full size once it shows.';
   var STAGE_UNLOADED_NOTE = 'This stage did not load. Press again to retry, or reload the page.';
 
-  /** A Pull-out pressed on a held frame (fillHeldStages) has no stage to copy yet:
+  /** A Pull-out pressed on a held frame (fillHeldStages) has no stage to show yet:
    * the frame waits for a fill, or one failed. The press starts a fill, or joins the
    * one out, and the control and a note beside it say why nothing opened. A fill
    * that lands the stage takes the note away and gives the control back what it
@@ -3585,206 +3300,17 @@ export const ui = `
     return shown ? { text: shown.textContent, failed: shown.classList.contains('pull-out-note-failed') } : null;
   }
 
-  /** Mount 'section''s stage in the lens. 'opener' is the control that asked for
-   * it, kept so this can hand focus back to it -- passed in rather than
-   * read off document.activeElement, since whether a click focuses a button at
-   * all is browser-dependent (Safari does not) and the answer must not be. */
-  function stageLensOpen(section, blockId, opener) {
-    var inline = section.querySelector('iframe.html-stage');
-    if (!inline || !inline.getAttribute) return;
-    if (inline.hasAttribute('data-held')) { pullOutHeldStage(inline); return; }
-    var srcdoc = inline.getAttribute('srcdoc');
-    var sandbox = inline.getAttribute('sandbox');
-    // Fail closed on both: with no srcdoc there is nothing to show, and with no
-    // sandbox attribute the copy would be a same-origin frame running
-    // agent-authored script -- see this section's design comment.
-    if (srcdoc == null || !sandbox) return;
-    var l = buildStageLens();
-    if (l.open) return; // already open: refuse rather than re-enter (lensOpen's own reasoning)
-    var frame = document.createElement('iframe');
-    frame.className = 'stage-lens-frame';
-    // Named for a screen reader the same way the inline stage is named by its
-    // block kicker; an unlabelled frame is announced as "frame" and nothing else.
-    frame.setAttribute('title', 'Expanded stage');
-    frame.setAttribute('sandbox', sandbox);
-    frame.setAttribute('srcdoc', srcdoc);
-    // The copy is told the theme once its document has loaded: the stage agent
-    // is an inline script, so it has run and is listening by the time 'load'
-    // fires, where a post made any earlier lands in the empty document the
-    // frame starts with. On every load, not the first only: a mock that reloads
-    // itself starts again from a document nobody has told. A frame from an
-    // earlier open whose load lands late is no longer the lens's and is told
-    // nothing.
-    frame.addEventListener('load', function () {
-      if (l.frame === frame) tellStageLensTheme();
-    });
-    l.body.innerHTML = '';
-    l.body.appendChild(frame);
-    l.frame = frame;
-    l.blockId = blockId;
-    l.section = section;
-    l.opener = opener || null;
-    l.open = true;
-    stageLensPick(section);
-    if (l.dlg.showModal) l.dlg.showModal();
-    else l.dlg.setAttribute('open', ''); // no <dialog> support (this repo's DOM stand-in)
-  }
-
-  /** The control that picks the option this lens was opened from. Built per open
-   * and dropped on teardown -- never once, at build time -- because WHICH option
-   * it names is a fact about this open, and "a lens opened from a standalone
-   * stage carries no such control" is the case where the answer is "none at all".
-   *
-   * WHY THE BAR IS THE SECURITY PROPERTY, not a layout preference (the terms ADR
-   * 22 was accepted on): the control is an ordinary <button> in the PARENT
-   * document, a flex sibling of the '.stage-lens-body' that holds the frame --
-   * never inside the frame, never overlapping it. Four attacks, each stopped
-   * structurally rather than by a guard:
-   *
-   *   - PRESSING IT. A click inside a cross-origin frame is delivered in that
-   *     frame's own document and does not cross the boundary.
-   *   - REACHING IT THROUGH THE DOM. 'sandbox="allow-scripts"' with no
-   *     'allow-same-origin' gives the frame an opaque origin, so
-   *     'window.parent.document' is unreachable from inside it -- the property
-   *     test/check-stage-isolation.mjs exists to pin.
-   *   - FORGING A MESSAGE. There is no message type on the stage channel that
-   *     records a pick (src/render.mjs's stage-channel comment: there is
-   *     deliberately no 'select' message), and this lens's frame is not even in
-   *     the '.html-stage' walk the listener identifies senders with, so nothing
-   *     it posts is dispatched at all.
-   *   - COVERING IT. A frame paints only inside its own box, and nothing in the
-   *     lens's own CSS takes the body or the frame out of flow (no position, no
-   *     z-index -- src/styles.mjs).
-   *
-   * What remains, accepted rather than solved (ADR 22's Consequences): a mock can
-   * draw CONVINCING FAKE CHROME inside its own box. Pressing that does nothing --
-   * which is the point -- but nothing here can stop it being drawn. The real
-   * control's fixed home in the bar, above and outside the frame, is the whole of
-   * the mitigation.
-   *
-   * The label is agent-authored board content and lands via 'textContent': no
-   * parse, so no markup in a label can ever become an element in this document.
-   *
-   * THREE STATES WHERE A PICK IS REFUSED, each of them 'selectVariant''s own
-   * guard mirrored into the chrome so the control never reads as live while being
-   * inert. readonly (a standalone file: archive): no control at all, since there
-   * is no answer to record there -- the diagram lens sets the same precedent by
-   * hosting no comment form. A historical round ('aria-disabled' on the card):
-   * rendered, disabled, so it says present-but-unavailable where an absent
-   * control would read as a missing feature. Comment mode on: rendered, disabled,
-   * for the same reason the card itself stands down. Decided once, at open -- a
-   * modal dialog makes the rest of the page inert, so the toggle cannot be
-   * reached while the lens is up and the state cannot change under it. */
-  function stageLensPick(section) {
-    var l = stageLens;
-    l.actions.innerHTML = '';
-    l.card = null;
-    var card = section.closest ? section.closest('.choice-variant') : null;
-    if (!card || readonly) return;
-    l.card = card;
-    var pick = document.createElement('button');
-    pick.type = 'button';
-    pick.className = 'lens-btn lens-pick';
-    pick.textContent = 'Pick ' + (card.getAttribute('data-choice') || 'this option');
-    if (commentMode || card.disabled || card.getAttribute('aria-disabled') === 'true') pick.disabled = true;
-    pick.addEventListener('click', function () {
-      // The stand-in does not model a browser refusing to fire a click on a
-      // disabled button (test/check-archive.mjs's own note on that), and this
-      // handler must not be the one place that difference matters -- so the
-      // disabled state is re-read here rather than trusted to the platform.
-      if (pick.disabled) return;
-      // selectVariant re-applies all three guards above on its own -- this
-      // control is a caller, never an authority -- so a pick it refuses records
-      // nothing and simply closes the lens.
-      if (l.card) selectVariant(l.card);
-      stageLensClose();
-    });
-    l.actions.appendChild(pick);
-  }
-
-  /** The option's button beside the picture 'el' is drawn in, where that picture is an
-   * option's own; null for any other. */
+  /** The option the picture 'el' draws, as the control that stands for it: its button beside
+   * the picture, or, in a round that shows its questions in its flow, the card it stands in.
+   * Null for a picture that is no option's own, and for a card that takes no pick. */
   function optionOfPicture(el) {
+    var card = el.closest('.choice-variant');
+    if (card) return readonly || card.getAttribute('aria-disabled') === 'true' ? null : card;
     var picture = el.closest('.ask-picture');
     if (!picture || !picture.hasAttribute('data-option')) return null;
     return qsa('button[data-choice]', picture.closest('.ask-question')).find(function (btn) {
       return btn.getAttribute('data-choice') === picture.getAttribute('data-option');
     }) || null;
-  }
-
-  /** Undo everything stageLensOpen did, and hand focus back to the control that
-   * opened it. Idempotent for exactly the reason lensTeardown is:
-   * it is reached from this page's own Esc/backdrop handling AND from the
-   * dialog's native 'close' event, which lands on a later task. Dropping the
-   * frame is what ends the copy's browsing context -- the mock's script, timers
-   * and all -- so a closed lens is not a hidden one still running. */
-  function stageLensTeardown() {
-    if (!stageLens || !stageLens.open) return;
-    stageLens.open = false;
-    stageLens.dlg.removeAttribute('open');
-    stageLens.body.innerHTML = '';
-    // The pick control named ONE option, and its listener holds that card. The
-    // next open clears this slot again before filling it (stageLensPick), so
-    // correctness does not rest on this line alone -- what it adds is that a
-    // CLOSED lens holds neither a control nor a reference to a card an SSE
-    // re-render may already have replaced.
-    stageLens.actions.innerHTML = '';
-    stageLens.card = null;
-    stageLens.frame = null;
-    stageLens.blockId = null;
-    stageLens.section = null;
-    var opener = stageLens.opener;
-    stageLens.opener = null;
-    if (opener && opener.focus) opener.focus();
-  }
-
-  function stageLensClose() {
-    if (!stageLens || !stageLens.open) return;
-    // close() first, teardown second -- removing the 'open' attribute by hand
-    // hides a modal dialog without taking it out of the top layer, leaving the
-    // page inert behind an invisible sheet (lensClose's own comment).
-    if (stageLens.dlg.close) stageLens.dlg.close();
-    stageLensTeardown();
-  }
-
-  function wireStageLensChrome() {
-    var l = stageLens;
-    l.dlg.addEventListener('close', function () { stageLensTeardown(); });
-    qsa('.lens-btn', l.bar).forEach(function (b) {
-      b.addEventListener('click', function () {
-        if (b.getAttribute('data-lens') === 'close') stageLensClose();
-        if (b.getAttribute('data-lens') === 'download') {
-          lensDownload(b, l.section, l.section && l.section.querySelector('.stage-wrap'), 'mock', l.blockId);
-        }
-      });
-    });
-    // Esc. A real browser closes a modal <dialog> on Esc by itself
-    // and tells us afterwards through 'close' -- but only when the key event
-    // lands in THIS document, and this lens is the one page surface that can hold
-    // focus inside a cross-origin frame, where the parent sees no key event at
-    // all. Handling it here as well is therefore not belt-and-braces, and it is
-    // also the only version of this that any check without a browser can drive
-    // (the DOM stand-in has no dialog semantics whatsoever). Registered on
-    // 'document' rather than on the dialog so a press with focus anywhere in the
-    // parent document counts; harmless when the lens is shut, since every path
-    // out of here is guarded on 'open'.
-    document.addEventListener('keydown', function (ev) {
-      if (!stageLens || !stageLens.open) return;
-      if (ev.key !== 'Escape' && ev.key !== 'Esc') return;
-      stageLensClose();
-    });
-    // Backdrop. Two targets, because "the backdrop" is two
-    // different elements depending on how the dialog ends up sized: the dialog
-    // itself is what a real browser reports for a click on the ::backdrop area,
-    // and the padded surround around the frame is what a reviewer actually aims
-    // at while the dialog fills the viewport. Anything else -- the bar, its
-    // controls, the frame -- keeps its own meaning, and a click INSIDE the stage
-    // never reaches this document at all (it belongs to the frame's own).
-    l.dlg.addEventListener('click', function (ev) {
-      if (!stageLens.open) return;
-      if (ev.target !== l.dlg && ev.target !== l.body) return;
-      stageLensClose();
-    });
   }
 
   /** Binding half of a stage's Pull-out: the control itself is server-rendered
@@ -3809,7 +3335,9 @@ export const ui = `
       // A strip's screens are at full size together, each one the way to the next.
       var strip = block.closest('.strip-block');
       if (strip) { full.open(strip, btn, block); return; }
-      stageLensOpen(block, block.getAttribute('data-block-id'), btn);
+      var frame = block.querySelector('iframe.html-stage');
+      if (frame.hasAttribute('data-held')) { pullOutHeldStage(frame); return; }
+      full.open(block, btn);
     });
   }
 
@@ -3897,10 +3425,8 @@ export const ui = `
     // valve had already unfolded on this page comes back folded after a Send.
     // Re-measured here, attached, like unlockCodeCapForDrag above.
     dropSettledFolds(root);
-    // The lens's own pin layer is not under any 'root' -- the dialog is a direct
-    // child of <body> -- so it needs its own line here rather than being found by
-    // the loops above. This is what makes a comment queued from INSIDE the lens
-    // get its hollow pin there immediately, exactly as one queued inline does.
+    // The lens's own pins sit on its clone, which the loops above never reach: a
+    // comment queued from inside the lens gets its hollow pin there at once.
     renderLensPins();
   }
 
@@ -4018,10 +3544,6 @@ export const ui = `
     }
     document.body.classList.toggle('comment-mode', commentMode);
     if (!commentMode) clearAnchorHover();
-    // The lens rides the same body class for its own
-    // node hover/cursor affordance (src/styles.mjs's .lens-canvas rules), so the
-    // only thing it needs told directly is what its hint line should now say.
-    lensUpdateHint();
     if (full) full.draw();
     // Every wired html stage is told the CURRENT state on every toggle, on or
     // off: a stage's own hover/click lives in a separate document that a
@@ -4073,12 +3595,6 @@ export const ui = `
   // a gesture -- anchoring a stage's own blank padding -- nothing needs. It does
   // NOT change what a click INSIDE either stage mints.
   //
-  // .diagram-lens: the lens dialog is a direct child of <body>, so nothing inside
-  // it has a [data-block-id] ancestor -- EXCEPT the block's own comment form,
-  // moved into the lens while it is open, which does. Excluding the lens outright
-  // keeps the generic gesture out of it entirely (hover marking included) and
-  // leaves the lens's own listener, which mints the specific mermaid anchor its
-  // surface needs, as the only thing that answers a click in there.
   // .page-comments is the page board's floating comment rail (renderPageCommentPanel,
   // src/render.mjs) -- the comment infrastructure itself, exactly like .comment-form
   // and .comment-list above, and listed for both reasons this list exists. It is
@@ -4115,7 +3631,7 @@ export const ui = `
   // through the iframe's document, where nothing of the bar exists.
   var ANCHOR_CHROME_SELECTOR = '.card-head, .card-summary, .card-details, .context-tools, .fold-toggle, .copy-btn, .pull-out, .comment-btn, .comment-form, .comment-target, '
     + '.comment-list, .page-comments, .pin-layer, .anchor-pin, .mode-toggle, .compare-label, .variant-label, .round-label, '
-    + 'pre.mermaid, .html-stage, .stage-wrap, .diagram-lens'
+    + 'pre.mermaid, .html-stage, .stage-wrap'
     + ', .stage-fold';
 
   function isAnchorChrome(el) {
@@ -4298,19 +3814,10 @@ export const ui = `
    *
    * Declared HERE, at the client script's outer scope, rather than beside the
    * '.choice-variant' wiring loop inside wireRoot where it reads like it
-   * belongs -- the lens pick control is a second caller,
-   * and it is built from stageLensOpen, which wireRoot's locals are invisible
-   * from. QUIRKS.md ("A function declared inside wireRoot is invisible from a
-   * page-scoped listener, and the failure is silent") records the last time
-   * this exact helper was on the wrong side of that line: the call threw a
-   * ReferenceError that unwound into a postMessage try/catch several frames
-   * away and vanished, with the plain-click path still working perfectly. Its
-   * closing line -- "the next feature that shares a helper between wireRoot
-   * and a page-scoped listener will [demonstrate it]" -- is this feature.
-   *
-   * There is still exactly ONE path that records a variant pick. The lens's
-   * control calls this function; it does not maintain a second notion of what
-   * is selected, and every guard above applies to it identically. */
+   * belongs: full size's Pick is a second caller, and wireRoot's locals are
+   * invisible from it (QUIRKS.md "A function declared inside wireRoot is
+   * invisible from a page-scoped listener, and the failure is silent"). There is
+   * still exactly ONE path that records a variant pick. */
   function selectVariant(card) {
     if (readonly || commentMode || card.getAttribute('aria-disabled') === 'true') {
       // Only comment mode earns the Notice -- an aria-disabled card (a
@@ -4441,9 +3948,10 @@ export const ui = `
 
   /** Drawn whole: a named round's stage and a strip's screen, which fit at any height, or a
    * stage whose box shows all of its latest report, fitted or opened. A folded stage, one
-   * clipped at the cap or opened short of its mock, and a page board's full-window
-   * stage, scroll inside and keep their own scrollbar. */
+   * clipped at the cap or opened short of its mock, a page board's full-window stage and
+   * one standing alone at full size scroll inside and keep their own scrollbar. */
   function stageDrawnWhole(frame) {
+    if (frame.closest('.fs-alone')) return false;
     if (inNamedRound(frame) || frame.closest('.strip-shot')) return true;
     var block = frame.closest('.html-block');
     if (!block || !(frame.__cbStageContentH > 0) || isPageStage(frame) || frame.closest('.ask-pane')) return false;
@@ -4593,11 +4101,12 @@ export const ui = `
     left: function () { outline.placed(); },
   });
 
-  // Full size (src/full-size.mjs): a question's pictures or a strip's screens over the window.
+  // Full size (src/full-size.mjs): a question's pictures, a strip's screens or a picture
+  // standing alone over the window.
   var full = (${fullSizeClient.toString()})({
     bars: ${JSON.stringify(FULL_BARS)},
     round: function () { return currentRound; },
-    block: function (id) { var section = roundSectionEl(currentRound); return section ? findBlockEl(section, id) : null; },
+    block: function (id) { return drawnBlock(id, roundSectionEl(currentRound)); },
     blocked: function () { return show.on(); },
     see: function (question, picture) { askPage.see(question, picture); },
     strip: {
@@ -4617,7 +4126,7 @@ export const ui = `
       set: setCommentMode,
     },
     option: optionOfPicture,
-    pick: function (btn) { if (btn.classList.contains('choice-multi')) toggleMulti(btn); else selectSingle(btn); },
+    pick: function (btn) { if (btn.classList.contains('choice-variant')) selectVariant(btn); else if (btn.classList.contains('choice-multi')) toggleMulti(btn); else selectSingle(btn); },
     download: readonly ? null : function (btn, block) {
       if (!block) { sayByDownload(btn, null); return; }
       var diagram = block.querySelector('pre.mermaid');
@@ -4626,6 +4135,7 @@ export const ui = `
     placed: function (host) {
       fillHeldStages();
       groundStripBars();
+      qsa('.html-stage', host).forEach(tellStageFit);
       qsa('.html-stage', host).forEach(relocateStagePins);
       qsa('.mermaid-block', host).forEach(function (section) {
         var layer = section.querySelector('.pin-layer');
@@ -4681,6 +4191,8 @@ export const ui = `
     var choice = card.getAttribute('data-choice');
     if (selections[qid] === choice) card.classList.add('selected');
     card.addEventListener('click', function (ev) {
+      // Its picture is over the window (src/full-size.mjs), where Pick alone picks.
+      if (full.on()) return;
       // A click landing on interactive chrome nested inside this option's OWN
       // rendered block (its comment button/form, a nested defer button, an
       // inline markdown anchor button, an existing comment-list entry, ...)
@@ -5507,9 +5019,8 @@ export const ui = `
   // the control's label and in a note under it, on screen, or with no note what
   // the control said before (sayOnHeldStage's way, for a Pull-out). The note
   // takes no pointer and a screen reader skips it, since the control's own
-  // label says the same words. It goes at the control's next press, when the
-  // lens the control sits in closes, and for the top strip's control when the
-  // reader flips to another round (goToRound).
+  // label says the same words. It goes at the control's next press, and for the top
+  // strip's control when the reader flips to another round (goToRound).
   function sayByDownload(btn, note) {
     var shown = btn.querySelector('.download-note');
     var was = btn.__cbDownloadLabel;
@@ -5531,11 +5042,6 @@ export const ui = `
       btn.appendChild(shown);
     }
     shown.textContent = note;
-    var lens = btn.closest('dialog');
-    if (lens && !btn.__cbDownloadClears) {
-      btn.__cbDownloadClears = true;
-      lens.addEventListener('close', function () { sayByDownload(btn, null); });
-    }
   }
 
   // 'btn' is off while its file is made, so a second press saves no second one.
@@ -5550,7 +5056,7 @@ export const ui = `
     });
   }
 
-  // Pull-out's Download, in either lens's bar.
+  // Full size's Download.
   function lensDownload(btn, block, only, kind, blockId) {
     if (readonly || btn.disabled || !block || !only) return;
     saveBehind(btn, downloadArtifact(block, only, kind, blockId));
@@ -6438,14 +5944,9 @@ export const ui = `
   // control's three states down to the two a stage can act on. This is what
   // makes the artifact carry no theme control of its own: there is exactly one
   // on the page, and it paints both documents.
-  //
-  // An open stage lens holds a second copy of one stage that the broadcast
-  // does not walk, so it is told separately (tellStageLensTheme): a no-op
-  // while no stage lens is open.
   window.addEventListener('${THEME_CHANGE_EVENT}', function () {
     redrawMermaidForTheme();
     broadcastStageMode();
-    tellStageLensTheme();
   });
 
   // Cheap, partial mitigation for pin drift: reposition every pin on a window
@@ -6865,6 +6366,16 @@ export const ui = `
     // page it was rendered as, and flipping to the question round puts the
     // ordinary column back with no reload.
     document.body.classList.toggle('page-board', isPageRound(blocksOfRound(currentRound), roundEntry(currentRound)));
+
+    // What the round's section says it is, said on <body> for the rules that dress the
+    // board round it. A 'body:has(.round-current...)' rule would have the browser lay the
+    // whole page out again at each measure Mermaid takes: seconds for a page of diagrams.
+    var section = roundSectionEl(currentRound);
+    ['page', 'read'].forEach(function (what) {
+      var says = section && section.getAttribute('data-' + what);
+      if (says) document.body.setAttribute('data-round-' + what, says);
+      else document.body.removeAttribute('data-round-' + what);
+    });
 
     // ADR 98: the comment-mode toggle follows the page it's ON, not the board --
     // a thread can hold a Commentable round next to an all-question one, and
@@ -7423,7 +6934,7 @@ export const ui = `
   }
   onFragmentSentinel(onStrandedRound, maybeJumpToStrandedRound, true);
 
-  // '#question:<round>:<question id>': a mission card's Merge (src/indexpage.mjs, ADR
+  // '#question:<round>:<question id>': the link to a mission's Merge (src/mission-facts.mjs, ADR
   // 142) opens the landing brief at its merge question rather than answering it, and
   // '#round:<round>' opens the round waiting on the PM, which a later round of its board
   // may sit past. '#picture:<round>:<block>[:<which>]' shows one picture of a round
@@ -7695,7 +7206,6 @@ export const ui = `
     var drafts = { forms: [], comments: 0, images: 0, loading: 0 };
     qsa('.comment-form', document).forEach(function (form) {
       var id = form.getAttribute('data-block-id');
-      if (roundOfBlockEl(id) !== n || afterReads['comment:' + id]) return;
       var input = form.querySelector('input[type=text]');
       var text = input ? String(input.value || '').trim() : '';
       var images = draftImages['comment:' + id] || [];
@@ -7703,6 +7213,7 @@ export const ui = `
       var editingId = form.getAttribute('data-editing-id');
       var editing = editingId ? pendingComments.find(function (c) { return String(c.id) === editingId; }) : null;
       if (!text && !images.length && !reading) return;
+      if (roundOfBlockEl(id) !== n || afterReads['comment:' + id]) return;
       if (editing) {
         if (text === editing.text && sameImages(images, editing.images || []) && !reading) return;
         drafts.comments++;
@@ -8054,8 +7565,6 @@ export const ui = `
       var tag = focused && focused.tagName ? String(focused.tagName).toUpperCase() : '';
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (focused && focused.isContentEditable) return;
-      // An open lens is a modal reading of one block: nothing under it moves.
-      if ((lens && lens.open) || (stageLens && stageLens.open)) return;
       var strip = stripViewerAt(focused);
       if (!strip) return;
       ev.preventDefault();
@@ -8538,8 +8047,7 @@ export const ui = `
     if (rail) rail.replaceWith();
     // The Pull-out and the fold's Show more control are exempt ('staysLive'),
     // exactly as they are in the readonly
-    // pass at the top of this file, and for the same reason ("the lens is
-    // view-only under body.readonly ... pan and zoom work"). A round collapsing
+    // pass at the top of this file. A round collapsing
     // into history makes its ANSWERS immutable; it does not make its stages and
     // diagrams unreadable or its long context unreadable, and a settled round is
     // precisely where someone re-reads one.
@@ -8555,10 +8063,10 @@ export const ui = `
     qsa('.rank-list li[draggable]', section).forEach(function (li) { li.removeAttribute('draggable'); });
   }
 
-  /** The element block 'id' is drawn in, a question's own picture among them, which is no
-   * '.block'. */
-  function drawnBlock(id) {
-    return qsa('.block, .context-item').find(function (el) { return el.getAttribute('data-block-id') === id; }) || null;
+  /** The element block 'id' is drawn in, under 'root' where given, a question's own picture
+   * among them, which is no '.block'. */
+  function drawnBlock(id, root) {
+    return qsa('.block, .context-item', root).find(function (el) { return el.getAttribute('data-block-id') === id; }) || null;
   }
 
   /** Find a block element by id without splicing the (potentially caller-chosen,
@@ -8581,13 +8089,10 @@ export const ui = `
     drafts.settle();
   }
 
-  // Close the diagram lens before any of the three
-  // paths below start replacing sections. The lens holds a CLONE of a diagram
-  // that is about to stop existing, and -- until it is closed -- the block's own
-  // comment form, moved in there and due back at a placeholder in markup this is
-  // about to throw away. Closing first returns the form while its slot is still
-  // in the document; leaving it open would strand it inside a dialog and leave
-  // two elements sharing one id the moment the replacement rendered its own.
+  // Each of the three paths below closes the diagram lens before it replaces a section:
+  // the lens holds a clone of a diagram that is about to stop existing. Full size puts it
+  // over the new one (full.refresh).
+
   // Counts the live pushes this tab has applied. Read by resync() alone, which
   // captures it before its fetch and drops the answer if it moved -- see that
   // function's own comment for the reversion this closes.
@@ -8870,13 +8375,6 @@ export const ui = `
   function applyRoundPush(data) {
     pushGeneration++;
     lensClose();
-    // The stage lens needs the same treatment for the same reason, and was
-    // never given it: it holds a pick control bound to a card this push is
-    // about to replace, so a press on it would record a choice against markup
-    // nobody can see any more -- possibly naming an option this very amend
-    // removed. stageLensTeardown's own comment already claims a closed lens
-    // holds no such reference; this is what makes the claim true on a push.
-    stageLensClose();
     // Whatever the send guard armed against is no longer what the reviewer is
     // looking at: an amend can add the very question the count was warning
     // about. Leaving it armed lets the button keep saying "1 question
@@ -9079,7 +8577,6 @@ export const ui = `
     submittedApplied[data.round] = true;
     pushGeneration++; // see applyRoundPush above, and resync below
     lensClose(); // see applyRoundPush above
-    stageLensClose();
     disarmSend();
     var section = document.querySelector('.round[data-round="' + data.round + '"]');
     var replacedIds = section ? qsa('.block', section).map(function (el) { return el.getAttribute('data-block-id'); }) : [];
@@ -9299,7 +8796,6 @@ export const ui = `
     // own copy would differ from the daemon's version on every later connect.
     if (!patch.addedBlockIds.length && !patch.changedBlockIds.length && !nowSent.length) { board = fresh; return; }
     lensClose(); // see applyRoundPush above -- after the no-op early return, not before
-    stageLensClose();
 
     var roundOf = {};
     (fresh.blocks || []).forEach(function (b) { roundOf[b.id] = b.round; });
@@ -9403,7 +8899,7 @@ export const ui = `
 
   /** A 'missions' event's 'key' touches this page's outline: on a board linked to a
    * mission, that mission's key (any board it links changed, or its state did) or null (the
-   * session watcher or a tab card); on a board linked to none yet, any key, which a
+   * session watcher or a hand-started session); on a board linked to none yet, any key, which a
    * hand-started work's first track write may link. */
   function touchesOutline(data) {
     var key = data && typeof data.key === 'string' ? data.key : null;

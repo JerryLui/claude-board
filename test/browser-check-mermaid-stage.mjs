@@ -234,7 +234,7 @@ async function touchLensChecks(daemonPort, secret, proxyPort) {
     try {
       await tab.until(`document.querySelector('.mermaid-block .pull-out')`, 'the Pull-out');
       await tab.evalPage(`document.querySelector('.mermaid-block .pull-out').click()`);
-      await tab.until(`document.querySelector('dialog[open] .lens-canvas svg')`, 'the open lens');
+      await tab.until(`document.querySelector('.fs-on .lens-canvas svg')`, 'the open lens');
 
       const frame = () => tab.sp('Runtime.evaluate', {
         expression: 'new Promise(function (r) { requestAnimationFrame(function () { requestAnimationFrame(r); }); })',
@@ -243,8 +243,8 @@ async function touchLensChecks(daemonPort, secret, proxyPort) {
       const view = async () => {
         await frame();
         return tab.evalPage(`(function () {
-          var st = document.querySelector('dialog[open] .lens-stage').getBoundingClientRect();
-          var t = document.querySelector('dialog[open] .lens-canvas').style.transform.split(/[(), ]+/).map(parseFloat);
+          var st = document.querySelector('.fs-on .lens-stage').getBoundingClientRect();
+          var t = document.querySelector('.fs-on .lens-canvas').style.transform.split(/[(), ]+/).map(parseFloat);
           return { left: st.left, top: st.top, cx: st.left + st.width / 2, cy: st.top + st.height / 2, x: t[1], y: t[2], s: t[4] };
         })()`);
       };
@@ -252,7 +252,7 @@ async function touchLensChecks(daemonPort, secret, proxyPort) {
         type, touchPoints: pts.map(([x, y, id]) => ({ x, y, id })),
       });
       const fit = async () => {
-        await tab.evalPage(`document.querySelector('dialog[open] .lens-btn[data-lens="fit"]').click()`);
+        await tab.evalPage(`document.querySelector('.fs-zoom .lens-btn[data-lens="fit"]').click()`);
         return view();
       };
       const pinch = async (cx, cy, from, to, steps = 10) => {
