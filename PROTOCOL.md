@@ -26,6 +26,7 @@ packet's `resolved`, redundant beside `lost`) is the shape of that exception.
 | `src/picture-link.mjs` | one picture's address on its board's page, and the page's half that shows what it names, in its place |
 | `src/round-name.mjs` | `nameOfRound`: whether a round is a go page or a landing, by the name its post gave it or, without one, by what it asks and how its title ends. Pure and self-contained, so a page's script can carry it |
 | `src/mission-pages.mjs` | what each round holds by name (pictures, parts, how it stands) for the board summaries, and `missionPages`: a mission's go page, landings, pictures, questions and rounds over every board it links. Pure |
+| `src/outline.mjs` | the outline beside a board's page and a front page: `outlineModel` over a mission's view and its pages, `outlineMarkup`, and `makeOutline`, its half in the page, which follows the reader and reads it again |
 | `src/markdown.mjs` | markdown -> HTML + anchor extraction; runs in node and in the browser |
 | `src/anchor.mjs` | element-level (`dom`/`mermaid`) anchor path and hint logic, pure. `src/ui.mjs` carries a duplicate as plain functions, since the served page has no import graph at runtime |
 | `src/resolve.mjs` | content-by-reference resolution and sha snapshotting |
@@ -47,6 +48,10 @@ packet's `resolved`, redundant beside `lost`) is the shape of that exception.
 | `src/away.mjs` | the away setting: reading, writing and removing its file, and the one name it holds |
 | `src/signin-link.mjs` | the sign-in link: its store, the checks on what it may start, the detached start, its two pages |
 | `src/ui.mjs` | client-side script for the board page, exported as a string |
+| `src/question-page.mjs` | a round that asks, one question at a time with its pictures beside it ("A round that asks"): which rounds do, what the pictures are, the layout and its page script |
+| `src/drafts.mjs` | the browser's own copy of what is made on a round and not sent ("Unsent answers") |
+| `src/came-from.mjs` | the address a tab was on before this page, which a Send goes back to |
+| `src/copy.mjs` | the copy button on a code block, a code fence and a command to run: its markup and the page's half of it |
 | `src/styles.mjs` | page CSS, exported as a string |
 | `src/kit.mjs` | the page kit: the colours, type, marks, copy buttons and graph style of a named round's stages ("The page kit"), and the keys a stage may send |
 | `src/stage-marks.mjs` | what a stage names in its own html (parts, Show steps, figures, graphs), read from the stored page, and the join of a stage's reported positions to those names |
