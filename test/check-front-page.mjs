@@ -209,6 +209,26 @@ async function main() {
       assert.deepEqual(cards(await served('LANDS'))[1], ['question', '2 open questions', 'Loans: landing brief 2', `/b/${boardId}#round:2`]);
     });
 
+    await check('the drawing engine, which runs an agent\'s graph in the page\'s own origin, is never handed a securityLevel, so its own strict one holds', async () => {
+      await store('STRICT');
+      await round('STRICT', 'Loans: ready to build', [{ kind: 'mermaid', text: FLOW }]);
+      const tab = await openTab('STRICT');
+      try {
+        const configs = [];
+        tab.document.defaultView.mermaid = {
+          initialize(config) { configs.push(config); },
+          async render(id) { return { svg: `<svg id="${id}"></svg>` }; },
+        };
+        await round('STRICT', 'Loans, again: ready to build', [{ kind: 'mermaid', text: 'flowchart LR\n  Shelf --> Desk' }]);
+        tab.stream.dispatch('missions', '{}');
+        await settler.settle();
+        assert.ok(configs.length > 0, 'setup: the new graph was not drawn');
+        assert.deepEqual(configs.filter(config => 'securityLevel' in config), []);
+      } finally {
+        tab.restoreFetch();
+      }
+    });
+
     await check('its pull requests, each a link with how its checks stand in words', async () => {
       const prs = ['green', 'red', 'open', 'draft', 'merged', 'closed', null].map((state, i) => ({ repo: 'service', number: i + 1, url: `https://github.com/o/service/pull/${i + 1}`, state }));
       await store('PRS', { prs: prs.map(({ state: _state, ...pr }) => pr) });
