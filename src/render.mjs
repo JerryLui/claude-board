@@ -1948,6 +1948,7 @@ export function stageAgentScript(page = null) {
    * it: a comment's path and hint are read back against the stored html. */
   function sentNode(el) { return kit && el ? kit.node(el) : el; }
   function sentText(el) { return kit ? kit.text(el) : el.textContent; }
+  function stepsTo(el) { return kit ? kit.steps(el) : buildSteps(document.body, el); }
 
   function post(msg) {
     try {
@@ -2132,7 +2133,7 @@ export function stageAgentScript(page = null) {
     clearHover();
     if (!el || el.nodeType !== 1 || el === document.body || !el.classList) return;
     hovered = el;
-    var steps = buildSteps(document.body, el);
+    var steps = stepsTo(el);
     var ref = (steps && steps.length) ? stepsToPath(steps) : null;
     hoveredRef = ref;
     // The VISIBILITY half only: an element whose own ref already carries a SENT
@@ -2451,7 +2452,7 @@ export function stageAgentScript(page = null) {
     }
     var el = sentNode(ev.target);
     if (!el || el.nodeType !== 1 || el === document.body) return;
-    var steps = buildSteps(document.body, el);
+    var steps = stepsTo(el);
     if (!steps || !steps.length) return;
     clearHover();
     var click = { type: 'click', ref: stepsToPath(steps), tag: el.tagName, text: sentText(el) };
@@ -2475,7 +2476,7 @@ export function stageAgentScript(page = null) {
   function resolveRef(ref) {
     var steps = pathToSteps(ref);
     if (!steps.length) return null;
-    return resolveSteps(document.body, steps);
+    return kit ? kit.at(steps) : resolveSteps(document.body, steps);
   }
 
   // This document is the only thing that can
@@ -3082,7 +3083,7 @@ export function stageAgentScript(page = null) {
     new MutationObserver(reportModal).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] });
   }
   window.addEventListener('resize', reportModal);
-${page ? `  kit = (${kitClient.toString()})(marked, (${graphDrawing.toString()})(${JSON.stringify(GRAPH_SPACING)}), function () { if (commentMode) setCommentStops(true); });
+${page ? `  kit = (${kitClient.toString()})(marked, (${graphDrawing.toString()})(${JSON.stringify(GRAPH_SPACING)}), { build: buildSteps, resolve: resolveSteps }, function () { if (commentMode) setCommentStops(true); });
 ` : ''}  // The board's own script is deferred and this one is not, so the first word may find nobody
   // listening: it is said again until the board answers with the mode. Unanswered, this page would
   // take no comment, and the board would not know of a full-size view open in it.

@@ -130,20 +130,28 @@ function clicksIn(html, page) {
   const heard = [];
   document.defaultView.addEventListener('message', ev => { if (ev.data && ev.data.type === 'click') heard.push([ev.data.ref, ev.data.text]); });
   const body = frame.contentDocument.body;
-  const own = [...body.querySelectorAll('*')].filter(el => !['SCRIPT', 'STYLE'].includes(el.tagName) && !el.classList.contains('kit-copy'));
+  const own = [...body.querySelectorAll('*')].filter(el => !['SCRIPT', 'STYLE'].includes(el.tagName) && !el.classList.contains('kit-copy') && !el.classList.contains('kit-lines'));
   own.forEach(el => el.dispatchEvent(new StandInEvent('click', { bubbles: true })));
-  return { heard, body, own };
+  // Where the stage says each of those refs stands: the element it found, by its place in 'own'.
+  own.forEach((el, i) => { el.getBoundingClientRect = () => ({ left: i, top: 0 }); });
+  const found = [];
+  document.defaultView.addEventListener('message', ev => { if (ev.data && ev.data.type === 'positions') found.push(...heard.map(([ref]) => ev.data.positions[ref]?.left)); });
+  frame.contentWindow.postMessage({ cb: 'cb-stage', type: 'locate', requestId: 'here', refs: heard.map(([ref]) => ref) }, '*');
+  return { heard, body, own, found };
 }
 
 check('a comment\'s path and words are the same with the kit and without it, and hold against the stored html', () => {
-  const html = `<h1>Top</h1><section><p>Before</p><pre>${COMMAND}</pre><p>After</p></section><div><pre><code>two</code></pre></div><p>Last</p>`;
+  const html = `<h1>Top</h1><section><p>Before</p><pre>${COMMAND}</pre><p>After</p></section><div><pre><code>two</code><ins>three</ins></pre></div><p>Last</p>`;
   const plain = clicksIn(html, null);
   const kitted = clicksIn(html, 'go');
   assert.equal(kitted.body.querySelectorAll('.kit-copy').length, 2, 'setup: the kit added its buttons');
   assert.equal(plain.heard.length, plain.own.length, 'setup: every element answered');
   assert.deepEqual(kitted.heard, plain.heard);
+  assert.deepEqual(kitted.found, plain.own.map((_el, i) => i), 'and each path leads back to its element');
   kitted.body.querySelector('.kit-copy').dispatchEvent(new StandInEvent('click', { bubbles: true }));
   assert.equal(kitted.heard.length, plain.heard.length, 'a press on a copy button is no comment');
+  kitted.body.querySelector('.kit-lines').dispatchEvent(new StandInEvent('click', { bubbles: true }));
+  assert.deepEqual(kitted.heard.pop(), plain.heard.find(([ref]) => ref === '2.2'), 'one on the box the kit puts round the lines is on the code block');
   for (const [ref, text] of kitted.heard) assert.equal(resolveDomAnchor(html, ref, extractHint(text)), true, `${ref} resolves`);
   const pre = kitted.body.querySelector('pre');
   assert.equal(stepsToPath(buildSteps(kitted.body, pre)), '2.2');

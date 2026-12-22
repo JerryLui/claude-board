@@ -4639,6 +4639,9 @@ export const ui = `
       a.setAttribute('target', '_blank');
       a.setAttribute('rel', 'noopener noreferrer');
     });
+    qsa('pre', doc).forEach(function (pre) {
+      if (!pre.classList.contains('mermaid')) pre.innerHTML = '<div class="kit-lines">' + pre.innerHTML + '</div>';
+    });
     var jobs = [];
     var plans = qsa('pre.mermaid', doc).map(function (pre) {
       var source = pre.textContent;

@@ -194,6 +194,32 @@ async function main() {
         } finally { await tab.close(); }
       });
 
+      for (const [width, height] of [[1288, 9000], [390, 12000]]) {
+        await row(`at ${width} a code block keeps its lines and columns and scrolls sideways under a copy button that stays; the page does not scroll`, async () => {
+          const tab = await openTab(send, onEvent, urlOf('landing'), cookie, { width, height, theme: 'light', expr: '1' });
+          try {
+            const stage = await (await stagesOf(send, onEvent, tab))('.prs pre');
+            const m = await stage(`(function () {
+              var pre = document.querySelector('.prs pre'), box = pre.querySelector('.kit-lines'), button = pre.querySelector('.kit-copy');
+              var at = function (words) { var w = document.createTreeWalker(box, 4), n; while ((n = w.nextNode())) { var i = n.data.indexOf(words); if (i < 0) continue; var r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + words.length); return r.getBoundingClientRect(); } };
+              var stands = function () { return [button.getBoundingClientRect().left - pre.getBoundingClientRect().left, pre.scrollLeft]; };
+              var rest = { cols: [at('look at').left, at('a book').left], button: stands() };
+              var lines = pre.textContent.replace(/\\n$/, '').split('\\n').length, cs = getComputedStyle(box);
+              box.scrollLeft = 1e6;
+              return { rest: rest, moved: box.scrollLeft, after: stands(), end: at('last count').right <= box.getBoundingClientRect().right + 0.5,
+                clear: box.getBoundingClientRect().right <= button.getBoundingClientRect().left, high: box.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom), want: lines * parseFloat(cs.lineHeight),
+                wide: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+            })()`);
+            assert.equal(m.rest.cols[0], m.rest.cols[1], 'the second column stands in line');
+            assert.ok(Math.abs(m.high - m.want) <= 1, `${m.high}px of lines for ${m.want}`);
+            assert.ok(m.moved > 0 && m.end, 'it scrolls to the end of the longest line');
+            assert.deepEqual(m.after, m.rest.button, 'and the copy button stays');
+            assert.equal(m.clear, true, 'no line runs under it');
+            assert.equal(m.wide, 0);
+          } finally { await tab.close(); }
+        });
+      }
+
       await row('the copy button copies the box\'s exact text in the frame', async () => {
         await send('Browser.grantPermissions', { permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] }).catch(() => {});
         const tab = await openTab(send, onEvent, urlOf('landing'), cookie, { width: 1288, height: 3000, theme: 'light', expr: '1' });

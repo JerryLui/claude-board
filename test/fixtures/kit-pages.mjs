@@ -86,7 +86,9 @@ export const landingBlocks = () => [
   <figure class="graph" aria-label="A refusal"><pre class="mermaid">graph TD
   desk[The desk] --> why[The reason]:::changed --> ana[Ana]</pre></figure>`, `<div data-bit="The pull requests"><h3>The pull requests</h3><div class="prs"><article class="pr"><div><p class="from"><a href="https://example.com/pull/12">shelf-service #12</a> Keeps the shelves</p><h4>A lost book is set aside, not deleted</h4><p class="size"><progress max="100" value="29"></progress> 364 new lines in 13 files, 71% of them tests</p>
   <ul class="changes"><li class="new"><b>A set-aside list</b><br><em class="tag warn">Built differently</em></li></ul></div><pre class="code">shelf check
-<ins>+ set aside</ins>   <small># new</small>
+  read the shelf     look at every book on it, and say which were lost since the last count
+  read the list      a book with no label stays, and is named to whoever looks after the shelf
+<ins>+ set aside</ins>          <small># new</small>
 <del>- refuse</del></pre></article></div></div>`)),
   html('land-todo', 'Your steps', `<section class="part" data-part="Your steps" data-own><div data-bit="Your steps"><h2>Your steps after the merge</h2><ol class="todo"><li><div><h3>Run the check once</h3><p>As the library's owner.</p></div><pre>${COMMAND}</pre></li><li><div><h3>Approve it</h3><p>The page shows one new right.</p></div><a class="btn" href="https://example.com/approve">Open the approval</a></li></ol></div></section>`),
   { id: 'land-screens', kind: 'strip', title: 'The screens', shots: [

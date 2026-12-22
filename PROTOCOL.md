@@ -3220,8 +3220,9 @@ named round may hold a `strip`, questions and a `markdown` block for the fold; a
 stage is a part of the page under its own `title`, and a Show step unless it is a question or `markdown`. An `html` block's `title` is not
 drawn: it names the frame for a screen reader.
 
-What the kit adds to a page never moves a comment. It adds nothing but copy buttons and drawn
-graphs, each last inside its own `<pre>`, and a click on what it adds is a comment on the element of the
+What the kit adds to a page never moves a comment. It adds copy buttons and drawn graphs, each last
+inside its own `<pre>`, and a box round the lines of a code block, which a comment's path is read and
+followed as if it were not there. A click on what it adds is a comment on the element of the
 page's own that holds it. A comment anywhere on a graph is on the whole graph, and reads
 `<the graph's name>: <the text of the node that was clicked>`, or the name alone off every node, never
 the graph's source.
@@ -3408,7 +3409,8 @@ The second column, a code box or a graph, may be left out.
 ```
 
 **A code box or a command** is a `<pre>`, with or without a `<code>` inside; `<ins>`, `<del>` and
-`<small>` colour an added line, a removed one and a remark. The kit puts a copy button in its corner,
+`<small>` colour an added line, a removed one and a remark. Each line stays one line, so columns keep;
+the box scrolls sideways to what is longer than it is wide, and a file prints it wrapped. The kit puts a copy button in its corner,
 which copies the box's exact text inside the frame, on a served page and in a saved one: no message
 carries it.
 
