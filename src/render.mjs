@@ -54,7 +54,7 @@ import { resolveComments, stripDaemonOnly } from './board.mjs';
 import { buildSteps, stepsToPath, pathToSteps, resolveSteps, videoIdentity, videoSecond } from './anchor.mjs';
 import { commentStops } from './comment-stops.mjs';
 import { watchEdges } from './fading-edges.mjs';
-import { graphDrawing, kitStyle, kitClient, GRAPH_SPACING, STAGE_KEYS } from './kit.mjs';
+import { graphDrawing, isKitPicture, kitStyle, kitClient, GRAPH_SPACING, STAGE_KEYS } from './kit.mjs';
 import { SHOW_BUTTON, SHOW_ICON } from './show.mjs';
 import { nameOfRound, PAGE_NAMES } from './round-name.mjs';
 import { stageHeadings, stageMarks } from './stage-marks.mjs';
@@ -3330,7 +3330,7 @@ export function stageMermaidPrelude() {
  * live before its own first script. Both tags are head-only elements, so they
  * hoist out of `body` with the margin reset already there (see renderHtmlBlock's
  * own comment on that hoist) and no `dom` anchor's index chain shifts. The page kit's
- * stylesheet, in a stage of a round named `page` alone, stands there for the same reason. */
+ * stylesheet, in a stage given the kit alone (`page`), stands there for the same reason. */
 export function buildStageSrcdoc(block, page = null) {
   const prelude = stageCarriesMermaid(block.html) ? stageMermaidPrelude() : '';
   return STAGE_MARGIN_RESET + prelude + (page ? kitStyle(page) : '') + block.html + stageAgentScript(page);
@@ -3360,10 +3360,10 @@ const HELD_STAGE = Symbol('held stage');
  * on screen (holdRoundsOffScreen); the archived page carries every stage in its frame.
  *
  * A named round's stage (`page`) names the page after its sha, since the same html is
- * another document with the kit in it and without. */
-function stageFrame(block, page = null) {
+ * another document with the kit in it and without. `name` is the frame's for a screen reader. */
+function stageFrame(block, page = null, name = block.title) {
   const sha = block.sha ? ` data-sha="${escAttr(page ? `${block.sha}.${page}` : block.sha)}"` : '';
-  const kit = page ? ` data-kit title="${escAttr(block.title || (page === 'go' ? 'Go page' : 'Landing'))}"` : '';
+  const kit = page ? ` data-kit title="${escAttr(name || (page === 'go' ? 'Go page' : 'Landing'))}"` : '';
   return block[HELD_STAGE]
     ? `<iframe class="html-stage" sandbox="allow-scripts"${kit}${sha} data-held></iframe>`
     : `<iframe class="html-stage" sandbox="allow-scripts"${kit}${sha} srcdoc="${escAttr(buildStageSrcdoc(block, page))}"></iframe>`;
@@ -3633,8 +3633,10 @@ function renderPageCommentPanel(block, round, commentsByBlock) {
  *
  * `page`: the name this top-level stage's round was given. It is then a piece of one page,
  * drawn with no head, no Pull-out and no fold; its title names the frame, and the comment
- * button, the one keyboard way to comment on it, stands in its corner. */
-function renderHtmlBlock(block, board, commentsByBlock, historical, fullpage = false, folds = true, sideLabel = '', page = null) {
+ * button, the one keyboard way to comment on it, stands in its corner.
+ *
+ * `picture`: `{ page, name }` of a strip's screen drawn with the kit (renderStripShot). */
+function renderHtmlBlock(block, board, commentsByBlock, historical, fullpage = false, folds = true, sideLabel = '', page = null, picture = null) {
   if (page && !block.error) {
     return `
 <section class="block html-block" data-block-id="${escAttr(block.id)}" data-block-kind="html">
@@ -3688,7 +3690,7 @@ function renderHtmlBlock(block, board, commentsByBlock, historical, fullpage = f
   // itself the first element of that same head-only run, so it hoists out of body
   // alongside a mock's own leading `<style>`, in encounter order, and a <style>
   // element's rules apply wherever it ends up in the tree regardless.
-  const frame = stageFrame(block);
+  const frame = picture ? stageFrame(block, picture.page, picture.name) : stageFrame(block);
   if (fullpage) {
     const round = board.rounds.find(r => r.n === block.round);
     return `
@@ -3770,14 +3772,17 @@ function renderCompareBlock(block, board, commentsByBlock, historical, folds = t
 </section>`;
 }
 
-function renderStripShot(shot, n, board, commentsByBlock, historical, folds = true) {
+/** `page` is the name of the strip's round, which gives the kit to a screen that is a picture
+ * of the kit's own. */
+function renderStripShot(shot, n, board, commentsByBlock, historical, folds, page) {
+  const picture = (block, name) => (page && isKitPicture(block.html) ? { page, name } : null);
   const title = `<span class="strip-shot-title">${escHtml(shot.title)}</span>`;
-  const after = shot.after ? renderHtmlBlock(shot.after, board, commentsByBlock, historical, false, folds, title) : '';
+  const after = shot.after ? renderHtmlBlock(shot.after, board, commentsByBlock, historical, false, folds, title, null, picture(shot.after, shot.title)) : '';
   const note = shot.summaryHtml
     ? `<details class="card-details strip-note"><summary>Note</summary><div class="md-content">${withCopyButtons(shot.summaryHtml)}</div></details>`
     : '';
   const before = shot.before
-    ? `<details class="strip-before"><summary>Before</summary>${renderHtmlBlock(shot.before, board, commentsByBlock, historical, false, folds, '')}</details>`
+    ? `<details class="strip-before"><summary>Before</summary>${renderHtmlBlock(shot.before, board, commentsByBlock, historical, false, folds, '', null, picture(shot.before, `${shot.title}, before`))}</details>`
     : '';
   return `<div class="strip-shot" role="listitem" data-shot="${n}">${after}${note}${before}</div>`;
 }
@@ -3791,14 +3796,14 @@ const STRIP_NAV = `<span class="strip-nav"><button type="button" class="strip-st
 
 /** The controls stand in one bar ahead of the screens, a child of the strip itself, so it
  * sticks under the header for as long as any of the strip is in the window. */
-function renderStripBlock(block, board, commentsByBlock, historical, folds = true) {
+function renderStripBlock(block, board, commentsByBlock, historical, folds = true, page = null) {
   const shots = block.shots || [];
   const count = `<span class="strip-count">${shots.length} ${shots.length === 1 ? 'screen' : 'screens'}</span>`;
   return `
 <section class="block strip-block" data-block-id="${escAttr(block.id)}" data-block-kind="strip">
   ${cardHead(cardTitle(block.title), count, statusChip(block.status))}${cardSummary(block)}
   <div class="strip-bar">${STRIP_NAV}<div class="strip-jumps" role="group" aria-label="Screens">${shots.map((shot, i) => renderStripJump(shot, i + 1, board.id)).join('')}</div></div>
-  <div class="strip-row" role="list">${shots.map((shot, i) => renderStripShot(shot, i + 1, board, commentsByBlock, historical, folds)).join('')}</div>
+  <div class="strip-row" role="list">${shots.map((shot, i) => renderStripShot(shot, i + 1, board, commentsByBlock, historical, folds, page)).join('')}</div>
   ${cardDetails(block)}
 </section>`;
 }
@@ -3849,7 +3854,7 @@ function roundPageName(board, n) {
 function renderNamedBlock(block, board, commentsByBlock, historical, page) {
   const drawn = block.kind === 'markdown' ? renderMarkdownBlock(block, false)
     : block.kind === 'html' ? renderHtmlBlock(block, board, commentsByBlock, historical, false, false, '', page)
-    : block.kind === 'strip' ? renderStripBlock(block, board, commentsByBlock, historical, false)
+    : block.kind === 'strip' ? renderStripBlock(block, board, commentsByBlock, historical, false, page)
     : renderBlock({ ...block, round: undefined }, board, commentsByBlock, historical, false, false);
   return drawn.replace('<section class="block ', '<section class="block bare ');
 }

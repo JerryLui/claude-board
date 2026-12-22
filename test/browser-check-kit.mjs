@@ -20,7 +20,8 @@ import { runMain, sleep } from './support.mjs';
 import {
   copyArchive, evalIn, guardRun, openTab, pressKey, requireChrome, row, startScratchDaemon, unfitBoxes, withChrome,
 } from './browser-support.mjs';
-import { goBlocks, labelBlock, landingBlocks, COMMAND } from './fixtures/kit-pages.mjs';
+import { kitPalettes } from '../src/kit.mjs';
+import { goBlocks, labelBlock, landingBlocks, pictureStrip, COMMAND } from './fixtures/kit-pages.mjs';
 
 guardRun('browser-check-kit', { deadlineMs: 420000 });
 
@@ -95,6 +96,9 @@ const GRAPHS = `(function () {
     }) };
 })()`;
 
+/** `#rrggbb` as a computed style reads it. */
+const rgb = hex => `rgb(${[1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)).join(', ')})`;
+
 async function shoot(tab, name) {
   if (!SHOTS) return;
   mkdirSync(SHOTS, { recursive: true });
@@ -130,7 +134,7 @@ async function copiedText(send, tab) {
 
 async function main() {
   requireChrome('browser-check-kit');
-  const boards = { go: boardNamed('go', goBlocks()), landing: boardNamed('landing', landingWithWide()), labels: boardNamed('go', [labelBlock()]) };
+  const boards = { go: boardNamed('go', goBlocks()), landing: boardNamed('landing', landingWithWide()), labels: boardNamed('go', [labelBlock()]), pictures: boardNamed('landing', [landingBlocks()[0], pictureStrip()]) };
   const daemon = await startScratchDaemon('kit-check');
   try {
     const port = await daemon.port();
@@ -178,6 +182,46 @@ async function main() {
           assert.deepEqual(await settled(() => stage(unfitBoxes('.kit-drawn')), 'the graph in Show'), { nodes: 8, unfit: [] });
         } finally { await tab.close(); }
       });
+      const PICTURE = `(function () {
+        var shot = document.querySelector('.strip-shot-current'), frame = shot && shot.querySelector('.html-stage');
+        if (!frame || !(frame.__cbStageContentH > 0)) return null;
+        var box = function (el) { var r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; };
+        var cs = getComputedStyle(frame), root = document.documentElement;
+        return { wide: root.scrollWidth - root.clientWidth, border: cs.borderTopWidth, ground: cs.backgroundColor, tall: frame.getBoundingClientRect().height, said: frame.__cbStageContentH, pins: getComputedStyle(shot.querySelector('.pin-layer')).overflowX,
+          frame: box(frame), full: box(shot.querySelector('.pull-out')), title: box(shot.querySelector('.strip-shot-title')), comment: box(shot.querySelector('.comment-btn')) };
+      })()`;
+      const INSIDE = `(function () {
+        var img = document.querySelector('.shot img'), at = img.getBoundingClientRect(), frame = document.querySelector('.shot .frame').getBoundingClientRect();
+        if (!(at.width > 0)) return null;
+        var part = function (sel) { var r = document.querySelector(sel).getBoundingClientRect(); return [r.left - frame.left, r.top - frame.top, r.width].map(function (n, i) { return Math.round(1000 * n / (i === 1 ? frame.height : frame.width)) / 10; }); };
+        var css = function (sel) { return getComputedStyle(document.querySelector(sel)); };
+        return { left: at.left, spare: document.documentElement.clientWidth - at.right, shape: at.width / at.height, edge: css('.shot img').borderTopWidth, page: getComputedStyle(document.body).backgroundColor, ink: css('figcaption b').color, theirs: css('body').color, note: css('.note').color,
+          under: at.top - document.querySelector('figcaption').getBoundingClientRect().bottom, box: part('.box'), pointer: part('.pointer') };
+      })()`;
+      for (const theme of ['light', 'dark']) for (const width of [390, 1288]) {
+        await row(`a landing's picture, ${width}px, ${theme}: it stands on the page with one hairline and nothing round it, its marks on it, its words in the page's ink and its controls beside its name`, async note => {
+          const tab = await openTab(send, onEvent, urlOf('pictures'), cookie, { width, height: 3000, theme, expr: '1' });
+          try {
+            const find = await stagesOf(send, onEvent, tab);
+            const inside = await settled(async () => (await find('.shot .box'))(INSIDE), 'the picture');
+            const m = await settled(() => tab.evalPage(PICTURE), 'the strip');
+            await shoot(tab, `picture-${width}-${theme}`);
+            note(JSON.stringify({ m, inside }));
+            assert.deepEqual([m.wide, m.border, m.ground, inside.page], [0, '0px', 'rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)']);
+            assert.ok(Math.abs(m.tall - m.said) <= 1, `its frame stands ${m.tall}px for ${m.said}px`);
+            assert.deepEqual([inside.left, Math.abs(inside.spare) < 1, inside.edge], [0, true, '1px'], 'the picture fills the column');
+            assert.ok(Math.abs(inside.shape - 2) < 0.02, `drawn ${inside.shape} to 1`);
+            assert.ok(inside.under > 0, 'its words stand over it');
+            assert.deepEqual([inside.box, inside.pointer[0], inside.pointer[2]], [[10, 20, 50], 70, 3]);
+            assert.equal(inside.ink, inside.theirs);
+            const [ink, muted] = theme === 'dark' ? [kitPalettes.dark['--ink'], kitPalettes.dark['--muted']] : [kitPalettes.light['--ink'], kitPalettes.light['--muted']];
+            assert.deepEqual([inside.ink, inside.note], [ink, muted].map(rgb));
+            assert.equal(m.pins, 'visible', 'a pin on the picture\'s corner is drawn whole');
+            assert.ok(m.full.bottom <= m.frame.top, 'the control for full size stands off the picture');
+            for (const other of [m.title, m.comment]) assert.ok(other.right <= m.full.left || other.bottom <= m.full.top, 'and over no other');
+          } finally { await tab.close(); }
+        });
+      }
 
       const SPACE = `(function () {
         return [].slice.call(document.querySelectorAll('body > [data-part] + [data-part]')).map(function (el) { return parseFloat(getComputedStyle(el.previousElementSibling).paddingBottom) + parseFloat(getComputedStyle(el).paddingTop); });

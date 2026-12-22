@@ -79,6 +79,22 @@ check('Show walks a go page\'s parts in page order, a strip\'s screens inside it
   assert.deepEqual([p.seen(), p.act('next').disabled], [['The screens', '3 of 3'], true]);
 });
 
+check('a strip of pictures drawn with the kit is one step too: the strip has the focus and walks its screens, and no picture is told of a step', () => {
+  const pictures = { ...SCREENS, shots: SCREENS.shots.map(({ title }) => ({ title, after: { kind: 'html', html: `<figure class="shot"><p class="note">${title}</p></figure>` } })) };
+  const p = open(boardOf([posted(goBlocks())[0], pictures], 'go'));
+  const frames = p.document.querySelectorAll('.strip-shot iframe[data-kit]');
+  assert.equal(frames.length, 3, 'the kit is in each');
+  const told = [];
+  for (const f of frames) f.contentWindow.addEventListener('message', ev => { if (ev.data && ev.data.type === 'show') told.push(ev.data.step); });
+  p.click(p.button);
+  for (let i = 0; p.now() !== 'The screens' && i < 9; i++) p.press('ArrowRight');
+  const strip = p.document.querySelector('.strip-block');
+  const at = () => [p.now(), strip.querySelector('.strip-at').textContent, p.document.activeElement === strip];
+  assert.deepEqual(at(), ['The screens', '1 of 3', true]);
+  p.press('ArrowRight');
+  assert.deepEqual([at(), told], [['The screens', '2 of 3', true], []]);
+});
+
 check('Show leaves out what is between the reader and the agent, on a landing too', () => {
   const p = open(boardOf(posted(landingBlocks()), 'landing'));
   p.click(p.button);

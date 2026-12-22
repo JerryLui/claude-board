@@ -1401,19 +1401,25 @@ body:not(.page-board) .round:not(.round-named) > .block[data-unboxed] { margin-b
 .strip-count { flex: none; margin-left: auto; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .strip-row { position: relative; display: flex; flex-direction: column; gap: var(--space-3); }
 .strip-shot { min-width: 0; }
+/* a picture in the kit has no frame to hold the Pull-out in a corner: it ends the head row */
+.strip-shot .html-stage[data-kit] ~ .pull-out { top: auto; right: 0; bottom: calc(100% + var(--space-2)); }
+/* and starts at the frame's own corner, where half of a pin on it stands outside; its frame never scrolls */
+.strip-shot .html-stage[data-kit] ~ .pin-layer { overflow: visible; }
+body:not(.full-size) .strip-shot .html-block:has(> .stage-wrap > .html-stage[data-kit]) > .card-head { min-height: 28px; padding-right: 36px; }
 .strip-viewing .strip-shot:not(.strip-shot-current) { display: none; }
 .strip-viewing.strip-measuring .strip-shot:not(.strip-shot-current) { display: block; position: absolute; top: 0; left: 0; right: 0; visibility: hidden; }
 .strip-viewing .stage-fold { display: none; }
 .strip-viewing:focus { outline: none; }
-/* The controls stay in the window while any of the strip is: they stick just under the
-   header, over the screen, and leave with the strip's own end. They wear the page's
+/* The controls stay in the window while any of the strip is: they stick right under the
+   header, whose height moves with what it says ('--strip-top', src/ui.mjs), over the screen, and leave with the strip's own end. They wear the page's
    background only while a screen passes behind them (src/ui.mjs's groundStripBars): at rest
    it would cut a flat box out of the light at the top of the page. */
 .strip-bar { display: none; }
 .strip-viewing .strip-bar { display: flex; align-items: center; gap: var(--space-4);
-  position: sticky; top: calc(var(--head-clear) - 6px + env(safe-area-inset-top, 0px)); z-index: 5;
+  position: sticky; top: var(--strip-top, calc(var(--head-clear) - 6px + env(safe-area-inset-top, 0px))); z-index: 5;
   margin-bottom: var(--space-2); padding: var(--space-2) 0; }
-.strip-over .strip-bar { background: var(--bg); }
+/* the shadow is the same ground, up under the header, which fades at its foot */
+.strip-over .strip-bar { background: var(--bg); box-shadow: 0 calc(-1 * var(--space-6)) 0 var(--bg); }
 .strip-nav { flex: none; display: flex; align-items: center; gap: var(--space-2); }
 .strip-step { width: 36px; height: 36px; padding: 0; display: inline-flex; align-items: center; justify-content: center;
   border: 1px solid var(--hairline); border-radius: var(--r-sm); background: var(--panel); color: var(--ink);
@@ -2008,6 +2014,10 @@ section#flow h2 { margin: 0; font-size: 21px; line-height: 1.3; font-weight: 600
 .flow-tip[hidden] { display: none; }
 @container flow (width < 900px) {
   .flow-map { overflow-x: auto; }
+  /* the names and page links stand still over the row, 44px at the top of each line */
+  .flow-map[data-more="before"]{-webkit-mask-image:linear-gradient(90deg,transparent,black 36px),repeating-linear-gradient(black 0 44px,transparent 44px var(--narrow-row));mask-image:linear-gradient(90deg,transparent,black 36px),repeating-linear-gradient(black 0 44px,transparent 44px var(--narrow-row))}.flow-map[data-more="after"]{-webkit-mask-image:linear-gradient(90deg,black calc(100% - 36px),transparent),repeating-linear-gradient(black 0 44px,transparent 44px var(--narrow-row));mask-image:linear-gradient(90deg,black calc(100% - 36px),transparent),repeating-linear-gradient(black 0 44px,transparent 44px var(--narrow-row))}.flow-map[data-more="both"]{-webkit-mask-image:linear-gradient(90deg,transparent,black 36px,black calc(100% - 36px),transparent),repeating-linear-gradient(black 0 44px,transparent 44px var(--narrow-row));mask-image:linear-gradient(90deg,transparent,black 36px,black calc(100% - 36px),transparent),repeating-linear-gradient(black 0 44px,transparent 44px var(--narrow-row))}@media print{.flow-map{-webkit-mask-image:none!important;mask-image:none!important}}
+  /* a mask cuts off the ring round the box */
+  .flow-map[data-more]:focus-visible { -webkit-mask-image: none; mask-image: none; }
   .flow-grid { --flow-row: var(--narrow-row); --flow-top: var(--narrow-top); width: max-content; min-width: 100%; }
   .flow-line { display: block; position: relative; height: var(--flow-row, auto); padding-block: 0; }
   .flow-lines > .flow-line { padding-block: 5px 12px; }
@@ -2476,7 +2486,8 @@ body.has-outline .outline { display: flex; flex-direction: column; padding: 14px
 .outline a { color: inherit; text-decoration: none; }
 .outline button { font: inherit; color: inherit; background: none; border: 0; text-align: left; cursor: pointer; }
 .outline ul { margin: 0; padding: 0; list-style: none; }
-.outline-label { min-width: 0; overflow-wrap: anywhere; }
+/* a label wraps between its words alone: a word longer than its line ends in an ellipsis */
+.outline-label, .outline-head b { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .outline-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .outline small { flex: none; font-size: 12.5px; color: var(--muted); white-space: nowrap; }
 .outline-nav { display: flex; flex: 1; flex-direction: column; min-height: 0; }
@@ -2488,7 +2499,7 @@ body.has-outline .outline { display: flex; flex-direction: column; padding: 14px
   font-size: 14.5px; font-weight: 600; }
 .outline a.outline-home { color: var(--ink-2); }
 .outline-head { flex: none; padding: 8px 10px; }
-.outline-head b { display: block; font-size: 17px; line-height: 1.3; font-weight: 700; letter-spacing: -0.018em; overflow-wrap: anywhere; }
+.outline-head b { display: block; font-size: 17px; line-height: 1.3; font-weight: 700; letter-spacing: -0.018em; }
 .outline-state { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 13.5px; color: var(--ink-2); }
 .outline-state::before { content: ""; flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
 .outline-state[data-state="working"]::before { background: var(--accent); }
@@ -2498,8 +2509,10 @@ body.has-outline .outline { display: flex; flex-direction: column; padding: 14px
 .outline-state em { font-style: normal; color: var(--muted); }
 .outline-state em::before { content: "\00b7"; margin-right: 8px; }
 .outline-row { display: grid; grid-template-columns: minmax(0, 1fr) 38px; align-items: center; border-radius: 11px; }
-.outline-item { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 10px;
-  min-height: 44px; padding: 4px 8px; border-radius: 11px; font-size: 15px; font-weight: 500; }
+/* the label keeps its longest word whole, and the note beside it wraps first */
+.outline-item { display: grid; grid-template-columns: 28px minmax(min-content, 1fr) auto; align-items: center; gap: 10px;
+  min-height: 44px; padding: 4px 0 4px 8px; border-radius: 11px; font-size: 15px; font-weight: 500; }
+.outline .outline-item small { white-space: normal; text-align: right; }
 .outline-row:has(> .is-current) { background: var(--panel-3); }
 .outline-item.is-current { font-weight: 600; }
 .outline-row:hover, .outline-home:hover, .outline-entry:hover, .outline-part:hover, .outline-shrink:hover { background: var(--panel-3); }
@@ -2747,6 +2760,7 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
   .card-details > summary { min-width: 44px; }
   .btn-defer { min-width: 44px; padding: 0 14px; }
   .pull-out { width: 44px; height: 44px; }
+  body:not(.full-size) .strip-shot .html-block:has(> .stage-wrap > .html-stage[data-kit]) > .card-head { min-height: 44px; padding-right: 52px; }
   .mermaid-block > .stage-wrap { padding-top: 56px; }
   .pull-out-note { right: 60px; max-width: calc(100% - 76px); min-height: 44px; }
   .stage-scrolls .pull-out-note { right: calc(60px + var(--stage-scrollbar-w, 0px)); }
@@ -2870,7 +2884,6 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
 .front-graph pre { margin: 0; font: 13.5px/1.65 ui-monospace, "SF Mono", Menlo, monospace; color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; }
 .front-graph[data-drawn] pre { display: none; }
 .front-graph svg { display: block; height: auto; margin: 0 auto; font-family: Inter, system-ui, sans-serif; }
-.front-graph :is(.nodeLabel, .edgeLabel, foreignObject div) { font: 500 16px/1.35 Inter, system-ui, sans-serif !important; }
 .front-graph foreignObject { overflow: visible; }
 /* measured outside its place, in the engine's own holder: a node widens for a long word */
 :is(.front-graph, [id^="dfront-graph"], [id^="dcb-kit-diagram"], [id^="dcb-stage-diagram"]) foreignObject div[style*="break-spaces"] { max-width: none !important; }
@@ -2878,7 +2891,7 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
 .front-graph .node rect { rx: 13px; ry: 13px; }
 .front-graph .node :is(rect, polygon, path, circle) { stroke: var(--node) !important; }
 .front-graph .node.new :is(rect, polygon, path, circle) { fill: var(--accent) !important; stroke: var(--accent) !important; }
-.front-graph .node.new :is(.nodeLabel, .nodeLabel p) { color: var(--accent-ink) !important; font-weight: 600 !important; }
+.front-graph .node.new :is(.nodeLabel, .nodeLabel p) { color: var(--accent-ink) !important; }
 .front-graph .node.changed :is(rect, polygon, path, circle) { fill: var(--node-changed) !important; stroke: var(--accent) !important; }
 .front-graph .node.removed :is(rect, polygon, path, circle) { fill: var(--bg) !important; stroke: var(--critical) !important; stroke-width: 2px !important; stroke-dasharray: 7 5 !important; }
 .front-graph .node.stop :is(rect, polygon, path, circle) { fill: var(--node-stop) !important; stroke: var(--warning) !important; }
@@ -3282,7 +3295,8 @@ body.full-size .fs-on { visibility: visible; position: fixed; z-index: 1; inset:
 .fs-alone > .context-tools { margin: 8px 0 0; }
 .fs-alone > .comment-target, .fs-alone > .comment-form { order: 1; }
 .fs-alone > .comment-list { order: 1; flex: 0 1 auto; max-height: 34%; margin: 8px 0 0; overflow-y: auto; }
-body.full-size .strip-row.fs-on { display: block; overflow-y: auto; overscroll-behavior: contain; }
+/* it clips what it scrolls, so it reaches out to where a pin on a picture's own edge stands */
+body.full-size .strip-row.fs-on { display: block; overflow-y: auto; overscroll-behavior: contain; margin-left: -10px; padding-left: 10px; }
 .strip-row.fs-on:focus, .fs-alone:focus, .fs-on .ask-picture:focus, .fs-on .html-stage:focus { outline: none; }
 
 .fs-bar { position: fixed; z-index: 2; top: env(safe-area-inset-top, 0px); left: 0; right: 0; height: 64px; box-sizing: border-box; display: flex; align-items: center; gap: 9px; padding: 0 18px; }

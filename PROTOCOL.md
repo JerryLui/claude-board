@@ -3006,7 +3006,7 @@ about the board's own chrome, which a stage's scroll changes nothing about -- an
 frame: a mock lays out against its own frame, so a new box moves a centred or bottom-docked
 element with no scroll or resize to re-ask on.
 
-`kit` and `show` reach a named round's stage alone (see "The page kit"); any other stage has no kit to
+`kit` and `show` reach a stage given the kit alone (see "The page kit"); any other stage has no kit to
 hear them.
 
 `show` puts one Show step alone on the frame, centred and at Show's type size, and `step: null` puts
@@ -3211,7 +3211,8 @@ as an object exposing only `postMessage`, never `.document`, for the same reason
 
 A go page and a landing are drawn as one page: their round is **named** (`round.page` is `go` or
 `landing`), so its blocks stand on the board's own background with no card, frame or fold, and
-each of its top-level `html` blocks is given the kit. `src/kit.mjs` holds the kit: its colours
+each of its top-level `html` blocks is given the kit, and so is each picture of its `strip` drawn
+with the kit's `shot` ("A picture", below). `src/kit.mjs` holds the kit: its colours
 (light, dark and the dark band), type, marks, copy buttons and graph style. A builder sends plain
 HTML with the class names below, **no style and no script**, so a change to `src/kit.mjs` changes
 every named page. A round only read as a go page or a landing, from its question or its title,
@@ -3436,6 +3437,26 @@ wide `<table>` goes in a `<div class="scroll">`.
   <div class="text"><ul><li>…</li></ul></div></details></div>
 ```
 
+**A picture** is a strip's screen: a `<figure class="shot">` in the shot's own `html` block. It stands on
+the page with one hairline round it, its words above it and a remark under it. `box` marks a place in
+it and `pointer right` or `pointer left` points at one too small for a box, each placed in percent of
+the picture by its `style`, the one use a page has for that attribute. `shot changed` outlines the
+whole picture. Every part but the picture may be left out, a `<video>` may stand for the `<img>`, and
+several figures in one block stand under each other.
+
+```html
+<figure class="shot changed">
+  <figcaption><span class="tag k">Changed</span><b>After</b><span>The shelf, open</span></figcaption>
+  <div class="frame"><img src="data:image/png;base64,…" alt="The shelf" width="1288" height="800">
+    <span class="box" style="left:12%;top:6%;width:50%;height:33%"></span>
+    <span class="pointer right" style="left:45%;top:41%;width:3%"></span></div>
+  <p class="note">Taken on a copy of the shelf.</p>
+</figure>
+```
+
+A strip's screen without such a figure is a page with a look of its own, on its own ground, as it is in
+any other round: one posted before the kit had a picture still draws as it was posted.
+
 ### Show
 
 The header over a named round has the board's title and its buttons alone: the board and thread ids, the
@@ -3631,10 +3652,10 @@ mock. It is the mock's page, not a copy of the board's:
 3. The block's `html` as the stage holds it, scripts included: the text that was posted, with a
    line ending of CR or CRLF read as LF, as a browser reads any attribute.
 
-Nothing else of the board's rides in it: no stage script, no stylesheet, no address of the
-daemon, and no comment or answer of the round. The mock's scripts run wherever the file is
-opened, with whatever that origin allows, where the board ran them in a sandboxed frame at an
-opaque origin. An address the mock itself names (a second library by web address, an image off
+Nothing else of the board's rides in it, but the kit's stylesheet where the mock is a picture of the
+kit's own ("The page kit"): no stage script, no address of the daemon, and no comment or answer of
+the round. The mock's scripts run wherever the file is opened, with whatever that origin allows,
+where the board ran them in a sandboxed frame at an opaque origin. An address the mock itself names (a second library by web address, an image off
 another host) stays as written and needs a connection; the board fetches nothing to write in.
 
 The tab reads the mock's source back out of its stage's `srcdoc`, the one place a page holds it
