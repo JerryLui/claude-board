@@ -400,9 +400,10 @@ export function commandOf(name) {
  *  - needs-you: a round still waiting on the PM sits on a board this session posted that
  *    belongs to no mission (a mission's round is its own card's), or the session is a
  *    blocked job;
- *  - working: busy, or idle with agents or commands of its own still running, which `running`
- *    then holds (null on any other card);
+ *  - working: busy, or idle with agents or commands of its own still running;
  *  - waiting: idle, with `yourTurn`.
+ *
+ * `running` is what an idle session left running, null on one busy or blocked.
  *
  * A board links to the listed session with the id it recorded; with no id recorded, or an
  * id no listed session has (resumed in place under a new one), to the one with its pid and
