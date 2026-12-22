@@ -99,7 +99,10 @@ async function seed(post, home) {
   await add('go', await round('Shelves: ready to build', named('go', [...goBlocks().slice(0, 2), SEQUENCE, ...goBlocks().slice(2)]), of), 1);
   await add('ordinary', await round('Shelves: how it stands', ORDINARY, of), 1);
   await add('questions', await round('Shelves: five questions', ASKS, of), 1);
-  const alone = await round('A shelf plan', [mock('The whole shelf', 2600)]);
+  // Grown once it has loaded, with no change of the window: it scrolls, and is a stop, from then on.
+  const late = mock('The whole shelf', 200);
+  late.html += `<script>addEventListener('load', function () { setTimeout(function () { document.querySelector('main').style.minHeight = '2600px'; }, 300); });</script>`;
+  const alone = await round('A shelf plan', [late]);
   await add('artifact, alone', alone, 1);
   await add('artifact', await round('Shelves: the plan drawn', [mock('The whole shelf', 2600)], of), 1);
   const sample = buildSampleBoard();

@@ -2423,14 +2423,19 @@ export function stageAgentScript(page = null) {
   });
 
   // A page that scrolls in its frame and holds no control has nothing for the Tab key to land on,
-  // and the arrow keys scroll only what has the focus.
+  // and the arrow keys scroll only what has the focus. Asked again as the page is laid out
+  // (heightObserver, below): a frame may load before it has a size, and no 'resize' always
+  // follows. A stop that stands is left alone, since taking it away takes the focus with it.
   var scrollStop = false;
   function keepScrollStop() {
     var root = document.documentElement;
-    if (scrollStop) root.removeAttribute('tabindex');
-    scrollStop = !root.hasAttribute('tabindex') && root.scrollHeight > window.innerHeight + 1
-      && !document.querySelector('a[href], button, input, select, textarea, summary, [tabindex], video[controls]');
-    if (scrollStop) root.setAttribute('tabindex', '0');
+    if (root.hasAttribute('tabindex') && !scrollStop) return;
+    var wants = root.scrollHeight > window.innerHeight + 1
+      && !document.querySelector('a[href], button, input, select, textarea, summary, [tabindex]:not(html), video[controls]');
+    if (wants === scrollStop) return;
+    scrollStop = wants;
+    if (wants) root.setAttribute('tabindex', '0');
+    else root.removeAttribute('tabindex');
   }
   window.addEventListener('load', keepScrollStop);
   window.addEventListener('resize', keepScrollStop);
@@ -3050,7 +3055,7 @@ export function stageAgentScript(page = null) {
   // measureHeight reads first: a margin collapsing through the body moves the
   // root and leaves the body's own box exactly as it was.
   if (typeof ResizeObserver === 'function') {
-    var heightObserver = new ResizeObserver(reportHeight);
+    var heightObserver = new ResizeObserver(function () { reportHeight(); keepScrollStop(); });
     heightObserver.observe(document.body);
     if (document.documentElement) heightObserver.observe(document.documentElement);
   }
