@@ -101,7 +101,7 @@ const READ = `(function () {
   }).map(function (el) { return el.className || el.tagName; }) : [];
   return {
     scrollW: document.documentElement.scrollWidth, clientW: document.documentElement.clientWidth,
-    aside: shown(aside) ? box(aside) : null, asideSideways: aside.scrollWidth > aside.clientWidth,
+    aside: shown(aside) ? box(aside) : null, asideSideways: [aside].concat([].slice.call(aside.querySelectorAll('.outline-list'))).some(function (el) { return el.scrollWidth > el.clientWidth; }),
     shell: box(document.querySelector('.board-shell')), head: box(document.querySelector('.board-head')),
     cards: all('.round-current .block').map(box), send: all('.send-bar').map(box),
     opener: shown(opener) ? box(opener) : null, textsUnder: textsUnder,
@@ -297,19 +297,26 @@ async function main() {
         });
       }
 
-      await row('in a window too short for it the outline scrolls by itself, its button stays at its foot, and the round flipped to is brought in sight', async note => {
+      await row('in a window too short for it the outline\'s rows scroll by themselves between a head and a Shrink button that stand still, over none of them, and the round flipped to is brought in sight', async note => {
         const tab = await open(`${origin}/b/${a}`, { width: 1288, height: 420, theme: 'light' });
         try {
           await flip(tab, 1);
+          await press(tab, '.outline-shrink');
+          const stands = () => tab.evalPage(`(function () { function b(s) { var r = document.querySelector(s).getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom)]; }
+            var list = document.querySelector('.outline-list');
+            return { scrolled: list.scrollTop, still: [b('.outline-home'), b('.outline-head'), b('.outline-shrink')], list: b('.outline-list'), entry: b('aside.outline a.is-current'), page: window.pageYOffset }; })()`);
+          await tab.evalPage(`document.querySelector('.outline-list').scrollTop = 0`);
+          const rest = await stands();
           await flip(tab, 3);
-          const m = await tab.evalPage(`(function () { function b(s) { var r = document.querySelector(s).getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom)]; }
-            var at = document.querySelector('.outline-shrink').getBoundingClientRect();
-            return { scrolled: document.querySelector('aside.outline').scrollTop, entry: b('aside.outline a.is-current'), shrink: b('.outline-shrink'),
-              hit: document.elementFromPoint(at.left + 20, at.top + at.height / 2).closest('.outline-shrink') !== null, page: window.pageYOffset }; })()`);
+          await keep(tab, 'short-window');
+          const m = await stands();
           note(JSON.stringify(m));
           assert.ok(m.scrolled > 0, 'setup: the outline is taller than the window');
-          assert.ok(m.entry[0] >= 0 && m.entry[1] <= m.shrink[0], 'the entry on screen, above the button');
-          assert.deepEqual([m.shrink[1] <= 420, m.hit, m.page], [true, true, 0]);
+          assert.deepEqual(m.still, rest.still, 'Back to Flow, the name and Shrink stand still');
+          const [home, head, shrink] = m.still;
+          assert.ok(home[0] >= 0 && head[1] <= m.list[0] && m.list[1] <= shrink[0] && shrink[1] <= 420, 'what scrolls is under neither');
+          assert.ok(m.entry[0] >= m.list[0] && m.entry[1] <= m.list[1], 'the entry is in sight');
+          assert.equal(m.page, 0);
         } finally { await tab.close(); }
       });
 
