@@ -222,6 +222,7 @@ check('an amend that names the page the other one leaves Show open, and the page
   p.location.reload = () => { reads++; };
   p.click(p.button);
   const { id, html, title } = board.blocks[0];
+  p.document.activeElement = null; // as a browser leaves it when the focused frame goes
   p.es.dispatch('round', JSON.stringify(buildRoundPushPayload(board, 1, 'amend', amendRound(board, { blocks: [{ id, kind: 'html', title, html, page: 'landing' }] }).blockIds)));
   assert.deepEqual([p.on(), p.now(), reads], [true, 'The idea', 0]);
   p.press('Escape');

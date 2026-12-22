@@ -10,6 +10,7 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { startServer } from '../src/server.mjs';
 import { createBoard, addRound, applySubmit } from '../src/board.mjs';
+import { oneAtATime } from '../src/one-at-a-time.mjs';
 import { makeOutline, OUTLINE_GROUPS_KEY, OUTLINE_KEY, outlineBootScript } from '../src/outline.mjs';
 import { renderBoardPage, renderRoundSection, groupCommentsByBlock } from '../src/render.mjs';
 import { boardVersionOf } from '../src/browser-stream.mjs';
@@ -390,7 +391,7 @@ async function main() {
     document.defaultView.localStorage = kept;
     const made = new Function('document', 'window', 'location', 'EventSource', `return (${makeOutline.toString()});`)(document, document.defaultView, { protocol: 'http:' }, undefined);
     const resized = [];
-    const it = made({ keys: { slim: OUTLINE_KEY, groups: OUTLINE_GROUPS_KEY }, beside: 1000, kept: true, url: '/x', board: a, go() {}, spots: () => [], clear: () => 0, scrollTo() {}, resized: () => resized.push(1) });
+    const it = made({ keys: { slim: OUTLINE_KEY, groups: OUTLINE_GROUPS_KEY }, beside: 1000, kept: true, url: '/x', oneAtATime, board: a, go() {}, spots: () => [], clear: () => 0, scrollTo() {}, resized: () => resized.push(1) });
     const slim = () => document.documentElement.getAttribute('data-outline') === 'slim';
     const seen = [];
     for (const act of [() => it.shrink(true), () => it.shrink(false), () => it.shrink(true), () => click(outline(document).querySelector('button.outline-shrink')), () => it.shrink(false)]) {
