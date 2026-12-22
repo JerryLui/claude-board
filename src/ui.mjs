@@ -480,7 +480,7 @@ export const ui = `
   var boardVersion = ${boardVersion.toString()};
   var openDrafts = ${openDrafts.toString()};
   var drafts = openDrafts(function () { return board; }, {
-    version: boardVersion, carry: carryPendingToStripShots,
+    version: boardVersion, carry: carryPendingToStripShots, landed: function () { readRecast(); },
     days: ${DRAFT_DAYS}, chars: ${DRAFT_CHARS}, imageBytes: ${DRAFT_IMAGE_BYTES},
   });
 
@@ -5329,6 +5329,8 @@ export const ui = `
     Object.keys(waiting).forEach(function (k) {
       try { waiting[k].go(); } catch (e) { if (window.console) console.error('A press held for an image failed', e); }
     });
+    // A press just gone is a Send on its way, which a new read of the page would cut off.
+    if (!Object.keys(waiting).length) readRecast();
   }
 
   /** The image files in a clipboard or a drop, in order. */
@@ -6624,11 +6626,12 @@ export const ui = `
   var recast = {};
 
   /** Reads the page again where that is the round on screen, which its address keeps, and what is
-   * typed and picked there too (src/drafts.mjs); not while this tab alone holds some of it. Show
-   * and full size are not cut short: each comes here as it closes. */
+   * typed and picked there too (src/drafts.mjs); not while this tab alone holds some of it, a
+   * picture is being read or a Send is out. Show and full size are not cut short: each comes here
+   * as it closes, and so does a picture once it is read and once it is kept. */
   function readRecast() {
     if (!recast[currentRound] || show.on() || full.on() || typeof location.reload !== 'function') return;
-    if (drafts.alone(pendingComments)) return;
+    if (imageReads || submitInFlight || drafts.alone(pendingComments)) return;
     delete recast[currentRound];
     keepPlace();
     location.reload();

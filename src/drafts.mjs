@@ -21,8 +21,8 @@ export const DRAFT_IMAGE_BYTES = 200 * 1024 * 1024;
 
 /** The browser's copy of one board's drafts. `board()` answers the tab's board as it
  * stands. `opts`: `version` (src/stream-worker.mjs's boardVersion), `carry`
- * (src/anchor.mjs's carryPendingToStripShots), and the three limits above as `days`,
- * `chars` and `imageBytes`.
+ * (src/anchor.mjs's carryPendingToStripShots), `landed()`, a pasted picture's bytes are
+ * kept, and the three limits above as `days`, `chars` and `imageBytes`.
  *
  * Spliced into the client script by `.toString()`, so it closes over nothing but
  * `window`. An answer is kept with a print of the question it answers, and dropped once
@@ -162,6 +162,7 @@ export function openDrafts(board, opts) {
       list.forEach(function (img) { store.put({ id: img.id, name: img.name, size: img.size, data: img.data }); });
     }).then(function () {
       list.forEach(function (img) { pictures[img.id] = true; });
+      opts.landed();
     }).catch(function () { /* kept in the tab alone */ });
   }
 

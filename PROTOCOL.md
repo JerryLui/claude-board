@@ -3518,7 +3518,7 @@ option's card in a round's flow) opens that picture alone: no names, all else th
 - **An amend that makes the round another kind of page** (a Fire joins its questions, or a post names
   it) has the page read again, on the round and with what was typed: at once where it is on screen,
   when it is opened where it is not, never under Show or full size but as they close, and not while
-  this tab alone holds something unsent.
+  this tab alone holds something unsent, a pasted picture is on its way or a Send is out.
 
 Checked by `test/check-full-size.mjs`, and
 in a real browser by `test/browser-check-full-size.mjs`.
