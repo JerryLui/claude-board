@@ -15,7 +15,7 @@ import { flowParts, flowScript } from './flow.mjs';
 import { oneAtATime } from './one-at-a-time.mjs';
 import { renderBoardsList } from './boards-list.mjs';
 import { missionFactsScript } from './mission-facts.mjs';
-import { barNotices, barStats } from './topbar.mjs';
+import { activeCount, barNotices, barStats } from './topbar.mjs';
 import { frontPageBody, frontPageScript } from './front-page.mjs';
 import { OUTLINE_BUTTON, outlineBootScript, outlineShell } from './outline.mjs';
 // formatCountdown only -- src/pomodoro.mjs's document shape, HTTP surface and
@@ -70,6 +70,7 @@ var readMissionViews = oneAtATime(function () {
     .then(function (data) {
       if (!data || !Array.isArray(data.missions)) return;
       paintBarNotices(data);
+      if (Array.isArray(data.onYou)) paintBarCounts({ onYou: data.onYou.length, active: activeCount(data) });
       paintFlow(data, asked);
     });
 });
@@ -251,13 +252,18 @@ var patchRows = oneAtATime(function () {
 });
 
 // The bar's two counts (renderTopBar): what is on the PM and the missions an agent works on
-// now, as GET /api/waiting answers them. Asked on every stream event that can move either and
+// now, as GET /api/waiting answers them; Flow, whose own read holds both, draws them from that
+// (readMissionViews). Asked on every stream event that can move either and
 // on the tick, since a wait that lapses or a session that dies sends no event of its own. A
 // failed read, or an answer without the counts, leaves them as drawn.
 var barStatsHtml = null;
+function paintBarCounts(counts) {
+  var html = barStats(counts);
+  if (html !== barStatsHtml) document.querySelector('div.bar-stats').innerHTML = html;
+  barStatsHtml = html;
+}
 var patchBarCounts = oneAtATime(function () {
-  var mount = document.querySelector('div.bar-stats');
-  if (!mount) return null;
+  if (flowMount() || !document.querySelector('div.bar-stats')) return null;
   return fetch('/api/waiting', { credentials: 'same-origin' })
     .then(function (r) {
       if (!r.ok) throw new Error('waiting fetch failed: ' + r.status);
@@ -265,9 +271,7 @@ var patchBarCounts = oneAtATime(function () {
     })
     .then(function (data) {
       if (!data || typeof data.onYou !== 'number' || typeof data.active !== 'number') return;
-      var html = barStats(data);
-      if (html !== barStatsHtml) mount.innerHTML = html;
-      barStatsHtml = html;
+      paintBarCounts(data);
     });
 });
 
@@ -1136,7 +1140,7 @@ function initIndexStream() {
   es.addEventListener('missions', function () { patchRows(); patchMissionViews(); patchBarCounts(); });
 }
 initIndexStream();
-` + '\n' + barStats.toString() + '\n' + barNotices.toString() + '\nvar HANG_OUTCOMES = ' + JSON.stringify(HANG_OUTCOMES) + ';\n' + trackStopsScript + '\n' + missionFactsScript
+` + '\n' + activeCount.toString() + '\n' + barStats.toString() + '\n' + barNotices.toString() + '\nvar HANG_OUTCOMES = ' + JSON.stringify(HANG_OUTCOMES) + ';\n' + trackStopsScript + '\n' + missionFactsScript
   + '\n' + oneAtATime.toString() + '\n' + flowParts.toString() + '\n' + flowScript
   + '\n' + frontPageScript + missionViewsScript
   + '\n' + trackDocWidth.toString() + '\ntrackDocWidth();\n'

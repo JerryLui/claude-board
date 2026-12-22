@@ -1,6 +1,6 @@
 // What the home views' top bar says beside its switch (src/indexpage.mjs's renderTopBar): its
-// two counts, and on Flow the lines under it. onPm and activeCount answer the daemon; barStats
-// and barNotices are self-contained ES5, drawn by the server and, from their source in
+// two counts, and on Flow the lines under it. onPm answers the daemon; activeCount, barStats
+// and barNotices are self-contained, read by the server and, from their source in
 // indexScript, by the page.
 
 import { hangsLeft } from './mission-facts.mjs';
