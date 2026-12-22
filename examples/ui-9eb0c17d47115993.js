@@ -473,7 +473,13 @@
   return text.length.toString(36) + '-' + hex(h2) + hex(h1);
 };
   var openDrafts = function openDrafts(board, opts) {
+  // Each queued comment as this tab last wrote or read it, by id: `{ key, json, text }`, `json`
+  // what it would write now and `text` what the store held.
   var keptComments = {};
+  // What this tab holds of each field but a comment, by key: `{ block, of, images }`, as kept
+  // or brought back; and the ids of the pictures it knows the browser has the bytes of.
+  var held = {};
+  var pictures = {};
   var prints = new WeakMap();
 
   function keyOf(round, kind, id) { return ['cb-draft', board().id, round, kind, id].join(':'); }
@@ -506,13 +512,17 @@
     return prints.get(block);
   }
 
-  function fields() {
+  /** Every field kept, or with `own` this board's alone. A push asks for its own: the
+   * others may hold millions of characters. */
+  function fields(own) {
     var out = [];
+    var under = own ? 'cb-draft:' + board().id + ':' : 'cb-draft:';
     try {
       var s = window.localStorage;
       for (var i = 0; i < s.length; i++) {
         var key = s.key(i);
-        var m = /^cb-draft:([^:]+):([0-9]+):([a-z]+):(.+)$/.exec(key || '');
+        if (!key || key.indexOf(under) !== 0) continue;
+        var m = /^cb-draft:([^:]+):([0-9]+):([a-z]+):(.+)$/.exec(key);
         if (!m) continue;
         var text = s.getItem(key) || '';
         var f = null;
@@ -525,10 +535,6 @@
       }
     } catch (e) { return []; }
     return out;
-  }
-
-  function mine() {
-    return fields().filter(function (f) { return f.board === board().id; });
   }
 
   function remove(key) {
@@ -548,16 +554,23 @@
     return Object.keys(by).map(function (name) { return by[name]; }).sort(function (a, b) { return a.at - b.at; });
   }
 
+  /** What the store holds under `key`, null where there is nothing. */
+  function stored(key) {
+    try { return window.localStorage.getItem(key); } catch (e) { return null; }
+  }
+
+  /** Writes a field, or takes away what the store still has of it where there is no room: the
+   * older words brought back would read as the last ones. */
   function put(key, field) {
     var text = JSON.stringify(field);
-    if (text.length > opts.chars) return;
+    if (text.length > opts.chars) return remove(key);
     for (;;) {
       try { window.localStorage.setItem(key, text); return; } catch (e) {
         var oldest = roundsOldestFirst().filter(function (r) { return r.board !== board().id; })[0];
-        if (!oldest) return;
+        if (!oldest) return remove(key);
         oldest.keys.forEach(remove);
         // A store that will not let go of a key would be asked for it for ever.
-        if (fields().some(function (f) { return f.key === oldest.keys[0]; })) return;
+        if (fields().some(function (f) { return f.key === oldest.keys[0]; })) return remove(key);
       }
     }
   }
@@ -580,10 +593,17 @@
     });
   }
 
+  function hold(key, block, of, value, images) {
+    if (!value || value.length === 0) delete held[key];
+    else held[key] = { block: block, of: of, images: images || [] };
+  }
+
   function putImages(list) {
     if (!list.length) return;
     inImages('readwrite', function (store) {
       list.forEach(function (img) { store.put({ id: img.id, name: img.name, size: img.size, data: img.data }); });
+    }).then(function () {
+      list.forEach(function (img) { pictures[img.id] = true; });
     }).catch(function () { /* kept in the tab alone */ });
   }
 
@@ -608,6 +628,9 @@
     return { v: v, images: commentImages(c) };
   }
 
+  /** The block a queued comment is kept under: its own, or the strip its screen left. */
+  function homeOf(c) { return blockAt(c.lostScreen ? c.lostScreen.strip : c.blockId); }
+
   /** Whether the board already holds queued comment `c` as sent, by another tab that
    * brought back the same one: a sent comment carries no queue id, so it is known by what
    * it says, where, and being sent after `c` was made (its id is its time, src/ui.mjs). */
@@ -624,7 +647,7 @@
   /** Drops what can no longer be sent as it was made: every field of a round that went
    * out, and an answer or an open comment box whose block changed or left the board. */
   function settle() {
-    mine().forEach(function (f) {
+    fields(true).forEach(function (f) {
       if (roundIs(f.round, true)) return remove(f.key);
       // A round this tab has not heard of yet is another tab's to settle.
       if (f.kind === 'comment' || !roundOpen(f.round)) return;
@@ -633,21 +656,38 @@
     });
   }
 
+  /** Drops the rounds past their days, then the oldest of other boards past the limits;
+   * whether any went. */
   function trim() {
-    var chars = 0, bytes = 0;
+    var chars = 0, bytes = 0, went = false;
     var oldest = Date.now() - opts.days * 86400000;
     var live = roundsOldestFirst().filter(function (r) {
-      if (r.at < oldest) { r.keys.forEach(remove); return false; }
+      if (r.at < oldest) { r.keys.forEach(remove); went = true; return false; }
       chars += r.chars;
       bytes += r.bytes;
       return true;
     });
     live.forEach(function (r) {
-      if (r.board === board().id || (chars <= opts.chars && bytes <= opts.imageBytes)) return;
+      var frees = chars > opts.chars || (bytes > opts.imageBytes && r.bytes > 0);
+      if (r.board === board().id || !frees) return;
       r.keys.forEach(remove);
       chars -= r.chars;
       bytes -= r.bytes;
+      went = true;
     });
+    return went;
+  }
+
+  /** Deletes every stored picture no field of any board names. */
+  function sweep() {
+    inImages('readwrite', function (store) {
+      var keys = store.getAllKeys();
+      keys.onsuccess = function () {
+        var named = {};
+        fields().forEach(function (f) { f.images.forEach(function (img) { named[img.id] = true; }); });
+        keys.result.forEach(function (id) { if (!named[id]) store.delete(id); });
+      };
+    }).catch(function () { /* no store, nothing to sweep */ });
   }
 
   return {
@@ -657,6 +697,7 @@
       var home = blockAt(id);
       if (!home) return;
       var key = keyOf(home.round, kind, id);
+      hold(key, id, printOf(home.block), value);
       if (value == null) remove(key);
       else if (roundOpen(home.round)) put(key, { at: Date.now(), of: printOf(home.block), v: value });
     },
@@ -666,6 +707,7 @@
       var home = blockAt(composer.split(':')[1]);
       if (!home) return;
       var key = keyOf(home.round, 'images', composer);
+      hold(key, composer.split(':')[1], null, list, list);
       if (!list.length) return remove(key);
       if (!roundOpen(home.round)) return;
       // The field first: sweep() deletes a picture no field names.
@@ -678,24 +720,82 @@
       var queued = {};
       list.forEach(function (c) {
         queued[c.id] = true;
-        var home = blockAt(c.lostScreen ? c.lostScreen.strip : c.blockId);
+        var home = homeOf(c);
         if (!home || !roundOpen(home.round)) return;
         var field = commentField(c, home.top);
         var json = JSON.stringify(field);
         if (keptComments[c.id] && keptComments[c.id].json === json) return;
         var key = keyOf(home.round, 'comment', c.id);
-        keptComments[c.id] = { key: key, json: json };
         put(key, Object.assign({ at: Date.now() }, field));
+        keptComments[c.id] = { key: key, json: json, text: stored(key) };
         putImages(c.images || []);
       });
       Object.keys(keptComments).forEach(function (id) {
         if (queued[id]) return;
-        remove(keptComments[id].key);
+        var key = keptComments[id].key;
+        // Said rather than removed, or a tab that brought the same comment back would send it:
+        // a key that is only missing was sent, or made room for something else.
+        if (roundOpen(Number(key.split(':')[2]))) put(key, { at: Date.now(), gone: true });
+        else remove(key);
         delete keptComments[id];
       });
     },
 
+    /** The queue `list` as the other tabs of this board have left it: a comment one of them
+     * reworded since this tab read it reads as it does there, `waiting` naming the pictures
+     * whose bytes this tab lacks, and one deleted there is gone. `list` itself when no tab
+     * changed any. */
+    fromOtherTabs: function (list) {
+      var changed = false;
+      var now = [];
+      list.forEach(function (c) {
+        var kept = keptComments[c.id];
+        var text = kept ? stored(kept.key) : null;
+        if (text === null || text === kept.text) { now.push(c); return; }
+        var f = JSON.parse(text);
+        if (f.gone) { delete keptComments[c.id]; changed = true; return; }
+        var home = homeOf(c);
+        if (!home) { now.push(c); return; }
+        var here = {};
+        (c.images || []).forEach(function (img) { here[img.id] = img; });
+        var next = Object.assign({}, c, { anchor: f.v.anchor, text: f.v.text, waiting: undefined });
+        next.images = f.images.map(function (ref) { return here[ref.id]; }).filter(Boolean);
+        var lacking = f.images.filter(function (ref) { return !here[ref.id]; });
+        if (lacking.length) next.waiting = lacking;
+        // As this tab would write it, so it does not write back what it just read.
+        keptComments[c.id] = { key: kept.key, json: JSON.stringify(commentField(next, home.top)), text: text };
+        changed = true;
+        now.push(next);
+      });
+      return changed ? now : list;
+    },
+
     settle: settle,
+
+    /** Whether the board holds block `id`, at any depth: the daemon drops a comment on none. */
+    holds: function (id) { return !!blockAt(id); },
+
+    /** What would be lost with this tab, null when nothing would: `{ comments }`, those of the
+     * queue `list` the store does not hold, none where it is a pick, a note, an open comment
+     * box or a picture. Read off the store itself: another tab may have made room by them. */
+    alone: function (list) {
+      function stands(key, images) {
+        return stored(key) !== null && images.every(function (img) { return pictures[img.id]; });
+      }
+      var comments = list.filter(function (c) {
+        var home = homeOf(c);
+        // A comment whose one picture is lost has nothing more to lose.
+        return (c.text || (c.images || []).length > 0)
+          && !(home && roundOpen(home.round) && stands(keyOf(home.round, 'comment', c.id), c.images || []));
+      });
+      var fields = Object.keys(held).some(function (key) {
+        var home = blockAt(held[key].block);
+        // One of a round sent, or of a question that reads differently now, is no one's to send.
+        return home && roundOpen(home.round) && (!held[key].of || held[key].of === printOf(home.block))
+          && !stands(key, held[key].images);
+      });
+      return comments.length || fields ? { comments: comments } : null;
+    },
 
     undelivered: function (list) { return list.filter(function (c) { return !delivered(c); }); },
 
@@ -707,20 +807,21 @@
       settle();
       var comments = [];
       var images = [];
-      mine().forEach(function (f) {
+      fields(true).forEach(function (f) {
         if (f.kind === 'pick') state.selections[f.id] = f.v;
         if (f.kind === 'note') state.notes[f.id] = f.v;
         if (f.kind === 'defer') state.deferred[f.id] = f.v;
         if (f.kind === 'form') state.forms[f.id] = f.v;
         if (f.kind === 'images') images.push({ key: f.id, refs: f.images });
+        if (f.kind !== 'comment') hold(f.key, f.kind === 'images' ? f.id.split(':')[1] : f.id, f.of, f.kind === 'images' || f.v);
         if (f.kind !== 'comment' || !f.v) return;
         var c = Object.assign({}, f.v, { images: [] });
         if (f.images.length) c.waiting = f.images;
         if (c.strip) c = opts.carry([c], { blocks: [c.strip] }, board())[0];
         delete c.strip;
-        var home = blockAt(c.lostScreen ? c.lostScreen.strip : c.blockId);
+        var home = homeOf(c);
         if (!home || delivered(c)) return remove(f.key);
-        keptComments[c.id] = { key: f.key, json: JSON.stringify(commentField(c, home.top)) };
+        keptComments[c.id] = { key: f.key, json: JSON.stringify(commentField(c, home.top)), text: stored(f.key) };
         comments.push(c);
       });
       comments.sort(function (a, b) { return a.id - b.id; });
@@ -737,23 +838,16 @@
           return ids.map(function (id) { return store.get(id); });
         }).then(function (asked) {
           var found = {};
-          asked.forEach(function (r) { if (r.result) found[r.result.id] = r.result; });
+          asked.forEach(function (r) { if (r.result) { found[r.result.id] = r.result; pictures[r.result.id] = true; } });
           resolve(found);
         }, reject).then(function () { clearTimeout(timer); });
       });
     },
 
-    /** Deletes every stored picture no field of any board names. */
-    sweep: function () {
-      inImages('readwrite', function (store) {
-        var keys = store.getAllKeys();
-        keys.onsuccess = function () {
-          var named = {};
-          fields().forEach(function (f) { f.images.forEach(function (img) { named[img.id] = true; }); });
-          keys.result.forEach(function (id) { if (!named[id]) store.delete(id); });
-        };
-      }).catch(function () { /* no store, nothing to sweep */ });
-    },
+    sweep: sweep,
+
+    /** What a page that is no board does for the store: trims it, pictures too. */
+    tidy: function () { if (trim()) sweep(); },
   };
 };
   var drafts = openDrafts(function () { return board; }, {
@@ -1288,7 +1382,8 @@
       ? 'lost: screen ' + lost.title + (lost.side === 'before' ? ' (before)' : '')
       : pendingAnchorTag(entry.anchor));
     item.appendChild(label);
-    item.appendChild(document.createTextNode(entry.text));
+    var lostPicture = entry.waiting && !(entry.images || []).length;
+    item.appendChild(document.createTextNode(entry.text || (lostPicture ? 'a picture that could not be brought back' : '')));
     // Its images, small and without a remove: deleting the comment is the way
     // to take one back.
     if (entry.images && entry.images.length) {
@@ -1446,8 +1541,6 @@
   // band a mock breathing a few pixels either side of it (a loader, an
   // animation) would put the Show full height bar in and out on every frame.
   var STAGE_FOLD_SLACK = 32;
-  // The phone breakpoint, held in step with src/styles.mjs's own.
-  var narrowWindow = window.matchMedia ? window.matchMedia('(max-width: 560px)') : null;
   // How long a smaller height has to hold before a stage shrinks to it. Growth
   // applies at once (content must never sit behind a scrollbar it does not
   // need); a shrink waits, so a mock whose height keeps moving does not jump
@@ -1550,15 +1643,23 @@
     qsa('.html-stage', document).forEach(function (frame) {
       if (!isWiredStage(frame)) return;
       var section = frame.closest('.html-block');
-      var blockId = section && section.getAttribute('data-block-id');
-      postToStage(frame, {
-        type: 'mode',
-        commentMode: commentMode && pageRoundCommentsAllowed(section),
-        sentRefs: blockId ? sentDomRefsForBlock(blockId) : [],
-        sentTimes: blockId ? sentVideoSecondsForBlock(blockId) : [],
-        theme: activeTheme(),
-      });
+      tellStageMode(frame, section, section && section.getAttribute('data-block-id'), false);
     });
+  }
+  /** Tells 'frame' the three, with 'again' also where it was told the same last: a stage answers
+   * every telling with where its parts are, and refreshAwaitDisplay comes by every 20 seconds. */
+  function tellStageMode(frame, section, blockId, again) {
+    var mode = {
+      type: 'mode',
+      commentMode: commentMode && pageRoundCommentsAllowed(section),
+      sentRefs: blockId ? sentDomRefsForBlock(blockId) : [],
+      sentTimes: blockId ? sentVideoSecondsForBlock(blockId) : [],
+      theme: activeTheme(),
+    };
+    var told = JSON.stringify(mode);
+    if (!again && frame.__cbMode === told) return;
+    frame.__cbMode = told;
+    postToStage(frame, mode);
   }
 
   /** The '.html-stage' frame whose live 'contentWindow' is 'win', or null.
@@ -1633,7 +1734,7 @@
     // function at all, and would hand a non-awaited (or since-expired) page
     // round's stage 'commentMode: true' straight from the global toggle with
     // no gate in the way.
-    postToStage(frame, { type: 'mode', commentMode: commentMode && pageRoundCommentsAllowed(section), sentRefs: sentDomRefsForBlock(blockId), sentTimes: sentVideoSecondsForBlock(blockId), theme: activeTheme() });
+    tellStageMode(frame, section, blockId, true);
     // A stage that has just announced itself is
     // exactly the moment its own padding is still whatever its markup alone
     // gave it -- the first (and often only) chance to top it up before the
@@ -1674,26 +1775,13 @@
   if (marks.headings) joined.headings = join(marks.headings.map(function (name) { return { name: name, own: false, hood: false }; }), message.headings) || [];
   return joined;
 };
-  var stageMarksOf = function stageMarksOf(blocks, id) {
-  var found = null;
-  function visit(b) {
-    if (!b || found) return;
-    if (b.id === id) { found = b.marks || null; return; }
-    (b.context || []).forEach(visit);
-    (b.options || []).forEach(function (o) { if (o) visit(o.block); });
-    visit(b.today);
-    [b.left, b.right].forEach(function (side) { if (side) visit(side.block); });
-    (b.shots || []).forEach(function (s) { if (s) { visit(s.after); visit(s.before); } });
-  }
-  (blocks || []).forEach(visit);
-  return found;
-};
+  function stageMarksOf(blockId) { return (board.marks || {})[blockId] || null; }
   var graphLabel = function graphLabel(name, nodeText) {
   return nodeText ? name + ': ' + nodeText : name;
 };
 
   function handleStageParts(data, frame, blockId) {
-    var joined = joinStageMarks(stageMarksOf(board.blocks, blockId), data);
+    var joined = joinStageMarks(stageMarksOf(blockId), data);
     if (!joined) return;
     frame.__cbStageParts = joined;
     window.dispatchEvent(new CustomEvent('cb-stage-parts', { detail: { frame: frame, parts: joined.parts, steps: joined.steps } }));
@@ -1756,7 +1844,7 @@
     // anchor's own 'time'.
     if (time !== null) hint += videoTimeSuffix(time);
     // A graph in a kit page is named as the board stored it, never by its source.
-    var marks = section.querySelector('.html-stage[data-kit]') ? stageMarksOf(board.blocks, blockId) : null;
+    var marks = section.querySelector('.html-stage[data-kit]') ? stageMarksOf(blockId) : null;
     var graph = marks && marks.graphs.filter(function (g) { return g.ref === data.ref; })[0];
     if (graph) hint = graphLabel(graph.name, extractHint(text));
     // No 'editing' argument, deliberately, and unlike every OTHER caller of
@@ -2870,10 +2958,11 @@
     return url.href;
   }
 
-  /** A stage asking the board to open an address. A refused one changes
-   * nothing at all -- nothing opens, nothing navigates, no trace. */
-  function handleStageLink(data) {
-    var url = stageLinkAddress(data.url);
+  /** A stage asking the board to open an address, which only the reader inside it may ask for:
+   * a press anywhere on the board lets the browser open a tab for some seconds, whoever asks. A
+   * refused one changes nothing at all -- nothing opens, nothing navigates, no trace. */
+  function handleStageLink(data, frame) {
+    var url = document.activeElement === frame ? stageLinkAddress(data.url) : null;
     if (!url) return;
     window.open(url, '_blank', 'noopener');
   }
@@ -2955,7 +3044,7 @@
       // itself is one this page will open at all. One with no 'url' is an
       // in-page anchor, which the board may have to scroll to
       // (handleStageAnchor).
-      if (data.url !== undefined) handleStageLink(data);
+      if (data.url !== undefined) handleStageLink(data, frame);
       else handleStageAnchor(data, frame);
       return;
     }
@@ -4508,14 +4597,52 @@
     else showStripShot(strip, Number(btn.getAttribute('data-shot')) - 1);
   });
 
+  var fillRow = function fillRow(row, count, at, said, draw) {
+  while (row.children.length > count) row.children[row.children.length - 1].remove();
+  while (row.children.length < count) {
+    var made = document.createElement('button');
+    made.type = 'button';
+    row.appendChild(made);
+  }
+  for (var i = 0; i < count; i++) {
+    var button = row.children[i];
+    draw(button, i);
+    if (i === at) button.setAttribute('aria-current', said); else button.removeAttribute('aria-current');
+  }
+  var on = row.children[at];
+  if (!on) return;
+  var r = row.getBoundingClientRect(), b = on.getBoundingClientRect();
+  if (b.left < r.left) row.scrollLeft -= r.left - b.left; else if (b.right > r.right) row.scrollLeft += b.right - r.right;
+  if (b.top < r.top) row.scrollTop -= r.top - b.top; else if (b.bottom > r.bottom) row.scrollTop += b.bottom - r.bottom;
+};
+  var holdPlace = function holdPlace(moved) {
+  var HOLD_MS = 1500, held = null;
+  ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach(function (name) {
+    window.addEventListener(name, function () { held = null; if (moved) moved(); }, { capture: true, passive: true });
+  });
+  return {
+    on: function () { return !!held; },
+    drop: function () { held = null; },
+    hold: function (stand, longer) {
+      var mine = held = {}, until = Date.now() + HOLD_MS;
+      (function again() {
+        if (held !== mine) return;
+        stand();
+        if (typeof requestAnimationFrame === 'function' && (Date.now() < until || (longer && longer()))) requestAnimationFrame(again);
+      })();
+    },
+  };
+};
+
   // Show (src/show.mjs): the round on screen one part at a time, where its post named it.
   var show = (function showClient(page) {
   var root = document.documentElement;
   var opener = document.querySelector('button#show-open');
-  var PIN_MS = 1500, MOST_NAMES = 7;
-  var st = null, bars = null, pinned = null;
+  var MOST_NAMES = 7;
+  var st = null, bars = null, place = page.holdPlace();
 
   function part(selector) { return bars.querySelector(selector); }
+  function steps(hood) { return page.steps(page.blocks(), hood, page.marks); }
   function current() { return st.list[st.at]; }
   function elementOf(step) {
     var section = page.section(st.round);
@@ -4551,26 +4678,19 @@
   function drawBars() {
     var names = part('nav.show-names'), step = current(), el = elementOf(step);
     var count = screens(el), at = count ? page.strip.at(el) : 0;
-    while (names.children.length > st.list.length) names.children[names.children.length - 1].remove();
-    while (names.children.length < st.list.length) {
-      var made = document.createElement('button');
-      made.type = 'button';
-      names.appendChild(made);
-    }
     names.classList.toggle('show-many', st.list.length > MOST_NAMES);
-    st.list.forEach(function (s, i) {
-      var button = names.children[i];
-      button.textContent = s.name;
-      button.title = s.name;
-      button.setAttribute('aria-label', s.name);
+    page.fillRow(names, st.list.length, st.at, 'step', function (button, i) {
+      var name = st.list[i].name;
+      button.textContent = name;
+      button.title = name;
+      button.setAttribute('aria-label', name);
       button.setAttribute('data-at', String(i));
       button.classList.toggle('show-past', i < st.at);
-      if (i === st.at) button.setAttribute('aria-current', 'step'); else button.removeAttribute('aria-current');
     });
     part('[data-show="back"]').disabled = st.at === 0 && !(count && at > 0);
     part('[data-show="next"]').disabled = st.at === st.list.length - 1 && !(count && at < count - 1);
     var hood = part('[data-show="hood"]');
-    hood.hidden = !st.hood && !page.steps(page.blocks(), true).some(function (s) { return s.hood; });
+    hood.hidden = !st.hood && !steps(true).some(function (s) { return s.hood; });
     hood.setAttribute('aria-pressed', st.hood ? 'true' : 'false');
     var said = (st.at + 1) + ' of ' + st.list.length + ': ' + step.name;
     if (part('p.show-said').textContent !== said) part('p.show-said').textContent = said;
@@ -4621,7 +4741,7 @@
   }
 
   function toggleHood() {
-    var all = page.steps(page.blocks(), !st.hood), was = current(), at = -1;
+    var all = steps(!st.hood), was = current(), at = -1;
     if (st.hood) {
       at = indexOf(all, was);
       if (at === -1 && st.stood) at = indexOf(all, st.stood);
@@ -4637,8 +4757,9 @@
   }
 
   function open() {
-    var list = page.steps(page.blocks(), false);
+    var list = steps(false);
     if (st || !list.length) return;
+    place.drop();
     st = { round: page.round(), list: list, at: 0, hood: false, stood: null, told: null, screens: {}, full: false,
       y: window.pageYOffset || 0, comments: page.comments.on() };
     if (st.comments) page.comments.set(false);
@@ -4686,28 +4807,17 @@
     leaveScreen();
     page.left();
     if (page.round() !== was.round) return;
-    pin(was.y);
+    // The page is back at once, but the window may take a second to leave the full screen and a
+    // strip's screens to answer their old width: its place is held until both have.
+    place.hold(function () {
+      if (typeof window.scrollTo === 'function' && Math.abs((window.pageYOffset || 0) - was.y) >= 1) window.scrollTo({ top: was.y, left: 0, behavior: 'instant' });
+    }, function () { return !!document.fullscreenElement; });
     if (!opener) return;
     opener.focus({ preventScroll: true });
     // On a phone the button lives in the corner menu, and the control on screen is the menu's.
     var menu = document.querySelector('button.corner-more-btn');
     if (document.activeElement !== opener && menu) menu.focus({ preventScroll: true });
   }
-
-  // The page is back at once, but the window may take a second to leave the full screen and a
-  // strip's screens to answer their old width, so its place is held until both have, or until
-  // the reader moves.
-  function pin(y) {
-    var mine = pinned = {}, until = Date.now() + PIN_MS;
-    (function hold() {
-      if (pinned !== mine || st) return;
-      if (typeof window.scrollTo === 'function' && Math.abs((window.pageYOffset || 0) - y) >= 1) window.scrollTo({ top: y, left: 0, behavior: 'instant' });
-      if (typeof requestAnimationFrame === 'function' && (Date.now() < until || document.fullscreenElement)) requestAnimationFrame(hold);
-    })();
-  }
-  ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach(function (name) {
-    window.addEventListener(name, function () { pinned = null; }, { capture: true, passive: true });
-  });
 
   function press(key) {
     if (key === 'ArrowRight') walk(1);
@@ -4732,8 +4842,8 @@
   }
 
   function refresh() {
-    var list = page.steps(page.blocks(), !!st && st.hood);
-    if (opener) opener.hidden = !page.steps(page.blocks(), false).length;
+    var list = steps(!!st && st.hood);
+    if (opener) opener.hidden = !steps(false).length;
     if (!st) return;
     if (page.round() !== st.round || !list.length) { leave(); return; }
     var at = indexOf(list, current());
@@ -4768,7 +4878,7 @@
     },
   };
 })({
-    steps: function showSteps(blocks, hood) {
+    steps: function showSteps(blocks, hood, marksOf) {
   var steps = [];
   blocks.forEach(function (b) {
     if (b.kind === 'question' || b.kind === 'markdown') return;
@@ -4777,16 +4887,17 @@
       if (title) steps.push({ block: b.id, name: title, step: null, hood: false });
       return;
     }
-    ((b.marks && b.marks.steps) || []).forEach(function (s, i) {
+    ((marksOf(b.id) || {}).steps || []).forEach(function (s, i) {
       if (s.own || (s.hood && !hood)) return;
       steps.push({ block: b.id, name: s.name, step: i, hood: s.hood });
     });
   });
   return steps;
 },
-    bars: "<nav class=\"show-names\" aria-label=\"Parts of this page\"></nav>\n<div class=\"show-foot\">\n  <button type=\"button\" class=\"show-key\" data-show=\"leave\" aria-label=\"Leave Show\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M6.5 6.5l11 11M17.5 6.5l-11 11\"/></svg><span class=\"show-word\">Leave</span><kbd>Esc</kbd></button>\n  <span class=\"show-steps\"><button type=\"button\" data-show=\"back\" aria-label=\"Previous\"><svg viewBox=\"0 0 24 24\" width=\"21\" height=\"21\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M14.5 6l-6 6 6 6\"/></svg></button><button type=\"button\" data-show=\"next\" aria-label=\"Next\"><svg viewBox=\"0 0 24 24\" width=\"21\" height=\"21\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M9.5 6l6 6-6 6\"/></svg></button></span>\n  <button type=\"button\" class=\"show-key\" data-show=\"hood\" aria-pressed=\"false\"><span class=\"show-word\">Under the hood</span><kbd>T</kbd></button>\n</div>\n<p class=\"show-said\" role=\"status\"></p>",
+    bars: "<nav class=\"show-names\" aria-label=\"Parts of this page\"></nav>\n<div class=\"show-foot\">\n  <button type=\"button\" class=\"show-key\" data-show=\"leave\" aria-label=\"Leave Show\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M6.5 6.5l11 11M17.5 6.5l-11 11\"/></svg><span class=\"show-word\">Leave</span><kbd>Esc</kbd></button>\n  <span class=\"show-steps\"><button type=\"button\" data-show=\"back\" aria-label=\"Previous\"><svg viewBox=\"0 0 24 24\" width=\"21\" height=\"21\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M14.5 6l-6 6 6 6\"/></svg></button><button type=\"button\" data-show=\"next\" aria-label=\"Next\"><svg viewBox=\"0 0 24 24\" width=\"21\" height=\"21\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M9.5 6l6 6-6 6\"/></svg></button></span>\n  <button type=\"button\" class=\"show-key\" data-show=\"hood\" aria-pressed=\"false\"><span class=\"show-word\">Under the hood</span><kbd>T</kbd></button>\n</div>\n<p class=\"show-said\" role=\"status\"></p>",
     round: function () { return currentRound; },
     blocks: function () { var r = roundEntry(currentRound); return r && r.page ? blocksOfRound(currentRound) : []; },
+    marks: stageMarksOf,
     section: roundSectionEl,
     block: findBlockEl,
     post: postToStage,
@@ -4796,21 +4907,28 @@
       show: showStripShot,
     },
     comments: { on: function () { return commentMode; }, set: setCommentMode },
-    left: function () { outline.placed(); },
+    left: function () { outline.placed(); readRecast(); },
+    fillRow: fillRow,
+    holdPlace: holdPlace,
   });
 
   // Full size (src/full-size.mjs): a question's pictures, a strip's screens or a picture
   // standing alone over the window.
   var full = (function fullSizeClient(page) {
-  var HOLD_MS = 1500, JUMP_MS = 900, NEAR = 60, AIR = 12;
-  var st = null, bars = null, held = null;
+  var JUMP_MS = 900, STEERED_MS = 600, NEAR = 60, AIR = 12;
+  var st = null, bars = null;
+  var place = page.holdPlace(function () { if (st) st.partUntil = 0; });
 
   function all(sel, from) { return [].slice.call(from.querySelectorAll(sel)); }
   function isStrip(host) { return host.classList.contains('strip-block'); }
   /** Whether `host` is a mock or a diagram standing alone: the one picture there is, and the box
    * that holds it. */
   function isAlone(host) { return ['html-block', 'mermaid-block'].some(function (c) { return host.classList.contains(c); }); }
-  function hostNow() { return page.block(st.id); }
+  /** What is open, as the page has it now: null once an amend took it or the last of its pictures. */
+  function hostNow() {
+    var host = page.block(st.id);
+    return host && bodyOf(host) && picturesOf(host).length ? host : null;
+  }
   function bodyOf(host) { return isAlone(host) ? host : host.querySelector(isStrip(host) ? '.strip-row' : '.ask-pictures'); }
   function textOf(el) { return el ? el.textContent.replace(/\s+/g, ' ').trim() : ''; }
 
@@ -4872,33 +4990,20 @@
     st.part = i;
     st.moved = true;
     st.partUntil = Date.now() + JUMP_MS;
-    held = null;
+    place.drop();
     var scroller = scrollerOf(host, el);
     if (scroller) scroller.scrollTo({ top: scroller.scrollTop + part.top - AIR, behavior: 'smooth' });
     else page.post(frameOf(el), { type: 'part', of: part.of, at: part.at });
     drawParts();
   }
 
-  /** Makes `row` hold one button per name, the one at `at` the current one, and in sight. */
+  /** One button per name in `row`, the one at `at` the current one. */
   function drawRow(row, names, at, attr) {
-    while (row.children.length > names.length) row.children[row.children.length - 1].remove();
-    while (row.children.length < names.length) {
-      var made = document.createElement('button');
-      made.type = 'button';
-      row.appendChild(made);
-    }
-    names.forEach(function (name, i) {
-      var button = row.children[i];
-      if (button.textContent !== name) button.textContent = name;
-      button.title = name;
+    page.fillRow(row, names.length, at, 'true', function (button, i) {
+      if (button.textContent !== names[i]) button.textContent = names[i];
+      button.title = names[i];
       button.setAttribute(attr, String(i));
-      if (i === at) button.setAttribute('aria-current', 'true'); else button.removeAttribute('aria-current');
     });
-    var on = row.children[at];
-    if (!on) return;
-    var r = row.getBoundingClientRect(), b = on.getBoundingClientRect();
-    if (b.left < r.left) row.scrollLeft -= r.left - b.left; else if (b.right > r.right) row.scrollLeft += b.right - r.right;
-    if (b.top < r.top) row.scrollTop -= r.top - b.top; else if (b.bottom > r.bottom) row.scrollTop += b.bottom - r.bottom;
   }
 
   function drawParts() {
@@ -4911,8 +5016,9 @@
   function act(name) { return bars.querySelector('[data-fs="' + name + '"]'); }
 
   function draw() {
-    if (!st) return;
-    var host = hostNow(), pictures = picturesOf(host), at = atOf(host), el = pictures[at].el, block = drawnIn(el);
+    var host = st && hostNow();
+    if (!host) return;
+    var pictures = picturesOf(host), at = atOf(host), el = pictures[at].el, block = drawnIn(el);
     var alone = isAlone(host);
     var title = alone ? '' : textOf(host.querySelector(isStrip(host) ? '.card-title' : '.question-prompt')) || 'The screens';
     act('back').querySelector('span').textContent = title || 'Back';
@@ -4960,6 +5066,8 @@
   // slid into the window would lay itself out and say so.
   var spot = null;
   function keepSpot(host) {
+    // An amend put another element where the one it stood in for was.
+    if (spot) spot.remove();
     spot = document.createElement('div');
     spot.style.height = host.getBoundingClientRect().height + 'px';
     spot.style.margin = window.getComputedStyle ? window.getComputedStyle(host).margin || '' : '';
@@ -4983,19 +5091,6 @@
     to.focus({ preventScroll: true });
   }
 
-  /** A strip's screens take another height when their width changes, a moment later, so a place
-   * in one is held for a while by `stand`, or until the reader moves. */
-  function hold(stand) {
-    var mine = held = {}, until = Date.now() + HOLD_MS;
-    (function again() {
-      if (held !== mine) return;
-      stand();
-      if (typeof requestAnimationFrame === 'function' && Date.now() < until) requestAnimationFrame(again);
-    })();
-  }
-  ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach(function (name) {
-    window.addEventListener(name, function () { held = null; if (st) st.partUntil = 0; }, { capture: true, passive: true });
-  });
   /** How far into the screen `el` the point `y` of the window is, 0 to 1. */
   function share(el, y) {
     var box = el.getBoundingClientRect();
@@ -5005,7 +5100,7 @@
   function see(i) {
     var host = hostNow(), pictures = picturesOf(host);
     if (i === atOf(host) || !pictures[i]) return;
-    held = null;
+    place.drop();
     st.part = null;
     if (page.download) page.download(act('download'), null);
     if (isStrip(host)) { page.strip.show(host, i); bodyOf(host).scrollTop = 0; } else page.see(host, pictures[i].el);
@@ -5018,7 +5113,7 @@
     var strip = isStrip(host), shot = inView(host);
     var share0 = strip ? share(shot, page.strip.clear(host)) : 0;
     st = { id: host.getAttribute('data-block-id'), round: page.round(), y: window.pageYOffset || 0, btn: strip ? null : btn,
-      part: null, partUntil: 0, shot: strip ? atOf(host) : 0, moved: false };
+      part: null, partUntil: 0, pickFrom: 0, shot: strip ? atOf(host) : 0, moved: false };
     bars = document.createElement('div');
     bars.className = 'fs-bars';
     bars.innerHTML = page.bars;
@@ -5032,7 +5127,8 @@
     page.placed(host);
     if (!strip) return;
     var body = bodyOf(host), before = el && el.closest('.strip-before');
-    hold(function () {
+    // A strip's screens take another height when their width changes, a moment later.
+    place.hold(function () {
       body.scrollTop = before ? body.scrollTop + before.getBoundingClientRect().top - body.getBoundingClientRect().top - AIR
         : share0 * shot.getBoundingClientRect().height;
     });
@@ -5042,11 +5138,11 @@
     var was = st, host = hostNow();
     var strip = !!host && isStrip(host), shot = strip ? inView(host) : null;
     var body = host && bodyOf(host);
-    var place = strip ? share(shot, body.getBoundingClientRect().top) : 0;
+    var depth = strip ? share(shot, body.getBoundingClientRect().top) : 0;
     var frame = host && inView(host) ? frameOf(inView(host)) : null;
     page.diagram(null);
     st = null;
-    held = null;
+    place.drop();
     bars.remove();
     bars = null;
     document.body.classList.remove('full-size');
@@ -5055,15 +5151,16 @@
     all('.fs-on', document).forEach(lower);
     if (host) all('iframe.html-stage', body).forEach(function (f) { page.post(f, { type: 'full', on: false }); });
     if (frame) page.post(frame, { type: 'height' });
+    page.left();
     if (page.round() !== was.round) return;
     if (host) page.placed(host);
     var back = strip && (was.moved || atOf(host) !== was.shot);
-    hold(function () {
+    place.hold(function () {
       if (typeof window.scrollTo !== 'function') return;
       var y = was.y;
       if (back) {
         var box = shot.getBoundingClientRect();
-        y = (window.pageYOffset || 0) + box.top + place * box.height - page.strip.clear(host);
+        y = (window.pageYOffset || 0) + box.top + depth * box.height - page.strip.clear(host);
       }
       if (Math.abs((window.pageYOffset || 0) - y) >= 1) window.scrollTo({ top: Math.max(0, y), left: 0, behavior: 'instant' });
     });
@@ -5093,6 +5190,7 @@
     if (button.hasAttribute('data-fs-picture')) see(Number(button.getAttribute('data-fs-picture')));
     else if (button.hasAttribute('data-fs-part')) goToPart(Number(button.getAttribute('data-fs-part')));
     else if (name === 'back') { leave(); return; }
+    else if (name === 'pick' && Date.now() < st.pickFrom) return;
     else if (name === 'pick') { page.pick(page.option(el)); leave(); return; }
     else if (name === 'comment') page.comments.set(!page.comments.on());
     else if (name === 'download') { if (page.download) page.download(button, drawnIn(el)); return; }
@@ -5100,7 +5198,7 @@
       var before = el.querySelector('.strip-before'), body = bodyOf(host);
       before.open = !before.open;
       st.moved = true;
-      hold(function () { body.scrollTop = before.open ? body.scrollTop + before.getBoundingClientRect().top - body.getBoundingClientRect().top - AIR : 0; });
+      place.hold(function () { body.scrollTop = before.open ? body.scrollTop + before.getBoundingClientRect().top - body.getBoundingClientRect().top - AIR : 0; });
       draw();
     } else return;
     // A press from the keyboard leaves the focus on the button it was made on.
@@ -5109,21 +5207,27 @@
 
   function placed(ev) {
     if (!st) return;
-    if (ev && !held) st.moved = true;
+    if (ev && !place.on()) st.moved = true;
     drawParts();
   }
 
   function refresh() {
     if (!st) return;
     var host = hostNow();
-    if (page.round() !== st.round || !host || !bodyOf(host) || !picturesOf(host).length) { leave(); return; }
+    if (page.round() !== st.round || !host) { leave(); return; }
     mount();
     draw();
     // A push that replaced the picture took the focus with it.
     if (document.activeElement === document.body) focusPicture();
   }
 
-  window.addEventListener('cb-stage-key', function (ev) { if (st) press(ev.detail.key); });
+  // A mock's own script can send a key too, as the pointer comes down on Pick: that press must
+  // not pick the picture the key brought in.
+  window.addEventListener('cb-stage-key', function (ev) {
+    if (!st) return;
+    if (ev.detail.key === 'ArrowLeft' || ev.detail.key === 'ArrowRight') st.pickFrom = Date.now() + STEERED_MS;
+    press(ev.detail.key);
+  });
   // Heard from a fresh document too, which has yet to be told it is at full size.
   window.addEventListener('cb-stage-parts', function (ev) {
     if (!st || frameOf(inView(hostNow())) !== ev.detail.frame) return;
@@ -5183,6 +5287,9 @@
         if (layer) renderMermaidPins(section.getAttribute('data-block-id'), section.querySelector('pre.mermaid svg'), layer, section);
       });
     },
+    left: readRecast,
+    fillRow: fillRow,
+    holdPlace: holdPlace,
   });
 
   // --- wiring, factored so it can run once at hydrate (root = document) and again
@@ -5489,9 +5596,10 @@
       // was refilled with the entry's own when it reopened (openCommentForm).
       var images = takeDraftImages('comment:' + blockId);
       if (editing) {
-        editing.anchor = anchor;
-        editing.text = text;
-        editing.images = images;
+        // A new entry, so a Send in flight with the old words does not take the new ones off the queue.
+        pendingComments = pendingComments.map(function (c) {
+          return c === editing ? Object.assign({}, c, { anchor: anchor, text: text, images: images, waiting: undefined }) : c;
+        });
       } else {
         pendingComments.push({ id: nextPendingId++, blockId: blockId, anchor: anchor, text: text, images: images });
       }
@@ -6437,6 +6545,10 @@
       + megabytes(SEND_IMAGES_MAX_BYTES) + ' per Send.' + KEPT_LINE;
   }
 
+  /** Whether queued comment 'c' says anything: one that was a picture alone, which the
+   * browser could not hand back, does not, and no Send takes it off the queue as sent. */
+  function saysSomething(c) { return !!c.text || (c.images || []).length > 0; }
+
   /** Queued comments as a submit carries them: an 'images' list of data: URLs,
    * the key absent when there are none. */
   function wireComments(list) {
@@ -6494,7 +6606,8 @@
   // Add, pressed while a pasted image is read is held until it lands, so the
   // image goes with it. Keyed, so a second press while held still sends once;
   // Send and Discuss share a key, and the first of the two pressed is the one
-  // held (heldWayOut, heldPageWayOut).
+  // held (heldWayOut, heldPageWayOut). A press that must not go once an image is lost
+  // gives its 'stop', which hands its buttons back.
   var imageReads = 0;
   var afterReads = {};
   var readingImages = {};
@@ -6502,10 +6615,20 @@
   // heldWayOut for the awaited page's own two buttons. Up here because the page's
   // first repaint may send a lapsed round's kept queue (flushPendingOnExpiry).
   var heldPageWayOut = {};
-  function afterImageReads(key, fn) {
+  function afterImageReads(key, fn, stop) {
     if (!imageReads) return false;
-    afterReads[key] = fn;
+    afterReads[key] = { go: fn, stop: stop };
     return true;
+  }
+  /** An image is lost, so a Send or Discuss held for it would go without it: the press is
+   * dropped, and the next one is the reader's own answer to what they are told. */
+  function stopHeldWaysOut() {
+    Object.keys(afterReads).forEach(function (k) {
+      var stop = afterReads[k].stop;
+      if (!stop) return;
+      delete afterReads[k];
+      stop();
+    });
   }
   function imageReadDone() {
     if (--imageReads) return;
@@ -6514,7 +6637,7 @@
     // Each on its own: one that throws must not keep the next from running, since
     // a held Send or Discuss hands its buttons back only inside its own.
     Object.keys(waiting).forEach(function (k) {
-      try { waiting[k](); } catch (e) { if (window.console) console.error('A press held for an image failed', e); }
+      try { waiting[k].go(); } catch (e) { if (window.console) console.error('A press held for an image failed', e); }
     });
   }
 
@@ -6560,6 +6683,7 @@
       });
     })).then(function (imgs) {
       setDraftImages(key, (draftImages[key] || []).concat(imgs.filter(Boolean)));
+      if (unread.length) stopHeldWaysOut();
       if (unread.length) showImageRefusal(key, (refusal ? refusal + ' ' : '') + unread.join(', ') + ' could not be loaded.' + KEPT_LINE);
       reportActivity(from);
     }).then(settled, settled);
@@ -6605,20 +6729,23 @@
 
   /** Brings back the pictures the browser kept (src/drafts.mjs), each to its composer or
    * its queued comment. They are read after the page is drawn, so a Send or an Add
-   * pressed first waits for them as it does for one still being pasted. */
-  function loadKeptImages() {
+   * pressed first waits for them as it does for one still being pasted. A comment keeps
+   * the names of those that do not come back in 'waiting', and the next load asks again. */
+  function loadKeptImages(rows, comments) {
     var ids = [];
     function ask(refs) { refs.forEach(function (ref) { ids.push(ref.id); }); }
-    keptImages.forEach(function (row) { ask(row.refs); });
-    pendingComments.forEach(function (c) { ask(c.waiting || []); });
+    rows.forEach(function (row) { ask(row.refs); });
+    comments.forEach(function (c) { ask(c.waiting || []); });
     if (!ids.length) { drafts.sweep(); return; }
     function sayLost(n) {
-      if (n) sayInSendBar(currentRound, n + (n === 1 ? ' pasted image' : ' pasted images') + ' could not be brought back.');
+      if (!n) return;
+      stopHeldWaysOut();
+      sayInSendBar(currentRound, n + (n === 1 ? ' pasted image' : ' pasted images') + ' could not be brought back.');
     }
     imageReads++;
     drafts.readImages(ids).then(function (found) {
       function back(refs) { return refs.map(function (ref) { return found[ref.id]; }).filter(Boolean); }
-      keptImages.forEach(function (row) {
+      rows.forEach(function (row) {
         var here = draftImages[row.key] || [];
         var list = back(row.refs);
         // Written again only where it differs from what is kept already.
@@ -6628,15 +6755,32 @@
       pendingComments.forEach(function (c) {
         if (!c.waiting) return;
         c.images = back(c.waiting).concat(c.images || []);
-        delete c.waiting;
+        c.waiting = c.waiting.filter(function (ref) { return !found[ref.id]; });
+        if (!c.waiting.length) delete c.waiting;
       });
-      pendingComments = pendingComments.filter(function (c) { return c.text || c.images.length; });
       refreshPins(document);
       sayLost(ids.filter(function (id) { return !found[id]; }).length);
       drafts.sweep();
     }, function () { sayLost(ids.length); }).then(imageReadDone, imageReadDone);
   }
-  if (!readonly) loadKeptImages();
+
+  /** Takes on what the other tabs of this board did to the queued comments: each time the
+   * browser tells of a change, and again at a Send, which goes in the last words whichever
+   * tab they were typed in, told or not. */
+  function takeFromOtherTabs() {
+    var before = pendingComments;
+    pendingComments = drafts.fromOtherTabs(before);
+    if (pendingComments === before) return;
+    var lacking = pendingComments.filter(function (c) { return c.waiting && before.indexOf(c) === -1; });
+    if (lacking.length) loadKeptImages([], lacking);
+    refreshPins(document);
+  }
+  if (!readonly) {
+    loadKeptImages(keptImages, pendingComments);
+    window.addEventListener('storage', function (ev) {
+      if (/^cb-draft:/.test(ev.key || '')) takeFromOtherTabs();
+    });
+  }
 
   // --- mermaid: client-side, from the daemon's own vendored copy -----------
 
@@ -7300,7 +7444,9 @@
   /** Where the answer to question 'qid' stands, as '{ status, choice }': what went out on a
    * sent round, else what this tab holds. */
   function answerStands(qid, widget) {
-    var round = roundEntry(roundOfBlockEl(qid));
+    // Off the board, not the page: a key press asks this once per question of the round.
+    var block = (board.blocks || []).find(function (b) { return b.id === qid; });
+    var round = block && roundEntry(block.round);
     if (round && round.status === 'sent') {
       var sent = (board.answers || {})[qid];
       return { status: sent ? sent.status : 'unanswered', choice: sent ? sent.choice : null };
@@ -7414,8 +7560,7 @@
    * keeps the dot off a page-board round: nothing ever sends one, so it is open
    * forever and would otherwise sit there accusing the reviewer of stalling. A round
    * left 'abandoned' by a boundary declaration still owes one (ADR 114 -- it can
-   * still be answered); only a sent round is settled. Its twin is roundOwesAnswer
-   * in src/render.mjs, asked the same way. */
+   * still be answered); only a sent round is settled. */
   function roundOwesAnswer(r) {
     if (!r || r.status === 'sent') return false;
     return (board.blocks || []).some(function (b) { return b.round === r.n && b.kind === 'question'; });
@@ -7472,10 +7617,8 @@
       var m = pageBoardPillMeta(cur, now, fullpage, !readonly && currentPageSendable());
       meta.textContent = m.text;
       meta.title = m.title;
-      var lineLabel = document.querySelector('span.head-round-label');
-      var lineState = document.querySelector('span.head-round-state');
-      if (lineLabel) lineLabel.textContent = roundPageLabel(currentRound, (cur && cur.title) || '');
-      if (lineState) lineState.textContent = m.text;
+      qsa('span.head-round-label').forEach(function (el) { el.textContent = roundPageLabel(currentRound, (cur && cur.title) || ''); });
+      qsa('span.head-round-state').forEach(function (el) { el.textContent = m.text; });
     }
     var asks = questionBlocks(board);
     outline.show(currentRound, function (n) {
@@ -7696,6 +7839,7 @@
     // On disk the read-only banner stands over the header, and is part of the page's top.
     var top = readonly || askPage.asks(section) ? document.querySelector('div.board-shell') : section;
     if (scroll !== false && top && top.scrollIntoView) top.scrollIntoView({ block: 'start' });
+    readRecast();
   }
 
   // --- a round that asks shows one question at a time (src/question-page.mjs) ---
@@ -7704,12 +7848,9 @@
   var ASK_KEPT = 'cb-ask:' + boardId;
   var askKept = null;
   try { askKept = readonly ? null : JSON.parse(window.sessionStorage.getItem(ASK_KEPT)); } catch (e) { /* storage off */ }
-  // The round each round was opened from, for the way back after a Send.
-  var openedFrom = (askKept && askKept.opened) || {};
   function keepAsk(state) {
-    askKept = { at: state.at, seen: state.seen, opened: openedFrom };
     if (readonly) return;
-    try { window.sessionStorage.setItem(ASK_KEPT, JSON.stringify(askKept)); } catch (e) { /* storage off: a reload opens on the first */ }
+    try { window.sessionStorage.setItem(ASK_KEPT, JSON.stringify(state)); } catch (e) { /* storage off: a reload opens on the first */ }
   }
 
   var nameOfRound = function nameOfRound(round, blocks) {
@@ -7801,18 +7942,12 @@
   function drawNav(steps, i) {
     if (!nav) return;
     var first = steps[0] ? 1 : 0;
-    var buttons = all('.ask-step', nav);
-    while (buttons.length > steps.length) buttons.pop().remove();
-    while (buttons.length < steps.length) {
-      var made = document.createElement('button');
-      made.type = 'button';
-      made.className = 'ask-step';
-      made.innerHTML = '<b></b><span></span>';
-      nav.appendChild(made);
-      buttons.push(made);
-    }
-    steps.forEach(function (step, k) {
-      var btn = buttons[k];
+    opts.fillRow(nav, steps.length, i, 'step', function (btn, k) {
+      var step = steps[k];
+      if (!has(btn, 'ask-step')) {
+        btn.className = 'ask-step';
+        btn.innerHTML = '<b></b><span></span>';
+      }
       var widget = step ? step.getAttribute('data-widget') : '';
       var pick = step ? said(opts.stands(idOf(step), widget), widget) : '';
       var prompt = step ? step.querySelector('.question-prompt') : null;
@@ -7824,10 +7959,7 @@
       btn.querySelector('span').textContent = pick;
       btn.setAttribute('title', name + (pick ? ' (' + pick + ')' : ''));
       btn.setAttribute('aria-label', name + (pick ? ', ' + pick : ''));
-      if (k === i) btn.setAttribute('aria-current', 'step');
-      else btn.removeAttribute('aria-current');
     });
-    inRow(buttons[i]);
   }
 
   /** Scrolls the row until the step `btn` stands whole in it; the browser leaves one that is
@@ -7932,10 +8064,12 @@
       }
       el.setAttribute('tabindex', '-1');
       if (el.focus) el.focus({ preventScroll: true });
+      outline.stepped();
     },
     full: function (question, btn) { full.open(question, btn); },
     kept: askKept,
     keep: keepAsk,
+    fillRow: fillRow,
   });
 
   // --- one picture, in its place (src/picture-link.mjs) ---
@@ -7946,6 +8080,8 @@
 
   function heightOf(section) { return section ? section.getBoundingClientRect().height : 0; }
   function frameOf(el) { return el.querySelector('iframe.html-stage'); }
+  /** The graph a text draws in place of its nth fence, or the text where that did not draw. */
+  function graphIn(el, nth) { return (nth && el.querySelectorAll('pre.mermaid')[nth - 1]) || el; }
 
   function leave() {
     if (now && now.sizes) now.sizes.disconnect();
@@ -7962,16 +8098,17 @@
   function place() {
     var el = now && opts.find(now.block);
     if (!el || (now.until && Date.now() > now.until)) { leave(); return; }
+    var at = graphIn(el, now.graph);
     var pane = el.closest('.ask-pane');
     var told = !!now.ref && opts.tell(frameOf(el), { type: 'picture', ref: now.ref, ring: !now.until });
     if (pane && opts.ask.split()) {
       opts.top();
-      el.scrollIntoView({ block: 'nearest', behavior: 'instant' });
-    } else if (pane) opts.scrollTo(pane);
-    else if (!told) opts.scrollTo(el);
+      at.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    } else if (pane && !now.graph) opts.scrollTo(pane);
+    else if (!told) opts.scrollTo(at);
     if (!now.until && (told || !now.ref)) {
       now.until = Date.now() + SETTLE_MS;
-      if (!told && !pane && !el.classList.contains('strip-block')) opts.ring(el);
+      if (!told && (now.graph || (!pane && !el.classList.contains('strip-block')))) opts.ring(at);
     }
     placed();
   }
@@ -7982,8 +8119,10 @@
     var section = opts.section();
     if (!el || !section || el.closest('.round') !== section) return false;
     opts.ask.reveal(el);
-    if (which && el.classList.contains('strip-block')) opts.strip(el, which - 1);
-    now = { block: block, ref: which && frameOf(el) ? opts.figure(block, which) : null, until: 0 };
+    var strip = el.classList.contains('strip-block');
+    if (which && strip) opts.strip(el, which - 1);
+    now = { block: block, ref: which && frameOf(el) ? opts.figure(block, which) : null, graph: which && !strip && !frameOf(el) ? which : 0, until: 0 };
+    if (now.graph) opts.unfold(el);
     place();
     if (now && typeof ResizeObserver === 'function') {
       now.sizes = new ResizeObserver(function () {
@@ -8025,12 +8164,13 @@
     find: drawnBlock,
     section: function () { return roundSectionEl(currentRound); },
     figure: function (block, which) {
-      var marks = stageMarksOf(board.blocks, block);
+      var marks = stageMarksOf(block);
       var figure = marks && marks.figures[which - 1];
       return figure ? figure.ref : null;
     },
     ask: askPage,
     strip: showStripShot,
+    unfold: function (el) { if (el.classList.contains('folded')) setFoldState(el, false); },
     tell: function (frame, message) {
       if (!isWiredStage(frame)) return false;
       postToStage(frame, message);
@@ -8063,6 +8203,21 @@
     if (addressRound() !== currentRound) writeAddress('replaceState', '#round:' + currentRound);
   }
 
+  // Each round whether an amend made it a page of another kind than the one drawn: a go page's
+  // Fire joined the questions, or the post named it. Its blocks alone do not redraw that.
+  var recast = {};
+
+  /** Reads the page again where that is the round on screen, which its address keeps, and what is
+   * typed and picked there too (src/drafts.mjs); not while this tab alone holds some of it. Show
+   * and full size are not cut short: each comes here as it closes. */
+  function readRecast() {
+    if (!recast[currentRound] || show.on() || full.on() || typeof location.reload !== 'function') return;
+    if (drafts.alone(pendingComments)) return;
+    delete recast[currentRound];
+    keepPlace();
+    location.reload();
+  }
+
   function showPicture(n, block, which) {
     if (n !== currentRound) goToRound(n, false);
     if (sendArmed) disarmSend();
@@ -8072,10 +8227,7 @@
   /** Goes to round 'n' at the reader's own press, so its Send goes back to the round they
    * pressed it on; 'picture' is a picture there to show, as its address names it. */
   function openRound(n, picture) {
-    if (n !== currentRound && roundSectionEl(n)) {
-      openedFrom[n] = currentRound;
-      keepAsk(askKept || { at: {}, seen: {} });
-    }
+    if (n !== currentRound && roundSectionEl(n)) cameFrom.opened(roundAddress(n));
     if (!picture || !roundSectionEl(n)) {
       if (n === currentRound && addressRound() !== null) writeAddress('replaceState', '#round:' + n);
       goToRound(n);
@@ -8090,22 +8242,48 @@
     showPicture(n, at[0], Number(at[1]) || 0);
   }
 
+  function roundAddress(n) { return '/b/' + encodeURIComponent(boardId) + '#round:' + n; }
   var cameFrom = (function keepCameFrom(key, at) {
+  var MOST = 20;
+  var trail = [];
+  var going = null;
   function pathOf(address) { return String(address).split(/[?#]/)[0]; }
-  function cameFrom() {
-    var kept = null;
-    try { kept = JSON.parse(window.sessionStorage.getItem(key)); } catch (e) { /* storage off */ }
-    if (!kept) return null;
-    var from = pathOf(kept.at) === pathOf(at()) ? kept.from : kept.at;
-    return typeof from === 'string' && /^\/(?!\/)/.test(from) ? from : null;
+  function last() {
+    var here = at();
+    for (var i = trail.length - 1; i >= 0; i--) {
+      if (trail[i].at !== here && (!trail[i].to || trail[i].to === here)) return i;
+    }
+    return -1;
   }
+  function back() {
+    var i = last();
+    return i < 0 ? '/' : trail[i].at;
+  }
+  try {
+    var kept = JSON.parse(window.sessionStorage.getItem(key)) || {};
+    trail = (kept.from || []).concat(pathOf(kept.at) === pathOf(at()) ? [] : [{ at: kept.at }]).filter(function (view) {
+      return typeof view.at === 'string' && /^\/(?!\/)/.test(view.at);
+    });
+  } catch (e) { /* storage off or unreadable: the tab came from no view */ }
   window.addEventListener('pagehide', function () {
-    try { window.sessionStorage.setItem(key, JSON.stringify({ at: at(), from: cameFrom() })); } catch (e) { /* storage off */ }
+    var left = going || { at: at(), from: trail };
+    going = null;
+    try { window.sessionStorage.setItem(key, JSON.stringify({ at: left.at, from: left.from.slice(-MOST) })); } catch (e) { /* storage off */ }
   });
-  return cameFrom;
-})("cb-came-from", function () {
-    return '/b/' + encodeURIComponent(boardId) + '#round:' + currentRound;
-  });
+  return {
+    opened: function (to) {
+      trail = trail.filter(function (view) { return view.to !== to; }).concat([{ at: at(), to: to }]);
+    },
+    back: back,
+    goBack: function () {
+      var here = at();
+      var to = back();
+      trail = trail.slice(0, Math.max(last(), 0)).filter(function (view) { return view.at !== here && view.to !== here; });
+      if (pathOf(to) !== pathOf(here)) going = { at: to, from: trail };
+      return to;
+    },
+  };
+})("cb-came-from", function () { return roundAddress(currentRound); });
 
   /** The send bar drops its blur scrim and docks flush
    * the instant the page on screen's own end scrolls into view (.round-end --
@@ -8171,13 +8349,21 @@
 
   /** Where the parts of the round on screen stand, in window coordinates, in page order: a
    * block that is no stage is one part under its title, and a stage names its own, which it
-   * reports ('cb-stage-parts') once it has laid itself out. */
+   * reports ('cb-stage-parts') once it has laid itself out. On a page that asks, a part on
+   * another step than the one on screen stands nowhere: 'show' goes to its step. */
   function partSpots() {
     var section = roundSectionEl(currentRound);
+    var step = section && askPage.asks(section) ? (section.classList.contains('asks-lead') ? null : section.querySelector('.ask-question.is-asked')) : undefined;
     var spots = [];
     blocksOfRound(currentRound).forEach(function (b) {
       var el = section && findBlockEl(section, b.id);
       if (!el) return;
+      if (step !== undefined && (el.classList.contains('ask-question') ? el : null) !== step) {
+        (b.kind === 'html' ? (stageMarksOf(b.id) || { parts: [] }).parts.map(function (p) { return p.name; }) : [b.title]).forEach(function (name) {
+          if (name) spots.push({ name: name, show: function () { askPage.reveal(el); } });
+        });
+        return;
+      }
       var frame = b.kind === 'html' ? el.querySelector('iframe.html-stage') : null;
       if (frame) {
         var top = frame.getBoundingClientRect().top;
@@ -8203,8 +8389,6 @@
   var hereShut = false;
   var wanted = null;
   var drawn = null;
-  var reading = false;
-  var again = false;
 
   function all(sel, from) { return Array.prototype.slice.call((from || aside).querySelectorAll(sel)); }
   function read(key) { try { return stored ? window.localStorage.getItem(key) : null; } catch (e) { return null; } }
@@ -8300,7 +8484,7 @@
     if (!buttons.length) return;
     var line = opts.clear() + 52;
     var on = null;
-    var spots = opts.spots();
+    var spots = opts.spots().filter(function (s) { return !s.show; });
     spots.forEach(function (s) { if (s.top <= line) on = plain(s.name); });
     var end = window.innerHeight + window.pageYOffset >= root.scrollHeight - 4;
     if (end && window.pageYOffset > 0 && spots.length) on = plain(spots[spots.length - 1].name);
@@ -8314,13 +8498,20 @@
 
   /** Goes to part `name`; a page still loading is gone to once it says where the part is. */
   function toPart(name) {
-    var spot = opts.spots().filter(function (s) { return plain(s.name) === name; })[0];
+    function find() { return opts.spots().filter(function (s) { return plain(s.name) === name; })[0]; }
+    var spot = find();
+    if (spot && spot.show) { spot.show(); spot = find(); }
     wanted = spot ? null : name;
     if (spot) opts.scrollTo(spot.top);
   }
 
   function placed() {
     if (wanted) toPart(wanted);
+    spy();
+  }
+
+  function stepped() {
+    wanted = null;
     spy();
   }
 
@@ -8388,23 +8579,14 @@
       el.getAttribute('data-round'), el.getAttribute('data-picture'), el.getAttribute('data-outline-part')].join('|');
   }
 
-  /** One read at a time; a call while one is out reads once more after it. */
-  function refresh() {
-    if (!aside || !opts.url) return;
-    if (reading) { again = true; return; }
+  var reading = false;
+  var refresh = !aside || !opts.url ? function () {} : opts.oneAtATime(function () {
     reading = true;
-    fetch(opts.url).then(function (r) {
+    return fetch(opts.url).then(function (r) {
       if (!r.ok) throw new Error('outline read failed: ' + r.status);
       return r.text();
-    }).then(take).catch(function () {
-      // It stays as drawn; the next change or connect reads it again.
-    }).then(function () {
-      reading = false;
-      if (!again) return;
-      again = false;
-      refresh();
-    });
-  }
+    }).then(take).finally(function () { reading = false; });
+  });
 
   function show(n, waiting) {
     if (!aside) return;
@@ -8477,13 +8659,33 @@
     window.addEventListener('resize', later);
   }
 
-  return { show: show, refresh: refresh, take: take, shrink: shrink, placed: placed };
+  // A read still out may bring what was drawn before this, so another follows it.
+  function hand(text) {
+    if (reading) refresh();
+    take(text);
+  }
+
+  return { show: show, refresh: refresh, take: hand, shrink: shrink, placed: placed, stepped: stepped };
 };
   var outline = makeOutline({
     keys: { slim: "cb-outline", groups: "cb-outline-groups" },
     beside: 1000,
     kept: !readonly,
     url: readonly ? null : '/b/' + encodeURIComponent(boardId) + '?outline',
+    oneAtATime: function oneAtATime(read) {
+  var out = null;
+  var again = false;
+  return function ask() {
+    if (out) { again = true; return out; }
+    out = Promise.resolve(read()).catch(function () {}).then(function () {
+      out = null;
+      if (!again) return null;
+      again = false;
+      return ask();
+    });
+    return out;
+  };
+},
     board: boardId,
     go: openRound,
     leaving: keepPlace,
@@ -8765,11 +8967,12 @@
    * A page that asks nothing has no Send of its own, so its comments ride the newest
    * unsent page's. Every other comment stays queued for its own page, and one whose
    * screen left its strip stays queued until deleted: the daemon drops a comment naming
-   * no block, so Send holds it back and says so (heldBackText). */
+   * no block, so Send holds it back and says so (heldBackText), as it does one whose block
+   * an amend took away (moveOnAfter). */
   function commentsSentFrom(n) {
     var newest = n === openRoundNumber();
     return pendingComments.filter(function (c) {
-      if (c.lostScreen) return false;
+      if (c.lostScreen || !saysSomething(c) || !drafts.holds(c.blockId)) return false;
       var round = roundOfBlockEl(c.blockId);
       return round === n || (newest && !roundOwesAnswer(roundEntry(round)));
     });
@@ -8802,11 +9005,12 @@
     if (readonly) return;
     if (isPageRound(blocksOfRound(currentRound), roundEntry(currentRound))) return;
     if (heldWayOut) return;
-    if (afterImageReads('send', function () {
+    takeFromOtherTabs();
+    function letGo() {
       heldWayOut = null;
       setSendBarEnabled(currentPageSendable());
-      submitBoard(action);
-    })) {
+    }
+    if (afterImageReads('send', function () { letGo(); submitBoard(action); }, letGo)) {
       heldWayOut = action;
       var other = action === 'discuss' ? sendBtn : discussBtn;
       if (other) other.disabled = true;
@@ -8882,10 +9086,9 @@
       applyOwnSend(result);
       refreshPins(document);
       clearPendingMark();
-      if (sendStatus) {
-        sendStatus.textContent = sentText(action) + heldBackText();
-      }
-      moveOnAfter(round);
+      var said = sentText(action) + heldBackText();
+      if (sendStatus) sendStatus.textContent = said;
+      moveOnAfter(round, said);
       // Deliberately NOT re-enabled here: the round is out.
     }).catch(function (err) {
       submitInFlight = false;
@@ -8915,23 +9118,27 @@
 
   /** Where the page goes once the PM's own Send or Discuss of round 'sent' went out: the
    * view that round was opened from, or Flow where the tab came from no view of the board,
-   * whatever else waits here. What is unsent stays in the browser (src/drafts.mjs). */
-  function moveOnAfter(sent) {
+   * whatever else waits here. What is unsent stays in the browser (src/drafts.mjs), so the page
+   * stays where this tab alone holds some of it, and says so after 'said'. */
+  function moveOnAfter(sent, said) {
     if (readonly) return;
     setTimeout(function () {
       if (currentRound !== sent) return;
-      var back = openedFrom[sent];
-      if (back !== undefined && roundSectionEl(back)) {
-        // Two rounds opened from each other would send the reader to and fro.
-        if (openedFrom[back] === sent) delete openedFrom[back];
-        delete openedFrom[sent];
-        keepAsk(askKept);
-        if (sendStatus) sendStatus.textContent = '';
-        goToRound(back);
-        return;
-      }
-      location.href = cameFrom() || '/';
+      var back = cameFrom.back();
+      var round = (board.rounds || []).find(function (r) { return roundAddress(r.n) === back; });
+      var alone = round ? null : drafts.alone(pendingComments);
+      if (alone) { sayInSendBar(sent, said + aloneText(alone.comments)); return; }
+      cameFrom.goBack();
+      if (!round) { location.href = back; return; }
+      if (sendStatus) sendStatus.textContent = '';
+      goToRound(round.n);
     }, MOVE_ON_MS);
+  }
+
+  /** Names the comments word for word: one whose block is gone is drawn nowhere else. */
+  function aloneText(comments) {
+    var words = comments.map(function (c) { return c.text ? '“' + c.text + '”' : 'a picture'; });
+    return ' This page stays, as it alone holds what you have not sent' + (words.length ? ': ' + words.join(', ') : '') + '.';
   }
 
   function sentText(action) {
@@ -9061,7 +9268,7 @@
    * genuinely open at once (submitBoard filters the same way, through
    * commentsSentFrom). A page round carries exactly one block, so "this round's own
    * comments" and "this block's own comments" are the same set -- whatever is
-   * left over stays queued, exactly the AC 12 promise ("comments already left
+   * left over, one added while the Send is out included, stays queued, exactly the AC 12 promise ("comments already left
    * stay on screen and ride the thread's next packet") for a comment on some
    * OTHER round that has not gone out yet either. */
   function submitPageRound(roundN, action, pressed) {
@@ -9074,17 +9281,21 @@
     var blocks = blocksOfRound(roundN);
     if (!isPageRound(blocks, roundEntry(roundN))) return;
     if (heldPageWayOut[roundN]) return;
-    if (afterImageReads('page:' + roundN, function () {
+    takeFromOtherTabs();
+    function letGo() {
       delete heldPageWayOut[roundN];
       setPageWayOutHeld(roundN, action, false);
-      submitPageRound(roundN, action, pressed);
-    })) {
+    }
+    // The deadline's flush, which nobody pressed, goes whatever is lost: the words would
+    // else wait for a press on a panel that takes none.
+    if (afterImageReads('page:' + roundN, function () { letGo(); submitPageRound(roundN, action, pressed); }, pressed ? letGo : null)) {
       heldPageWayOut[roundN] = action;
       setPageWayOutHeld(roundN, action, true);
       return;
     }
     var blockId = blocks[0].id;
-    var mine = pendingComments.filter(function (c) { return c.blockId === blockId; });
+    var mine = pendingComments.filter(function (c) { return c.blockId === blockId && saysSomething(c); });
+    if (!pressed && !mine.length) return;
     var tooMuch = sendImagesRefusal([], mine);
     if (tooMuch) {
       showImageRefusal('comment:' + blockId, tooMuch);
@@ -9113,13 +9324,13 @@
       return r.json();
     }).then(function (result) {
       if (result && result.alreadySent) return;
-      pendingComments = pendingComments.filter(function (c) { return c.blockId !== blockId; });
+      pendingComments = pendingComments.filter(function (c) { return mine.indexOf(c) === -1; });
       applyOwnSend(result);
       refreshPins(document);
       clearPendingMark();
       if (!pressed) return;
       sayInSendBar(roundN, sentText(action));
-      moveOnAfter(roundN);
+      moveOnAfter(roundN, sentText(action));
     }).catch(function () {
       // Nothing went out -- hand the controls back so the reviewer can retry,
       // the same recovery submitBoard's own catch performs. Except on a panel
@@ -10113,12 +10324,13 @@
     return false;
   }
 
-  /** The reader is at a question: a round that asks, on screen and unsent, whose agent still
-   * waits or which holds an answer or a note. A round arriving then takes no page. */
+  /** The reader is at an unsent round that holds an answer, a note or a comment not added, or at
+   * one that asks and whose agent still waits. A round arriving then takes no page. */
   function answering() {
     var round = roundEntry(currentRound);
-    if (!round || round.status === 'sent' || !askPage.asks(roundSectionEl(currentRound))) return false;
-    return roundIsCurrentlyAwaited(round, Date.now()) || pageQuestionBlocks().some(function (qb) {
+    if (!round || round.status === 'sent') return false;
+    if (askPage.asks(roundSectionEl(currentRound)) && roundIsCurrentlyAwaited(round, Date.now())) return true;
+    return holdsUnaddedComment(currentRound) || pageQuestionBlocks().some(function (qb) {
       var qid = qb.getAttribute('data-block-id');
       var widget = qb.getAttribute('data-widget');
       return !!notes[qid] || (widget !== 'rank' && answerStands(qid, widget).status !== 'unanswered');
@@ -10259,9 +10471,8 @@
           placed.push(blockEl);
         });
         placed.forEach(function (el) { renderMermaidBlocks(el); });
-        // An amend can turn the round into a page of another kind (a go page's Fire joins the
-        // questions), which its blocks alone do not redraw. The picks are kept (src/drafts.mjs).
-        if (askPage.asks(roundSection) !== asksOnPages(roundEntry(data.round), board.blocks) && typeof location.reload === 'function') location.reload();
+        recast[data.round] = askPage.asks(roundSection) !== asksOnPages(roundEntry(data.round), board.blocks)
+          || roundSection.getAttribute('data-page') !== ((roundEntry(data.round) || {}).page || null);
       }
     }
 
@@ -10367,6 +10578,7 @@
         // The round's stages are the one thing the swap keeps: a Send changes no
         // block, so each frame goes out held and the live one stays where it is
         // (swapKeepingStages), the round made over around it.
+        delete recast[data.round];
         if (section) { replacement = swapKeepingStages(section, replacement); } else {
           // This client's DOM never had the round at all (e.g. it missed an
           // earlier 'round' push while disconnected): insert it now rather than
@@ -10706,7 +10918,8 @@
       var node = doc.querySelector('script#board-data[type="application/json"]');
       if (!node) return;
       var fresh = JSON.parse(node.textContent);
-      outline.refresh();
+      var pages = doc.querySelector('aside.outline nav.outline-nav');
+      outline.take(pages ? pages.outerHTML : '');
       if (drawnBoard) board = drawnBoard;
       applyResync(fresh, doc);
       drawnBoard = null;

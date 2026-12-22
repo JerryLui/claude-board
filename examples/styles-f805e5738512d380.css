@@ -580,8 +580,7 @@ body.readonly .round-download, body.readonly [data-fs="download"] { display: non
    window: the stages carry theirs inside (src/kit.mjs, the same three widths), every
    other block takes them here. One soft light at the top wears the page's colour. */
 .round.round-named { gap: 0; container-type: inline-size; --page-gutter: 64px; margin-inline: calc(-1 * var(--space-5)); }
-.round-named > .round-chips { margin-inline: var(--space-5); }
-@media (min-width: 1440px) { .round.round-named { margin-inline: 0; } .round-named > .round-chips { margin-inline: 0; } }
+@media (min-width: 1440px) { .round.round-named { margin-inline: 0; } }
 .round-named[data-page="go"] { --page: var(--go); --page-soft: var(--go-soft); }
 .round-named[data-page="landing"] { --page: var(--land); --page-soft: var(--land-soft); }
 .round .block.bare, .round .block.bare:hover, .round .bare .block, .round .bare .block:hover { background: none; border: 0; border-radius: 0; padding: 0; box-shadow: none; }
@@ -600,7 +599,6 @@ body.readonly .round-download, body.readonly [data-fs="download"] { display: non
 /* it stands on whatever the page draws there, the dark band included, and in the air over its words */
 .bare-tools .comment-btn { position: relative; min-height: 28px; background: var(--panel); }
 @container (max-width: 719.98px) { .bare-tools { top: 4px; } .bare-tools .comment-btn::before { content: ""; position: absolute; inset: -8px 0; } }
-.round-named .round-label { background: none; border: 0; padding: 0; letter-spacing: 0; text-transform: none; font-size: 13px; font-weight: 500; color: var(--muted); }
 .round-named .round-end .line { visibility: hidden; }
 body[data-round-page]::before { position: absolute; height: 560px; }
 body[data-round-page="go"]::before { background: radial-gradient(900px 460px at 14% -8%, var(--go-glow), transparent 72%); }
@@ -2410,7 +2408,7 @@ body.page-board .round-meta { border-left: 1px solid var(--hairline); padding-le
 body.page-board .round-meta:empty { display: none; }
 
 /* --- every other page's header: one bar with a solid ground, which what scrolls passes
-   under, so nothing of the bar ever stands over text (AC 42). It never condenses: over a
+   under, so nothing of the bar ever stands over text (ADR 40). It never condenses: over a
    ground as wide as the window a pill would give back nothing. ---
 
    The ground is a layer of its own because the bar is only as wide as the column. '--doc-w'
@@ -2820,6 +2818,7 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
 .front-hd small { margin-left: 8px; font-size: 14px; font-weight: 500; letter-spacing: 0; color: var(--muted); }
 .front-alerts { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .front-alerts li { padding: 12px 16px; border-radius: var(--r-lg); font-size: 15px; font-weight: 600; line-height: 1.45; color: var(--warning-ink); background: var(--warning-soft); overflow-wrap: anywhere; }
+.front-alerts li:has(.front-btn) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .front-now { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 18px 40px; margin: 0; }
 .front-now dt { font-size: 14px; font-weight: 600; line-height: 20px; color: var(--muted); }
 .front-now dd { margin: 2px 0 0; font-size: 16px; line-height: 1.5; color: var(--ink); overflow-wrap: anywhere; }
@@ -2852,7 +2851,7 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
 .front-phase small { margin-top: 2px; font-size: 13px; font-weight: 500; color: var(--muted); }
 .front-phase [data-mark="to-come"] b { font-weight: 500; color: var(--muted); }
 
-.front-plan { --bg: #0f2440; --ink: #f2f7ff; --ink-2: #c6d5eb; --muted: #9ab1d0; --accent: #7fd8f7; --accent-ink: #062030; --warning: #ffd078; --critical: #ffa3a5; --node: #24456d; --node-changed: #17395c; --node-stop: #33383f; --node-line: #7ba3d4; --grid-line: rgba(160, 200, 255, 0.06); }
+.front-plan { --bg: #0f2440; --ink: #f2f7ff; --ink-2: #c6d5eb; --muted: #9ab1d0; --accent: #7fd8f7; --go: #7fd8f7; --on-go: #062030; --go-soft: rgba(127, 216, 247, 0.2); --land: #c5b3ff; --on-land: #1a0f3a; --land-soft: rgba(197, 179, 255, 0.2); --band: rgba(255, 255, 255, 0.07); --tone: rgba(255, 255, 255, 0.12); --raise: #2b3d57; --good: #7be8a8; --good-soft: rgba(123, 232, 168, 0.18); --warning: #ffd078; --warning-soft: rgba(255, 208, 120, 0.18); --critical: #ffa3a5; --critical-soft: rgba(255, 163, 165, 0.18); --line: rgba(160, 200, 255, 0.32); --dash: rgba(160, 200, 255, 0.4); --node: #24456d; --node-stop: #33383f; --node-line: #7ba3d4; --go-node: #17395c; --land-node: #2c3167; --graph-ground: #0f2440; --accent-ink: #062030; --node-changed: #17395c; --k-node: #17395c; --grid-line: rgba(160, 200, 255, 0.06); }
 .front-plan { padding: 26px 30px 30px; border-radius: 20px; color: var(--ink); background-color: var(--bg);
   background-image: linear-gradient(var(--grid-line) 1px, transparent 1px), linear-gradient(90deg, var(--grid-line) 1px, transparent 1px); background-size: 28px 28px; }
 .front-plan-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 24px; }
@@ -2871,6 +2870,7 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
 :is(.front-graph, [id^="dfront-graph"], [id^="dcb-kit-diagram"], [id^="dcb-stage-diagram"]) foreignObject div[style*="break-spaces"] { max-width: none !important; }
 .front-graph foreignObject p { margin: 0; font-size: inherit; line-height: inherit; color: inherit; }
 .front-graph .node rect { rx: 13px; ry: 13px; }
+.front-graph .node :is(rect, polygon, path, circle) { stroke: var(--node) !important; }
 .front-graph .node.new :is(rect, polygon, path, circle) { fill: var(--accent) !important; stroke: var(--accent) !important; }
 .front-graph .node.new :is(.nodeLabel, .nodeLabel p) { color: var(--accent-ink) !important; font-weight: 600 !important; }
 .front-graph .node.changed :is(rect, polygon, path, circle) { fill: var(--node-changed) !important; stroke: var(--accent) !important; }
@@ -2926,8 +2926,41 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
    Outline button, a round page's title and state line or a home view's Flow
    and Boards switch with its counts, and ⋯, which holds the bar's other
    controls. Over an artifact that fills the window the title slides away as it
-   scrolls and the buttons float. The state line and ⋯ draw nowhere wider. --- */
+   scrolls and the buttons float. Wider, the state line draws nowhere, and ⋯ on
+   a named page alone. --- */
 .head-round, .corner-more { display: none; }
+.head-round-state::before { content: "·"; padding: 0 5px; }
+.head-round-state:empty { display: none; }
+.corner-menu { z-index: 41; display: flex; flex-direction: column; padding: 4px; pointer-events: auto;
+  background: var(--panel); border: 1px solid var(--hairline); border-radius: var(--r-lg); box-shadow: var(--shadow-2); }
+.corner-menu[hidden], .corner-menu .corner-item[hidden] { display: none; }
+.corner-menu .corner-item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; margin: 0;
+  padding: 0 12px; font: inherit; font-size: 14px; font-weight: 500; line-height: 1.3; letter-spacing: 0;
+  text-align: left; color: var(--ink); background: none; border: 0; border-radius: var(--r-md); cursor: pointer; }
+.corner-menu .corner-item:hover, .corner-menu .corner-item:focus-visible { background: var(--panel-2); }
+.corner-menu .corner-item:disabled { opacity: 0.5; cursor: default; background: none; }
+.corner-menu .corner-item svg { flex: none; width: 16px; height: 16px; color: var(--ink-2); }
+.corner-menu .corner-item[aria-checked="true"], .corner-menu .corner-item[aria-checked="true"] svg { color: var(--accent); }
+.corner-menu .corner-item[aria-checked="true"]::after { content: "On"; margin-left: auto; font-size: 12px; font-weight: 600; }
+.corner-item-label { flex: none; }
+.corner-id-value { min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--muted); font: 12px ui-monospace, "SF Mono", Menlo, monospace; }
+.corner-sep { height: 1px; margin: 4px 8px; background: var(--hairline); }
+.corner-round { display: none; padding: 9px 12px; font-size: 13px; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
+
+/* a named page's header has the board's title and its buttons: what tells one round or
+   session from another stands in ⋯, at every width */
+body[data-round-page] .board-head .meta, body[data-round-page] .board-head .head-round { display: none; }
+body[data-round-page] .corner-more, body[data-round-page] .corner-round { display: block; }
+@media (width > 560px) {
+  body[data-round-page] .board-head-actions { margin-left: auto; }
+  .corner-more { position: relative; flex: none; }
+  .corner-more-btn { display: inline-flex; padding: 5px; color: var(--ink-2); background: var(--panel-2); border: 1px solid var(--hairline); border-radius: var(--r-pill); }
+  .corner-more-btn:hover, .corner-more-btn[aria-expanded="true"] { color: var(--ink); border-color: var(--hairline-2); }
+  .corner-menu { position: absolute; top: calc(100% + 8px); right: 0; width: 320px; }
+  /* the buttons these press stand beside it */
+  .corner-menu .corner-item[data-proxy] { display: none; }
+}
 @media (max-width: 560px) {
   :root { --head-clear: 64px; }
   :root:has(> body.home-page) { --head-clear: 100px; }
@@ -2954,8 +2987,6 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
     color: var(--muted); font-size: 12px; line-height: 18px; white-space: nowrap; }
   .head-round-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .head-round-state { flex: none; }
-  .head-round-state::before { content: "·"; padding: 0 5px; }
-  .head-round-state:empty { display: none; }
   .board-head-actions { position: absolute; top: 0; right: 0; width: 1px; height: 1px; overflow: hidden; visibility: hidden; }
   body:not(.home-page) .round-chips { display: none; }
   body:not(.home-page):not(.page-board) .readonly-banner { margin-top: var(--space-2); margin-right: 44px; }
@@ -2980,23 +3011,8 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
   .corner-more { display: block; }
   .corner-more-btn { right: 8px; margin-right: env(safe-area-inset-right, 0px); cursor: pointer; }
   .corner-more-btn[aria-expanded="true"] { color: var(--ink); border-color: var(--hairline-2); }
-  .corner-menu { position: fixed; z-index: 41; top: 60px; right: 8px; display: flex; flex-direction: column;
-    margin-top: env(safe-area-inset-top, 0px); margin-right: env(safe-area-inset-right, 0px);
-    width: 248px; max-width: calc(100vw - 16px); padding: 4px; pointer-events: auto;
-    background: var(--panel); border: 1px solid var(--hairline); border-radius: var(--r-lg); box-shadow: var(--shadow-2); }
-  .corner-menu[hidden], .corner-menu .corner-item[hidden] { display: none; }
-  .corner-menu .corner-item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; margin: 0;
-    padding: 0 12px; font: inherit; font-size: 14px; font-weight: 500; line-height: 1.3; letter-spacing: 0;
-    text-align: left; color: var(--ink); background: none; border: 0; border-radius: var(--r-md); cursor: pointer; }
-  .corner-menu .corner-item:hover, .corner-menu .corner-item:focus-visible { background: var(--panel-2); }
-  .corner-menu .corner-item:disabled { opacity: 0.5; cursor: default; background: none; }
-  .corner-menu .corner-item svg { flex: none; width: 16px; height: 16px; color: var(--ink-2); }
-  .corner-menu .corner-item[aria-checked="true"], .corner-menu .corner-item[aria-checked="true"] svg { color: var(--accent); }
-  .corner-menu .corner-item[aria-checked="true"]::after { content: "On"; margin-left: auto; font-size: 12px; font-weight: 600; }
-  .corner-item-label { flex: none; }
-  .corner-id-value { min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    color: var(--muted); font: 12px ui-monospace, "SF Mono", Menlo, monospace; }
-  .corner-sep { height: 1px; margin: 4px 8px; background: var(--hairline); }
+  .corner-menu { position: fixed; top: 60px; right: 8px; width: 248px; max-width: calc(100vw - 16px);
+    margin-top: env(safe-area-inset-top, 0px); margin-right: env(safe-area-inset-right, 0px); }
 
   body.home-page .board-head { display: block; margin-bottom: var(--space-3);
     padding: calc(8px + env(safe-area-inset-top, 0px)) 44px var(--space-2); }
