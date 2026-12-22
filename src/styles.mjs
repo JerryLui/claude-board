@@ -1583,15 +1583,16 @@ body:not(.page-board) .round:not(.round-named) > .block[data-unboxed] { margin-b
 .strip-viewing.strip-measuring .strip-shot:not(.strip-shot-current) { display: block; position: absolute; top: 0; left: 0; right: 0; visibility: hidden; }
 .strip-viewing .stage-fold { display: none; }
 .strip-viewing:focus { outline: none; }
-/* The controls stay in the window while any of the strip is: they stick just under the
-   header, over the screen, and leave with the strip's own end. They wear the page's
+/* The controls stay in the window while any of the strip is: they stick right under the
+   header, whose height moves with what it says ('--strip-top', src/ui.mjs), over the screen, and leave with the strip's own end. They wear the page's
    background only while a screen passes behind them (src/ui.mjs's groundStripBars): at rest
    it would cut a flat box out of the light at the top of the page. */
 .strip-bar { display: none; }
 .strip-viewing .strip-bar { display: flex; align-items: center; gap: var(--space-4);
-  position: sticky; top: calc(var(--head-clear) - 6px + env(safe-area-inset-top, 0px)); z-index: 5;
+  position: sticky; top: var(--strip-top, calc(var(--head-clear) - 6px + env(safe-area-inset-top, 0px))); z-index: 5;
   margin-bottom: var(--space-2); padding: var(--space-2) 0; }
-.strip-over .strip-bar { background: var(--bg); }
+/* the shadow is the same ground, up under the header, which fades at its foot */
+.strip-over .strip-bar { background: var(--bg); box-shadow: 0 calc(-1 * var(--space-6)) 0 var(--bg); }
 .strip-nav { flex: none; display: flex; align-items: center; gap: var(--space-2); }
 .strip-step { width: 36px; height: 36px; padding: 0; display: inline-flex; align-items: center; justify-content: center;
   border: 1px solid var(--hairline); border-radius: var(--r-sm); background: var(--panel); color: var(--ink);

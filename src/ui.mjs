@@ -2494,7 +2494,7 @@ export const ui = `
     if (!box || !(box.height > 0)) return;
     var inside = Math.min(Math.max(data.top, 0), box.height);
     var edge = typeof frame.clientTop === 'number' ? frame.clientTop : 0;
-    var clear = headClear() + stripBarHeight(frame);
+    var clear = clearOver(frame);
     var at = box.top + edge + inside;
     var low = typeof window.innerHeight === 'number' ? window.innerHeight - clear : Infinity;
     if (data.scrolled === true && at >= clear && at <= low) return;
@@ -3982,9 +3982,22 @@ export const ui = `
     groundStripBars();
   }
 
+  var STRIP_PAD = 8; // the controls' own padding, and the gap to the screen under them
+
+  /** Where a strip's controls stick: their own padding tucked under the header. On a page that
+   * asks the send bar holds the window's top, and '--head-clear' is its height there. */
+  function stripTop() {
+    var head = document.body.classList.contains('asks-page') ? null : document.querySelector('header.board-head');
+    return head && head.offsetHeight > 0 ? head.offsetHeight - STRIP_PAD : headClear() - 6;
+  }
+
   /** Marks each strip whose controls stand over its screen, stuck under the header. */
   function groundStripBars() {
-    qsa('.strip-viewing').forEach(function (strip) {
+    var strips = qsa('.strip-viewing');
+    if (!strips.length) return;
+    var top = stripTop() + 'px';
+    if (document.body.style.getPropertyValue('--strip-top') !== top) document.body.style.setProperty('--strip-top', top);
+    strips.forEach(function (strip) {
       var bar = strip.querySelector('.strip-bar');
       var row = strip.querySelector('.strip-row');
       if (!bar || !row) return;
@@ -3993,6 +4006,7 @@ export const ui = `
   }
   // Captured, since in Show the strip scrolls inside its own block, not the window.
   document.addEventListener('scroll', groundStripBars, { capture: true, passive: true });
+  window.addEventListener('resize', groundStripBars);
 
   function showStripShot(strip, at) {
     var count = qsa('.strip-shot', strip).length;
@@ -4008,18 +4022,18 @@ export const ui = `
   function showStripTop(strip) {
     var row = strip.querySelector('.strip-row');
     if (!row || typeof window.scrollTo !== 'function') return;
-    var clear = headClear() + stripBarHeight(strip);
+    var clear = clearOver(strip);
     var top = row.getBoundingClientRect().top;
     if (top < clear) scrollBoardSo(top, clear, 'instant');
   }
 
-  /** How much of the window under the header a strip's stuck controls take from
-   * what is inside that strip; 0 for anything outside one. */
-  function stripBarHeight(el) {
+  /** How far under the window's top 'el' has to land to be clear of the header, and inside a
+   * strip of that strip's stuck controls. */
+  function clearOver(el) {
     var strip = el.closest('.strip-viewing');
     var bar = strip && strip.querySelector('.strip-bar');
     var box = bar && bar.getBoundingClientRect();
-    return box && box.height > 0 ? box.height : 0;
+    return box && box.height > 0 ? stripTop() + box.height + STRIP_PAD : headClear();
   }
 
   function stripJumpsScroll(block) {
@@ -4097,7 +4111,7 @@ export const ui = `
     strip: {
       at: function (el) { return stripView(el).at; },
       show: showStripShot,
-      clear: function (el) { return headClear() + stripBarHeight(el); },
+      clear: clearOver,
     },
     post: postToStage,
     wired: isWiredStage,
