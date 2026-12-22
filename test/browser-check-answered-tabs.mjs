@@ -12,7 +12,7 @@
 // - on a stream worker that ended (closed over DevTools, as a crash ends it) before the
 //   round is sent, which leaves every tab of that browser on a dead port;
 // - on a stream worker that ended after a daemon update took its script away, so Chrome
-//   fails to load a fresh one and the tab opens a stream of its own;
+//   fails to load a fresh one, telling the tab or not, and the tab opens a stream of its own;
 // - an older round, its wait already lapsed, sent after a newer round exists.
 //
 // Each away tab, once it reads answered, shows the round as the tab that sent it does: the

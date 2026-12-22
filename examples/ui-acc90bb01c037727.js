@@ -10236,7 +10236,7 @@
   if (!opts.worker || typeof Shared !== 'function') return new EventSource(opts.fallback);
   var listeners = {};
   var port = null;
-  // The stream of its own a tab opens once its worker's script will not load.
+  // The stream of its own a tab opens once no worker answers it.
   var own = null;
   // Hellos and beats said on this port, and the worker's answers heard on it: the worker
   // answers each, in order, so `answered` past n means the n-th one was answered.
@@ -10277,7 +10277,8 @@
   }
   function ownStream() {
     if (own) return;
-    try { port.close(); } catch (e) { /* already gone */ }
+    // Goodbye first: a worker only slow to start would hold this tab as a second Watcher.
+    try { port.postMessage({ type: 'bye', tab: tab }); port.close(); } catch (e) { /* already gone */ }
     own = new EventSource(opts.fallback);
     for (var name in listeners) listeners[name].forEach(function (fn) { own.addEventListener(name, fn); });
   }
@@ -10294,11 +10295,14 @@
   function hello() { say('hello'); }
   // The same URL and name start a fresh worker once the old one is gone, and its hello
   // registers this tab there: the tab hears 'open' and re-reads what it missed. A worker
-  // that was only slow is the same worker again, and takes the tab back.
+  // that was only slow is the same worker again, and takes the tab back. One that answers
+  // nothing in two seconds never started.
   function reopen() {
     try { port.close(); } catch (e) { /* already gone */ }
-    if (connect()) hello();
-    else ownStream();
+    if (!connect()) { ownStream(); return; }
+    hello();
+    var asked = port;
+    setTimeout(function () { if (port === asked && !answered) ownStream(); }, 2000);
   }
   // The worker waits on this lock to learn the tab is gone, so the tab holds it before it
   // says hello: a worker asking first would be granted it and drop the tab at once.
