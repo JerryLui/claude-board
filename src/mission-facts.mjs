@@ -5,7 +5,7 @@
 // after `HANG_OUTCOMES` and src/track-bar.mjs's kit, whose `esc` it takes), as that kit does.
 
 /** What a mission's state (its view's `view`) is called. */
-export const STATE_WORDS = {
+const STATE_WORDS = {
   'needs-you': 'Waits on you', working: 'Agent is on it', waiting: 'Waiting', queued: 'Queued', parked: 'Parked', stalled: 'Stalled', released: 'Finished',
 };
 

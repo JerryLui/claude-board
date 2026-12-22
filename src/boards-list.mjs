@@ -4,7 +4,7 @@
 
 import path from 'node:path';
 import { roundIsAwaited } from './badge.mjs';
-import { STATE_WORDS, stateWord } from './mission-facts.mjs';
+import { stateWord } from './mission-facts.mjs';
 import { missionPages, openingRound } from './mission-pages.mjs';
 import { missionEndedAt } from './store.mjs';
 import { dayOf, esc as escAttr, esc as escHtml, pageLink, trackHref } from './track-bar.mjs';
@@ -20,20 +20,24 @@ const stamp = b => (typeof b?.updatedAt === 'string' ? b.updatedAt : '');
 
 const newestFirst = (a, b) => b.activeAt.localeCompare(a.activeAt);
 
+const lastEndedFirst = (a, b) => (Date.parse(b.endedAt) || 0) - (Date.parse(a.endedAt) || 0);
+
 const GROUPS = [
   { key: 'waiting', label: 'Waiting on you' },
   { key: 'open', label: 'Open missions' },
-  { key: 'finished', label: 'Finished missions', order: (a, b) => (Date.parse(b.finishedAt) || 0) - (Date.parse(a.finishedAt) || 0) },
+  { key: 'finished', label: 'Finished missions', order: lastEndedFirst },
+  { key: 'retired', label: 'Retired missions', order: lastEndedFirst },
   { key: 'boards', label: 'Boards outside a mission' },
 ];
 
-function finishedAt(m) {
+function endedAt(m) {
   const ended = missionEndedAt(m);
   return (m.state === 'released' && m.releasedAt) || (Number.isFinite(ended) ? new Date(ended).toISOString() : m.updatedAt);
 }
 
-/** Mission `m`'s line. `view` is its entry in the overview Flow draws, so a mission is
- * finished here exactly when Flow leaves it out: no entry, or one that reads released. One with
+/** Mission `m`'s line. `view` is its entry in the overview Flow draws, so a mission has
+ * ended here exactly when Flow leaves it out: no entry, or one that reads released. It ended
+ * finished, or retired where it was retired without a release (`stateWord`). One with
  * a question an agent still waits on waits on the PM all the same, as Flow's On you has it
  * (src/topbar.mjs `onPm`), unless it is retired. */
 function missionLine(m, view, boards) {
@@ -42,17 +46,17 @@ function missionLine(m, view, boards) {
   const off = !view || view.view === 'released';
   const retired = Number.isFinite(Date.parse(m.retiredAt));
   const owed = !off ? openingRound(view, pages) : retired ? null : rounds.find(r => r.awaited) ?? null;
-  const finished = off && !owed;
-  const state = finished ? 'finished' : off ? 'needs-you' : view.view;
+  const ended = !off || owed ? null : retired && m.state !== 'released' ? 'retired' : 'finished';
+  const state = ended ?? (off ? 'needs-you' : view.view);
   return {
     kind: 'mission',
-    group: finished ? 'finished' : state === 'needs-you' ? 'waiting' : 'open',
+    group: ended ?? (state === 'needs-you' ? 'waiting' : 'open'),
     key: m.key,
     title: m.title || m.key,
     href: owed ? owed.href : trackHref(m.key),
     state,
-    word: off ? STATE_WORDS[state] : stateWord(view),
-    finishedAt: finished ? finishedAt(m) : null,
+    word: stateWord(ended ? { view: ended === 'finished' ? 'released' : 'waiting', retired } : off ? { view: state } : view),
+    endedAt: ended && endedAt(m),
     activeAt: boards.reduce((max, b) => (stamp(b) > max ? stamp(b) : max), '') || String(m.updatedAt ?? ''),
     go,
     landing: landings.at(-1) ?? null,
@@ -185,9 +189,9 @@ function missionHtml(line, q, now) {
     go && pageLink('go', go.href, 'Go page', go.title),
     landing && pageLink('landing', landing.href, landings > 1 ? `Latest of ${landings} landings` : 'Landing', landing.title, landings),
   ].filter(Boolean).join('');
-  const day = dayOf(line.finishedAt, now);
-  const state = line.state === 'finished'
-    ? `${STATE_WORDS.released}${day ? ` <time datetime="${escAttr(line.finishedAt)}">${day}</time>` : ''}`
+  const day = dayOf(line.endedAt, now);
+  const state = line.endedAt
+    ? `${line.word}${day ? ` <time datetime="${escAttr(line.endedAt)}">${day}</time>` : ''}`
     : line.word || escHtml(line.state);
   const sub = line.match ? matchHtml(line, q, now)
     : round?.title && round.title !== line.title

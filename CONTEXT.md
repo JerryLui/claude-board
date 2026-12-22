@@ -386,10 +386,10 @@ the board. Unlike an Unattended session, which must not post at all. _Avoid_: he
 the refusal), detached, bot.
 
 **Boards view**: the list of every Mission, finished ones too, a line each however many boards it
-links, and of every board outside one, at `/boards`, in four groups: Waiting on you, Open missions,
-Finished missions, Boards outside a mission. Its search finds a Mission, a Go page or a Landing by
-name, and what was asked, answered or commented. A Mission is finished here exactly when Flow leaves
-it out, unless an agent still waits on a question of its board. _Avoid_: index, index page, archive.
+links, and of every board outside one, at `/boards`, in five groups: Waiting on you, Open missions,
+Finished missions, Retired missions, Boards outside a mission. Its search finds a Mission, a Go page or a Landing by
+name, and what was asked, answered or commented. A Mission has ended here exactly when Flow leaves
+it out, finished or, without a release, retired, unless an agent still waits on a question of its board. _Avoid_: index, index page, archive.
 
 **Top bar**: the board page's own header on Flow, the Boards view and a Front page: the switch
 between Flow and Boards, how many things are on the person, and how many Missions an agent works on
