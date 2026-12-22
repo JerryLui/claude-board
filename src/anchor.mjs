@@ -856,7 +856,7 @@ function bodyRootChildren(root) {
 const CHROME_CLASSES = new Set([
   'block-kicker', 'context-tools', 'fold-toggle', 'comment-btn', 'comment-form', 'comment-target',
   'comment-list', 'pin-layer', 'anchor-pin', 'mode-toggle', 'compare-label',
-  'round-label', 'html-stage', 'card-head', 'card-summary', 'card-details',
+  'round-label', 'html-stage', 'card-head', 'card-summary', 'card-details', 'copy-btn',
 ]);
 
 /** Ancestor-or-self chrome test, mirroring src/ui.mjs's `isAnchorChrome`

@@ -17,6 +17,7 @@ import { STYLE_ASSET } from './assets.mjs';
 import { themeBootScript, themeToggle } from './theme.mjs';
 import { BLANK_ICON, commentAndThemeItems, commentModeToggle, cornerMenu, cornerItem } from './render.mjs';
 import { trackDocWidth, wireCornerMenu, HOME_STORAGE_KEY } from './ui.mjs';
+import { copyText } from './copy.mjs';
 import { roundIsAwaited } from './badge.mjs';
 import { HANG_OUTCOMES } from './missions.mjs';
 import { makeTrackStops, trackStopsScript } from './track-bar.mjs';
@@ -1961,6 +1962,7 @@ initIndexStream();
   + '\n' + flowParts.toString() + '\n' + flowScript
   + '\n' + trackPageParts.toString() + '\n' + trackPageScript + missionViewsScript
   + '\n' + trackDocWidth.toString() + '\ntrackDocWidth();\n'
+  + '\nvar copyText = ' + copyText.toString() + ';'
   + '\nvar wireCornerMenu = ' + wireCornerMenu.toString() + ';\nwireCornerMenu(onCornerMenuOpen);\n'
   + '\nvar HOME_STORAGE_KEY = ' + JSON.stringify(HOME_STORAGE_KEY) + ';\n' + rememberHomeView.toString() + '\nrememberHomeView();\n';
 

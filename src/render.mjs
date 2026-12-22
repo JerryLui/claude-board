@@ -45,6 +45,7 @@ import { ROUND_DOWNLOAD_BUTTON, HEAD_DOWNLOAD_BUTTON, MENU_DOWNLOAD_BUTTON, STAG
 import { MAX_IMAGE_BYTES, megabytes } from './post-limit.mjs';
 import { IMAGE_NAME } from './images.mjs';
 import { themeBootScript, themeToggle } from './theme.mjs';
+import { withCopyButtons } from './copy.mjs';
 import { trackBar, trackLine, holderChip, trackHref } from './track-bar.mjs';
 import { resolveComments, stripDaemonOnly } from './board.mjs';
 import { buildSteps, stepsToPath, pathToSteps, resolveSteps, videoIdentity, videoSecond } from './anchor.mjs';
@@ -274,7 +275,8 @@ function commentButton(blockId) {
 
 // --- the titled card -----------------------------------------------------------
 //
-// Every block is a card in one look: a head row holding the title and, at the
+// Every block opens in one look, and is a card unless it holds a picture ("one box
+// round a picture", below): a head row holding the title and, at the
 // card's own right edge, the status chip; then an optional short summary, the
 // content, and the folds. No block names its own type: the MARKDOWN, HTML STAGE,
 // COMPARE, MERMAID and question-kind captions this replaced said nothing the card
@@ -320,7 +322,7 @@ function blockCardHead(block, tools = '', lead = '') {
 }
 
 function cardSummary(block) {
-  return block.summaryHtml ? `<div class="card-summary md-content">${block.summaryHtml}</div>` : '';
+  return block.summaryHtml ? `<div class="card-summary md-content">${withCopyButtons(block.summaryHtml)}</div>` : '';
 }
 
 /** `details`, closed, under the content. A native disclosure, so it opens in a
@@ -328,7 +330,7 @@ function cardSummary(block) {
 function cardDetails(block) {
   if (!block.detailsHtml) return '';
   const label = typeof block.detailsLabel === 'string' && block.detailsLabel.trim() ? block.detailsLabel : 'Details';
-  return `<details class="card-details"><summary>${escHtml(label)}</summary><div class="md-content">${block.detailsHtml}</div></details>`;
+  return `<details class="card-details"><summary>${escHtml(label)}</summary><div class="md-content">${withCopyButtons(block.detailsHtml)}</div></details>`;
 }
 
 /** A markdown body's opening heading, lifted out to be the card's title:
@@ -608,7 +610,7 @@ function renderMarkdownBlock(block) {
   return `
 <section class="block markdown-block${fold.itemClass}" data-block-id="${escAttr(block.id)}" data-block-kind="markdown">
   ${head}${cardSummary(block)}
-  <div class="md-content${fold.bodyClass}"${fold.bodyId}>${lifted ? lifted.rest : block.html}</div>${fold.control}
+  <div class="md-content${fold.bodyClass}"${fold.bodyId}>${withCopyButtons(lifted ? lifted.rest : block.html)}</div>${fold.control}
   ${cardDetails(block)}
 </section>`;
 }
@@ -622,24 +624,26 @@ function renderMarkdownBlock(block) {
  * URL, otherwise as a small preformatted snippet. No markdown/code rendering here —
  * a preview is a glance, not a second content block. */
 function renderOptionPreview(preview) {
+  const image = previewImage(preview);
+  return image
+    ? `<img class="opt-preview opt-preview-img" src="${escAttr(image)}" alt="">`
+    : `<pre class="opt-preview opt-preview-code">${escHtml(preview)}</pre>`;
+}
+
+/** The image URL a preview is, or null for a snippet. What is emitted is the string that
+ * was vetted, not the raw one -- same discipline as stripUrlControls in src/markdown.mjs. */
+function previewImage(preview) {
   const trimmed = String(preview ?? '').trim();
   // Parsed, not pattern-matched, and not by accident: an extension sniff written
   // as a regex (`^https?://\S+\.(png|...)(\?\S*)?$`) backtracks quadratically on a
   // crafted `.png?`-repeated string -- ~46s at 400KB, re-paid on every read, since
   // the board is persisted after the render. URL parsing is linear and answers the
   // same question.
-  let looksLikeImage = false;
   try {
     const u = new URL(trimmed);
-    looksLikeImage = (u.protocol === 'http:' || u.protocol === 'https:')
-      && /\.(png|jpe?g|gif|webp|svg)$/i.test(u.pathname);
-  } catch { /* not a URL: render as a snippet, same as before */ }
-  if (looksLikeImage) {
-    // The emitted src is the string that was vetted, not the raw one -- same
-    // discipline as stripUrlControls in src/markdown.mjs.
-    return `<img class="opt-preview opt-preview-img" src="${escAttr(trimmed)}" alt="">`;
-  }
-  return `<pre class="opt-preview opt-preview-code">${escHtml(preview)}</pre>`;
+    if ((u.protocol === 'http:' || u.protocol === 'https:') && /\.(png|jpe?g|gif|webp|svg)$/i.test(u.pathname)) return trimmed;
+  } catch { /* not a URL: a snippet */ }
+  return null;
 }
 
 function renderOptionBody(opt) {
@@ -781,7 +785,8 @@ function renderVariantOption(opt, isSelected, board, commentsByBlock, historical
     ? renderBlock(opt.block, board, commentsByBlock, historical, false, false)
     : '<p class="unsupported-widget">no content</p>';
   const stageModifier = opt.block && opt.block.kind === 'html' ? ' variant-card--stage' : '';
-  return `<div class="variant-card choice-variant${stageModifier}${isSelected ? ' selected' : ''}" role="button" tabindex="${historical ? '-1' : '0'}"${historical ? ' aria-disabled="true"' : ''} data-question-id="${escAttr(questionId)}" data-choice="${escAttr(opt.label)}">
+  const unboxed = holdsStage(opt.block) ? ' data-unboxed' : '';
+  return `<div class="variant-card choice-variant${stageModifier}${isSelected ? ' selected' : ''}" role="button" tabindex="${historical ? '-1' : '0'}"${historical ? ' aria-disabled="true"' : ''}${unboxed} data-question-id="${escAttr(questionId)}" data-choice="${escAttr(opt.label)}">
     <div class="variant-label">
       <span class="opt-label">${escHtml(opt.label)}</span>
       ${opt.description ? `<span class="opt-desc">${escHtml(opt.description)}</span>` : ''}
@@ -816,6 +821,36 @@ function renderWidget(block, answer, historical, board, commentsByBlock) {
     // widget is recoverable; a silent fallback is not" reasoning -- loud, at
     // the one place that can name which widget's case is missing.
     default: throw new Error(`renderWidget: no render case for widget ${JSON.stringify(block.widget)}`);
+  }
+}
+
+// --- one box round a picture ----------------------------------------------------
+//
+// A picture stands in one drawn box, the one nearest it. An embedded page brings its own,
+// the hairline on its frame, so nothing round it draws another; a diagram, an image and an
+// option's preview have none, so the first card or panel round them is it. `html` and
+// `strip` blocks are always unboxed, by their class; anything else that would be a second
+// box is marked `data-unboxed` here, and src/styles.mjs takes its look off.
+
+/** A page drawn in its own frame, here or on a compare side. */
+function holdsStage(block) {
+  if (!block) return false;
+  if (block.kind === 'compare') return [block.left, block.right].some(side => holdsStage(side && side.block));
+  return block.kind === 'html' && !block.error;
+}
+
+const PICTURE_IN_PROSE = /<img |<pre class="mermaid">/;
+
+/** Anything a reader looks at as a picture: a framed page, a diagram, an image. */
+function holdsPicture(block) {
+  if (!block || block.error) return false;
+  switch (block.kind) {
+    case 'html': case 'mermaid': return true;
+    case 'markdown': return PICTURE_IN_PROSE.test(block.html || '');
+    case 'compare': return [block.left, block.right].some(side => holdsPicture(side && side.block));
+    case 'question': return (block.context || []).some(holdsPicture)
+      || (block.options || []).some(opt => holdsPicture(opt && opt.block) || !!previewImage(opt && opt.preview));
+    default: return false;
   }
 }
 
@@ -876,7 +911,7 @@ function renderContextInner(block, board, commentsByBlock, historical, fold = NO
       // decided by renderContextItem, which needs the same answer for the
       // item's own state class and for the control under this body. `body` is
       // the markdown with its opening heading lifted into the item's head.
-      return block.error ? resolveErrorNote(block) : `<div class="md-content${fold.bodyClass}"${fold.bodyId}>${body}</div>`;
+      return block.error ? resolveErrorNote(block) : `<div class="md-content${fold.bodyClass}"${fold.bodyId}>${withCopyButtons(body)}</div>`;
     case 'code': {
       // The panel drops the CARD, never the excerpt's provenance (ADR.md entry
       // 110). So a code item renders through the code block's OWN body --
@@ -1038,7 +1073,9 @@ function renderQuestionBlock(block, board, commentsByBlock, historical) {
   const stagey = questionCarriesStage(block);
   const items = contextItems.map(c => renderContextItem(c, board, commentsByBlock, historical)).join('');
   const proseContextHtml = stagey && contextItems.length ? `<div class="question-context-prose">${items}</div>` : '';
-  const panelContextHtml = !stagey && contextItems.length ? `<div class="question-context">${items}</div>` : '';
+  // A question asked inside another's context keeps its own box round its picture.
+  const panelUnboxed = contextItems.some(c => c.kind === 'question' && holdsPicture(c)) ? ' data-unboxed' : '';
+  const panelContextHtml = !stagey && contextItems.length ? `<div class="question-context"${panelUnboxed}>${items}</div>` : '';
   // Rendered to HTML at post time by src/board.mjs (`explainerHtml`), the same
   // way a by-value markdown block is: render.mjs cannot reach src/markdown.mjs
   // without closing a second import cycle. Absent on a question that carries no
@@ -1055,14 +1092,14 @@ function renderQuestionBlock(block, board, commentsByBlock, historical) {
   // title.
   const explainerFold = block.explainerHtml ? foldParts(block.explainer, `${block.id}-explainer`) : NO_FOLD;
   const explainerHtml = block.explainerHtml
-    ? `<div class="question-explainer md-content${explainerFold.bodyClass}"${explainerFold.bodyId}>${block.explainerHtml}</div>${explainerFold.control}`
+    ? `<div class="question-explainer md-content${explainerFold.bodyClass}"${explainerFold.bodyId}>${withCopyButtons(block.explainerHtml)}</div>${explainerFold.control}`
     : '';
   const picks = PICKS_LINE[block.widget] ? `<p class="question-picks">${PICKS_LINE[block.widget]}</p>` : '';
   // From 1440px a question takes the options-and-context halves (ADR 138) unless
   // its options are rendered variants or its context carries a stage.
   const split = block.widget !== 'choose-between-rendered-variants' && !proseContextHtml ? ' question-split' : '';
   return `
-<section class="block question-block${split}" data-block-id="${escAttr(block.id)}" data-block-kind="question" data-widget="${escAttr(block.widget)}">
+<section class="block question-block${split}" data-block-id="${escAttr(block.id)}" data-block-kind="question" data-widget="${escAttr(block.widget)}"${holdsPicture(block) ? ' data-unboxed' : ''}>
   <div class="question-head${explainerFold.itemClass}">
     <div class="card-head"><p class="question-prompt card-title">${escHtml(block.prompt)}</p>${answerChip(status)}</div>
     ${picks}
@@ -1340,7 +1377,10 @@ function highlightRows(text, grammar) {
   for (const [leafText, cls] of leaves) {
     const parts = leafText.split('\n');
     for (let i = 0; i < parts.length; i++) {
-      if (parts[i]) buf += cls ? `<span class="${cls}">${escHtml(parts[i])}</span>` : escHtml(parts[i]);
+      // A page's parser turns a raw carriage return into a newline, so a file that ends its
+      // lines on both would be copied without it.
+      const part = escHtml(parts[i]).replace(/\r/g, '&#13;');
+      if (parts[i]) buf += cls ? `<span class="${cls}">${part}</span>` : part;
       if (i < parts.length - 1) { rows.push(buf); buf = ''; }
     }
   }
@@ -1690,7 +1730,7 @@ function codeBody(block) {
   // by specificity alone (src/styles.mjs) -- syntax colour "drops to --code-ink"
   // for a diff block specifically, never for an ordinary highlighted one.
   const codeClass = isDiff ? ' class="code-diff"' : '';
-  return `<pre><code${codeClass}>${numbered}${trailingNewline ? '\n' : ''}</code></pre>`;
+  return withCopyButtons(`<pre><code${codeClass}>${numbered}${trailingNewline ? '\n' : ''}</code></pre>`);
 }
 
 // --- the stage postMessage channel ------------------------------------
@@ -3369,7 +3409,7 @@ function renderCompareSide(side, board, commentsByBlock, historical, folds = tru
     : block.kind === 'mermaid' ? renderMermaidBlock(block, board, commentsByBlock, historical, label)
     : renderBlock(block, board, commentsByBlock, historical, false, folds);
   const labelInHead = block && (block.kind === 'html' || block.kind === 'mermaid');
-  return `<div class="compare-side">
+  return `<div class="compare-side"${holdsStage(block) ? ' data-unboxed' : ''}>
     ${labelInHead ? body : `${label}
     ${body}`}
   </div>`;
@@ -3399,7 +3439,7 @@ function renderCompareSide(side, board, commentsByBlock, historical, folds = tru
  * variant option's card keeps its stages clipped there too. */
 function renderCompareBlock(block, board, commentsByBlock, historical, folds = true) {
   return `
-<section class="block compare-block" data-block-id="${escAttr(block.id)}" data-block-kind="compare">
+<section class="block compare-block" data-block-id="${escAttr(block.id)}" data-block-kind="compare"${holdsPicture(block) ? ' data-unboxed' : ''}>
   ${blockCardHead(block)}
   <div class="compare-grid">
     ${renderCompareSide(block.left, board, commentsByBlock, historical, folds)}
@@ -3409,11 +3449,11 @@ function renderCompareBlock(block, board, commentsByBlock, historical, folds = t
 </section>`;
 }
 
-function renderStripShot(shot, n, board, commentsByBlock, historical, nav = '') {
-  const title = `${nav}<span class="strip-shot-title">${escHtml(shot.title)}</span>`;
+function renderStripShot(shot, n, board, commentsByBlock, historical) {
+  const title = `<span class="strip-shot-title">${escHtml(shot.title)}</span>`;
   const after = shot.after ? renderHtmlBlock(shot.after, board, commentsByBlock, historical, false, true, title) : '';
   const note = shot.summaryHtml
-    ? `<details class="card-details strip-note"><summary>Note</summary><div class="md-content">${shot.summaryHtml}</div></details>`
+    ? `<details class="card-details strip-note"><summary>Note</summary><div class="md-content">${withCopyButtons(shot.summaryHtml)}</div></details>`
     : '';
   const before = shot.before
     ? `<details class="strip-before"><summary>Before</summary>${renderHtmlBlock(shot.before, board, commentsByBlock, historical, false, true, '')}</details>`
@@ -3428,15 +3468,16 @@ function renderStripJump(shot, n, boardId) {
 
 const STRIP_NAV = `<span class="strip-nav"><button type="button" class="strip-step" data-strip-step="-1" aria-label="Previous screen">\u2039</button><span class="strip-at" aria-live="polite"></span><button type="button" class="strip-step" data-strip-step="1" aria-label="Next screen">\u203A</button></span>`;
 
+/** The controls stand in one bar ahead of the screens, a child of the strip itself, so it
+ * sticks under the header for as long as any of the strip is in the window. */
 function renderStripBlock(block, board, commentsByBlock, historical) {
   const shots = block.shots || [];
   const count = `<span class="strip-count">${shots.length} ${shots.length === 1 ? 'screen' : 'screens'}</span>`;
-  const pictures = shots.some(shot => typeof shot.thumb === 'string');
   return `
 <section class="block strip-block" data-block-id="${escAttr(block.id)}" data-block-kind="strip">
   ${cardHead(cardTitle(block.title), count, statusChip(block.status))}${cardSummary(block)}
-  <div class="strip-row" role="list">${shots.map((shot, i) => renderStripShot(shot, i + 1, board, commentsByBlock, historical, i === 0 ? STRIP_NAV : '')).join('')}</div>
-  <div class="strip-jumps${pictures ? ' strip-jumps-pictures' : ''}" role="group" aria-label="Screens">${shots.map((shot, i) => renderStripJump(shot, i + 1, board.id)).join('')}</div>
+  <div class="strip-bar">${STRIP_NAV}<div class="strip-jumps" role="group" aria-label="Screens">${shots.map((shot, i) => renderStripJump(shot, i + 1, board.id)).join('')}</div></div>
+  <div class="strip-row" role="list">${shots.map((shot, i) => renderStripShot(shot, i + 1, board, commentsByBlock, historical)).join('')}</div>
   ${cardDetails(block)}
 </section>`;
 }

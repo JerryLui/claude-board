@@ -491,7 +491,10 @@
    * new read-only affordance is one edit, not two that drift apart silently. */
   function staysLive(el) {
     return !!(el.classList && (el.classList.contains('pull-out') || el.classList.contains('fold-toggle')))
-      || isStageFoldToggle(el) || isCornerControl(el) || isStripControl(el);
+      || isStageFoldToggle(el) || isCornerControl(el) || isStripControl(el) || isCopyControl(el);
+  }
+  function isCopyControl(el) {
+    return !!(el.classList && el.classList.contains('copy-btn'));
   }
   function isStripControl(el) {
     return !!(el.classList && (el.classList.contains('strip-step') || el.classList.contains('strip-jump')));
@@ -1614,7 +1617,7 @@
    *   - A strip's screen in the viewer never folds, fits up to
    *     STAGE_TRAVEL_CAP and keeps the opened mark it carries. Each move of
    *     its box is held against its own echo, the box standing still while
-   *     the mock answers it (judgeStageEdge), in the viewer and stacked.
+   *     the mock answers it (judgeStageEdge).
    *   - Whatever box those rules leave, the block is marked '.stage-scrolls'
    *     while the report is taller than it (markStageScrolls). */
   function applyStageHeight(frame) {
@@ -1632,7 +1635,7 @@
   function fitStageBox(frame, block) {
     var reported = frame.__cbStageContentH;
     var want = reported + judgeStageEdge(frame);
-    var whole = !!frame.closest('.strip-shot') && stripViewerShown();
+    var whole = !!frame.closest('.strip-shot');
     var opened = block.classList.contains('stage-opened');
     if (whole) frame.__cbStageOpenBox = 0;
     if (opened && !whole) {
@@ -2326,6 +2329,47 @@
 };
   trackDocWidth();
 
+  var copyText = function copyText(text, host, done) {
+  var clip = typeof navigator !== 'undefined' && navigator.clipboard;
+  if (clip && clip.writeText) {
+    clip.writeText(text).then(function () { done(true); }, function () { done(false); });
+    return;
+  }
+  var focused = document.activeElement;
+  var field = document.createElement('textarea');
+  field.value = text;
+  field.setAttribute('readonly', '');
+  field.style.position = 'fixed';
+  field.style.opacity = '0';
+  host.appendChild(field);
+  field.select();
+  var ok = false;
+  try { ok = !!document.execCommand('copy'); } catch (e) { ok = false; }
+  field.remove();
+  if (focused && focused.focus) focused.focus({ preventScroll: true });
+  done(ok);
+};
+  var wireCopyButtons = function wireCopyButtons() {
+  document.addEventListener('click', function (ev) {
+    var btn = ev.target && ev.target.closest ? ev.target.closest('.copy-btn') : null;
+    var box = btn && btn.closest('.code-copy');
+    var code = box && box.querySelector('code');
+    if (!code) return;
+    copyText(code.textContent, box, function (ok) {
+      btn.setAttribute('data-copied', ok ? 'yes' : 'no');
+      btn.setAttribute('aria-label', ok ? 'Copied' : 'Could not copy');
+      btn.setAttribute('title', ok ? 'Copied' : 'Could not copy: select the text instead');
+      clearTimeout(btn.__cbCopied);
+      btn.__cbCopied = setTimeout(function () {
+        btn.removeAttribute('data-copied');
+        btn.setAttribute('aria-label', 'Copy this code');
+        btn.setAttribute('title', 'Copy');
+      }, 1500);
+    });
+  });
+};
+  wireCopyButtons();
+
   var wireCornerMenu = function wireCornerMenu(onOpen) {
   var btn = document.querySelector('button.corner-more-btn');
   var menu = document.querySelector('div.corner-menu');
@@ -2374,20 +2418,6 @@
     label.textContent = 'Copied';
     setTimeout(function () { label.textContent = was; }, 1200);
   }
-  function copy(text, item) {
-    var clip = typeof navigator !== 'undefined' && navigator.clipboard;
-    if (clip && clip.writeText) { clip.writeText(text).then(function () { copied(item); }, function () {}); return; }
-    var field = document.createElement('textarea');
-    field.value = text;
-    field.setAttribute('readonly', '');
-    field.style.position = 'fixed';
-    field.style.opacity = '0';
-    menu.appendChild(field);
-    field.select();
-    try { if (document.execCommand('copy')) copied(item); } catch (e) { /* the id stays readable in the item */ }
-    field.remove();
-    item.focus();
-  }
   btn.addEventListener('click', function () { setOpen(menu.hidden, menu.hidden ? 'first' : null); });
   btn.addEventListener('keydown', function (ev) {
     if (ev.key !== 'ArrowDown' && ev.key !== 'ArrowUp') return;
@@ -2409,7 +2439,8 @@
     var proxy = item.getAttribute('data-proxy');
     var target = proxy && document.querySelector(proxy);
     if (target) { target.click(); sync(); }
-    if (item.hasAttribute('data-copy')) copy(item.getAttribute('data-copy'), item);
+    // Refused, the id stays readable in the item.
+    if (item.hasAttribute('data-copy')) copyText(item.getAttribute('data-copy'), menu, function (ok) { if (ok) copied(item); });
     if (!item.hasAttribute('data-keep-open')) setOpen(false, true);
   });
   menu.parentElement.addEventListener('focusout', function (ev) {
@@ -2564,7 +2595,7 @@
     if (!box || !(box.height > 0)) return;
     var inside = Math.min(Math.max(data.top, 0), box.height);
     var edge = typeof frame.clientTop === 'number' ? frame.clientTop : 0;
-    var clear = headClear();
+    var clear = headClear() + stripBarHeight(frame);
     var at = box.top + edge + inside;
     var low = typeof window.innerHeight === 'number' ? window.innerHeight - clear : Infinity;
     if (data.scrolled === true && at >= clear && at <= low) return;
@@ -4102,7 +4133,7 @@
   // the whole bar, not just its button, so a click beside the pill mints
   // nothing either. It sits in an html block, whose 'dom' anchors resolve
   // through the iframe's document, where nothing of the bar exists.
-  var ANCHOR_CHROME_SELECTOR = '.card-head, .card-summary, .card-details, .context-tools, .fold-toggle, .pull-out, .comment-btn, .comment-form, .comment-target, '
+  var ANCHOR_CHROME_SELECTOR = '.card-head, .card-summary, .card-details, .context-tools, .fold-toggle, .copy-btn, .pull-out, .comment-btn, .comment-form, .comment-target, '
     + '.comment-list, .page-comments, .pin-layer, .anchor-pin, .mode-toggle, .compare-label, .variant-label, .round-label, '
     + 'pre.mermaid, .html-stage, .stage-wrap, .diagram-lens'
     + ', .stage-fold';
@@ -4368,8 +4399,7 @@
     });
   }
 
-  // --- the strip's viewer: one screen at a time over a wide window, its jump
-  // row under it. The screen on show and the screens opened are this tab's,
+  // --- the strip's viewer: one screen at a time, its controls over it. The screen on show and the screens opened are this tab's,
   // kept by the strip's block id so a push that redraws the strip keeps them. ---
 
   var stripViews = {};
@@ -4378,10 +4408,6 @@
     var id = strip.getAttribute('data-block-id');
     if (!stripViews[id]) stripViews[id] = { at: 0, seen: {} };
     return stripViews[id];
-  }
-
-  function stripViewerShown() {
-    return !(narrowWindow && narrowWindow.matches);
   }
 
   /** Tell a live stage whether the board draws it whole, so it raises no
@@ -4395,25 +4421,16 @@
     postToStage(frame, { type: 'fit', whole: whole });
   }
 
-  /** Drawn whole: a strip's screen in the viewer, which fits it at any height,
-   * or a stage whose box shows all of its latest report, fitted or opened,
-   * the phone's stacked screens among them. A folded stage, one clipped at
+  /** Drawn whole: a strip's screen, which the viewer fits at any height, or a
+   * stage whose box shows all of its latest report, fitted or opened. A folded
+   * stage, one clipped at
    * the cap or opened short of its mock, and a page board's full-window
    * stage, scroll inside and keep their own scrollbar. */
   function stageDrawnWhole(frame) {
-    if (frame.closest('.strip-shot') && stripViewerShown()) return true;
+    if (frame.closest('.strip-shot')) return true;
     var block = frame.closest('.html-block');
     if (!block || !(frame.__cbStageContentH > 0) || isPageStage(frame)) return false;
     return !block.classList.contains('stage-folded') && !block.classList.contains('stage-scrolls');
-  }
-
-  if (narrowWindow && narrowWindow.addEventListener) {
-    narrowWindow.addEventListener('change', function () {
-      qsa('.strip-shot iframe.html-stage').forEach(function (frame) {
-        tellStageFit(frame);
-        scheduleStageHeight(frame);
-      });
-    });
   }
 
   function commentCountsByBlock() {
@@ -4438,7 +4455,6 @@
     view.at = Math.min(view.at, shots.length - 1);
     view.seen[view.at] = true;
     shots.forEach(function (shot, i) { shot.classList.toggle('strip-shot-current', i === view.at); });
-    placeStripNav(strip, shots[view.at]);
     var at = strip.querySelector('.strip-at');
     if (at) at.textContent = (view.at + 1) + ' of ' + shots.length;
     qsa('.strip-jump', strip).forEach(function (jump, i) {
@@ -4457,16 +4473,6 @@
     });
   }
 
-  function placeStripNav(strip, shot) {
-    var nav = strip.querySelector('.strip-nav');
-    var title = shot.querySelector('.strip-shot-title');
-    if (!nav || !title || nav.parentNode === title.parentNode) return;
-    var focused = document.activeElement;
-    var kept = focused && focused.closest && focused.closest('.strip-nav') === nav ? focused : null;
-    title.parentNode.insertBefore(nav, title);
-    if (kept) kept.focus({ preventScroll: true });
-  }
-
   function refreshStrips() {
     var counts = commentCountsByBlock();
     qsa('.strip-viewing').forEach(function (strip) { drawStrip(strip, counts); });
@@ -4477,6 +4483,27 @@
     if (!count) return;
     stripView(strip).at = (at + count) % count;
     drawStrip(strip, commentCountsByBlock());
+    showStripJump(strip);
+    showStripTop(strip);
+  }
+
+  /** A screen reached from far down a taller one opens on its own top, under the
+   * controls: left where it stood, the window would show what follows the strip. */
+  function showStripTop(strip) {
+    var row = strip.querySelector('.strip-row');
+    if (!row || typeof window.scrollTo !== 'function') return;
+    var clear = headClear() + stripBarHeight(strip);
+    var top = row.getBoundingClientRect().top;
+    if (top < clear) scrollBoardSo(top, clear, 'instant');
+  }
+
+  /** How much of the window under the header a strip's stuck controls take from
+   * what is inside that strip; 0 for anything outside one. */
+  function stripBarHeight(el) {
+    var strip = el.closest('.strip-viewing');
+    var bar = strip && strip.querySelector('.strip-bar');
+    var box = bar && bar.getBoundingClientRect();
+    return box && box.height > 0 ? box.height : 0;
   }
 
   function stripJumpsScroll(block) {
@@ -4490,9 +4517,14 @@
   function keepStripJumpInView(block, scrollLeft) {
     var row = block.querySelector('.strip-jumps');
     if (!row) return;
-    var jumps = qsa('.strip-jump', row);
-    var jump = jumps[Math.min(stripView(block).at, jumps.length - 1)];
     row.scrollLeft = scrollLeft;
+    showStripJump(block);
+  }
+
+  function showStripJump(strip) {
+    var row = strip.querySelector('.strip-jumps');
+    var jumps = row ? qsa('.strip-jump', row) : [];
+    var jump = jumps[Math.min(stripView(strip).at, jumps.length - 1)];
     if (!jump) return;
     var r = row.getBoundingClientRect();
     var j = jump.getBoundingClientRect();
@@ -4502,7 +4534,7 @@
 
   function stripViewerAt(el) {
     var strip = el && el.closest ? el.closest('.strip-viewing') : null;
-    return strip && stripViewerShown() ? strip : null;
+    return strip || null;
   }
 
   document.addEventListener('click', function (ev) {
@@ -5048,7 +5080,7 @@
   // said. The round's chip line goes too: the file's own head names the round.
   var EXPORT_DROP = '.round-chips, .round-end, .comment-btn, .comment-form, .comment-target, .pin-layer, '
     + '.pull-out, .stage-fold, .fold-toggle, .btn-defer, .rank-grip, .rank-moves, .question-picks, .note-head, '
-    + '.paste-hint, .thumb-remove, .strip-nav, .strip-jumps, '
+    + '.paste-hint, .thumb-remove, .strip-bar, .copy-btn, '
     + 'script, noscript, source, object, embed, base, meta';
   var nextExportDiagramId = 0;
 
@@ -5991,7 +6023,7 @@
       // qsa('pre.mermaid', document) forever after.
       if (n.getAttribute('data-processed') === 'true') return;
       var wrap = document.createElement('div');
-      wrap.innerHTML = '<p class="missing">mermaid engine unavailable or chart invalid — raw source:</p><pre><code></code></pre>';
+      wrap.innerHTML = '<p class="missing">mermaid engine unavailable or chart invalid — raw source:</p>' + "<div class=\"code-copy\"><pre><code></code></pre><button type=\"button\" class=\"copy-btn\" aria-label=\"Copy this code\" title=\"Copy\"></button></div>";
       wrap.querySelector('code').textContent = n.textContent;
       n.replaceWith(wrap);
       // still wire pins (lost-styled, since there's no live SVG to position

@@ -708,7 +708,7 @@ check('stage sizing: Show full height opens a folded stage in place to a one-tim
   });
 });
 
-check('stage sizing: a stage the board draws whole raises no vertical scrollbar of its own -- fitted, opened, and a strip\'s screen in the viewer or stacked on a phone -- while a folded one, one clipped at the cap and one opened short of its mock keep theirs (ablation: let tellStageFit tell only a strip\'s screen and the fitted and opened stages keep their bar)', () => {
+check('stage sizing: a stage the board draws whole raises no vertical scrollbar of its own -- fitted, opened, and a strip\'s screen, on a phone too -- while a folded one, one clipped at the cap and one opened short of its mock keep theirs (ablation: let tellStageFit tell only a strip\'s screen and the fitted and opened stages keep their bar)', () => {
   const ownBar = frame => frame.contentDocument.documentElement.style.overflowY !== 'hidden';
   const { document, top } = placements('<p>a mock</p>');
   const variants = loadBoard(renderBoardPage(variantsBoard(['<p>a mock</p>'])));
@@ -739,35 +739,18 @@ check('stage sizing: a stage the board draws whole raises no vertical scrollbar 
     report(variants, variant, 450);
     assert.equal(ownBar(variant), false, 'a variant option that fits');
 
-    assert.equal(ownBar(screen), false, 'a strip\'s screen in the viewer, from its first message');
+    assert.equal(ownBar(screen), false, 'a strip\'s screen, from its first message');
     strip.defaultView.matchMedia('(max-width: 560px)')._setMatches(true);
     clock.frames();
-    report(strip, screen, 450);
-    assert.equal(ownBar(screen), false, 'a stacked screen that fits');
     report(strip, screen, 4000);
-    assert.equal(ownBar(screen), true, 'a stacked screen folded');
+    assert.equal(ownBar(screen), false, 'a strip\'s screen past the cap, on a phone');
+    assert.equal(blockOf(screen).classList.contains('stage-folded'), false, 'which never folds it');
   });
 });
 
 /** The stage's own word for whether the board draws it whole: no vertical
  * scrollbar of its own (src/render.mjs applyWhole). */
 const keepsOwnBar = frame => frame.contentDocument.documentElement.style.overflowY !== 'hidden';
-
-check('stage sizing: a strip\'s screen told it is drawn whole in the viewer is told it no longer is when the window narrows to the phone\'s stack before its first report, since no report has come to fit its stacked box (falsify: drop the tellStageFit call from the narrow window\'s change listener)', () => {
-  const strip = loadBoard(renderBoardPage(createBoard({
-    title: 'stage sizing: strip',
-    blocks: [{ kind: 'strip', title: 'Pictures', shots: [{ title: 'One', after: { kind: 'html', html: '<p>one</p>' } }] }, { kind: 'markdown', text: 'After.' }],
-  })));
-  const screen = strip.querySelector('.strip-shot .html-stage');
-  screen.loadSrcdoc();
-  withFrameClock((clock) => {
-    assert.equal(keepsOwnBar(screen), false, 'setup failure: in the viewer the screen is told it is drawn whole at ready');
-    assert.ok(!(screen.__cbStageContentH > 0), 'setup failure: the screen has reported no height');
-    strip.defaultView.matchMedia('(max-width: 560px)')._setMatches(true);
-    clock.frames();
-    assert.equal(keepsOwnBar(screen), true, 'stacked with no report, its box is the placeholder, and the screen keeps its own scrollbar');
-  });
-});
 
 check('stage sizing: a stage opened at the 30,000px limit over a taller mock keeps its own scrollbar, since the limit hides the rest of the mock (falsify: drop STAGE_FRAME_EDGE from markStageScrolls\'s comparison)', () => {
   const { document, top } = placements('<p>a mock</p>');
