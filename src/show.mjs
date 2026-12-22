@@ -53,7 +53,7 @@ export function showSteps(blocks, hood, marksOf) {
  * `bars` (SHOW_BARS), `round()` the round on screen, `blocks()` its blocks where its post named
  * it and none elsewhere, `marks(id)`, showSteps's `marksOf`, `section(n)`, `block(section, id)`, `post(frame, message)`, `strip`
  * (`count(el)`, `at(el)`, `show(el, n)`),
- * `comments` (`on()`, `set(on)`), `left()`, called once the page stands there again, and
+ * `watchEdges` (src/fading-edges.mjs), `comments` (`on()`, `set(on)`), `left()`, called once the page stands there again, and
  * `fillRow` and `holdPlace` (src/over-page.mjs).
  *
  * The arrow keys and the two buttons are one walk: inside a strip they go through its screens,
@@ -103,6 +103,13 @@ export function showClient(page) {
 
   function screens(el) { return current().step === null && el ? page.strip.count(el) : 0; }
 
+  // A block that is no stage scrolls here; a stage scrolls, and fades, in its own frame.
+  function fadeFoot(el) {
+    if (!el || frameOf(el)) return;
+    if (!el.__cbFoot) el.__cbFoot = page.watchEdges(el, true);
+    el.__cbFoot();
+  }
+
   function drawBars() {
     var names = part('nav.show-names'), step = current(), el = elementOf(step);
     var count = screens(el), at = count ? page.strip.at(el) : 0;
@@ -129,6 +136,7 @@ export function showClient(page) {
     tell(false);
     [].slice.call(section.querySelectorAll('.show-cur')).forEach(function (old) { if (old !== el) old.classList.remove('show-cur'); });
     if (el) el.classList.add('show-cur');
+    fadeFoot(el);
     drawBars();
   }
 
@@ -157,6 +165,7 @@ export function showClient(page) {
   // A screen opens on its own top, however far down the one before it stood.
   function newScreen(el) {
     el.scrollTop = 0;
+    fadeFoot(el);
     drawBars();
   }
 
@@ -320,6 +329,7 @@ body.showing .board-shell { position: static; }
 body.showing .outline { visibility: hidden; }
 body.showing .round.round-current { position: fixed; z-index: 1; inset: var(--show-top) 0 var(--show-foot); display: block; margin: 0; }
 .round .show-cur.block { height: 100%; margin: 0; overflow-y: auto; animation: show-in var(--dur) var(--ease); }
+.show-cur:not(.html-block):is([data-more="after"], [data-more="both"]) { -webkit-mask-image: linear-gradient(black calc(100% - 64px), transparent); mask-image: linear-gradient(black calc(100% - 64px), transparent); }
 .show-cur:focus, .show-cur .html-stage:focus { outline: none; }
 .round .show-cur.html-block { overflow: hidden; }
 .show-cur.html-block > .stage-wrap { height: 100%; }

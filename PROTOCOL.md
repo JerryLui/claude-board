@@ -58,7 +58,7 @@ packet's `resolved`, redundant beside `lost`) is the shape of that exception.
 | `src/stage-marks.mjs` | what a stage names in its own html (parts, Show steps, figures, graphs, the source of its first graph), read from the stored page, and the join of a stage's reported positions to those names |
 | `src/show.mjs` | Show: a named round one part at a time over the whole screen ("Show"): its button, what it walks, its page script and its rules |
 | `src/full-size.mjs` | full size: a question's pictures or a strip's screens over the whole window ("Full size"): its controls, its page script and its rules |
-| `src/fading-edges.mjs` | the fade at the edge of a graph or a code block that scrolls sideways, where more lies beyond it: its rules, and the script that keeps them true |
+| `src/fading-edges.mjs` | the fade at the edge of a graph or a code block that scrolls sideways, and at the foot of a tall part in Show, where more lies beyond it: its rules, and the script that keeps them true |
 | `src/over-page.mjs` | what those two and the question page share: a row of named buttons, and a place on the page held while it settles |
 | `src/comment-stops.mjs` | comment mode by keyboard: what a press would comment on, in a stage and a diagram, as stops of the Tab key |
 | `src/icon.mjs` | the stroke icon the outline, the question page, full size, Show and the front page draw theirs with |

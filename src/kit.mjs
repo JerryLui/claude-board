@@ -320,6 +320,7 @@ th{font-weight:600;color:var(--muted);font-size:14px}
 html[data-kit-show]{overflow-y:auto!important}
 html[data-kit-show]{--zoom:1}
 html[data-kit-show] body{zoom:var(--zoom);min-height:calc(100vh / var(--zoom));display:grid;grid-template-columns:minmax(0,1fr);align-content:center}
+html[data-kit-show]:is([data-more="after"],[data-more="both"]) .kit-cur::after{content:"";position:fixed;left:0;right:0;bottom:0;height:64px;background:linear-gradient(transparent,var(--bg));pointer-events:none}
 html[data-kit-show] .kit-in>:not(.kit-in):not(.kit-cur){display:none!important}
 html[data-kit-show] .kit-cur [data-own],html[data-kit-show]:not([data-kit-hood]) .kit-cur [data-hood]{display:none!important}
 html[data-kit-show] .kit-in{padding-top:28px;padding-bottom:28px}html[data-kit-show] body.kit-in{padding:0}
@@ -674,6 +675,7 @@ export function kitClient(marked, how, path, watchEdges, drew) {
     watchEdges(box);
     addCopy(pre);
   });
+  watchEdges(root, true);
   if (graphs.length) {
     if (engine()) engine().initialize({ startOnLoad: false });
     setTimeout(function () { if (!began) begin(); }, WAIT_MS);

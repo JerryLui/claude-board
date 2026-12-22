@@ -149,7 +149,7 @@ async function main() {
         });
       }
 
-      await row('a part taller than the screen scrolls with the arrow keys and starts at its top', async () => {
+      await row('a part taller than the screen fades at its foot until its end, scrolls with the arrow keys and starts at its top', async () => {
         const s = await shown('go', 1288, 500, 'dark');
         try {
           await s.openShow();
@@ -157,6 +157,13 @@ async function main() {
           await sleep(500);
           const before = await s.step();
           assert.ok(before.over > 100 && before.top === 0, JSON.stringify(before));
+          const fades = () => evalIn(send, before.id, `getComputedStyle(document.querySelector('.kit-cur'), '::after').content !== 'none'`);
+          assert.equal(await fades(), true, 'its foot fades where it runs on');
+          await shoot(s.tab, 'foot-of-a-tall-part');
+          await evalIn(send, before.id, `document.documentElement.scrollTop = 1e6`);
+          await sleep(200);
+          assert.equal(await fades(), false, 'and stands whole at its end');
+          await evalIn(send, before.id, `document.documentElement.scrollTop = 0`);
           await pressKey(s.tab, 'ArrowDown');
           await sleep(400);
           assert.ok((await s.step()).top > 0, 'the arrow scrolled it');
@@ -168,7 +175,7 @@ async function main() {
         } finally { await s.close(); }
       });
 
-      await row('a strip\'s controls stay in view down a tall screen, and the next screen opens on its top', async () => {
+      await row('a strip\'s controls stay in view down a tall screen, whose foot fades until its end, and the next screen opens on its top', async () => {
         for (const [width, height] of [[390, 500], [1288, 500]]) {
           const s = await shown('landing', width, height, 'light');
           try {
@@ -177,6 +184,10 @@ async function main() {
             await sleep(600);
             const down = await s.tab.evalPage(`(function () { var c = document.querySelector('.show-cur'); c.scrollTop = 300; return [c.scrollTop, document.querySelector('.strip-bar').getBoundingClientRect().top - c.getBoundingClientRect().top]; })()`);
             assert.deepEqual(down, [300, 0], `${width}px`);
+            const foot = [];
+            for (const to of [0, 1e6]) { await s.tab.evalPage(`document.querySelector('.show-cur').scrollTop = ${to}`); await sleep(200); foot.push(await s.tab.evalPage(`getComputedStyle(document.querySelector('.show-cur')).maskImage !== 'none'`)); }
+            assert.deepEqual(foot, [true, false], `${width}px: the foot, at the top and at the end`);
+            await s.tab.evalPage(`document.querySelector('.show-cur').scrollTop = 300`);
             await shoot(s.tab, `strip-down-${width}`);
             await pressKey(s.tab, 'ArrowRight');
             assert.deepEqual(await s.tab.evalPage(`[document.querySelector('.show-cur').scrollTop, document.querySelector('.strip-at').textContent]`), [0, '2 of 2'], `${width}px`);

@@ -68,6 +68,7 @@ import { openSharedStream, boardVersion, STREAM_WORKER_URL } from './stream-work
 import { activityMinMs } from './activity.mjs';
 import { graphDrawing, graphInFile, GRAPH_SPACING, kitFaces, kitFile, kitFileStyle, kitPalettes, STAGE_KEYS } from './kit.mjs';
 import { joinStageMarks } from './stage-marks.mjs';
+import { watchEdges } from './fading-edges.mjs';
 import { showSteps, showClient, SHOW_BARS } from './show.mjs';
 import { commentStops } from './comment-stops.mjs';
 import { FULL_BARS, fullSizeClient } from './full-size.mjs';
@@ -4066,6 +4067,7 @@ export const ui = `
   // Show (src/show.mjs): the round on screen one part at a time, where its post named it.
   var show = (${showClient.toString()})({
     steps: ${showSteps.toString()},
+    watchEdges: ${watchEdges.toString()},
     bars: ${JSON.stringify(SHOW_BARS)},
     round: function () { return currentRound; },
     blocks: function () { var r = roundEntry(currentRound); return r && r.page ? blocksOfRound(currentRound) : []; },
