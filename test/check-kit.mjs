@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createBoard, addRound, applySubmit } from '../src/board.mjs';
 import {
-  buildStageSrcdoc, renderBoardPage, renderRoundSection, renderStageFrames, groupCommentsByBlock, stageAgentScript, STAGE_MARGIN_RESET,
+  boardForClient, buildStageSrcdoc, renderBoardPage, renderRoundSection, renderStageFrames, groupCommentsByBlock, stageAgentScript, STAGE_MARGIN_RESET,
 } from '../src/render.mjs';
 import { kitStyle, STAGE_KEYS } from '../src/kit.mjs';
 import { buildSteps, resolveDomAnchor, stepsToPath, extractHint } from '../src/anchor.mjs';
@@ -183,6 +183,15 @@ check('the positions a stage reports carry no text, and the board joins them to 
   const last = heard.at(-1);
   assert.deepEqual({ parts: last.parts, steps: last.steps }, joined);
   assert.equal(last.frame, frame);
+});
+
+check('what is read out of a stage stands beside the page\'s blocks, never in one: a tab whose script reads none, open across an update, sees no block changed and redraws nothing typed in', () => {
+  const board = boardOf([{ kind: 'html', html: NAMED }, asks, strip], 'go');
+  const { marks, blocks } = boardForClient(board, []);
+  const [stage, question, screens] = board.blocks;
+  assert.deepEqual(Object.entries(marks).map(([id, m]) => [id, m.parts.map(p => p.name)]), [[stage.id, ['Top & tail', 'Under']]], 'only a stage that names something is there');
+  const bare = b => { const { html: _html, ...rest } = b; return rest; };
+  assert.deepEqual(blocks, [bare(stage), { ...question, context: question.context.map(bare) }, { ...screens, shots: screens.shots.map(s => ({ ...s, after: bare(s.after), before: bare(s.before) })) }]);
 });
 
 check('a repaint that changes nothing for a stage sends it nothing, so it does not say again where its parts are', () => {
