@@ -101,7 +101,7 @@ check('AC 7: the condense is a ramp with no threshold, exactly like the page boa
   assert.equal(progress(document), '1.000', 'a long document cannot push the progress past 1');
 });
 
-check('AC 7: the pill holds mark, the Outline button (hidden unless the outline is a drawer), comment toggle, Download round (hidden unless the round is drawn full page), theme, then the state label -- the expanded header\'s own order', () => {
+check('AC 7: the pill holds mark, the Outline button (hidden unless the outline is a drawer), Show (hidden unless the round is a named page), comment toggle, Download round (hidden unless the round is drawn full page), theme, then the state label -- the expanded header\'s own order', () => {
   const document = loadBoard(renderBoardPage(ordinaryBoard()));
   const head = document.querySelector('.board-head');
   const titleGroup = document.querySelector('.board-head-title');
@@ -110,8 +110,9 @@ check('AC 7: the pill holds mark, the Outline button (hidden unless the outline 
   assert.equal(head.children[0], titleGroup, 'setup: the mark/identity group leads the header');
   assert.equal(head.children[1], actions, 'setup: the actions group follows it');
   assert.ok(titleGroup.children[0].classList.contains('back-to-index'), 'the mark is the first thing in that group');
-  assert.deepEqual(actions.children.map((c) => c.id || c.className), ['outline-open', 'comment-mode-toggle', 'round-download head-download', 'theme-toggle', 'round-meta'],
-    'the Outline button, comment toggle, Download round (which only a full-page round shows), theme, state label -- ADR.md entry 152\'s order, expanded or condensed, with no round badge back between theme and the label');
+  assert.deepEqual(actions.children.map((c) => c.id || c.className), ['outline-open', 'show-open', 'comment-mode-toggle', 'round-download head-download', 'theme-toggle', 'round-meta'],
+    'the Outline button, Show (which only a named page shows), comment toggle, Download round (which only a full-page round shows), theme, state label -- ADR.md entry 152\'s order, expanded or condensed, with no round badge back between theme and the label');
+  assert.equal(actions.children[1].hidden, true, 'this round is no named page');
   assert.equal(computed(actions.children[2], 'display'), 'none',
     'this board\'s rounds each have a chip line with their own Download round, so the strip\'s is hidden');
 

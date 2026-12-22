@@ -22,6 +22,7 @@
 import { readFileSync } from 'node:fs';
 import { MERMAID_NODE_SELECTOR } from './anchor.mjs';
 import { TRACK_CELL, TRACK_GAP } from './track-bar.mjs';
+import { SHOW_CSS } from './show.mjs';
 
 /** The Inter weights the stylesheet carries. The rules ask for 400 to 700, 550 and 650
  * among them; CSS weight matching takes 550 to the 600 face and 650 to the 700 one, so
@@ -3556,4 +3557,4 @@ body.asks-page .round-asks:not(.asks-lead) > .block:not(.ask-question) { positio
   .ask-full { width: 44px; padding: 0; justify-content: center; }
   .ask-full > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
-`;
+${SHOW_CSS}`;

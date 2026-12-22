@@ -68,6 +68,7 @@ import { openSharedStream, boardVersion, STREAM_WORKER_URL } from './stream-work
 import { activityMinMs } from './activity.mjs';
 import { kitFaces, STAGE_KEYS } from './kit.mjs';
 import { joinStageMarks, stageMarksOf } from './stage-marks.mjs';
+import { showSteps, showClient, SHOW_BARS } from './show.mjs';
 import {
   EXPORT_CSS, PRINT_PAGE_H, decisionRows, exportDate, exportFileName, exportDocument, printScale,
   stageOwnSource, mockDocument, STAGE_MARGIN_RESET,
@@ -504,7 +505,7 @@ export const ui = `
    * new read-only affordance is one edit, not two that drift apart silently. */
   function staysLive(el) {
     return !!(el.classList && (el.classList.contains('pull-out') || el.classList.contains('fold-toggle')))
-      || isStageFoldToggle(el) || isCornerControl(el) || isStripControl(el) || isCopyControl(el) || isAskControl(el);
+      || isStageFoldToggle(el) || isCornerControl(el) || isStripControl(el) || isCopyControl(el) || isAskControl(el) || el.id === 'show-open';
   }
   function isAskControl(el) {
     return !!(el.closest && el.closest('.ask-steps, .ask-tabs, .ask-foot'));
@@ -4484,6 +4485,24 @@ export const ui = `
     else showStripShot(strip, Number(btn.getAttribute('data-shot')) - 1);
   });
 
+  // Show (src/show.mjs): the round on screen one part at a time, where its post named it.
+  var show = (${showClient.toString()})({
+    steps: ${showSteps.toString()},
+    bars: ${JSON.stringify(SHOW_BARS)},
+    round: function () { return currentRound; },
+    blocks: function () { var r = roundEntry(currentRound); return r && r.page ? blocksOfRound(currentRound) : []; },
+    section: roundSectionEl,
+    block: findBlockEl,
+    post: postToStage,
+    strip: {
+      count: function (el) { return qsa('.strip-shot', el).length; },
+      at: function (el) { return stripView(el).at; },
+      show: showStripShot,
+    },
+    comments: { on: function () { return commentMode; }, set: setCommentMode },
+    left: function () { refreshPins(document); reportStageBand(); },
+  });
+
   // --- wiring, factored so it can run once at hydrate (root = document) and again
   // on just a freshly-inserted subtree after an SSE push (see applyRoundPush below)
   // -- an already-wired, already-filled-in element is never touched twice. ---------
@@ -6711,6 +6730,7 @@ export const ui = `
     outline.shrink(asks);
 
     refreshAwaitDisplay();
+    show.refresh();
   }
 
   /** The bar stands over a round that asks and under any other, in the document as on
@@ -7774,6 +7794,7 @@ export const ui = `
   }
 
   document.addEventListener('keydown', function (ev) {
+    if (show.key(ev)) return;
     // The arrow keys move a strip's screens and nothing else on the page: a round is
     // reached from the outline. A key landing in a field moves its caret, and a
     // modified arrow is the platform's (browser back and forward, word-wise motion).
@@ -8650,7 +8671,7 @@ export const ui = `
     // what the reviewer at the front of the board is waiting for, so they are
     // carried to it; a reviewer who has deliberately flipped back to an earlier
     // page is not yanked off it -- the tab mark and the outline's own mark are how
-    // they learn a new one exists. "At the front" is "on what was, until this
+    // they learn a new one exists. Nor is one whose page is open in Show. "At the front" is "on what was, until this
     // push, the newest page", which covers the ordinary case exactly: the board
     // opened on its newest round, and the round this push is about to send is
     // that same one. Read off the DOM rather than off 'board', which was
@@ -8660,7 +8681,7 @@ export const ui = `
     var newestBefore = pagesBefore.length
       ? parseInt(pagesBefore[pagesBefore.length - 1].getAttribute('data-round'), 10)
       : null;
-    var followTheRound = data.mode === 'new-round' && currentRound === newestBefore && !answering();
+    var followTheRound = data.mode === 'new-round' && currentRound === newestBefore && !answering() && !show.on();
 
     if (data.mode === 'new-round') {
       var container = document.querySelector('div#blocks');

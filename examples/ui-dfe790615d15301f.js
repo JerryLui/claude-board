@@ -791,7 +791,7 @@
    * new read-only affordance is one edit, not two that drift apart silently. */
   function staysLive(el) {
     return !!(el.classList && (el.classList.contains('pull-out') || el.classList.contains('fold-toggle')))
-      || isStageFoldToggle(el) || isCornerControl(el) || isStripControl(el) || isCopyControl(el) || isAskControl(el);
+      || isStageFoldToggle(el) || isCornerControl(el) || isStripControl(el) || isCopyControl(el) || isAskControl(el) || el.id === 'show-open';
   }
   function isAskControl(el) {
     return !!(el.closest && el.closest('.ask-steps, .ask-tabs, .ask-foot'));
@@ -4946,6 +4946,297 @@
     else showStripShot(strip, Number(btn.getAttribute('data-shot')) - 1);
   });
 
+  // Show (src/show.mjs): the round on screen one part at a time, where its post named it.
+  var show = (function showClient(page) {
+  var root = document.documentElement;
+  var opener = document.querySelector('button#show-open');
+  var PIN_MS = 1500, MOST_NAMES = 7;
+  var st = null, bars = null, pinned = null;
+
+  function part(selector) { return bars.querySelector(selector); }
+  function current() { return st.list[st.at]; }
+  function elementOf(step) {
+    var section = page.section(st.round);
+    return section ? page.block(section, step.block) : null;
+  }
+  function frameOf(el) { return el ? el.querySelector('iframe[data-kit]') : null; }
+
+  function indexOf(list, step) {
+    var tests = [
+      function (s) { return s.block === step.block && s.step === step.step && s.name === step.name; },
+      function (s) { return s.block === step.block && s.name === step.name; },
+      function (s) { return s.name === step.name; },
+    ];
+    for (var t = 0; t < tests.length; t++) {
+      for (var i = 0; i < list.length; i++) if (tests[t](list[i])) return i;
+    }
+    return -1;
+  }
+
+  // What stands in the frame now is remembered by the frame itself, its content's name and the
+  // step, so a push that changes nothing here leaves the reader's place in a long step alone.
+  function tell(again) {
+    var step = current(), frame = frameOf(elementOf(step));
+    if (!frame || step.step === null) { st.told = null; return; }
+    var sha = frame.getAttribute('data-sha'), was = st.told;
+    if (!again && was && was.frame === frame && was.sha === sha && was.step === step.step && was.hood === st.hood) return;
+    st.told = { frame: frame, sha: sha, step: step.step, hood: st.hood };
+    page.post(frame, { type: 'show', step: step.step, hood: st.hood });
+  }
+
+  function screens(el) { return current().step === null && el ? page.strip.count(el) : 0; }
+
+  function drawBars() {
+    var names = part('nav.show-names'), step = current(), el = elementOf(step);
+    var count = screens(el), at = count ? page.strip.at(el) : 0;
+    while (names.children.length > st.list.length) names.children[names.children.length - 1].remove();
+    while (names.children.length < st.list.length) {
+      var made = document.createElement('button');
+      made.type = 'button';
+      names.appendChild(made);
+    }
+    names.classList.toggle('show-many', st.list.length > MOST_NAMES);
+    st.list.forEach(function (s, i) {
+      var button = names.children[i];
+      button.textContent = s.name;
+      button.title = s.name;
+      button.setAttribute('aria-label', s.name);
+      button.setAttribute('data-at', String(i));
+      button.classList.toggle('show-past', i < st.at);
+      if (i === st.at) button.setAttribute('aria-current', 'step'); else button.removeAttribute('aria-current');
+    });
+    part('[data-show="back"]').disabled = st.at === 0 && !(count && at > 0);
+    part('[data-show="next"]').disabled = st.at === st.list.length - 1 && !(count && at < count - 1);
+    var hood = part('[data-show="hood"]');
+    hood.hidden = !st.hood && !page.steps(page.blocks(), true).some(function (s) { return s.hood; });
+    hood.setAttribute('aria-pressed', st.hood ? 'true' : 'false');
+    var said = (st.at + 1) + ' of ' + st.list.length + ': ' + step.name;
+    if (part('p.show-said').textContent !== said) part('p.show-said').textContent = said;
+  }
+
+  function draw() {
+    var section = page.section(st.round), el = elementOf(current());
+    tell(false);
+    [].slice.call(section.querySelectorAll('.show-cur')).forEach(function (old) { if (old !== el) old.classList.remove('show-cur'); });
+    if (el) el.classList.add('show-cur');
+    drawBars();
+  }
+
+  // The keys are the page's own wherever the focus is: a stage hands over the ones pressed in
+  // it. The step has it so that the up and down arrows, Space and Page Down scroll a tall one.
+  function focusStep() {
+    var el = elementOf(current()), to = frameOf(el) || el;
+    if (!to) return;
+    if (to === el && !el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
+    to.focus({ preventScroll: true });
+  }
+
+  /** `from` is where a strip is entered: 'start', 'end', or null to leave its screen. */
+  function go(at, from) {
+    st.at = Math.max(0, Math.min(st.list.length - 1, at));
+    var el = elementOf(current()), count = screens(el);
+    if (count && from) {
+      var id = current().block;
+      if (!(id in st.screens)) st.screens[id] = page.strip.at(el);
+      page.strip.show(el, from === 'end' ? count - 1 : 0);
+    }
+    draw();
+    if (el && current().step === null) el.scrollTop = 0;
+  }
+
+  // A screen opens on its own top, however far down the one before it stood.
+  function newScreen(el) {
+    el.scrollTop = 0;
+    drawBars();
+  }
+
+  function walk(by) {
+    var el = elementOf(current()), count = screens(el);
+    var next = count ? page.strip.at(el) + by : -1;
+    if (count && next >= 0 && next < count) { page.strip.show(el, next); newScreen(el); return; }
+    if (st.at + by < 0 || st.at + by >= st.list.length) return;
+    go(st.at + by, by < 0 ? 'end' : 'start');
+  }
+
+  function toggleHood() {
+    var all = page.steps(page.blocks(), !st.hood), was = current(), at = -1;
+    if (st.hood) {
+      at = indexOf(all, was);
+      if (at === -1 && st.stood) at = indexOf(all, st.stood);
+      if (!all.length) return;
+    } else {
+      all.forEach(function (s, i) { if (s.hood && at === -1) at = i; });
+      if (at === -1) return;
+      st.stood = was;
+    }
+    st.hood = !st.hood;
+    st.list = all;
+    go(at, null);
+  }
+
+  function open() {
+    var list = page.steps(page.blocks(), false);
+    if (st || !list.length) return;
+    st = { round: page.round(), list: list, at: 0, hood: false, stood: null, told: null, screens: {}, full: false,
+      y: window.pageYOffset || 0, comments: page.comments.on() };
+    if (st.comments) page.comments.set(false);
+    bars = document.createElement('div');
+    bars.className = 'show-bars';
+    bars.innerHTML = page.bars;
+    bars.addEventListener('click', onBars);
+    document.body.appendChild(bars);
+    document.body.classList.add('showing');
+    go(0, 'start');
+    focusStep();
+    fillScreen();
+  }
+
+  function fillScreen() {
+    if (typeof root.requestFullscreen !== 'function') return;
+    var mine = st, asked = null;
+    try { asked = root.requestFullscreen({ navigationUI: 'hide' }); } catch (e) { return; }
+    if (asked && asked.then) asked.then(function () { if (st !== mine) leaveScreen(); }, function () {});
+  }
+  function leaveScreen() {
+    if (!document.fullscreenElement || typeof document.exitFullscreen !== 'function') return;
+    var left = document.exitFullscreen();
+    if (left && left.catch) left.catch(function () {});
+  }
+
+  function leave() {
+    var was = st, section = page.section(was.round);
+    Object.keys(was.screens).forEach(function (id) {
+      var el = section && page.block(section, id);
+      if (el) page.strip.show(el, was.screens[id]);
+    });
+    st = null;
+    bars.remove();
+    bars = null;
+    document.body.classList.remove('showing');
+    if (section) {
+      [].slice.call(section.querySelectorAll('.show-cur')).forEach(function (el) { el.classList.remove('show-cur'); });
+      [].slice.call(section.querySelectorAll('iframe[data-kit]')).forEach(function (frame) {
+        page.post(frame, { type: 'show', step: null, hood: false });
+        page.post(frame, { type: 'height' });
+      });
+    }
+    if (was.comments && !document.body.classList.contains('sent-page')) page.comments.set(true);
+    leaveScreen();
+    page.left();
+    if (page.round() !== was.round) return;
+    pin(was.y);
+    if (!opener) return;
+    opener.focus({ preventScroll: true });
+    // On a phone the button lives in the corner menu, and the control on screen is the menu's.
+    var menu = document.querySelector('button.corner-more-btn');
+    if (document.activeElement !== opener && menu) menu.focus({ preventScroll: true });
+  }
+
+  // The page is back at once, but the window may take a second to leave the full screen and a
+  // strip's screens to answer their old width, so its place is held until both have, or until
+  // the reader moves.
+  function pin(y) {
+    var mine = pinned = {}, until = Date.now() + PIN_MS;
+    (function hold() {
+      if (pinned !== mine || st) return;
+      if (typeof window.scrollTo === 'function' && Math.abs((window.pageYOffset || 0) - y) >= 1) window.scrollTo({ top: y, left: 0, behavior: 'instant' });
+      if (typeof requestAnimationFrame === 'function' && (Date.now() < until || document.fullscreenElement)) requestAnimationFrame(hold);
+    })();
+  }
+  ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach(function (name) {
+    window.addEventListener(name, function () { pinned = null; }, { capture: true, passive: true });
+  });
+
+  function press(key) {
+    if (key === 'ArrowRight') walk(1);
+    else if (key === 'ArrowLeft') walk(-1);
+    else if (key === 't' || key === 'T') toggleHood();
+    else if (key === 'Escape') { leave(); return true; }
+    else return false;
+    focusStep();
+    return true;
+  }
+
+  function onBars(ev) {
+    var button = ev.target && ev.target.closest ? ev.target.closest('button') : null;
+    if (!button || button.disabled) return;
+    var act = button.getAttribute('data-show');
+    if (act === 'leave') { leave(); return; }
+    if (act === 'hood') toggleHood();
+    else if (act) walk(act === 'back' ? -1 : 1);
+    else go(Number(button.getAttribute('data-at')), 'start');
+    // A press from the keyboard leaves the focus on the button it was made on.
+    if (ev.detail !== 0 || button.disabled) focusStep();
+  }
+
+  function refresh() {
+    var list = page.steps(page.blocks(), !!st && st.hood);
+    if (opener) opener.hidden = !page.steps(page.blocks(), false).length;
+    if (!st) return;
+    if (page.round() !== st.round || !list.length) { leave(); return; }
+    var at = indexOf(list, current());
+    st.list = list;
+    st.at = at === -1 ? Math.min(st.at, list.length - 1) : at;
+    draw();
+    // A push that replaced the frame took the focus with it.
+    if (document.activeElement === document.body) focusStep();
+  }
+
+  if (opener) opener.addEventListener('click', open);
+  window.addEventListener('cb-stage-key', function (ev) { if (st) press(ev.detail.key); });
+  // A stage says where its parts are only while it shows its whole page, so one heard from
+  // the frame on screen is a fresh document that has yet to be told its step.
+  window.addEventListener('cb-stage-parts', function (ev) { if (st && st.told && st.told.frame === ev.detail.frame) tell(true); });
+  document.addEventListener('click', function (ev) {
+    if (st && ev.target && ev.target.closest && ev.target.closest('.strip-step, .strip-jump')) newScreen(elementOf(current()));
+  });
+  document.addEventListener('fullscreenchange', function () {
+    if (!st) return;
+    if (document.fullscreenElement) st.full = true;
+    else if (st.full) leave();
+  });
+
+  return {
+    on: function () { return !!st; },
+    refresh: refresh,
+    key: function (ev) {
+      if (!st) return false;
+      if (!ev.metaKey && !ev.ctrlKey && !ev.altKey && (!ev.shiftKey || ev.key === 'T') && press(ev.key)) ev.preventDefault();
+      return true;
+    },
+  };
+})({
+    steps: function showSteps(blocks, hood) {
+  var steps = [];
+  blocks.forEach(function (b) {
+    if (b.kind === 'question' || b.kind === 'markdown') return;
+    if (b.kind !== 'html') {
+      var title = b.title || (b.kind === 'strip' ? 'The screens' : '');
+      if (title) steps.push({ block: b.id, name: title, step: null, hood: false });
+      return;
+    }
+    ((b.marks && b.marks.steps) || []).forEach(function (s, i) {
+      if (s.own || (s.hood && !hood)) return;
+      steps.push({ block: b.id, name: s.name, step: i, hood: s.hood });
+    });
+  });
+  return steps;
+},
+    bars: "<nav class=\"show-names\" aria-label=\"Parts of this page\"></nav>\n<div class=\"show-foot\">\n  <button type=\"button\" class=\"show-key\" data-show=\"leave\" aria-label=\"Leave Show\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M6.5 6.5l11 11M17.5 6.5l-11 11\"/></svg><span class=\"show-word\">Leave</span><kbd>Esc</kbd></button>\n  <span class=\"show-steps\"><button type=\"button\" data-show=\"back\" aria-label=\"Previous\"><svg viewBox=\"0 0 24 24\" width=\"21\" height=\"21\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M14.5 6l-6 6 6 6\"/></svg></button><button type=\"button\" data-show=\"next\" aria-label=\"Next\"><svg viewBox=\"0 0 24 24\" width=\"21\" height=\"21\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M9.5 6l6 6-6 6\"/></svg></button></span>\n  <button type=\"button\" class=\"show-key\" data-show=\"hood\" aria-pressed=\"false\"><span class=\"show-word\">Under the hood</span><kbd>T</kbd></button>\n</div>\n<p class=\"show-said\" role=\"status\"></p>",
+    round: function () { return currentRound; },
+    blocks: function () { var r = roundEntry(currentRound); return r && r.page ? blocksOfRound(currentRound) : []; },
+    section: roundSectionEl,
+    block: findBlockEl,
+    post: postToStage,
+    strip: {
+      count: function (el) { return qsa('.strip-shot', el).length; },
+      at: function (el) { return stripView(el).at; },
+      show: showStripShot,
+    },
+    comments: { on: function () { return commentMode; }, set: setCommentMode },
+    left: function () { refreshPins(document); reportStageBand(); },
+  });
+
   // --- wiring, factored so it can run once at hydrate (root = document) and again
   // on just a freshly-inserted subtree after an SSE push (see applyRoundPush below)
   // -- an already-wired, already-filled-in element is never touched twice. ---------
@@ -7264,6 +7555,7 @@
     outline.shrink(asks);
 
     refreshAwaitDisplay();
+    show.refresh();
   }
 
   /** The bar stands over a round that asks and under any other, in the document as on
@@ -8804,6 +9096,7 @@
   }
 
   document.addEventListener('keydown', function (ev) {
+    if (show.key(ev)) return;
     // The arrow keys move a strip's screens and nothing else on the page: a round is
     // reached from the outline. A key landing in a field moves its caret, and a
     // modified arrow is the platform's (browser back and forward, word-wise motion).
@@ -9680,7 +9973,7 @@
     // what the reviewer at the front of the board is waiting for, so they are
     // carried to it; a reviewer who has deliberately flipped back to an earlier
     // page is not yanked off it -- the tab mark and the outline's own mark are how
-    // they learn a new one exists. "At the front" is "on what was, until this
+    // they learn a new one exists. Nor is one whose page is open in Show. "At the front" is "on what was, until this
     // push, the newest page", which covers the ordinary case exactly: the board
     // opened on its newest round, and the round this push is about to send is
     // that same one. Read off the DOM rather than off 'board', which was
@@ -9690,7 +9983,7 @@
     var newestBefore = pagesBefore.length
       ? parseInt(pagesBefore[pagesBefore.length - 1].getAttribute('data-round'), 10)
       : null;
-    var followTheRound = data.mode === 'new-round' && currentRound === newestBefore && !answering();
+    var followTheRound = data.mode === 'new-round' && currentRound === newestBefore && !answering() && !show.on();
 
     if (data.mode === 'new-round') {
       var container = document.querySelector('div#blocks');
