@@ -201,7 +201,8 @@ export function openDrafts(board, opts) {
       return true;
     });
     live.forEach(function (r) {
-      if (r.board === board().id || (chars <= opts.chars && bytes <= opts.imageBytes)) return;
+      var frees = chars > opts.chars || (bytes > opts.imageBytes && r.bytes > 0);
+      if (r.board === board().id || !frees) return;
       r.keys.forEach(remove);
       chars -= r.chars;
       bytes -= r.bytes;

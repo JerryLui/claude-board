@@ -3508,7 +3508,8 @@ send bar. A comment on a strip's screen follows that screen by its title, as it 
   does the answer to a question whose context alone changed.
 - 30 days have passed since the last change on the round.
 - The browser holds over 2,000,000 characters or 200 MB of pictures across all boards: rounds of
-  other boards go, the longest untouched first. A write the browser refuses makes room the same way.
+  other boards go, the longest untouched first; over the pictures alone, only rounds that hold one.
+  A write the browser refuses makes room the same way.
 
 Storage that is off, full or refused never breaks the page: what cannot be kept lives in the tab
 alone, and the store's older copy of that field goes, so no reload brings back words since changed. A page round whose wait ended while no tab was open sends its kept comments when the page is
