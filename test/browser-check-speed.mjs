@@ -174,8 +174,9 @@ function otherCode() {
   const against = arg('--against', 'origin/main');
   if (existsSync(path.join(against, 'bin', 'daemon.mjs'))) return path.resolve(against);
   const root = scratchDir('cb-speed-code-');
-  const files = execFileSync('git', ['archive', '--format=tar', against, 'bin', 'src', 'package.json'], { cwd: repoRoot, maxBuffer: 256 * 1024 * 1024 });
-  execFileSync('tar', ['-xf', '-', '-C', root], { input: files });
+  const files = path.join(root, 'code.tar');
+  execFileSync('git', ['archive', '--format=tar', '-o', files, against, 'bin', 'src', 'package.json'], { cwd: repoRoot });
+  execFileSync('tar', ['-xf', files, '-C', root]);
   return root;
 }
 
