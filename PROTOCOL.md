@@ -51,7 +51,7 @@ packet's `resolved`, redundant beside `lost`) is the shape of that exception.
 | `src/ui.mjs` | client-side script for the board page, exported as a string |
 | `src/question-page.mjs` | a round that asks, one question at a time with its pictures beside it ("A round that asks"): which rounds do, what the pictures are, the layout and its page script |
 | `src/drafts.mjs` | the browser's own copy of what is made on a round and not sent ("Unsent answers") |
-| `src/came-from.mjs` | the address a tab was on before this page, which a Send goes back to |
+| `src/came-from.mjs` | the views that led a tab to the one on screen, which a Send goes back along ("A round that asks") |
 | `src/copy.mjs` | the copy button on a code block, a code fence and a command to run: its markup and the page's half of it |
 | `src/styles.mjs` | page CSS, exported as a string |
 | `src/kit.mjs` | the page kit: the colours, type, marks, copy buttons and graph style of a named round's stages ("The page kit"), and the keys a stage may send |
