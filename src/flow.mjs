@@ -8,6 +8,7 @@
 // paint with it and indexScript carries its source to repaint, so the two cannot differ.
 
 import { HANG_OUTCOMES } from './missions.mjs';
+import { watchEdges } from './fading-edges.mjs';
 import { makeMissionFacts } from './mission-facts.mjs';
 import { makeTrackStops } from './track-bar.mjs';
 
@@ -346,8 +347,8 @@ export function flowParts(overview, opened, acts) {
     }).join('') + shared.map(function (w) {
       return '<div class="flow-line flow-wait" data-wait="' + esc(w.text) + '">' + name(w.text, '', w.steps.length + ' steps wait on it', '') + '<div class="flow-stops"></div></div>';
     }).join('');
-    return '<div class="flow-map" data-map="' + esc(id) + '" role="region" aria-label="Missions with steps" tabindex="0">'
-      + '<div class="flow-grid" style="--flow-width:' + reach + 'px;--wide-row:' + WIDE.row + 'px;--wide-top:' + WIDE.top + 'px;--narrow-row:' + NARROW.row + 'px;--narrow-top:' + NARROW.top + 'px">'
+    return '<div class="flow-map" data-map="' + esc(id) + '" role="region" aria-label="Missions with steps" tabindex="0" style="--narrow-row:' + NARROW.row + 'px">'
+      + '<div class="flow-grid" style="--flow-width:' + reach + 'px;--wide-row:' + WIDE.row + 'px;--wide-top:' + WIDE.top + 'px;--narrow-top:' + NARROW.top + 'px">'
       + rows + arrowsOn(WIDE, 'wide') + arrowsOn(NARROW, 'narrow') + '</div></div>';
   }
 
@@ -522,6 +523,7 @@ export function flowParts(overview, opened, acts) {
 }
 
 export const flowScript = `
+var watchFlowEdges = ${watchEdges.toString()};
 var flowHtml = null;
 var flowData = null;
 var flowOpen = {};
@@ -559,7 +561,7 @@ function paintFlow(data, asked) {
   mount.innerHTML = html;
   flowHtml = html;
   flowTipOff();
-  mount.querySelectorAll('div.flow-map').forEach(function (map) { map.scrollLeft = left[map.getAttribute('data-map')] || 0; });
+  mount.querySelectorAll('div.flow-map').forEach(function (map) { map.scrollLeft = left[map.getAttribute('data-map')] || 0; watchFlowEdges(map); });
   if (focus === null) return;
   var again = mount.querySelectorAll('a, button, summary, [tabindex]');
   for (var i = 0; i < again.length; i++) if (flowSign(again[i]) === focus) { again[i].focus(); return; }
@@ -689,6 +691,7 @@ function flowTipOn(e) {
 (function () {
   var mount = flowMount();
   if (!mount) return;
+  mount.querySelectorAll('div.flow-map').forEach(function (map) { watchFlowEdges(map); });
   mount.addEventListener('click', onFlowClick);
   mount.addEventListener('mouseover', flowTipOn);
   mount.addEventListener('mouseleave', flowTipOff);

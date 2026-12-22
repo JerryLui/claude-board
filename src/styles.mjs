@@ -2186,6 +2186,10 @@ section#flow h2 { margin: 0; font-size: 21px; line-height: 1.3; font-weight: 600
 .flow-tip[hidden] { display: none; }
 @container flow (width < 900px) {
   .flow-map { overflow-x: auto; }
+  /* the names and page links stand still over the row, 44px at the top of each line */
+  ${fadingEdges('.flow-map', 'repeating-linear-gradient(black 0 44px,transparent 44px var(--narrow-row))')}
+  /* a mask cuts off the ring round the box */
+  .flow-map[data-more]:focus-visible { -webkit-mask-image: none; mask-image: none; }
   .flow-grid { --flow-row: var(--narrow-row); --flow-top: var(--narrow-top); width: max-content; min-width: 100%; }
   .flow-line { display: block; position: relative; height: var(--flow-row, auto); padding-block: 0; }
   .flow-lines > .flow-line { padding-block: 5px 12px; }
