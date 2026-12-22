@@ -3448,8 +3448,10 @@ After a Send or Discuss the page goes back, about a second later, to the view it
 from: another round of the board, or the address the tab came from (Flow, Boards with its search, a
 front page, another board on the round it showed). A tab that came from none of them goes to Flow at
 `/`. Whatever else waits on the board, and what is typed there, stays in the browser ("Unsent
-answers" below). The daemon's pages send no referrer, so each page writes its own address to the
-tab's `sessionStorage` as the tab leaves it (`src/came-from.mjs`).
+answers" below). The daemon's pages send no referrer, so the tab's `sessionStorage` holds the views
+that led to the one on screen, the last 20 (`src/came-from.mjs`): each page adds its own address as
+the tab leaves it, and a board adds each round opened from another. The latest view to open a round
+is the one its Send goes back to, and no later Send goes back to a round just sent.
 
 ### Full size
 

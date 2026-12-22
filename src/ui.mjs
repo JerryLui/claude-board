@@ -6527,12 +6527,9 @@ export const ui = `
   var ASK_KEPT = 'cb-ask:' + boardId;
   var askKept = null;
   try { askKept = readonly ? null : JSON.parse(window.sessionStorage.getItem(ASK_KEPT)); } catch (e) { /* storage off */ }
-  // The round each round was opened from, for the way back after a Send.
-  var openedFrom = (askKept && askKept.opened) || {};
   function keepAsk(state) {
-    askKept = { at: state.at, seen: state.seen, opened: openedFrom };
     if (readonly) return;
-    try { window.sessionStorage.setItem(ASK_KEPT, JSON.stringify(askKept)); } catch (e) { /* storage off: a reload opens on the first */ }
+    try { window.sessionStorage.setItem(ASK_KEPT, JSON.stringify(state)); } catch (e) { /* storage off: a reload opens on the first */ }
   }
 
   var nameOfRound = ${nameOfRound.toString()};
@@ -6613,10 +6610,7 @@ export const ui = `
   /** Goes to round 'n' at the reader's own press, so its Send goes back to the round they
    * pressed it on; 'picture' is a picture there to show, as its address names it. */
   function openRound(n, picture) {
-    if (n !== currentRound && roundSectionEl(n)) {
-      openedFrom[n] = currentRound;
-      keepAsk(askKept || { at: {}, seen: {} });
-    }
+    if (n !== currentRound && roundSectionEl(n)) cameFrom.opened(roundAddress(n));
     if (!picture || !roundSectionEl(n)) {
       if (n === currentRound && addressRound() !== null) writeAddress('replaceState', '#round:' + n);
       goToRound(n);
@@ -6631,9 +6625,8 @@ export const ui = `
     showPicture(n, at[0], Number(at[1]) || 0);
   }
 
-  var cameFrom = (${keepCameFrom.toString()})(${JSON.stringify(CAME_FROM_KEY)}, function () {
-    return '/b/' + encodeURIComponent(boardId) + '#round:' + currentRound;
-  });
+  function roundAddress(n) { return '/b/' + encodeURIComponent(boardId) + '#round:' + n; }
+  var cameFrom = (${keepCameFrom.toString()})(${JSON.stringify(CAME_FROM_KEY)}, function () { return roundAddress(currentRound); });
 
   /** The send bar drops its blur scrim and docks flush
    * the instant the page on screen's own end scrolls into view (.round-end --
@@ -7167,17 +7160,11 @@ export const ui = `
     if (readonly) return;
     setTimeout(function () {
       if (currentRound !== sent) return;
-      var back = openedFrom[sent];
-      if (back !== undefined && roundSectionEl(back)) {
-        // Two rounds opened from each other would send the reader to and fro.
-        if (openedFrom[back] === sent) delete openedFrom[back];
-        delete openedFrom[sent];
-        keepAsk(askKept);
-        if (sendStatus) sendStatus.textContent = '';
-        goToRound(back);
-        return;
-      }
-      location.href = cameFrom() || '/';
+      var back = cameFrom.goBack();
+      var round = (board.rounds || []).find(function (r) { return roundAddress(r.n) === back; });
+      if (!round) { location.href = back; return; }
+      if (sendStatus) sendStatus.textContent = '';
+      goToRound(round.n);
     }, MOVE_ON_MS);
   }
 
