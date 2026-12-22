@@ -4,6 +4,12 @@
 // self-contained ES5 so its source travels into the page script whole (`missionFactsScript`,
 // after `HANG_OUTCOMES` and src/track-bar.mjs's kit, whose `esc` it takes), as that kit does.
 
+/** What a mission's state (its view's `view`) is called on its outline, its front page and its
+ * line in Boards. */
+export const STATE_WORDS = {
+  'needs-you': 'Waits on you', working: 'Agent is on it', waiting: 'Waiting', queued: 'Queued', parked: 'Parked', stalled: 'Stalled', released: 'Finished',
+};
+
 export function makeMissionFacts(outcomes, esc) {
   // A PR's state is the view's, from GitHub at its head commit; 'checking' (no fact yet)
   // takes the open ring, and one closed without merging the struck one.
@@ -77,20 +83,13 @@ export function makeMissionFacts(outcomes, esc) {
     return { lines: lines, stopPending: !!(stop && live) };
   }
 
-  // A session no mission launched (src/sessions.mjs's deriveTabs): its title, its login as a
-  // word ('~/.claude-work' reads 'work'), its folder, the first round it has waiting, and
-  // what stopped it or how long ago it ended.
+  // A session no mission launched (src/sessions.mjs's deriveTabs): its title, its folder and,
+  // once it ended, how long ago.
   function sessionFacts(t, nowMs) {
-    var base = String(t.login || '').replace(/\/+$/, '').split('/').pop().replace(/^\./, '');
-    var round = (t.rounds || [])[0];
-    var ended = t.state === 'ended';
     return {
       title: t.name || t.command || (t.kind === 'bg' && t.jobId ? 'Background job ' + t.jobId : 'Session ' + String(t.id).slice(0, 8)),
-      login: base.replace(/^claude-(?=.)/, ''),
       folder: t.folder || '',
-      href: round ? '/b/' + encodeURIComponent(round.board) + '#round:' + round.round : '',
-      stopped: t.reason ? (ended ? 'Last blocked: ' : 'Blocked: ') + t.reason : '',
-      ended: ended ? 'Ended ' + agoOf(t.lastActiveAt, nowMs, 'never') + ' · leaves in ' + Math.max(1, Math.ceil((Date.parse(t.leavesAt) - nowMs) / 3600000)) + ' h' : '',
+      ended: t.state === 'ended' ? 'Ended ' + agoOf(t.lastActiveAt, nowMs, 'never') + ' · leaves in ' + Math.max(1, Math.ceil((Date.parse(t.leavesAt) - nowMs) / 3600000)) + ' h' : '',
     };
   }
 

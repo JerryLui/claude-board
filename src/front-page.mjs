@@ -10,14 +10,14 @@ import { attrValue, decodeEntities } from './anchor.mjs';
 import { GRAPH_SPACING } from './kit.mjs';
 import { MERMAID_ASSET } from './vendor/mermaid/index.mjs';
 import { makeMissionActs } from './mission-acts.mjs';
-import { hangsLeft, makeMissionFacts } from './mission-facts.mjs';
+import { hangsLeft, makeMissionFacts, STATE_WORDS } from './mission-facts.mjs';
 import { missionMarks } from './mission-marks.mjs';
 import { HANG_OUTCOMES } from './missions.mjs';
 import { makeOutline, OUTLINE_BESIDE_PX, OUTLINE_GROUPS_KEY, OUTLINE_KEY } from './outline.mjs';
 import { frontHref, makeTrackStops } from './track-bar.mjs';
 
 const trackStops = makeTrackStops();
-const { esc } = trackStops;
+const { dayOf, esc } = trackStops;
 const missionFacts = makeMissionFacts(HANG_OUTCOMES, esc);
 
 const GRAPH_TAG = /<!--[\s\S]*?(?:-->|$)|<(script|style)(?![\w-])[\s\S]*?(?:<\/\1|$)|<(\/?[a-z][\w-]*)(?![\w-])((?:"[^"]*"|'[^']*'|[^><"'])*)>/gi;
@@ -67,9 +67,6 @@ export function roundGraph(blocks, n) {
   return null;
 }
 
-const STATES = {
-  'needs-you': 'Waits on you', working: 'Agent is on it', waiting: 'Waiting', queued: 'Queued', parked: 'Parked', stalled: 'Stalled', released: 'Finished',
-};
 const PR_WORDS = {
   green: 'Checks green', red: 'Checks red', open: 'Checks not done', draft: 'Draft', merged: 'Merged', closed: 'Closed without a merge', checking: 'Checks not read yet',
 };
@@ -80,15 +77,10 @@ const icon = paths => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor
 const QUESTION = icon('<path d="M9 9a3 3 0 1 1 4.6 2.5c-1 .7-1.6 1.2-1.6 2.5M12 17.6v.1"/>');
 const CHEVRON = icon('<path d="M9.5 6l6 6-6 6"/>');
 
-function dayOf(iso, nowMs) {
-  const at = new Date(iso);
-  return iso && !Number.isNaN(at.getTime()) ? trackStops.day(at.getFullYear(), at.getMonth(), at.getDate(), nowMs) : '';
-}
-
 function headPart({ view }) {
   // What its session left running, unless the step it prepares says it.
   const runs = view.running && !view.track?.current?.running ? trackStops.runs(view.running) : null;
-  const state = view.retired ? 'Retired' : STATES[view.view] || '';
+  const state = view.retired ? 'Retired' : STATE_WORDS[view.view] || '';
   const title = view.title || view.key;
   const about = [title === view.key ? null : view.key, view.handStarted ? 'started by hand' : view.phase, runs].filter(Boolean);
   return `<h2 class="front-title">${esc(title)}</h2>`
@@ -170,12 +162,12 @@ function landingName({ landings }) {
 function cardsPart({ view, pages, graph, nowMs }) {
   const card = (kind, href, name, about) => `<a class="front-card" data-card="${kind}" href="${esc(href)}"><span class="front-card-icon">${kind === 'question' ? QUESTION : trackStops.pageMark(kind)}</span>`
     + `<span><b>${esc(name)}</b><small>${esc(about)}</small></span>${CHEVRON}</a>`;
-  const stands = r => (r.waiting ? 'Waits on your answer' : r.sentAt ? `Answered ${dayOf(r.sentAt, nowMs)}` : `Posted ${dayOf(r.postedAt, nowMs)}`);
+  const stands = r => (r.owed ? 'Waits on your answer' : r.sentAt ? `Answered ${dayOf(r.sentAt, nowMs)}` : `Posted ${dayOf(r.postedAt, nowMs)}`);
   const cards = [];
   if (pages.go && !graph) cards.push(card('go', pages.go.href, 'Go page', stands(pages.go)));
   const landing = pages.landings.at(-1);
   if (landing) cards.push(card('landing', landing.href, landingName(pages), stands(landing)));
-  const open = view.retired || view.view === 'released' ? [] : pages.rounds.filter(r => r.waiting);
+  const open = view.retired || view.view === 'released' ? [] : pages.rounds.filter(r => r.owed);
   if (open.length) {
     const [{ board, n, title }] = open;
     cards.push(card('question', missionFacts.askHref({ actions: view.actions, waiting: { board, round: n } }),

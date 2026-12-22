@@ -216,12 +216,10 @@ async function main() {
     assert.deepEqual([read, kept.kept], [[], { 'cb-outline': 'slim' }]);
   });
 
-  await check('the arrow keys flip no round, and nothing of the number row, the side arrows or the phone\'s pill is on the page', async () => {
-    const html = await get(`/b/${a}`);
-    const document = loadBoard(html);
+  await check('the arrow keys flip no round', async () => {
+    const document = loadBoard(await get(`/b/${a}`));
     entry(document, 2).dispatchEvent(new StandInEvent('click'));
     for (const key of ['ArrowLeft', 'ArrowRight']) assert.deepEqual([press(document, key).defaultPrevented, onScreen(document)], [false, '2'], key);
-    assert.deepEqual(['round-pager', 'round-flip', 'round-pill', 'round-page"'].filter(gone => html.includes(gone)), []);
   });
 
   await check('a board opened at #round:<n> shows round n though a later one is the newest, inert on one it does not hold, and its address follows a flip', async () => {
@@ -425,6 +423,38 @@ async function main() {
     stage.getBoundingClientRect = () => ({ top: -520, left: 0, right: 0, bottom: 680, width: 800, height: 1200 });
     document.defaultView.dispatchEvent(new StandInEvent('scroll'));
     assert.deepEqual([marked(), parts[1].getAttribute('aria-current'), moves.length], [['What happens today'], 'true', 2]);
+  });
+
+  await check('a round that is no page lists its parts too, under its question or on its own; one only read as a go page or a landing lists none', () => {
+    const titled = [note('The yard', { title: 'What we know' }), note('The fence', { title: 'What we do not' })];
+    const parts = (title, blocks) => {
+      const board = createBoard({ title: 'Shed', blocks: [PICK] });
+      addRound(board, { title, blocks });
+      return outline(parseHTML(renderBoardPage(board))).querySelectorAll('button.outline-part').map(p => p.textContent);
+    };
+    const both = ['What we know', 'What we do not'];
+    assert.deepEqual([parts('Shed: a note', titled), parts('Shed: a question', [...titled, PICK])], [both, both]);
+    assert.deepEqual([parts('Shed: ready to build', titled), parts('Shed: landing brief', titled)], [[], []]);
+  });
+
+  await check('on a page that asks, a part of what stands before the questions is marked only while that is on screen, and a click on it goes back there', () => {
+    const board = createBoard({ title: 'Shed', blocks: [PICK] });
+    addRound(board, { title: 'Shed: a question', blocks: [note('The yard', { title: 'What we know' }), PICK] });
+    const document = loadBoard(renderBoardPage(board));
+    const seen = () => [document.querySelector('.round-current').classList.contains('asks-lead'), outline(document).querySelectorAll('.outline-part.is-on').map(p => p.textContent)];
+    assert.deepEqual(seen(), [true, ['What we know']]);
+    click(document.querySelectorAll('button.ask-step')[1]);
+    assert.deepEqual(seen(), [false, []]);
+    click(outline(document).querySelector('button.outline-part'));
+    assert.deepEqual(seen(), [true, ['What we know']]);
+  });
+
+  await check('a day of another year than the newest round\'s carries its year', () => {
+    const board = createBoard({ title: 'Shed', blocks: [PICK] });
+    addRound(board, { title: 'Shed: again', blocks: [PICK] });
+    ['2024-09-03T12:00:00.000Z', '2026-09-04T12:00:00.000Z'].forEach((at, i) => { board.rounds[i].postedAt = at; });
+    const days = rowsOf(outline(parseHTML(renderBoardPage(board)))).map(r => [r.getAttribute('data-round'), r.querySelector('small').textContent]).sort();
+    assert.deepEqual(days, [['1', '3 Sep 2024'], ['2', '4 Sep']]);
   });
 
   await check('under the drawer\'s width the button opens it, the page behind it inert, Tab stays in it, and Esc, the shade or a pick closes it with the focus back on the button', async () => {

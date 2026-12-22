@@ -6,10 +6,11 @@
 // The rules are the `.outline-*` ones in src/styles.mjs.
 
 import { questionBlocks } from './badge.mjs';
+import { STATE_WORDS } from './mission-facts.mjs';
 import { missionPages, roundFacts } from './mission-pages.mjs';
 import { pictureFragment, pictureKey } from './picture-link.mjs';
 import { markSvg } from './styles.mjs';
-import { frontHref, pageMark } from './track-bar.mjs';
+import { dayOf, frontHref, pageMark } from './track-bar.mjs';
 
 /** The browser's keys for what the reader chose: 'slim' or nothing, and a JSON map of the
  * groups opened (true) or closed (false) by hand. */
@@ -20,23 +21,6 @@ export const OUTLINE_GROUPS_KEY = 'cb-outline-groups';
  * The `.outline-*` rules in src/styles.mjs hold the same number. */
 export const OUTLINE_BESIDE_PX = 1000;
 
-const STATES = {
-  'needs-you': 'Waits on you',
-  working: 'Agent is on it',
-  waiting: 'Waiting',
-  queued: 'Queued',
-  parked: 'Parked',
-  stalled: 'Stalled',
-  released: 'Finished',
-};
-
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-function dayOf(at) {
-  const d = new Date(at);
-  return Number.isNaN(d.getTime()) ? '' : `${d.getDate()} ${MONTHS[d.getMonth()]}`;
-}
-
 /** A round's title without the work it opens with ("Shed: two questions" reads "Two
  * questions"), since the outline stands under that work's name. */
 function shortTitle(r) {
@@ -44,18 +28,16 @@ function shortTitle(r) {
   return short ? short[0].toUpperCase() + short.slice(1) : `Round ${r.n}`;
 }
 
-const entryOf = (round, label, note = dayOf(round.postedAt)) => ({ round, label, note });
-
-/** What a landing's rounds are listed as: the one landing's briefs in order, or each landing,
- * newest first, its later briefs under it. Landings of different works go by the work. */
-function landingEntries(landings) {
-  const works = landings.map(r => (/^(.*?)[:,]?\s*landing brief\b/i.exec(r.title || '') || [])[1]?.trim() || '');
-  const named = new Set(works.map(w => w.toLowerCase())).size > 1;
+/** What a landing's rounds are listed as, each by `entryOf`: the one landing's briefs in order,
+ * or each landing, newest first, its later briefs under it. Landings of different works go by
+ * the work. */
+function landingEntries(landings, entryOf) {
+  const named = new Set(landings.map(r => r.work.toLowerCase())).size > 1;
   const byLanding = new Map();
-  landings.forEach((r, i) => {
+  landings.forEach(r => {
     const first = byLanding.get(r.landing);
     if (first) first.later.push(entryOf(r, `Brief ${r.brief}`));
-    else byLanding.set(r.landing, { ...entryOf(r, (named && works[i]) || `Landing ${r.landing}`), later: [] });
+    else byLanding.set(r.landing, { ...entryOf(r, (named && r.work) || `Landing ${r.landing}`), later: [] });
   });
   const all = [...byLanding.values()];
   if (all.length > 1) return all.reverse();
@@ -63,13 +45,13 @@ function landingEntries(landings) {
 }
 
 /** `pictures` (`{ name, round, … }`), each with the `note` its row carries: its round, where
- * a picture of another round has the same name, and that round's day too where a second
- * board has a round of that number among them. */
-function noted(pictures) {
+ * a picture of another round has the same name, and that round's day too (`day`) where
+ * a second board has a round of that number among them. */
+function noted(pictures, day) {
   return pictures.map(p => {
     const others = pictures.filter(q => q.name === p.name && q.round !== p.round);
-    const day = others.some(q => q.round.n === p.round.n) ? `, ${dayOf(p.round.postedAt)}` : '';
-    return { ...p, note: others.length ? `Round ${p.round.n}${day}` : '' };
+    const on = others.some(q => q.round.n === p.round.n) ? `, ${day(p.round)}` : '';
+    return { ...p, note: others.length ? `Round ${p.round.n}${on}` : '' };
   });
 }
 
@@ -78,15 +60,19 @@ function noted(pictures) {
  * single round that is no go page or landing.
  *
  * `view` is the mission's view (`missionView`), null for a board of no mission; `pages` its
- * `missionPages`; `title` the name to use without a view. Every round of `pages.rounds` is an
- * entry exactly once. A group is `{ id, label, note, entry, to, waiting, entries, pictures }`:
+ * `missionPages`; `title` the name to use without a view; `now` the time a day's year is told
+ * against, the newest round's own without one, so a saved page is the same bytes whenever it is
+ * drawn. Every round of `pages.rounds` is an entry exactly once. A group is `{ id, label, note, entry, to, waiting, entries, pictures }`:
  * `entry` the round its own row is, when that row is one, else `to` the round that row goes
  * to, the oldest of the group that waits or its newest; `waiting` the rounds that wait on the
  * PM, drawn on their own whether the group is open or not; `entries` the ones it folds, each
  * `{ round, label, note, later? }`; `pictures` its pictures, each `{ name, block, at?, round,
  * note }`. */
-export function outlineModel(view, pages, { title = '' } = {}) {
+export function outlineModel(view, pages, { title = '', now = null } = {}) {
   const { rounds, landings } = pages;
+  const nowMs = now ?? Date.parse(rounds.at(-1)?.postedAt);
+  const day = r => dayOf(r.postedAt, nowMs);
+  const entryOf = (round, label) => ({ round, label, note: day(round) });
   if (!view && rounds.length < 2 && !rounds.some(r => r.page)) return null;
   const groups = [];
   const add = (id, label, of, group) => {
@@ -97,17 +83,16 @@ export function outlineModel(view, pages, { title = '' } = {}) {
   const goes = rounds.filter(r => r.page === 'go');
   add('go', 'Go page', goes, {
     entry: goes.at(-1),
-    note: goes.length ? dayOf(goes.at(-1).postedAt) : '',
+    note: goes.length ? day(goes.at(-1)) : '',
     entries: goes.slice(0, -1).reverse().map(r => entryOf(r, 'Earlier go page')),
   });
 
-  const count = new Set(landings.map(r => r.landing)).size;
-  add('landing', count > 1 ? 'Landings' : 'Landing', landings, landings.length === 1
-    ? { entry: landings[0], note: dayOf(landings[0].postedAt) }
-    : { note: count > 1 ? String(count) : `${landings.length} briefs`, entries: landings.length ? landingEntries(landings) : [] });
+  add('landing', pages.landingCount > 1 ? 'Landings' : 'Landing', landings, landings.length === 1
+    ? { entry: landings[0], note: day(landings[0]) }
+    : { note: pages.landingCount > 1 ? String(pages.landingCount) : `${landings.length} briefs`, entries: landings.length ? landingEntries(landings, entryOf) : [] });
 
   const pictured = rounds.filter(r => r.pictures.length);
-  const pictures = noted([...pictured].reverse().flatMap(r => r.pictures.map(p => ({ ...p, round: r }))));
+  const pictures = noted([...pictured].reverse().flatMap(r => r.pictures.map(p => ({ ...p, round: r }))), day);
   add('pictures', 'Pictures', pictured, { pictures, note: String(pictures.length), to: pictured.at(-1) });
 
   const listed = (id, label, of, said) => {
@@ -128,7 +113,7 @@ export function outlineModel(view, pages, { title = '' } = {}) {
   const track = view?.track;
   return {
     name: (view ? view.title || view.key : title) || 'Untitled board',
-    state: view ? { id: view.view, text: STATES[view.view] || '' } : null,
+    state: view ? { id: view.view, text: STATE_WORDS[view.view] || '' } : null,
     step: !track ? '' : track.current ? `Step ${track.current.n} of ${track.count}` : 'All steps done',
     front: view ? frontHref(view.key) : null,
     groups,
@@ -141,7 +126,7 @@ export function boardPages(board) {
   const questions = questionBlocks(board);
   const summary = {
     id: board.id,
-    rounds: roundFacts(board.rounds, board.blocks, questions),
+    rounds: roundFacts(board.rounds, board.blocks, questions, board.session),
     blocks: questions.map(q => ({ round: q.round, id: q.id, action: q.action, options: q.options || [] })),
     answers: board.answers || {},
   };
@@ -182,8 +167,9 @@ export function outlineMarkup(model, { board = null, round = null, front = false
   const hint = r => ` title="${esc(`Round ${r.n}${r.title ? ` · ${r.title}` : ''}`)}"`;
   const aria = r => (current(r) ? ' aria-current="page"' : '');
   const says = r => (r.waiting ? '<span class="outline-said">, waits on you</span>' : '');
-  // Only the board on screen can show a round without a load, so only its parts are drawn.
-  const parts = r => (here(r) && r.named && r.parts.length
+  // Only the board on screen can show a round without a load, so only its parts are drawn. A
+  // round only read as a go page or a landing was posted before pages named their parts.
+  const parts = r => (here(r) && (r.named || !r.page) && r.parts.length
     ? `<ul class="outline-parts">${r.parts.map(p => `<li><button type="button" class="outline-part" data-outline-part="${esc(p)}">${esc(p)}</button></li>`).join('')}</ul>`
     : '');
   const entry = e => `<li><a class="outline-entry${marks(e.round)}" href="${esc(href(e.round))}"${at(e.round)}${hint(e.round)}${aria(e.round)}><span class="outline-label">${esc(e.label)}${says(e.round)}</span><small>${esc(e.note)}</small></a>${parts(e.round)}${e.later?.length ? list(e.later, 'outline-later') : ''}</li>`;
@@ -241,15 +227,17 @@ export const outlineBootScript = `(function () {
  *   `picture` pressed there (`pictureKey`); neither on a page that is no board;
  * - `leaving()`: a page of another board is about to open in this tab;
  * - `spots()`: the parts of the page on screen that can be placed now, in order,
- *   `[{ name, top }]` in window coordinates; `clear()`: how far under the window's top a part
+ *   `[{ name, top }]` in window coordinates, or `{ name, show }` for one on a step of the page
+ *   that is not on screen, which `show()` brings there; `clear()`: how far under the window's top a part
  *   lands; `scrollTo(top)`: brings that window coordinate there;
  * - `resized()`: the page's own width moved.
  *
  * Answers `show(n, waits)`, the page now shows round `n`, `waits(n)` whether one of its rounds
  * waits by the page's own account; `refresh()`, read it again;
  * `take(markup)`, draw what was read; `shrink(on)`, the page on
- * screen wants the room (or no longer does), which leaves the reader's kept choice alone; and
- * `placed()`, the parts on screen moved. */
+ * screen wants the room (or no longer does), which leaves the reader's kept choice alone;
+ * `placed()`, the parts on screen moved; and `stepped()`, the reader went to another step of a
+ * page that asks. */
 export function makeOutline(opts) {
   var aside = document.querySelector('aside.outline');
   var shade = document.querySelector('div.outline-shade');
@@ -363,7 +351,7 @@ export function makeOutline(opts) {
     if (!buttons.length) return;
     var line = opts.clear() + 52;
     var on = null;
-    var spots = opts.spots();
+    var spots = opts.spots().filter(function (s) { return !s.show; });
     spots.forEach(function (s) { if (s.top <= line) on = plain(s.name); });
     var end = window.innerHeight + window.pageYOffset >= root.scrollHeight - 4;
     if (end && window.pageYOffset > 0 && spots.length) on = plain(spots[spots.length - 1].name);
@@ -377,13 +365,20 @@ export function makeOutline(opts) {
 
   /** Goes to part `name`; a page still loading is gone to once it says where the part is. */
   function toPart(name) {
-    var spot = opts.spots().filter(function (s) { return plain(s.name) === name; })[0];
+    function find() { return opts.spots().filter(function (s) { return plain(s.name) === name; })[0]; }
+    var spot = find();
+    if (spot && spot.show) { spot.show(); spot = find(); }
     wanted = spot ? null : name;
     if (spot) opts.scrollTo(spot.top);
   }
 
   function placed() {
     if (wanted) toPart(wanted);
+    spy();
+  }
+
+  function stepped() {
+    wanted = null;
     spy();
   }
 
@@ -540,5 +535,5 @@ export function makeOutline(opts) {
     window.addEventListener('resize', later);
   }
 
-  return { show: show, refresh: refresh, take: take, shrink: shrink, placed: placed };
+  return { show: show, refresh: refresh, take: take, shrink: shrink, placed: placed, stepped: stepped };
 }

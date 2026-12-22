@@ -10,7 +10,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { SECRET_HEADER } from '../src/secret.mjs';
 import { startServer } from '../src/server.mjs';
-import { readMission, writeMission } from '../src/store.mjs';
+import { readBoard, readMission, writeBoard, writeMission } from '../src/store.mjs';
 import { StandInEvent, fetchSettler, parseHTML } from './dom-stand-in.mjs';
 import { check, deadPid, pageHarness, postBoard, rawRequest, runMain, secretHome, sessionCookieHeader, writeHeaders, writeStub } from './support.mjs';
 
@@ -48,6 +48,18 @@ const opened = async key => {
   const r = await get(`/track/${key}`);
   return [r.status, r.headers.location];
 };
+
+/** Mission `key`, whose session asked round 1, whose wait lapsed, then round 2. */
+async function askedPast(key) {
+  const by = { session: { pid: 73001, procStart: '2026-01-01T10:00:00Z' } };
+  await store(key);
+  const { boardId } = await round(key, 'Which shelf', [asks()], by);
+  const board = readBoard(boardId, home);
+  board.rounds[0].awaitDeadline = new Date(Date.now() - 1000).toISOString();
+  writeBoard(board, home);
+  assert.equal((await round(key, 'Which shelf, again', [asks()], { boardId, ...by })).round, 2, 'setup: a round of its own');
+  return boardId;
+}
 
 async function served(key) {
   const r = await get(`/track/${key}/front`);
@@ -101,6 +113,16 @@ async function main() {
       await store('ENDED', { state: 'released', phase: 'landing' });
       assert.deepEqual(await opened('ENDED'), [302, '/track/ENDED/front']);
       assert.deepEqual(cards(await served('ENDED')), [], 'a finished mission asks nothing');
+    });
+
+    await check('a mission opens on the question its session asked last, never on an older one of that session whose wait lapsed', async () => {
+      const boardId = await askedPast('ASKED_PAST');
+      assert.deepEqual(await opened('ASKED_PAST'), [302, `/b/${boardId}#round:2`]);
+    });
+
+    await check('a question its session has asked past is no open question on the front page', async () => {
+      const boardId = await askedPast('COUNTED_PAST');
+      assert.deepEqual(cards(await served('COUNTED_PAST')), [['question', 'Open question', 'Which shelf, again', `/b/${boardId}#round:2`]]);
     });
 
     await check('both addresses open under the browser\'s cookie, refuse a caller with none, and are a 404 for a key no mission holds', async () => {

@@ -219,21 +219,27 @@ a landing, with a number, a short note after a comma or one in brackets behind i
 2, your preview`). `named` is true only for a stored `page`, so a reader can tell the two apart.
 
 `missionPages(mission, summaries)` (`src/mission-pages.mjs`) reads every round of every board a
-mission links, each once, as `{ go, landings, pictures, questions, rounds }`. A round there has
+mission links, each once, as `{ go, landings, landingCount, pictures, questions, rounds }`. A round there has
 `board`, `n`, `href` (`/b/<board>#round:<n>`), `title`, `postedAt`, `sentAt`, `page`, `named`,
-`asks`, `open`, `answered`, `waiting`, `pictures` (`[{ name, block, at? }]`) and `parts` (`[name]`).
-`go` is the newest go page; `landings` run oldest first, each with `landing`, its number in the
+`asks`, `open`, `answered`, `waiting`, `owed`, `awaited`, `pictures` (`[{ name, block, at? }]`) and `parts`
+(`[name]`). `waiting` is a round still open that asks; `owed` one of those whose answer is owed, its
+session's newest on the board or one a hand-over reopened (`owedRounds`, `src/badge.mjs`).
+`go` is the newest go page; `landings` run oldest first, each with `work`, what its title names (the
+text before `landing brief`, else before the first colon), `landing`, its number in the
 mission, and `brief`, its number in that landing: a brief whose title is numbered 2 or up, or one
-posted before the last landing on the same work got its yes, belongs to that landing. A part is a
+posted before the last landing on the same work got its yes, belongs to that landing. `landingCount`
+is how many landings those briefs are of. A part is a
 stage's `data-part` or the title of a block that is no stage. A picture is a strip's shot, a
-diagram, a rendered option or compare side, a titled stage beside a question, or a `figure` with an
-`aria-label` in a stage, whose name ends at the label's first full stop. `block` is the block
-holding it, a strip for its screens, and `at` which of them, from 1: a strip's screen or a stage's
-named figure. A name the round already has takes a number (`Today 2`). `missionPages`' own
+diagram, a `mermaid` fence in a text, a rendered option or compare side, a titled stage beside a
+question or on its own (never a go page's or a landing's own stage, nor one with a `data-part`), or,
+in a stage, a `figure` with an `aria-label`, whose name ends at the label's first full stop, and a
+`.mermaid` graph outside one. `block` is the block holding it, a strip for its screens, and `at` which
+of them, from 1: a strip's screen, a stage's figure or loose graph, or a text's fence. One nobody named
+is `Graph 2` or `Picture 2` by its place in the round. A name the round already has takes a number (`Today 2`). `missionPages`' own
 `pictures` add `board`, `n` and the picture's `href`.
 
 **A picture's address** is `/b/<board>#picture:<round>:<block>`, with `:<at>` behind it for a strip's
-screen or a stage's figure (`src/picture-link.mjs`), and every name in the outline's Pictures links to
+screen, a stage's figure or a graph in a text (`src/picture-link.mjs`), and every name in the outline's Pictures links to
 it. The page flips to the round and shows the picture in its place: the strip at that screen, the
 question with that picture beside it, a graph or a comparison's side under the header, a figure
 brought up by its stage (`picture`, "Parent → stage"), the last two ringed for a moment. It is
@@ -863,7 +869,9 @@ GET  /flow                          for each other open mission with its steps o
                                     lives
 GET  /boards?q=                     the Boards view, in four groups: what waits on the PM, the
                                     other open missions, the finished ones (each `/flow`
-                                    leaves out) newest first with the day they finished, and
+                                    leaves out, save one an agent still waits on an answer
+                                    of, which waits on the PM) newest first with the day they
+                                    finished, and
                                     every board no mission links. A mission is one line
                                     however many boards it links, with its go page and its
                                     latest landing. `q` keeps the lines `/api/search` finds a
@@ -871,9 +879,9 @@ GET  /boards?q=                     the Boards view, in four groups: what waits 
                                     id holds it, and each shows what matched: a go page or a
                                     landing first, then another round's title, then what is
                                     written on a board, under the lines a name matched
-GET  /track/:key                    opens a mission: a 302 to the round that has waited longest
-                                    on the PM, over every board it links, while the mission
-                                    reads needs-you by a round, else to its front page
+GET  /track/:key                    opens a mission: a 302 to the owed round that has waited
+                                    longest on the PM, over every board it links, while the
+                                    mission reads needs-you by a round, else to its front page
 GET  /track/:key/front              the front page: what the mission is, waits on and does
                                     next, its steps (each `#step-<id>`) or its phase, the
                                     first graph of its go page, its latest landing, open
@@ -2097,9 +2105,9 @@ Each view here also carries where its pages are, off its boards' rounds, and wit
 
 ```
 pages = { go, landing,             // `/b/<board>#round:<n>` of its go page and latest landing, else null
-          landings,                // how many landings it has
-          opens }                  // { board, round } opening the mission goes to, the round that has
-                                   // waited longest on the PM; null while it waits on none
+          landings,                // how many landings it has, a landing's later briefs not counted
+          opens }                  // { board, round } opening the mission goes to, the owed round that
+                                   // has waited longest on the PM; null while it waits on none
 marks = [ { name: 'Questions' | 'Go page' | 'Build' | 'Landing',
             state: 'done' | 'lit' | 'to-come' } ]   // the last two alone when it began at its build
 ```
@@ -2545,8 +2553,8 @@ mission's `session.id` or `session.ended.id`, left or not, and every mission nam
 `session.ended.id` as above, with no `blockedOn` and a `lastActiveAt`; it leaves `tabs` 24 hours
 after that time, read off the daemon's clock. A session listed with no `lastActiveAt` (a watcher
 older than the field) never reads ended. Else `state` is `needs-you` while a
-round that wants its answer (open and asking, as a mission's needs-you reads a round, but any
-round of the board, not only its newest) sits on a board of no mission whose
+round owed an answer (its session's newest on the board, or one a hand-over reopened, as a
+mission's needs-you reads a round) sits on a board of no mission whose
 `session.id` is the tab's, or whose `session.id` is null or names no listed session, with the tab's
 pid and process start (a session resumed in its own process lists under a new id), or while the
 session is `blocked`; else `working` while busy or with `running`, else `waiting`. A process start matches to the

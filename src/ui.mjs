@@ -6486,6 +6486,7 @@ export const ui = `
       }
       el.setAttribute('tabindex', '-1');
       if (el.focus) el.focus({ preventScroll: true });
+      outline.stepped();
     },
     full: function (question, btn) { full.open(question, btn); },
     kept: askKept,
@@ -6506,6 +6507,7 @@ export const ui = `
     },
     ask: askPage,
     strip: showStripShot,
+    unfold: function (el) { if (el.classList.contains('folded')) setFoldState(el, false); },
     tell: function (frame, message) {
       if (!isWiredStage(frame)) return false;
       postToStage(frame, message);
@@ -6633,13 +6635,21 @@ export const ui = `
 
   /** Where the parts of the round on screen stand, in window coordinates, in page order: a
    * block that is no stage is one part under its title, and a stage names its own, which it
-   * reports ('cb-stage-parts') once it has laid itself out. */
+   * reports ('cb-stage-parts') once it has laid itself out. On a page that asks, a part on
+   * another step than the one on screen stands nowhere: 'show' goes to its step. */
   function partSpots() {
     var section = roundSectionEl(currentRound);
+    var step = section && askPage.asks(section) ? (section.classList.contains('asks-lead') ? null : section.querySelector('.ask-question.is-asked')) : undefined;
     var spots = [];
     blocksOfRound(currentRound).forEach(function (b) {
       var el = section && findBlockEl(section, b.id);
       if (!el) return;
+      if (step !== undefined && (el.classList.contains('ask-question') ? el : null) !== step) {
+        (b.kind === 'html' ? (b.marks || { parts: [] }).parts.map(function (p) { return p.name; }) : [b.title]).forEach(function (name) {
+          if (name) spots.push({ name: name, show: function () { askPage.reveal(el); } });
+        });
+        return;
+      }
       var frame = b.kind === 'html' ? el.querySelector('iframe.html-stage') : null;
       if (frame) {
         var top = frame.getBoundingClientRect().top;

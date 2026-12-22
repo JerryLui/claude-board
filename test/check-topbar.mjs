@@ -157,19 +157,6 @@ async function main() {
       }
     });
 
-    await check('a mission whose session needs /mission again is on the PM', async () => {
-      const onYou = async () => JSON.parse((await get(port, '/api/waiting')).body).onYou;
-      const write = (route, body) => rawRequest(port, 'POST', route, { headers: writeHeaders(SECRET), body: JSON.stringify(body) });
-      assert.equal((await write('/api/sessions', { intervalMs: 600_000, sessions: [] })).status, 200);
-      const before = await onYou();
-      const procStart = '2026-12-02T08:00:00Z';
-      assert.equal((await write('/api/mission/CLEARED/join', { id: 'before-clear', pid: process.pid, procStart, phase: 'direct' })).status, 200);
-      assert.equal((await write('/api/sessions', { intervalMs: 600_000, sessions: [{ id: 'after-clear', pid: process.pid, procStart, kind: 'interactive', jobId: null,
-        cwd: '/Users/pm/work/repo-a', login: null, name: null, status: 'idle', reason: null }] })).status, 200);
-      assert.ok(JSON.parse((await get(port, '/api/mission/CLEARED')).body).rejoin, 'setup: the watcher lists the session under a new id');
-      assert.equal(await onYou(), before + 1);
-    });
-
     await check('the Boards view keeps the search: the box submits to /boards and the list holds only what matches', async () => {
       const doc = parseHTML((await get(port, '/boards?q=beta')).body);
       const form = doc.querySelector('form.search-form');

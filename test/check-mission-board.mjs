@@ -483,7 +483,7 @@ async function main() {
     lapse(board.id, 3);
     await kill(gone);
     const waitingRows = async () => (await (await fetch(`${base}/api/waiting`)).json()).waiting.filter(r => r.boardId === board.id).map(r => r.round);
-    const line = async () => (await (await fetch(`${base}/api/index/rows`)).json()).html.split('<div class="mission-line" ').find(l => l.startsWith('data-mission="WAITING"'));
+    const line = async () => (await (await fetch(`${base}/api/index/rows`)).json()).html.split('<div class="mission-line" ').find(l => l.includes('>WAITING</a>'));
     assert.deepEqual(await waitingRows(), []);
 
     const joined = await join('WAITING', 'waiting-next', next);

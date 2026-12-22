@@ -214,7 +214,7 @@ question. _Avoid_: wizard, slide.
 
 **Picture**: something to look at, known by its name: beside a question, one at a time, a Context
 item, an option's own block or preview, or Today; and in the Outline, every graph, Strip screen,
-option, comparison side and named figure of the Mission, a press on which shows it wherever it is.
+option, comparison side, titled stage and named figure of the Mission, a press on which shows it wherever it is.
 _Avoid_: tab, preview.
 
 **Today**: a question's picture of how the thing asked about looks now, the question's `today`
@@ -387,7 +387,7 @@ the refusal), detached, bot.
 links, and of every board outside one, at `/boards`, in four groups: Waiting on you, Open missions,
 Finished missions, Boards outside a mission. Its search finds a Mission, a Go page or a Landing by
 name, and what was asked, answered or commented. A Mission is finished here exactly when Flow leaves
-it out. _Avoid_: index, index page, archive.
+it out, unless an agent still waits on a question of its board. _Avoid_: index, index page, archive.
 
 **Top bar**: the board page's own header on Flow, the Boards view and a Front page: the switch
 between Flow and Boards, how many things are on the person, and how many Missions an agent works on

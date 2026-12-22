@@ -24,6 +24,9 @@ const PLAN = [
   { kind: 'strip', title: 'Screens', shots: ['Front', 'Back', 'Roof'].map(title => ({ title, after: mock(title), before: mock(`${title} before`) })) },
   graph('Order of work'),
   { kind: 'compare', title: 'Door', left: { label: 'Now', block: mock('a door') }, right: { label: 'After', block: mock('a wider door') } },
+  { kind: 'markdown', text: 'Bought in this order. '.repeat(200) + '\n\n```mermaid\nflowchart LR\n  felt --> nails\n```' },
+  { kind: 'html', html: '<p>Built in this order.</p><pre class="mermaid">flowchart LR\n  floor --&gt; walls</pre>' },
+  mock('the yard', { title: 'The yard' }),
 ];
 const GO = [
   { kind: 'html', page: 'go', html: `<section data-part="The plan">${figure('How the roof goes on')}<div>${figure('What it holds')}</div></section><details><summary>More</summary>${figure('Every nail')}</details>` },
@@ -42,6 +45,9 @@ const PICTURES = [
   ['Order of work', 1, { ringed: 'Order of work' }],
   ['Door: Now', 1, { ringed: 'Now' }],
   ['Door: After', 1, { ringed: 'After' }],
+  ['Graph 1', 1, { ringed: 'flowchart LR felt --> nails' }],
+  ['Graph 2', 1, { ringed: 'flowchart LR floor --> walls' }],
+  ['The yard', 1, { ringed: 'The yard' }],
   ['How the roof goes on', 2, { ringed: 'How the roof goes on' }],
   ['What it holds', 2, { ringed: 'What it holds' }],
   ['Every nail', 2, { ringed: 'Every nail' }],
@@ -69,7 +75,7 @@ const round = async (title, blocks, boardId) => (await postBoard(port, SECRET, {
 let rings = [];
 Element.prototype.animate = function () { rings.push(this); };
 const ringName = el => (el.getAttribute('aria-label') || '').split('.')[0]
-  || (el.querySelector('.compare-label') || el.querySelector('.card-title')).textContent;
+  || (el.querySelector('.compare-label') || el.querySelector('.card-title') || el).textContent.replace(/\s+/g, ' ').trim();
 
 /** The page of `html` opened at `hash`, over a history of its own. */
 function open(html, { hash = '', protocol = 'http:' } = {}) {
@@ -171,6 +177,14 @@ async function main() {
     click(page.name('Every nail'));
     await page.settle();
     assert.equal(rings[0].closest('details').open, true);
+  });
+
+  await check('a graph under the fold of its text is unfolded', async () => {
+    const page = open(await get(`/b/${a}`));
+    const text = page.document.querySelectorAll('.markdown-block').find(b => b.textContent.includes('felt'));
+    assert.equal(text.classList.contains('folded'), true, 'setup: a text long enough to fold');
+    click(page.name('Graph 1'));
+    assert.equal(text.classList.contains('folded'), false);
   });
 
   await check('Back goes to the round the press was made on, then a second picture\'s Back to the first; a move inside a question page adds nothing to go back through', async () => {

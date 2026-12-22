@@ -3,7 +3,9 @@
 // and `GET /boards` read it. The rows hang on the board summaries (src/store.mjs
 // `boardSummaries`), the missions overview Flow draws and the clock, which moves them only
 // when an awaited round's wait lapses. So an answer is reused while every stored file and
-// every mission's view are as when it was built and the soonest such lapse is still ahead.
+// the column every mission shows in are as when it was built and the soonest such lapse is
+// still ahead. The column is all a line reads of a mission's view: the view's own times
+// (`listedAt`) move with each snapshot of the session watcher.
 
 import { boardHome, searchBoards } from './store.mjs';
 import { roundIsAwaitedOpen } from './badge.mjs';
@@ -46,7 +48,7 @@ export function createIndexRows({ home = boardHome(), now = Date.now, build = re
       const nowMs = now();
       const missions = overviewOf(look);
       const files = look.files();
-      const views = missions && JSON.stringify(missions.missions);
+      const views = missions && missions.missions.map(m => `${m.key}:${m.view}`).join('|');
       if (held.files !== files || held.views !== views || nowMs >= held.until) {
         const lines = boardsLines({ records: missions ? look.records() : [], views: missions?.missions, summaries: look.boards });
         held = { files, views, lines, until: soonestLapse(look.boards), byQuery: new Map() };
