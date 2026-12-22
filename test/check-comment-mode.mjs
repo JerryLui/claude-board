@@ -232,7 +232,8 @@ check('comment mode by keyboard: what a press in a stage comments on is a stop o
   assert.equal(words.hasAttribute('tabindex'), false, 'setup: a paragraph is no stop of its own');
   enableCommentMode(document);
   assert.equal(words.getAttribute('tabindex'), '0');
-  words.dispatchEvent(Object.assign(new StandInEvent('keydown', { bubbles: true }), { key: 'Enter' }));
+  globalThis.MouseEvent = StandInEvent;
+  try { words.dispatchEvent(Object.assign(new StandInEvent('keydown', { bubbles: true }), { key: 'Enter' })); } finally { delete globalThis.MouseEvent; }
   const form = document.getElementById(`comment-form-${blockId}`);
   assert.deepEqual([form.classList.contains('open'), form.getAttribute('data-anchor-kind')], [true, 'dom']);
   document.querySelector('button#comment-mode-toggle').dispatchEvent(new StandInEvent('click'));

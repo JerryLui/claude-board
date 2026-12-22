@@ -4450,7 +4450,9 @@
     made.forEach(function (el) { el.setAttribute('tabindex', '0'); });
   };
 })(function () {
-    return qsa('.mermaid-block svg g', document).filter(function (g) { return g.matches(MERMAID_NODE_SELECTOR) && !g.classList.contains('cb-anchor-sent'); });
+    var nodes = [];
+    qsa('.mermaid-block svg', document).forEach(function (svg) { nodes = nodes.concat(qsa(MERMAID_NODE_SELECTOR, svg)); });
+    return nodes.filter(function (g) { return !g.classList.contains('cb-anchor-sent'); });
   });
 
   if (modeToggleBtn) {
