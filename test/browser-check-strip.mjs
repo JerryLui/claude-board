@@ -271,6 +271,16 @@ async function main() {
           await jump(desk, 2);
         });
 
+        await row('the controls wear a ground of their own only while a screen passes behind them', async () => {
+          const ground = async y => {
+            await desk.evalPage(`window.scrollTo(0, ${y})`);
+            await settle(desk);
+            return desk.evalPage(`(function () { var bar = document.querySelector('.round-current .strip-bar'); return [getComputedStyle(bar).backgroundColor === 'rgba(0, 0, 0, 0)', bar.getBoundingClientRect().bottom > document.querySelector('.round-current .strip-row').getBoundingClientRect().top]; })()`);
+          };
+          await jump(desk, 2);
+          assert.deepEqual([await ground(0), await ground(500), await ground(0)], [[true, false], [false, true], [true, false]]);
+        });
+
         await row('the jump row holds one entry per screen in order, a picture where the shot carries a thumb and a numbered chip where not, the current one marked', async () => {
           m = await jump(desk, 9);
           assert.deepEqual(m.shown, [9]);

@@ -67,6 +67,7 @@ const GLYPHS = {
   landing: glyph('<circle cx="6" cy="5" r="2.5"/><circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="13" r="2.5"/><path d="M6 7.5v9M6 8c0 4 4 5 9.5 5"/>'),
   no: glyph('<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>', 2.4),
   yes: glyph('<path d="M5 12.5l4.5 4.5L19 7.5"/>', 2.4),
+  minus: glyph('<path d="M5.5 12h13"/>', 2.6),
   plus: glyph('<path d="M12 5.5v13M5.5 12h13"/>', 2.6),
   pen: glyph('<path d="M5 19l1-4L16.2 4.8a1.8 1.8 0 0 1 2.6 0l.4.4a1.8 1.8 0 0 1 0 2.6L9 18l-4 1z"/>'),
   person: glyph('<circle cx="12" cy="8" r="3.6"/><path d="M5 20c0-4 3-6.2 7-6.2s7 2.2 7 6.2"/>'),
@@ -87,6 +88,7 @@ html{background:none;overflow-x:hidden;-webkit-text-size-adjust:100%;text-size-a
 body{margin:0;color:var(--ink);font:16px/1.6 Inter,-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;font-feature-settings:"cv05" 1,"ss01" 1;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;overflow-wrap:break-word}
 h1,h2,h3,h4,p,ol,ul,dl,dd,figure,pre{margin:0;padding:0}
 small{font-size:inherit}
+.spoken{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 a{color:var(--accent);text-underline-offset:3px}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
 img{max-width:100%;height:auto}
@@ -98,6 +100,7 @@ h4{font-size:19px;line-height:1.35;letter-spacing:-.012em;font-weight:600}
 .sub{font-size:16px;color:var(--muted);margin-top:6px;max-width:66ch}
 .lead{font-size:20px;line-height:1.5;color:var(--ink-2);margin-top:18px;max-width:54ch;text-wrap:pretty}
 .part{padding:52px 64px}
+html:not([data-kit-show]) :is(.hero,.story,.part)+.part{padding-top:0}
 [data-bit]+[data-bit]{margin-top:58px}
 
 .hero{padding:60px 64px 52px;display:grid;grid-template-columns:minmax(0,1fr) 372px;gap:56px;align-items:center}
@@ -183,14 +186,16 @@ h4{font-size:19px;line-height:1.35;letter-spacing:-.012em;font-weight:600}
 .key li::before{content:"";width:13px;height:13px;border-radius:50%;background:var(--node)}
 .key .new::before{background:var(--k)}.key .changed::before{background:var(--k-node);box-shadow:inset 0 0 0 2px var(--k)}
 .key .stop::before{background:var(--node-stop);box-shadow:inset 0 0 0 2px var(--warning)}
+.key .removed::before{box-sizing:border-box;background:none;border:2px dashed var(--critical)}
 
 .graph{margin:38px -36px 0}
 .graph figcaption{font-size:15px;color:var(--muted);margin-bottom:14px}
+foreignObject div[style*="break-spaces"]{max-width:none!important}
 pre.mermaid{font:13.5px/1.65 ${MONO};color:var(--ink-2);white-space:pre-wrap;overflow-wrap:anywhere}
 pre.mermaid[data-processed]:not([data-raw]){color:transparent;max-height:320px;overflow:hidden}
 pre.mermaid[data-drawn]{max-height:none!important;color:inherit!important;white-space:normal;overflow:visible!important}
 pre.mermaid[data-raw]{position:relative;border-radius:14px;background:var(--tone);padding:16px 54px 16px 18px}
-.kit-drawn{overflow-x:auto;overflow-y:hidden}
+.kit-drawn{overflow-x:auto;overflow-y:hidden;overflow-wrap:normal}
 .kit-drawn svg{display:block;margin:0 auto;max-width:none!important;font-family:Inter,system-ui,sans-serif!important}
 .kit-drawn .nodeLabel,.kit-drawn .edgeLabel,.kit-drawn foreignObject div{font:500 16px/1.35 Inter,system-ui,sans-serif!important;letter-spacing:-.008em}
 .kit-drawn p{margin:0;font-size:inherit;line-height:inherit;color:inherit}
@@ -201,6 +206,7 @@ pre.mermaid[data-raw]{position:relative;border-radius:14px;background:var(--tone
 .kit-drawn .node.new .nodeLabel,.kit-drawn .node.new .nodeLabel p{color:var(--on-k)!important;font-weight:600!important}
 .kit-drawn .node.changed rect,.kit-drawn .node.changed polygon,.kit-drawn .node.changed path,.kit-drawn .node.changed circle{fill:var(--k-node)!important;stroke:var(--k)!important}
 .kit-drawn .node.stop rect,.kit-drawn .node.stop polygon,.kit-drawn .node.stop path,.kit-drawn .node.stop circle{fill:var(--node-stop)!important;stroke:var(--warning)!important}
+.kit-drawn .node.removed rect,.kit-drawn .node.removed polygon,.kit-drawn .node.removed path,.kit-drawn .node.removed circle{fill:var(--graph-ground)!important;stroke:var(--critical)!important;stroke-dasharray:7 5!important}
 .kit-drawn .cluster rect{fill:var(--band)!important;stroke:var(--line)!important;rx:16px;ry:16px}
 .kit-drawn .flowchart-link,.kit-drawn .edgePath path,.kit-drawn .edgePaths path,.kit-drawn .relationshipLine{stroke:var(--node-line)!important;stroke-width:2px!important;fill:none!important}
 .kit-drawn .flowchart marker path,.kit-drawn .marker.flowchart-pointEnd path,.kit-drawn .marker.flowchart-pointStart path,.kit-drawn [id*="flowchart"] .arrowMarkerPath{fill:var(--node-line)!important;stroke:var(--node-line)!important}
@@ -230,6 +236,7 @@ pre.mermaid[data-raw]{position:relative;border-radius:14px;background:var(--tone
 .changes>li::before{background:var(--tone)}
 .changes .new::before{background:var(--k)}.changes .new::after{background:var(--on-k);${mask('plus', '15px')}}
 .changes .changed::before{background:var(--k-soft)}.changes .changed::after{background:var(--k);${mask('pen', '14px')}}
+.changes .removed::before{box-sizing:border-box;background:none;border:2px dashed var(--critical)}.changes .removed::after{background:var(--critical);${mask('minus', '14px')}}
 .changes b{color:var(--ink);font-weight:600}
 .changes .tag{margin-top:6px}
 
@@ -340,7 +347,7 @@ html[data-kit-show] .kit-cur :is(.sub,.sum,.picks>li,.points>li,.changes>li,.car
 
 @media (max-width:1040px){.part,.hero{padding-left:44px;padding-right:44px}.story{padding-left:44px;padding-right:44px;gap:44px}.hood{padding-left:44px;padding-right:44px}.graph{margin-left:-20px;margin-right:-20px}.hero{grid-template-columns:minmax(0,1fr) 320px;gap:36px}.cards{gap:24px}h1{font-size:42px}}
 @media (max-width:719.98px){
-.part{padding:36px 20px}.hero{padding:36px 20px 28px;grid-template-columns:minmax(0,1fr)}.story{padding:0 20px 36px;grid-template-columns:minmax(0,1fr);gap:40px}.hood{padding:44px 20px}
+.part{padding:36px 20px}.hero{padding:36px 20px 28px;grid-template-columns:minmax(0,1fr)}.story{padding-left:20px;padding-right:20px;grid-template-columns:minmax(0,1fr)}.hood{padding-left:20px;padding-right:20px}
 .graph{margin-left:-8px;margin-right:-8px}h1{font-size:34px}h2{font-size:24px}.hood h2{font-size:28px}.lead{font-size:18px}.verdicts{gap:14px}
 .cards,.picks,.points,.repos,.pr,.todo>li,.sides{grid-template-columns:minmax(0,1fr)}
 .cards>li{position:relative;padding-left:46px}.cards>li::before{position:absolute;left:0;top:-2px;font-size:34px}
@@ -351,6 +358,14 @@ html[data-kit-show] .story .kit-cur h2{font-size:28px}html[data-kit-show] .story
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 `;
+
+/** How close a flow graph is laid out: `roomy` where it fits at full size, `tight` where it has
+ * to be brought into the room across. A label never breaks inside a word: the node holding a
+ * longer one is wider. */
+export const GRAPH_SPACING = {
+  roomy: { nodeSpacing: 28, rankSpacing: 26, wrappingWidth: 150, padding: 12 },
+  tight: { nodeSpacing: 22, rankSpacing: 18, wrappingWidth: 92, padding: 8 },
+};
 
 const K = { go: 'go', landing: 'land' };
 
@@ -370,7 +385,7 @@ export function kitStyle(page) {
 
 /** The kit's half of a stage's script, called once by src/render.mjs's stageAgentScript
  * with the stage's own `post` and `marked` (the elements naming an attribute, the order
- * its `parts` report lists them in). It adds a copy button to every code block and draws
+ * its `parts` report lists them in), and `spacing`, GRAPH_SPACING. It adds a copy button to every code block and draws
  * every diagram, and answers what the agent script asks: `node` and `text`, an element as
  * the page was sent, which is what a comment's path and words are made of; `graph`, for a
  * graph's own `pre`, the words of the node that was clicked, and null for any other element;
@@ -380,14 +395,15 @@ export function kitStyle(page) {
  * is known by identity (`added`), never by a mark a page could carry too.
  *
  * A diagram is drawn at 720px of page width and over left to right, under it top to
- * bottom. Text never draws under 12px: the picture shrinks to that, then a wide page
- * tries the other direction, then the picture alone scrolls. A flow graph is laid out
- * closer than the library's own spacing, by a directive in its source, the one setting
- * that reaches the library whichever side draws it. The first drawing waits for
+ * bottom. Text never draws under 12px. A flow graph that has no room across at full size is
+ * drawn across again with narrower labels and gaps, shrunk to 12px at most; then a wide
+ * page tries top to bottom, then the picture alone scrolls. Its spacing is closer than the
+ * library's own, by a directive in its source, the one setting that reaches the library
+ * whichever side draws it. The first drawing waits for
  * Inter, a label measured in another font being the wrong size, but not for long.
  *
  * `ready` is repeated until the board answers: this script can run before the board's. */
-export function kitClient(post, marked) {
+export function kitClient(post, marked, spacing) {
   var root = document.documentElement;
   var added = new WeakSet();
   var sources = new Map();
@@ -457,12 +473,15 @@ export function kitClient(post, marked) {
   }
 
   var FLOW = /^([ \t]*(?:flowchart|graph))(?:-elk)?(?:[ \t]+(?:LR|RL|TB|TD|BT))?(?=[ \t]*(?:;|$))/m;
-  var CLOSE = '%%{init: {"flowchart": {"nodeSpacing": 28, "rankSpacing": 26, "wrappingWidth": 150, "padding": 12}}}%%\n';
-  function turned(source, dir) {
-    if (!dir) return source;
-    var out = source.replace(FLOW, '$1 ' + dir);
-    if (!/^\s*(?:---|%%\{)/.test(out)) out = CLOSE + out;
-    return dir === 'TB' ? out.replace(/^([ \t]*direction)[ \t]+(?:LR|RL)/gm, '$1 TB') : out;
+  var AS_SENT = { name: 'as sent' };
+  var ACROSS = { name: 'across', dir: 'LR', space: spacing.roomy, whole: true };
+  var CLOSER = { name: 'closer', dir: 'LR', space: spacing.tight };
+  var DOWN = { name: 'down', dir: 'TB', space: spacing.roomy };
+  function turned(source, way) {
+    if (!way.dir) return source;
+    var out = source.replace(FLOW, '$1 ' + way.dir);
+    if (!/^\s*(?:---|%%\{)/.test(out)) out = '%%{init: ' + JSON.stringify({ flowchart: way.space }) + '}%%\n' + out;
+    return way.dir === 'TB' ? out.replace(/^([ \t]*direction)[ \t]+(?:LR|RL)/gm, '$1 TB') : out;
   }
   function engine() {
     var m = window.mermaid;
@@ -508,7 +527,9 @@ export function kitClient(post, marked) {
     }
     if (g.shown !== key) { g.box.innerHTML = svg; g.shown = key; }
   }
-  function fit(g) {
+  /** Sizes the picture to its room, and says whether it fits: at its full size where `whole`
+   * asks for that, else with its text at 12px or more. */
+  function fit(g, whole) {
     var svg = g.box.querySelector('svg');
     var view = svg && svg.viewBox && svg.viewBox.baseVal;
     var room = g.box.clientWidth;
@@ -523,6 +544,7 @@ export function kitClient(post, marked) {
     var most = root.hasAttribute('data-kit-show') ? Math.max(1, Math.min(1.5, window.innerHeight * 0.6 / view.height)) : 1;
     var scale = Math.min(most, room / view.width);
     var fits = scale >= LEAST_TEXT / least;
+    if (whole && scale < 1) return false;
     if (!fits) scale = LEAST_TEXT / least;
     svg.style.width = view.width * scale + 'px';
     svg.style.height = view.height * scale + 'px';
@@ -531,20 +553,21 @@ export function kitClient(post, marked) {
   }
   async function draw(g, mine) {
     if (!(g.pre.clientWidth > 0) && g.shown) return;
-    var ways = !g.flow ? [''] : root.clientWidth < NARROW ? ['TB'] : ['LR', 'TB'];
-    for (var i = 0; i <= ways.length; i++) {
-      var dir = ways[i === ways.length ? 0 : i];
+    // The last is where none fits: the picture scrolls.
+    var ways = !g.flow ? [AS_SENT] : root.clientWidth < NARROW ? [DOWN] : [ACROSS, CLOSER, DOWN, CLOSER];
+    for (var i = 0; i < ways.length; i++) {
+      var way = ways[i];
       // A resize asks for a new pass, and drawing alone causes one where scrollbars take room
       // (the engine measures in the page): what was drawn is kept for the next, or none ends.
       var drawn = g.svgs;
-      if (!drawn[dir]) {
+      if (!drawn[way.name]) {
         engine().initialize(config(g));
-        var out = await engine().render('kit-graph-' + (++seq), turned(g.source, dir));
-        drawn[dir] = out.svg;
+        var out = await engine().render('kit-graph-' + (++seq), turned(g.source, way));
+        drawn[way.name] = out.svg;
         if (mine !== pass) return;
       }
-      put(g, g.svgs[dir], dir + ' ' + look);
-      if (fit(g)) return;
+      put(g, g.svgs[way.name], way.name + ' ' + look);
+      if (fit(g, way.whole)) return;
     }
   }
   function fail(g) {

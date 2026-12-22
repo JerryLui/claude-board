@@ -423,6 +423,12 @@ browser ends up holding nothing — cleared cookies, a second profile, a differe
 the refusal page names one command that fixes it: `node bin/authorize.mjs` from your clone. A
 signed-in browser another page sent to a list is told to type the address instead.
 
+The refusal page runs one script, its command's copy button. That page's own policy admits it by its
+hash and no other script, and allows no request, no form and nothing loaded, so the script can put
+the command on your clipboard when you press the button and can send nothing anywhere. It is the same
+script for everyone and holds nothing about the board, the store or the request. In a browser that
+runs no script the button is not shown and the command is there to select.
+
 #### The sign-in link
 
 `GET /signin/<token>` is the one token in a URL with no lifetime, and the handoff's 30 seconds
