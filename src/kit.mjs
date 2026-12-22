@@ -473,6 +473,13 @@ export function kitClient(post, marked, how) {
     if (n.nodeType !== 1) return n.nodeType === 3 ? n.textContent : '';
     return [].map.call(n.childNodes, text).join('');
   }
+  /** The text of `n` the reader can see: a command holding more than that is not one they chose. */
+  function seenText(n) {
+    if (added.has(n)) return '';
+    if (n.nodeType === 1) return [].map.call(n.childNodes, seenText).join('');
+    var on = n.nodeType === 3 && n.parentElement;
+    return on && (!on.checkVisibility || on.checkVisibility({ opacityProperty: true, visibilityProperty: true })) ? n.textContent : '';
+  }
 
   function copy(value) {
     var done = false;
@@ -508,7 +515,7 @@ export function kitClient(post, marked, how) {
     say('', 'Copy');
     button.addEventListener('click', function (ev) {
       ev.stopPropagation();
-      if (copy(text(pre))) say('yes', 'Copied'); else say('no', 'Could not copy');
+      if (copy(seenText(pre))) say('yes', 'Copied'); else say('no', 'Could not copy');
       clearTimeout(timer);
       timer = setTimeout(function () { say('', 'Copy'); }, 1600);
     });
