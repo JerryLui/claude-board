@@ -728,29 +728,47 @@ for (const [button, action] of [['send-btn', 'send'], ['discuss-btn', 'discuss']
 }
 
 await checkAsync('a queued comment opened for editing while its picture is on its way back shows the picture once it lands, and keeps it with its new words', async () => {
-  const board = createBoard({ title: 'Edited early', blocks: [single('Ship it?'), { kind: 'html', html: '<p id="lede">a mock</p>' }] });
+  const board = createBoard({ title: 'Edited early', blocks: [single('Ship it?'), { kind: 'mermaid', text: 'flowchart LR\n  A --> B' }] });
   const chrome = browser();
-  const openOnLede = document => {
-    const stage = document.querySelector('.html-stage');
-    if (!stage.contentDocument.getElementById('lede')) stage.loadSrcdoc();
-    enableCommentMode(document);
-    stage.contentDocument.getElementById('lede').dispatchEvent(new StandInEvent('click'));
+  const chart = board.blocks[1].id;
+  const mermaid = { initialize() {}, async run({ nodes }) {
+    for (const n of nodes) n.innerHTML = '<svg id="chart"><g class="node" id="chart-flowchart-A-0"><rect></rect><text class="nodeLabel">A</text></g></svg>';
+  } };
+  // A click on a node that has a queued comment opens that one.
+  const openOnNode = async tab => {
+    await flush();
+    enableCommentMode(tab.document);
+    click(tab.document.querySelector('pre.mermaid rect'));
   };
-  const { document } = await chrome.open(board);
-  openOnLede(document);
-  type(fieldOf(document, 'h1'), 'see the shot');
-  await paste(fieldOf(document, 'h1'), PNG, 'image/png');
-  add(document, 'h1');
+  const first = chrome.load(board, { mermaid });
+  const { document } = first;
+  await openOnNode(first);
+  type(fieldOf(document, chart), 'see the shot');
+  await paste(fieldOf(document, chart), PNG, 'image/png');
+  add(document, chart);
   await flush();
 
-  const early = chrome.load(board).document;
-  openOnLede(early);
-  assert.equal(formOf(early, 'h1').hasAttribute('data-editing-id'), true, 'setup failure: the box must hold the queued comment');
-  assert.equal(formOf(early, 'h1').querySelectorAll('.thumb-img').length, 0, 'setup failure: its picture must still be on its way');
+  // The browser answers for its pictures only once told to.
+  let answer;
+  const asked = new Promise(resolve => { answer = resolve; });
+  const late = { open() {
+    const opening = {};
+    asked.then(() => {
+      const real = chrome.pictures.open();
+      real.onsuccess = () => { opening.result = real.result; opening.onsuccess(); };
+    });
+    return opening;
+  } };
+  const tab = chrome.load(board, { mermaid, indexedDB: late });
+  const early = tab.document;
+  await openOnNode(tab);
+  assert.equal(formOf(early, chart).hasAttribute('data-editing-id'), true, 'setup failure: the box must hold the queued comment');
+  assert.equal(formOf(early, chart).querySelectorAll('.thumb-img').length, 0, 'setup failure: its picture must still be on its way');
+  answer();
   await flush();
-  assert.deepEqual(formOf(early, 'h1').querySelectorAll('.thumb-img').map(i => i.getAttribute('src')), [PNG_URL]);
-  type(fieldOf(early, 'h1'), 'like this');
-  add(early, 'h1');
+  assert.deepEqual(formOf(early, chart).querySelectorAll('.thumb-img').map(i => i.getAttribute('src')), [PNG_URL]);
+  type(fieldOf(early, chart), 'like this');
+  add(early, chart);
   await flush();
   for (const page of [early, (await chrome.open(board)).document]) {
     assert.deepEqual([queued(page), page.querySelectorAll('.comment-pending .thumb-img').map(i => i.getAttribute('src'))], [['like this'], [PNG_URL]]);
