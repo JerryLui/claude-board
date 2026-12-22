@@ -6234,6 +6234,9 @@ export const ui = `
    * you are on). submitBoard owns both edges of this. */
   var submitInFlight = false;
 
+  // What is said of each round whose held press was over before it went, for the return to it.
+  var leftUnsent = {};
+
   /** Can Send answer the page on screen? The newest unsent page always (whatever
    * it asks), and an older unsent page only while it asks something: an agent
    * waits on the newest round alone (waitForRound, src/server.mjs), so a Send or
@@ -6544,6 +6547,10 @@ export const ui = `
     // On disk the read-only banner stands over the header, and is part of the page's top.
     var top = readonly || askPage.asks(section) ? document.querySelector('div.board-shell') : section;
     if (scroll !== false && top && top.scrollIntoView) top.scrollIntoView({ block: 'start' });
+    if (flipped && leftUnsent[n]) {
+      if (roundEntry(n).status !== 'sent') sayInSendBar(n, leftUnsent[n]);
+      delete leftUnsent[n];
+    }
     readRecast();
   }
 
@@ -7094,7 +7101,14 @@ export const ui = `
     }
     // The page on screen is the one sent, so a press is over once another is there.
     var pressedOn = currentRound;
-    if (afterImageReads('send', function () { letGo(); if (currentRound === pressedOn) submitBoard(action); }, letGo)) {
+    function stillThere() {
+      letGo();
+      if (currentRound === pressedOn) return true;
+      leftUnsent[pressedOn] = 'Round ' + pressedOn + ' was not sent, as you left it while its pictures were loading.';
+      sayInSendBar(currentRound, leftUnsent[pressedOn]);
+      return false;
+    }
+    if (afterImageReads('send', function () { if (stillThere()) submitBoard(action); }, stillThere)) {
       heldWayOut = action;
       var other = action === 'discuss' ? sendBtn : discussBtn;
       if (other) other.disabled = true;
