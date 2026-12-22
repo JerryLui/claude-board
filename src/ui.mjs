@@ -1268,15 +1268,23 @@ export const ui = `
     qsa('.html-stage', document).forEach(function (frame) {
       if (!isWiredStage(frame)) return;
       var section = frame.closest('.html-block');
-      var blockId = section && section.getAttribute('data-block-id');
-      postToStage(frame, {
-        type: 'mode',
-        commentMode: commentMode && pageRoundCommentsAllowed(section),
-        sentRefs: blockId ? sentDomRefsForBlock(blockId) : [],
-        sentTimes: blockId ? sentVideoSecondsForBlock(blockId) : [],
-        theme: activeTheme(),
-      });
+      tellStageMode(frame, section, section && section.getAttribute('data-block-id'), false);
     });
+  }
+  /** Tells 'frame' the three, with 'again' also where it was told the same last: a stage answers
+   * every telling with where its parts are, and refreshAwaitDisplay comes by every 20 seconds. */
+  function tellStageMode(frame, section, blockId, again) {
+    var mode = {
+      type: 'mode',
+      commentMode: commentMode && pageRoundCommentsAllowed(section),
+      sentRefs: blockId ? sentDomRefsForBlock(blockId) : [],
+      sentTimes: blockId ? sentVideoSecondsForBlock(blockId) : [],
+      theme: activeTheme(),
+    };
+    var told = JSON.stringify(mode);
+    if (!again && frame.__cbMode === told) return;
+    frame.__cbMode = told;
+    postToStage(frame, mode);
   }
 
   /** The '.html-stage' frame whose live 'contentWindow' is 'win', or null.
@@ -1351,7 +1359,7 @@ export const ui = `
     // function at all, and would hand a non-awaited (or since-expired) page
     // round's stage 'commentMode: true' straight from the global toggle with
     // no gate in the way.
-    postToStage(frame, { type: 'mode', commentMode: commentMode && pageRoundCommentsAllowed(section), sentRefs: sentDomRefsForBlock(blockId), sentTimes: sentVideoSecondsForBlock(blockId), theme: activeTheme() });
+    tellStageMode(frame, section, blockId, true);
     // A stage that has just announced itself is
     // exactly the moment its own padding is still whatever its markup alone
     // gave it -- the first (and often only) chance to top it up before the
