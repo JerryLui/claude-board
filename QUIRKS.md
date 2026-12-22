@@ -2455,8 +2455,9 @@ Traps that have bitten once. A second bite moves the entry up into the section i
   (`'onclose' in port` is false), and the tab went on posting into the dead port, deaf to every
   push. A tab learns its worker is gone only from an answer that stops coming (the `ack` in
   `src/stream-worker.mjs`); `new SharedWorker` with the same URL and name then starts a fresh one.
-  One whose script fails to load (a 404) does say so: Chrome 155 fires a plain `error` Event at
-  the `SharedWorker` a few ms on.
+  One whose script fails to load (a 404) mostly says so: Chrome 155 fires a plain `error` Event at
+  the `SharedWorker` a few ms on, and now and then loses it (2026-12-22), so a tab gives a fresh
+  worker two seconds to answer and then opens a stream of its own.
 - **Every `Target.createTarget` tab opens in the one headless window, the newest in front.** The
   others read `visibilityState` 'hidden' and `Target.activateTarget` brings one forward, which is
   how a check hides a tab and shows it again (`show` in `test/browser-check-answered-tabs.mjs`).
@@ -2506,9 +2507,10 @@ Traps that have bitten once. A second bite moves the entry up into the section i
   page calling `preventDefault`, it opens nothing. The tab in front blurs the driven one and
   hides it: a control shown only on `:focus-within` hides with the focus on it, and Chrome's
   focus fixup can move the focus to `body` before the window takes it back, so a focus read
-  after the press flakes (2026-11-04). Send a key
-  as a Mac keyboard does, its own key code and character (`KEYS` in `test/browser-support.mjs`), and count the page
-  targets after a press when a row reads focus.
+  after the press flakes (2026-11-04). A native
+  key code also sounds the Mac's alert, headless or not, for a key no page takes (Escape, Enter;
+  2026-12-22). Send a key by its DOM key code and its character and no native code (`pressKey` in
+  `test/browser-support.mjs`), and count the page targets after a press when a row reads focus.
 
 - **A stage loaded inside `withFrameClock` reports its own fixture height on every turn of the
   clock.** `loadSrcdoc()` under the clock books the real `stageAgentScript`'s first report, so the
@@ -2820,10 +2822,6 @@ Traps that have bitten once. A second bite moves the entry up into the section i
   Press and release alone opened the comment form in 2 of 10 fresh tabs; with a `mouseMoved`
   first, 11 of 14. In every miss the stage had reported ready and sent no hover or click. Send
   the move first (`clickAt` in `test/browser-support.mjs` does). First bite 2026-11-15.
-- **`node examples/screenshot.mjs` crashes with `ERR_HTTP_HEADERS_SENT` and orphans its Chrome.**
-  The page asks for `/api/stream/worker-<hash>.js`, which is not under `examples/`; the static
-  server writes the 200 header before `readFileSync` throws, then tries a 404. Stop the Chrome by
-  its pid. The README's sample image is not reshot until this is fixed. First bite 2026-11-15.
 - **`test/dom-stand-in.mjs` resolves neither `>` nor `:has()`.** A selector with either matches
   nothing (`parseCascadeCompound` returns null), so a rule behind one has no suite row: write a
   descendant selector in a check, and hold a `:has()` rule in a browser check. First bite 2026-11-15.

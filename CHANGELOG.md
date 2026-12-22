@@ -2,6 +2,50 @@
 
 ## Unreleased
 
+- **Flow is the home page, and the Missions page goes (ADR 176)**: `/` opens on On you, an entry for
+  each thing only you can move with the button that moves it: a mission waiting on you, a session you
+  started that stopped at a sign-in, a usage limit or a question, a question on a board of no
+  mission, a session that needs `/mission` again, and a call an agent left hanging. Then a line for
+  every other open mission, with its steps or, without steps, four marks (Questions, Go page, Build,
+  Landing), and links to its go page and latest landing; then the waiting, parked and stalled ones,
+  folded. The top bar holds the switch to Boards, what is on you and how many missions an agent works
+  on. Fire and Merge are pressed on their round alone, and a session you started yourself takes no
+  Stop and no comment: `POST /api/session/:id/order` and its `ack` are gone.
+- **A mission has a front page, and opening one goes to what waits (ADR 177)**: `/track/<key>` leads to
+  the round that has waited longest on you, else to `/track/<key>/front`: what the mission is, waits
+  on and does next, its steps or phase, its plan's first graph, its latest landing, its pull requests
+  and its open question, with Stop, a comment and Check again. The track page is gone.
+- **An outline beside the page replaces the round numbers and the side arrows (ADR 173)**: a mission's
+  front page, go page, landings, pictures and questions, over all its boards, what waits on you in
+  amber. It shrinks to icons, and is a drawer under 1000px. A picture's name shows that picture, from
+  whichever board holds it. The arrow keys no longer move between rounds.
+- **A round of questions shows one at a time (ADR 174)**, its pictures beside it by name, under a bar
+  with a step per question and Send. Older rounds read the same way. A question takes `today`, an
+  html block of how the thing asked about looks now.
+- **What you have not sent stays in your browser (ADR 175)**: picks, notes, comments and pasted
+  pictures come back after a reload, a closed tab or a visit to another board, until the round is
+  sent or 30 days have passed. Send and Discuss go back to where you opened the round from.
+- **A post can name its round a go page or a landing (ADR 170, 171)**: `page: 'go'` or `'landing'` on
+  a block. Such a round is drawn as one page, with no card, frame or fold, by a kit the board holds:
+  its poster sends plain HTML with the kit's class names (`PROTOCOL.md`, "The page kit").
+- **Show (ADR 179)**: a button on a go page and a landing that puts one part at a time on the whole
+  screen for a colleague, leaving out the questions and what only you can clear. The arrow keys step,
+  `T` adds how it is built, Escape goes back.
+- **Full size (ADR 181)**: a question's pictures, or a strip's screens, open together over the whole
+  window, with their names, their parts, Pick and comments; Escape returns to the same place.
+- **Boards lists every mission, finished ones too (ADR 178)**, a line each, then the boards of no
+  mission, and its search finds a mission, a go page or a landing by name. `GET /api/search` answers
+  the kinds `go`, `landing`, `round` and `comment` too.
+- **A saved go page or landing reads as its page (ADR 180)**, its graphs drawn in the file, and a saved
+  board opens under the outline of its own rounds. A round's file opens in the theme it was saved in
+  and prints light.
+- **A session whose agents or commands still run reads as worked on (ADR 182)**: a session watcher may
+  send `running: { agents, commands }`, and the views say what runs in place of an idle agent. A
+  board older than the field refuses it, so update the board first.
+- **Smaller things**: every code block, code fence and command has a copy button, the "not authorized"
+  page's too; a strip's buttons and jump row stay in view, and a phone shows the same viewer; a
+  picture stands in one box, not two; a tab whose stream worker never starts opens a stream of its
+  own within two seconds. Take all of the above with `./install.sh`, for the manual's new rules.
 - **A round can name its mission (ADR 169)**: `ask` takes an optional `mission`, a mission's key,
   and links the round's board to that mission, so a brief posted by a stand-in poster, a process
   that is not the mission's own session, shows on the mission's card, with its merge or fire
@@ -135,7 +179,7 @@
   of its newest three, `Hung: <agent>, 5 min ago, resumed` (or `replaced by a fresh agent`, `left for
   the PM`), the whole time in its tooltip, and counts the older ones in one line. A mission with none
   looks as before. Restart the daemon to take it.
-- **The board on a phone, and Send moves on (ADR 40, 42, 124, 160)**:
+- **The board on a phone, and Send moves on (ADR 40)**:
   - **Send and Discuss move on**, on every screen: once your Send or Discuss goes out, its status
     shows for a second, then the page flips to the next round on the board still waiting for you,
     saying "Round 9 still waits", or goes where the logo goes (Missions or Boards, the last used)

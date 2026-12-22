@@ -333,11 +333,11 @@ and a different vocabulary from the comment `Anchor` below.
 **A `strip` draws as a viewer** (ADR 163): one shot's after stage at a time at the card's full
 width and whole, never under the 600px fold nor scrolling inside; previous and next buttons that
 wrap at both ends beside an `n of N` count; the left and right arrow keys step screens while focus
-is inside the viewer, and flip rounds everywhere else; and a jump row under the shot, one entry per
-shot in order, each its `thumb` or else a chip with its number, the current one marked, ticked once
-opened in this tab and counting the comments on its after and before. A shot's before stays folded
-under a Before click and its note folded. Under the phone breakpoint the strip is a stack of
-full-width screens with no viewer controls.
+is inside the viewer; and a jump row, one entry per shot in order, each its `thumb` or else a chip
+with its number, the current one marked, ticked once opened in this tab and counting the comments on
+its after and before. The buttons, the count and the jump row are one bar above the screen, in view
+while any of the strip is. A shot's before stays folded under a Before click and its note folded.
+Under the phone breakpoint it is the same viewer, its jump row numbers alone.
 
 **`thumb`** is optional per shot: a `data:image/png;base64,…` or `data:image/jpeg;base64,…` URL
 whose decoded bytes are at most 32768 and whose size, read from the PNG's `IHDR` or the JPEG's
@@ -976,7 +976,7 @@ GET  /api/waiting                   every round in the store with an OPEN WAIT (
                                       onYou?, active? };
                                     newest board first, uncapped -- a client showing only
                                     its first few owns that cap. `missions` counts the
-                                    missions and tab cards needing the PM (ADR 131) and
+                                    missions and hand-started sessions needing the PM (ADR 131) and
                                     the missions working, for the
                                     Status item's missions row. `onYou` counts what only the
                                     PM can move and `active` the missions a live session
@@ -1337,7 +1337,7 @@ whose session has moved on, now bound to another mission or the session the boar
 records as `ended` (it left, was taken over, or a launch replaced it), is a **400** before anything
 is written, `board <id> belongs to mission <key>, and the posting session is bound to mission
 <other>` (or `has left it`) `: ask with fresh for a board of its own`: its round would put the
-old mission's card in Needs you. The shim sends `mission` only when the `ask` call names one.
+old mission at needs you. The shim sends `mission` only when the `ask` call names one.
 
 **`session: { pid, procStart }` (either form) names the agent session posting** (ADR 131): the
 process id of the agent session the shim runs under, and that process's start, UTC ISO-8601 to the
@@ -1349,7 +1349,7 @@ names an id itself. The first post to name a session decides the board's: a late
 same pid and start fills an `id` still `null` or takes its new one (the session resumed in its own
 process), a post resolved to the same `id` from a new process takes its pid and start, and any other
 post moves nothing (and still lands). Starts match to the second. An open round on the
-board then puts that session's tab card in Needs you. The shim sends its parent process (the
+board then puts that session at needs you. The shim sends its parent process (the
 `claude` process that spawned it) and that process's start as `TZ=UTC ps -o lstart=` prints it,
 read once at startup; a start it cannot read sends no `session`, never a failed post.
 
@@ -1493,8 +1493,8 @@ page the reviewer sent from, which may be any unsent round (ADR 134).
   comments: [ { blockId, anchor, text } ],        // n, createdAt, round assigned server-side
   // either an answer or a comment may also carry
   //   images: [ 'data:image/<png|jpeg|gif|webp>;base64,...' ]
-  via: 'card',                                    // optional: sent by a mission card's
-                                                  // Fire or Merge, absent from the page
+  via: 'card',                                    // optional: sent only by a home page still
+                                                  // open from before 2026-12-22
   stages: 'held',                                 // optional: sent by the page, asking for
                                                   // `submitted` in the answer
 }
@@ -1555,7 +1555,7 @@ The page renders both as buttons in one `.send-bar` (`#send-btn`, `#discuss-btn`
 **A Fire records itself on the mission.** When the round just sent holds a `single` question
 carrying `action: 'fire'` answered with option 0's label, and its board is linked to a mission
 (`board.mission`), the submit writes `fire: { at, by }` on that mission, `at` the daemon's time
-and `by` `'card'` for a body carrying `via: 'card'` (the mission card's click), else `'round'`. It
+and `by` `'card'` for a body carrying `via: 'card'`, else `'round'`. It
 is the board's own write, so a Fire reaches the mission whether or not the grill session that
 asked is still alive to copy it, and `missions` goes out on the daemon-wide stream. Any other pick,
 or a `merge` question, writes nothing, and so does a Fire whose round holds an answer with a
@@ -2050,7 +2050,7 @@ holds the mission (ADR 129): bound or reserved, not gone, and the mission has no
 `track` is `{ count, done, current }` for a work with a track, else `null`: its step count, how many
 read done, and `current`, the first step not done, as `{ n, id, label, kind, holder, reads, reason,
 pr, waitsOn }` (absent fields `null`) with its `open`, `opens`, `link` and `running` when it carries them, or
-`null` once every step is done. The stored `steps` come back only with `?steps=1` ("The track" below). `actions` lists the card's buttons (ADR 125):
+`null` once every step is done. The stored `steps` come back only with `?steps=1` ("The track" below). `actions` lists what its open rounds ask by an action (ADR 125):
 
 ```js
 actions: [ { kind, board, round, postedAt, question, choice } ]   // kind: 'fire' | 'merge'
@@ -2058,9 +2058,8 @@ actions: [ { kind, board, round, postedAt, question, choice } ]   // kind: 'fire
 
 one per `single` question carrying an `action`, in a linked board's newest round while it still
 wants its answer as `needs-you` reads it: `board` the board id, `round` the round's number, `postedAt` its posting time,
-whichever round the card opens, `question` the
-question block's id, and `choice` option 0's label, the one a click submits through
-`POST /api/board/:id/submit` with `action: 'send'` and `via: 'card'`.
+`question` the question block's id, which the Answer button on Flow and the front page opens a
+`merge` at (`#question:<round>:<id>`), and `choice` option 0's label.
 
 ```
 GET  /api/missions[?all=1][&steps=1]
@@ -2196,7 +2195,7 @@ is gone holds nothing, so the next join binds whatever was pending. Never two se
 mission.
 
 A leave by the bound session, with no takeover pending, stores `session: { ended, leftAt }` and
-moves a `working` mission to `waiting`; the session is a tab card again ("The session routes").
+moves a `working` mission to `waiting`; the session is one of `tabs` again ("The session routes").
 The record that takes its place, a session bound or a launch's reservation or queue, carries
 it in `left`, a list of `{ pid?, procStart?, id? }`, oldest first, and as nothing else: it is
 not `ended`, so it may join again. A 200 join hands the rounds each session in `left` left
@@ -2276,7 +2275,7 @@ POST /api/mission/:key/recheck  {} -> View
 characters, and `checkedAt` an ISO time, now when absent. Each fact
 replaces the one held for its `repo` and `number`, a fact for a PR the mission does not list is
 dropped, and the facts leave `updatedAt` as it was. Any other field, a wrong type or over 50
-entries is a 400 that writes nothing. `recheck` is a card's Check again, by the secret or the
+entries is a 400 that writes nothing. `recheck` is the front page's Check again, by the secret or the
 cookie: it writes nothing, drops the daemon's cached missions overview so the next
 `GET /api/missions` reads afresh, and answers the view read now. An absent mission is a 404 on
 either.
@@ -2462,14 +2461,14 @@ same `spinDown`, which Flow shows as a line under its top bar saying merges are 
 A mission whose session ends on purpose while its work waits (a spin-down, the PM's hold, a
 date, another PR, data still to come) writes `state: 'parked'` as its last act, with
 `waitingOn` what it waits for and `next` the line that resumes it (its front page shows it as
-Resume). It reads `parked`, its card in the Parked column; while a round on its boards still waits on the PM it reads `needs-you`, its card
-under Needs you tagged Parked. A parked mission never reads `stalled` or `gone`. A launch or a
+Resume). It reads `parked`, folded with the parked ones on Flow; while a round on its boards still
+waits on the PM it reads `needs-you`, under On you. A parked mission never reads `stalled` or `gone`. A launch or a
 join moves it on as from any other state.
 
 ## The session routes
 
 The agent sessions running on the machine that no mission launched, reported by a session watcher
-outside the daemon and shown as tab cards (ADR 131). The daemon finds no
+outside the daemon and shown as hand-started sessions (ADR 131, CONTEXT.md). The daemon finds no
 session itself and reads no agent's folder: a watcher posts what it found. The list is held in
 memory only. A session's `name` (its first prompt) and a blocked job's `reason` never reach the
 store, a board or mission record, a log line or a notification, and leave with the session or a
@@ -2724,8 +2723,8 @@ daemon's missions watch (ADR 128), which reads every mission each 30 seconds and
 derived change no write made: a session whose process died, or one gone silent past 15 minutes.
 A needs-you mission whose `waiting` moves to a newer round is spoken again.
 A read between the watch's ticks can therefore see a stall before the event says so. With `key:
-null` it names the tab cards instead ("The session routes"): a changed snapshot, the watcher up or
-down, a tab's order, or a round on a board a session posted.
+null` it names the hand-started sessions instead ("The session routes"): a changed snapshot, the
+watcher up or down, or a round on a board a session posted.
 
 ### The shared stream
 
@@ -3430,7 +3429,7 @@ page and a saved one, sent or not.
 - **The way back.** `Esc`, Leave, or leaving the full screen the browser's own way returns to the
   exact scroll place, the strip to its screen, comment mode to what it was, and the focus to the button.
 - **A push while it is open** (an amend, a Send elsewhere, a new round) leaves it on its step, found
-  by name if it moved; a new round waits in the pager and is not flipped to.
+  by name if it moved; a new round waits in the outline and is not shown.
 
 Checked by `test/check-show.mjs`, and in a real browser by `test/browser-check-show.mjs`.
 
@@ -4051,5 +4050,5 @@ nothing are left as they are; an open round that asked nothing is handed without
 reopened round is the taker's from then on, so one it leaves unanswered reopens again at each
 later hand-over, until it is sent or declined.
 
-**Needs you** reads, on each board, the newest round of every session that posted there, one session being one by its id, or its pid and start to the second. A round a hand-over reopened holds the card there too while it still wants its answer, whatever rounds its new session posted after it, until it is sent or declined (ADR 155); an older round never reopened does not, though its wait lapsed with it left open. The card opens the newest of these rounds, at `/b/<id>#round:<n>`, which the board page resolves by
-flipping to round `n`. The card's Fire and Merge come from each session's newest round only.
+**Needs you** reads, on each board, the newest round of every session that posted there, one session being one by its id, or its pid and start to the second. A round a hand-over reopened holds the mission there too while it still wants its answer, whatever rounds its new session posted after it, until it is sent or declined (ADR 155); an older round never reopened does not, though its wait lapsed with it left open. A mission opens at the round of these that has waited longest, `/b/<id>#round:<n>`, which the board
+page resolves by showing round `n`. `actions` come from each session's newest round only.

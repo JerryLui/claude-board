@@ -468,10 +468,10 @@ design](#not-defended-by-design).
 
 The tap cookie (ADR 159) writes nothing. The secret authorizes every write, on this Mac; the session
 cookie authorizes a strictly smaller, closed
-set, the same on this Mac and away, enumerated in `PROTOCOL.md` "The browser session cookie". Seven
+set, the same on this Mac and away, enumerated in `PROTOCOL.md` "The browser session cookie". Six
 named lists carry it — `BOARD_COOKIE_ACTIONS`, `POMODORO_COOKIE_ACTIONS`, `STORE_COOKIE_ACTIONS`,
-`MISSION_COOKIE_ACTIONS` and `SESSION_COOKIE_ACTIONS` (a card's order, which an agent carries or
-does not), `STEP_COOKIE_ACTIONS` (Done on a step of the PM's that waits on a link, the one track
+`MISSION_COOKIE_ACTIONS` (a Stop or a comment from a mission's front page, which an agent carries
+or does not, and Check again, which writes nothing), `STEP_COOKIE_ACTIONS` (Done on a step of the PM's that waits on a link, the one track
 write a browser makes) and `STREAM_COOKIE_ACTIONS` (a tab registered or beaten for on its browser's shared
 stream, which reaches what holding a board's stream already does), all in `src/server.mjs` — and that they are named lists rather than an `/api/<thing>/*` prefix match is
 what keeps a route added later secret-only until someone widens it deliberately. The set reaches
@@ -678,6 +678,15 @@ What it does not stop: a script in a saved mock sending what that page itself ho
 `https:` host. The policy admits `https:` so that a library a mock names by web address still
 loads; `http:` addresses are refused, a server on the reader's own machine included. A question
 round's file, the one that carries picks and comments, admits no script at all.
+
+#### A go page or a landing saved as its page
+
+Download round on a round its post named a go page or a landing writes the page itself into the file
+(`ADR.md` entry 180): each stage's markup stands in the document, in a declarative shadow tree, and
+not in a sandboxed frame. Its scripts, inline handlers and `javascript:` addresses are removed first,
+and the file's own policy admits no script, no form, no `<base>` and no request (`default-src 'none'`,
+with inline styles and `data:` images, fonts and media), so what a copy with a gap in it would still
+hold could not run or send anything. A link in it is an ordinary link and opens on a click.
 
 #### Your review content at rest
 

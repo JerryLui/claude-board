@@ -3170,7 +3170,7 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
   .front-prs .mission-pr { min-height: 32px; }
 }
 
-/* --- the phone header (ADR.md entries 40, 59, 124, 152): at 560px and under
+/* --- the phone header (ADR.md entries 40, 59, 152, 176): at 560px and under
    a round page's title and state line, and a home view's Flow and Boards
    switch, are page text that scrolls away, the mark and ⋯ float in the top
    corners, and ⋯ holds the bar's controls. The state line and ⋯ draw nowhere
