@@ -139,7 +139,7 @@
   }
 })();
 </script>
-<link rel="stylesheet" href="styles-0807f533d73ca835.css">
+<link rel="stylesheet" href="styles-e2523302dda4ad43.css">
 </head>
 <body class="sent-page">
 <div class="board-shell">
@@ -314,6 +314,12 @@
   if (typeof value !== 'number' || !Number.isFinite(value) || value &lt; 0 || value &gt; 86400) return null;
   return Math.floor(value);
 };
+
+  var kit = null;
+  /** An element and its words as the page was sent, whatever the kit has since put in
+   * it: a comment's path and hint are read back against the stored html. */
+  function sentNode(el) { return kit &amp;&amp; el ? kit.node(el) : el; }
+  function sentText(el) { return kit ? kit.text(el) : el.textContent; }
 
   function post(msg) {
     try {
@@ -493,7 +499,7 @@
 
   document.body.addEventListener('mouseover', function (ev) {
     if (!commentMode) return;
-    var el = ev.target;
+    var el = sentNode(ev.target);
     clearHover();
     if (!el || el.nodeType !== 1 || el === document.body || !el.classList) return;
     hovered = el;
@@ -509,7 +515,7 @@
     // tell a resolved sent comment from a stale ref this document has no way to
     // distinguish on its own.
     markHovered();
-    post({ type: 'hover', ref: ref, tag: el.tagName, text: el.textContent });
+    post({ type: 'hover', ref: ref, tag: el.tagName, text: sentText(el) });
   });
   // A hovered video's second moves under a resting pointer when it plays
   // (autoplay or the stage's script), and whether that second is already sent
@@ -769,12 +775,14 @@
       if (link) followLink(link);
       return;
     }
-    var el = ev.target;
+    var el = sentNode(ev.target);
     if (!el || el.nodeType !== 1 || el === document.body) return;
     var steps = buildSteps(document.body, el);
     if (!steps || !steps.length) return;
     clearHover();
-    var click = { type: 'click', ref: stepsToPath(steps), tag: el.tagName, text: el.textContent };
+    var click = { type: 'click', ref: stepsToPath(steps), tag: el.tagName, text: sentText(el) };
+    var node = kit ? kit.graph(el, ev.target) : null;
+    if (node !== null) click.text = node;
     if (isVideo(el)) {
       // A video comment carries the second it was paused at, and the video's
       // own name rather than its fallback text (videoIdentity). The click is
@@ -843,6 +851,7 @@
   function reportHeight() {
     var h = measureHeight();
     post({ type: 'height', height: h, view: window.innerHeight });
+    reportParts(false);
     if (h === heightLast) return;
     heightLast = h;
     heightConfirm();
@@ -857,6 +866,45 @@
       });
     });
   }
+
+  // Where the page's parts ('data-part') and Show steps ('data-bit') stand in this
+  // document, reported with every height report that finds one moved. Positions alone, in
+  // document order: the board reads the names from the page it stored (src/stage-marks.mjs),
+  // so what counts as named here is what counts there.
+  // While one step is shown alone the list stands still: the rest have no place then.
+  var partsLast = '';
+  function marked(attr) {
+    return [].filter.call(document.querySelectorAll('[' + attr + ']'), function (el) { return el.getAttribute(attr).trim(); });
+  }
+  function marksOf(attr) {
+    var from = window.pageYOffset || 0;
+    return marked(attr).map(function (el) {
+      var box = el.getBoundingClientRect();
+      return { top: Math.round(box.top + from), height: Math.round(box.height) };
+    });
+  }
+  function reportParts(again) {
+    if (document.documentElement.hasAttribute('data-kit-show')) return;
+    var parts = marksOf('data-part'), steps = marksOf('data-bit');
+    var now = parts.length || steps.length ? JSON.stringify([parts, steps]) : '';
+    if (!now &amp;&amp; !partsLast) return;
+    if (now === partsLast &amp;&amp; !again) return;
+    partsLast = now;
+    post({ type: 'parts', parts: parts, steps: steps });
+  }
+
+  // A navigation key pressed while this frame holds the focus: the board's own listener
+  // never hears it. Not from a field or a player, which use these keys themselves, nor
+  // one the page has taken, nor an Escape that closes a dialog of its own.
+  var KEYS = [&quot;ArrowLeft&quot;,&quot;ArrowRight&quot;,&quot;ArrowUp&quot;,&quot;ArrowDown&quot;,&quot;Escape&quot;,&quot;t&quot;];
+  document.addEventListener('keydown', function (ev) {
+    if (ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    var key = ev.key === 'T' ? 't' : ev.key;
+    if (KEYS.indexOf(key) === -1 || (ev.shiftKey &amp;&amp; key !== 't')) return;
+    var at = ev.target;
+    if (at &amp;&amp; at.closest &amp;&amp; at.closest('input, textarea, select, video, audio, dialog[open], [contenteditable]')) return;
+    post({ type: 'key', key: key });
+  });
 
   // The height a frame needs to show this whole document with no vertical
   // scrollbar. Three readings, the largest wins:
@@ -1105,6 +1153,7 @@
     var data = ev.data;
     if (!data || typeof data !== 'object' || data.cb !== CB || typeof data.type !== 'string') return;
     if (data.type === 'mode') {
+      reportParts(true);
       commentMode = !!data.commentMode;
       // 'sentRefs' widens this message (still 'mode',
       // not a new type -- sent-ness is exactly the kind of fact that matters
@@ -1132,8 +1181,10 @@
       if (data.theme === 'light' || data.theme === 'dark') applyTheme(data.theme);
       if (commentMode) ensureHoverStyle(); else clearHover();
       holdVideoControls(commentMode);
+      if (kit) kit.take(data);
       return;
     }
+    if (kit &amp;&amp; (data.type === 'kit' || data.type === 'show')) { kit.take(data); return; }
     if (data.type === 'scroll') {
       // The inbound half of the one type (see reportScroll above): the parent's
       // back-to-top control asking this document to go somewhere, since it
@@ -1441,6 +1492,12 @@
   return Math.floor(value);
 };
 
+  var kit = null;
+  /** An element and its words as the page was sent, whatever the kit has since put in
+   * it: a comment's path and hint are read back against the stored html. */
+  function sentNode(el) { return kit &amp;&amp; el ? kit.node(el) : el; }
+  function sentText(el) { return kit ? kit.text(el) : el.textContent; }
+
   function post(msg) {
     try {
       var out = { cb: CB };
@@ -1619,7 +1676,7 @@
 
   document.body.addEventListener('mouseover', function (ev) {
     if (!commentMode) return;
-    var el = ev.target;
+    var el = sentNode(ev.target);
     clearHover();
     if (!el || el.nodeType !== 1 || el === document.body || !el.classList) return;
     hovered = el;
@@ -1635,7 +1692,7 @@
     // tell a resolved sent comment from a stale ref this document has no way to
     // distinguish on its own.
     markHovered();
-    post({ type: 'hover', ref: ref, tag: el.tagName, text: el.textContent });
+    post({ type: 'hover', ref: ref, tag: el.tagName, text: sentText(el) });
   });
   // A hovered video's second moves under a resting pointer when it plays
   // (autoplay or the stage's script), and whether that second is already sent
@@ -1895,12 +1952,14 @@
       if (link) followLink(link);
       return;
     }
-    var el = ev.target;
+    var el = sentNode(ev.target);
     if (!el || el.nodeType !== 1 || el === document.body) return;
     var steps = buildSteps(document.body, el);
     if (!steps || !steps.length) return;
     clearHover();
-    var click = { type: 'click', ref: stepsToPath(steps), tag: el.tagName, text: el.textContent };
+    var click = { type: 'click', ref: stepsToPath(steps), tag: el.tagName, text: sentText(el) };
+    var node = kit ? kit.graph(el, ev.target) : null;
+    if (node !== null) click.text = node;
     if (isVideo(el)) {
       // A video comment carries the second it was paused at, and the video's
       // own name rather than its fallback text (videoIdentity). The click is
@@ -1969,6 +2028,7 @@
   function reportHeight() {
     var h = measureHeight();
     post({ type: 'height', height: h, view: window.innerHeight });
+    reportParts(false);
     if (h === heightLast) return;
     heightLast = h;
     heightConfirm();
@@ -1983,6 +2043,45 @@
       });
     });
   }
+
+  // Where the page's parts ('data-part') and Show steps ('data-bit') stand in this
+  // document, reported with every height report that finds one moved. Positions alone, in
+  // document order: the board reads the names from the page it stored (src/stage-marks.mjs),
+  // so what counts as named here is what counts there.
+  // While one step is shown alone the list stands still: the rest have no place then.
+  var partsLast = '';
+  function marked(attr) {
+    return [].filter.call(document.querySelectorAll('[' + attr + ']'), function (el) { return el.getAttribute(attr).trim(); });
+  }
+  function marksOf(attr) {
+    var from = window.pageYOffset || 0;
+    return marked(attr).map(function (el) {
+      var box = el.getBoundingClientRect();
+      return { top: Math.round(box.top + from), height: Math.round(box.height) };
+    });
+  }
+  function reportParts(again) {
+    if (document.documentElement.hasAttribute('data-kit-show')) return;
+    var parts = marksOf('data-part'), steps = marksOf('data-bit');
+    var now = parts.length || steps.length ? JSON.stringify([parts, steps]) : '';
+    if (!now &amp;&amp; !partsLast) return;
+    if (now === partsLast &amp;&amp; !again) return;
+    partsLast = now;
+    post({ type: 'parts', parts: parts, steps: steps });
+  }
+
+  // A navigation key pressed while this frame holds the focus: the board's own listener
+  // never hears it. Not from a field or a player, which use these keys themselves, nor
+  // one the page has taken, nor an Escape that closes a dialog of its own.
+  var KEYS = [&quot;ArrowLeft&quot;,&quot;ArrowRight&quot;,&quot;ArrowUp&quot;,&quot;ArrowDown&quot;,&quot;Escape&quot;,&quot;t&quot;];
+  document.addEventListener('keydown', function (ev) {
+    if (ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    var key = ev.key === 'T' ? 't' : ev.key;
+    if (KEYS.indexOf(key) === -1 || (ev.shiftKey &amp;&amp; key !== 't')) return;
+    var at = ev.target;
+    if (at &amp;&amp; at.closest &amp;&amp; at.closest('input, textarea, select, video, audio, dialog[open], [contenteditable]')) return;
+    post({ type: 'key', key: key });
+  });
 
   // The height a frame needs to show this whole document with no vertical
   // scrollbar. Three readings, the largest wins:
@@ -2231,6 +2330,7 @@
     var data = ev.data;
     if (!data || typeof data !== 'object' || data.cb !== CB || typeof data.type !== 'string') return;
     if (data.type === 'mode') {
+      reportParts(true);
       commentMode = !!data.commentMode;
       // 'sentRefs' widens this message (still 'mode',
       // not a new type -- sent-ness is exactly the kind of fact that matters
@@ -2258,8 +2358,10 @@
       if (data.theme === 'light' || data.theme === 'dark') applyTheme(data.theme);
       if (commentMode) ensureHoverStyle(); else clearHover();
       holdVideoControls(commentMode);
+      if (kit) kit.take(data);
       return;
     }
+    if (kit &amp;&amp; (data.type === 'kit' || data.type === 'show')) { kit.take(data); return; }
     if (data.type === 'scroll') {
       // The inbound half of the one type (see reportScroll above): the parent's
       // back-to-top control asking this document to go somewhere, since it
@@ -2515,6 +2617,12 @@
   return Math.floor(value);
 };
 
+  var kit = null;
+  /** An element and its words as the page was sent, whatever the kit has since put in
+   * it: a comment's path and hint are read back against the stored html. */
+  function sentNode(el) { return kit &amp;&amp; el ? kit.node(el) : el; }
+  function sentText(el) { return kit ? kit.text(el) : el.textContent; }
+
   function post(msg) {
     try {
       var out = { cb: CB };
@@ -2693,7 +2801,7 @@
 
   document.body.addEventListener('mouseover', function (ev) {
     if (!commentMode) return;
-    var el = ev.target;
+    var el = sentNode(ev.target);
     clearHover();
     if (!el || el.nodeType !== 1 || el === document.body || !el.classList) return;
     hovered = el;
@@ -2709,7 +2817,7 @@
     // tell a resolved sent comment from a stale ref this document has no way to
     // distinguish on its own.
     markHovered();
-    post({ type: 'hover', ref: ref, tag: el.tagName, text: el.textContent });
+    post({ type: 'hover', ref: ref, tag: el.tagName, text: sentText(el) });
   });
   // A hovered video's second moves under a resting pointer when it plays
   // (autoplay or the stage's script), and whether that second is already sent
@@ -2969,12 +3077,14 @@
       if (link) followLink(link);
       return;
     }
-    var el = ev.target;
+    var el = sentNode(ev.target);
     if (!el || el.nodeType !== 1 || el === document.body) return;
     var steps = buildSteps(document.body, el);
     if (!steps || !steps.length) return;
     clearHover();
-    var click = { type: 'click', ref: stepsToPath(steps), tag: el.tagName, text: el.textContent };
+    var click = { type: 'click', ref: stepsToPath(steps), tag: el.tagName, text: sentText(el) };
+    var node = kit ? kit.graph(el, ev.target) : null;
+    if (node !== null) click.text = node;
     if (isVideo(el)) {
       // A video comment carries the second it was paused at, and the video's
       // own name rather than its fallback text (videoIdentity). The click is
@@ -3043,6 +3153,7 @@
   function reportHeight() {
     var h = measureHeight();
     post({ type: 'height', height: h, view: window.innerHeight });
+    reportParts(false);
     if (h === heightLast) return;
     heightLast = h;
     heightConfirm();
@@ -3057,6 +3168,45 @@
       });
     });
   }
+
+  // Where the page's parts ('data-part') and Show steps ('data-bit') stand in this
+  // document, reported with every height report that finds one moved. Positions alone, in
+  // document order: the board reads the names from the page it stored (src/stage-marks.mjs),
+  // so what counts as named here is what counts there.
+  // While one step is shown alone the list stands still: the rest have no place then.
+  var partsLast = '';
+  function marked(attr) {
+    return [].filter.call(document.querySelectorAll('[' + attr + ']'), function (el) { return el.getAttribute(attr).trim(); });
+  }
+  function marksOf(attr) {
+    var from = window.pageYOffset || 0;
+    return marked(attr).map(function (el) {
+      var box = el.getBoundingClientRect();
+      return { top: Math.round(box.top + from), height: Math.round(box.height) };
+    });
+  }
+  function reportParts(again) {
+    if (document.documentElement.hasAttribute('data-kit-show')) return;
+    var parts = marksOf('data-part'), steps = marksOf('data-bit');
+    var now = parts.length || steps.length ? JSON.stringify([parts, steps]) : '';
+    if (!now &amp;&amp; !partsLast) return;
+    if (now === partsLast &amp;&amp; !again) return;
+    partsLast = now;
+    post({ type: 'parts', parts: parts, steps: steps });
+  }
+
+  // A navigation key pressed while this frame holds the focus: the board's own listener
+  // never hears it. Not from a field or a player, which use these keys themselves, nor
+  // one the page has taken, nor an Escape that closes a dialog of its own.
+  var KEYS = [&quot;ArrowLeft&quot;,&quot;ArrowRight&quot;,&quot;ArrowUp&quot;,&quot;ArrowDown&quot;,&quot;Escape&quot;,&quot;t&quot;];
+  document.addEventListener('keydown', function (ev) {
+    if (ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    var key = ev.key === 'T' ? 't' : ev.key;
+    if (KEYS.indexOf(key) === -1 || (ev.shiftKey &amp;&amp; key !== 't')) return;
+    var at = ev.target;
+    if (at &amp;&amp; at.closest &amp;&amp; at.closest('input, textarea, select, video, audio, dialog[open], [contenteditable]')) return;
+    post({ type: 'key', key: key });
+  });
 
   // The height a frame needs to show this whole document with no vertical
   // scrollbar. Three readings, the largest wins:
@@ -3305,6 +3455,7 @@
     var data = ev.data;
     if (!data || typeof data !== 'object' || data.cb !== CB || typeof data.type !== 'string') return;
     if (data.type === 'mode') {
+      reportParts(true);
       commentMode = !!data.commentMode;
       // 'sentRefs' widens this message (still 'mode',
       // not a new type -- sent-ness is exactly the kind of fact that matters
@@ -3332,8 +3483,10 @@
       if (data.theme === 'light' || data.theme === 'dark') applyTheme(data.theme);
       if (commentMode) ensureHoverStyle(); else clearHover();
       holdVideoControls(commentMode);
+      if (kit) kit.take(data);
       return;
     }
+    if (kit &amp;&amp; (data.type === 'kit' || data.type === 'show')) { kit.take(data); return; }
     if (data.type === 'scroll') {
       // The inbound half of the one type (see reportScroll above): the parent's
       // back-to-top control asking this document to go somewhere, since it
@@ -3595,6 +3748,12 @@
   return Math.floor(value);
 };
 
+  var kit = null;
+  /** An element and its words as the page was sent, whatever the kit has since put in
+   * it: a comment's path and hint are read back against the stored html. */
+  function sentNode(el) { return kit &amp;&amp; el ? kit.node(el) : el; }
+  function sentText(el) { return kit ? kit.text(el) : el.textContent; }
+
   function post(msg) {
     try {
       var out = { cb: CB };
@@ -3773,7 +3932,7 @@
 
   document.body.addEventListener('mouseover', function (ev) {
     if (!commentMode) return;
-    var el = ev.target;
+    var el = sentNode(ev.target);
     clearHover();
     if (!el || el.nodeType !== 1 || el === document.body || !el.classList) return;
     hovered = el;
@@ -3789,7 +3948,7 @@
     // tell a resolved sent comment from a stale ref this document has no way to
     // distinguish on its own.
     markHovered();
-    post({ type: 'hover', ref: ref, tag: el.tagName, text: el.textContent });
+    post({ type: 'hover', ref: ref, tag: el.tagName, text: sentText(el) });
   });
   // A hovered video's second moves under a resting pointer when it plays
   // (autoplay or the stage's script), and whether that second is already sent
@@ -4049,12 +4208,14 @@
       if (link) followLink(link);
       return;
     }
-    var el = ev.target;
+    var el = sentNode(ev.target);
     if (!el || el.nodeType !== 1 || el === document.body) return;
     var steps = buildSteps(document.body, el);
     if (!steps || !steps.length) return;
     clearHover();
-    var click = { type: 'click', ref: stepsToPath(steps), tag: el.tagName, text: el.textContent };
+    var click = { type: 'click', ref: stepsToPath(steps), tag: el.tagName, text: sentText(el) };
+    var node = kit ? kit.graph(el, ev.target) : null;
+    if (node !== null) click.text = node;
     if (isVideo(el)) {
       // A video comment carries the second it was paused at, and the video's
       // own name rather than its fallback text (videoIdentity). The click is
@@ -4123,6 +4284,7 @@
   function reportHeight() {
     var h = measureHeight();
     post({ type: 'height', height: h, view: window.innerHeight });
+    reportParts(false);
     if (h === heightLast) return;
     heightLast = h;
     heightConfirm();
@@ -4137,6 +4299,45 @@
       });
     });
   }
+
+  // Where the page's parts ('data-part') and Show steps ('data-bit') stand in this
+  // document, reported with every height report that finds one moved. Positions alone, in
+  // document order: the board reads the names from the page it stored (src/stage-marks.mjs),
+  // so what counts as named here is what counts there.
+  // While one step is shown alone the list stands still: the rest have no place then.
+  var partsLast = '';
+  function marked(attr) {
+    return [].filter.call(document.querySelectorAll('[' + attr + ']'), function (el) { return el.getAttribute(attr).trim(); });
+  }
+  function marksOf(attr) {
+    var from = window.pageYOffset || 0;
+    return marked(attr).map(function (el) {
+      var box = el.getBoundingClientRect();
+      return { top: Math.round(box.top + from), height: Math.round(box.height) };
+    });
+  }
+  function reportParts(again) {
+    if (document.documentElement.hasAttribute('data-kit-show')) return;
+    var parts = marksOf('data-part'), steps = marksOf('data-bit');
+    var now = parts.length || steps.length ? JSON.stringify([parts, steps]) : '';
+    if (!now &amp;&amp; !partsLast) return;
+    if (now === partsLast &amp;&amp; !again) return;
+    partsLast = now;
+    post({ type: 'parts', parts: parts, steps: steps });
+  }
+
+  // A navigation key pressed while this frame holds the focus: the board's own listener
+  // never hears it. Not from a field or a player, which use these keys themselves, nor
+  // one the page has taken, nor an Escape that closes a dialog of its own.
+  var KEYS = [&quot;ArrowLeft&quot;,&quot;ArrowRight&quot;,&quot;ArrowUp&quot;,&quot;ArrowDown&quot;,&quot;Escape&quot;,&quot;t&quot;];
+  document.addEventListener('keydown', function (ev) {
+    if (ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    var key = ev.key === 'T' ? 't' : ev.key;
+    if (KEYS.indexOf(key) === -1 || (ev.shiftKey &amp;&amp; key !== 't')) return;
+    var at = ev.target;
+    if (at &amp;&amp; at.closest &amp;&amp; at.closest('input, textarea, select, video, audio, dialog[open], [contenteditable]')) return;
+    post({ type: 'key', key: key });
+  });
 
   // The height a frame needs to show this whole document with no vertical
   // scrollbar. Three readings, the largest wins:
@@ -4385,6 +4586,7 @@
     var data = ev.data;
     if (!data || typeof data !== 'object' || data.cb !== CB || typeof data.type !== 'string') return;
     if (data.type === 'mode') {
+      reportParts(true);
       commentMode = !!data.commentMode;
       // 'sentRefs' widens this message (still 'mode',
       // not a new type -- sent-ness is exactly the kind of fact that matters
@@ -4412,8 +4614,10 @@
       if (data.theme === 'light' || data.theme === 'dark') applyTheme(data.theme);
       if (commentMode) ensureHoverStyle(); else clearHover();
       holdVideoControls(commentMode);
+      if (kit) kit.take(data);
       return;
     }
+    if (kit &amp;&amp; (data.type === 'kit' || data.type === 'show')) { kit.take(data); return; }
     if (data.type === 'scroll') {
       // The inbound half of the one type (see reportScroll above): the parent's
       // back-to-top control asking this document to go somewhere, since it
@@ -4664,6 +4868,12 @@
   return Math.floor(value);
 };
 
+  var kit = null;
+  /** An element and its words as the page was sent, whatever the kit has since put in
+   * it: a comment's path and hint are read back against the stored html. */
+  function sentNode(el) { return kit &amp;&amp; el ? kit.node(el) : el; }
+  function sentText(el) { return kit ? kit.text(el) : el.textContent; }
+
   function post(msg) {
     try {
       var out = { cb: CB };
@@ -4842,7 +5052,7 @@
 
   document.body.addEventListener('mouseover', function (ev) {
     if (!commentMode) return;
-    var el = ev.target;
+    var el = sentNode(ev.target);
     clearHover();
     if (!el || el.nodeType !== 1 || el === document.body || !el.classList) return;
     hovered = el;
@@ -4858,7 +5068,7 @@
     // tell a resolved sent comment from a stale ref this document has no way to
     // distinguish on its own.
     markHovered();
-    post({ type: 'hover', ref: ref, tag: el.tagName, text: el.textContent });
+    post({ type: 'hover', ref: ref, tag: el.tagName, text: sentText(el) });
   });
   // A hovered video's second moves under a resting pointer when it plays
   // (autoplay or the stage's script), and whether that second is already sent
@@ -5118,12 +5328,14 @@
       if (link) followLink(link);
       return;
     }
-    var el = ev.target;
+    var el = sentNode(ev.target);
     if (!el || el.nodeType !== 1 || el === document.body) return;
     var steps = buildSteps(document.body, el);
     if (!steps || !steps.length) return;
     clearHover();
-    var click = { type: 'click', ref: stepsToPath(steps), tag: el.tagName, text: el.textContent };
+    var click = { type: 'click', ref: stepsToPath(steps), tag: el.tagName, text: sentText(el) };
+    var node = kit ? kit.graph(el, ev.target) : null;
+    if (node !== null) click.text = node;
     if (isVideo(el)) {
       // A video comment carries the second it was paused at, and the video's
       // own name rather than its fallback text (videoIdentity). The click is
@@ -5192,6 +5404,7 @@
   function reportHeight() {
     var h = measureHeight();
     post({ type: 'height', height: h, view: window.innerHeight });
+    reportParts(false);
     if (h === heightLast) return;
     heightLast = h;
     heightConfirm();
@@ -5206,6 +5419,45 @@
       });
     });
   }
+
+  // Where the page's parts ('data-part') and Show steps ('data-bit') stand in this
+  // document, reported with every height report that finds one moved. Positions alone, in
+  // document order: the board reads the names from the page it stored (src/stage-marks.mjs),
+  // so what counts as named here is what counts there.
+  // While one step is shown alone the list stands still: the rest have no place then.
+  var partsLast = '';
+  function marked(attr) {
+    return [].filter.call(document.querySelectorAll('[' + attr + ']'), function (el) { return el.getAttribute(attr).trim(); });
+  }
+  function marksOf(attr) {
+    var from = window.pageYOffset || 0;
+    return marked(attr).map(function (el) {
+      var box = el.getBoundingClientRect();
+      return { top: Math.round(box.top + from), height: Math.round(box.height) };
+    });
+  }
+  function reportParts(again) {
+    if (document.documentElement.hasAttribute('data-kit-show')) return;
+    var parts = marksOf('data-part'), steps = marksOf('data-bit');
+    var now = parts.length || steps.length ? JSON.stringify([parts, steps]) : '';
+    if (!now &amp;&amp; !partsLast) return;
+    if (now === partsLast &amp;&amp; !again) return;
+    partsLast = now;
+    post({ type: 'parts', parts: parts, steps: steps });
+  }
+
+  // A navigation key pressed while this frame holds the focus: the board's own listener
+  // never hears it. Not from a field or a player, which use these keys themselves, nor
+  // one the page has taken, nor an Escape that closes a dialog of its own.
+  var KEYS = [&quot;ArrowLeft&quot;,&quot;ArrowRight&quot;,&quot;ArrowUp&quot;,&quot;ArrowDown&quot;,&quot;Escape&quot;,&quot;t&quot;];
+  document.addEventListener('keydown', function (ev) {
+    if (ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    var key = ev.key === 'T' ? 't' : ev.key;
+    if (KEYS.indexOf(key) === -1 || (ev.shiftKey &amp;&amp; key !== 't')) return;
+    var at = ev.target;
+    if (at &amp;&amp; at.closest &amp;&amp; at.closest('input, textarea, select, video, audio, dialog[open], [contenteditable]')) return;
+    post({ type: 'key', key: key });
+  });
 
   // The height a frame needs to show this whole document with no vertical
   // scrollbar. Three readings, the largest wins:
@@ -5454,6 +5706,7 @@
     var data = ev.data;
     if (!data || typeof data !== 'object' || data.cb !== CB || typeof data.type !== 'string') return;
     if (data.type === 'mode') {
+      reportParts(true);
       commentMode = !!data.commentMode;
       // 'sentRefs' widens this message (still 'mode',
       // not a new type -- sent-ness is exactly the kind of fact that matters
@@ -5481,8 +5734,10 @@
       if (data.theme === 'light' || data.theme === 'dark') applyTheme(data.theme);
       if (commentMode) ensureHoverStyle(); else clearHover();
       holdVideoControls(commentMode);
+      if (kit) kit.take(data);
       return;
     }
+    if (kit &amp;&amp; (data.type === 'kit' || data.type === 'show')) { kit.take(data); return; }
     if (data.type === 'scroll') {
       // The inbound half of the one type (see reportScroll above): the parent's
       // back-to-top control asking this document to go somewhere, since it
@@ -5762,6 +6017,12 @@
   return Math.floor(value);
 };
 
+  var kit = null;
+  /** An element and its words as the page was sent, whatever the kit has since put in
+   * it: a comment's path and hint are read back against the stored html. */
+  function sentNode(el) { return kit &amp;&amp; el ? kit.node(el) : el; }
+  function sentText(el) { return kit ? kit.text(el) : el.textContent; }
+
   function post(msg) {
     try {
       var out = { cb: CB };
@@ -5940,7 +6201,7 @@
 
   document.body.addEventListener('mouseover', function (ev) {
     if (!commentMode) return;
-    var el = ev.target;
+    var el = sentNode(ev.target);
     clearHover();
     if (!el || el.nodeType !== 1 || el === document.body || !el.classList) return;
     hovered = el;
@@ -5956,7 +6217,7 @@
     // tell a resolved sent comment from a stale ref this document has no way to
     // distinguish on its own.
     markHovered();
-    post({ type: 'hover', ref: ref, tag: el.tagName, text: el.textContent });
+    post({ type: 'hover', ref: ref, tag: el.tagName, text: sentText(el) });
   });
   // A hovered video's second moves under a resting pointer when it plays
   // (autoplay or the stage's script), and whether that second is already sent
@@ -6216,12 +6477,14 @@
       if (link) followLink(link);
       return;
     }
-    var el = ev.target;
+    var el = sentNode(ev.target);
     if (!el || el.nodeType !== 1 || el === document.body) return;
     var steps = buildSteps(document.body, el);
     if (!steps || !steps.length) return;
     clearHover();
-    var click = { type: 'click', ref: stepsToPath(steps), tag: el.tagName, text: el.textContent };
+    var click = { type: 'click', ref: stepsToPath(steps), tag: el.tagName, text: sentText(el) };
+    var node = kit ? kit.graph(el, ev.target) : null;
+    if (node !== null) click.text = node;
     if (isVideo(el)) {
       // A video comment carries the second it was paused at, and the video's
       // own name rather than its fallback text (videoIdentity). The click is
@@ -6290,6 +6553,7 @@
   function reportHeight() {
     var h = measureHeight();
     post({ type: 'height', height: h, view: window.innerHeight });
+    reportParts(false);
     if (h === heightLast) return;
     heightLast = h;
     heightConfirm();
@@ -6304,6 +6568,45 @@
       });
     });
   }
+
+  // Where the page's parts ('data-part') and Show steps ('data-bit') stand in this
+  // document, reported with every height report that finds one moved. Positions alone, in
+  // document order: the board reads the names from the page it stored (src/stage-marks.mjs),
+  // so what counts as named here is what counts there.
+  // While one step is shown alone the list stands still: the rest have no place then.
+  var partsLast = '';
+  function marked(attr) {
+    return [].filter.call(document.querySelectorAll('[' + attr + ']'), function (el) { return el.getAttribute(attr).trim(); });
+  }
+  function marksOf(attr) {
+    var from = window.pageYOffset || 0;
+    return marked(attr).map(function (el) {
+      var box = el.getBoundingClientRect();
+      return { top: Math.round(box.top + from), height: Math.round(box.height) };
+    });
+  }
+  function reportParts(again) {
+    if (document.documentElement.hasAttribute('data-kit-show')) return;
+    var parts = marksOf('data-part'), steps = marksOf('data-bit');
+    var now = parts.length || steps.length ? JSON.stringify([parts, steps]) : '';
+    if (!now &amp;&amp; !partsLast) return;
+    if (now === partsLast &amp;&amp; !again) return;
+    partsLast = now;
+    post({ type: 'parts', parts: parts, steps: steps });
+  }
+
+  // A navigation key pressed while this frame holds the focus: the board's own listener
+  // never hears it. Not from a field or a player, which use these keys themselves, nor
+  // one the page has taken, nor an Escape that closes a dialog of its own.
+  var KEYS = [&quot;ArrowLeft&quot;,&quot;ArrowRight&quot;,&quot;ArrowUp&quot;,&quot;ArrowDown&quot;,&quot;Escape&quot;,&quot;t&quot;];
+  document.addEventListener('keydown', function (ev) {
+    if (ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    var key = ev.key === 'T' ? 't' : ev.key;
+    if (KEYS.indexOf(key) === -1 || (ev.shiftKey &amp;&amp; key !== 't')) return;
+    var at = ev.target;
+    if (at &amp;&amp; at.closest &amp;&amp; at.closest('input, textarea, select, video, audio, dialog[open], [contenteditable]')) return;
+    post({ type: 'key', key: key });
+  });
 
   // The height a frame needs to show this whole document with no vertical
   // scrollbar. Three readings, the largest wins:
@@ -6552,6 +6855,7 @@
     var data = ev.data;
     if (!data || typeof data !== 'object' || data.cb !== CB || typeof data.type !== 'string') return;
     if (data.type === 'mode') {
+      reportParts(true);
       commentMode = !!data.commentMode;
       // 'sentRefs' widens this message (still 'mode',
       // not a new type -- sent-ness is exactly the kind of fact that matters
@@ -6579,8 +6883,10 @@
       if (data.theme === 'light' || data.theme === 'dark') applyTheme(data.theme);
       if (commentMode) ensureHoverStyle(); else clearHover();
       holdVideoControls(commentMode);
+      if (kit) kit.take(data);
       return;
     }
+    if (kit &amp;&amp; (data.type === 'kit' || data.type === 'show')) { kit.take(data); return; }
     if (data.type === 'scroll') {
       // The inbound half of the one type (see reportScroll above): the parent's
       // back-to-top control asking this document to go somewhere, since it
@@ -6953,6 +7259,12 @@
   return Math.floor(value);
 };
 
+  var kit = null;
+  /** An element and its words as the page was sent, whatever the kit has since put in
+   * it: a comment's path and hint are read back against the stored html. */
+  function sentNode(el) { return kit &amp;&amp; el ? kit.node(el) : el; }
+  function sentText(el) { return kit ? kit.text(el) : el.textContent; }
+
   function post(msg) {
     try {
       var out = { cb: CB };
@@ -7131,7 +7443,7 @@
 
   document.body.addEventListener('mouseover', function (ev) {
     if (!commentMode) return;
-    var el = ev.target;
+    var el = sentNode(ev.target);
     clearHover();
     if (!el || el.nodeType !== 1 || el === document.body || !el.classList) return;
     hovered = el;
@@ -7147,7 +7459,7 @@
     // tell a resolved sent comment from a stale ref this document has no way to
     // distinguish on its own.
     markHovered();
-    post({ type: 'hover', ref: ref, tag: el.tagName, text: el.textContent });
+    post({ type: 'hover', ref: ref, tag: el.tagName, text: sentText(el) });
   });
   // A hovered video's second moves under a resting pointer when it plays
   // (autoplay or the stage's script), and whether that second is already sent
@@ -7407,12 +7719,14 @@
       if (link) followLink(link);
       return;
     }
-    var el = ev.target;
+    var el = sentNode(ev.target);
     if (!el || el.nodeType !== 1 || el === document.body) return;
     var steps = buildSteps(document.body, el);
     if (!steps || !steps.length) return;
     clearHover();
-    var click = { type: 'click', ref: stepsToPath(steps), tag: el.tagName, text: el.textContent };
+    var click = { type: 'click', ref: stepsToPath(steps), tag: el.tagName, text: sentText(el) };
+    var node = kit ? kit.graph(el, ev.target) : null;
+    if (node !== null) click.text = node;
     if (isVideo(el)) {
       // A video comment carries the second it was paused at, and the video's
       // own name rather than its fallback text (videoIdentity). The click is
@@ -7481,6 +7795,7 @@
   function reportHeight() {
     var h = measureHeight();
     post({ type: 'height', height: h, view: window.innerHeight });
+    reportParts(false);
     if (h === heightLast) return;
     heightLast = h;
     heightConfirm();
@@ -7495,6 +7810,45 @@
       });
     });
   }
+
+  // Where the page's parts ('data-part') and Show steps ('data-bit') stand in this
+  // document, reported with every height report that finds one moved. Positions alone, in
+  // document order: the board reads the names from the page it stored (src/stage-marks.mjs),
+  // so what counts as named here is what counts there.
+  // While one step is shown alone the list stands still: the rest have no place then.
+  var partsLast = '';
+  function marked(attr) {
+    return [].filter.call(document.querySelectorAll('[' + attr + ']'), function (el) { return el.getAttribute(attr).trim(); });
+  }
+  function marksOf(attr) {
+    var from = window.pageYOffset || 0;
+    return marked(attr).map(function (el) {
+      var box = el.getBoundingClientRect();
+      return { top: Math.round(box.top + from), height: Math.round(box.height) };
+    });
+  }
+  function reportParts(again) {
+    if (document.documentElement.hasAttribute('data-kit-show')) return;
+    var parts = marksOf('data-part'), steps = marksOf('data-bit');
+    var now = parts.length || steps.length ? JSON.stringify([parts, steps]) : '';
+    if (!now &amp;&amp; !partsLast) return;
+    if (now === partsLast &amp;&amp; !again) return;
+    partsLast = now;
+    post({ type: 'parts', parts: parts, steps: steps });
+  }
+
+  // A navigation key pressed while this frame holds the focus: the board's own listener
+  // never hears it. Not from a field or a player, which use these keys themselves, nor
+  // one the page has taken, nor an Escape that closes a dialog of its own.
+  var KEYS = [&quot;ArrowLeft&quot;,&quot;ArrowRight&quot;,&quot;ArrowUp&quot;,&quot;ArrowDown&quot;,&quot;Escape&quot;,&quot;t&quot;];
+  document.addEventListener('keydown', function (ev) {
+    if (ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    var key = ev.key === 'T' ? 't' : ev.key;
+    if (KEYS.indexOf(key) === -1 || (ev.shiftKey &amp;&amp; key !== 't')) return;
+    var at = ev.target;
+    if (at &amp;&amp; at.closest &amp;&amp; at.closest('input, textarea, select, video, audio, dialog[open], [contenteditable]')) return;
+    post({ type: 'key', key: key });
+  });
 
   // The height a frame needs to show this whole document with no vertical
   // scrollbar. Three readings, the largest wins:
@@ -7743,6 +8097,7 @@
     var data = ev.data;
     if (!data || typeof data !== 'object' || data.cb !== CB || typeof data.type !== 'string') return;
     if (data.type === 'mode') {
+      reportParts(true);
       commentMode = !!data.commentMode;
       // 'sentRefs' widens this message (still 'mode',
       // not a new type -- sent-ness is exactly the kind of fact that matters
@@ -7770,8 +8125,10 @@
       if (data.theme === 'light' || data.theme === 'dark') applyTheme(data.theme);
       if (commentMode) ensureHoverStyle(); else clearHover();
       holdVideoControls(commentMode);
+      if (kit) kit.take(data);
       return;
     }
+    if (kit &amp;&amp; (data.type === 'kit' || data.type === 'show')) { kit.take(data); return; }
     if (data.type === 'scroll') {
       // The inbound half of the one type (see reportScroll above): the parent's
       // back-to-top control asking this document to go somewhere, since it
@@ -8063,6 +8420,12 @@
   return Math.floor(value);
 };
 
+  var kit = null;
+  /** An element and its words as the page was sent, whatever the kit has since put in
+   * it: a comment's path and hint are read back against the stored html. */
+  function sentNode(el) { return kit &amp;&amp; el ? kit.node(el) : el; }
+  function sentText(el) { return kit ? kit.text(el) : el.textContent; }
+
   function post(msg) {
     try {
       var out = { cb: CB };
@@ -8241,7 +8604,7 @@
 
   document.body.addEventListener('mouseover', function (ev) {
     if (!commentMode) return;
-    var el = ev.target;
+    var el = sentNode(ev.target);
     clearHover();
     if (!el || el.nodeType !== 1 || el === document.body || !el.classList) return;
     hovered = el;
@@ -8257,7 +8620,7 @@
     // tell a resolved sent comment from a stale ref this document has no way to
     // distinguish on its own.
     markHovered();
-    post({ type: 'hover', ref: ref, tag: el.tagName, text: el.textContent });
+    post({ type: 'hover', ref: ref, tag: el.tagName, text: sentText(el) });
   });
   // A hovered video's second moves under a resting pointer when it plays
   // (autoplay or the stage's script), and whether that second is already sent
@@ -8517,12 +8880,14 @@
       if (link) followLink(link);
       return;
     }
-    var el = ev.target;
+    var el = sentNode(ev.target);
     if (!el || el.nodeType !== 1 || el === document.body) return;
     var steps = buildSteps(document.body, el);
     if (!steps || !steps.length) return;
     clearHover();
-    var click = { type: 'click', ref: stepsToPath(steps), tag: el.tagName, text: el.textContent };
+    var click = { type: 'click', ref: stepsToPath(steps), tag: el.tagName, text: sentText(el) };
+    var node = kit ? kit.graph(el, ev.target) : null;
+    if (node !== null) click.text = node;
     if (isVideo(el)) {
       // A video comment carries the second it was paused at, and the video's
       // own name rather than its fallback text (videoIdentity). The click is
@@ -8591,6 +8956,7 @@
   function reportHeight() {
     var h = measureHeight();
     post({ type: 'height', height: h, view: window.innerHeight });
+    reportParts(false);
     if (h === heightLast) return;
     heightLast = h;
     heightConfirm();
@@ -8605,6 +8971,45 @@
       });
     });
   }
+
+  // Where the page's parts ('data-part') and Show steps ('data-bit') stand in this
+  // document, reported with every height report that finds one moved. Positions alone, in
+  // document order: the board reads the names from the page it stored (src/stage-marks.mjs),
+  // so what counts as named here is what counts there.
+  // While one step is shown alone the list stands still: the rest have no place then.
+  var partsLast = '';
+  function marked(attr) {
+    return [].filter.call(document.querySelectorAll('[' + attr + ']'), function (el) { return el.getAttribute(attr).trim(); });
+  }
+  function marksOf(attr) {
+    var from = window.pageYOffset || 0;
+    return marked(attr).map(function (el) {
+      var box = el.getBoundingClientRect();
+      return { top: Math.round(box.top + from), height: Math.round(box.height) };
+    });
+  }
+  function reportParts(again) {
+    if (document.documentElement.hasAttribute('data-kit-show')) return;
+    var parts = marksOf('data-part'), steps = marksOf('data-bit');
+    var now = parts.length || steps.length ? JSON.stringify([parts, steps]) : '';
+    if (!now &amp;&amp; !partsLast) return;
+    if (now === partsLast &amp;&amp; !again) return;
+    partsLast = now;
+    post({ type: 'parts', parts: parts, steps: steps });
+  }
+
+  // A navigation key pressed while this frame holds the focus: the board's own listener
+  // never hears it. Not from a field or a player, which use these keys themselves, nor
+  // one the page has taken, nor an Escape that closes a dialog of its own.
+  var KEYS = [&quot;ArrowLeft&quot;,&quot;ArrowRight&quot;,&quot;ArrowUp&quot;,&quot;ArrowDown&quot;,&quot;Escape&quot;,&quot;t&quot;];
+  document.addEventListener('keydown', function (ev) {
+    if (ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    var key = ev.key === 'T' ? 't' : ev.key;
+    if (KEYS.indexOf(key) === -1 || (ev.shiftKey &amp;&amp; key !== 't')) return;
+    var at = ev.target;
+    if (at &amp;&amp; at.closest &amp;&amp; at.closest('input, textarea, select, video, audio, dialog[open], [contenteditable]')) return;
+    post({ type: 'key', key: key });
+  });
 
   // The height a frame needs to show this whole document with no vertical
   // scrollbar. Three readings, the largest wins:
@@ -8853,6 +9258,7 @@
     var data = ev.data;
     if (!data || typeof data !== 'object' || data.cb !== CB || typeof data.type !== 'string') return;
     if (data.type === 'mode') {
+      reportParts(true);
       commentMode = !!data.commentMode;
       // 'sentRefs' widens this message (still 'mode',
       // not a new type -- sent-ness is exactly the kind of fact that matters
@@ -8880,8 +9286,10 @@
       if (data.theme === 'light' || data.theme === 'dark') applyTheme(data.theme);
       if (commentMode) ensureHoverStyle(); else clearHover();
       holdVideoControls(commentMode);
+      if (kit) kit.take(data);
       return;
     }
+    if (kit &amp;&amp; (data.type === 'kit' || data.type === 'show')) { kit.take(data); return; }
     if (data.type === 'scroll') {
       // The inbound half of the one type (see reportScroll above): the parent's
       // back-to-top control asking this document to go somewhere, since it
@@ -9135,6 +9543,12 @@
   return Math.floor(value);
 };
 
+  var kit = null;
+  /** An element and its words as the page was sent, whatever the kit has since put in
+   * it: a comment's path and hint are read back against the stored html. */
+  function sentNode(el) { return kit &amp;&amp; el ? kit.node(el) : el; }
+  function sentText(el) { return kit ? kit.text(el) : el.textContent; }
+
   function post(msg) {
     try {
       var out = { cb: CB };
@@ -9313,7 +9727,7 @@
 
   document.body.addEventListener('mouseover', function (ev) {
     if (!commentMode) return;
-    var el = ev.target;
+    var el = sentNode(ev.target);
     clearHover();
     if (!el || el.nodeType !== 1 || el === document.body || !el.classList) return;
     hovered = el;
@@ -9329,7 +9743,7 @@
     // tell a resolved sent comment from a stale ref this document has no way to
     // distinguish on its own.
     markHovered();
-    post({ type: 'hover', ref: ref, tag: el.tagName, text: el.textContent });
+    post({ type: 'hover', ref: ref, tag: el.tagName, text: sentText(el) });
   });
   // A hovered video's second moves under a resting pointer when it plays
   // (autoplay or the stage's script), and whether that second is already sent
@@ -9589,12 +10003,14 @@
       if (link) followLink(link);
       return;
     }
-    var el = ev.target;
+    var el = sentNode(ev.target);
     if (!el || el.nodeType !== 1 || el === document.body) return;
     var steps = buildSteps(document.body, el);
     if (!steps || !steps.length) return;
     clearHover();
-    var click = { type: 'click', ref: stepsToPath(steps), tag: el.tagName, text: el.textContent };
+    var click = { type: 'click', ref: stepsToPath(steps), tag: el.tagName, text: sentText(el) };
+    var node = kit ? kit.graph(el, ev.target) : null;
+    if (node !== null) click.text = node;
     if (isVideo(el)) {
       // A video comment carries the second it was paused at, and the video's
       // own name rather than its fallback text (videoIdentity). The click is
@@ -9663,6 +10079,7 @@
   function reportHeight() {
     var h = measureHeight();
     post({ type: 'height', height: h, view: window.innerHeight });
+    reportParts(false);
     if (h === heightLast) return;
     heightLast = h;
     heightConfirm();
@@ -9677,6 +10094,45 @@
       });
     });
   }
+
+  // Where the page's parts ('data-part') and Show steps ('data-bit') stand in this
+  // document, reported with every height report that finds one moved. Positions alone, in
+  // document order: the board reads the names from the page it stored (src/stage-marks.mjs),
+  // so what counts as named here is what counts there.
+  // While one step is shown alone the list stands still: the rest have no place then.
+  var partsLast = '';
+  function marked(attr) {
+    return [].filter.call(document.querySelectorAll('[' + attr + ']'), function (el) { return el.getAttribute(attr).trim(); });
+  }
+  function marksOf(attr) {
+    var from = window.pageYOffset || 0;
+    return marked(attr).map(function (el) {
+      var box = el.getBoundingClientRect();
+      return { top: Math.round(box.top + from), height: Math.round(box.height) };
+    });
+  }
+  function reportParts(again) {
+    if (document.documentElement.hasAttribute('data-kit-show')) return;
+    var parts = marksOf('data-part'), steps = marksOf('data-bit');
+    var now = parts.length || steps.length ? JSON.stringify([parts, steps]) : '';
+    if (!now &amp;&amp; !partsLast) return;
+    if (now === partsLast &amp;&amp; !again) return;
+    partsLast = now;
+    post({ type: 'parts', parts: parts, steps: steps });
+  }
+
+  // A navigation key pressed while this frame holds the focus: the board's own listener
+  // never hears it. Not from a field or a player, which use these keys themselves, nor
+  // one the page has taken, nor an Escape that closes a dialog of its own.
+  var KEYS = [&quot;ArrowLeft&quot;,&quot;ArrowRight&quot;,&quot;ArrowUp&quot;,&quot;ArrowDown&quot;,&quot;Escape&quot;,&quot;t&quot;];
+  document.addEventListener('keydown', function (ev) {
+    if (ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    var key = ev.key === 'T' ? 't' : ev.key;
+    if (KEYS.indexOf(key) === -1 || (ev.shiftKey &amp;&amp; key !== 't')) return;
+    var at = ev.target;
+    if (at &amp;&amp; at.closest &amp;&amp; at.closest('input, textarea, select, video, audio, dialog[open], [contenteditable]')) return;
+    post({ type: 'key', key: key });
+  });
 
   // The height a frame needs to show this whole document with no vertical
   // scrollbar. Three readings, the largest wins:
@@ -9925,6 +10381,7 @@
     var data = ev.data;
     if (!data || typeof data !== 'object' || data.cb !== CB || typeof data.type !== 'string') return;
     if (data.type === 'mode') {
+      reportParts(true);
       commentMode = !!data.commentMode;
       // 'sentRefs' widens this message (still 'mode',
       // not a new type -- sent-ness is exactly the kind of fact that matters
@@ -9952,8 +10409,10 @@
       if (data.theme === 'light' || data.theme === 'dark') applyTheme(data.theme);
       if (commentMode) ensureHoverStyle(); else clearHover();
       holdVideoControls(commentMode);
+      if (kit) kit.take(data);
       return;
     }
+    if (kit &amp;&amp; (data.type === 'kit' || data.type === 'show')) { kit.take(data); return; }
     if (data.type === 'scroll') {
       // The inbound half of the one type (see reportScroll above): the parent's
       // back-to-top control asking this document to go somewhere, since it
@@ -10140,6 +10599,6 @@
   </div>
 </div>
 <script id="board-data" type="application/json">{"id":"b_00112233445566778899aabbccddeeff","thread":"th_01234567","title":"feature/kitchen-routing-v2","createdAt":"2026-07-14T09:12:00.000Z","updatedAt":"2026-07-15T10:31:00.000Z","state":"submitted","rounds":[{"n":1,"postedAt":"2026-07-14T09:12:00.000Z","status":"open","sentAt":null,"title":"feature/kitchen-routing-v2","awaited":false,"awaitDeadline":null},{"n":2,"postedAt":"2026-07-15T10:05:00.000Z","status":"sent","sentAt":"2026-07-15T10:31:00.000Z","title":"Routing walkthrough","awaited":true,"awaitDeadline":"2026-07-15T10:55:00.000Z","action":"submitted"}],"blocks":[{"round":1,"id":"h1","kind":"html","source":null,"sha":"e66bfc1cdc4d618e4e0813f9628a8f013292841fadcb16cd7eca5cbf20f6165f"},{"round":2,"id":"d1","kind":"markdown","source":null,"text":"# Order-routing redesign\n\nThree things change for the pass. This round asks about the routing rewrite underneath them and the ticket that shows it:\n\n- Fewer manual status updates per ticket\n- A single \"Ready for pickup\" state visible to front-of-house\n- Rush tickets float to the top automatically\n\nThe payload each station receives on a status transition:\n\n```json\n{\n  \"ticketId\": 482,\n  \"status\": \"ready_for_pickup\",\n  \"notifiedStations\": [\"grill\", \"expo\"]\n}\n```\n\n| Station | Avg. ticket time (today) | Avg. ticket time (proposed) |\n| --- | --- | --- |\n| Grill | 46s | 33s |\n| Salad | 28s | 24s |\n| Expo | 19s | 15s |","sha":"01aa0b12a2e3f11625684927462801aff3d549fc9d772d70ab68e0a567c6fde1","html":"\u003ch1 id=\"order-routing-redesign\">Order-routing redesign\u003c/h1>\u003cp>Three things change for the pass. This round asks about the routing rewrite underneath them and the ticket that shows it:\u003c/p>\u003cul>\u003cli id=\"order-routing-redesign-li1\">Fewer manual status updates per ticket\u003c/li>\u003cli id=\"order-routing-redesign-li2\">A single \"Ready for pickup\" state visible to front-of-house\u003c/li>\u003cli id=\"order-routing-redesign-li3\">Rush tickets float to the top automatically\u003c/li>\u003c/ul>\u003cp>The payload each station receives on a status transition:\u003c/p>\u003cdiv class=\"fence-lang\" data-lang=\"json\">\u003cpre>\u003ccode>{\n  \"ticketId\": \u003cspan class=\"tok-number\">482\u003c/span>,\n  \"status\": \u003cspan class=\"tok-string\">\"ready_for_pickup\"\u003c/span>,\n  \"notifiedStations\": [\u003cspan class=\"tok-string\">\"grill\"\u003c/span>, \u003cspan class=\"tok-string\">\"expo\"\u003c/span>]\n}\u003c/code>\u003c/pre>\u003c/div>\u003cdiv class=\"table-scroll\">\u003ctable>\u003ctr>\u003cth>Station\u003c/th>\u003cth>Avg. ticket time (today)\u003c/th>\u003cth>Avg. ticket time (proposed)\u003c/th>\u003c/tr>\u003ctr>\u003ctd>Grill\u003c/td>\u003ctd>46s\u003c/td>\u003ctd>33s\u003c/td>\u003c/tr>\u003ctr>\u003ctd>Salad\u003c/td>\u003ctd>28s\u003c/td>\u003ctd>24s\u003c/td>\u003c/tr>\u003ctr>\u003ctd>Expo\u003c/td>\u003ctd>19s\u003c/td>\u003ctd>15s\u003c/td>\u003c/tr>\u003c/table>\u003c/div>","anchors":[{"kind":"md","ref":"order-routing-redesign","label":"Order-routing redesign"},{"kind":"md","ref":"order-routing-redesign-li1","label":"Fewer manual status updates per ticket"},{"kind":"md","ref":"order-routing-redesign-li2","label":"A single \"Ready for pickup\" state visible to front-of-house"},{"kind":"md","ref":"order-routing-redesign-li3","label":"Rush tickets float to the top automatically"}]},{"round":2,"id":"m1","kind":"mermaid","source":null,"text":"flowchart LR\n  Placed[Order placed] --> Prepping[In prep] --> Ready[Ready for pickup] --> Served[Served]","sha":"0730e47488c90846e75d0577056f696c04cc7c4c4e64ad7a16ddc98d6ddba561"},{"round":2,"id":"c1","kind":"code","source":null,"text":"function priorityScore(ticket) {\n  const waitMs = Date.now() - ticket.placedAt;\n  const rushBonus = ticket.rush ? 500 : 0;\n  return waitMs + rushBonus;\n}","sha":"6e558853c35e89523f1588343da1ee9b1238bcb0df3d25b321582daa452fb690","lang":"javascript"},{"round":2,"id":"c2","kind":"code","source":null,"text":"--- a/routing.js\n+++ b/routing.js\n@@ -1,5 +1,7 @@\n function priorityScore(ticket) {\n   const waitMs = Date.now() - ticket.placedAt;\n   const rushBonus = ticket.rush ? 500 : 0;\n-  return waitMs + rushBonus;\n+  const recallBonus = ticket.recalled ? 1500 : 0;\n+  return waitMs + rushBonus + recallBonus;\n }","sha":"8144b07ac5240a2448b9475511c377247c069376848e0f05a115ac0f1ab61679","lang":"diff"},{"round":2,"id":"x1","kind":"compare","left":{"label":"Before","block":{"round":2,"id":"h2","kind":"html","source":null,"sha":"d2f4bf94fc4f9fb3efc463751e1b1558f6c726ee18d6c6cb32ce16e89d5afe7e"}},"right":{"label":"After","block":{"round":2,"id":"h3","kind":"html","source":null,"sha":"22d5a3e98bc92a5b3b0c9b31e3d273cdc5e44418a219e1c6e2c2e3c1d67d359c"}}},{"round":2,"id":"s1","kind":"strip","shots":[{"title":"Ticket card","summary":"The recall bonus moves recalled tickets up the line.","summaryHtml":"\u003cp>The recall bonus moves recalled tickets up the line.\u003c/p>","after":{"round":2,"id":"h4","kind":"html","source":null,"sha":"22d5a3e98bc92a5b3b0c9b31e3d273cdc5e44418a219e1c6e2c2e3c1d67d359c"},"before":{"round":2,"id":"h5","kind":"html","source":null,"sha":"d2f4bf94fc4f9fb3efc463751e1b1558f6c726ee18d6c6cb32ce16e89d5afe7e"}}],"title":"Screens this change touches"},{"round":2,"id":"q1","kind":"question","prompt":"Does the redesigned ticket match the routing flow (Placed -> In prep -> Ready -> Served) we discussed?","explainer":"This decides whether the ticket ships as drawn. A tweak here changes the display only; the routing rewrite underneath it ships either way.","explainerHtml":"\u003cp>This decides whether the ticket ships as drawn. A tweak here changes the display only; the routing rewrite underneath it ships either way.\u003c/p>","context":[{"round":2,"id":"h6","kind":"html","source":null,"sha":"9d0ad678b12596af38759fb6939c55383200e962827a32b06870b935ad86d709"}],"widget":"single","options":[{"label":"Yes, ship it","description":"","preview":null},{"label":"Close, one tweak needed","description":"","preview":null},{"label":"No, rework it","description":"","preview":null}]},{"round":2,"id":"q2","kind":"question","prompt":"Which stations get the redesigned ticket?","context":[{"round":2,"id":"d2","kind":"markdown","source":null,"text":"Background: average ticket time today is 31 seconds across the three prep stations (grill, salad, expo).","sha":"05178d55126abc3fe8e2f881c14f407099dbd591085b71844695445ef041d892","html":"\u003cp>Background: average ticket time today is 31 seconds across the three prep stations (grill, salad, expo).\u003c/p>","anchors":[]}],"widget":"multi","options":[{"label":"Grill","description":"","preview":null},{"label":"Salad","description":"","preview":null},{"label":"Expo","description":"","preview":null},{"label":"Bar","description":"","preview":null},{"label":"None of these","description":"","preview":null}]},{"round":2,"id":"q3","kind":"question","prompt":"Anything else the kitchen team should flag before we ship?","context":[],"widget":"text","options":[]},{"round":2,"id":"q4","kind":"question","prompt":"Rank these three palettes for the status chips (In prep / Rush / Ready for pickup) by legibility under kitchen pass lighting, most legible first.","context":[{"round":2,"id":"h7","kind":"html","source":null,"sha":"1c0e0cece57adbad19130c165d8e4def5b917cc8202ed9e9b2f3063368abcc5d"}],"widget":"rank","options":[{"label":"High-contrast","description":"","preview":null},{"label":"Pastel","description":"","preview":null},{"label":"Monochrome","description":"","preview":null}]},{"round":2,"id":"q5","kind":"question","prompt":"Which ticket-card layout reads faster at a glance?","context":[],"widget":"choose-between-rendered-variants","options":[{"label":"Layout A","description":"Compact, single line","block":{"round":2,"id":"h8","kind":"html","source":null,"sha":"f9a5a0eae4bfb8e37f564df601089bf20340fd0664dc81f55ce23de254ede822"}},{"label":"Layout B","description":"Spacious, three lines","block":{"round":2,"id":"h9","kind":"html","source":null,"sha":"ae7daf4d634328cacbb56dbdd5a5c4451e4a93dfc4b032a54c4b478386cbd39c"}}]}],"answers":{"q1":{"id":"q1","status":"answered","choice":"Close, one tweak needed","note":"Add a Recall step from Ready back to Prepping for remakes."},"q2":{"id":"q2","status":"answered","choice":["Grill","Expo"],"note":"Bar can wait until next sprint."},"q3":{"id":"q3","status":"answered","choice":"Make sure the Recall state also resets the rush-bonus timer, or repeat rush tickets will always sort to the top.","note":""},"q4":{"id":"q4","status":"answered","choice":["High-contrast","Monochrome","Pastel"],"note":"Pastel washes out completely under the heat-lamp lighting."},"q5":{"id":"q5","status":"answered","choice":"Layout A","note":""}},"comments":[{"n":1,"blockId":"m1","blockKind":"mermaid","anchor":{"kind":"block"},"text":"This matches the walkthrough from Tuesday's stand-up. Nice work.","round":2,"createdAt":"2026-07-15T10:31:00.000Z","resolved":true},{"n":2,"blockId":"h1","blockKind":"html","anchor":{"kind":"dom","ref":"1.2.1.3.1","hint":"Confirm"},"text":"Consider making this button say 'Confirm order' for clarity.","round":2,"createdAt":"2026-07-15T10:31:00.000Z","resolved":true},{"n":3,"blockId":"m1","blockKind":"mermaid","anchor":{"kind":"mermaid","ref":"Ready"},"text":"Should Ready also branch to a Recall state if an item comes back?","round":2,"createdAt":"2026-07-15T10:31:00.000Z","resolved":true}]}</script>
-<script defer src="ui-ceb37ce73361233d.js"></script>
+<script defer src="ui-88ccbb67192358ce.js"></script>
 </body>
 </html>
