@@ -3475,8 +3475,12 @@ After a Send or Discuss the page goes back, about a second later, to the view it
 from: another round of the board, or the address the tab came from (Flow, Boards with its search, a
 front page, another board on the round it showed). A tab that came from none of them goes to Flow at
 `/`. Whatever else waits on the board, and what is typed there, stays in the browser ("Unsent
-answers" below). The daemon's pages send no referrer, so each page writes its own address to the
-tab's `sessionStorage` as the tab leaves it (`src/came-from.mjs`).
+answers" below). The daemon's pages send no referrer, so the tab's `sessionStorage` holds the views
+that led to the one on screen, the last 20 (`src/came-from.mjs`): each page adds its own address as
+the tab leaves it, and a board adds each round opened from another. The latest view to open a round
+is the one its Send goes back to, and no later Send goes back to a round just sent. The page stays
+instead, and the send bar says why, where leaving would lose what is not sent: a comment, a pick, a
+note or a picture the browser holds no copy of, or a comment whose block an amend took away.
 
 ### Full size
 
@@ -3519,12 +3523,17 @@ open with text or a picture in it, its anchor included, by block id; `images`, b
 (`note:<id>`, `answer:<id>`, `comment:<id>`). The bytes of a pasted picture are a row in IndexedDB
 (`cb-drafts`, store `images`), named by id from the `images` or `comment` field holding it, and a row
 no field names is deleted at the next page load. Two tabs on one board write only the fields they
-change, so the later change to a field wins and neither erases the other's.
+change, so the later change to a field wins and neither erases the other's. A queued comment one tab
+rewords or deletes is reworded or gone in the others, as the browser tells them and again at a Send;
+`{ gone: true }` stands under a deleted one's key, since a key that is only missing says nothing.
 
 **When it comes back**: text before the page is wired, through the variables a push re-renders from,
 so chips, counts, pins and the queue agree. Pictures land a moment later, and a Send or an Add
 pressed before then waits for them, three seconds at most. One the browser let go of is said in the
-send bar. A comment on a strip's screen follows that screen by its title, as it does in an open tab.
+send bar, and a Send or Discuss held for it does not go: the next press sends the words without it. A
+queued comment that was that picture alone stays queued. The deadline's own Send of a page round goes
+with every comment that has words. A comment on a strip's screen follows that screen by its title, as
+it does in an open tab.
 
 **When it is dropped**:
 - The round is sent, by this tab, another, or a relay. An `abandoned` round still takes a Send, so
@@ -3532,13 +3541,16 @@ send bar. A comment on a strip's screen follows that screen by its title, as it 
 - An amend changes a question or a commented block: that block's pick, note, defer and open comment
   box go, whether a tab was open or not. Queued comments and pictures stay, as in an open tab, and so
   does the answer to a question whose context alone changed.
-- 30 days have passed since the last change on the round.
-- The browser holds over 2,000,000 characters or 200 MB of pictures across all boards: rounds of
-  other boards go, the longest untouched first. A write the browser refuses makes room the same way.
+- 30 days have passed since the last change on the round, once a board, Flow, Boards or a front page
+  opens.
+- The browser holds over 2,000,000 characters or 200 MB of pictures across all boards when a board
+  opens: rounds of other boards go, the longest untouched first, and over the pictures alone only
+  rounds that hold one. A write the browser refuses makes room the same way.
 
 Storage that is off, full or refused never breaks the page: what cannot be kept lives in the tab
-alone. A page round whose wait ended while no tab was open sends its kept comments when the page is
-next opened, as an open tab does at the deadline.
+alone, and the store's older copy of that field goes, so no reload brings back words since changed.
+A page round whose wait ended while no tab was open sends its kept comments when the page is next
+opened, as an open tab does at the deadline.
 
 ## Saved files (ADR 154)
 

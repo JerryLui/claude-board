@@ -1,27 +1,58 @@
-// Where a tab was before the page it is on, so a Send can go back there. Each page of the
-// board writes its own address as the tab leaves it, in the tab's own storage; the daemon's
-// pages send no referrer. A link opened in a new tab starts with none.
+// The way back after a Send: the views that led a tab to the one on screen, oldest first, in
+// the tab's own storage. A view is an address, a round of a board being one. Each page adds its
+// own as the tab leaves it, since the daemon's pages send no referrer, and a board adds each
+// round it opens from another. A link opened in a new tab starts with none.
 
-/** The key it is kept under: `{ at, from }`, the page left and where that one was opened from. */
+/** The key they are kept under: `{ at, from }`, the page left and the views that led to it. */
 export const CAME_FROM_KEY = 'cb-came-from';
 
-/** Keeps this page's address, `at()`, for the page after it, and answers a function giving
- * the address this one was opened from, null where the tab came from no page of the board. A
- * reload finds the page's own address there, and reads what that one was opened from.
- * Spliced into each page by `.toString()`. */
+/** Keeps the tab's views, the page on screen standing at `at()`, for the page after it. A view
+ * is `{ at }`, a page left, or `{ at, to }`, where the reader opened round `to` of the same
+ * board. A reload finds the page's own address there, and is led to by what led to it before.
+ * Answers `opened(to)`, the reader opens round `to` from the one on screen; `back()`, the
+ * address that one was opened from, `/` where the tab came from no view; and `goBack()`, the
+ * same as the round on screen was sent and the page goes there: no later way back leads to
+ * that round. Spliced into each page by `.toString()`. */
 export function keepCameFrom(key, at) {
+  var MOST = 20;
+  var trail = [];
+  var going = null;
   function pathOf(address) { return String(address).split(/[?#]/)[0]; }
-  function cameFrom() {
-    var kept = null;
-    try { kept = JSON.parse(window.sessionStorage.getItem(key)); } catch (e) { /* storage off */ }
-    if (!kept) return null;
-    var from = pathOf(kept.at) === pathOf(at()) ? kept.from : kept.at;
-    return typeof from === 'string' && /^\/(?!\/)/.test(from) ? from : null;
+  function last() {
+    var here = at();
+    for (var i = trail.length - 1; i >= 0; i--) {
+      if (trail[i].at !== here && (!trail[i].to || trail[i].to === here)) return i;
+    }
+    return -1;
   }
+  function back() {
+    var i = last();
+    return i < 0 ? '/' : trail[i].at;
+  }
+  try {
+    var kept = JSON.parse(window.sessionStorage.getItem(key)) || {};
+    trail = (kept.from || []).concat(pathOf(kept.at) === pathOf(at()) ? [] : [{ at: kept.at }]).filter(function (view) {
+      return typeof view.at === 'string' && /^\/(?!\/)/.test(view.at);
+    });
+  } catch (e) { /* storage off or unreadable: the tab came from no view */ }
   window.addEventListener('pagehide', function () {
-    try { window.sessionStorage.setItem(key, JSON.stringify({ at: at(), from: cameFrom() })); } catch (e) { /* storage off */ }
+    var left = going || { at: at(), from: trail };
+    going = null;
+    try { window.sessionStorage.setItem(key, JSON.stringify({ at: left.at, from: left.from.slice(-MOST) })); } catch (e) { /* storage off */ }
   });
-  return cameFrom;
+  return {
+    opened: function (to) {
+      trail = trail.filter(function (view) { return view.to !== to; }).concat([{ at: at(), to: to }]);
+    },
+    back: back,
+    goBack: function () {
+      var here = at();
+      var to = back();
+      trail = trail.slice(0, Math.max(last(), 0)).filter(function (view) { return view.at !== here && view.to !== here; });
+      if (pathOf(to) !== pathOf(here)) going = { at: to, from: trail };
+      return to;
+    },
+  };
 }
 
 /** The whole script of a page whose address says all of it: Flow, Boards, a front page. */

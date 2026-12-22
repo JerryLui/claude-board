@@ -123,6 +123,18 @@ await checkAsync('a Send pressed while a pasted image is still being read waits 
   assert.deepEqual(bodies[0].answers[0].images, [asUrl('image/png', PNG)]);
 });
 
+await checkAsync('a Send pressed while a pasted image is still being read does not go once the image cannot be: the line says nothing was sent, and Send is back', async () => {
+  const board = createBoard({ title: 'Unreadable mid-read', blocks: [single('Q1: ship it?')] });
+  const [q1] = board.blocks.map(b => b.id);
+  const { document } = loadBoardWithEventSource(renderBoardPage(board));
+  answerSingle(document.querySelector(`.question-block[data-block-id="${q1}"]`), 'Yes');
+  const unreadable = Object.assign(new File([PNG], 'gone.png', { type: 'image/png' }), { arrayBuffer: () => Promise.reject(new Error('gone')) });
+  document.querySelector(`textarea[data-note-for="${q1}"]`).dispatchEvent(new StandInEvent('paste', { clipboardData: { files: [unreadable] } }));
+  assert.deepEqual(await sendSettled(document), []);
+  assert.equal(document.querySelector('p.image-refusal').textContent, 'gone.png could not be loaded. Nothing was sent; your answers are kept.');
+  assert.equal(document.getElementById('send-btn').disabled, false);
+});
+
 await checkAsync('a comment added while its pasted image is still being read keeps the image', async () => {
   const board = createBoard({ title: 'Add mid-read', blocks: [single('Q1: ship it?'), { kind: 'html', html: '<p>mock</p>' }] });
   const [q1, h] = board.blocks.map(b => b.id);

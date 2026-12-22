@@ -381,8 +381,7 @@ async function main() {
     return board;
   };
   /** The tab's storage after `visits`, each a page of the board left for the next. */
-  const after = visits => {
-    const session = new StandInLocalStorage();
+  const after = (visits, session = new StandInLocalStorage()) => {
     for (const visit of visits) {
       if (typeof visit === 'string') {
         const [pathname, search = ''] = visit.split(/(?=\?)/);
@@ -401,11 +400,13 @@ async function main() {
     ['a mission\'s front page', ['/track/SHELF/front'], '/track/SHELF/front'],
     ['another board, on the round it showed', ['/boards', other], `/b/${other.id}#round:3`],
     ['Boards, then a reload', ['/boards', board, board], '/boards'],
+    ['an address another site would answer, which is none', ['/boards', '//shelf.example/boards'], '/boards'],
   ]) {
     await check(`Send and Discuss go back to where the round was opened from, ${what}, with other rounds waiting and a comment queued on one`, async () => {
       for (const [button, action] of [['send-btn', 'send'], ['discuss-btn', 'discuss']]) {
         const location = { protocol: 'http:' };
-        const document = page(board, { location, session: after(visits) });
+        // What waits is kept, so the page may leave it (test/check-drafts.mjs holds the rest).
+        const document = page(board, { location, session: after(visits), storage: new StandInLocalStorage() });
         const form = document.querySelector('.round[data-round="1"] .comment-form');
         form.querySelector('input[type=text]').value = 'not sent yet';
         form.dispatchEvent(new StandInEvent('submit'));
@@ -424,6 +425,44 @@ async function main() {
     assert.deepEqual([roundOnScreen(document).getAttribute('data-round'), location.href, bar(document)], ['3', undefined, ['1 Yes']]);
     await sendAndWait(document, board, 3);
     assert.equal(location.href, '/boards');
+  });
+
+  await check('a round opened from another, left unsent and opened again from Flow, goes back to Flow', async () => {
+    const session = after(['/boards']);
+    const first = page(board, { session });
+    for (const n of [2, 3]) click(first.querySelector(`.outline-nav a[data-round="${n}"]`));
+    first.defaultView.dispatchEvent(new StandInEvent('pagehide'));
+    after(['/'], session);
+    const location = { protocol: 'http:' };
+    const document = page(board, { location, session });
+    await sendAndWait(document, board, 3);
+    assert.deepEqual([roundOnScreen(document).getAttribute('data-round'), location.href], ['3', '/']);
+  });
+
+  await check('no way back leads to a round just sent: a board opened from another goes back to it, and that one on to where it was opened from', async () => {
+    const session = after(['/boards', board]);
+    const [opened, came] = [{ protocol: 'http:' }, { protocol: 'http:' }];
+    const document = page(other, { location: opened, session });
+    await sendAndWait(document, other, 3);
+    assert.equal(opened.href, `/b/${board.id}#round:3`);
+    document.defaultView.dispatchEvent(new StandInEvent('pagehide'));
+    await sendAndWait(page(board, { location: came, session }), board, 3);
+    assert.equal(came.href, '/boards');
+  });
+
+  await check('a key press in an answer searches the document as often on a round of eight questions as on one of four', () => {
+    const searches = n => {
+      const document = page(boardOf(Array.from({ length: n }, (_, i) => ({ kind: 'question', prompt: `Why ${i + 1}?`, widget: 'text', options: [] }))));
+      const field = question(document, 'Why 1?').querySelector('[data-answer-for]');
+      const all = document.querySelectorAll.bind(document);
+      let count = 0;
+      document.querySelectorAll = sel => { count++; return all(sel); };
+      field.value = 'because';
+      field.dispatchEvent(new StandInEvent('input'));
+      return count;
+    };
+    assert.ok(searches(4) > 0, 'setup failure: a key press must repaint the chips');
+    assert.equal(searches(8), searches(4));
   });
 }
 
