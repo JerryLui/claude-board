@@ -92,9 +92,9 @@ export const STAGE_MARGIN_RESET = '<style>html,body{margin:0;padding:0}</style>'
  * is STAGE_MARGIN_RESET. Answers `{ html, engine }`, and null for text that is
  * not a stage's. `html` is the source as the stage holds it: the text the block
  * was posted with, a line ending of CR or CRLF read as LF, as the browser reads
- * every attribute. `engine` names the diagram library's file where the board
- * gave the stage the library (its tag, then the board's stand-in), and is null
- * for a stage given none. The file is told by its shape, `mermaid-<16 hex>.js`,
+ * every attribute, behind the kit's stylesheet in a stage given it. `engine`
+ * names the diagram library's file where the board gave the stage the library
+ * (its tag, then the board's stand-in), and is null for a stage given none. The file is told by its shape, `mermaid-<16 hex>.js`,
  * not by this build's own name: a tab left open across an upgrade holds stages
  * that name the build before, whose file the daemon still serves. A stage whose
  * lent library does not end is no stage this can read, so it answers null too.
@@ -151,7 +151,7 @@ export function stageOwnSource(srcdoc, marginReset) {
  * is the diagram library's text for a mock that draws a diagram, written in as
  * a script ahead of the mock's own, so the mock finds the library on `window`
  * and reaches for no address; null for a mock with none. Nothing else of the
- * board's rides: no stage script, no stylesheet, no address of the daemon.
+ * board's rides: no stage script, no address of the daemon.
  *
  * The mock's scripts run wherever the file is opened, and opened from disk
  * that is a `file:` page, which a browser lets load any other file on the disk

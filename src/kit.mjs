@@ -1,9 +1,10 @@
 // The page kit: the one look of a go page and a landing. A builder sends plain HTML
 // with the class names PROTOCOL.md's "The page kit" lists, no style and no script of its
 // own; src/render.mjs writes this stylesheet and script into each html stage of a round
-// its post named, and into no other. A sealed frame reads nothing from the board, so the
-// colours come in as the board's own values (`palettes`, src/styles.mjs) and Inter by
-// message (`kitFaces`), once per tab rather than once per stage.
+// its post named and each of its strip's pictures (`isKitPicture`), and into no other. A
+// sealed frame reads nothing from the board, so the colours come in as the board's own values
+// (`palettes`, src/styles.mjs) and Inter by message (`kitFaces`), once per tab rather than
+// once per stage.
 //
 // `kitClient` and `graphDrawing` are spliced into a stage by `.toString()`, and `graphDrawing`,
 // `kitFileStyle` and `graphInFile` into the page's own script, so each names nothing outside
@@ -316,6 +317,19 @@ summary::-webkit-details-marker{display:none}
 table{border-collapse:collapse;font-size:15px;line-height:1.5;color:var(--ink-2)}
 th,td{text-align:left;vertical-align:top;padding:9px 22px 9px 0;border-bottom:1px solid var(--line)}
 th{font-weight:600;color:var(--muted);font-size:14px}
+
+.shot+.shot{margin-top:32px}
+.shot figcaption{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin-bottom:10px;font-size:15px;line-height:1.5;color:var(--muted)}
+.shot figcaption b{color:var(--ink);font-weight:600}
+.shot .frame{position:relative;display:inline-block;max-width:100%;vertical-align:top}
+.shot :is(img,video){display:block;max-width:100%;height:auto;border:1px solid var(--line);border-radius:10px;background:var(--raise)}
+.shot.changed :is(img,video){outline:2px solid var(--accent);outline-offset:-2px}
+.shot .box,.shot .pointer{position:absolute;pointer-events:none}
+.shot .box{border:2px solid var(--accent);border-radius:4px;box-shadow:0 0 0 2px var(--bg)}
+.shot .pointer{height:10px;margin-top:-5px;background:var(--accent)}
+.shot .right{clip-path:polygon(0 50%,35% 0,35% 40%,100% 40%,100% 60%,35% 60%,35% 100%)}
+.shot .left{clip-path:polygon(100% 50%,65% 0,65% 40%,0 40%,0 60%,65% 60%,65% 100%)}
+.shot .note{margin-top:10px;font-size:14px;line-height:1.5;color:var(--muted)}
 
 html[data-kit-show]{overflow-y:auto!important}
 html[data-kit-show]{--zoom:1}
@@ -718,7 +732,7 @@ export const kitFile = {
 .kit-way svg{width:min(100%,var(--w))!important;min-width:calc(var(--w)*var(--least));height:auto!important}
 .kit-paper{display:none}
 @media print{.kit-screen{display:none}.kit-paper{display:block}details::details-content{display:block;content-visibility:visible;height:auto}
-.graph,.cards>li,.picks>li,.points>li,.changes>li,.pr,.steps>li,.todo>li,.own,.diffs details,tr{break-inside:avoid}h2,h3,h4{break-after:avoid}}`,
+.graph,.cards>li,.picks>li,.points>li,.changes>li,.pr,.steps>li,.todo>li,.own,.diffs details,.shot,tr{break-inside:avoid}.shot :is(img,video){width:auto;max-height:820px}h2,h3,h4{break-after:avoid}}`,
   pages: { go: `${glyphsOf('go')};${accentOf('go')}`, landing: `${glyphsOf('landing')};${accentOf('landing')}` },
   hood: { go: accentOf('go'), landing: accentOf('landing') },
   colours: { light: tokens(kitPalettes.light), dark: tokens(kitPalettes.dark) },
@@ -755,6 +769,12 @@ export function graphInFile(name, svgs, ways, narrow, drawing, where) {
   if (narrow.name in svgs) rules += '@container kit-page (max-width:' + (drawing.NARROW - 0.02) + 'px){' + on(narrow.name) + '}';
   return '<div class="kit-drawn kit-room ' + name + (where ? ' ' + where : '') + '"><style>' + rules + '</style>'
     + names.map(function (n, k) { return '<div class="kit-way kit-way-' + k + '" style="--w:' + wide[n] + 'px;--least:' + least + '">' + svgs[n] + '</div>'; }).join('') + '</div>';
+}
+
+/** Whether a strip's screen is a picture drawn with the kit's own class. Any other is a page
+ * with a look of its own, as every picture posted before the kit had one is. */
+export function isKitPicture(html) {
+  return /<figure\b[^>]*\sclass="(?:[^"]*\s)?shot[\s"]/.test(html || '');
 }
 
 /** The keys a stage may send the board, and the only ones the board takes. */

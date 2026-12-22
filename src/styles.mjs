@@ -1579,6 +1579,11 @@ body:not(.page-board) .round:not(.round-named) > .block[data-unboxed] { margin-b
 .strip-count { flex: none; margin-left: auto; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .strip-row { position: relative; display: flex; flex-direction: column; gap: var(--space-3); }
 .strip-shot { min-width: 0; }
+/* a picture in the kit has no frame to hold the Pull-out in a corner: it ends the head row */
+.strip-shot .html-stage[data-kit] ~ .pull-out { top: auto; right: 0; bottom: calc(100% + var(--space-2)); }
+/* and starts at the frame's own corner, where half of a pin on it stands outside; its frame never scrolls */
+.strip-shot .html-stage[data-kit] ~ .pin-layer { overflow: visible; }
+body:not(.full-size) .strip-shot .html-block:has(> .stage-wrap > .html-stage[data-kit]) > .card-head { min-height: 28px; padding-right: 36px; }
 .strip-viewing .strip-shot:not(.strip-shot-current) { display: none; }
 .strip-viewing.strip-measuring .strip-shot:not(.strip-shot-current) { display: block; position: absolute; top: 0; left: 0; right: 0; visibility: hidden; }
 .strip-viewing .stage-fold { display: none; }
@@ -2925,6 +2930,7 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
   .card-details > summary { min-width: 44px; }
   .btn-defer { min-width: 44px; padding: 0 14px; }
   .pull-out { width: 44px; height: 44px; }
+  body:not(.full-size) .strip-shot .html-block:has(> .stage-wrap > .html-stage[data-kit]) > .card-head { min-height: 44px; padding-right: 52px; }
   .mermaid-block > .stage-wrap { padding-top: 56px; }
   .pull-out-note { right: 60px; max-width: calc(100% - 76px); min-height: 44px; }
   .stage-scrolls .pull-out-note { right: calc(60px + var(--stage-scrollbar-w, 0px)); }

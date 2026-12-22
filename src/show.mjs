@@ -76,7 +76,8 @@ export function showClient(page) {
     var section = page.section(st.round);
     return section ? page.block(section, step.block) : null;
   }
-  function frameOf(el) { return el ? el.querySelector('iframe[data-kit]') : null; }
+  /** A stage's own frame: a strip's pictures may wear the kit too, and scroll with the strip. */
+  function frameOf(el) { return el && el.classList.contains('html-block') ? el.querySelector('iframe[data-kit]') : null; }
 
   function indexOf(list, step) {
     var tests = [
