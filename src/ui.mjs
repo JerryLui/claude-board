@@ -4716,6 +4716,7 @@ export const ui = `
     return queueMermaidTask(async function () {
       try {
         var engine = await ensureMermaidEngine();
+        if (jobs.some(function (j) { return j.kit; })) await graphDraw.faces();
         for (var i = 0; i < jobs.length; i++) {
           if (!jobs[i].source) continue;
           try {

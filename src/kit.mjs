@@ -189,13 +189,12 @@ pre.mermaid[data-raw]{position:relative;border-radius:14px;background:var(--tone
 .kit-drawn{overflow-x:auto;overflow-y:hidden;overflow-wrap:normal}
 ${fadingEdges(':is(.kit-drawn,.kit-lines)')}
 .kit-drawn svg{display:block;margin:0 auto;max-width:none!important;font-family:Inter,system-ui,sans-serif!important}
-.kit-drawn .nodeLabel,.kit-drawn .edgeLabel,.kit-drawn foreignObject div{font:500 16px/1.35 Inter,system-ui,sans-serif!important;letter-spacing:-.008em}
 .kit-drawn p{margin:0;font-size:inherit;line-height:inherit;color:inherit}
 .kit-drawn .node rect,.kit-drawn .node polygon,.kit-drawn .node path,.kit-drawn .node circle{fill:var(--node)!important;stroke:var(--node)!important;stroke-width:2px!important}
 .kit-drawn .node rect{rx:13px;ry:13px}
 .kit-drawn .node .nodeLabel,.kit-drawn .node .nodeLabel p,.kit-drawn .cluster .nodeLabel,.kit-drawn .cluster .nodeLabel p{color:var(--ink)!important}
 .kit-drawn .node.new rect,.kit-drawn .node.new polygon,.kit-drawn .node.new path,.kit-drawn .node.new circle{fill:var(--k)!important;stroke:var(--k)!important}
-.kit-drawn .node.new .nodeLabel,.kit-drawn .node.new .nodeLabel p{color:var(--on-k)!important;font-weight:600!important}
+.kit-drawn .node.new .nodeLabel,.kit-drawn .node.new .nodeLabel p{color:var(--on-k)!important}
 .kit-drawn .node.changed rect,.kit-drawn .node.changed polygon,.kit-drawn .node.changed path,.kit-drawn .node.changed circle{fill:var(--k-node)!important;stroke:var(--k)!important}
 .kit-drawn .node.stop rect,.kit-drawn .node.stop polygon,.kit-drawn .node.stop path,.kit-drawn .node.stop circle{fill:var(--node-stop)!important;stroke:var(--warning)!important}
 .kit-drawn .node.removed rect,.kit-drawn .node.removed polygon,.kit-drawn .node.removed path,.kit-drawn .node.removed circle{fill:var(--graph-ground)!important;stroke:var(--critical)!important;stroke-dasharray:7 5!important}
@@ -383,7 +382,10 @@ export function kitStyle(page) {
  * (src/ui.mjs) alike, `spacing` being GRAPH_SPACING. `ways` is the ways to try in order,
  * each `{ name, dir, space, whole }`, `whole` one taken only at its full size; the last is
  * taken where none fits, and scrolls. `turned` is the source laid out one of those ways, and
- * `config` the library's settings, given what reads one of the page's colours by name. */
+ * `config` the library's settings, given what reads one of the page's colours by name. The
+ * letters of a label are among them and in no page's rules: the library sizes each box by its
+ * words outside the page's own box, so set anywhere else they are measured as other letters.
+ * `faces` answers once those letters are loaded, which measuring waits for. */
 export function graphDrawing(spacing) {
   var FLOW = /^([ \t]*(?:flowchart|graph))(?:-elk)?(?:[ \t]+(?:LR|RL|TB|TD|BT))?(?=[ \t]*(?:;|$))/m;
   var AS_SENT = { name: 'as sent' };
@@ -392,6 +394,10 @@ export function graphDrawing(spacing) {
   var DOWN = { name: 'down', dir: 'TB', space: spacing.roomy };
   return {
     LEAST_TEXT: 12, NARROW: 720,
+    faces: function () {
+      var set = document.fonts;
+      return set && set.load ? Promise.all([500, 600].map(function (w) { return set.load(w + ' 16px Inter'); })).catch(function () {}) : Promise.resolve();
+    },
     ways: function (source, narrow) { return !FLOW.test(source) ? [AS_SENT] : narrow ? [DOWN] : [ACROSS, CLOSER, DOWN, CLOSER]; },
     turned: function (source, way) {
       if (!way.dir) return source;
@@ -403,6 +409,8 @@ export function graphDrawing(spacing) {
       var ink = v('--ink'), fill = v('--node'), line = v('--node-line'), ground = v('--graph-ground');
       return {
         startOnLoad: false, suppressErrorRendering: true, theme: 'base',
+        themeCSS: '.nodeLabel, .edgeLabel, foreignObject div { font: 500 16px/1.35 Inter, system-ui, sans-serif !important; letter-spacing: -.008em !important }'
+          + ' .new .nodeLabel, .new .nodeLabel p { font-weight: 600 !important }',
         themeVariables: {
           fontFamily: 'Inter, system-ui, sans-serif', fontSize: '16px', background: ground,
           primaryColor: fill, primaryTextColor: ink, primaryBorderColor: line, lineColor: line, textColor: ink,

@@ -3051,7 +3051,6 @@ ${fadingEdges('.front-graph')}
 .front-graph pre { margin: 0; font: 13.5px/1.65 ui-monospace, "SF Mono", Menlo, monospace; color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; }
 .front-graph[data-drawn] pre { display: none; }
 .front-graph svg { display: block; height: auto; margin: 0 auto; font-family: Inter, system-ui, sans-serif; }
-.front-graph :is(.nodeLabel, .edgeLabel, foreignObject div) { font: 500 16px/1.35 Inter, system-ui, sans-serif !important; }
 .front-graph foreignObject { overflow: visible; }
 /* measured outside its place, in the engine's own holder: a node widens for a long word */
 :is(.front-graph, [id^="dfront-graph"], [id^="dcb-kit-diagram"], [id^="dcb-stage-diagram"]) foreignObject div[style*="break-spaces"] { max-width: none !important; }
@@ -3059,7 +3058,7 @@ ${fadingEdges('.front-graph')}
 .front-graph .node rect { rx: 13px; ry: 13px; }
 .front-graph .node :is(rect, polygon, path, circle) { stroke: var(--node) !important; }
 .front-graph .node.new :is(rect, polygon, path, circle) { fill: var(--accent) !important; stroke: var(--accent) !important; }
-.front-graph .node.new :is(.nodeLabel, .nodeLabel p) { color: var(--accent-ink) !important; font-weight: 600 !important; }
+.front-graph .node.new :is(.nodeLabel, .nodeLabel p) { color: var(--accent-ink) !important; }
 .front-graph .node.changed :is(rect, polygon, path, circle) { fill: var(--node-changed) !important; stroke: var(--accent) !important; }
 .front-graph .node.removed :is(rect, polygon, path, circle) { fill: var(--bg) !important; stroke: var(--critical) !important; stroke-width: 2px !important; stroke-dasharray: 7 5 !important; }
 .front-graph .node.stop :is(rect, polygon, path, circle) { fill: var(--node-stop) !important; stroke: var(--warning) !important; }

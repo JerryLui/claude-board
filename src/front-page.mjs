@@ -264,7 +264,8 @@ function makeFrontGraph(asset, how, watchEdges) {
     var ways = how.ways(source, document.documentElement.clientWidth < how.NARROW);
     function render(way) {
       if (svgs[way.name]) return Promise.resolve(svgs[way.name]);
-      return engine().then(function (m) {
+      return Promise.all([engine(), how.faces()]).then(function (ready) {
+        var m = ready[0];
         var css = window.getComputedStyle(box);
         m.initialize(how.config(function (name) { return css.getPropertyValue(name).trim(); }));
         return m.render('front-graph-' + (++seq), how.turned(source, way));
