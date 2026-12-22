@@ -3353,8 +3353,7 @@ page and a saved one, sent or not.
   current one and draws the rest as marks.
 - **The keys.** Left and right, and the two buttons, are one walk: inside a strip they go through its
   screens and then on, and coming back into one starts at its last screen. The strip's own arrows and
-  names move its screens alone. Where the screens stand stacked (560px and under) a strip is one
-  scrolling step. `T` adds the `data-hood` steps and lands on the first, and takes them out and
+  names move its screens alone. `T` adds the `data-hood` steps and lands on the first, and takes them out and
   returns to where it stood. Up and down scroll a tall step. No other key reaches the page under it.
 - **The way back.** `Esc`, Leave, or leaving the full screen the browser's own way returns to the
   exact scroll place, the strip to its screen, comment mode to what it was, and the focus to the button.

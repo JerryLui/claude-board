@@ -99,11 +99,12 @@ async function main() {
             await pressKey(s.tab, 't');
             await sleep(300);
             await s.tab.evalPage(`document.querySelector('.show-names button').click()`);
-            const names = [];
+            const names = [], screens = [];
             for (let i = 0; i < 40; i++) {
               await sleep(250);
               const bars = await s.tab.evalPage(BARS);
               if (names.at(-1) !== bars.name) names.push(bars.name);
+              if (bars.screen) screens.push(bars.screen);
               assert.deepEqual([bars.wide, bars.tall, bars.top, bars.foot, bars.frame, bars.small, bars.over, bars.cut], [0, 0, 0, 0, 0, 0, false, false], `${bars.name}: ${JSON.stringify(bars)}`);
               if (bars.kit) {
                 const step = await s.step();
@@ -117,6 +118,7 @@ async function main() {
             const want = { go: ['The idea', 'What happens today', 'What we decided', 'What you will see', 'What it does not do', 'How it works', 'What we change', 'What we turned down', 'How we\'ll know'],
               landing: ['The result', 'What changed', 'Shown working', 'How it works', 'What we change', 'The pull requests', 'The screens'] };
             assert.deepEqual(names, want[page]);
+            if (page === 'landing') assert.deepEqual(screens, ['1 of 2', '2 of 2'], 'the keys walk the strip\'s screens at every width');
           } finally { await s.close(); }
         });
       }
@@ -164,6 +166,22 @@ async function main() {
           await sleep(300);
           assert.equal((await s.step()).top, 0);
         } finally { await s.close(); }
+      });
+
+      await row('a strip\'s controls stay in view down a tall screen, and the next screen opens on its top', async () => {
+        for (const [width, height] of [[390, 500], [1288, 500]]) {
+          const s = await shown('landing', width, height, 'light');
+          try {
+            await s.openShow();
+            await s.tab.evalPage(`[].slice.call(document.querySelectorAll('.show-names button')).pop().click()`);
+            await sleep(600);
+            const down = await s.tab.evalPage(`(function () { var c = document.querySelector('.show-cur'); c.scrollTop = 300; return [c.scrollTop, document.querySelector('.strip-bar').getBoundingClientRect().top - c.getBoundingClientRect().top]; })()`);
+            assert.deepEqual(down, [300, 0], `${width}px`);
+            await shoot(s.tab, `strip-down-${width}`);
+            await pressKey(s.tab, 'ArrowRight');
+            assert.deepEqual(await s.tab.evalPage(`[document.querySelector('.show-cur').scrollTop, document.querySelector('.strip-at').textContent]`), [0, '2 of 2'], `${width}px`);
+          } finally { await s.close(); }
+        }
       });
 
       await row('leaving the full screen by the browser\'s own way leaves Show', async () => {

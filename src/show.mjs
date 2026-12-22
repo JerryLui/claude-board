@@ -51,7 +51,7 @@ export function showSteps(blocks, hood) {
 /** Show's half of the page's script. `page` is what it asks of src/ui.mjs: `steps` (showSteps),
  * `bars` (SHOW_BARS), `round()` the round on screen, `blocks()` its blocks where its post named
  * it and none elsewhere, `section(n)`, `block(section, id)`, `post(frame, message)`, `strip`
- * (`count(el)`, `at(el)`, `show(el, n)`; a count of 0 where the screens are stacked),
+ * (`count(el)`, `at(el)`, `show(el, n)`),
  * `comments` (`on()`, `set(on)`) and `left()`, called once the page stands there again.
  *
  * The arrow keys and the two buttons are one walk: inside a strip they go through its screens,
@@ -158,10 +158,16 @@ export function showClient(page) {
     if (el && current().step === null) el.scrollTop = 0;
   }
 
+  // A screen opens on its own top, however far down the one before it stood.
+  function newScreen(el) {
+    el.scrollTop = 0;
+    drawBars();
+  }
+
   function walk(by) {
     var el = elementOf(current()), count = screens(el);
     var next = count ? page.strip.at(el) + by : -1;
-    if (count && next >= 0 && next < count) { page.strip.show(el, next); drawBars(); return; }
+    if (count && next >= 0 && next < count) { page.strip.show(el, next); newScreen(el); return; }
     if (st.at + by < 0 || st.at + by >= st.list.length) return;
     go(st.at + by, by < 0 ? 'end' : 'start');
   }
@@ -296,7 +302,7 @@ export function showClient(page) {
   // the frame on screen is a fresh document that has yet to be told its step.
   window.addEventListener('cb-stage-parts', function (ev) { if (st && st.told && st.told.frame === ev.detail.frame) tell(true); });
   document.addEventListener('click', function (ev) {
-    if (st && ev.target && ev.target.closest && ev.target.closest('.strip-step, .strip-jump')) drawBars();
+    if (st && ev.target && ev.target.closest && ev.target.closest('.strip-step, .strip-jump')) newScreen(elementOf(current()));
   });
   document.addEventListener('fullscreenchange', function () {
     if (!st) return;
@@ -335,6 +341,9 @@ body.showing .round.round-current { position: fixed; z-index: 1; inset: var(--sh
 .round .show-cur.block:not(.html-block) { padding: 20px var(--page-gutter) 28px; }
 .show-cur.bare > .card-head > .card-title { font-size: 34px; }
 .show-cur .strip-shot-title { font-size: 20px; }
+/* the strip's bar sticks on the board's flat colour, which shows as a box over the page's light */
+body.showing:has(.show-cur.strip-block)::before { background: none; }
+.show-cur.strip-block .strip-bar { top: -20px; }
 @container (max-width: 719.98px) { .round .show-cur.block:not(.html-block) { padding-inline: 20px; } .show-cur.bare > .card-head > .card-title { font-size: 28px; } }
 @keyframes show-in { from { opacity: 0; } }
 .show-names { position: fixed; z-index: 2; top: env(safe-area-inset-top, 0px); left: 0; right: 0; height: 62px; display: flex; align-items: flex-start; gap: 7px; padding: 8px 28px 0; }

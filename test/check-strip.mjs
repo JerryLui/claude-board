@@ -92,16 +92,17 @@ async function main() {
     assert.equal(text(notes[0].querySelector('.md-content')), 'The save button moved.');
   });
 
-  await check('the strip draws one previous, count and next, in that order, in its first screen\'s head before that screen\'s title, and the jump row holds one entry per shot in order: its thumb as a picture, else a chip with its number', async () => {
+  await check('the strip draws its controls in one bar of its own ahead of the screens: one previous, count and next, in that order, then the jump row, which holds one entry per shot in order: its thumb as a picture, else a chip with its number', async () => {
     const thumbs = [png(320, 4), undefined, jpeg(200)];
     const shots = thumbs.map((thumb, i) => ({ title: `Screen ${i + 1}`, ...(thumb && { thumb }), after: { kind: 'html', html: `<p style="height:900px">s${i + 1}</p>` } }));
     const posted = await postBoard(port, SECRET, { title: 'Viewer', cwd: project, blocks: [{ kind: 'strip', title: 'Pictures', shots }, QUESTION] });
     const section = parseHTML(await (await fetch(`${base}/b/${posted.boardId}`)).text()).querySelector('section[data-block-kind="strip"]');
 
     const nav = section.querySelector('.strip-nav');
-    const head = section.querySelector('.strip-row').children[0].children[0].querySelector('.card-head');
-    assert.equal(nav.parentElement, head, 'the controls sit in the first screen\'s head');
-    assert.equal(head.children[head.children.indexOf(nav) + 1], head.querySelector('.strip-shot-title'), 'right before its title');
+    const bar = section.querySelector('.strip-bar');
+    assert.equal(bar.parentElement, section, 'the bar is the strip\'s own child, so it can stick for the strip\'s whole height');
+    assert.equal(section.children[section.children.indexOf(bar) + 1], section.querySelector('.strip-row'));
+    assert.deepEqual(bar.children, [nav, section.querySelector('.strip-jumps')]);
     assert.deepEqual(nav.children.map(el => [el.className, el.getAttribute('data-strip-step'), el.getAttribute('aria-label')]), [
       ['strip-step', '-1', 'Previous screen'],
       ['strip-at', null, null],

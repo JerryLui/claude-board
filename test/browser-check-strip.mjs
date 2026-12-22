@@ -68,13 +68,10 @@ const MEASURE = `(function () {
     frame: frame ? { box: box(frame), reported: frame.__cbStageContentH || 0, classes: block.className, foldBar: shows(block.querySelector('.stage-fold')) } : null,
     before: before ? { open: before.open, stage: box(beforeFrame), reported: beforeFrame.__cbStageContentH || 0, classes: beforeFrame.closest('.html-block').className } : null,
     nav: shows(strip.querySelector('.strip-nav')),
-    navInHead: (function () {
-      var nav = strip.querySelector('.strip-nav');
-      var title = one ? one.querySelector('.strip-shot-title') : null;
-      return !!title && nav.parentElement === one.querySelector('.html-block > .card-head') && nav.nextElementSibling === title;
-    })(),
-    headRow: one ? ['.strip-nav', '.strip-shot-title', '.comment-btn'].map(function (sel) { return box(one.querySelector('.html-block > .card-head > ' + sel)); }) : null,
+    navBox: box(strip.querySelector('.strip-nav')),
+    headRow: one ? ['.strip-shot-title', '.comment-btn'].map(function (sel) { return box(one.querySelector('.html-block > .card-head > ' + sel)); }) : null,
     jumpRow: shows(strip.querySelector('.strip-jumps')),
+    small: [].slice.call(strip.querySelectorAll('.strip-step, .strip-jump')).map(box).filter(function (b) { return b.width < 44 || b.height < 44; }),
     jumpBox: box(strip.querySelector('.strip-jumps')),
     jumps: [].slice.call(strip.querySelectorAll('.strip-jump')).map(function (j) {
       return {
@@ -89,7 +86,6 @@ const MEASURE = `(function () {
       };
     }),
     shots: shown.map(function (s) { return box(s); }),
-    heights: shown.map(function (s) { var f = s.querySelector('iframe.html-stage'); return { box: f.getBoundingClientRect().height, reported: f.__cbStageContentH || 0 }; }),
     row: box(strip.querySelector('.strip-row')),
     focus: document.activeElement === strip ? 'strip' : document.activeElement && document.activeElement.closest('.strip-block') ? 'in-strip' : 'outside',
     blocks: shots.map(function (s) { return s.querySelector('.html-block').className.split(" ").filter(function (c) { return c === "stage-folded" || c === "stage-opened"; }).join(' '); }),
@@ -123,6 +119,46 @@ const click = async (tab, expr) => { await clickAt(tab, await centreOf(tab, expr
 const step = (tab, dir) => click(tab, `document.querySelector('.round-current .strip-nav .strip-step[data-strip-step="${dir}"]')`);
 const jump = (tab, n) => click(tab, `document.querySelector('.round-current .strip-jump[data-shot="${n}"]')`);
 const near = (a, b, slack) => Math.abs(a - b) <= slack;
+
+/** Every scroll position from the strip's first pixel in the window to its last, 90px
+ * apart: how much of the strip shows between the header and the bar at the bottom, and
+ * which of its controls do not, each read by what a press at its middle would land on. */
+const SWEEP = `(function () {
+  var strip = document.querySelector('.round-current .strip-block');
+  var bar = strip.querySelector('.strip-bar');
+  var named = [['previous', strip.querySelector('.strip-step')], ['next', strip.querySelectorAll('.strip-step')[1]], ['count', strip.querySelector('.strip-at')], ['jump row', strip.querySelector('.strip-jump[aria-current="true"]')]];
+  var over = [].slice.call(document.querySelectorAll('.board-head, .back-to-index, .corner-more-btn')).filter(function (el) { return /fixed|sticky/.test(getComputedStyle(el).position); });
+  window.scrollTo(0, 0);
+  var start = strip.getBoundingClientRect().top - innerHeight;
+  var end = strip.getBoundingClientRect().bottom;
+  var rest = bar.getBoundingClientRect().bottom - strip.getBoundingClientRect().top;
+  var seen = { positions: 0, hidden: [] };
+  for (var y = Math.max(0, Math.ceil(start)); y < end; y += 90) {
+    window.scrollTo(0, y);
+    var top = Math.max.apply(null, [0].concat(over.map(function (el) { return el.getBoundingClientRect().bottom; })));
+    var floor = Math.min(innerHeight, document.querySelector('.send-bar').getBoundingClientRect().top);
+    var s = strip.getBoundingClientRect();
+    var shows = Math.min(s.bottom, floor) - Math.max(s.top, top);
+    if (shows < (s.top >= top ? rest : bar.getBoundingClientRect().height)) continue;
+    seen.positions++;
+    named.forEach(function (n) {
+      var r = n[1].getBoundingClientRect();
+      var hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      if (r.top < top || r.bottom > floor || !(hit === n[1] || n[1].contains(hit))) seen.hidden.push([scrollY, n[0], r.top, r.bottom]);
+    });
+  }
+  return seen;
+})()`;
+
+async function assertControlsInView(tab, note) {
+  await jump(tab, 2);
+  const m = await settle(tab);
+  assert.deepEqual(m.shown, [2]);
+  const seen = await tab.evalPage(SWEEP);
+  note(`${seen.positions} scroll positions over a ${Math.round(m.frame.box.height)}px screen`);
+  assert.ok(seen.positions > 8, `setup: the strip is longer than the window, ${seen.positions} positions`);
+  assert.deepEqual(seen.hidden, [], 'the controls out of view or covered, by scroll position');
+}
 
 async function stillPin(tab) {
   let last = null;
@@ -178,24 +214,24 @@ async function main() {
           assert.ok(m.frame.box.width >= 1000, `the shot draws ${m.frame.box.width}px wide`);
           assertWhole(m, 800, 'screen 1');
           assert.equal(m.nav, true, 'one previous, count and next on the strip');
-          assert.equal(m.navInHead, true, 'they sit in the shown screen\'s head, before its title');
-          const [nav, title, comment] = m.headRow;
-          assert.ok(nav.right <= title.left && title.right <= comment.left, `previous, count and next, then the title, then Comment, left to right: ${JSON.stringify(m.headRow)}`);
-          assert.ok([title, comment].every(b => near(b.top + b.height / 2, nav.top + nav.height / 2, 3)), `on one line: ${JSON.stringify(m.headRow)}`);
-          assert.ok(m.jumpBox.top >= m.shots[0].bottom, `the jump row starts at ${m.jumpBox.top}px, under the shot ending at ${m.shots[0].bottom}px`);
+          const [title, comment] = m.headRow;
+          assert.ok(m.navBox.right <= m.jumpBox.left, `previous, count and next, then the jump row: ${JSON.stringify([m.navBox, m.jumpBox])}`);
+          assert.ok(near(m.navBox.top + m.navBox.height / 2, m.jumpBox.top + m.jumpBox.height / 2, 3), 'on one line');
+          assert.ok(Math.max(m.navBox.bottom, m.jumpBox.bottom) <= title.top, `over the screen's own title: ${JSON.stringify(m.headRow)}`);
+          assert.ok(title.right <= comment.left && near(title.top + title.height / 2, comment.top + comment.height / 2, 3), 'which stands beside Comment');
           assert.ok(m.page.scrollWidth <= m.page.clientWidth, 'the page never scrolls sideways');
         });
 
         await row('previous and next step the screens, wrap at both ends, and the count reads "n of 15"', async () => {
           const seen = [];
           m = await step(desk, -1);
-          seen.push([m.shown, m.at, m.navInHead]);
+          seen.push([m.shown, m.at]);
           m = await step(desk, 1);
-          seen.push([m.shown, m.at, m.navInHead]);
+          seen.push([m.shown, m.at]);
           m = await step(desk, 1);
           m = await step(desk, 1);
-          seen.push([m.shown, m.at, m.navInHead]);
-          assert.deepEqual(seen, [[[15], '15 of 15', true], [[1], '1 of 15', true], [[3], '3 of 15', true]]);
+          seen.push([m.shown, m.at]);
+          assert.deepEqual(seen, [[[15], '15 of 15'], [[1], '1 of 15'], [[3], '3 of 15']]);
         });
 
         await row('a screen hidden since load draws whole when shown, past the 600px fold, and again after the window changed width while it was hidden', async () => {
@@ -211,6 +247,28 @@ async function main() {
           await desk.sp('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
           m = await settle(desk);
           assertWhole(m, HEIGHTS[1], 'screen 2 back at 1440px');
+        });
+
+        for (const [width, height] of [[1440, 1000], [1288, 800], [820, 1100]]) {
+          await row(`at ${width}px, previous, next, the count and the jump row stay in view and unobstructed at every scroll position that shows the strip, a tall screen in it`, async note => {
+            await desk.sp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+            try { await assertControlsInView(desk, note); } finally {
+              await desk.sp('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+              await settle(desk);
+            }
+          });
+        }
+
+        await row('next pressed far down a tall screen opens the next one on its own top, right under the controls', async () => {
+          m = await jump(desk, 2);
+          await desk.evalPage(`document.querySelector('.round-current .strip-shot-current').scrollIntoView(); window.scrollBy(0, 2000)`);
+          m = await settle(desk);
+          assert.ok(m.shots[0].top < -1500, `setup: the screen's top is ${m.shots[0].top}px down the window`);
+          await clickAt(desk, { x: m.navBox.right - 18, y: m.navBox.top + m.navBox.height / 2 });
+          m = await settle(desk);
+          assert.deepEqual(m.shown, [3]);
+          assert.ok(m.headRow[0].top >= m.navBox.bottom && m.headRow[0].top < m.jumpBox.bottom + 40, `its title stands at ${m.headRow[0].top}px, the controls end at ${m.jumpBox.bottom}px`);
+          await jump(desk, 2);
         });
 
         await row('the jump row holds one entry per screen in order, a picture where the shot carries a thumb and a numbered chip where not, the current one marked', async () => {
@@ -273,7 +331,7 @@ async function main() {
           assert.deepEqual([m.round, m.shown], [2, [10]]);
           await pressKey(desk, 'Enter');
           m = await settle(desk);
-          assert.deepEqual([m.round, m.shown, m.at, m.navInHead], [2, [11], '11 of 15', true]);
+          assert.deepEqual([m.round, m.shown, m.at], [2, [11], '11 of 15']);
           await pressKey(desk, 'ArrowLeft');
           await pressKey(desk, 'ArrowLeft');
           await pressKey(desk, 'ArrowLeft');
@@ -288,7 +346,7 @@ async function main() {
           await postJson(`${origin}/api/board`, { boardId: first.boardId, blocks: [{ ...STRIP, id, title: 'Pictures, amended' }] }, daemon.secret);
           await desk.until(`document.querySelector('.round-current .strip-block .card-title').textContent === 'Pictures, amended'`, 'the amend');
           m = await settle(desk);
-          assert.deepEqual([m.round, m.shown, m.at, m.navInHead], [2, [9], '9 of 15', true]);
+          assert.deepEqual([m.round, m.shown, m.at], [2, [9], '9 of 15']);
           assert.deepEqual(m.jumps.map((j, i) => j.seen ? i + 1 : 0).filter(Boolean), [1, 2, 3, 8, 9, 10, 11, 15]);
           assert.deepEqual(m.jumps.map((j, i) => j.notes ? [i + 1, j.notes] : null).filter(Boolean), [[9, '2']], 'the two comments queued on screen 9 still count there');
           assert.equal(m.jumps[8].inRow, true, 'entry 9 stays in view in the jump row');
@@ -378,12 +436,12 @@ async function main() {
           assert.equal(m.blocks[1], 'stage-opened');
         });
 
-        await row('a live resize under 560px stacks every screen with no viewer controls, the commented screen opened and not folded; back over it, the viewer returns on the same screen', async () => {
+        await row('a live resize under 560px and back keeps the viewer, its controls and its screen, drawn whole', async () => {
           await wide.sp('Emulation.setDeviceMetricsOverride', { width: 500, height: 1000, deviceScaleFactor: 1, mobile: false });
           m = await settle(wide);
-          assert.deepEqual([m.shown, m.nav, m.jumpRow], [[1, 2, 3, 4, 5, 6], false, false]);
+          assert.deepEqual([m.shown, m.at, m.nav, m.jumpRow], [[2], '2 of 6', true, true]);
           assert.equal(m.blocks[1], 'stage-opened');
-          assert.ok(m.heights[1].box >= m.heights[1].reported + 2 - 0.5 && m.heights[1].box > 600, `the commented screen stands ${m.heights[1].box}px for ${m.heights[1].reported}px`);
+          assertDrawnWhole(m.frame, 'at 500px');
           await wide.sp('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
           m = await settle(wide);
           assert.deepEqual([m.shown, m.at, m.nav, m.jumpRow], [[2], '2 of 6', true, true]);
@@ -425,37 +483,30 @@ async function main() {
           const seen = [];
           for (let n = 0; n < 3; n++) {
             await resize(500);
-            const stacked = await settle(wide);
-            assert.equal(stacked.blocks[5], 'stage-opened');
+            const narrow = await settle(wide);
+            assert.equal(narrow.blocks[5], 'stage-opened');
             await resize(1440);
             m = await settle(wide);
             assert.deepEqual(m.shown, [6]);
-            seen.push([stacked.heights[5].box, m.frame.box.height]);
+            seen.push([narrow.frame.box.height, m.frame.box.height]);
           }
-          assert.deepEqual(seen.map(s => s[1]), [wideHeight, wideHeight, wideHeight], `the heights stacked and back in the viewer: ${JSON.stringify(seen)}`);
+          assert.deepEqual(seen.map(s => s[1]), [wideHeight, wideHeight, wideHeight], `the heights at 500px and back at 1440px: ${JSON.stringify(seen)}`);
         });
       } finally { await wide.close(); }
 
       const phone = await openPhone(send, onEvent, url, cookie, { theme: 'dark', expr: 'true' });
       try {
         const m = await settle(phone);
-        await row('on a 390px phone the strip is a stack of every screen at full width, with no viewer controls', () => {
-          assert.deepEqual(m.shown, SHOTS.map((s, i) => i + 1));
-          m.shots.slice(1).forEach((s, i) => assert.ok(s.top >= m.shots[i].bottom, `screen ${i + 2} sits under screen ${i + 1}`));
-          m.shots.forEach((s, i) => assert.ok(near(s.left, m.row.left, 1) && near(s.right, m.row.right, 1), `screen ${i + 1} spans the column`));
-          assert.deepEqual([m.nav, m.jumpRow], [false, false]);
+        await row('on a 390px phone the strip shows one screen at a time at the column\'s width, its controls on one row and each at least 44px to a side', () => {
+          assert.deepEqual([m.shown, m.at], [[1], '1 of 15']);
+          assert.ok(near(m.shots[0].left, m.row.left, 1) && near(m.shots[0].right, m.row.right, 1), 'the screen spans the column');
+          assert.ok(m.navBox.right <= m.jumpBox.left && near(m.navBox.top + m.navBox.height / 2, m.jumpBox.top + m.jumpBox.height / 2, 6), `one row: ${JSON.stringify([m.navBox, m.jumpBox])}`);
+          assert.deepEqual(m.small, [], 'controls under 44px');
           assert.ok(m.page.scrollWidth <= m.page.clientWidth, 'the page never scrolls sideways');
         });
-        await row('on a 390px phone a screen taller than 600px folds at the cap behind its Show full height bar, as before the viewer', async () => {
-          const tall = await phone.until(`(function () {
-            var shot = document.querySelector('.round-current .strip-shot[data-shot="2"]');
-            var block = shot.querySelector('.html-block');
-            if (!block.classList.contains('stage-folded')) { block.scrollIntoView({ block: 'center' }); return null; }
-            var bar = block.querySelector('.stage-fold');
-            return { frame: block.querySelector('iframe.html-stage').getBoundingClientRect().height, reported: block.querySelector('iframe.html-stage').__cbStageContentH, bar: bar.checkVisibility({ checkVisibilityCSS: true }), label: bar.textContent.trim() };
-          })()`, 'screen 2 folding on the phone');
-          assert.ok(tall.reported > 600, `setup: screen 2 is ${tall.reported}px tall on the phone`);
-          assert.deepEqual([tall.frame, tall.bar, tall.label], [600, true, 'Show full height']);
+        await row('on a 390px phone the controls stay in view and unobstructed at every scroll position that shows the strip, and a screen taller than 600px is drawn whole', async note => {
+          await assertControlsInView(phone, note);
+          assertDrawnWhole((await settle(phone)).frame, 'screen 2 on the phone');
         });
         if (SHOT_FILE) {
           const shot = await phone.sp('Page.captureScreenshot', { format: 'png' });
