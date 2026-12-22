@@ -8,10 +8,9 @@
 import assert from 'node:assert/strict';
 import { createBoard, addRound, amendRound, applySubmit, abandonOpenRounds } from '../src/board.mjs';
 import { renderBoardPage } from '../src/render.mjs';
-import { renderFlowPage, renderIndexPage } from '../src/indexpage.mjs';
 import { buildRoundPushPayload, buildSubmittedPushPayload } from '../src/server.mjs';
-import { DRAFT_CHARS, DRAFT_DAYS, DRAFT_IMAGE_BYTES } from '../src/drafts.mjs';
-import { StandInEvent, StandInLocalStorage, parseHTML } from './dom-stand-in.mjs';
+import { DRAFT_CHARS, DRAFT_IMAGE_BYTES } from '../src/drafts.mjs';
+import { StandInEvent, StandInLocalStorage } from './dom-stand-in.mjs';
 import { withSendClock } from './send-clock.mjs';
 import { check, checkAsync, finish, flush, pageHarness } from './support.mjs';
 
@@ -380,7 +379,7 @@ await checkAsync('a picture the browser let go of is said, and the words beside 
   assert.equal(note(document, 'q1').value, 'mine alone');
 });
 
-await checkAsync('drafts go 30 days after their round\'s last change, and past the caps the oldest rounds of other boards go first', async () => {
+await checkAsync('drafts stay however long their round is left, and past the caps the oldest rounds of other boards go first', async () => {
   const DAY = 24 * 60 * 60 * 1000;
   const chrome = browser();
   const keep = (board, days, field) => chrome.storage.setItem(`cb-draft:${board}:1:note:q1`, JSON.stringify({ at: Date.now() - days * DAY, ...field }));
@@ -389,9 +388,8 @@ await checkAsync('drafts go 30 days after their round\'s last change, and past t
     await chrome.open(board);
     return chrome.kept().map(k => k.split(':')[1]);
   };
-  keep('b_expired', DRAFT_DAYS + 1, { v: 'x' });
-  keep('b_fresh', DRAFT_DAYS - 1, { v: 'x' });
-  assert.deepEqual(await boardsKept(), ['b_fresh']);
+  keep('b_last_year', 400, { v: 'x' });
+  assert.deepEqual(await boardsKept(), ['b_last_year']);
 
   keep('b_old', 3, { v: 'x'.repeat(DRAFT_CHARS / 2) });
   keep('b_new', 2, { v: 'x'.repeat(DRAFT_CHARS / 2) });
@@ -453,24 +451,6 @@ await checkAsync('what was typed under a question an amend took away goes, and t
   await chrome.open(board);
   assert.deepEqual(chrome.kept(), [`cb-draft:${board.id}:1:note:q1`]);
 });
-
-for (const [name, html] of [['Flow', renderFlowPage()], ['Boards', renderIndexPage()]]) {
-  await checkAsync(`${name} drops what 30 days have passed over, its picture too, and nothing newer, however much is kept`, async () => {
-    const chrome = browser();
-    const keep = (board, days, id, size) => {
-      chrome.storage.setItem(`cb-draft:${board}:1:images:note:q1`, JSON.stringify({ at: Date.now() - days * 24 * 60 * 60 * 1000, images: [{ id, size }] }));
-      chrome.pictures.rows.set(id, { id });
-    };
-    keep('b_expired', DRAFT_DAYS + 1, 'old', 1);
-    keep('b_fresh', DRAFT_DAYS - 1, 'new', DRAFT_IMAGE_BYTES + 1);
-    for (const script of parseHTML(html).querySelectorAll('script')) {
-      if (script.getAttribute('type') || script.getAttribute('src')) continue;
-      loadBoard(html, { storage: chrome.storage, session: new StandInLocalStorage(), indexedDB: chrome.pictures, location: { pathname: '/', search: '' }, script: script.textContent });
-    }
-    await flush();
-    assert.deepEqual([chrome.kept().map(k => k.split(':')[1]), [...chrome.pictures.rows.keys()]], [['b_fresh'], ['new']]);
-  });
-}
 
 await checkAsync('a push reads no other board\'s answers out of the store', async () => {
   const chrome = browser();
