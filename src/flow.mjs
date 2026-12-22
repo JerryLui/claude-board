@@ -82,9 +82,9 @@ export function flowParts(overview, opened, acts) {
   }
 
   function barOf(m, cols, stopHref) {
-    return trackStops.bar(m.steps, { fold: { key: m.key, open: isOpen(m.key), max: cols }, tips: true, stopHref: stopHref || function (s) {
+    return trackStops.bar(m.steps, { key: m.key, open: isOpen(m.key), max: cols }, stopHref || function (s) {
       return trackStops.front(m.key) + '#step-' + encodeURIComponent(s.id);
-    } });
+    });
   }
 
   // The one line under a mission's name: what is wrong with its session or how it was

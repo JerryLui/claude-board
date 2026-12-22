@@ -2,11 +2,11 @@
 // source travels into a page script whole (`trackStopsScript`) and the server and the browser
 // draw from one copy; its styles are the `.track-*` rules in src/styles.mjs. The bar's
 // one pitch, a CELL-wide cell for each stop and GAP between, is defined here alone: the
-// stylesheet writes it as `--track-cell` and `--track-gap`, and the Flow tab's arrows are
-// drawn from it, so a step sits at the same offset in every bar. Flow's passes
-// `fold` and lays its columns by `plan`: the done steps' stack, the stops, then the "+N".
-// Flow's passes `tips` too: what a stop or a fold says goes in `data-tip`, which Flow shows on
-// hover and on focus alike, in place of a `title`. A linked stop names its step in `data-stop`.
+// stylesheet writes it as `--track-cell` and `--track-gap`, and Flow's arrows are
+// drawn from it, so a step sits at the same offset in every bar. The bar is Flow's, its
+// columns laid by `plan`: the done steps' stack, the stops, then the "+N". What a stop or a
+// fold in it says goes in `data-tip` (`tips`), which Flow shows on hover and on focus alike,
+// in place of a `title`. A linked stop names its step in `data-stop`.
 
 export function makeTrackStops() {
   var KIND_GLYPHS = {
@@ -34,11 +34,10 @@ export function makeTrackStops() {
   var HOLDER_CLASS = { you: 'holder-you', agent: 'holder-agent', clock: 'holder-clock', other: 'holder-other' };
   var READ_MARK = { done: 'tick', preparing: 'agent', queued: 'clock', idle: 'agent', nobody: 'gone', held: 'link', clock: 'clock', broken: 'unlink' };
   var CHIPS = {
-    done: ['Done', 'tick'], you: ['Waits on you', 'you'], agent: ['Agent is on it', 'agent'], preparing: ['Agent preparing it', 'agent'],
-    queued: ['Queued', 'clock'], idle: ['Agent idle, nothing asked', 'agent'], nobody: ['No agent on it', 'gone'],
-    clock: ['On the clock', 'clock'], held: ['Other work', 'link'], broken: ['Broken link', 'unlink'],
+    done: 'Done', you: 'Waits on you', agent: 'Agent is on it', preparing: 'Agent preparing it', queued: 'Queued',
+    idle: 'Agent idle, nothing asked', nobody: 'No agent on it', clock: 'On the clock', held: 'Other work', broken: 'Broken link',
   };
-  var LATER_CHIPS = { you: ['You, later', 'you'], agent: ['Agent, later', 'agent'], clock: ['On the clock', 'clock'], other: ['Other work', 'link'] };
+  var LATER_CHIPS = { you: 'You, later', agent: 'Agent, later', clock: 'On the clock', other: 'Other work' };
   var HELD_BY = { you: 'you', agent: 'an agent', clock: 'the clock', other: 'other work' };
   var SAID = {
     done: 'done', you: 'waits on you', agent: 'on it now', preparing: 'an agent prepares it', queued: 'queued', idle: 'agent idle, nothing asked',
@@ -100,14 +99,11 @@ export function makeTrackStops() {
     return agents + (agents === 1 ? ' agent' : ' agents') + ' at work' + (commands ? ', ' + commands + (commands === 1 ? ' command' : ' commands') + ' running' : '');
   }
 
-  function chipOf(step) {
-    if (step.reads === 'preparing' && step.running) return [capital(runs(step.running)), 'agent'];
+  // How `step` stands, in the few words over its name.
+  function chipLabel(step) {
+    if (step.reads === 'preparing' && step.running) return capital(runs(step.running));
     if (step.reads === 'to-come') return LATER_CHIPS[step.holder] || LATER_CHIPS.other;
     return CHIPS[step.reads] || LATER_CHIPS.other;
-  }
-
-  function chipLabel(step) {
-    return chipOf(step)[0];
   }
 
   // A step in words: its number, what it is, who holds it and how it stands.
@@ -240,50 +236,43 @@ export function makeTrackStops() {
     return list.map(function (k) { return steps[k].id; }).join(' ');
   }
 
-  function doneFold(steps, col, fold, tips) {
+  function doneFold(steps, col, fold) {
     var count = steps.filter(function (s) { return s.reads === 'done'; }).length;
     var say = (fold.open ? 'Fold the ' : 'Show the ') + doneWords(count);
     return stack('button', count, ' type="button" data-fold="' + esc(fold.key) + '" aria-expanded="' + (fold.open ? 'true' : 'false')
-      + '" aria-label="' + esc(say) + '"' + said(say, tips) + ' data-holds="' + esc(holds(steps, col.holds)) + '"');
+      + '" aria-label="' + esc(say) + '"' + said(say, true) + ' data-holds="' + esc(holds(steps, col.holds)) + '"');
   }
 
-  function later(steps, col, tips) {
+  function later(steps, col) {
     var names = col.holds.map(function (k) { return stopName(steps[k], steps.length); });
     var n = col.holds.length;
-    return '<span class="track-later" role="img"' + (tips ? ' tabindex="0"' : '') + ' aria-label="' + esc(n + (n === 1 ? ' later step: ' : ' later steps: ') + names.join('; '))
-      + '"' + said(names.join('\n'), tips) + ' data-holds="' + esc(holds(steps, col.holds)) + '">+' + n + '</span>';
+    return '<span class="track-later" role="img" tabindex="0" aria-label="' + esc(n + (n === 1 ? ' later step: ' : ' later steps: ') + names.join('; '))
+      + '"' + said(names.join('\n'), true) + ' data-holds="' + esc(holds(steps, col.holds)) + '">+' + n + '</span>';
   }
 
-  function row(steps, stopHref, fold, tips) {
-    var count = steps.length;
-    var p = fold ? plan(steps, fold) : { cols: steps.map(function (s, i) { return { kind: 'step', at: i }; }), currentAt: currentOf(steps) };
+  function row(steps, stopHref, fold) {
+    var p = plan(steps, fold);
     var isDone = function (col) { return col.kind === 'step' && steps[col.at].reads === 'done'; };
     var out = '';
     p.cols.forEach(function (col, k) {
       var before = p.cols[k - 1];
       if (k) out += gap(before.kind === 'done' || (isDone(before) && isDone(col)));
-      if (col.kind === 'done') out += doneFold(steps, col, fold, tips);
-      else if (col.kind === 'later') out += later(steps, col, tips);
-      else out += stop(steps[col.at], count, col.at === p.currentAt, stopHref ? stopHref(steps[col.at]) : '', tips);
+      if (col.kind === 'done') out += doneFold(steps, col, fold);
+      else if (col.kind === 'later') out += later(steps, col);
+      else out += stop(steps[col.at], steps.length, col.at === p.currentAt, stopHref(steps[col.at]), true);
     });
     return out;
   }
 
-  // `opts.stopHref` links each stop, else `opts.href` the whole bar; `opts.fold` as `plan` reads
-  // it; `opts.tips` as the head of this file says.
-  function bar(steps, opts) {
-    var list = Array.isArray(steps) ? steps : [];
-    var o = opts || {};
-    var done = list.filter(function (s) { return s.reads === 'done'; }).length;
-    var summary = done + ' of ' + list.length + ' steps done';
-    var stops = '<span class="track-row">' + row(list, o.stopHref, o.fold, o.tips) + '</span>';
-    if (o.stopHref) return '<div class="track-bar" role="group" aria-label="' + esc(summary) + '">' + stops + '</div>';
-    return '<a class="track-bar" href="' + esc(o.href) + '" aria-label="' + esc(summary) + '">' + stops + '</a>';
+  // Flow's bar of `steps`: `stopHref` answers each stop's link, `fold` is as `plan` reads it.
+  function bar(steps, fold, stopHref) {
+    var done = steps.filter(function (s) { return s.reads === 'done'; }).length;
+    return '<div class="track-bar" role="group" aria-label="' + done + ' of ' + steps.length + ' steps done"><span class="track-row">' + row(steps, stopHref, fold) + '</span></div>';
   }
 
   return {
-    bar: bar, plan: plan, currentOf: currentOf, line: line, wait: wait, day: day, chipLabel: chipLabel, runs: runs, capital: capital, esc: esc,
-    kindIcon: kindIcon, readingIcon: readingIcon, markIcon: function (mark) { return svg(MARK_GLYPHS[mark]); }, doneStack: function (count) { return stack('span', count, ''); }, href: href, front: front, pageMark: pageMark, pageLink: pageLink, cell: CELL, gap: GAP,
+    bar: bar, plan: plan, line: line, wait: wait, day: day, chipLabel: chipLabel, runs: runs, capital: capital, esc: esc,
+    kindIcon: kindIcon, markIcon: function (mark) { return svg(MARK_GLYPHS[mark]); }, doneStack: function (count) { return stack('span', count, ''); }, href: href, front: front, pageMark: pageMark, pageLink: pageLink, cell: CELL, gap: GAP,
     stop: function (step, count, current) { return stop(step, count, current, ''); },
   };
 }
