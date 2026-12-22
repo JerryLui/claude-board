@@ -443,7 +443,7 @@ still the picked option's `label`, a plain string, identical to `single`.
 
 Where a round shows its questions one at a time, an option is a plain button and its block a picture
 beside the question, no part of anything a click could pick, so a mock there scrolls and takes a
-comment on any element. In a go page's or a landing's flow the option is a card around its block:
+comment as one in a context does. In a go page's or a landing's flow the option is a card around its block:
 its `html` stage is rendered non-interactive (`pointer-events: none`), so a click over the
 visible mock reaches only that card, which is the sole thing that can record a pick
 (`SECURITY.md`). One consequence there: an `html` option's element-level comment-anchor gesture is

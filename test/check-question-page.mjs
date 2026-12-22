@@ -375,11 +375,8 @@ async function main() {
     const session = new StandInLocalStorage();
     for (const visit of visits) {
       if (typeof visit === 'string') {
-        const window = parseHTML('<p></p>').defaultView;
-        window.sessionStorage = session;
         const [pathname, search = ''] = visit.split(/(?=\?)/);
-        new Function('window', 'location', cameFromScript)(window, { pathname, search });
-        window.dispatchEvent(new StandInEvent('pagehide'));
+        loadBoard('<p></p>', { session, location: { pathname, search }, script: cameFromScript }).defaultView.dispatchEvent(new StandInEvent('pagehide'));
       } else page(visit, { session }).defaultView.dispatchEvent(new StandInEvent('pagehide'));
     }
     return session;
