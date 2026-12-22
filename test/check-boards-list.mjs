@@ -1,0 +1,164 @@
+// The Boards view, as the daemon serves it: every mission on one line, open or finished, every
+// board outside a mission, and a search that shows the name it matched.
+
+import assert from 'node:assert/strict';
+import { startServer } from '../src/server.mjs';
+import { SECRET_HEADER } from '../src/secret.mjs';
+import { createBoard } from '../src/board.mjs';
+import { boardsLines, renderBoardsList } from '../src/boards-list.mjs';
+import { writeBoard, writeMission } from '../src/store.mjs';
+import { parseHTML } from './dom-stand-in.mjs';
+import { check, rawRequest, runMain, secretHome } from './support.mjs';
+
+const { home, secret: SECRET } = secretHome('claude-board-boards-list-');
+const CWD = '/Users/pm/work/garden';
+const READ = { kind: 'markdown', text: 'Read this' };
+const question = (prompt, options = ['Oak', 'Pine']) => ({ kind: 'question', prompt, widget: 'single', options: options.map(label => ({ label })) });
+
+/** Stores a sent board under `id` whose rounds are `[title, postedAt, blocks, answer]`. */
+function board(id, title, rounds, fields = {}) {
+  const b = createBoard({ title, blocks: [] });
+  Object.assign(b, { id, cwd: CWD, thread: `th_${id}`, rounds: [], blocks: [], answers: {}, updatedAt: rounds.at(-1)[1], ...fields });
+  rounds.forEach(([name, postedAt, blocks = [READ], answer], i) => {
+    const one = createBoard({ title: name, blocks });
+    b.rounds.push({ ...one.rounds[0], n: i + 1, title: name, postedAt, sentAt: postedAt, status: 'sent', awaited: false, ...fields.round });
+    for (const block of one.blocks) {
+      b.blocks.push({ ...block, id: `${block.id}r${i + 1}`, round: i + 1 });
+      if (answer && block.kind === 'question') b.answers[`${block.id}r${i + 1}`] = answer;
+    }
+  });
+  delete b.round;
+  writeBoard(b, home);
+  return { id, url: `/b/${id}` };
+}
+
+function mission(key, title, fields) {
+  const at = '2024-01-01T12:00:00.000Z';
+  writeMission({ key, title, cwd: CWD, phase: 'direct', state: 'waiting', prs: [], boards: [], history: [], orders: [], createdAt: at, updatedAt: at, ...fields }, home);
+}
+
+function seed() {
+  mission('ORCHARD', 'Plant the orchard', {
+    boards: [
+      board('b_orchard_a', 'Orchard', [
+        ['Orchard: where the trees stand', '2024-02-01T12:00:00.000Z', [question('Which row first?')], { choice: 'Oak', note: 'the drainage is better there' }],
+        ['Orchard: ready to build', '2024-02-02T12:00:00.000Z'],
+      ]),
+      board('b_orchard_b', 'Orchard, built', [
+        ['Orchard: landing brief', '2024-02-03T12:00:00.000Z'],
+        ['Orchard: landing brief 2', '2024-02-04T12:00:00.000Z'],
+      ], { comments: [{ n: 1, round: 2, text: 'Prune the pear on the left', createdAt: '2024-02-04T13:00:00.000Z' }] }),
+    ],
+  });
+  mission('GATE', 'Hang the gate', {
+    boards: [board('b_gate', 'Gate', [['Gate: which hinge', '2024-02-05T12:00:00.000Z', [question('Which hinge?')]]], { round: { status: 'open', sentAt: null } })],
+  });
+  mission('SHED', 'Repair the shed', {
+    state: 'released', releasedAt: '2024-03-05T12:00:00.000Z',
+    steps: [{ id: 'ship', label: 'Ship it', kind: 'deploy', holder: 'agent', state: 'done', doneAt: '2024-03-05T12:00:00.000Z' }],
+    boards: [board('b_shed', 'Shed', [['Shed: exchange rates read one way: landing brief', '2024-03-04T12:00:00.000Z']])],
+  });
+  mission('POND', 'Dig the pond', { retiredAt: '2024-04-06T12:00:00.000Z' });
+  mission('HEDGE', 'Cut the hedge', {
+    handStarted: true,
+    steps: [{ id: 'cut', label: 'Cut it', kind: 'check', holder: 'agent', state: 'done', doneAt: '2024-02-07T12:00:00.000Z' }],
+  });
+  board('b_loose_new', 'Fence colours', [['Fence colours', '2024-02-09T12:00:00.000Z', [question('Green or grey, by exchange rates?')]], ['Fence: ready to build', '2024-02-10T12:00:00.000Z']], { thread: 'th_shared' });
+  board('b_loose_old', 'Fence posts', [['Fence posts', '2024-02-08T12:00:00.000Z']], { thread: 'th_shared' });
+}
+
+const text = el => el?.textContent.replace(/\s+/g, ' ').trim() ?? null;
+
+/** What a list of lines says, group by group: `[head, ...lines]`, a line its title, where it
+ * opens, its page links, and its state or null. */
+const read = html => parseHTML(`<main>${html}</main>`).querySelectorAll('div.thread-group').map(g => [
+  text(g.querySelector('h2')),
+  ...g.querySelectorAll('.mission-line, .thread-item').map(l => {
+    const title = l.querySelector('a.mission-line-title');
+    return {
+      title: text(title || l.querySelector('.thread-title')),
+      href: (title || l).getAttribute('href'),
+      pages: l.querySelectorAll('a.line-page').map(a => [a.getAttribute('data-page'), a.getAttribute('href'), text(a)]),
+      state: text(l.querySelector('.line-state')),
+    };
+  }),
+]);
+
+let server, port;
+const get = async route => (await rawRequest(port, 'GET', route, { headers: { [SECRET_HEADER]: SECRET } })).body;
+const rows = async q => JSON.parse(await get(`/api/index/rows?q=${encodeURIComponent(q)}`)).html;
+
+/** Each line a search finds: its title, what it says matched, and where that leads. */
+const finds = async q => parseHTML(`<main>${await rows(q)}</main>`).querySelectorAll('.mission-line, .thread-item').map(l => {
+  const match = l.querySelector('.line-match');
+  return [text(l.querySelector('.mission-line-title, .thread-title')), text(match), (match?.getAttribute('href') ?? l.getAttribute('href')) || null];
+});
+
+async function main() {
+  seed();
+  ({ server, port } = await startServer({ home, port: 0 }));
+
+  await check('one line a mission however many boards it links, a finished one with its day, and one a board outside any, two of one session included', async () => {
+    const board = (title, id) => ({ title, href: `/b/${id}`, pages: [], state: null });
+    assert.deepEqual(read(await rows('')), [
+      ['Waiting on you1', { title: 'Hang the gate', href: '/b/b_gate#round:1', pages: [], state: 'Waits on you' }],
+      ['Open missions1', {
+        title: 'Plant the orchard', href: '/track/ORCHARD', state: 'Waiting',
+        pages: [['go', '/b/b_orchard_a#round:2', ''], ['landing', '/b/b_orchard_b#round:2', '2']],
+      }],
+      ['Finished missions3',
+        { title: 'Dig the pond', href: '/track/POND', pages: [], state: 'Finished 6 Apr 2024' },
+        { title: 'Repair the shed', href: '/track/SHED', pages: [['landing', '/b/b_shed#round:1', '1']], state: 'Finished 5 Mar 2024' },
+        { title: 'Cut the hedge', href: '/track/HEDGE', pages: [], state: 'Finished 7 Feb 2024' }],
+      ['Boards outside a mission2', board('Fence colours', 'b_loose_new'), board('Fence posts', 'b_loose_old')],
+    ]);
+    const page = await get('/boards');
+    assert.ok(page.includes(await rows('')), 'the page is served with the rows a poll answers');
+  });
+
+  await check('a finished mission stays off Flow', async () => {
+    const flow = await get('/');
+    for (const title of ['Dig the pond', 'Repair the shed', 'Cut the hedge']) assert.ok(!flow.includes(title), title);
+  });
+
+  await check('a search shows the name it matched and leads there: a landing, a go page, a mission, a name before what is only written on a board', async () => {
+    assert.deepEqual(await finds('Exchange RATES'), [
+      ['Repair the shed', 'Landing Shed: exchange rates read one way: landing brief4 Mar 2024', '/b/b_shed#round:1'],
+      ['Fence colours', 'Question Green or grey, by exchange rates?9 Feb 2024', '/b/b_loose_new#round:1'],
+    ]);
+    assert.deepEqual(await finds('orchard: ready'), [['Plant the orchard', 'Go page Orchard: ready to build2 Feb 2024', '/b/b_orchard_a#round:2']]);
+    assert.deepEqual(await finds('fence: ready'), [['Fence colours', 'Go page Fence: ready to build10 Feb 2024', '/b/b_loose_new#round:2']]);
+    assert.deepEqual(await finds('orchard: where'), [['Plant the orchard', 'Round Orchard: where the trees stand1 Feb 2024', '/b/b_orchard_a#round:1']]);
+    assert.deepEqual(await finds('dig the'), [['Dig the pond', null, null]]);
+    assert.deepEqual(await finds('POND'), [['Dig the pond', null, null]]);
+  });
+
+  await check('a search finds what is written on a board: a question, an option, an answer\'s note, a comment, its folder and its session', async () => {
+    const orchard = (match, round) => [['Plant the orchard', match, `/b/b_orchard_${round}`]];
+    assert.deepEqual(await finds('which row'), orchard('Question Which row first?1 Feb 2024', 'a#round:1'));
+    assert.deepEqual(await finds('drainage'), orchard('Note the drainage is better there1 Feb 2024', 'a#round:1'));
+    assert.deepEqual(await finds('prune the pear'), orchard('Comment Prune the pear on the left4 Feb 2024', 'b#round:2'));
+    assert.deepEqual((await finds('pine')).map(([title, match]) => [title, match.slice(0, 11)]), [
+      ['Hang the gate', 'Option Pine'], ['Plant the orchard', 'Option Pine'], ['Fence colours', 'Option Pine']]);
+    assert.deepEqual(await finds('th_b_shed'), [['Repair the shed', 'Session th_b_shed', null]]);
+    assert.equal((await finds('work/garden')).length, 7);
+    assert.equal(text(parseHTML(`<main>${await rows('<b>none')}</main>`).querySelector('.empty-state')), 'Nothing matches “<b>none”.');
+  });
+
+  await check('a day of this year carries no year, and a long text is cut around what matched, marked', () => {
+    const m = { key: 'WELL', title: 'Line the well', state: 'released', releasedAt: '2026-03-05T12:00:00.000Z' };
+    const now = Date.parse('2026-06-01T12:00:00.000Z');
+    const lines = boardsLines({ records: [m] });
+    assert.equal(read(renderBoardsList({ lines, now }))[0][1].state, 'Finished 5 Mar');
+    const b = createBoard({ title: 'Well', blocks: [READ] });
+    const hits = [{ boardId: b.id, kind: 'note', text: `${'before '.repeat(40)}<bucket> ${'after '.repeat(40)}`, at: b.createdAt, round: 1 }];
+    const doc = parseHTML(`<main>${renderBoardsList({ lines: boardsLines({ summaries: [b] }), query: '<bucket>', hits, now })}</main>`);
+    assert.equal(text(doc.querySelector('mark')), '<bucket>');
+    const shown = text(doc.querySelector('.line-match-text'));
+    assert.ok(shown.startsWith('…before ') && shown.endsWith('…') && shown.length <= 162, shown);
+  });
+}
+
+await runMain('check-boards-list', main, {
+  cleanup: () => server && new Promise(r => server.close(r)),
+});
