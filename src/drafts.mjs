@@ -29,6 +29,8 @@ export const DRAFT_IMAGE_BYTES = 200 * 1024 * 1024;
  * the question reads differently, as an amend drops it from an open tab: the print leaves
  * out nested blocks, as src/patch.mjs's ownContent does. */
 export function openDrafts(board, opts) {
+  // Each queued comment as this tab last wrote or read it, by id: `{ key, json, text }`, `json`
+  // what it would write now and `text` what the store held.
   var keptComments = {};
   // What this tab holds of each field but a comment, by key: `{ block, of, images }`, as kept
   // or brought back; and the ids of the pictures it knows the browser has the bytes of.
@@ -106,6 +108,11 @@ export function openDrafts(board, opts) {
       r.keys.push(f.key);
     });
     return Object.keys(by).map(function (name) { return by[name]; }).sort(function (a, b) { return a.at - b.at; });
+  }
+
+  /** What the store holds under `key`, null where there is nothing. */
+  function stored(key) {
+    try { return window.localStorage.getItem(key); } catch (e) { return null; }
   }
 
   /** Writes a field, or takes away what the store still has of it where there is no room: the
@@ -275,15 +282,48 @@ export function openDrafts(board, opts) {
         var json = JSON.stringify(field);
         if (keptComments[c.id] && keptComments[c.id].json === json) return;
         var key = keyOf(home.round, 'comment', c.id);
-        keptComments[c.id] = { key: key, json: json };
         put(key, Object.assign({ at: Date.now() }, field));
+        keptComments[c.id] = { key: key, json: json, text: stored(key) };
         putImages(c.images || []);
       });
       Object.keys(keptComments).forEach(function (id) {
         if (queued[id]) return;
-        remove(keptComments[id].key);
+        var key = keptComments[id].key;
+        // Said rather than removed, or a tab that brought the same comment back would send it:
+        // a key that is only missing was sent, or made room for something else.
+        if (roundOpen(Number(key.split(':')[2]))) put(key, { at: Date.now(), gone: true });
+        else remove(key);
         delete keptComments[id];
       });
+    },
+
+    /** The queue `list` as the other tabs of this board have left it: a comment one of them
+     * reworded since this tab read it reads as it does there, `waiting` naming the pictures
+     * whose bytes this tab lacks, and one deleted there is gone. `list` itself when no tab
+     * changed any. */
+    fromOtherTabs: function (list) {
+      var changed = false;
+      var now = [];
+      list.forEach(function (c) {
+        var kept = keptComments[c.id];
+        var text = kept ? stored(kept.key) : null;
+        if (text === null || text === kept.text) { now.push(c); return; }
+        var f = JSON.parse(text);
+        if (f.gone) { delete keptComments[c.id]; changed = true; return; }
+        var home = homeOf(c);
+        if (!home) { now.push(c); return; }
+        var here = {};
+        (c.images || []).forEach(function (img) { here[img.id] = img; });
+        var next = Object.assign({}, c, { anchor: f.v.anchor, text: f.v.text, waiting: undefined });
+        next.images = f.images.map(function (ref) { return here[ref.id]; }).filter(Boolean);
+        var lacking = f.images.filter(function (ref) { return !here[ref.id]; });
+        if (lacking.length) next.waiting = lacking;
+        // As this tab would write it, so it does not write back what it just read.
+        keptComments[c.id] = { key: kept.key, json: JSON.stringify(commentField(next, home.top)), text: text };
+        changed = true;
+        now.push(next);
+      });
+      return changed ? now : list;
     },
 
     settle: settle,
@@ -296,9 +336,7 @@ export function openDrafts(board, opts) {
      * box or a picture. Read off the store itself: another tab may have made room by them. */
     alone: function (list) {
       function stands(key, images) {
-        try {
-          return window.localStorage.getItem(key) !== null && images.every(function (img) { return pictures[img.id]; });
-        } catch (e) { return false; }
+        return stored(key) !== null && images.every(function (img) { return pictures[img.id]; });
       }
       var comments = list.filter(function (c) {
         var home = homeOf(c);
@@ -339,7 +377,7 @@ export function openDrafts(board, opts) {
         delete c.strip;
         var home = homeOf(c);
         if (!home || delivered(c)) return remove(f.key);
-        keptComments[c.id] = { key: f.key, json: JSON.stringify(commentField(c, home.top)) };
+        keptComments[c.id] = { key: f.key, json: JSON.stringify(commentField(c, home.top)), text: stored(f.key) };
         comments.push(c);
       });
       comments.sort(function (a, b) { return a.id - b.id; });

@@ -5426,11 +5426,11 @@ export const ui = `
    * its queued comment. They are read after the page is drawn, so a Send or an Add
    * pressed first waits for them as it does for one still being pasted. A comment keeps
    * the names of those that do not come back in 'waiting', and the next load asks again. */
-  function loadKeptImages() {
+  function loadKeptImages(rows, comments) {
     var ids = [];
     function ask(refs) { refs.forEach(function (ref) { ids.push(ref.id); }); }
-    keptImages.forEach(function (row) { ask(row.refs); });
-    pendingComments.forEach(function (c) { ask(c.waiting || []); });
+    rows.forEach(function (row) { ask(row.refs); });
+    comments.forEach(function (c) { ask(c.waiting || []); });
     if (!ids.length) { drafts.sweep(); return; }
     function sayLost(n) {
       if (!n) return;
@@ -5440,7 +5440,7 @@ export const ui = `
     imageReads++;
     drafts.readImages(ids).then(function (found) {
       function back(refs) { return refs.map(function (ref) { return found[ref.id]; }).filter(Boolean); }
-      keptImages.forEach(function (row) {
+      rows.forEach(function (row) {
         var here = draftImages[row.key] || [];
         var list = back(row.refs);
         // Written again only where it differs from what is kept already.
@@ -5458,7 +5458,24 @@ export const ui = `
       drafts.sweep();
     }, function () { sayLost(ids.length); }).then(imageReadDone, imageReadDone);
   }
-  if (!readonly) loadKeptImages();
+
+  /** Takes on what the other tabs of this board did to the queued comments: each time the
+   * browser tells of a change, and again at a Send, which goes in the last words whichever
+   * tab they were typed in, told or not. */
+  function takeFromOtherTabs() {
+    var before = pendingComments;
+    pendingComments = drafts.fromOtherTabs(before);
+    if (pendingComments === before) return;
+    var lacking = pendingComments.filter(function (c) { return c.waiting && before.indexOf(c) === -1; });
+    if (lacking.length) loadKeptImages([], lacking);
+    refreshPins(document);
+  }
+  if (!readonly) {
+    loadKeptImages(keptImages, pendingComments);
+    window.addEventListener('storage', function (ev) {
+      if (/^cb-draft:/.test(ev.key || '')) takeFromOtherTabs();
+    });
+  }
 
   // --- mermaid: client-side, from the daemon's own vendored copy -----------
 
@@ -7065,6 +7082,7 @@ export const ui = `
     if (readonly) return;
     if (isPageRound(blocksOfRound(currentRound), roundEntry(currentRound))) return;
     if (heldWayOut) return;
+    takeFromOtherTabs();
     function letGo() {
       heldWayOut = null;
       setSendBarEnabled(currentPageSendable());
@@ -7340,6 +7358,7 @@ export const ui = `
     var blocks = blocksOfRound(roundN);
     if (!isPageRound(blocks, roundEntry(roundN))) return;
     if (heldPageWayOut[roundN]) return;
+    takeFromOtherTabs();
     function letGo() {
       delete heldPageWayOut[roundN];
       setPageWayOutHeld(roundN, action, false);
