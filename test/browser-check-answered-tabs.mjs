@@ -12,11 +12,12 @@
 // - on a stream worker that ended (closed over DevTools, as a crash ends it) before the
 //   round is sent, which leaves every tab of that browser on a dead port;
 // - on a stream worker that ended after a daemon update took its script away, so Chrome
-//   fails to load a fresh one and the tab opens a stream of its own;
+//   fails to load a fresh one, telling the tab or not, and the tab opens a stream of its own;
 // - an older round, its wait already lapsed, sent after a newer round exists.
 //
 // Each away tab, once it reads answered, shows the round as the tab that sent it does: the
-// option picked there marked, the note typed there in its note field.
+// option picked there marked, the note typed there in its note field. The tab that sent goes
+// home a second later (ADR 160), so what it shows is read at once.
 //
 // Every tab of one browser shares one stream through a SharedWorker, and a frozen page's
 // message queue, a Web Lock and a dropped connection are browser behaviour the DOM
@@ -276,6 +277,7 @@ async function awayTabs() {
         await away.sp('Page.setWebLifecycleState', { state: 'frozen' });
         await sendRound(sender, 1);
         note(`sending tab: answered in ${await answeredWithin(sender, 1, AT_ONCE_MS, 'the sending tab')} ms`);
+        await showsSentAnswer(sender, 1, 'the sending tab');
         await sleep(AWAY_MS);
         // DevTools still evaluates in a frozen page; the page's own tasks wait.
         const held = await withTimeout(away.evalPage(LOOK(1)), 3000, 'setup: the frozen tab answered no evaluation');
@@ -283,7 +285,6 @@ async function awayTabs() {
         await away.sp('Page.setWebLifecycleState', { state: 'active' });
         await show(send, away);
         note(`frozen tab: answered ${await answeredWithin(away, 1, SHOWN_MS, 'the frozen tab')} ms after showing`);
-        await showsSentAnswer(sender, 1, 'the sending tab');
         await showsSentAnswer(away, 1, 'the frozen tab');
         await shoot(away, 'hidden-tab-shown.png', note);
         await away.close();
@@ -372,7 +373,8 @@ async function awayTabs() {
           await shoot(away, 'worker-script-gone-tab.png', note);
         }
         assert.ok(updated.asked() > 0, 'setup: the tab never asked for the script that is gone, so its worker never ended');
-        assert.equal(await waitFor(async () => (await watchers()) === 2, { timeoutMs: 3000, intervalMs: 100 }), true,
+        assert.equal(await sender.evalPage('location.pathname'), '/', 'setup: the tab that sent has not gone home, so it is still a Watcher');
+        assert.equal(await waitFor(async () => (await watchers()) === 1, { timeoutMs: 3000, intervalMs: 100 }), true,
           'the tab on a stream of its own does not count as its board\'s Watcher');
         await away.close();
         await sender.close();

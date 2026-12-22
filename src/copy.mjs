@@ -2,7 +2,7 @@
 // round the code as a round is drawn, so a board stored before it existed has it too,
 // and the page's half of it. `copyText` and `wireCopyButtons` are spliced into the
 // client scripts by `.toString()`, so neither may read anything of this module but the
-// other.
+// other. `COPY_SCRIPT` is both, whole, for a page with no client script.
 
 // No icon element: the stylesheet draws it, so a lookup for a diagram's own `svg` in a
 // block never finds the button's.
@@ -62,3 +62,12 @@ export function wireCopyButtons() {
     });
   });
 }
+
+/** The script of a page that has no other: it wires the copy buttons and, by the root's
+ * `copies` class, shows them, so a browser that runs no script is offered none. */
+export const COPY_SCRIPT = `(function () {
+${copyText}
+${wireCopyButtons}
+wireCopyButtons();
+document.documentElement.className = 'copies';
+})();`;

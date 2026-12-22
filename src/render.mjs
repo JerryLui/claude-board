@@ -38,19 +38,21 @@
 // src/server.mjs), so the pin src/ui.mjs draws and the comment list beside it can
 // never disagree about whether an anchor still resolves.
 
-import { palettes, faviconLink, markSvg } from './styles.mjs';
+import { createHash } from 'node:crypto';
+import { palettes, faviconLink, markSvg, COPY_MASK, COPIED_MASK } from './styles.mjs';
 import { SCRIPT_ASSET, STYLE_ASSET } from './assets.mjs';
 import { STATUS_TONES } from './card-status.mjs';
 import { ROUND_DOWNLOAD_BUTTON, HEAD_DOWNLOAD_BUTTON, MENU_DOWNLOAD_BUTTON, STAGE_MARGIN_RESET } from './round-export.mjs';
 import { MAX_IMAGE_BYTES, megabytes } from './post-limit.mjs';
 import { IMAGE_NAME } from './images.mjs';
 import { themeBootScript, themeToggle } from './theme.mjs';
-import { withCopyButtons } from './copy.mjs';
+import { withCopyButtons, COPY_SCRIPT } from './copy.mjs';
 import { ASK_STEPS, asksOnPages, LEAD_FOOT, picturesOf, questionLayout } from './question-page.mjs';
+import { ringForAMoment } from './picture-link.mjs';
 import { boardPages, OUTLINE_BUTTON, outlineBootScript, outlineMarkup, outlineModel, outlineShell, namedMark } from './outline.mjs';
 import { resolveComments, stripDaemonOnly } from './board.mjs';
 import { buildSteps, stepsToPath, pathToSteps, resolveSteps, videoIdentity, videoSecond } from './anchor.mjs';
-import { kitStyle, kitClient, STAGE_KEYS } from './kit.mjs';
+import { kitStyle, kitClient, GRAPH_SPACING, STAGE_KEYS } from './kit.mjs';
 import { SHOW_BUTTON, SHOW_ICON } from './show.mjs';
 import { nameOfRound, PAGE_NAMES } from './round-name.mjs';
 import { stageHeadings, stageMarks } from './stage-marks.mjs';
@@ -1933,6 +1935,7 @@ export function stageAgentScript(page = null) {
 
   var buildSteps = ${buildSteps.toString()};
   var stepsToPath = ${stepsToPath.toString()};
+  var ringForAMoment = ${ringForAMoment.toString()};
   var pathToSteps = ${pathToSteps.toString()};
   var resolveSteps = ${resolveSteps.toString()};
   var videoIdentity = ${videoIdentity.toString()};
@@ -2239,7 +2242,11 @@ export function stageAgentScript(page = null) {
       // decoded, which is how a browser matches one too.
       try { el = elementWithId(decodeURIComponent(id)); } catch (e) { /* malformed escape: no such target */ }
     }
-    if (!el || typeof el.getBoundingClientRect !== 'function') return;
+    if (el) bringToTop(el, 'smooth');
+  }
+
+  function bringToTop(el, behavior) {
+    if (typeof el.getBoundingClientRect !== 'function') return;
     var box = el.getBoundingClientRect();
     if (!box || !isFinite(box.top)) return;
     var boxes = frameScrollBoxes(el);
@@ -2248,15 +2255,25 @@ export function stageAgentScript(page = null) {
     // around it takes it the rest of the way, by what is left after the moves
     // before it: the walk the browser's own scroll-into-view makes, stopped at
     // this frame's edge.
-    post({ type: 'link', top: bringTo(boxes, box.top), scrolled: true });
+    post({ type: 'link', top: bringTo(boxes, box.top, behavior), scrolled: true });
   }
 
   /** Scrolls 'boxes', innermost first, so a point 'top' down this frame's viewport comes to
    * the top, and returns how far down it is left. */
-  function bringTo(boxes, top) {
+  function bringTo(boxes, top, behavior) {
     var moved = 0;
-    for (var i = 0; i < boxes.length; i++) moved += scrollBoxTo(boxes[i], top - moved);
+    for (var i = 0; i < boxes.length; i++) moved += scrollBoxTo(boxes[i], top - moved, behavior);
     return top - moved;
+  }
+
+  /** The figure a press on its name asks for: whatever it is folded into opened, then the
+   * walk an in-page anchor takes, at once, since the board may ask again as things settle. */
+  function showPicture(ref, ring) {
+    var el = resolveRef(ref);
+    if (!el) return;
+    for (var up = el.parentElement; up; up = up.parentElement) if (up.tagName === 'DETAILS') up.open = true;
+    if (ring) ringForAMoment(el, '-3px');
+    bringToTop(el, 'instant');
   }
 
   /** The boxes inside this frame that can scroll vertically toward 'el',
@@ -2297,7 +2314,7 @@ export function stageAgentScript(page = null) {
    * target never sits a fraction above 'bandTop', and so what this returns is
    * where the browser actually stops. Feature-detected with 'scrollTop' as the
    * floor, the same shape as scrollTo below. */
-  function scrollBoxTo(box, top) {
+  function scrollBoxTo(box, top, behavior) {
     var root = document.scrollingElement || document.documentElement;
     var visibleTop = 0;
     if (box !== root) visibleTop = box.getBoundingClientRect().top + (box.clientTop || 0);
@@ -2306,7 +2323,7 @@ export function stageAgentScript(page = null) {
     var to = Math.floor(Math.min(max, Math.max(0, from + top - visibleTop - bandTop)));
     if (typeof box.scrollTo === 'function') {
       try {
-        box.scrollTo({ top: to, behavior: 'smooth' });
+        box.scrollTo({ top: to, behavior: behavior });
         return to - from;
       } catch (e) { /* no options form: the floor below */ }
     }
@@ -2544,7 +2561,7 @@ export function stageAgentScript(page = null) {
   }
   function goToPart(of, at) {
     var el = (of === 'parts' ? marked('data-part') : headings())[at];
-    if (el) bringTo(frameScrollBoxes(el), el.getBoundingClientRect().top - 12);
+    if (el) bringTo(frameScrollBoxes(el), el.getBoundingClientRect().top - 12, 'smooth');
   }
 
   // A navigation key pressed while this frame holds the focus: the board's own listener
@@ -2930,6 +2947,10 @@ export function stageAgentScript(page = null) {
       reportHeight();
       return;
     }
+    if (data.type === 'picture') {
+      if (typeof data.ref === 'string') showPicture(data.ref, data.ring === true);
+      return;
+    }
     if (data.type === 'locate') {
       if (typeof data.requestId !== 'string' || !Array.isArray(data.refs)) return;
       // Answered in THIS FRAME'S VIEWPORT coordinates: the element's own client
@@ -3012,7 +3033,7 @@ export function stageAgentScript(page = null) {
     new MutationObserver(reportModal).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] });
   }
   window.addEventListener('resize', reportModal);
-${page ? `  kit = (${kitClient.toString()})(post, marked);
+${page ? `  kit = (${kitClient.toString()})(post, marked, ${JSON.stringify(GRAPH_SPACING)});
 ` : ''}  post({ type: 'ready' });
 })();</script>`;
 }
@@ -3305,7 +3326,7 @@ function mapStages(blocks, fn) {
  * `html`, which the page carries once, in the stage's frame. Nothing in src/ui.mjs
  * reads a stage's html off the board: the Lens copies the frame's own `srcdoc`, and
  * the push diff (src/patch.mjs) sees a stage change through its `sha`, which stays. In its
- * place a stage that names parts, Show steps or graphs carries `marks`, those names as
+ * place a stage that names parts, Show steps, figures or graphs carries `marks`, those names as
  * stored (src/stage-marks.mjs), which the page joins to the positions the stage reports. A
  * nested stage, a question's picture or a strip's screen, that names no part carries its
  * headings there instead, the parts full size lists for it.
@@ -3319,10 +3340,10 @@ export function boardForClient(board, resolvedComments, { stageHtml = false } = 
     const topLevel = new Set(client.blocks);
     client.blocks = mapStages(client.blocks, block => {
       const { html, ...stage } = block;
-      const { parts, steps, graphs } = stageMarks(html);
-      const headings = !topLevel.has(block) && !parts.length ? stageHeadings(html) : [];
-      if (!parts.length && !steps.length && !graphs.length && !headings.length) return stage;
-      return { ...stage, marks: { parts, steps, graphs, ...(headings.length ? { headings } : {}) } };
+      const marks = stageMarks(html);
+      const headings = !topLevel.has(block) && !marks.parts.length ? stageHeadings(html) : [];
+      if (headings.length) marks.headings = headings;
+      return Object.values(marks).some(named => named.length) ? { ...stage, marks } : stage;
     });
   }
   return client;
@@ -4171,6 +4192,10 @@ ${asking ? '' : sendBar}
 `;
 }
 
+/** The policy of `renderRefusalPage`, in its markup and in its header: the copy script by its
+ * hash, no other script, and nothing to send to or load from. */
+export const REFUSAL_CSP = `default-src 'none'; script-src 'sha256-${createHash('sha256').update(COPY_SCRIPT).digest('base64')}'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; frame-ancestors 'none'; base-uri 'none'`;
+
 /** The page a browser holding no credential gets instead of a board ("the
  * refusal is a page that names the single command which restores
  * access — not a bare status code").
@@ -4189,27 +4214,32 @@ ${asking ? '' : sendBar}
  * board id, no title, no store contents, not even whether the board exists — the whole
  * point of the gate is that an unauthorized caller learns nothing behind it, and a
  * "board not found" here would leak existence to anything that could enumerate ids; no
- * absolute path or username either, for the same reason. Self-contained (inline style
- * only, no script, no network) so it renders under the same locked-down CSP every board
- * page carries. */
+ * absolute path or username either, for the same reason. Self-contained: inline style, and
+ * one inline script, the copy button's, which its own policy (`REFUSAL_CSP`) allows by hash
+ * while it allows no request at all. Without script the page reads whole, button aside. */
 export function renderRefusalPage(recoveryCommand, { away = false } = {}) {
+  const command = withCopyButtons(`<pre><code>${escHtml(recoveryCommand)}</code></pre>`);
   if (away) {
     return standalonePage({
+      csp: REFUSAL_CSP,
+      script: COPY_SCRIPT,
       title: 'claude-board — this device is not signed in',
       body: `  <h1>This device is not signed in</h1>
   <p>Open a fresh sign-in link from your Mac. A link works once, for 10 minutes. Run this in
   the claude-board folder there and open what it prints on this device:</p>
-  <pre><code>${escHtml(recoveryCommand)}</code></pre>`,
+  ${command}`,
     });
   }
   return standalonePage({
+    csp: REFUSAL_CSP,
+    script: COPY_SCRIPT,
     title: 'claude-board — this browser is not authorized',
     body: `  <h1>This browser is not authorized</h1>
   <p>claude-board serves boards only to a browser it has handed a credential to. This
   one is holding none — a cleared cookie jar, a different browser, or a fresh profile.</p>
   <p>Run this to authorize it. It opens a tab and nothing else changes: no reinstall, no
   restart, and your boards are untouched.</p>
-  <pre><code>${escHtml(recoveryCommand)}</code></pre>
+  ${command}
   <p class="muted">Add <code>--print</code> to get a link to paste into some other
   browser instead of opening your default one.</p>`,
   });
@@ -4224,7 +4254,7 @@ export function renderListFromElsewherePage(address) {
     body: `  <h1>You are signed in here</h1>
   <p>Another page sent you here, so the list stays closed. Type this address in the address
   bar, or use your bookmark.</p>
-  <pre style="white-space: pre-wrap; overflow-wrap: anywhere"><code>${escHtml(address)}</code></pre>`,
+  <pre><code>${escHtml(address)}</code></pre>`,
   });
 }
 
@@ -4242,7 +4272,7 @@ export function renderSignInPage() {
   });
 }
 
-function standalonePage({ title, body, csp = CSP }) {
+function standalonePage({ title, body, csp = CSP, script = '' }) {
   // The tokens these pages actually use, emitted inline from the real palettes
   // rather than hand-copied out of them. Self-containment (see above) rules out a
   // link to src/styles.mjs's stylesheet, but it does not rule out reading the same
@@ -4254,7 +4284,7 @@ function standalonePage({ title, body, csp = CSP }) {
   // did not match. The stage keeps its literal because it renders on a surface the
   // page's tokens deliberately never reach; this page renders on the page's own
   // background, so it has no such excuse.
-  const tokens = ['--bg', '--ink', '--ink-2', '--panel-2', '--hairline-2', '--code-ink', '--muted', '--accent', '--accent-ink'];
+  const tokens = ['--bg', '--ink', '--ink-2', '--panel-2', '--hairline-2', '--code-ink', '--muted', '--accent', '--accent-ink', '--critical'];
   const block = (palette) => tokens.map(t => `    ${t}: ${palette[t]};`).join('\n');
   return `<!doctype html>
 <html lang="en">
@@ -4286,16 +4316,23 @@ ${block(palettes.light).replace(/^/gm, '  ')}
   main { max-width: 40rem; margin: 12vh auto; padding: 0 1.5rem; }
   h1 { font-size: 1.35rem; margin: 0 0 .75rem; color: var(--ink); }
   p { margin: 0 0 1rem; }
-  pre { background: var(--panel-2); border: 1px solid var(--hairline-2); border-radius: 6px; padding: .85rem 1rem; overflow-x: auto; user-select: all; }
+  pre { background: var(--panel-2); border: 1px solid var(--hairline-2); border-radius: 6px; padding: .85rem 1rem; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
   code { font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--code-ink); }
+  .code-copy { display: flex; gap: .5rem; margin: 0 0 1rem; }
+  .code-copy pre { flex: 1 1 auto; min-width: 0; margin: 0; }
   .muted { color: var(--muted); font-size: .9rem; }
   button { min-height: 48px; padding: 0 1.5rem; border: 0; border-radius: 6px; background: var(--accent); color: var(--accent-ink); font: inherit; font-weight: 600; cursor: pointer; }
+  .copy-btn { display: none; }
+  .copies .copy-btn { flex: none; width: 48px; padding: 0; display: grid; place-items: center; background: var(--panel-2); color: var(--ink-2); }
+  .copy-btn::before { content: ""; width: 18px; height: 18px; background: currentColor; -webkit-mask: ${COPY_MASK} center / contain no-repeat; mask: ${COPY_MASK} center / contain no-repeat; }
+  .copies .copy-btn[data-copied="no"] { color: var(--critical); }
+  .copy-btn[data-copied="yes"]::before { -webkit-mask-image: ${COPIED_MASK}; mask-image: ${COPIED_MASK}; }
 </style>
 </head>
 <body>
 <main>
 ${body}
-</main>
+</main>${script ? `\n<script>${script}</script>` : ''}
 </body>
 </html>
 `;

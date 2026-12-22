@@ -82,6 +82,7 @@ import { MAX_IMAGE_BYTES, MAX_SEND_IMAGE_BYTES, megabytes } from './post-limit.m
 import { asksOnPages, makeQuestionPage } from './question-page.mjs';
 import { nameOfRound } from './round-name.mjs';
 import { CAME_FROM_KEY, keepCameFrom } from './came-from.mjs';
+import { makePictureLink, ringForAMoment } from './picture-link.mjs';
 import { makeOutline, OUTLINE_KEY, OUTLINE_GROUPS_KEY, OUTLINE_BESIDE_PX } from './outline.mjs';
 import { openDrafts, DRAFT_DAYS, DRAFT_CHARS, DRAFT_IMAGE_BYTES } from './drafts.mjs';
 
@@ -1367,6 +1368,7 @@ export const ui = `
     frame.__cbStageWhole = false;
     tellStageFit(frame);
     if (frame.hasAttribute('data-kit')) postToStage(frame, { type: 'kit', faces: KIT_FACES });
+    pictures.heard(frame);
     if (layer) requestStagePositions(frame, blockId, layer);
   }
 
@@ -1548,8 +1550,9 @@ export const ui = `
     frame.__cbStageMatched = h === frame.__cbStageContentH;
     frame.__cbStageContentH = h;
     frame.__cbStageView = Number.isFinite(data.view) ? data.view : 0;
-    if (isPageStage(frame) || frame.closest('.ask-pane')) return;
+    if (isPageStage(frame) || frame.closest('.ask-pane')) { pictures.heard(frame); return; }
     scheduleStageHeight(frame);
+    pictures.heard(frame);
   }
 
   /** Book one animation frame to apply 'frame''s latest report; a frame
@@ -2540,7 +2543,9 @@ export const ui = `
     var at = box.top + edge + inside;
     var low = typeof window.innerHeight === 'number' ? window.innerHeight - clear : Infinity;
     if (data.scrolled === true && at >= clear && at <= low) return;
-    scrollBoardSo(at, clear, 'smooth');
+    var placing = pictures.placing(frame);
+    scrollBoardSo(at, clear, placing ? 'instant' : 'smooth');
+    if (placing) pictures.placed();
   }
 
   // One listener for every stage on the page, registered once (never inside
@@ -4487,7 +4492,20 @@ export const ui = `
   function refreshStrips() {
     var counts = commentCountsByBlock();
     qsa('.strip-viewing').forEach(function (strip) { drawStrip(strip, counts); });
+    groundStripBars();
   }
+
+  /** Marks each strip whose controls stand over its screen, stuck under the header. */
+  function groundStripBars() {
+    qsa('.strip-viewing').forEach(function (strip) {
+      var bar = strip.querySelector('.strip-bar');
+      var row = strip.querySelector('.strip-row');
+      if (!bar || !row) return;
+      strip.classList.toggle('strip-over', bar.getBoundingClientRect().bottom > row.getBoundingClientRect().top);
+    });
+  }
+  // Captured, since in Show the strip scrolls inside its own block, not the window.
+  document.addEventListener('scroll', groundStripBars, { capture: true, passive: true });
 
   function showStripShot(strip, at) {
     var count = qsa('.strip-shot', strip).length;
@@ -4606,6 +4624,7 @@ export const ui = `
     },
     placed: function (host) {
       fillHeldStages();
+      groundStripBars();
       qsa('.html-stage', host).forEach(relocateStagePins);
       qsa('.mermaid-block', host).forEach(function (section) {
         var layer = section.querySelector('.pin-layer');
@@ -5220,7 +5239,7 @@ export const ui = `
     });
     qsa('details', copy).forEach(function (d) { d.setAttribute('open', ''); });
     qsa('.folded, .stage-folded, .stage-opened, .stage-scrolls, .strip-viewing, .strip-before-measuring', copy).forEach(function (el) {
-      el.classList.remove('folded', 'stage-folded', 'stage-opened', 'stage-scrolls', 'strip-viewing', 'strip-measuring', 'strip-before-measuring');
+      el.classList.remove('folded', 'stage-folded', 'stage-opened', 'stage-scrolls', 'strip-viewing', 'strip-over', 'strip-measuring', 'strip-before-measuring');
     });
     qsa('.note-field', copy).forEach(function (field) {
       if (!field.textContent.trim() && !field.querySelector('img')) field.remove();
@@ -6850,9 +6869,8 @@ export const ui = `
     if (flipped) qsa('.head-download, .round-download.corner-item').forEach(function (btn) { sayByDownload(btn, null); });
     currentRound = n;
     // An address naming a round follows the page, so a reload lands on what was being read.
-    if (flipped && /^#round:[0-9]+$/.test(location.hash || '') && window.history && typeof window.history.replaceState === 'function') {
-      window.history.replaceState(null, '', '#round:' + n);
-    }
+    if (flipped) pictures.leave();
+    if (flipped && addressRound() !== null && addressRound() !== n) writeAddress('replaceState', '#round:' + n);
     qsa('.round').forEach(function (s) { s.classList.toggle('round-current', s === section); });
     // The arriving page's diagrams are drawn now, not at load: a diagram drawn
     // while its round was the hidden page is blank (mermaidNodeOnScreen), so
@@ -6941,16 +6959,77 @@ export const ui = `
     keep: keepAsk,
   });
 
+  // --- one picture, in its place (src/picture-link.mjs) ---
+
+  var makePictureLink = ${makePictureLink.toString()};
+  var ringForAMoment = ${ringForAMoment.toString()};
+  var pictures = makePictureLink({
+    find: drawnBlock,
+    section: function () { return roundSectionEl(currentRound); },
+    figure: function (block, which) {
+      var marks = stageMarksOf(board.blocks, block);
+      var figure = marks && marks.figures[which - 1];
+      return figure ? figure.ref : null;
+    },
+    ask: askPage,
+    strip: showStripShot,
+    tell: function (frame, message) {
+      if (!isWiredStage(frame)) return false;
+      postToStage(frame, message);
+      return true;
+    },
+    top: function () {
+      var shell = document.querySelector('div.board-shell');
+      if (shell && shell.scrollIntoView) shell.scrollIntoView({ block: 'start', behavior: 'instant' });
+    },
+    scrollTo: function (el) {
+      if (typeof window.scrollTo === 'function') scrollBoardSo(el.getBoundingClientRect().top, headClear(), 'instant');
+    },
+    ring: function (el) { ringForAMoment(el, '2px'); },
+  });
+
+  /** The round the page's address names, or null. */
+  function addressRound() {
+    var m = /^#(?:round|picture):([0-9]+)/.exec(location.hash || '');
+    return m ? Number(m[1]) : null;
+  }
+
+  function writeAddress(how, hash) {
+    if (location.hash === hash || !window.history || typeof window.history[how] !== 'function') return;
+    window.history[how](null, '', hash);
+  }
+
+  /** The entry the reader is about to leave names the round they are on, so Back finds it
+   * on a board opened at no round. */
+  function keepPlace() {
+    if (addressRound() !== currentRound) writeAddress('replaceState', '#round:' + currentRound);
+  }
+
+  function showPicture(n, block, which) {
+    if (n !== currentRound) goToRound(n, false);
+    if (sendArmed) disarmSend();
+    if (!pictures.land(block, which)) goToRound(n);
+  }
+
   /** Goes to round 'n' at the reader's own press, so its Send goes back to the round they
-   * pressed it on; 'picture' is the block of a picture there to land on. */
+   * pressed it on; 'picture' is a picture there to show, as its address names it. */
   function openRound(n, picture) {
     if (n !== currentRound && roundSectionEl(n)) {
       openedFrom[n] = currentRound;
       keepAsk(askKept || { at: {}, seen: {} });
     }
-    goToRound(n);
-    var el = picture && drawnBlock(picture);
-    if (el) askPage.reveal(el);
+    if (!picture || !roundSectionEl(n)) {
+      if (n === currentRound && addressRound() !== null) writeAddress('replaceState', '#round:' + n);
+      goToRound(n);
+      return;
+    }
+    // Back brings the scroll back, not the question, so a move inside a round that asks is no
+    // entry of its own.
+    var stays = n === currentRound && askPage.asks(roundSectionEl(n));
+    if (!stays) keepPlace();
+    writeAddress(stays ? 'replaceState' : 'pushState', '#picture:' + n + ':' + picture);
+    var at = picture.split(':');
+    showPicture(n, at[0], Number(at[1]) || 0);
   }
 
   var cameFrom = (${keepCameFrom.toString()})(${JSON.stringify(CAME_FROM_KEY)}, function () {
@@ -7055,6 +7134,7 @@ export const ui = `
     url: readonly ? null : '/b/' + encodeURIComponent(boardId) + '?outline',
     board: boardId,
     go: openRound,
+    leaving: keepPlace,
     spots: partSpots,
     clear: headClear,
     scrollTo: function (top) { scrollBoardSo(top, headClear()); },
@@ -7258,24 +7338,28 @@ export const ui = `
   // '#question:<round>:<question id>': a mission card's Merge (src/indexpage.mjs, ADR
   // 142) opens the landing brief at its merge question rather than answering it, and
   // '#round:<round>' opens the round waiting on the PM, which a later round of its board
-  // may sit past. A sentinel resolved here for the reason '#open-round' is: no id this
+  // may sit past. '#picture:<round>:<block>[:<which>]' shows one picture of a round
+  // (src/picture-link.mjs). A sentinel resolved here for the reason '#open-round' is: no id this
   // page emits is safe to navigate by, and no heading slug holds a colon. The round is
   // flipped to, without its own scroll for a question, whose top is then put on screen
   // and given the focus, the questions-left pill's landing. Run after load and one
   // frame, as '#open-round' is, and on 'hashchange' for a tab already on this board.
   // Inert on a round or question this page does not hold.
   function fragmentQuestion() {
-    var m = location && /^#(?:round:([0-9]+)|question:([0-9]+):([a-z]+[0-9]+))$/.exec(location.hash || '');
-    return m ? { round: Number(m[1] || m[2]), id: m[3] } : null;
+    var m = location && /^#(?:round:([0-9]+)|(question|picture):([0-9]+):([a-z]+[0-9]+)(?::([0-9]+))?)$/.exec(location.hash || '');
+    return m ? { round: Number(m[1] || m[3]), id: m[4], picture: m[2] === 'picture', which: Number(m[5]) || 0 } : null;
   }
   function jumpToFragmentQuestion() {
     var target = fragmentQuestion();
     var section = target && roundSectionEl(target.round);
     if (!section) return;
+    full.leave();
     if (!target.id) {
+      pictures.leave();
       if (target.round !== currentRound) goToRound(target.round);
       return;
     }
+    if (target.picture) { showPicture(target.round, target.id, target.which); return; }
     var block = section.querySelector('.question-block[data-block-id="' + target.id + '"]');
     if (!block) return;
     if (target.round !== currentRound) goToRound(target.round, false);

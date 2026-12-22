@@ -105,7 +105,7 @@ async function main() {
     assert.deepEqual([round.page, round.named], ['landing', true]);
   });
 
-  await check('a round lists its pictures by name with the block that draws each, and its parts', () => {
+  await check('a round lists its pictures by name with the block that holds each, and which inside it for a strip\'s screen and a figure in a stage, and its parts', () => {
     const stage = html => ({ kind: 'html', html });
     const board = createBoard({
       title: 'Garden shed',
@@ -128,8 +128,8 @@ async function main() {
     const [roof, strip, order, second, door, question] = board.blocks;
     const [round] = boardSummaries(home).find(s => s.id === board.id).rounds;
     assert.deepEqual(round.pictures, [
-      { name: 'How the roof goes on', block: roof.id },
-      { name: 'Front', block: strip.shots[0].after.id },
+      { name: 'How the roof goes on', block: roof.id, at: 1 },
+      { name: 'Front', block: strip.id, at: 1 },
       { name: 'Order of work', block: order.id },
       { name: 'Graph 1', block: second.id },
       { name: 'Door: Today', block: door.left.block.id },
@@ -180,7 +180,7 @@ async function main() {
     ]);
     const sketch = pages.rounds[1];
     assert.deepEqual([sketch.asks, sketch.open, sketch.waiting], [false, true, false]);
-    assert.deepEqual(pages.pictures, [{ name: 'Sketch', block: sketch.pictures[0].block, board: c, n: 1, href: href(c, 1) }]);
+    assert.deepEqual(pages.pictures, [{ name: 'Sketch', block: sketch.pictures[0].block, board: c, n: 1, href: `/b/${c}#picture:1:${sketch.pictures[0].block}` }]);
   });
 }
 

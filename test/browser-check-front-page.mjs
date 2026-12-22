@@ -70,8 +70,7 @@ async function main() {
               assert.deepEqual([seen.graph.source, seen.graph.nodes], [false, 7]);
               assert.ok(!seen.graph.scrolls || held, 'a graph scrolls only once its text is at its smallest');
               assert.ok(held || seen.graph.cut === 0, `${seen.graph.cut} nodes or labels past its edges`);
-              // Beside the outline a 1288px window leaves the graph too little to read across.
-              assert.ok(seen.graph.scale >= 0.749 && seen.graph.across === (width >= 1600), JSON.stringify(seen.graph));
+              assert.ok(seen.graph.scale >= 0.749 && seen.graph.across === (width >= 1288), JSON.stringify(seen.graph));
             } finally {
               await tab.close();
             }

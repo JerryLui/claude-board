@@ -1654,6 +1654,7 @@
     frame.__cbStageWhole = false;
     tellStageFit(frame);
     if (frame.hasAttribute('data-kit')) postToStage(frame, { type: 'kit', faces: KIT_FACES });
+    pictures.heard(frame);
     if (layer) requestStagePositions(frame, blockId, layer);
   }
 
@@ -1868,8 +1869,9 @@
     frame.__cbStageMatched = h === frame.__cbStageContentH;
     frame.__cbStageContentH = h;
     frame.__cbStageView = Number.isFinite(data.view) ? data.view : 0;
-    if (isPageStage(frame) || frame.closest('.ask-pane')) return;
+    if (isPageStage(frame) || frame.closest('.ask-pane')) { pictures.heard(frame); return; }
     scheduleStageHeight(frame);
+    pictures.heard(frame);
   }
 
   /** Book one animation frame to apply 'frame''s latest report; a frame
@@ -2991,7 +2993,9 @@
     var at = box.top + edge + inside;
     var low = typeof window.innerHeight === 'number' ? window.innerHeight - clear : Infinity;
     if (data.scrolled === true && at >= clear && at <= low) return;
-    scrollBoardSo(at, clear, 'smooth');
+    var placing = pictures.placing(frame);
+    scrollBoardSo(at, clear, placing ? 'instant' : 'smooth');
+    if (placing) pictures.placed();
   }
 
   // One listener for every stage on the page, registered once (never inside
@@ -4949,7 +4953,20 @@
   function refreshStrips() {
     var counts = commentCountsByBlock();
     qsa('.strip-viewing').forEach(function (strip) { drawStrip(strip, counts); });
+    groundStripBars();
   }
+
+  /** Marks each strip whose controls stand over its screen, stuck under the header. */
+  function groundStripBars() {
+    qsa('.strip-viewing').forEach(function (strip) {
+      var bar = strip.querySelector('.strip-bar');
+      var row = strip.querySelector('.strip-row');
+      if (!bar || !row) return;
+      strip.classList.toggle('strip-over', bar.getBoundingClientRect().bottom > row.getBoundingClientRect().top);
+    });
+  }
+  // Captured, since in Show the strip scrolls inside its own block, not the window.
+  document.addEventListener('scroll', groundStripBars, { capture: true, passive: true });
 
   function showStripShot(strip, at) {
     var count = qsa('.strip-shot', strip).length;
@@ -5618,6 +5635,7 @@
 
   return {
     on: function () { return !!st; },
+    leave: function () { if (st) leave(); },
     open: open, refresh: refresh, draw: draw, placed: placed,
     key: function (ev) {
       if (!st) return false;
@@ -5659,6 +5677,7 @@
     },
     placed: function (host) {
       fillHeldStages();
+      groundStripBars();
       qsa('.html-stage', host).forEach(relocateStagePins);
       qsa('.mermaid-block', host).forEach(function (section) {
         var layer = section.querySelector('.pin-layer');
@@ -6362,7 +6381,7 @@
     });
     qsa('details', copy).forEach(function (d) { d.setAttribute('open', ''); });
     qsa('.folded, .stage-folded, .stage-opened, .stage-scrolls, .strip-viewing, .strip-before-measuring', copy).forEach(function (el) {
-      el.classList.remove('folded', 'stage-folded', 'stage-opened', 'stage-scrolls', 'strip-viewing', 'strip-measuring', 'strip-before-measuring');
+      el.classList.remove('folded', 'stage-folded', 'stage-opened', 'stage-scrolls', 'strip-viewing', 'strip-over', 'strip-measuring', 'strip-before-measuring');
     });
     qsa('.note-field', copy).forEach(function (field) {
       if (!field.textContent.trim() && !field.querySelector('img')) field.remove();
@@ -7994,9 +8013,8 @@
     if (flipped) qsa('.head-download, .round-download.corner-item').forEach(function (btn) { sayByDownload(btn, null); });
     currentRound = n;
     // An address naming a round follows the page, so a reload lands on what was being read.
-    if (flipped && /^#round:[0-9]+$/.test(location.hash || '') && window.history && typeof window.history.replaceState === 'function') {
-      window.history.replaceState(null, '', '#round:' + n);
-    }
+    if (flipped) pictures.leave();
+    if (flipped && addressRound() !== null && addressRound() !== n) writeAddress('replaceState', '#round:' + n);
     qsa('.round').forEach(function (s) { s.classList.toggle('round-current', s === section); });
     // The arriving page's diagrams are drawn now, not at load: a diagram drawn
     // while its round was the hidden page is blank (mermaidNodeOnScreen), so
@@ -8282,16 +8300,156 @@
     keep: keepAsk,
   });
 
+  // --- one picture, in its place (src/picture-link.mjs) ---
+
+  var makePictureLink = function makePictureLink(opts) {
+  var SETTLE_MS = 4000;
+  var now = null;
+
+  function heightOf(section) { return section ? section.getBoundingClientRect().height : 0; }
+  function frameOf(el) { return el.querySelector('iframe.html-stage'); }
+
+  function leave() {
+    if (now && now.sizes) now.sizes.disconnect();
+    now = null;
+  }
+
+  /** Where the page stands now is where it was put. */
+  function placed() {
+    if (!now) return;
+    now.offset = window.pageYOffset;
+    now.height = heightOf(opts.section());
+  }
+
+  function place() {
+    var el = now && opts.find(now.block);
+    if (!el || (now.until && Date.now() > now.until)) { leave(); return; }
+    var pane = el.closest('.ask-pane');
+    var told = !!now.ref && opts.tell(frameOf(el), { type: 'picture', ref: now.ref, ring: !now.until });
+    if (pane && opts.ask.split()) {
+      opts.top();
+      el.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    } else if (pane) opts.scrollTo(pane);
+    else if (!told) opts.scrollTo(el);
+    if (!now.until && (told || !now.ref)) {
+      now.until = Date.now() + SETTLE_MS;
+      if (!told && !pane && !el.classList.contains('strip-block')) opts.ring(el);
+    }
+    placed();
+  }
+
+  function land(block, which) {
+    leave();
+    var el = opts.find(block);
+    var section = opts.section();
+    if (!el || !section || el.closest('.round') !== section) return false;
+    opts.ask.reveal(el);
+    if (which && el.classList.contains('strip-block')) opts.strip(el, which - 1);
+    now = { block: block, ref: which && frameOf(el) ? opts.figure(block, which) : null, until: 0 };
+    place();
+    if (now && typeof ResizeObserver === 'function') {
+      now.sizes = new ResizeObserver(function () {
+        if (now && now.height !== heightOf(opts.section())) place();
+      });
+      now.sizes.observe(section);
+    }
+    return true;
+  }
+
+  function heard(frame) {
+    if (!now || !now.ref) return;
+    var el = opts.find(now.block);
+    if (el && frameOf(el) === frame) place();
+  }
+
+  function placing(frame) {
+    var el = now && now.ref ? opts.find(now.block) : null;
+    return !!el && frameOf(el) === frame;
+  }
+
+  ['wheel', 'touchmove', 'pointerdown', 'keydown'].forEach(function (type) {
+    window.addEventListener(type, leave, { capture: true, passive: true });
+  });
+  // A wheel turned over a stage reaches the board as a scroll alone.
+  window.addEventListener('scroll', function () {
+    if (!now || !now.until || now.height !== heightOf(opts.section())) return;
+    if (Math.abs(window.pageYOffset - now.offset) > 2) leave();
+  }, { passive: true });
+
+  return { land: land, leave: leave, heard: heard, placing: placing, placed: placed };
+};
+  var ringForAMoment = function ringForAMoment(el, offset) {
+  if (!el || typeof el.animate !== 'function') return;
+  var ring = { outline: '3px solid #4f7cf7', outlineOffset: offset };
+  el.animate([ring, Object.assign({ offset: 0.6 }, ring), { outline: '3px solid transparent', outlineOffset: offset }], 2400);
+};
+  var pictures = makePictureLink({
+    find: drawnBlock,
+    section: function () { return roundSectionEl(currentRound); },
+    figure: function (block, which) {
+      var marks = stageMarksOf(board.blocks, block);
+      var figure = marks && marks.figures[which - 1];
+      return figure ? figure.ref : null;
+    },
+    ask: askPage,
+    strip: showStripShot,
+    tell: function (frame, message) {
+      if (!isWiredStage(frame)) return false;
+      postToStage(frame, message);
+      return true;
+    },
+    top: function () {
+      var shell = document.querySelector('div.board-shell');
+      if (shell && shell.scrollIntoView) shell.scrollIntoView({ block: 'start', behavior: 'instant' });
+    },
+    scrollTo: function (el) {
+      if (typeof window.scrollTo === 'function') scrollBoardSo(el.getBoundingClientRect().top, headClear(), 'instant');
+    },
+    ring: function (el) { ringForAMoment(el, '2px'); },
+  });
+
+  /** The round the page's address names, or null. */
+  function addressRound() {
+    var m = /^#(?:round|picture):([0-9]+)/.exec(location.hash || '');
+    return m ? Number(m[1]) : null;
+  }
+
+  function writeAddress(how, hash) {
+    if (location.hash === hash || !window.history || typeof window.history[how] !== 'function') return;
+    window.history[how](null, '', hash);
+  }
+
+  /** The entry the reader is about to leave names the round they are on, so Back finds it
+   * on a board opened at no round. */
+  function keepPlace() {
+    if (addressRound() !== currentRound) writeAddress('replaceState', '#round:' + currentRound);
+  }
+
+  function showPicture(n, block, which) {
+    if (n !== currentRound) goToRound(n, false);
+    if (sendArmed) disarmSend();
+    if (!pictures.land(block, which)) goToRound(n);
+  }
+
   /** Goes to round 'n' at the reader's own press, so its Send goes back to the round they
-   * pressed it on; 'picture' is the block of a picture there to land on. */
+   * pressed it on; 'picture' is a picture there to show, as its address names it. */
   function openRound(n, picture) {
     if (n !== currentRound && roundSectionEl(n)) {
       openedFrom[n] = currentRound;
       keepAsk(askKept || { at: {}, seen: {} });
     }
-    goToRound(n);
-    var el = picture && drawnBlock(picture);
-    if (el) askPage.reveal(el);
+    if (!picture || !roundSectionEl(n)) {
+      if (n === currentRound && addressRound() !== null) writeAddress('replaceState', '#round:' + n);
+      goToRound(n);
+      return;
+    }
+    // Back brings the scroll back, not the question, so a move inside a round that asks is no
+    // entry of its own.
+    var stays = n === currentRound && askPage.asks(roundSectionEl(n));
+    if (!stays) keepPlace();
+    writeAddress(stays ? 'replaceState' : 'pushState', '#picture:' + n + ':' + picture);
+    var at = picture.split(':');
+    showPicture(n, at[0], Number(at[1]) || 0);
   }
 
   var cameFrom = (function keepCameFrom(key, at) {
@@ -8658,8 +8816,8 @@
         toPart(plain(hit.getAttribute('data-outline-part')));
         return;
       }
-      if (!opts.go || hit.getAttribute('data-board') !== opts.board) return;
-      if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button > 0) return;
+      if (!opts.go || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button > 0) return;
+      if (hit.getAttribute('data-board') !== opts.board) { opts.leaving(); return; }
       ev.preventDefault();
       if (drawerOpen()) draw(false);
       opts.go(Number(hit.getAttribute('data-round')), hit.getAttribute('data-picture'));
@@ -8700,6 +8858,7 @@
     url: readonly ? null : '/b/' + encodeURIComponent(boardId) + '?outline',
     board: boardId,
     go: openRound,
+    leaving: keepPlace,
     spots: partSpots,
     clear: headClear,
     scrollTo: function (top) { scrollBoardSo(top, headClear()); },
@@ -8903,24 +9062,28 @@
   // '#question:<round>:<question id>': a mission card's Merge (src/indexpage.mjs, ADR
   // 142) opens the landing brief at its merge question rather than answering it, and
   // '#round:<round>' opens the round waiting on the PM, which a later round of its board
-  // may sit past. A sentinel resolved here for the reason '#open-round' is: no id this
+  // may sit past. '#picture:<round>:<block>[:<which>]' shows one picture of a round
+  // (src/picture-link.mjs). A sentinel resolved here for the reason '#open-round' is: no id this
   // page emits is safe to navigate by, and no heading slug holds a colon. The round is
   // flipped to, without its own scroll for a question, whose top is then put on screen
   // and given the focus, the questions-left pill's landing. Run after load and one
   // frame, as '#open-round' is, and on 'hashchange' for a tab already on this board.
   // Inert on a round or question this page does not hold.
   function fragmentQuestion() {
-    var m = location && /^#(?:round:([0-9]+)|question:([0-9]+):([a-z]+[0-9]+))$/.exec(location.hash || '');
-    return m ? { round: Number(m[1] || m[2]), id: m[3] } : null;
+    var m = location && /^#(?:round:([0-9]+)|(question|picture):([0-9]+):([a-z]+[0-9]+)(?::([0-9]+))?)$/.exec(location.hash || '');
+    return m ? { round: Number(m[1] || m[3]), id: m[4], picture: m[2] === 'picture', which: Number(m[5]) || 0 } : null;
   }
   function jumpToFragmentQuestion() {
     var target = fragmentQuestion();
     var section = target && roundSectionEl(target.round);
     if (!section) return;
+    full.leave();
     if (!target.id) {
+      pictures.leave();
       if (target.round !== currentRound) goToRound(target.round);
       return;
     }
+    if (target.picture) { showPicture(target.round, target.id, target.which); return; }
     var block = section.querySelector('.question-block[data-block-id="' + target.id + '"]');
     if (!block) return;
     if (target.round !== currentRound) goToRound(target.round, false);
@@ -10958,7 +11121,7 @@
   if (!opts.worker || typeof Shared !== 'function') return new EventSource(opts.fallback);
   var listeners = {};
   var port = null;
-  // The stream of its own a tab opens once its worker's script will not load.
+  // The stream of its own a tab opens once no worker answers it.
   var own = null;
   // Hellos and beats said on this port, and the worker's answers heard on it: the worker
   // answers each, in order, so `answered` past n means the n-th one was answered.
@@ -10999,7 +11162,8 @@
   }
   function ownStream() {
     if (own) return;
-    try { port.close(); } catch (e) { /* already gone */ }
+    // Goodbye first: a worker only slow to start would hold this tab as a second Watcher.
+    try { port.postMessage({ type: 'bye', tab: tab }); port.close(); } catch (e) { /* already gone */ }
     own = new EventSource(opts.fallback);
     for (var name in listeners) listeners[name].forEach(function (fn) { own.addEventListener(name, fn); });
   }
@@ -11016,11 +11180,14 @@
   function hello() { say('hello'); }
   // The same URL and name start a fresh worker once the old one is gone, and its hello
   // registers this tab there: the tab hears 'open' and re-reads what it missed. A worker
-  // that was only slow is the same worker again, and takes the tab back.
+  // that was only slow is the same worker again, and takes the tab back. One that answers
+  // nothing in two seconds never started.
   function reopen() {
     try { port.close(); } catch (e) { /* already gone */ }
-    if (connect()) hello();
-    else ownStream();
+    if (!connect()) { ownStream(); return; }
+    hello();
+    var asked = port;
+    setTimeout(function () { if (port === asked && !answered) ownStream(); }, 2000);
   }
   // The worker waits on this lock to learn the tab is gone, so the tab holds it before it
   // says hello: a worker asking first would be granted it and drop the tab at once.

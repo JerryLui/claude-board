@@ -16,8 +16,9 @@
 // The worker answers every hello and beat, and a tab whose worker has stopped answering
 // opens a fresh one: Chrome tells a tab nothing when its worker ends or crashes, and a tab
 // left on a dead port hears no push again, a round answered elsewhere included. A worker
-// whose script will not load (its URL gone with a daemon update) does say so, with an
-// 'error', and the tab then opens a stream of its own.
+// whose script will not load (its URL gone with a daemon update) mostly says so, with an
+// 'error', but Chrome loses some of them: a tab whose fresh worker answers nothing either
+// opens a stream of its own.
 
 import { createHash } from 'node:crypto';
 
@@ -42,7 +43,7 @@ export function boardVersion(text) {
 
 /** Opens this page's stream: through the browser's shared worker where there is one, else
  * an EventSource of its own on `opts.fallback`, as every page did before ADR 144, and as a
- * tab does once its worker's script fails to load. Answers
+ * tab does once its worker is gone and a fresh one does not answer. Answers
  * an object whose `addEventListener(name, fn)` hears the same events, `fn({ data })` with
  * `data` the event's JSON text: 'open' each time the stream (re)connects (for a board tab,
  * once its Watcher exists), then the board's or the daemon's own events, a board tab's
@@ -58,7 +59,7 @@ export function openSharedStream(opts) {
   if (!opts.worker || typeof Shared !== 'function') return new EventSource(opts.fallback);
   var listeners = {};
   var port = null;
-  // The stream of its own a tab opens once its worker's script will not load.
+  // The stream of its own a tab opens once no worker answers it.
   var own = null;
   // Hellos and beats said on this port, and the worker's answers heard on it: the worker
   // answers each, in order, so `answered` past n means the n-th one was answered.
@@ -99,7 +100,8 @@ export function openSharedStream(opts) {
   }
   function ownStream() {
     if (own) return;
-    try { port.close(); } catch (e) { /* already gone */ }
+    // Goodbye first: a worker only slow to start would hold this tab as a second Watcher.
+    try { port.postMessage({ type: 'bye', tab: tab }); port.close(); } catch (e) { /* already gone */ }
     own = new EventSource(opts.fallback);
     for (var name in listeners) listeners[name].forEach(function (fn) { own.addEventListener(name, fn); });
   }
@@ -116,11 +118,14 @@ export function openSharedStream(opts) {
   function hello() { say('hello'); }
   // The same URL and name start a fresh worker once the old one is gone, and its hello
   // registers this tab there: the tab hears 'open' and re-reads what it missed. A worker
-  // that was only slow is the same worker again, and takes the tab back.
+  // that was only slow is the same worker again, and takes the tab back. One that answers
+  // nothing in two seconds never started.
   function reopen() {
     try { port.close(); } catch (e) { /* already gone */ }
-    if (connect()) hello();
-    else ownStream();
+    if (!connect()) { ownStream(); return; }
+    hello();
+    var asked = port;
+    setTimeout(function () { if (port === asked && !answered) ownStream(); }, 2000);
   }
   // The worker waits on this lock to learn the tab is gone, so the tab holds it before it
   // says hello: a worker asking first would be granted it and drop the tab at once.

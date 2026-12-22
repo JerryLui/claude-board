@@ -40,7 +40,7 @@ export const FULL_BARS = `<div class="fs-bar" role="toolbar" aria-label="Full si
  * which with no block takes back what `btn` says of the last one, null where nothing is saved, and `placed(host)`, called once its pictures have another size.
  *
  * It answers `open(host, btn, el)`, `host` a question or a strip and `el` a block of the
- * picture to stand on; `on()`; `refresh()`, to be called whenever the round or its blocks may
+ * picture to stand on; `on()`; `leave()`; `refresh()`, to be called whenever the round or its blocks may
  * have changed; `draw()`, whenever what the bar says may have; `placed()`, a stage was
  * scrolled; and `key(ev)`, true for every key pressed while it is open. */
 export function fullSizeClient(page) {
@@ -351,6 +351,7 @@ export function fullSizeClient(page) {
 
   return {
     on: function () { return !!st; },
+    leave: function () { if (st) leave(); },
     open: open, refresh: refresh, draw: draw, placed: placed,
     key: function (ev) {
       if (!st) return false;

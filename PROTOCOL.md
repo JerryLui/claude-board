@@ -23,6 +23,7 @@ packet's `resolved`, redundant beside `lost`) is the shape of that exception.
 | `bin/menubar.m` | the bundle's `--menubar` mode: the macOS status item, forked beside the daemon as a second child of the launcher (ADR 72) |
 | `src/store.mjs` | board and mission JSON persistence: read, write, list, search, prune |
 | `src/board.mjs` | the model: id minting, block normalisation, rounds, packet assembly |
+| `src/picture-link.mjs` | one picture's address on its board's page, and the page's half that shows what it names, in its place |
 | `src/round-name.mjs` | `nameOfRound`: whether a round is a go page or a landing, by the name its post gave it or, without one, by what it asks and how its title ends. Pure and self-contained, so a page's script can carry it |
 | `src/mission-pages.mjs` | what each round holds by name (pictures, parts, how it stands) for the board summaries, and `missionPages`: a mission's go page, landings, pictures, questions and rounds over every board it links. Pure |
 | `src/markdown.mjs` | markdown -> HTML + anchor extraction; runs in node and in the browser |
@@ -214,13 +215,26 @@ a landing, with a number, a short note after a comma or one in brackets behind i
 `missionPages(mission, summaries)` (`src/mission-pages.mjs`) reads every round of every board a
 mission links, each once, as `{ go, landings, pictures, questions, rounds }`. A round there has
 `board`, `n`, `href` (`/b/<board>#round:<n>`), `title`, `postedAt`, `sentAt`, `page`, `named`,
-`asks`, `open`, `answered`, `waiting`, `pictures` (`[{ name, block }]`) and `parts` (`[name]`).
+`asks`, `open`, `answered`, `waiting`, `pictures` (`[{ name, block, at? }]`) and `parts` (`[name]`).
 `go` is the newest go page; `landings` run oldest first, each with `landing`, its number in the
 mission, and `brief`, its number in that landing: a brief whose title is numbered 2 or up, or one
 posted before the last landing on the same work got its yes, belongs to that landing. A part is a
 stage's `data-part` or the title of a block that is no stage. A picture is a strip's shot, a
 diagram, a rendered option or compare side, a titled stage beside a question, or a `figure` with an
-`aria-label` in a stage, whose name ends at the label's first full stop.
+`aria-label` in a stage, whose name ends at the label's first full stop. `block` is the block
+holding it, a strip for its screens, and `at` which of them, from 1: a strip's screen or a stage's
+named figure. A name the round already has takes a number (`Today 2`). `missionPages`' own
+`pictures` add `board`, `n` and the picture's `href`.
+
+**A picture's address** is `/b/<board>#picture:<round>:<block>`, with `:<at>` behind it for a strip's
+screen or a stage's figure (`src/picture-link.mjs`), and every name in the outline's Pictures links to
+it. The page flips to the round and shows the picture in its place: the strip at that screen, the
+question with that picture beside it, a graph or a comparison's side under the header, a figure
+brought up by its stage (`picture`, "Parent → stage"), the last two ringed for a moment. It is
+brought back for four seconds as what stands over it is drawn, until the reader moves. A block the
+round no longer holds shows the round. A press inside the board adds a step to go back through, save
+one on the question page already on screen, and the page left behind names its round in its address
+first, so Back finds it. Pictures of one name in two rounds say which round.
 
 **Round `awaited` / `awaitDeadline`** (ADR 45, 47, 157; CONTEXT.md "Awaited"). `awaited` is a
 boolean, always present on a round minted by `createBoard` or `addRound`: `true` when the
@@ -2068,7 +2082,9 @@ Each view here also carries where its pages are, off its boards' rounds, and wit
 
 ```
 pages = { go, landing,             // `/b/<board>#round:<n>` of its go page and latest landing, else null
-          landings }               // how many landings it has
+          landings,                // how many landings it has
+          opens }                  // { board, round } opening the mission goes to, the round that has
+                                   // waited longest on the PM; null while it waits on none
 marks = [ { name: 'Questions' | 'Go page' | 'Build' | 'Landing',
             state: 'done' | 'lit' | 'to-come' } ]   // the last two alone when it began at its build
 ```
@@ -2873,6 +2889,7 @@ the parent cannot observe it short of being told.
 | `scroll` | `{ top }` | "put yourself at this offset" |
 | `scrollBy` | `{ delta }` | "move yourself this many pixels" — one forwarded wheel notch |
 | `height` | — | "report your height now". Sent by a question round's Download round to each stage of the round that has reported none: a frame the window does not show is given no animation frame, so its first report has not left. Sent too after a strip viewer's screen grows, until it answers from its new box |
+| `picture` | `{ ref, ring }` | "bring the figure at this path under your top": opens what it is folded into, scrolls every box round it as an in-page anchor does, and answers with that anchor's `link`, by which the board scrolls the rest. `ring: true` rings it for a moment. Sent again as things above it settle, without the ring |
 | `fit` | `{ whole }` | `true` while the board draws the stage whole: a strip's screen in the viewer, or a stage whose box shows all of its latest report, fitted or opened, the phone's stacked screens among them. The stage then raises no vertical scrollbar of its own (a classic one raised while its box was short stays up after the box grows and narrows a picture scaled to the frame's width). `false` once it folds, is clipped at the cap or outgrows the box it opened to, when it puts the mock's own back. Sent each time the answer changes; a page board's stage is never sent it |
 | `diagrams` | `{ requestId, svgs }` | response to `mermaid`: one entry per requested source, in the same order — the rendered SVG as a string, or `null` for one the board could not draw |
 | `kit` | `{ faces }` | Inter, as the board's own `@font-face` rules, sent to a named round's stage when it announces itself: a sealed frame loads no font, and one message per frame is lighter than a copy in every `srcdoc` |
@@ -3133,9 +3150,9 @@ stage: a hint is composed via the same `buildHint`/`composeHint` every other cli
 `innerHTML`), and every anchor field reaches the comment form through
 `setAttribute`/`textContent`, never string-concatenated into markup.
 
-`parts` carries no text. The page's copy of a block that names parts, Show steps or graphs holds them
-as `marks` in place of its html: `{ parts, steps, graphs }`, a part or step `{ name, own, hood }` and a
-graph `{ ref, name }`, read from the stored html by `stageMarks` (`src/stage-marks.mjs`), the reader the
+`parts` carries no text. The page's copy of a block that names parts, Show steps, figures or graphs holds
+them as `marks` in place of its html: `{ parts, steps, figures, graphs }`, a part or step
+`{ name, own, hood }`, a figure or graph `{ ref, name }`, read from the stored html by `stageMarks` (`src/stage-marks.mjs`), the reader the
 store's summaries use too. The board joins the positions to those names by place
 (`joinStageMarks`), and drops the whole message when either list is not exactly as long as the stored
 one, a number is not finite or a height is under zero. A nested stage (a question's picture, a
@@ -3237,7 +3254,18 @@ page) or `verdicts` (a landing), or nothing.
 ```
 
 **A part** is any other section: `<section class="part" data-part="…">`, holding one or more
-`data-bit` elements that each open on an `<h2>`. `sub` is the quiet line under a heading.
+`data-bit` elements that each open on an `<h2>`. `sub` is the quiet line under a heading. Parts that
+follow one another belong in one `html` block: the kit closes the space between two only inside one.
+
+**Words nobody sees** go in a `spoken` span: a screen reader says them, and a comment on the element
+is named by them, so a line can carry what it answers without drawing it. Put it first, with the
+space after it inside.
+
+```html
+<ul class="picks">
+  <li><span class="spoken">Settled B2, ask 14: </span>A set-aside book is listed under its shelf.</li>
+</ul>
+```
 
 **Examples.** `cards` numbers itself. `result` carries the verdict dot: `good`, `warn`, `bad`, or none
 of them for one not shown. `proof` is what a run printed, `<b>` for what happened and `<i>` for what
@@ -3284,18 +3312,20 @@ built, side by side.
 ```
 
 **Under the hood** is the dark band. `head` sets its heading beside the `key`, whose marks are `new`,
-`changed`, `stop` and, with no class, as today. An `<h3>` that opens a step is the step's heading.
+`changed`, `removed`, `stop` and, with no class, as today. `removed` is what goes away, a dashed red
+outline on a node, a part and the key alike; `stop` is where the work refuses. An `<h3>` that opens a step is the step's heading.
 
 ```html
 <section class="hood" data-part="Under the hood" data-hood>
   <div data-bit="How it works">
     <div class="head"><div><h2>Under the hood</h2><p class="sub">One paragraph.</p></div>
-      <ul class="key"><li class="new">New</li><li class="changed">Changed</li><li>As today</li></ul></div>
+      <ul class="key"><li class="new">New</li><li class="changed">Changed</li><li class="removed">Removed</li><li>As today</li></ul></div>
     <figure class="graph" aria-label="How a loan works. The check reads the shelf first.">
       <pre class="mermaid">flowchart LR
   ask[Ana asks] --> read[Read the shelf]:::changed
   read -->|lost| aside[Set aside]:::new
-  read -->|can't tell| stop[Refuse]:::stop</pre></figure>
+  read -->|can't tell| stop[Refuse]:::stop
+  stop --> hold[Lock the shelf]:::removed</pre></figure>
     <ol class="points"><li><b>The check</b> runs before every loan.</li></ol>
   </div>
   <div data-bit="What we change"><h3>What we change</h3> … </div>
@@ -3306,21 +3336,24 @@ built, side by side.
 figure **must carry an `aria-label`**: up to its first full stop that is the graph's name in the
 outline, in the list of pictures and on a comment, and a figure without one is listed in neither and
 commented on as Graph. The rest describes
-the graph to someone who cannot see it. A node takes `:::new`, `:::changed` or `:::stop`; no
+the graph to someone who cannot see it. A node takes `:::new`, `:::changed`, `:::removed` or `:::stop`; no
 `classDef` and no `style`. Escape `&` and `<` in the source as in any HTML. Whatever direction a
 `flowchart` names, it draws left to right from 720px of page width and top to bottom under it, its
-text never under 12px: one too wide shrinks to that, then a wide page tries top to bottom, then the
-picture alone scrolls. Any other mermaid drawing keeps its own layout under the last two rules. A
-source that cannot be drawn is shown as text, with a copy button.
+text never under 12px. One with no room across at full size is laid out again with narrower labels
+and gaps and shrunk to 12px at most, which takes 7 or 8 steps across a 1000px page; a longer one
+turns top to bottom, and only then does the picture scroll. Any other mermaid drawing keeps its own
+layout, shrinks to 12px and then scrolls. A source that cannot be drawn is shown as text, with a copy
+button.
 
-**What changes, per repo.** `new` and `changed` carry their marks; a part the check found otherwise
-adds a tag.
+**What changes, per repo.** `new`, `changed` and `removed` carry their marks; a part the check found
+otherwise adds a tag.
 
 ```html
 <div class="repos">
   <div><h4>shelf-service</h4><p>Keeps the shelves</p>
     <ul class="changes"><li class="new"><b>A set-aside list</b> (<code>aside.json</code>)</li>
-      <li class="changed"><b>The loan rule</b> <em class="tag warn">Built differently</em></li></ul></div>
+      <li class="changed"><b>The loan rule</b> <em class="tag warn">Built differently</em></li>
+      <li class="removed"><b>The shelf lock</b></li></ul></div>
 </div>
 ```
 
@@ -3402,7 +3435,7 @@ page's markup. A go page or a landing keeps its questions in its flow.
   `today`. A `compare` gives one per side. A context item is named by its `title`, else a text's
   opening heading, a file's name, or its kind; an option's picture by its label. Picking an option
   shows its picture; showing a picture picks nothing. A stage fills the pane and scrolls inside.
-- **What lands on its question**: `#question:<round>:<id>`, the questions left, a Send stopped by a
+- **What lands on its question**: `#question:<round>:<id>`, a picture's address, the questions left, a Send stopped by a
   question unanswered or a comment never added, and Cmd+Enter. An amend, a reload in the same tab and
   a round arriving while a question waits or holds an answer keep the question on screen.
 

@@ -14,9 +14,9 @@ const NAMES_SOMETHING = /data-(?:part|bit)|<figure|mermaid/i;
 /** `{ parts, steps, figures, graphs }`, each in document order. A part (`data-part`) and a
  * step (`data-bit`) are `{ name, own, hood }`, the flags whether it sits in a `data-own` or
  * `data-hood` element, itself included; one with an empty name is left out, as the stage's
- * own script leaves it out of the positions. `figures` are the names of the figures that
- * have one. A graph is `{ ref, name }`: the anchor path of each `<pre class="mermaid">`, and
- * its figure's name or 'Graph'. A stage naming nothing is told apart by a plain search,
+ * own script leaves it out of the positions. A figure and a graph are `{ ref, name }`: the
+ * anchor path and name of each figure that has one, and the anchor path of each
+ * `<pre class="mermaid">` with its figure's name or 'Graph'. A stage naming nothing is told apart by a plain search,
  * since one can run to megabytes of inlined images. */
 export function stageMarks(html) {
   const marks = { parts: [], steps: [], figures: [], graphs: [] };
@@ -34,7 +34,7 @@ export function stageMarks(html) {
     if (part) marks.parts.push({ name: part, own, hood });
     if (step) marks.steps.push({ name: step, own, hood });
     const figure = node.tag === 'figure' ? figureName(node) : at.figure;
-    if (node.tag === 'figure' && figure) marks.figures.push(figure);
+    if (node.tag === 'figure' && figure) marks.figures.push({ ref: stepsToPath(path), name: figure });
     if (node.tag === 'pre' && node.cls && node.cls.includes('mermaid')) marks.graphs.push({ ref: stepsToPath(path), name: figure || 'Graph' });
     for (let i = node.children.length - 1; i >= 0; i--) open.push({ node: node.children[i], path: [...path, i + 1], own, hood, figure });
   }

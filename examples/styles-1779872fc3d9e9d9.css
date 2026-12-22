@@ -1490,12 +1490,14 @@ body:not(.page-board) .round:not(.round-named) > .block[data-unboxed] { margin-b
 .strip-viewing .stage-fold { display: none; }
 .strip-viewing:focus { outline: none; }
 /* The controls stay in the window while any of the strip is: they stick just under the
-   header, over the screen, and leave with the strip's own end. Their background is the
-   page's, since a screen passes behind them. */
+   header, over the screen, and leave with the strip's own end. They wear the page's
+   background only while a screen passes behind them (src/ui.mjs's groundStripBars): at rest
+   it would cut a flat box out of the light at the top of the page. */
 .strip-bar { display: none; }
 .strip-viewing .strip-bar { display: flex; align-items: center; gap: var(--space-4);
   position: sticky; top: calc(var(--head-clear) - 6px + env(safe-area-inset-top, 0px)); z-index: 5;
-  margin-bottom: var(--space-2); padding: var(--space-2) 0; background: var(--bg); }
+  margin-bottom: var(--space-2); padding: var(--space-2) 0; }
+.strip-over .strip-bar { background: var(--bg); }
 .strip-nav { flex: none; display: flex; align-items: center; gap: var(--space-2); }
 .strip-step { width: 36px; height: 36px; padding: 0; display: inline-flex; align-items: center; justify-content: center;
   border: 1px solid var(--hairline); border-radius: var(--r-sm); background: var(--panel); color: var(--ink);
@@ -3099,7 +3101,7 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
 .front-phase small { margin-top: 2px; font-size: 13px; font-weight: 500; color: var(--muted); }
 .front-phase [data-mark="to-come"] b { font-weight: 500; color: var(--muted); }
 
-.front-plan { --bg: #0f2440; --ink: #f2f7ff; --ink-2: #c6d5eb; --muted: #9ab1d0; --accent: #7fd8f7; --accent-ink: #062030; --warning: #ffd078; --node: #24456d; --node-changed: #17395c; --node-stop: #33383f; --node-line: #7ba3d4; --grid-line: rgba(160, 200, 255, 0.06); }
+.front-plan { --bg: #0f2440; --ink: #f2f7ff; --ink-2: #c6d5eb; --muted: #9ab1d0; --accent: #7fd8f7; --accent-ink: #062030; --warning: #ffd078; --critical: #ffa3a5; --node: #24456d; --node-changed: #17395c; --node-stop: #33383f; --node-line: #7ba3d4; --grid-line: rgba(160, 200, 255, 0.06); }
 .front-plan { padding: 26px 30px 30px; border-radius: 20px; color: var(--ink); background-color: var(--bg);
   background-image: linear-gradient(var(--grid-line) 1px, transparent 1px), linear-gradient(90deg, var(--grid-line) 1px, transparent 1px); background-size: 28px 28px; }
 .front-plan-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 24px; }
@@ -3114,11 +3116,14 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
 .front-graph svg { display: block; height: auto; margin: 0 auto; font-family: Inter, system-ui, sans-serif; }
 .front-graph :is(.nodeLabel, .edgeLabel, foreignObject div) { font: 500 16px/1.35 Inter, system-ui, sans-serif !important; }
 .front-graph foreignObject { overflow: visible; }
+/* measured outside its place, in the engine's own holder: a node widens for a long word */
+:is(.front-graph, [id^="dfront-graph"]) foreignObject div[style*="break-spaces"] { max-width: none !important; }
 .front-graph foreignObject p { margin: 0; font-size: inherit; line-height: inherit; color: inherit; }
 .front-graph .node rect { rx: 13px; ry: 13px; }
 .front-graph .node.new :is(rect, polygon, path, circle) { fill: var(--accent) !important; stroke: var(--accent) !important; }
 .front-graph .node.new :is(.nodeLabel, .nodeLabel p) { color: var(--accent-ink) !important; font-weight: 600 !important; }
 .front-graph .node.changed :is(rect, polygon, path, circle) { fill: var(--node-changed) !important; stroke: var(--accent) !important; }
+.front-graph .node.removed :is(rect, polygon, path, circle) { fill: var(--bg) !important; stroke: var(--critical) !important; stroke-width: 2px !important; stroke-dasharray: 7 5 !important; }
 .front-graph .node.stop :is(rect, polygon, path, circle) { fill: var(--node-stop) !important; stroke: var(--warning) !important; }
 .front-graph :is(.flowchart-link, .edgePaths path) { stroke-width: 2px !important; }
 

@@ -52,7 +52,8 @@ function portPair(worker) {
 /** One browser's SharedWorkers: `new SharedWorker(url, { name })` connects to the running
  * worker of that URL and name, else starts the worker source afresh, or, once the check
  * sets `gone` (a daemon update took the script's URL away), fires 'error' at the
- * SharedWorker a moment later and starts nothing, as Chrome does on a 404. Each worker's
+ * SharedWorker a moment later and starts nothing, as Chrome does on a 404, or with `gone`
+ * 'silent' fires nothing, as Chrome does with some of them. Each worker's
  * EventSource is a stand-in the check opens (`openStream`), its fetch answers every
  * `watch` with a new Watcher id, and the board's version where the check sets `version`,
  * a function, sending first the `watcher` frame naming the tab down the stream, as the
@@ -94,7 +95,7 @@ function browser() {
       this.addEventListener = (name, fn) => { if (name === 'error') errorListeners.push(fn); };
       this.onerror = null;
       this.port = portPair({ ended: true }).tabEnd;
-      setImmediate(() => {
+      if (b.gone !== 'silent') setImmediate(() => {
         const ev = { type: 'error' };
         if (this.onerror) this.onerror(ev);
         errorListeners.forEach(fn => fn(ev));
@@ -222,6 +223,7 @@ await check('a tab whose worker ended opens a fresh one at its second beat, says
   assert.equal(b.started[1].hellos.length, 1, 'the tab never said hello to the fresh worker');
   b.started[1].openStream('stream-2');
   await settle();
+  t.runTimers();
   assert.deepEqual(t.heard, ['open', 'watcher', 'open', 'watcher']);
 });
 
@@ -239,15 +241,16 @@ await check('a tab shown again finds its ended worker without waiting for its ne
   assert.deepEqual(t.heard, ['open', 'watcher', 'open', 'watcher']);
 });
 
-await check('a tab whose worker ended after a daemon update took its script away opens a stream of its own, hears open and watcher there to re-read the board, and stops asking for the script', async () => {
+for (const [gone, how] of [['said', 'the browser says so'], ['silent', 'the browser says nothing']]) await check(`a tab whose worker ended after a daemon update took its script away, and ${how}, opens a stream of its own, hears open and watcher there to re-read the board, and stops asking for the script`, async () => {
   const own = ownStreams();
   const { b, t } = await registeredTab(own.EventSource);
-  b.gone = true;
+  b.gone = gone;
   b.started[0].ended = true;
   t.beat();
   await settle();
   t.beat();
   await settle();
+  if (gone === 'silent') t.runTimers();
   assert.deepEqual(own.opened, ['/api/board/b_board/events?stages=held'], 'the tab never opened a stream of its own');
   own.emit('open');
   own.emit('watcher');

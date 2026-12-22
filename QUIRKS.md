@@ -2775,6 +2775,12 @@ Traps that have bitten once. A second bite moves the entry up into the section i
   `if (readonly) return;` (2026-11-16, the saved mock's read of the diagram library). A new read,
   or a renamed argument, fails it until the count, the comment and the guard row there say what
   it is.
+- **An inner pane loses its place when its frame changes size, and a hidden frame hears of it
+  late.** Chrome keeps what stands at a page's top through a reflow (scroll anchoring), but not in a
+  pane whose own height is in viewport units: a mock with a `100vh` pane came back from full size
+  109px off (Chrome, 1288px). The stage script keeps the place itself (`holdPlace`, `src/render.mjs`).
+  And a sandboxed frame under `visibility: hidden` takes its new size only once it is shown, so a
+  check waits for `innerWidth` inside it before it reads a place.
 - **A lens closed and opened again in one breath is torn down by its own late `close`.** A
   dialog's `close` event lands a task after `close()`, and the stage lens tears down on it
   (`wireStageLensChrome`), whatever is open by then. A check that presses close and at once pulls
