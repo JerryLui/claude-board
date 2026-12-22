@@ -260,11 +260,15 @@ round's icon on a Page board, the theme control and the state label, in that ord
 centred band. Also names the unanswered-count chip elsewhere in this codebase, a collision left
 unresolved. _Avoid_: capsule, chip, bar, collapse, minimize, shrink.
 
-**Lens**: the full-viewport surface a stage or a diagram opens into, reached only by its
+**Lens**: the full-viewport surface a stage or a diagram that stands alone opens into, reached only by its
 Pull-out. _Avoid_: overlay, modal, lightbox.
 
+**Full size**: a question's Pictures, or a Strip's Shots, over the whole window, one at a time, with
+the names of the others, the parts of the one in view, Pick and comments. The same elements as on the
+page, never a copy. _Avoid_: lens, lightbox, viewer.
+
 **Pull-out**: the always-visible control in the top-right corner of a Stage or a diagram, the
-one way into the Lens. _Avoid_: expand pill, expand button, pop-out, corner button.
+one way into the Lens, and on a Shot into the Strip's Full size. _Avoid_: expand pill, expand button, pop-out, corner button.
 
 **Packet**: what `ask` returns when a round closes — the round's answers, its comments, and a
 status. _Avoid_: response, result, reply.

@@ -4093,10 +4093,13 @@ check('every ui.mjs listener that mutates answer/comment state or submits guards
   // the listeners that reach it must still be as inert in readonly as the ones
   // that write selections/notes/deferred directly.
   const mutators = bodies.filter(b => /selections\[|notes\[|deferred\[|pendingComments\.push|fetch\(|submitBoard\(|pressWayOut\(|settleRank\(|moveRankRow\(/.test(b));
-  assert.ok(mutators.length >= 10, `expected at least 10 mutating/submitting listeners, found ${mutators.length}`);
+  assert.ok(mutators.length >= 9, `expected at least 9 mutating/submitting listeners, found ${mutators.length}`);
   for (const b of mutators) {
     assert.ok(/\breadonly\b/.test(b), `listener mutates state without checking readonly:\n${b}`);
   }
+  // A pick is made by an option's own press and by full size's, so it guards in the one
+  // function both call.
+  for (const pick of ['selectSingle', 'toggleMulti', 'selectVariant']) assert.match(namedFunctionBody(ui, pick), /^\s*if \(readonly \|\| commentMode/);
   // ...and the shared submit path guards on its own account too, so a future
   // caller that forgets can't post from a read-only page.
   const submitBody = namedFunctionBody(ui, 'submitBoard');
@@ -7561,7 +7564,7 @@ function stripJsComments(src) {
 }
 
 check('every class the stylesheet rules on is a class something actually emits', () => {
-  const emitters = ['src/render.mjs', 'src/copy.mjs', 'src/ui.mjs', 'src/indexpage.mjs', 'src/boards-list.mjs', 'src/topbar.mjs', 'src/markdown.mjs', 'src/theme.mjs', 'src/pomodoro-widget.mjs', 'src/track-bar.mjs', 'src/mission-facts.mjs', 'src/front-page.mjs', 'src/flow.mjs', 'src/outline.mjs', 'src/show.mjs', 'src/question-page.mjs']
+  const emitters = ['src/render.mjs', 'src/copy.mjs', 'src/ui.mjs', 'src/indexpage.mjs', 'src/boards-list.mjs', 'src/topbar.mjs', 'src/markdown.mjs', 'src/theme.mjs', 'src/pomodoro-widget.mjs', 'src/track-bar.mjs', 'src/mission-facts.mjs', 'src/front-page.mjs', 'src/flow.mjs', 'src/outline.mjs', 'src/show.mjs', 'src/full-size.mjs', 'src/question-page.mjs']
     .map(f => stripJsComments(readFileSync(path.join(repoRoot, f), 'utf8'))).join('\n');
   const ruled = new Set();
   for (const m of styles.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/\.([a-zA-Z][\w-]*)/g)) ruled.add(m[1]);

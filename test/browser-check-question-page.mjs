@@ -4,10 +4,10 @@
 // stands over them and Send stays on screen. Nothing scrolls sideways, every text of the page
 // clears 4.5:1 on what is drawn under it, a phone's targets are 44px, and a picture not on
 // screen is laid out at the size it is shown at. The outline opens shrunk and the reader's own
-// choice is kept; a diagram and a mock open at full size and hand the page back; and a Send
-// goes back through the tab's own history of views. Layout, a real page load and a real
-// `pagehide` are what the DOM stand-in has none of (QUIRKS.md "The DOM stand-in's ceilings"):
-// test/check-question-page.mjs holds which round, which question and which picture.
+// choice is kept; and a Send goes back through the tab's own history of views. Layout, a real
+// page load and a real `pagehide` are what the DOM stand-in has none of (QUIRKS.md "The DOM
+// stand-in's ceilings"): test/check-question-page.mjs holds which round, which question and
+// which picture, and test/browser-check-full-size.mjs full size.
 //
 // NOT wired into test/run.mjs's `checks` array, on purpose: that suite has to pass on a
 // machine with no Chrome installed. Run this one by hand, with CLAUDE_BOARD_QUESTION_KEEP set
@@ -148,23 +148,6 @@ async function main() {
           const served = await (await fetch(`${origin}/b/${boardId}`, { headers: { [SECRET_HEADER]: daemon.secret } })).text();
           assert.match(served, /<html[^>]*data-outline="slim"/);
           assert.equal(await tab.evalPage(`localStorage.getItem('cb-outline')`), null);
-        } finally { await tab.close(); }
-      });
-
-      await row('a mock and a diagram open at full size from the pane, the diagram drawn while it was off screen, and closing comes back to the same question and picture', async () => {
-        const tab = await open(`${origin}/b/${boardId}`, { width: 1288, height: 900, theme: 'dark' });
-        try {
-          await press(tab, '.ask-step', 1);
-          await tab.until(`!!document.querySelector('.is-asked .ask-picture:not(.is-shown) pre.mermaid svg')`, 'the diagram drawn off screen');
-          for (const [n, lens] of [[1, '.stage-lens'], [2, '.diagram-lens']]) {
-            await press(tab, '.is-asked .ask-tab', n);
-            await press(tab, '.is-asked .ask-full');
-            assert.equal(await tab.evalPage(`document.querySelector('${lens}').open`), true, lens);
-            await keep(tab, `full-${n}`);
-            await press(tab, `${lens} [data-lens="close"]`);
-            assert.deepEqual(await tab.evalPage(`[document.querySelector('${lens}').open, document.querySelector('.is-asked .question-prompt').textContent, document.querySelector('.is-asked .ask-tab[aria-current]').textContent]`),
-              [false, BLOCKS[1].prompt, BLOCKS[1].options[n].label]);
-          }
         } finally { await tab.close(); }
       });
 

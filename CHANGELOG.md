@@ -31,6 +31,8 @@
 - **Show (ADR 179)**: a button on a go page and a landing that puts one part at a time on the whole
   screen for a colleague, leaving out the questions and what only you can clear. The arrow keys step,
   `T` adds how it is built, Escape goes back.
+- **Full size (ADR 181)**: a question's pictures, or a strip's screens, open together over the whole
+  window, with their names, their parts, Pick and comments; Escape returns to the same place.
 - **Boards lists every mission, finished ones too (ADR 178)**, a line each, then the boards of no
   mission, and its search finds a mission, a go page or a landing by name. `GET /api/search` answers
   the kinds `go`, `landing`, `round` and `comment` too.

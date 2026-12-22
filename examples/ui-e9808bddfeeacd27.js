@@ -1680,7 +1680,10 @@
   }
   var parts = join(marks.parts, message.parts);
   var steps = join(marks.steps, message.steps);
-  return parts && steps ? { parts: parts, steps: steps } : null;
+  if (!parts || !steps) return null;
+  var joined = { parts: parts, steps: steps };
+  if (marks.headings) joined.headings = join(marks.headings.map(function (name) { return { name: name, own: false, hood: false }; }), message.headings) || [];
+  return joined;
 };
   var stageMarksOf = function stageMarksOf(blocks, id) {
   var found = null;
@@ -2434,6 +2437,7 @@
   function handleStageScroll(data, frame, blockId, layer) {
     frame.__cbStageTop = data.top;
     refreshStageChrome();
+    full.placed();
     if (!blockId || !layer || !isWiredStage(frame)) return;
     if (!domPinCommentsFor(blockId).length) return;
     requestStagePositions(frame, blockId, layer);
@@ -3355,9 +3359,12 @@
     pct.textContent = '100%';
     bar.appendChild(title);
     bar.appendChild(hint);
-    bar.appendChild(pct);
-    bar.appendChild(lensButton('fit', 'fit'));
-    bar.appendChild(lensButton('one', '1:1'));
+    var tools = document.createElement('span');
+    tools.className = 'lens-tools';
+    tools.appendChild(pct);
+    tools.appendChild(lensButton('fit', 'fit'));
+    tools.appendChild(lensButton('one', '1:1'));
+    bar.appendChild(tools);
     bar.appendChild(lensButton('download', 'download'));
     bar.appendChild(lensButton('close', 'close'));
 
@@ -3384,7 +3391,7 @@
     dlg.appendChild(stage);
     document.body.appendChild(dlg);
 
-    lens = { dlg: dlg, bar: bar, hint: hint, pct: pct, formHost: formHost, stage: stage,
+    lens = { dlg: dlg, bar: bar, tools: tools, hint: hint, pct: pct, formHost: formHost, stage: stage,
       canvas: canvas, layer: layer, slots: [], open: false,
       blockId: null, section: null, svg: null, clone: null, size: { w: 1, h: 1 } };
     wireLensChrome();
@@ -3503,7 +3510,10 @@
     lens.slots = [];
   }
 
-  function lensOpen(section, blockId, svg) {
+  /** 'over' is the '.stage-wrap' the diagram stands in at full size (src/full-size.mjs): the
+   * canvas goes over the diagram there, beside the block's own comment form, and no dialog
+   * opens. */
+  function lensOpen(section, blockId, svg, over) {
     if (!svg || !svg.cloneNode) return;
     var l = buildLens();
     // Already open: refuse rather than re-enter. A modal <dialog> makes the rest
@@ -3537,6 +3547,12 @@
     l.clone = clone;
     l.size = { w: w, h: h };
     l.open = true;
+    if (over) {
+      over.appendChild(l.stage);
+      lensDoFit();
+      renderLensPins();
+      return;
+    }
     // Under readonly there is no comment gesture to host a form for, and every
     // input on the page is hard-disabled anyway -- so nothing is moved, and the
     // archive's lens is exactly what the spec asks for: pan and zoom, nothing else.
@@ -3549,6 +3565,18 @@
     lensUpdateHint();
     lensDoFit();
     renderLensPins();
+  }
+
+  /** Puts the zoom and pan over the drawn diagram of 'block', where it stands at full size, and
+   * answers their controls; with no block takes them away. Called again for the diagram they
+   * are on, it leaves the reader's view alone. */
+  function diagramAtFullSize(block) {
+    var svg = block && block.querySelector('pre.mermaid svg');
+    if (svg && lens && lens.open && lens.section === block && lens.svg === svg) return lens.tools;
+    lensClose();
+    if (!svg) return null;
+    lensOpen(block, block.getAttribute('data-block-id'), svg, svg.closest('.stage-wrap'));
+    return lens.tools;
   }
 
   /** A theme change re-renders every inline diagram (runMermaidRedrawPass,
@@ -3603,6 +3631,10 @@
   function lensTeardown() {
     if (!lens || !lens.open) return;
     lens.open = false;
+    if (lens.stage.parentElement !== lens.dlg) {
+      lens.dlg.appendChild(lens.stage);
+      lens.bar.insertBefore(lens.tools, lens.bar.querySelector('[data-lens="download"]'));
+    }
     lensReturnAdopted();
     lens.dlg.removeAttribute('open');
     lens.canvas.innerHTML = '';
@@ -4107,7 +4139,7 @@
     var l = stageLens;
     l.actions.innerHTML = '';
     l.card = null;
-    var card = section.closest ? section.closest('.choice-variant') || optionOfPicture(section) : null;
+    var card = section.closest ? section.closest('.choice-variant') : null;
     if (!card || readonly) return;
     l.card = card;
     var pick = document.createElement('button');
@@ -4124,8 +4156,7 @@
       // selectVariant re-applies all three guards above on its own -- this
       // control is a caller, never an authority -- so a pick it refuses records
       // nothing and simply closes the lens.
-      if (l.card && l.card.classList.contains('choice-variant')) selectVariant(l.card);
-      else if (l.card) selectSingle(l.card);
+      if (l.card) selectVariant(l.card);
       stageLensClose();
     });
     l.actions.appendChild(pick);
@@ -4235,6 +4266,9 @@
       // keeps this stage's frame puts the push's control into the live block and
       // drops the block it came in (swapKeepingStages).
       var block = btn.closest('.html-block') || section;
+      // A strip's screens are at full size together, each one the way to the next.
+      var strip = block.closest('.strip-block');
+      if (strip) { full.open(strip, btn, block); return; }
       stageLensOpen(block, block.getAttribute('data-block-id'), btn);
     });
   }
@@ -4448,6 +4482,7 @@
     // node hover/cursor affordance (src/styles.mjs's .lens-canvas rules), so the
     // only thing it needs told directly is what its hint line should now say.
     lensUpdateHint();
+    if (full) full.draw();
     // Every wired html stage is told the CURRENT state on every toggle, on or
     // off: a stage's own hover/click lives in a separate document that a
     // page-level 'body.comment-mode' class cannot reach into (QUIRKS.md "Two
@@ -4755,7 +4790,7 @@
     reportActivity(card);
   }
 
-  /** Picks the option 'btn' stands for, on its own press or the lens's. Comment mode's
+  /** Picks the option 'btn' stands for, on its own press or full size's. Comment mode's
    * click-to-anchor listener owns a click made while it is on, and the Notice says why
    * nothing was picked. */
   function selectSingle(btn) {
@@ -4770,6 +4805,24 @@
       b.classList.toggle('selected', b === btn);
     });
     drafts.keep('pick', qid, choice);
+    updateQuestionsLeftPill();
+    reportActivity(btn);
+  }
+
+  /** The same for an option of a question that takes several: picks it, or takes it back. */
+  function toggleMulti(btn) {
+    if (readonly || commentMode) {
+      if (commentMode && !readonly) raiseLockedNotice();
+      return;
+    }
+    var qid = btn.getAttribute('data-question-id');
+    var choice = btn.getAttribute('data-choice');
+    var arr = Array.isArray(selections[qid]) ? selections[qid].slice() : [];
+    var idx = arr.indexOf(choice);
+    if (idx === -1) arr.push(choice); else arr.splice(idx, 1);
+    selections[qid] = arr;
+    btn.classList.toggle('selected', idx === -1);
+    drafts.keep('pick', qid, arr);
     updateQuestionsLeftPill();
     reportActivity(btn);
   }
@@ -5273,6 +5326,366 @@
     left: function () { outline.placed(); },
   });
 
+  // Full size (src/full-size.mjs): a question's pictures or a strip's screens over the window.
+  var full = (function fullSizeClient(page) {
+  var HOLD_MS = 1500, JUMP_MS = 900, NEAR = 60, AIR = 12;
+  var st = null, bars = null, held = null;
+
+  function all(sel, from) { return [].slice.call(from.querySelectorAll(sel)); }
+  function isStrip(host) { return host.classList.contains('strip-block'); }
+  function hostNow() { return page.block(st.id); }
+  function bodyOf(host) { return host.querySelector(isStrip(host) ? '.strip-row' : '.ask-pictures'); }
+  function textOf(el) { return el ? el.textContent.replace(/\s+/g, ' ').trim() : ''; }
+
+  /** What there is to look at, in order: `{ name, el }`. */
+  function picturesOf(host) {
+    var strip = isStrip(host);
+    return all(strip ? '.strip-shot' : '.ask-picture', bodyOf(host)).map(function (el, i) {
+      return { name: textOf(el.querySelector(strip ? '.strip-shot-title' : '.ask-picture-name')) || 'Screen ' + (i + 1), el: el };
+    });
+  }
+  function atOf(host) {
+    if (isStrip(host)) return page.strip.at(host);
+    var on = 0;
+    picturesOf(host).forEach(function (p, i) { if (p.el.classList.contains('is-shown')) on = i; });
+    return on;
+  }
+  function inView(host) { return picturesOf(host)[atOf(host)].el; }
+
+  /** The block a picture is, when it is a mock or a diagram; null for text, code, an image and
+   * a question. */
+  function drawnIn(el) { return el.querySelector('.question-block') ? null : el.querySelector('.html-block, .mermaid-block'); }
+  function frameOf(el) { var block = drawnIn(el); return block ? block.querySelector('iframe.html-stage') : null; }
+  /** What scrolls the picture `el`, null for a mock beside a question, which scrolls itself. */
+  function scrollerOf(host, el) { return isStrip(host) ? bodyOf(host) : frameOf(el) ? null : el; }
+
+  /** The parts of the picture `el`: `{ name, top }`, `top` how far under the top of what is in
+   * view each stands. A mock names its own (src/stage-marks.mjs), by its headings where it
+   * marks none; any other picture has the headings of its text. */
+  function partsOf(host, el) {
+    var frame = frameOf(el), scroller = scrollerOf(host, el);
+    if (!frame) {
+      return drawnIn(el) ? [] : all('h1, h2, h3', el).filter(textOf).map(function (h) {
+        return { name: textOf(h), top: h.getBoundingClientRect().top - scroller.getBoundingClientRect().top };
+      });
+    }
+    var said = frame.__cbStageParts || { parts: [] };
+    var of = said.parts.length ? 'parts' : 'headings';
+    var from = scroller ? frame.getBoundingClientRect().top - scroller.getBoundingClientRect().top : -(frame.__cbStageTop || 0);
+    return (said[of] || []).map(function (p, i) { return { name: p.name, top: from + p.top, seen: p.height > 0, of: of, at: i }; })
+      .filter(function (p) { return p.seen; });
+  }
+  /** The part the reader stands in: the last one gone to, until they scroll on their own, and
+   * the first at the very top, however close the second stands to it. */
+  function partAt(host, el, parts) {
+    if (st.part !== null && Date.now() < st.partUntil) return Math.min(st.part, parts.length - 1);
+    var scroller = scrollerOf(host, el), on = 0;
+    if ((scroller ? scroller.scrollTop : frameOf(el).__cbStageTop) > 0) parts.forEach(function (p, i) { if (p.top <= NEAR) on = i; });
+    st.part = on;
+    return on;
+  }
+
+  function goToPart(i) {
+    var host = hostNow(), el = inView(host), part = partsOf(host, el)[i];
+    if (!part) return;
+    st.part = i;
+    st.moved = true;
+    st.partUntil = Date.now() + JUMP_MS;
+    held = null;
+    var scroller = scrollerOf(host, el);
+    if (scroller) scroller.scrollTo({ top: scroller.scrollTop + part.top - AIR, behavior: 'smooth' });
+    else page.post(frameOf(el), { type: 'part', of: part.of, at: part.at });
+    drawParts();
+  }
+
+  /** Makes `row` hold one button per name, the one at `at` the current one, and in sight. */
+  function drawRow(row, names, at, attr) {
+    while (row.children.length > names.length) row.children[row.children.length - 1].remove();
+    while (row.children.length < names.length) {
+      var made = document.createElement('button');
+      made.type = 'button';
+      row.appendChild(made);
+    }
+    names.forEach(function (name, i) {
+      var button = row.children[i];
+      if (button.textContent !== name) button.textContent = name;
+      button.title = name;
+      button.setAttribute(attr, String(i));
+      if (i === at) button.setAttribute('aria-current', 'true'); else button.removeAttribute('aria-current');
+    });
+    var on = row.children[at];
+    if (!on) return;
+    var r = row.getBoundingClientRect(), b = on.getBoundingClientRect();
+    if (b.left < r.left) row.scrollLeft -= r.left - b.left; else if (b.right > r.right) row.scrollLeft += b.right - r.right;
+    if (b.top < r.top) row.scrollTop -= r.top - b.top; else if (b.bottom > r.bottom) row.scrollTop += b.bottom - r.bottom;
+  }
+
+  function drawParts() {
+    var host = hostNow(), el = inView(host), parts = partsOf(host, el);
+    var many = parts.length > 1;
+    document.body.classList.toggle('fs-has-parts', many);
+    drawRow(bars.querySelector('.fs-parts'), many ? parts.map(function (p) { return p.name; }) : [], many ? partAt(host, el, parts) : -1, 'data-fs-part');
+  }
+
+  function act(name) { return bars.querySelector('[data-fs="' + name + '"]'); }
+
+  function draw() {
+    if (!st) return;
+    var host = hostNow(), pictures = picturesOf(host), at = atOf(host), el = pictures[at].el, block = drawnIn(el);
+    var title = textOf(host.querySelector(isStrip(host) ? '.card-title' : '.question-prompt')) || 'The screens';
+    act('back').querySelector('span').textContent = title;
+    act('back').setAttribute('aria-label', 'Back to ' + title);
+    drawRow(bars.querySelector('.fs-names'), pictures.map(function (p) { return p.name; }), at, 'data-fs-picture');
+    var before = isStrip(host) && el.querySelector('.strip-before');
+    act('before').hidden = !before;
+    if (before) act('before').setAttribute('aria-expanded', before.open ? 'true' : 'false');
+    act('comment').hidden = !page.comments.can();
+    act('comment').setAttribute('aria-pressed', page.comments.on() ? 'true' : 'false');
+    act('download').hidden = !block || !page.download;
+    var option = page.option(el), pick = act('pick');
+    pick.hidden = !option || option.disabled;
+    if (!pick.hidden) {
+      var picked = option.classList.contains('selected');
+      pick.querySelector('span').textContent = (!picked ? 'Pick ' : option.classList.contains('choice-multi') ? 'Unpick ' : 'Picked ') + option.getAttribute('data-choice');
+      pick.disabled = page.comments.on();
+      pick.title = pick.disabled ? 'Comment mode is on, answers locked' : '';
+    }
+    var said = (at + 1) + ' of ' + pictures.length + ': ' + pictures[at].name;
+    if (bars.querySelector('.fs-said').textContent !== said) bars.querySelector('.fs-said').textContent = said;
+    drawParts();
+  }
+
+  /** Puts the picture in view on the whole window, in whatever elements the page has now. */
+  function mount() {
+    var host = hostNow(), body = bodyOf(host), el = inView(host), frame = frameOf(el);
+    all('.fs-on', document).forEach(function (old) { if (old !== body) lower(old); });
+    if (!body.classList.contains('fs-on')) {
+      if (isStrip(host)) host.style.minHeight = host.getBoundingClientRect().height + 'px';
+      body.classList.add('fs-on');
+      body.setAttribute('popover', 'manual');
+      if (body.showPopover) body.showPopover();
+      body.addEventListener('scroll', placed, true);
+    }
+    var zoom = bars.querySelector('.fs-zoom'), block = drawnIn(el);
+    var controls = page.diagram(block && block.querySelector('pre.mermaid svg') ? block : null);
+    if (controls && controls.parentElement !== zoom) zoom.appendChild(controls);
+    if (frame) page.post(frame, { type: 'full', on: true });
+  }
+  function lower(body) {
+    body.removeEventListener('scroll', placed, true);
+    body.classList.remove('fs-on');
+    body.removeAttribute('popover');
+    if (body.parentElement) body.parentElement.style.minHeight = '';
+  }
+
+  // The keys are heard wherever the focus is: a mock hands over the ones pressed in it. The
+  // picture has it, so Space and Page Down scroll it.
+  function focusPicture() {
+    var host = hostNow(), el = inView(host), frame = frameOf(el);
+    var to = frame && page.wired(frame) ? frame : scrollerOf(host, el) || el;
+    if (to !== frame && !to.hasAttribute('tabindex')) to.setAttribute('tabindex', '-1');
+    to.focus({ preventScroll: true });
+  }
+
+  /** A strip's screens take another height when their width changes, a moment later, so a place
+   * in one is held for a while by `stand`, or until the reader moves. */
+  function hold(stand) {
+    var mine = held = {}, until = Date.now() + HOLD_MS;
+    (function again() {
+      if (held !== mine) return;
+      stand();
+      if (typeof requestAnimationFrame === 'function' && Date.now() < until) requestAnimationFrame(again);
+    })();
+  }
+  ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach(function (name) {
+    window.addEventListener(name, function () { held = null; if (st) st.partUntil = 0; }, { capture: true, passive: true });
+  });
+  /** How far into the screen `el` the point `y` of the window is, 0 to 1. */
+  function share(el, y) {
+    var box = el.getBoundingClientRect();
+    return box.height > 0 ? Math.max(0, Math.min(1, (y - box.top) / box.height)) : 0;
+  }
+
+  function see(i) {
+    var host = hostNow(), pictures = picturesOf(host);
+    if (i === atOf(host) || !pictures[i]) return;
+    held = null;
+    st.part = null;
+    if (page.download) page.download(act('download'), null);
+    if (isStrip(host)) { page.strip.show(host, i); bodyOf(host).scrollTop = 0; } else page.see(host, pictures[i].el);
+    mount();
+    draw();
+  }
+
+  function open(host, btn, el) {
+    if (st || page.blocked() || !bodyOf(host) || !picturesOf(host).length) return;
+    var strip = isStrip(host), shot = inView(host);
+    var share0 = strip ? share(shot, page.strip.clear(host)) : 0;
+    st = { id: host.getAttribute('data-block-id'), round: page.round(), y: window.pageYOffset || 0, btn: strip ? null : btn,
+      part: null, partUntil: 0, shot: strip ? atOf(host) : 0, moved: false };
+    bars = document.createElement('div');
+    bars.className = 'fs-bars';
+    bars.innerHTML = page.bars;
+    bars.addEventListener('click', onBars);
+    document.body.appendChild(bars);
+    document.body.classList.add('full-size');
+    mount();
+    draw();
+    focusPicture();
+    page.placed(host);
+    if (!strip) return;
+    var body = bodyOf(host), before = el && el.closest('.strip-before');
+    hold(function () {
+      body.scrollTop = before ? body.scrollTop + before.getBoundingClientRect().top - body.getBoundingClientRect().top - AIR
+        : share0 * shot.getBoundingClientRect().height;
+    });
+  }
+
+  function leave() {
+    var was = st, host = hostNow();
+    var strip = !!host && isStrip(host), shot = strip ? inView(host) : null;
+    var body = host && bodyOf(host);
+    var place = strip ? share(shot, body.getBoundingClientRect().top) : 0;
+    var frame = host && inView(host) ? frameOf(inView(host)) : null;
+    page.diagram(null);
+    st = null;
+    held = null;
+    bars.remove();
+    bars = null;
+    document.body.classList.remove('full-size');
+    document.body.classList.remove('fs-has-parts');
+    all('.fs-on', document).forEach(lower);
+    if (host) all('iframe.html-stage', body).forEach(function (f) { page.post(f, { type: 'full', on: false }); });
+    if (frame) page.post(frame, { type: 'height' });
+    if (page.round() !== was.round) return;
+    if (host) page.placed(host);
+    var back = strip && (was.moved || atOf(host) !== was.shot);
+    hold(function () {
+      if (typeof window.scrollTo !== 'function') return;
+      var y = was.y;
+      if (back) {
+        var box = shot.getBoundingClientRect();
+        y = (window.pageYOffset || 0) + box.top + place * box.height - page.strip.clear(host);
+      }
+      if (Math.abs((window.pageYOffset || 0) - y) >= 1) window.scrollTo({ top: Math.max(0, y), left: 0, behavior: 'instant' });
+    });
+    var to = host && (strip ? host : host.querySelector('.ask-full'));
+    if (to) to.focus({ preventScroll: true });
+  }
+
+  function press(key) {
+    var host = hostNow(), count = picturesOf(host).length;
+    if (key === 'Escape') { leave(); return true; }
+    if (key === 'ArrowLeft' || key === 'ArrowRight') {
+      see((atOf(host) + (key === 'ArrowLeft' ? count - 1 : 1)) % count);
+      focusPicture();
+      return true;
+    }
+    if (key !== 'ArrowUp' && key !== 'ArrowDown') return false;
+    var parts = partsOf(host, inView(host));
+    if (parts.length < 2) return false;
+    goToPart(Math.max(0, Math.min(parts.length - 1, (st.part || 0) + (key === 'ArrowUp' ? -1 : 1))));
+    return true;
+  }
+
+  function onBars(ev) {
+    var button = ev.target && ev.target.closest ? ev.target.closest('button') : null;
+    if (!button || button.disabled) return;
+    var host = hostNow(), el = inView(host), name = button.getAttribute('data-fs');
+    if (button.hasAttribute('data-fs-picture')) see(Number(button.getAttribute('data-fs-picture')));
+    else if (button.hasAttribute('data-fs-part')) goToPart(Number(button.getAttribute('data-fs-part')));
+    else if (name === 'back') { leave(); return; }
+    else if (name === 'pick') { page.pick(page.option(el)); leave(); return; }
+    else if (name === 'comment') page.comments.set(!page.comments.on());
+    else if (name === 'download') { page.download(button, drawnIn(el)); return; }
+    else if (name === 'before') {
+      var before = el.querySelector('.strip-before'), body = bodyOf(host);
+      before.open = !before.open;
+      st.moved = true;
+      hold(function () { body.scrollTop = before.open ? body.scrollTop + before.getBoundingClientRect().top - body.getBoundingClientRect().top - AIR : 0; });
+      draw();
+    } else return;
+    // A press from the keyboard leaves the focus on the button it was made on.
+    if (ev.detail !== 0) focusPicture();
+  }
+
+  function placed(ev) {
+    if (!st) return;
+    if (ev && !held) st.moved = true;
+    drawParts();
+  }
+
+  function refresh() {
+    if (!st) return;
+    var host = hostNow();
+    if (page.round() !== st.round || !host || !bodyOf(host) || !picturesOf(host).length) { leave(); return; }
+    mount();
+    draw();
+    // A push that replaced the picture took the focus with it.
+    if (document.activeElement === document.body) focusPicture();
+  }
+
+  window.addEventListener('cb-stage-key', function (ev) { if (st) press(ev.detail.key); });
+  // Heard from a fresh document too, which has yet to be told it is at full size.
+  window.addEventListener('cb-stage-parts', function (ev) {
+    if (!st || frameOf(inView(hostNow())) !== ev.detail.frame) return;
+    page.post(ev.detail.frame, { type: 'full', on: true });
+    drawParts();
+  });
+
+  return {
+    on: function () { return !!st; },
+    leave: function () { if (st) leave(); },
+    open: open, refresh: refresh, draw: draw, placed: placed,
+    key: function (ev) {
+      if (!st) return false;
+      if (ev.metaKey || ev.ctrlKey || ev.altKey || ev.shiftKey) return true;
+      var at = ev.target;
+      var typing = at && at.closest && at.closest('input, textarea, select, [contenteditable]');
+      if ((!typing || ev.key === 'Escape') && press(ev.key)) ev.preventDefault();
+      return true;
+    },
+  };
+})({
+    bars: "<div class=\"fs-bar\" role=\"toolbar\" aria-label=\"Full size\">\n  <button type=\"button\" class=\"fs-back\" data-fs=\"back\" title=\"Back (Esc)\"><svg viewBox=\"0 0 24 24\" width=\"17\" height=\"17\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M14.5 6l-6 6 6 6\"/></svg><span></span></button>\n  <nav class=\"fs-names\" aria-label=\"Pictures\"></nav>\n  <span class=\"fs-tools\"><span class=\"fs-zoom\"></span><button type=\"button\" class=\"fs-tool\" data-fs=\"before\" aria-label=\"Before\" title=\"Before\" aria-expanded=\"false\"><svg viewBox=\"0 0 24 24\" width=\"17\" height=\"17\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M4.5 12a7.5 7.5 0 1 0 2.4-5.5M4.5 4v4.5H9\"/></svg><span>Before</span></button><button type=\"button\" class=\"fs-tool\" data-fs=\"comment\" aria-label=\"Comment\" title=\"Comment\" aria-pressed=\"false\"><svg viewBox=\"0 0 24 24\" width=\"17\" height=\"17\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z\"/></svg><span>Comment</span></button><button type=\"button\" class=\"fs-tool\" data-fs=\"download\" aria-label=\"Download\" title=\"Download\"><svg viewBox=\"0 0 24 24\" width=\"17\" height=\"17\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 4v11M7 10.5l5 5 5-5M5 20h14\"/></svg><span>Download</span></button></span>\n  <button type=\"button\" class=\"fs-pick\" data-fs=\"pick\"><svg viewBox=\"0 0 24 24\" width=\"17\" height=\"17\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M5 12.5l4.5 4.5L19 7.5\"/></svg><span></span></button>\n</div>\n<nav class=\"fs-parts\" aria-label=\"Parts of this picture\"></nav>\n<p class=\"fs-said\" role=\"status\"></p>",
+    round: function () { return currentRound; },
+    block: function (id) { var section = roundSectionEl(currentRound); return section ? findBlockEl(section, id) : null; },
+    blocked: function () { return show.on(); },
+    see: function (question, picture) { askPage.see(question, picture); },
+    strip: {
+      at: function (el) { return stripView(el).at; },
+      show: showStripShot,
+      clear: function (el) { return headClear() + stripBarHeight(el); },
+    },
+    post: postToStage,
+    wired: isWiredStage,
+    diagram: diagramAtFullSize,
+    comments: {
+      can: function () {
+        var cls = document.body.classList;
+        return !readonly && !cls.contains('sent-page') && !cls.contains('round-uncommentable');
+      },
+      on: function () { return commentMode; },
+      set: setCommentMode,
+    },
+    option: optionOfPicture,
+    pick: function (btn) { if (btn.classList.contains('choice-multi')) toggleMulti(btn); else selectSingle(btn); },
+    download: readonly ? null : function (btn, block) {
+      if (!block) { sayByDownload(btn, null); return; }
+      var diagram = block.querySelector('pre.mermaid');
+      lensDownload(btn, block, diagram || block.querySelector('.stage-wrap'), diagram ? 'diagram' : 'mock', block.getAttribute('data-block-id'));
+    },
+    placed: function (host) {
+      fillHeldStages();
+      groundStripBars();
+      qsa('.html-stage', host).forEach(relocateStagePins);
+      qsa('.mermaid-block', host).forEach(function (section) {
+        var layer = section.querySelector('.pin-layer');
+        if (layer) renderMermaidPins(section.getAttribute('data-block-id'), section.querySelector('pre.mermaid svg'), layer, section);
+      });
+    },
+  });
+
   // --- wiring, factored so it can run once at hydrate (root = document) and again
   // on just a freshly-inserted subtree after an SSE push (see applyRoundPush below)
   // -- an already-wired, already-filled-in element is never touched twice. ---------
@@ -5291,21 +5704,7 @@
     var choice = btn.getAttribute('data-choice');
     if (!Array.isArray(selections[qid])) selections[qid] = [];
     if (selections[qid].indexOf(choice) !== -1) btn.classList.add('selected');
-    btn.addEventListener('click', function () {
-      // Same guard, same Notice -- see the .choice-single wiring just above.
-      if (readonly || commentMode) {
-        if (commentMode && !readonly) raiseLockedNotice();
-        return;
-      }
-      var arr = Array.isArray(selections[qid]) ? selections[qid].slice() : [];
-      var idx = arr.indexOf(choice);
-      if (idx === -1) arr.push(choice); else arr.splice(idx, 1);
-      selections[qid] = arr;
-      btn.classList.toggle('selected', idx === -1);
-      drafts.keep('pick', qid, arr);
-      updateQuestionsLeftPill();
-      reportActivity(btn);
-    });
+    btn.addEventListener('click', function () { toggleMulti(btn); });
   });
 
   // --- choose-between-rendered-variants: each option is a fully rendered content
@@ -7719,6 +8118,7 @@
 
     refreshAwaitDisplay();
     show.refresh();
+    full.refresh();
   }
 
   /** The bar stands over a round that asks and under any other, in the document as on
@@ -7903,8 +8303,6 @@
       if (tab.getAttribute('data-ask-picture') === shown.getAttribute('data-picture-key')) tab.setAttribute('aria-current', 'true');
       else tab.removeAttribute('aria-current');
     });
-    var full = question.querySelector('.ask-full');
-    if (full) full.disabled = !shown.hasAttribute('data-full');
   }
 
   function said(stand, widget) {
@@ -8021,14 +8419,14 @@
     if (has(hit, 'ask-move')) { goTo(section, placeOf(section, stepsOf(section)) + Number(hit.getAttribute('data-ask-move'))); return; }
     var question = hit.closest('.ask-question');
     if (!question) return;
-    if (has(hit, 'ask-full')) { opts.full(pictureShown(question), hit); return; }
+    if (has(hit, 'ask-full')) { opts.full(question, hit); return; }
     var tab = has(hit, 'ask-tab');
     var want = hit.getAttribute(tab ? 'data-ask-picture' : 'data-choice');
     var picture = all('.ask-picture', question).filter(function (p) { return p.getAttribute(tab ? 'data-picture-key' : 'data-option') === want; })[0];
     if (picture) see(question, picture);
   });
 
-  return { refresh: refresh, reveal: reveal, asks: asks, split: function () { return document.body.classList.contains('asks-split'); } };
+  return { refresh: refresh, reveal: reveal, see: see, asks: asks, split: function () { return document.body.classList.contains('asks-split'); } };
 };
   var askPage = makeQuestionPage({
     section: function () { return roundSectionEl(currentRound); },
@@ -8045,13 +8443,7 @@
       el.setAttribute('tabindex', '-1');
       if (el.focus) el.focus({ preventScroll: true });
     },
-    full: function (picture, btn) {
-      var block = picture.querySelector('[data-block-id]');
-      var id = block && block.getAttribute('data-block-id');
-      var svg = picture.querySelector('pre.mermaid svg');
-      if (svg) lensOpen(block, id, svg);
-      else if (block) stageLensOpen(block, id, btn);
-    },
+    full: function (question, btn) { full.open(question, btn); },
     kept: askKept,
     keep: keepAsk,
   });
@@ -8833,6 +9225,7 @@
     var target = fragmentQuestion();
     var section = target && roundSectionEl(target.round);
     if (!section) return;
+    full.leave();
     if (!target.id) {
       pictures.leave();
       if (target.round !== currentRound) goToRound(target.round);
@@ -9435,7 +9828,7 @@
   }
 
   document.addEventListener('keydown', function (ev) {
-    if (show.key(ev)) return;
+    if (show.key(ev) || full.key(ev)) return;
     // The arrow keys move a strip's screens and nothing else on the page: a round is
     // reached from the outline. A key landing in a field moves its caret, and a
     // modified arrow is the platform's (browser back and forward, word-wise motion).
@@ -10328,7 +10721,7 @@
     var newestBefore = pagesBefore.length
       ? parseInt(pagesBefore[pagesBefore.length - 1].getAttribute('data-round'), 10)
       : null;
-    var followTheRound = data.mode === 'new-round' && currentRound === newestBefore && !answering() && !show.on();
+    var followTheRound = data.mode === 'new-round' && currentRound === newestBefore && !answering() && !show.on() && !full.on();
 
     if (data.mode === 'new-round') {
       var container = document.querySelector('div#blocks');

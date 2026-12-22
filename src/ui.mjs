@@ -69,6 +69,7 @@ import { activityMinMs } from './activity.mjs';
 import { graphDrawing, graphInFile, GRAPH_SPACING, kitFaces, kitFile, kitFileStyle, kitPalettes, STAGE_KEYS } from './kit.mjs';
 import { joinStageMarks, stageMarksOf } from './stage-marks.mjs';
 import { showSteps, showClient, SHOW_BARS } from './show.mjs';
+import { FULL_BARS, fullSizeClient } from './full-size.mjs';
 import {
   EXPORT_CSS, PRINT_PAGE_H, decisionRows, exportDate, exportFileName, exportDocument, printScale,
   kitPage, stageOwnSource, mockDocument, STAGE_MARGIN_RESET,
@@ -2118,6 +2119,7 @@ export const ui = `
   function handleStageScroll(data, frame, blockId, layer) {
     frame.__cbStageTop = data.top;
     refreshStageChrome();
+    full.placed();
     if (!blockId || !layer || !isWiredStage(frame)) return;
     if (!domPinCommentsFor(blockId).length) return;
     requestStagePositions(frame, blockId, layer);
@@ -2897,9 +2899,12 @@ export const ui = `
     pct.textContent = '100%';
     bar.appendChild(title);
     bar.appendChild(hint);
-    bar.appendChild(pct);
-    bar.appendChild(lensButton('fit', 'fit'));
-    bar.appendChild(lensButton('one', '1:1'));
+    var tools = document.createElement('span');
+    tools.className = 'lens-tools';
+    tools.appendChild(pct);
+    tools.appendChild(lensButton('fit', 'fit'));
+    tools.appendChild(lensButton('one', '1:1'));
+    bar.appendChild(tools);
     bar.appendChild(lensButton('download', 'download'));
     bar.appendChild(lensButton('close', 'close'));
 
@@ -2926,7 +2931,7 @@ export const ui = `
     dlg.appendChild(stage);
     document.body.appendChild(dlg);
 
-    lens = { dlg: dlg, bar: bar, hint: hint, pct: pct, formHost: formHost, stage: stage,
+    lens = { dlg: dlg, bar: bar, tools: tools, hint: hint, pct: pct, formHost: formHost, stage: stage,
       canvas: canvas, layer: layer, slots: [], open: false,
       blockId: null, section: null, svg: null, clone: null, size: { w: 1, h: 1 } };
     wireLensChrome();
@@ -3045,7 +3050,10 @@ export const ui = `
     lens.slots = [];
   }
 
-  function lensOpen(section, blockId, svg) {
+  /** 'over' is the '.stage-wrap' the diagram stands in at full size (src/full-size.mjs): the
+   * canvas goes over the diagram there, beside the block's own comment form, and no dialog
+   * opens. */
+  function lensOpen(section, blockId, svg, over) {
     if (!svg || !svg.cloneNode) return;
     var l = buildLens();
     // Already open: refuse rather than re-enter. A modal <dialog> makes the rest
@@ -3079,6 +3087,12 @@ export const ui = `
     l.clone = clone;
     l.size = { w: w, h: h };
     l.open = true;
+    if (over) {
+      over.appendChild(l.stage);
+      lensDoFit();
+      renderLensPins();
+      return;
+    }
     // Under readonly there is no comment gesture to host a form for, and every
     // input on the page is hard-disabled anyway -- so nothing is moved, and the
     // archive's lens is exactly what the spec asks for: pan and zoom, nothing else.
@@ -3091,6 +3105,18 @@ export const ui = `
     lensUpdateHint();
     lensDoFit();
     renderLensPins();
+  }
+
+  /** Puts the zoom and pan over the drawn diagram of 'block', where it stands at full size, and
+   * answers their controls; with no block takes them away. Called again for the diagram they
+   * are on, it leaves the reader's view alone. */
+  function diagramAtFullSize(block) {
+    var svg = block && block.querySelector('pre.mermaid svg');
+    if (svg && lens && lens.open && lens.section === block && lens.svg === svg) return lens.tools;
+    lensClose();
+    if (!svg) return null;
+    lensOpen(block, block.getAttribute('data-block-id'), svg, svg.closest('.stage-wrap'));
+    return lens.tools;
   }
 
   /** A theme change re-renders every inline diagram (runMermaidRedrawPass,
@@ -3145,6 +3171,10 @@ export const ui = `
   function lensTeardown() {
     if (!lens || !lens.open) return;
     lens.open = false;
+    if (lens.stage.parentElement !== lens.dlg) {
+      lens.dlg.appendChild(lens.stage);
+      lens.bar.insertBefore(lens.tools, lens.bar.querySelector('[data-lens="download"]'));
+    }
     lensReturnAdopted();
     lens.dlg.removeAttribute('open');
     lens.canvas.innerHTML = '';
@@ -3649,7 +3679,7 @@ export const ui = `
     var l = stageLens;
     l.actions.innerHTML = '';
     l.card = null;
-    var card = section.closest ? section.closest('.choice-variant') || optionOfPicture(section) : null;
+    var card = section.closest ? section.closest('.choice-variant') : null;
     if (!card || readonly) return;
     l.card = card;
     var pick = document.createElement('button');
@@ -3666,8 +3696,7 @@ export const ui = `
       // selectVariant re-applies all three guards above on its own -- this
       // control is a caller, never an authority -- so a pick it refuses records
       // nothing and simply closes the lens.
-      if (l.card && l.card.classList.contains('choice-variant')) selectVariant(l.card);
-      else if (l.card) selectSingle(l.card);
+      if (l.card) selectVariant(l.card);
       stageLensClose();
     });
     l.actions.appendChild(pick);
@@ -3777,6 +3806,9 @@ export const ui = `
       // keeps this stage's frame puts the push's control into the live block and
       // drops the block it came in (swapKeepingStages).
       var block = btn.closest('.html-block') || section;
+      // A strip's screens are at full size together, each one the way to the next.
+      var strip = block.closest('.strip-block');
+      if (strip) { full.open(strip, btn, block); return; }
       stageLensOpen(block, block.getAttribute('data-block-id'), btn);
     });
   }
@@ -3990,6 +4022,7 @@ export const ui = `
     // node hover/cursor affordance (src/styles.mjs's .lens-canvas rules), so the
     // only thing it needs told directly is what its hint line should now say.
     lensUpdateHint();
+    if (full) full.draw();
     // Every wired html stage is told the CURRENT state on every toggle, on or
     // off: a stage's own hover/click lives in a separate document that a
     // page-level 'body.comment-mode' class cannot reach into (QUIRKS.md "Two
@@ -4297,7 +4330,7 @@ export const ui = `
     reportActivity(card);
   }
 
-  /** Picks the option 'btn' stands for, on its own press or the lens's. Comment mode's
+  /** Picks the option 'btn' stands for, on its own press or full size's. Comment mode's
    * click-to-anchor listener owns a click made while it is on, and the Notice says why
    * nothing was picked. */
   function selectSingle(btn) {
@@ -4312,6 +4345,24 @@ export const ui = `
       b.classList.toggle('selected', b === btn);
     });
     drafts.keep('pick', qid, choice);
+    updateQuestionsLeftPill();
+    reportActivity(btn);
+  }
+
+  /** The same for an option of a question that takes several: picks it, or takes it back. */
+  function toggleMulti(btn) {
+    if (readonly || commentMode) {
+      if (commentMode && !readonly) raiseLockedNotice();
+      return;
+    }
+    var qid = btn.getAttribute('data-question-id');
+    var choice = btn.getAttribute('data-choice');
+    var arr = Array.isArray(selections[qid]) ? selections[qid].slice() : [];
+    var idx = arr.indexOf(choice);
+    if (idx === -1) arr.push(choice); else arr.splice(idx, 1);
+    selections[qid] = arr;
+    btn.classList.toggle('selected', idx === -1);
+    drafts.keep('pick', qid, arr);
     updateQuestionsLeftPill();
     reportActivity(btn);
   }
@@ -4542,6 +4593,47 @@ export const ui = `
     left: function () { outline.placed(); },
   });
 
+  // Full size (src/full-size.mjs): a question's pictures or a strip's screens over the window.
+  var full = (${fullSizeClient.toString()})({
+    bars: ${JSON.stringify(FULL_BARS)},
+    round: function () { return currentRound; },
+    block: function (id) { var section = roundSectionEl(currentRound); return section ? findBlockEl(section, id) : null; },
+    blocked: function () { return show.on(); },
+    see: function (question, picture) { askPage.see(question, picture); },
+    strip: {
+      at: function (el) { return stripView(el).at; },
+      show: showStripShot,
+      clear: function (el) { return headClear() + stripBarHeight(el); },
+    },
+    post: postToStage,
+    wired: isWiredStage,
+    diagram: diagramAtFullSize,
+    comments: {
+      can: function () {
+        var cls = document.body.classList;
+        return !readonly && !cls.contains('sent-page') && !cls.contains('round-uncommentable');
+      },
+      on: function () { return commentMode; },
+      set: setCommentMode,
+    },
+    option: optionOfPicture,
+    pick: function (btn) { if (btn.classList.contains('choice-multi')) toggleMulti(btn); else selectSingle(btn); },
+    download: readonly ? null : function (btn, block) {
+      if (!block) { sayByDownload(btn, null); return; }
+      var diagram = block.querySelector('pre.mermaid');
+      lensDownload(btn, block, diagram || block.querySelector('.stage-wrap'), diagram ? 'diagram' : 'mock', block.getAttribute('data-block-id'));
+    },
+    placed: function (host) {
+      fillHeldStages();
+      groundStripBars();
+      qsa('.html-stage', host).forEach(relocateStagePins);
+      qsa('.mermaid-block', host).forEach(function (section) {
+        var layer = section.querySelector('.pin-layer');
+        if (layer) renderMermaidPins(section.getAttribute('data-block-id'), section.querySelector('pre.mermaid svg'), layer, section);
+      });
+    },
+  });
+
   // --- wiring, factored so it can run once at hydrate (root = document) and again
   // on just a freshly-inserted subtree after an SSE push (see applyRoundPush below)
   // -- an already-wired, already-filled-in element is never touched twice. ---------
@@ -4560,21 +4652,7 @@ export const ui = `
     var choice = btn.getAttribute('data-choice');
     if (!Array.isArray(selections[qid])) selections[qid] = [];
     if (selections[qid].indexOf(choice) !== -1) btn.classList.add('selected');
-    btn.addEventListener('click', function () {
-      // Same guard, same Notice -- see the .choice-single wiring just above.
-      if (readonly || commentMode) {
-        if (commentMode && !readonly) raiseLockedNotice();
-        return;
-      }
-      var arr = Array.isArray(selections[qid]) ? selections[qid].slice() : [];
-      var idx = arr.indexOf(choice);
-      if (idx === -1) arr.push(choice); else arr.splice(idx, 1);
-      selections[qid] = arr;
-      btn.classList.toggle('selected', idx === -1);
-      drafts.keep('pick', qid, arr);
-      updateQuestionsLeftPill();
-      reportActivity(btn);
-    });
+    btn.addEventListener('click', function () { toggleMulti(btn); });
   });
 
   // --- choose-between-rendered-variants: each option is a fully rendered content
@@ -6836,6 +6914,7 @@ export const ui = `
 
     refreshAwaitDisplay();
     show.refresh();
+    full.refresh();
   }
 
   /** The bar stands over a round that asks and under any other, in the document as on
@@ -6963,13 +7042,7 @@ export const ui = `
       el.setAttribute('tabindex', '-1');
       if (el.focus) el.focus({ preventScroll: true });
     },
-    full: function (picture, btn) {
-      var block = picture.querySelector('[data-block-id]');
-      var id = block && block.getAttribute('data-block-id');
-      var svg = picture.querySelector('pre.mermaid svg');
-      if (svg) lensOpen(block, id, svg);
-      else if (block) stageLensOpen(block, id, btn);
-    },
+    full: function (question, btn) { full.open(question, btn); },
     kept: askKept,
     keep: keepAsk,
   });
@@ -7368,6 +7441,7 @@ export const ui = `
     var target = fragmentQuestion();
     var section = target && roundSectionEl(target.round);
     if (!section) return;
+    full.leave();
     if (!target.id) {
       pictures.leave();
       if (target.round !== currentRound) goToRound(target.round);
@@ -7970,7 +8044,7 @@ export const ui = `
   }
 
   document.addEventListener('keydown', function (ev) {
-    if (show.key(ev)) return;
+    if (show.key(ev) || full.key(ev)) return;
     // The arrow keys move a strip's screens and nothing else on the page: a round is
     // reached from the outline. A key landing in a field moves its caret, and a
     // modified arrow is the platform's (browser back and forward, word-wise motion).
@@ -8863,7 +8937,7 @@ export const ui = `
     var newestBefore = pagesBefore.length
       ? parseInt(pagesBefore[pagesBefore.length - 1].getAttribute('data-round'), 10)
       : null;
-    var followTheRound = data.mode === 'new-round' && currentRound === newestBefore && !answering() && !show.on();
+    var followTheRound = data.mode === 'new-round' && currentRound === newestBefore && !answering() && !show.on() && !full.on();
 
     if (data.mode === 'new-round') {
       var container = document.querySelector('div#blocks');
