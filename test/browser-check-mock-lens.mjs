@@ -71,14 +71,21 @@ const onTop = (tab, at) => tab.evalPage(`(function () {
 /** Opens `url`, flips to `round` when given, and finds the mock's own frame target.
  * Answers the tab plus `inStage(expr)`, `origin()` (where the stage's own coordinates
  * start in the board's window, once the stage holds still) and `spot(selector)` (the
- * centre of one stage element, in the board's window). */
-async function openSurface(send, onEvent, url, cookie, { round = null } = {}) {
+ * centre of one stage element, in the board's window). `lateScript` holds the board's own
+ * script back until the mock has run for a second, as a slow load does. */
+async function openSurface(send, onEvent, url, cookie, { round = null, lateScript = false } = {}) {
   const frames = [];
   const tab = await openTab(send, onEvent, url, cookie, { width: WIDTH, height: HEIGHT, theme: 'light', expr: 'true',
     prepare: async (sp, sessionId) => {
       onEvent(msg => {
         if (msg.method === 'Target.attachedToTarget' && msg.sessionId === sessionId && msg.params.targetInfo.type === 'iframe') frames.push(msg.params.sessionId);
       });
+      if (lateScript) {
+        onEvent(msg => {
+          if (msg.method === 'Fetch.requestPaused' && msg.sessionId === sessionId) setTimeout(() => sp('Fetch.continueRequest', { requestId: msg.params.requestId }).catch(() => {}), 1000);
+        });
+        await sp('Fetch.enable', { patterns: [{ urlPattern: '*/b/ui-*.js' }] });
+      }
       await sp('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
     } });
   try {
@@ -197,14 +204,15 @@ async function main() {
       const archive = copyArchive(path.join(daemon.home, 'pages'), sentPage.boardId, 'cb-mock-lens');
       const surfaces = [
         ['a full-page round', urlOf(page), {}],
+        ['a full-page round whose mock runs before the board\'s own script', urlOf(page), { lateScript: true }],
         ['a full-page round already sent, read-only', urlOf(sentPage), { round: 1 }],
         ['a full-page round in a board opened from disk, read-only', archive.pageUrl, { round: 1 }],
         ['a question\'s context', urlOf(asked), {}],
         ['a question\'s context in a round already sent, read-only', urlOf(sentAsked), { round: 1 }],
       ];
-      for (const [label, url, { round = null }] of surfaces) {
+      for (const [label, url, { round = null, lateScript = false }] of surfaces) {
         await row(`${label}: every button of the mock's full-size view takes its click (1:1, zoom out, zoom in, fit, close)`, async note => {
-          const surface = await openSurface(send, onEvent, url, cookie, { round });
+          const surface = await openSurface(send, onEvent, url, cookie, { round, lateScript });
           try {
             const state = await surface.tab.evalPage(`document.body.className`);
             note(`body: ${state}`);
