@@ -1,0 +1,121 @@
+// Real-browser check for a mission's front page at 390, 820, 1288 and 1600 in both themes:
+// nothing scrolls sideways or is cut, every link and button can be pressed, no text is
+// under 11.5px, the go page's graph is drawn with its source gone, down the page where it would
+// not fit across, no node or label past its edges unless its text is at its smallest and it
+// scrolls in its own box. Then the live page: a step
+// moved redraws the steps and leaves the graph and a half-written comment alone, a wait on
+// another mission lands on that step, and opening a mission lands on the round that waits.
+//
+// NOT wired into test/run.mjs's `checks` array, on purpose: that suite has to pass on a
+// machine with no Chrome installed. Run this one by hand:
+//
+//   node test/browser-check-front-page.mjs
+//
+// Without Chrome it prints a skip line and exits 0.
+
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { sessionToken } from '../src/secret.mjs';
+import { runMain, skipFile } from './support.mjs';
+import { CHROME, guardRun, openTab, postJson, row, startScratchDaemon, withChrome } from './browser-support.mjs';
+import { FRONT, seedFront } from './front-fixture.mjs';
+
+if (!existsSync(CHROME)) skipFile('browser-check-front-page', `browser-check-front-page: no Chrome at ${CHROME} (set CLAUDE_BOARD_CHROME_BIN to override)`);
+guardRun('browser-check-front-page', { deadlineMs: 240000 });
+
+const SETTLED = `!document.querySelector('.front-graph') || document.querySelector('.front-graph[data-drawn]') ? 1 : null`;
+const LOOK = `(function () {
+  var shown = function (el) { return el.getClientRects().length > 0; };
+  var page = document.querySelector('#front-page'), edge = page.getBoundingClientRect();
+  var name = function (el) { return el.tagName.toLowerCase() + ' "' + el.textContent.trim().slice(0, 40) + '"'; };
+  var texts = [].slice.call(page.querySelectorAll('h2, h3, p, b, small, dt, dd, li, a, button, label, span')).filter(shown).filter(function (el) { return !el.closest('.front-said, .front-graph') && el.textContent.trim(); });
+  var graph = page.querySelector('.front-graph'), svg = graph && graph.querySelector('svg');
+  var box = graph && graph.getBoundingClientRect();
+  return {
+    page: [document.documentElement.scrollWidth, document.documentElement.clientWidth],
+    outside: texts.filter(function (el) { var r = el.getBoundingClientRect(); return r.left < edge.left - 0.5 || r.right > edge.right + 0.5; }).map(name),
+    small: texts.filter(function (el) { return parseFloat(getComputedStyle(el).fontSize) < 11.4; }).map(name),
+    low: [].slice.call(page.querySelectorAll('.front-btn, .front-open, .front-card')).filter(shown).filter(function (el) { return el.getBoundingClientRect().height < 43.95; }).map(name),
+    graph: svg ? { source: shown(graph.querySelector('pre')), across: svg.viewBox.baseVal.width > svg.viewBox.baseVal.height, scale: svg.getBoundingClientRect().width / svg.viewBox.baseVal.width,
+      scrolls: graph.scrollWidth > graph.clientWidth + 1, nodes: svg.querySelectorAll('.node').length,
+      cut: [].slice.call(svg.querySelectorAll('.node, .edgeLabel')).filter(function (n) { var r = n.getBoundingClientRect(); return r.width && (r.left < box.left - 1 || r.right > box.right + 1); }).length } : null,
+  };
+})()`;
+
+async function main() {
+  const daemon = await startScratchDaemon('cb-front');
+  try {
+    const origin = `http://127.0.0.1:${await daemon.port()}`;
+    const post = (route, body) => postJson(`${origin}${route}`, body, daemon.secret);
+    const boardId = await seedFront(post);
+    const cookie = sessionToken(daemon.secret);
+    await withChrome({ tag: 'cb-front' }, async ({ send, onEvent }) => {
+      const open = async (path, width, theme) => {
+        const tab = await openTab(send, onEvent, `${origin}${path}`, cookie, { width, height: 900, theme, expr: '1' });
+        return tab;
+      };
+      for (const width of [390, 820, 1288, 1600]) for (const theme of ['light', 'dark']) {
+        for (const [what, key] of Object.entries(FRONT)) {
+          await row(`${what}, ${width} ${theme}: nothing sideways, cut, too small to read or to press${what === 'full' ? '; its graph drawn and readable' : ''}`, async note => {
+            const tab = await open(`/track/${key}/front`, width, theme);
+            try {
+              await tab.until(SETTLED, 'the graph');
+              const seen = await tab.evalPage(LOOK);
+              assert.ok(seen.page[0] <= seen.page[1], `${seen.page[0]}px in ${seen.page[1]}px`);
+              assert.deepEqual([seen.outside, seen.small, seen.low], [[], [], []]);
+              assert.equal(!!seen.graph, what === 'full');
+              if (!seen.graph) return;
+              note(`graph at ${seen.graph.scale.toFixed(2)}, ${seen.graph.across ? 'across' : 'down'}`);
+              const held = seen.graph.scrolls && seen.graph.scale < 0.751;
+              assert.deepEqual([seen.graph.source, seen.graph.nodes], [false, 7]);
+              assert.ok(!seen.graph.scrolls || held, 'a graph scrolls only once its text is at its smallest');
+              assert.ok(held || seen.graph.cut === 0, `${seen.graph.cut} nodes or labels past its edges`);
+              assert.ok(seen.graph.scale >= 0.749 && seen.graph.across === (width >= 1288), JSON.stringify(seen.graph));
+            } finally {
+              await tab.close();
+            }
+          });
+        }
+      }
+
+      await row('live: a moved step redraws the steps, and the drawn graph and a half-written comment stay as they are', async () => {
+        const tab = await open(`/track/${FRONT.full}/front`, 1288, 'light');
+        try {
+          await tab.until(SETTLED, 'the graph');
+          await tab.evalPage(`document.querySelector('.front-graph svg').id = 'kept'; document.querySelector('.front-comment textarea').value = 'half a'; 1`);
+          await post(`/api/mission/${FRONT.full}/step/prepare`, { state: 'done' });
+          const counts = await tab.until(`(function () { var c = document.querySelector('.front-hd small').textContent; return c === '3 of 8 done' ? c : null; })()`, 'the repaint');
+          assert.equal(counts, '3 of 8 done');
+          assert.deepEqual(await tab.evalPage(`[!!document.querySelector('.front-graph svg#kept'), document.querySelector('.front-comment textarea').value]`), [true, 'half a']);
+        } finally {
+          await tab.close();
+        }
+      });
+
+      for (const [says, from, act, to] of [
+        ['a wait on another mission\'s step lands on that step', `/track/${FRONT.full}/front`, `document.querySelector('#step-bind .front-step-wait a').click()`, '/track/BINDING/front#step-glue'],
+        ['opening a mission lands on the round that waits on the PM', '/', `location.href = '/track/${FRONT.full}'`, `/b/${boardId}#round:4`],
+      ]) {
+        await row(says, async note => {
+          const tab = await open(from, 1288, 'light');
+          try {
+            await tab.evalPage(`${act}; 1`);
+            let at = '';
+            for (let i = 0; i < 100 && at !== to; i++) {
+              await new Promise(resolve => setTimeout(resolve, 50));
+              at = await tab.evalPage('location.pathname + location.hash').catch(() => at);
+            }
+            note(at);
+            assert.equal(at, to);
+          } finally {
+            await tab.close();
+          }
+        });
+      }
+    });
+  } finally {
+    await daemon.stop();
+  }
+}
+
+runMain('browser-check-front-page', main);

@@ -73,7 +73,7 @@ const marksIn = el => el.querySelectorAll('li.flow-mark').map(m => [m.textConten
 /** A card's rows: each its line, then its buttons as [text, what it opens or copies]. */
 const rowsIn = card => card.querySelectorAll('div.flow-ask-row').map(row => [row.querySelector('p.flow-ask-line').textContent,
   row.querySelectorAll('a.flow-open, button').map(b => [b.textContent, b.getAttribute('href') || b.getAttribute('data-copy') || `${b.getAttribute('data-done')}/${b.getAttribute('data-done-id')}`])]);
-const pagesIn = el => el.querySelectorAll('a.flow-page').map(a => [a.classList.contains('flow-go') ? 'go' : 'landing', a.getAttribute('href'), a.textContent]);
+const pagesIn = el => el.querySelectorAll('a.page-link').map(a => [a.getAttribute('data-page'), a.getAttribute('href'), a.textContent]);
 
 // --- the four marks -----------------------------------------------------------------------
 
@@ -255,7 +255,7 @@ check('a step says its number, what it is and who holds it, to the pointer and t
     const stop = lineOf(drawn([work], { ONE: true }), 'ONE').querySelectorAll('a.track-stop').find(s => s.getAttribute('data-stop') === 's2');
     const said = `Step 2 of 2: Step 2, ${want}`;
     assert.deepEqual([stop.getAttribute('data-tip'), stop.getAttribute('aria-label'), stop.getAttribute('href'), stop.classList.contains(`reads-${reads}`)],
-      [said, said, '/track/ONE#step-s2', true], `${reads}, ${holder}`);
+      [said, said, '/track/ONE/front#step-s2', true], `${reads}, ${holder}`);
   }
   const later = lineOf(drawn([drawnWork('LONG', 12)]), 'LONG').querySelector('span.track-later');
   assert.deepEqual([later.getAttribute('tabindex'), later.getAttribute('data-tip')],
@@ -380,7 +380,7 @@ async function main() {
         assert.deepEqual(said('mission', 'ASKS_WORDS'), [['approve the run on https://github.com/o/infra/actions/runs/9.', [['GitHub', 'https://github.com/o/infra/actions/runs/9']]]]);
         assert.deepEqual(said('mission', 'ASKS_ROUND'), [['round 1', [['Answer', `/b/${round.boardId}#round:1`]]]]);
         assert.deepEqual(said('mission', 'NEEDS_YOU_DIRECT_NONE'), [['Waits on you', [['Open', '/track/NEEDS_YOU_DIRECT_NONE']]]], 'nothing to open but the mission');
-        assert.deepEqual(said('hang', 'HUNG'), [['Hung: Build it, 1 h ago, left for the PM', [['Open', '/track/HUNG']]]], 'one card, the newest hang');
+        assert.deepEqual(said('hang', 'HUNG'), [['Hung: Build it, 1 h ago, left for the PM', [['Open', '/track/HUNG/front']]]], 'one card, the newest hang');
         assert.deepEqual(said('rejoin', 'CLEARED').map(([, buttons]) => buttons), [[['Copy', '/mission CLEARED']]]);
         assert.ok(lineOf(doc, 'HUNG') && lineOf(doc, 'CLEARED'), 'a hung call or a lost session is not the mission: it keeps its line');
       });

@@ -137,3 +137,9 @@ export function missionPages(mission, summaries) {
     rounds,
   };
 }
+
+/** The round opening `view` goes to: of its `pages` (`missionPages`), the one that has waited
+ * longest on the PM, or null while the mission does not wait on a round. */
+export function openingRound(view, pages) {
+  return view.view === 'needs-you' && view.waiting ? pages.rounds.find(r => r.waiting) ?? null : null;
+}

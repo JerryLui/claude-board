@@ -1,4 +1,4 @@
-// The views drawn from the missions: Flow, the board's home page (`GET /`), a work's track page
+// The views drawn from the missions: Flow, the board's home page (`GET /`), a mission's front page
 // and the track bar on a round's page, each read again when the daemon-wide stream says a
 // mission changed. Plus what a page says and does about a mission's session (its orders, a stop,
 // a comment, a check again) with no page round it, and the question `action` field, accepted and
@@ -20,7 +20,7 @@ import { mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { SECRET_HEADER } from '../src/secret.mjs';
 import { startServer } from '../src/server.mjs';
-import { readBoard, readMission, writeMission } from '../src/store.mjs';
+import { readBoard, readMission } from '../src/store.mjs';
 import { makeTrackStops } from '../src/track-bar.mjs';
 import { makeMissionActs } from '../src/mission-acts.mjs';
 import { makeMissionFacts } from '../src/mission-facts.mjs';
@@ -203,19 +203,6 @@ async function main() {
       assert.equal(r.status, 200, `setup: the track of ${key}: ${JSON.stringify(r.body)}`);
     };
     const step = (id, kind, holder, more = {}) => ({ id, label: `Step ${id}`, kind, holder, ...more });
-    const GLYPH = {
-      merge: 'M4 5.2v5.6M4 6c0 3 3 3 6.3 3',
-      apply: 'M2 5l6-3 6 3-6 3zM2 8l6 3 6-3M2 11l6 3 6-3',
-      script: 'M2 3h12v10H2zM4.5 6.5l2 1.5-2 1.5M8.5 10h2.5',
-      click: 'M3 14c0-3 2.2-4.5 5-4.5s5 1.5 5 4.5',
-      check: 'M5.5 8.2l1.8 1.8 3.2-3.5',
-      tick: 'M3.5 8.5l3 3 6-7',
-      link: 'M6.5 9.5l3-3M7 5.2l1.3-1.3a2.4 2.4 0 013.4 3.4L10.4 8.6M9 10.8l-1.3 1.3a2.4 2.4 0 01-3.4-3.4L5.6 7.4',
-      clock: 'M8 4.5V8l2.5 1.5',
-      unlink: 'M7 5.2l1.3-1.3a2.4 2.4 0 013.4 3.4L10.4 8.6M9 10.8l-1.3 1.3a2.4 2.4 0 01-3.4-3.4L5.6 7.4M2.5 2.5l2 2M13.5 13.5l-2-2',
-    };
-    const glyphOf = el => el.querySelectorAll('path').map(p => p.getAttribute('d')).pop();
-
     assert.equal((await post('/api/mission/OTHER_WORK', { title: 'Other work', state: 'working', phase: 'landing' })).status, 200);
     await setTrack('OTHER_WORK', [step('ship', 'deploy', 'agent')]);
     await liveMission('TRACK_CARD', { title: 'Preview copies', summary: 'The core landing is merged', waitingOn: 'the review depth on #31', next: 'merge #31, then the apply',
@@ -360,222 +347,6 @@ async function main() {
         assert.equal(facts.askHref(await mission('MERGE_ASK')), '');
       });
     }
-
-    // --- the track page (`GET /track/<key>`), drawn by the server and by the page script ---
-    const year = new Date().getFullYear();
-    const doneThisYear = new Date(year, 0, 11, 12).toISOString();
-    const doneLastYear = new Date(year - 1, 11, 11, 12).toISOString();
-    const minutesAgo = n => new Date(Date.now() - n * 60_000 - 30_000).toISOString();
-    assert.equal((await post('/api/mission/OLD_WORK', { title: 'Old work', state: 'working', phase: 'landing' })).status, 200);
-    await setTrack('OLD_WORK', [step('ship', 'deploy', 'agent', { state: 'done' })]);
-    const longAgo = new Date(Date.now() - 2 * 24 * 3600_000).toISOString();
-    writeMission({ ...readMission('OLD_WORK', home), state: 'released', releasedAt: longAgo, updatedAt: longAgo }, home);
-    assert.equal((await post('/api/mission/TRACK_PAGE', { title: 'Preview copies and the capacity plan', state: 'working', phase: 'landing',
-      summary: 'The core landing is merged', waitingOn: 'the review depth on #41', next: 'merge #41, then the apply',
-      prs: [{ repo: 'service', number: 40, url: 'https://github.com/o/service/pull/40' }],
-      hangs: [{ agent: 'Verify F7', at: minutesAgo(120), outcome: 'reported' }, { agent: 'Walk the page', at: minutesAgo(5), outcome: 'replaced' },
-        { agent: 'Build the card', at: minutesAgo(30), outcome: 'resumed' }] })).status, 200);
-    await setTrack('TRACK_PAGE', [
-      step('decide', 'script', 'agent', { label: 'Workspace decision merged', state: 'done', doneAt: doneThisYear }),
-      step('moved', 'deploy', 'you', { label: 'Test database moved', state: 'done', doneAt: doneLastYear }),
-      step('merge', 'merge', 'you', { label: 'Merge the sweep fix', pr: 'https://github.com/o/service/pull/41', state: 'waiting', reason: 'pick the review depth', open: 'https://github.com/o/service/pull/41' }),
-      step('slowlog', 'apply', 'you', { label: 'Slow-query log on production', waitsOn: 'step:merge' }),
-      step('ledger', 'script', 'other', { label: 'Usage ledger rerun', waitsOn: 'step:OTHER_WORK/ship' }),
-      step('cleanup', 'check', 'clock', { label: 'Delete the old instance', waitsOn: 'date:2099-01-05' }),
-      step('windows', 'click', 'you', { label: 'Script path on production', state: 'waiting', waitsOn: 'two access windows', open: 'https://console.example.com/access-windows' }),
-      step('broken', 'script', 'other', { label: 'Sweep the ledger', waitsOn: 'step:OTHER_WORK/nope' }),
-      step('rerun', 'script', 'other', { label: 'Rerun the old ship', waitsOn: 'step:OLD_WORK/ship' }),
-      step('close', 'check', 'agent', { label: 'Close the spec', state: 'now' }),
-    ]);
-    assert.equal((await post('/api/mission/TRACK_LESS', { title: 'No track here', state: 'parked', phase: 'direct',
-      summary: 'Spun down for the night', waitingOn: 'the spin-down', next: 'pick up wave 3',
-      prs: [{ repo: 'client', number: 7, url: 'https://github.com/o/client/pull/7' }],
-      hangs: [{ agent: 'Verify F2', at: minutesAgo(5), outcome: 'resumed' }] })).status, 200);
-
-    const trackGet = (key, headers = { [SECRET_HEADER]: SECRET }) => rawRequest(port, 'GET', `/track/${key}`, { headers });
-    async function openTrackTab(key) {
-      const page = await trackGet(key);
-      assert.equal(page.status, 200, `setup: the track page of ${key}`);
-      const tab = loadIndexAgainstDaemon(port, { secret: SECRET, html: page.body, stream: true, settler });
-      await settler.settle();
-      return tab;
-    }
-    /** The served track page of `key` and the page script's redraw of it after a missions event. */
-    async function bothTrackPaints(key, assertions) {
-      const page = await trackGet(key);
-      const tab = await openTrackTab(key);
-      try {
-        tab.stream.dispatch('missions', JSON.stringify({ key, now: Date.now() }));
-        await settler.settle();
-        for (const doc of [parseHTML(page.body), tab.document]) await assertions(doc);
-      } finally {
-        tab.restoreFetch();
-      }
-    }
-    const rowOf = (doc, id) => doc.querySelector(`li#step-${id}`);
-    const textOf = el => (el ? el.textContent : null);
-    const factsOf = doc => doc.querySelectorAll('div.track-fact').map(f => [textOf(f.querySelector('dt')), textOf(f.querySelector('dd'))]);
-
-    await check('the track page: 200 under the browser\'s cookie on Flow\'s side of the switch, the credential refusal without it, a 404 for a key no work holds, and a page for a work the missions list has let go', async () => {
-      const cookie = { accept: 'text/html', cookie: sessionCookieHeader(SECRET) };
-      const page = await trackGet('TRACK_PAGE', cookie);
-      assert.deepEqual([page.status, page.headers['x-frame-options']], [200, 'DENY']);
-      const doc = parseHTML(page.body);
-      assert.deepEqual([textOf(doc.querySelector('a.view-tab[aria-current="page"]')), doc.querySelector('a.track-back').getAttribute('href'),
-        doc.querySelector('section#track-page').getAttribute('data-key')], ['Flow', '/', 'TRACK_PAGE']);
-      const refused = await trackGet('TRACK_PAGE', { accept: 'text/html' });
-      assert.equal(refused.status, 401);
-      assert.ok(!refused.body.includes('Preview copies'), 'the refusal names nothing of the work');
-      for (const key of ['NO_SUCH_WORK', 'bad%20key']) assert.deepEqual([(await trackGet(key, cookie)).status, (await trackGet(key, cookie)).body], [404, 'mission not found'], key);
-      const old = parseHTML((await trackGet('OLD_WORK', cookie)).body);
-      assert.equal(textOf(old.querySelector('h2.track-title')), 'Old work');
-    });
-
-    await check('the track page\'s head: the work\'s title, its key and phase, and the counts line by reading: done of the total, waits on you, on other work, on the clock, broken links', async () => {
-      await bothTrackPaints('TRACK_PAGE', doc => {
-        assert.deepEqual(['h2.track-title', 'p.track-ident', 'p.track-counts'].map(s => textOf(doc.querySelector(s))), [
-          'Preview copies and the capacity plan', 'TRACK_PAGE · landing',
-          '2 of 10 done · 2 wait on you · 1 on other work · 1 on the clock · 1 broken link',
-        ]);
-      });
-      const one = parseHTML((await trackGet('TRACK_NOREASON')).body);
-      assert.equal(textOf(one.querySelector('p.track-counts')), '1 of 2 done', 'a zero part is left out');
-    });
-
-    await check('the track page\'s full bar: every step a stop in order, each a link to its row named as the kit names it', async () => {
-      await bothTrackPaints('TRACK_PAGE', doc => {
-        const bar = doc.querySelector('div.track-bar');
-        assert.deepEqual([bar.getAttribute('role'), bar.getAttribute('aria-label')], ['group', '2 of 10 steps done']);
-        const stops = bar.querySelectorAll('a.track-stop');
-        assert.deepEqual(stops.map(s => s.getAttribute('href')), ['decide', 'moved', 'merge', 'slowlog', 'ledger', 'cleanup', 'windows', 'broken', 'rerun', 'close'].map(id => `#step-${id}`));
-        assert.deepEqual([stops[0].getAttribute('aria-label'), stops[2].getAttribute('aria-label'), stops[2].getAttribute('class')],
-          ['Step 1 of 10: Workspace decision merged, held by an agent, done', 'Step 3 of 10: Merge the sweep fix, held by you, waits on you', 'track-stop reads-you holder-you track-current']);
-        assert.deepEqual(stops.filter(s => s.getAttribute('class').includes('reads-done')).map(s => glyphOf(s)), [GLYPH.tick, GLYPH.tick]);
-      });
-    });
-
-    await check('the track page\'s timeline: an ordered list of every step, each row its number, its stop, its label, its reason, its PR, its holder and on a done row the done date', async () => {
-      await bothTrackPaints('TRACK_PAGE', doc => {
-        assert.deepEqual(doc.querySelectorAll('ol.track-steps li.track-step').map(r => textOf(r.querySelector('span.track-step-n'))),
-          ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']);
-        const merge = rowOf(doc, 'merge');
-        assert.deepEqual([merge.querySelector('span.track-stop').getAttribute('class'), glyphOf(merge.querySelector('span.track-stop')),
-          textOf(merge.querySelector('b.track-step-label')), textOf(merge.querySelector('span.track-reason'))],
-        ['track-stop reads-you holder-you track-current', GLYPH.merge, 'Merge the sweep fix', ' · pick the review depth']);
-        assert.deepEqual(merge.querySelector('div.track-step-side').children.map(c => [c.tagName, c.getAttribute('class'), c.textContent]), [
-          ['A', 'mission-pr', '○service #41'], ['SPAN', 'track-chip reads-you holder-you', 'Waits on you'],
-        ]);
-        assert.equal(merge.querySelector('a.mission-pr').getAttribute('href'), 'https://github.com/o/service/pull/41');
-        assert.deepEqual(['ledger', 'cleanup', 'windows', 'close', 'rerun'].map(id => textOf(rowOf(doc, id).querySelector('span.track-chip'))),
-          ['Other work', 'On the clock', 'Waits on you', 'Agent is on it', 'Other work']);
-        const kind = rowOf(doc, 'ledger').querySelector('span.track-step-kind');
-        assert.deepEqual([kind.getAttribute('aria-label'), glyphOf(kind), rowOf(doc, 'slowlog').querySelector('span.track-step-kind')], ['Script', GLYPH.script, null],
-          'a stop showing a mark names its kind beside the label; one showing its kind does not twice');
-      });
-    });
-
-    await check('every row of the track page starts its label on one edge: the kind icon sits in a slot of its own out of the text\'s flow, drawn or empty, and "You are here", the label and what it waits on follow in that order', async () => {
-      await bothTrackPaints('TRACK_PAGE', doc => {
-        const read = (el, prop) => resolveComputedProperty(styles, el, false, prop);
-        const rows = doc.querySelectorAll('li.track-step');
-        const kinds = rows.map(r => r.querySelector('span.track-step-kind')).filter(Boolean);
-        assert.ok(kinds.length > 0 && kinds.length < rows.length, 'setup: rows with and without a kind icon');
-        assert.deepEqual([...new Set(kinds.map(k => `${read(k, 'position')} ${read(k, 'left')}`))], ['absolute -18px']);
-        assert.deepEqual([read(rows[0].querySelector('div.track-step-what'), 'padding-left'), read(rows[0].querySelector('span.track-step-line'), 'position')], ['18px', 'relative']);
-        const wrong = rows.flatMap(r => {
-          const what = r.querySelector('div.track-step-what');
-          const order = what.children.map(c => c.getAttribute('class').split(' ')[0]);
-          const line = what.querySelector('span.track-step-line').children.map(c => c.getAttribute('class').split(' ')[0]);
-          const ok = /^(track-here,)?track-step-line(,track-step-wait)?$/.test(order.join(',')) && /^(track-step-kind,)?track-step-text$/.test(line.join(','));
-          return ok ? [] : [`${r.getAttribute('id')}: ${order.join(' ')} / ${line.join(' ')}`];
-        });
-        assert.deepEqual(wrong, []);
-      });
-    });
-
-    await check('the track page\'s done rows are dimmed and dated with no holder chip, the year added when it is not this one and the whole time in the title', async () => {
-      await bothTrackPaints('TRACK_PAGE', doc => {
-        assert.deepEqual(doc.querySelectorAll('li.track-step.is-done').map(r => r.getAttribute('id')), ['step-decide', 'step-moved']);
-        assert.deepEqual(['decide', 'moved'].map(id => rowOf(doc, id).querySelector('div.track-step-side').children.map(c => c.tagName)), [['TIME'], ['TIME']],
-          'the tick, the dimming and the date say done: no "Done" chip beside them');
-        assert.deepEqual(['decide', 'moved'].map(id => {
-          const t = rowOf(doc, id).querySelector('time.track-step-date');
-          return [t.textContent, t.getAttribute('title')];
-        }), [['11 Jan', `Done ${doneThisYear}`], [`11 Dec ${year - 1}`, `Done ${doneLastYear}`]]);
-        assert.equal(doc.querySelectorAll('time.track-step-date').length, 2, 'no open row is dated');
-        assert.equal(rowOf(doc, 'decide').querySelector('span.track-step-kind').getAttribute('aria-label'), 'Script', 'a done row, its stop a tick, still names its kind');
-      });
-    });
-
-    await check('the track page marks the current step\'s row alone "You are here", as the current step', async () => {
-      await bothTrackPaints('TRACK_PAGE', doc => {
-        const merge = rowOf(doc, 'merge');
-        assert.deepEqual([textOf(merge.querySelector('span.track-here')), merge.getAttribute('aria-current'), merge.getAttribute('class')],
-          ['You are here', 'step', 'track-step is-current']);
-        assert.deepEqual([doc.querySelectorAll('span.track-here').length, doc.querySelectorAll('li[aria-current]').length], [1, 1]);
-      });
-    });
-
-    await check('the track page says what each waiting step waits on: another work\'s step by its title, number and label as a link to its track page, this work\'s step by number and label, a date, free text as written, and a broken link in the critical tone', async () => {
-      await bothTrackPaints('TRACK_PAGE', doc => {
-        const wait = id => textOf(rowOf(doc, id).querySelector('p.track-step-wait'));
-        assert.deepEqual(['slowlog', 'ledger', 'cleanup', 'windows', 'broken', 'rerun', 'merge'].map(wait), [
-          'after step 3: Merge the sweep fix', 'after Other work, step 1: Step ship', 'after 5 Jan 2099', 'two access windows',
-          'broken link: step:OTHER_WORK/nope', 'after Old work, step 1: Step ship', null,
-        ]);
-        assert.deepEqual(['ledger', 'rerun'].map(id => rowOf(doc, id).querySelector('a.track-step-link').getAttribute('href')),
-          ['/track/OTHER_WORK#step-ship', '/track/OLD_WORK#step-ship']);
-        assert.equal(textOf(rowOf(doc, 'ledger').querySelector('a.track-step-link')), 'Other work, step 1: Step ship', 'the link covers the label');
-        assert.deepEqual([rowOf(doc, 'ledger').querySelector('span.track-stop').getAttribute('title'), doc.querySelector('div.track-bar a.track-stop[href="#step-ledger"]').getAttribute('aria-label')],
-          Array(2).fill('Step 5 of 10: Usage ledger rerun, held by other work, after Other work, step 1'), 'a held stop is named with what holds it');
-        const broken = rowOf(doc, 'broken').querySelector('p.track-step-wait');
-        assert.deepEqual([broken.getAttribute('class'), glyphOf(broken), broken.querySelector('a')], ['track-step-wait mission-error', GLYPH.unlink, null]);
-      });
-    });
-
-    await check('a work with no track has a page: its head reads No track, and it holds the summary, Waiting on, Resume for a parked work, its PRs and every hung call, newest first', async () => {
-      await bothTrackPaints('TRACK_LESS', doc => {
-        assert.deepEqual([textOf(doc.querySelector('p.track-counts')), doc.querySelector('div.track-bar'), doc.querySelector('ol.track-steps')], ['No track', null, null]);
-        assert.deepEqual(factsOf(doc), [
-          ['Summary', 'Spun down for the night'], ['Waiting on', 'the spin-down'], ['Resume', 'pick up wave 3'], ['PRs', '○client #7'],
-          ['Hung calls', 'Hung: Verify F2, 5 min ago, resumed'],
-        ]);
-      });
-    });
-
-    await check('a tracked work\'s page holds what left its card too: the summary, Waiting on, Next, every PR on the work and its hung calls newest first, recovered and left for the PM alike', async () => {
-      await bothTrackPaints('TRACK_PAGE', doc => {
-        assert.deepEqual(factsOf(doc), [
-          ['Summary', 'The core landing is merged'], ['Waiting on', 'the review depth on #41'], ['Next', 'merge #41, then the apply'],
-          ['PRs', '○service #40○service #41'],
-          ['Hung calls', 'Hung: Walk the page, 5 min ago, replaced by a fresh agentHung: Build the card, 30 min ago, resumedHung: Verify F7, 2 h ago, left for the PM'],
-        ]);
-        assert.deepEqual(doc.querySelectorAll('ul.track-hangs li').map(l => l.getAttribute('title').slice(0, 8)), ['Hung at ', 'Hung at ', 'Hung at ']);
-      });
-    });
-
-    await check('a step that moves redraws the track page on the stream\'s missions event; a work the list has let go keeps the page as drawn', async () => {
-      const tab = await openTrackTab('TRACK_PAGE');
-      const old = await openTrackTab('OLD_WORK');
-      const wire = openWireStream();
-      try {
-        await wire.connected();
-        assert.equal((await post('/api/mission/TRACK_PAGE/step/windows', { state: 'done' })).status, 200);
-        const event = (await wire.next('missions')).data;
-        for (const t of [tab, old]) {
-          t.stream.dispatch('missions', JSON.stringify(event));
-          await settler.settle();
-        }
-        assert.deepEqual([textOf(tab.document.querySelector('p.track-counts')), rowOf(tab.document, 'windows').getAttribute('class')],
-          ['3 of 10 done · 1 waits on you · 1 on other work · 1 on the clock · 1 broken link', 'track-step is-done']);
-        assert.equal(textOf(old.document.querySelector('h2.track-title')), 'Old work');
-      } finally {
-        wire.close();
-        tab.restoreFetch();
-        old.restoreFetch();
-        assert.equal((await post('/api/mission/TRACK_PAGE/step/windows', { state: 'waiting', reason: 'two access windows' })).status, 200);
-      }
-    });
 
     await check('a session whose blocked job ended reads ended with when it leaves, never needs you; one quiet 24 hours is gone; one blocked on a usage limit, a browser sign-in or a question needs you and says on what', async () => {
       const missionsRead = async () => JSON.parse((await rawRequest(port, 'GET', '/api/missions', { headers: { [SECRET_HEADER]: SECRET } })).body);
@@ -735,12 +506,11 @@ async function main() {
       });
     });
 
-    await check('one pitch: the full bar on a round\'s page, on the track page and on a Flow line lays its stops in one cell and gap, the pitch Flow\'s arrows are drawn on, packed in a grid whose connectors never stretch', async () => {
+    await check('one pitch: the full bar on a round\'s page and on a Flow line lays its stops in one cell and gap, the pitch Flow\'s arrows are drawn on, packed in a grid whose connectors never stretch', async () => {
       const pitchBoard = await postBoard(port, SECRET, { title: 'Flow pitch board', mission: 'FLOW_B', blocks: [{ kind: 'markdown', text: 'Shown.' }] });
       const served = async route => parseHTML((await rawRequest(port, 'GET', route, { headers: { [SECRET_HEADER]: SECRET } })).body);
       const bars = {
         round: (await served(`/b/${pitchBoard.boardId}`)).querySelector('div.round-track .track-bar'),
-        track: (await served('/track/FLOW_B')).querySelector('section#track-page .track-bar'),
         flow: flowLine(await served('/flow'), 'FLOW_C').querySelector('.track-bar'),
       };
       const read = (el, prop) => resolveComputedProperty(styles, el, false, prop);
@@ -749,8 +519,7 @@ async function main() {
         assert.deepEqual([read(bar, '--track-cell'), read(bar, '--track-gap'), read(row, 'display'), read(row, 'grid-auto-rows'), read(row, 'row-gap')],
           ['34px', '22px', 'grid', 'var(--track-cell)', 'var(--track-gap)'], view);
       }
-      assert.deepEqual(['round', 'track'].map(view => read(bars[view].querySelector('span.track-row'), 'grid-template-columns')),
-        ['repeat(auto-fill, var(--track-cell) var(--track-gap))', 'repeat(auto-fill, var(--track-cell) var(--track-gap))'], 'left-packed, wrapping on the pitch');
+      assert.equal(read(bars.round.querySelector('span.track-row'), 'grid-template-columns'), 'repeat(auto-fill, var(--track-cell) var(--track-gap))', 'left-packed, wrapping on the pitch');
       assert.deepEqual(['grid-template-columns', 'grid-auto-flow', 'grid-auto-columns'].map(p => read(bars.flow.querySelector('span.track-row'), p)),
         ['none', 'column', 'var(--track-cell) var(--track-gap)'], 'a Flow line keeps one row on the same pitch');
     });
@@ -809,14 +578,14 @@ async function main() {
       }
     });
 
-    await check('one fetch feeds the Flow and track page mounts: each of the stream\'s missions, waiting and open events and the tick reads the missions once and repaints the view the page holds', async () => {
+    await check('one fetch feeds the mount a page holds, Flow\'s from the missions and a front page\'s from its own address: each of the stream\'s missions, waiting and open events and the tick reads once and repaints it', async () => {
       assert.equal((await post('/api/mission/WAKE_WORK', { title: 'Wake work', state: 'working', phase: 'direct' })).status, 200);
       await setTrack('WAKE_WORK', [step('first', 'script', 'agent', { state: 'now' }), step('second', 'check', 'agent')]);
       const views = {
         '/': doc => flowSub(doc, 'WAKE_WORK').split(' · ')[0],
-        '/track/WAKE_WORK': doc => doc.querySelector('p.track-counts').textContent,
+        '/track/WAKE_WORK/front': doc => doc.querySelector('h3.front-hd').textContent,
       };
-      const reads = { '/': ['1 of 2', '2 of 2'], '/track/WAKE_WORK': ['0 of 2 done', '1 of 2 done'] };
+      const reads = { '/': ['1 of 2', '2 of 2'], '/track/WAKE_WORK/front': ['Steps 0 of 2 done', 'Steps 1 of 2 done'] };
       for (const [route, read] of Object.entries(views)) {
         const page = await rawRequest(port, 'GET', route, { headers: { [SECRET_HEADER]: SECRET } });
         const tab = loadIndexAgainstDaemon(port, { secret: SECRET, html: page.body, stream: true, settler });
@@ -824,7 +593,7 @@ async function main() {
         const harnessFetch = globalThis.fetch;
         let missionReads = 0;
         globalThis.fetch = (url, opts) => {
-          if (String(url).startsWith('/api/missions')) missionReads += 1;
+          if (/^\/api\/missions|\/front\?parts$/.test(url)) missionReads += 1;
           return harnessFetch(url, opts);
         };
         const ticks = tab.intervals.filter(i => i.ms === 15000);
@@ -847,7 +616,7 @@ async function main() {
     });
 
     // One reading across the three views (ADR 168): a step reads the same on
-    // its round's page, its track page and Flow, each drawn off the session watcher's snapshot;
+    // its round's page, its front page and Flow, each drawn off the session watcher's snapshot;
     // and a round's page repaints its bar on the stream's missions event, with no reload.
     {
       const C5 = {
@@ -899,15 +668,15 @@ async function main() {
       const roundBar = doc => doc.querySelector('div.round-track');
 
       try {
-        await check('one step, one reading: the round\'s page, the track page and Flow draw each step of a work with the same reading, yellow for a round or a link, preparing, idle, nobody and to-come alike (ablation: draw the round\'s page with no watcher snapshot and an idle session reads preparing there)', async () => {
+        await check('one step, one reading: the round\'s page, the front page and Flow draw each step of a work with the same reading, yellow for a round or a link, preparing, idle, nobody and to-come alike (ablation: draw the round\'s page with no watcher snapshot and an idle session reads preparing there)', async () => {
           const flow = await served('/flow');
           for (const [key, work] of Object.entries(C5)) {
             const views = {
               round: readingsOf(roundBar(await served(`/b/${boards[key]}`))),
-              track: readingsOf((await served(`/track/${key}`)).querySelector('section#track-page .track-bar')),
+              front: readingsOf((await served(`/track/${key}/front`)).querySelector('ol.front-steps')),
               flow: readingsOf(flowLine(flow, key)),
             };
-            assert.deepEqual(views, { round: work.reads, track: work.reads, flow: work.reads }, key);
+            assert.deepEqual(views, { round: work.reads, front: work.reads, flow: work.reads }, key);
           }
         });
 

@@ -106,4 +106,15 @@ export function makeMissionFacts(outcomes, esc) {
     orderLines: orderLines, sessionFacts: sessionFacts, askHref: askHref };
 }
 
+/** The hung calls of `mission` left for the PM that their agent has not moved on from, newest
+ * first: a call reported, with no later one of the same agent. */
+export function hangsLeft(mission) {
+  const last = new Map();
+  for (const h of mission.hangs || []) {
+    const held = last.get(h.agent);
+    if (!held || Date.parse(h.at) >= Date.parse(held.at)) last.set(h.agent, h);
+  }
+  return [...last.values()].filter(h => h.outcome === 'reported').sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+}
+
 export const missionFactsScript = 'var missionFacts = (' + makeMissionFacts.toString() + ')(HANG_OUTCOMES, trackStops.esc);';

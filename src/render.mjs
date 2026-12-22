@@ -3881,7 +3881,7 @@ function roundPagerMarkup(board, currentN) {
 }
 
 /** The track bar under the header of every round's page: the linked work's full bar, then
- * its current step's holder, the one line and the link to its track page. One per board,
+ * its current step's holder, the one line and the link to its mission. One per board,
  * outside every round, so a round's download never holds it. `track` is src/missions.mjs's
  * workTrack. The page draws it, and a tab's repaint reads it alone (src/server.mjs's
  * handleGetPage, `?track`). */

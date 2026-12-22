@@ -14,8 +14,7 @@
 // content, and a blocked job's `reason` may too, so both live only in this process: never
 // in the store, a board record, a missions record, a log line or a notification, and gone
 // when the session leaves a snapshot or the daemon restarts. A refusal names the field and
-// the entry's index, never a value. A tab's orders (Stop and comment from its card) are
-// held the same way and go with their session.
+// the entry's index, never a value.
 //
 // A watcher that stops posting reads down once two intervals pass with no snapshot,
 // counted from the last one or from this list's creation (the daemon's start) when none
@@ -27,8 +26,7 @@
 // listed session matches both. A pid alone never matches: a pid the OS reuses has another
 // start time, so it never inherits a round or revives a card.
 
-import { randomBytes } from 'node:crypto';
-import { CARD_ORDER_KINDS, handStartedListed, isUtcIso, roundWantsAnswer, sameStart, sessionsMovedOn } from './missions.mjs';
+import { handStartedListed, isUtcIso, roundWantsAnswer, sameStart, sessionsMovedOn } from './missions.mjs';
 import { questionBlocks } from './badge.mjs';
 import { folderName } from './boards-list.mjs';
 
@@ -48,8 +46,6 @@ export const MAX_NAME_CHARS = 200;
 export const MAX_REASON_CHARS = 300;
 
 const MAX_PATH_CHARS = 4096;
-const MAX_TEXT_BYTES = 4096;
-const MAX_ORDERS = 50;
 
 export const SESSION_KINDS = ['interactive', 'bg'];
 export const SESSION_STATUSES = ['busy', 'idle', 'blocked'];
@@ -57,8 +53,7 @@ export const BLOCKED_ON = ['usage-limit', 'browser-sign-in', 'question'];
 export const ENDED_TAB_MS = 24 * 60 * 60 * 1000;
 const SESSION_FIELDS = ['id', 'pid', 'procStart', 'kind', 'jobId', 'cwd', 'login', 'name', 'status', 'reason', 'blockedOn', 'lastActiveAt'];
 
-/** A session id rides in `/api/session/:id/...`, so it is held to a path-safe pattern, as a
- * board id and a mission key are. Claude's are UUIDs. */
+/** A session id is held to a path-safe pattern, as a board id and a mission key are. Claude's are UUIDs. */
 export const SAFE_SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 const SAFE_JOB_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
@@ -203,7 +198,7 @@ export function bindBoardSession(board, ref, id) {
 
 /** The in-memory list, one per daemon (per request handler, as everything else there).
  * `now` is its clock. `onChange` runs when what a reader sees moved: the sessions a
- * snapshot lists, an order, or the watcher going down; never for a snapshot that repeats
+ * snapshot lists, or the watcher going down; never for a snapshot that repeats
  * the last one.
  *
  * `version` moves with every such change, for the missions cache's fingerprint. */
@@ -212,7 +207,6 @@ export function createSessionList({ now = Date.now, onChange = () => {} } = {}) 
   let lastAt = null;
   let intervalMs = DEFAULT_INTERVAL_MS;
   let sessions = [];
-  let orders = new Map(); // session id -> [order]
   let firstListed = new Map(); // `listKey` -> when a snapshot first listed it (ms)
   let version = 0;
   let timer = null;
@@ -232,7 +226,6 @@ export function createSessionList({ now = Date.now, onChange = () => {} } = {}) 
     if (isUp() || downPublished) return;
     downPublished = true;
     sessions = [];
-    orders = new Map();
     firstListed = new Map();
     lastPrint = '[]';
     changed();
@@ -253,18 +246,10 @@ export function createSessionList({ now = Date.now, onChange = () => {} } = {}) 
     return sessions;
   }
 
-  function find(id) {
-    if (typeof id !== 'string' || !SAFE_SESSION_ID.test(id)) throw refuse('no such session', 404);
-    const s = live().find(e => e.id === id);
-    if (!s) throw refuse('no such session', 404);
-    return s;
-  }
-
   return {
     get version() { return version; },
 
-    /** Replaces the list with a validated snapshot; a session still listed keeps its orders.
-     * Answers `{ sessions, watcher }`, `sessions` being the count. */
+    /** Replaces the list with a validated snapshot. Answers `{ sessions, watcher }`, `sessions` being the count. */
     replace(body) {
       const snapshot = validateSnapshot(body);
       const wasUp = isUp();
@@ -273,13 +258,9 @@ export function createSessionList({ now = Date.now, onChange = () => {} } = {}) 
       intervalMs = snapshot.intervalMs;
       sessions = snapshot.sessions;
       firstListed = new Map(sessions.map(s => [listKey(s), firstListed.get(listKey(s)) ?? lastAt]));
-      const kept = new Map();
-      for (const s of sessions) if (orders.has(s.id)) kept.set(s.id, orders.get(s.id));
-      const dropped = kept.size !== orders.size;
-      orders = kept;
       arm();
       const print = JSON.stringify(sessions);
-      if (print !== lastPrint || !wasUp || dropped) {
+      if (print !== lastPrint || !wasUp) {
         lastPrint = print;
         changed();
       }
@@ -292,9 +273,9 @@ export function createSessionList({ now = Date.now, onChange = () => {} } = {}) 
       return { up: isUp(), lastAt: lastAt === null ? null : iso(lastAt) };
     },
 
-    /** The listed sessions, each with its orders; none while the watcher reads down. */
+    /** The listed sessions; none while the watcher reads down. */
     entries() {
-      return live().map(s => ({ ...s, orders: (orders.get(s.id) || []).map(o => ({ ...o })) }));
+      return live().map(s => ({ ...s }));
     },
 
     /** The latest snapshot as the missions read a bound session's liveness from it
@@ -315,41 +296,6 @@ export function createSessionList({ now = Date.now, onChange = () => {} } = {}) 
     matchId(pid, procStart) {
       const hits = live().filter(s => s.pid === pid && sameStart(s.procStart, procStart));
       return hits.length === 1 ? hits[0].id : null;
-    },
-
-    /** `POST /api/session/:id/order`: a stop or comment from the tab's card, as a mission's
-     * card orders (src/missions.mjs `addOrder`). A comment needs its text. Answers it. */
-    addOrder(id, body) {
-      if (!isObject(body)) throw refuse('the body must be an object');
-      for (const k of Object.keys(body)) {
-        if (k !== 'kind' && k !== 'text') throw refuse('the body has an unknown field');
-      }
-      if (!CARD_ORDER_KINDS.includes(body.kind)) throw refuse(`kind must be one of ${CARD_ORDER_KINDS.join(', ')}`);
-      let text;
-      if (body.text !== undefined) {
-        if (typeof body.text !== 'string') throw refuse('text must be a string');
-        if (Buffer.byteLength(body.text, 'utf8') > MAX_TEXT_BYTES) throw refuse(`text is over ${MAX_TEXT_BYTES} bytes`);
-        text = body.text;
-      }
-      if (body.kind === 'comment' && !(text && text.trim())) throw refuse('a comment order needs its text');
-      const s = find(id);
-      const order = { id: `o_${randomBytes(8).toString('hex')}`, kind: body.kind, ...(text !== undefined ? { text } : {}), at: iso(now()) };
-      orders.set(s.id, [...(orders.get(s.id) || []), order].slice(-MAX_ORDERS));
-      changed();
-      return { ...order };
-    },
-
-    /** `POST /api/session/:id/order/:oid/ack`: marks the order relayed, once; a repeat keeps
-     * the first `relayedAt`. Answers the order. */
-    ackOrder(id, oid) {
-      const s = find(id);
-      const order = (orders.get(s.id) || []).find(o => o.id === oid);
-      if (!order) throw refuse('no such order', 404);
-      if (!order.relayedAt) {
-        order.relayedAt = iso(now());
-        changed();
-      }
-      return { ...order };
     },
 
     close() {
@@ -497,7 +443,6 @@ export function deriveTabs({ sessions, missions = [], boards = [], now = Date.no
       lastActiveAt: t.lastActiveAt,
       leavesAt: ended !== null ? iso(ended + ENDED_TAB_MS) : null,
       rounds: linked,
-      orders: t.orders || [],
     };
   });
 }

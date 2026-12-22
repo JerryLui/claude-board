@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { styles, palettes } from '../src/styles.mjs';
+import { styles, palettes, planPalette } from '../src/styles.mjs';
 
 // src/styles.mjs's own source text, for the palette-object-read scan below --
 // a handful of tokens (the tab mark's colours) are drawn straight from JS,
@@ -217,6 +217,11 @@ for (const [themeName, palette] of Object.entries(palettes)) {
     }
   });
 }
+
+check(`a mission's plan: its text, its graph's nodes and its links clear ${MIN_RATIO}:1 on the one dark ground both themes give it`, () => {
+  for (const [text, surface] of [['--ink', '--bg'], ['--ink-2', '--bg'], ['--muted', '--bg'], ['--ink', '--node'], ['--ink', '--node-changed'],
+    ['--ink', '--node-stop'], ['--accent-ink', '--accent']]) assertClears('plan', planPalette, text, surface);
+});
 
 check('dark and light palettes declare exactly the same key set', () => {
   const darkKeys = Object.keys(palettes.dark).sort();
