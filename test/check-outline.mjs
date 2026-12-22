@@ -223,6 +223,25 @@ async function main() {
     for (const key of ['ArrowLeft', 'ArrowRight']) assert.deepEqual([press(document, key).defaultPrevented, onScreen(document)], [false, '2'], key);
   });
 
+  await check('the header and the tab name the round on screen, whatever its kind, and the board only on a round without a title; a flip renames both', () => {
+    const board = createBoard({ title: 'Shed', blocks: [note('Old')] });
+    const rounds = [['Shed: which roof', [PICK]], ['Shed: ready to build', [...GO, FIRE]], ['Shed: a note', [note('x')]], ['Shed: landing brief', [MERGE]]];
+    for (const [title, blocks] of rounds) addRound(board, { title, blocks });
+    board.rounds[0].title = '';
+    const html = renderBoardPage(board);
+    const heading = d => d.querySelector('.board-head h1').textContent;
+    const served = parseHTML(html);
+    assert.deepEqual([heading(served), served.querySelector('title').textContent], ['Shed: landing brief', 'Shed: landing brief']);
+    const document = loadBoard(html);
+    const said = n => {
+      click(entry(document, n));
+      return [heading(document), document.title, document.querySelector('.head-round .head-round-label').textContent];
+    };
+    for (const [n, name] of [[2, 'Shed: which roof'], [3, 'Shed: ready to build'], [4, 'Shed: a note'], [1, 'Shed'], [5, 'Shed: landing brief']]) {
+      assert.deepEqual(said(n), [name, name, `Round ${n}`]);
+    }
+  });
+
   await check('a board opened at #round:<n> shows round n though a later one is the newest, inert on one it does not hold, and its address follows a flip', async () => {
     const html = await get(`/b/${a}`);
     for (const [hash, shown, after] of [['#round:1', '1', '#round:2'], ['#round:9', '3', '#round:2'], ['', '3', '']]) {

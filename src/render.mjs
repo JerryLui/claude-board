@@ -53,6 +53,7 @@ import { boardPages, OUTLINE_BUTTON, outlineBootScript, outlineMarkup, outlineMo
 import { resolveComments, stripDaemonOnly } from './board.mjs';
 import { buildSteps, stepsToPath, pathToSteps, resolveSteps, videoIdentity, videoSecond } from './anchor.mjs';
 import { commentStops } from './comment-stops.mjs';
+import { watchEdges } from './fading-edges.mjs';
 import { graphDrawing, kitStyle, kitClient, GRAPH_SPACING, STAGE_KEYS } from './kit.mjs';
 import { SHOW_BUTTON, SHOW_ICON } from './show.mjs';
 import { nameOfRound, PAGE_NAMES } from './round-name.mjs';
@@ -60,7 +61,7 @@ import { stageHeadings, stageMarks } from './stage-marks.mjs';
 import { grammarFor, Prism } from './vendor/prism/index.mjs';
 import { MERMAID_ASSET } from './vendor/mermaid/index.mjs';
 import {
-  roundPageLabel, isPageRound, roundHasCommentable,
+  roundNumberLabel, roundPageLabel, pageName, isPageRound, roundHasCommentable,
   roundIsAwaitedOpen, pageBoardPillMeta,
   ANSWER_CHIP_LABEL,
 } from './badge.mjs';
@@ -1136,8 +1137,7 @@ function renderQuestionBlock(block, board, commentsByBlock, historical) {
       framed: holdsStage(p.block) || (p.block?.kind === 'question' && questionCarriesStage(p.block)) }));
     return `
 <section class="block question-block ask-question${pictures.length ? ' has-pictures' : ''}${asked.first ? ' is-asked' : ''}${block.prompt.length > LONG_PROMPT_CHARS ? ' is-long' : ''}" data-block-id="${escAttr(block.id)}" data-block-kind="question" data-widget="${escAttr(block.widget)}">
-  ${questionLayout({ left: `${head}
-    <div class="question-main">${widgetHtml}</div>
+  ${questionLayout({ head, answer: `<div class="question-main">${widgetHtml}</div>
     ${note}
     ${cardDetails(block)}`, pictures, choice: answer && answer.choice })}
 </section>`;
@@ -1949,6 +1949,7 @@ export function stageAgentScript(page = null) {
    * it: a comment's path and hint are read back against the stored html. */
   function sentNode(el) { return kit && el ? kit.node(el) : el; }
   function sentText(el) { return kit ? kit.text(el) : el.textContent; }
+  function stepsTo(el) { return kit ? kit.steps(el) : buildSteps(document.body, el); }
 
   function post(msg) {
     try {
@@ -2133,7 +2134,7 @@ export function stageAgentScript(page = null) {
     clearHover();
     if (!el || el.nodeType !== 1 || el === document.body || !el.classList) return;
     hovered = el;
-    var steps = buildSteps(document.body, el);
+    var steps = stepsTo(el);
     var ref = (steps && steps.length) ? stepsToPath(steps) : null;
     hoveredRef = ref;
     // The VISIBILITY half only: an element whose own ref already carries a SENT
@@ -2452,7 +2453,7 @@ export function stageAgentScript(page = null) {
     }
     var el = sentNode(ev.target);
     if (!el || el.nodeType !== 1 || el === document.body) return;
-    var steps = buildSteps(document.body, el);
+    var steps = stepsTo(el);
     if (!steps || !steps.length) return;
     clearHover();
     var click = { type: 'click', ref: stepsToPath(steps), tag: el.tagName, text: sentText(el) };
@@ -2476,7 +2477,7 @@ export function stageAgentScript(page = null) {
   function resolveRef(ref) {
     var steps = pathToSteps(ref);
     if (!steps.length) return null;
-    return resolveSteps(document.body, steps);
+    return kit ? kit.at(steps) : resolveSteps(document.body, steps);
   }
 
   // This document is the only thing that can
@@ -3083,7 +3084,7 @@ export function stageAgentScript(page = null) {
     new MutationObserver(reportModal).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] });
   }
   window.addEventListener('resize', reportModal);
-${page ? `  kit = (${kitClient.toString()})(marked, (${graphDrawing.toString()})(${JSON.stringify(GRAPH_SPACING)}), function () { if (commentMode) setCommentStops(true); });
+${page ? `  kit = (${kitClient.toString()})(marked, (${graphDrawing.toString()})(${JSON.stringify(GRAPH_SPACING)}), { build: buildSteps, resolve: resolveSteps }, ${watchEdges.toString()}, function () { if (commentMode) setCommentStops(true); });
 ` : ''}  // The board's own script is deferred and this one is not, so the first word may find nobody
   // listening: it is said again until the board answers with the mode. Unanswered, this page would
   // take no comment, and the board would not know of a full-size view open in it.
@@ -4129,7 +4130,8 @@ export function renderBoardPage(board, { stageHtml = false, outline = null } = {
   const initialRoundOpenAwaited = roundIsAwaitedOpen(initialRound);
   const roundMeta = initialRoundOpenAwaited ? { text: '', title: '' }
     : pageBoardPillMeta(initialRound, NaN, fullpage, hasOpenRound(board));
-  const roundLine = `<span class="head-round-label">${escHtml(roundPageLabel(initialRoundInView, (initialRound && initialRound.title) || ''))}</span><span class="head-round-state">${escHtml(roundMeta.text)}</span>`;
+  const name = pageName(board, initialRound);
+  const roundLine = label => `<span class="head-round-label">${escHtml(label)}</span><span class="head-round-state">${escHtml(roundMeta.text)}</span>`;
   // Status alone, no `fullpage` and no clock -- the identical question
   // src/ui.mjs's refreshPages asks of `roundEntry(currentRound)` to toggle
   // `sent-page`, asked here so the class is on <body> in the served bytes
@@ -4199,7 +4201,7 @@ export function renderBoardPage(board, { stageHtml = false, outline = null } = {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="${escAttr(CSP)}">
-<title>${escHtml(board.title || 'board')}</title>
+<title>${escHtml(name || 'board')}</title>
 ${faviconLink}
 <script>${themeBootScript}</script>
 <script>${outlineBootScript}</script>
@@ -4215,9 +4217,9 @@ ${outlineShell(initialOutline)}
       <a class="back-to-index" href="/" aria-label="Home" title="Home">${markSvg(30)}</a>
       <div class="board-head-ident">
         ${namedMark('go')}${namedMark('landing')}
-        <h1>${escHtml(board.title || 'Untitled board')}</h1>
+        <h1>${escHtml(name || 'Untitled board')}</h1>
         <div class="meta">${escHtml(board.thread)} · ${escHtml(board.id)}</div>
-        <div class="head-round">${roundLine}</div>
+        <div class="head-round">${roundLine(roundNumberLabel(initialRoundInView))}</div>
       </div>
     </div>
     <div class="board-head-actions">
@@ -4233,7 +4235,7 @@ ${outlineShell(initialOutline)}
       ...commentAndThemeItems(),
       MENU_DOWNLOAD_BUTTON,
       null,
-      `<div class="corner-round" role="presentation">${roundLine}</div>`,
+      `<div class="corner-round" role="presentation">${roundLine(roundPageLabel(initialRoundInView, (initialRound && initialRound.title) || ''))}</div>`,
       cornerItem({ label: 'Board', copy: board.id }),
       cornerItem({ label: 'Thread', copy: board.thread }),
     ])}

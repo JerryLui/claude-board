@@ -263,6 +263,17 @@ rule: it looks for a `body` at any depth. So the page says what it is on `<body>
 `data-round-page`), or the rule asks its children alone, `:root:has(> body.asks-page)`.
 `test/check-pure.mjs` refuses the rest; `test/browser-check-speed.mjs` measures it.
 
+### A scroll timeline on a box of the board's own page hangs it
+
+`animation-timeline: scroll(self inline)` on `.front-graph`, to fade the edge more lies beyond,
+left the front page never answering again: every `Runtime.evaluate` timed out, at 390, 820 and
+1288px, whether the graph scrolled or not and with `mask-size` and `mask-position` out of the
+keyframes too (Chrome 155 headless, 2026-12-22). The same rules in a kit stage's frame ran fine.
+The cause was not found. `src/fading-edges.mjs` reads the scroll by script instead.
+
+It first looked harmless: this Mac asks for less motion, headless Chrome takes that over, and the
+page's own `* { animation: none !important }` had switched the fade off unseen.
+
 ## The DOM stand-in's ceilings, and what needs a real browser
 
 - [`ResizeObserver` does not necessarily deliver an initial observation](#resizeobserver-does-not-necessarily-deliver-an-initial-observation)

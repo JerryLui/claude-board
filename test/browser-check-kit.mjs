@@ -27,6 +27,18 @@ guardRun('browser-check-kit', { deadlineMs: 420000 });
 const SHOTS = process.env.CLAUDE_BOARD_KIT_SHOTS || null;
 const WIDTHS = [390, 820, 1288, 1600];
 
+/** A graph of a loan too wide for a phone at 12px, which no way of drawing it can fold. */
+const WIDE_GRAPH = `<figure class="graph" aria-label="One loan, start to finish"><pre class="mermaid">sequenceDiagram
+  actor Ana
+  participant Desk as The desk
+  participant Shelf as The shelf list
+  Ana->>Desk: Asks for a shelf
+  Desk->>Shelf: Reads what is on it
+  Shelf-->>Desk: One book is lost
+  Desk-->>Ana: Lends the rest</pre></figure>`;
+/** The landing with that graph after its own two. */
+const landingWithWide = () => landingBlocks().map(b => (b.id === 'land-hood' ? { ...b, html: b.html.replace('<ol class="points">', `${WIDE_GRAPH}<ol class="points">`) } : b));
+
 function boardNamed(page, blocks) {
   return createBoard({ title: 'Lost books', blocks: blocks.map(({ id: _id, ...b }, i) => (i ? b : { ...b, page })) });
 }
@@ -118,7 +130,7 @@ async function copiedText(send, tab) {
 
 async function main() {
   requireChrome('browser-check-kit');
-  const boards = { go: boardNamed('go', goBlocks()), landing: boardNamed('landing', landingBlocks()) };
+  const boards = { go: boardNamed('go', goBlocks()), landing: boardNamed('landing', landingWithWide()) };
   const daemon = await startScratchDaemon('kit-check');
   try {
     const port = await daemon.port();
@@ -193,6 +205,56 @@ async function main() {
           })()`), [['dashed', true], ['dashed', true], [true, true]]);
         } finally { await tab.close(); }
       });
+
+      for (const [width, height] of [[1288, 9000], [390, 12000]]) {
+        await row(`at ${width} a code block keeps its lines and columns and scrolls sideways under a copy button that stays; the page does not scroll`, async () => {
+          const tab = await openTab(send, onEvent, urlOf('landing'), cookie, { width, height, theme: 'light', expr: '1' });
+          try {
+            const stage = await (await stagesOf(send, onEvent, tab))('.prs pre');
+            const m = await stage(`(function () {
+              var pre = document.querySelector('.prs pre'), box = pre.querySelector('.kit-lines'), button = pre.querySelector('.kit-copy');
+              var at = function (words) { var w = document.createTreeWalker(box, 4), n; while ((n = w.nextNode())) { var i = n.data.indexOf(words); if (i < 0) continue; var r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + words.length); return r.getBoundingClientRect(); } };
+              var stands = function () { return [button.getBoundingClientRect().left - pre.getBoundingClientRect().left, pre.scrollLeft]; };
+              var rest = { cols: [at('look at').left, at('a book').left], button: stands() };
+              var lines = pre.textContent.replace(/\\n$/, '').split('\\n').length, cs = getComputedStyle(box);
+              box.scrollLeft = 1e6;
+              return { rest: rest, moved: box.scrollLeft, after: stands(), end: at('last count').right <= box.getBoundingClientRect().right + 0.5,
+                clear: box.getBoundingClientRect().right <= button.getBoundingClientRect().left, high: box.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom), want: lines * parseFloat(cs.lineHeight),
+                wide: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+            })()`);
+            assert.equal(m.rest.cols[0], m.rest.cols[1], 'the second column stands in line');
+            assert.ok(Math.abs(m.high - m.want) <= 1, `${m.high}px of lines for ${m.want}`);
+            assert.ok(m.moved > 0 && m.end, 'it scrolls to the end of the longest line');
+            assert.deepEqual(m.after, m.rest.button, 'and the copy button stays');
+            assert.equal(m.clear, true, 'no line runs under it');
+            assert.equal(m.wide, 0);
+          } finally { await tab.close(); }
+        });
+      }
+
+      for (const [page, width, scrolling] of [['landing', 390, ['graph', 'code']], ['landing', 1288, ['code']]]) {
+        await row(`${page}, ${width}px: a graph and a code block fade at the edge more lies beyond, at neither end of the scroll, and not at all where they fit`, async () => {
+          const tab = await openTab(send, onEvent, urlOf(page), cookie, { width, height: 12000, theme: 'dark', expr: '1' });
+          try {
+            const stage = await (await stagesOf(send, onEvent, tab))('.graph');
+            await settled(() => stage(GRAPHS), 'the graphs');
+            const seen = await stage(`new Promise(function (done) {
+              var boxes = [].slice.call(document.querySelectorAll('.kit-drawn, .kit-lines'));
+              function edges(box) {
+                var mask = getComputedStyle(box).maskImage;
+                return (/90deg, rgba\\(0, 0, 0, 0\\)/.test(mask) ? 'left ' : '') + (/rgba\\(0, 0, 0, 0\\)\\)$/.test(mask) ? 'right' : '');
+              }
+              function next(fn) { requestAnimationFrame(function () { requestAnimationFrame(fn); }); }
+              function go(part, then) { boxes.forEach(function (b) { b.scrollLeft = part * (b.scrollWidth - b.clientWidth); }); next(then); }
+              function all() { return boxes.map(edges); }
+              go(0, function () { var start = all(); go(0.5, function () { var mid = all(); go(1, function () { var end = all();
+                done(boxes.map(function (b, i) { return { what: b.classList.contains('kit-lines') ? 'code' : 'graph', scrolls: b.scrollWidth > b.clientWidth + 1, fades: [start[i], mid[i], end[i]].map(function (e) { return e.trim(); }) }; })); }); }); });
+            })`, { awaitPromise: true });
+            assert.deepEqual([...new Set(seen.filter(b => b.scrolls).map(b => b.what))].sort(), [...scrolling].sort(), 'setup: what scrolls');
+            for (const b of seen) assert.deepEqual(b.fades, b.scrolls ? ['right', 'left right', 'left'] : ['', '', ''], JSON.stringify(b));
+          } finally { await tab.close(); }
+        });
+      }
 
       await row('the copy button copies the box\'s exact text in the frame', async () => {
         await send('Browser.grantPermissions', { permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] }).catch(() => {});

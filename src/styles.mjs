@@ -21,6 +21,7 @@
 
 import { readFileSync } from 'node:fs';
 import { MERMAID_NODE_SELECTOR } from './anchor.mjs';
+import { fadingEdges } from './fading-edges.mjs';
 import { TRACK_CELL, TRACK_GAP } from './track-bar.mjs';
 import { FULL_CSS } from './full-size.mjs';
 import { SHOW_CSS } from './show.mjs';
@@ -2649,18 +2650,22 @@ body.page-board .back-to-top.visible {
 :root { --outline-w: 0px; }
 .outline, .outline-open, .outline-shade { display: none; }
 body.has-outline .outline { display: flex; flex-direction: column; padding: 14px 12px; background: var(--panel);
-  border-right: 1px solid var(--hairline); overflow-y: auto; overscroll-behavior: contain; }
+  border-right: 1px solid var(--hairline); overflow: hidden; }
 .outline a { color: inherit; text-decoration: none; }
 .outline button { font: inherit; color: inherit; background: none; border: 0; text-align: left; cursor: pointer; }
 .outline ul { margin: 0; padding: 0; list-style: none; }
 .outline-label { min-width: 0; overflow-wrap: anywhere; }
 .outline-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .outline small { flex: none; font-size: 12.5px; color: var(--muted); white-space: nowrap; }
-.outline-nav { display: flex; flex-direction: column; gap: 2px; }
-.outline-home { display: flex; align-items: center; gap: 11px; min-height: 44px; padding: 0 8px; border-radius: 11px;
+.outline-nav { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+/* what scrolls, between a head and a Shrink button that stand still; out to the edges, so its
+   bar stands at the outline's own and a focus ring is whole */
+.outline-list { display: flex; flex: 1; flex-direction: column; gap: 2px; min-height: 0; margin: 0 -12px; padding: 4px 12px; overflow-y: auto; overscroll-behavior: contain; }
+.outline-list > * { flex: none; }
+.outline-home { display: flex; flex: none; align-items: center; gap: 11px; min-height: 44px; padding: 0 8px; border-radius: 11px;
   font-size: 14.5px; font-weight: 600; }
 .outline a.outline-home { color: var(--ink-2); }
-.outline-head { padding: 8px 10px 12px; }
+.outline-head { flex: none; padding: 8px 10px; }
 .outline-head b { display: block; font-size: 17px; line-height: 1.3; font-weight: 700; letter-spacing: -0.018em; overflow-wrap: anywhere; }
 .outline-state { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 13.5px; color: var(--ink-2); }
 .outline-state::before { content: ""; flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
@@ -2712,8 +2717,8 @@ body.has-outline .outline { display: flex; flex-direction: column; padding: 14px
 .outline button.outline-part.is-on { color: var(--ink); font-weight: 600; background: var(--panel-3); }
 .outline [data-group="go"] button.outline-part.is-on { background: var(--go-soft); }
 .outline [data-group="landing"] button.outline-part.is-on { background: var(--land-soft); }
-.outline button.outline-shrink { display: flex; align-items: center; gap: 9px; flex: none; min-height: 44px; margin: auto 0 -6px; padding: 0 12px;
-  position: sticky; bottom: -6px; background: var(--panel); border-radius: 11px; font-size: 14px; color: var(--muted); }
+.outline button.outline-shrink { display: flex; align-items: center; gap: 9px; flex: none; min-height: 44px; margin: 4px 0 -6px; padding: 0 12px;
+  border-radius: 11px; font-size: 14px; color: var(--muted); }
 .outline button.outline-shrink:hover { color: var(--ink); }
 body.readonly .outline-home { display: none; }
 @media (min-width: 1000px) {
@@ -2722,7 +2727,8 @@ body.readonly .outline-home { display: none; }
   body.has-outline .page-frame { display: grid; grid-template-columns: var(--outline-w) minmax(0, 1fr); }
   .page-frame > .board-shell { width: 100%; min-width: 0; }
   .outline { position: sticky; top: 0; align-self: start; box-sizing: border-box; height: 100vh; }
-  :root[data-outline="slim"] .outline { padding-inline: 10px; scrollbar-width: none; }
+  :root[data-outline="slim"] .outline { padding-inline: 10px; }
+  :root[data-outline="slim"] .outline-list { margin-inline: -10px; padding-inline: 10px; scrollbar-width: none; }
   :root[data-outline="slim"] .outline :is(.outline-label, small, .outline-head, .outline-fold, .outline-kids, .outline-waiting) { display: none; }
   :root[data-outline="slim"] .outline .outline-row, :root[data-outline="slim"] .outline .outline-item { grid-template-columns: minmax(0, 1fr); justify-items: center; }
   :root[data-outline="slim"] .outline .outline-item { padding-inline: 0; }
@@ -3038,6 +3044,7 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
 .front-open:hover { background: var(--node-changed); }
 .front-open svg { flex: none; width: 16px; height: 16px; }
 .front-graph { margin-top: 18px; overflow-x: auto; }
+${fadingEdges('.front-graph')}
 .front-graph pre { margin: 0; font: 13.5px/1.65 ui-monospace, "SF Mono", Menlo, monospace; color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; }
 .front-graph[data-drawn] pre { display: none; }
 .front-graph svg { display: block; height: auto; margin: 0 auto; font-family: Inter, system-ui, sans-serif; }
@@ -3208,14 +3215,14 @@ body[data-round-page] .corner-more, body[data-round-page] .corner-round { displa
 }
 
 /* --- a round that asks (src/question-page.mjs): one question on screen, its pictures beside
-   it. Every question and picture is in the page and laid out at its real size, so a stage or
+   it, or on a narrow window between what is asked and the answer. Every question and picture is in the page and laid out at its real size, so a stage or
    a diagram off screen is drawn like one on it; what is not shown is out of the flow and
    'visibility: hidden'. All of that sits under 'body.asks-page', which a downloaded round
    does not carry: there the questions stack, each picture under its name. --- */
 .ask-steps { display: none; }
 .ask-question { display: block; }
-.ask-left { display: flex; flex-direction: column; min-width: 0; }
-.ask-left > .question-main { min-width: 0; }
+.ask-answer { display: flex; flex-direction: column; min-width: 0; margin-top: var(--space-4); }
+.ask-answer > .question-main { min-width: 0; }
 .ask-foot { display: flex; gap: 10px; margin-top: auto; padding-top: 18px; }
 .ask-move { display: inline-flex; flex: 1; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px;
   border: 0; border-radius: 12px; font: inherit; font-size: 15px; font-weight: 600; color: var(--ink); background: var(--panel-3); }
@@ -3282,8 +3289,9 @@ body.asks-page .round-asks > .ask-question:not(.is-asked), body.asks-page .round
 body.asks-page .round-asks:not(.asks-lead) > .block:not(.ask-question) { position: absolute; top: 0; left: 0; right: 0; height: 0; margin-block: 0; overflow: hidden; visibility: hidden; }
 :is(.ask-question, .round-asks):focus { outline: none; }
 
-.asks-page .ask-left { gap: 16px; }
-.asks-page .ask-left > *, .asks-page .ask-left > .question-main > * { margin-bottom: 0; }
+.asks-page .ask-question > .question-head { margin: 0; }
+.asks-page .ask-answer { gap: 16px; margin-top: 18px; }
+.asks-page .ask-answer > *, .asks-page .ask-answer > .question-main > * { margin-bottom: 0; }
 .asks-page .ask-question .question-prompt { margin: 0; font-size: 27px; font-weight: 700; line-height: 1.2; letter-spacing: -0.022em; text-wrap: balance; overflow-wrap: anywhere; }
 .asks-page .round .ask-question.is-long .question-prompt { font-size: 19px; line-height: 1.35; letter-spacing: -0.01em; text-wrap: wrap; }
 .asks-page .ask-question .question-explainer { margin-top: 8px; font-size: 16px; line-height: 1.5; color: var(--ink-2); }
@@ -3304,7 +3312,7 @@ body.asks-page .round-asks:not(.asks-lead) > .block:not(.ask-question) { positio
 .asks-page .round .ask-question.flagged { outline: none; box-shadow: none; }
 .asks-page .ask-question.flagged .question-main { border-radius: 16px; outline: 3px solid var(--warning-border-strong); outline-offset: 5px; }
 
-.asks-page .ask-pane { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 10px; min-width: 0; height: 62vh; min-height: 320px; margin-top: 18px; }
+.asks-page .ask-pane { display: grid; grid-template-rows: auto max(240px, 45vh); gap: 10px; min-width: 0; margin-top: 12px; }
 .asks-page .ask-pictures { position: relative; min-height: 0; }
 .asks-page .ask-picture { position: absolute; inset: 0; box-sizing: border-box; margin: 0; padding: 20px 24px; border-radius: 18px; overflow: auto; overscroll-behavior: contain;
   background: var(--panel); box-shadow: inset 0 0 0 1px var(--hairline-2); }
@@ -3330,12 +3338,17 @@ body.asks-page .round-asks:not(.asks-lead) > .block:not(.ask-question) { positio
   :root:has(> body.asks-split), body.asks-split { overflow: hidden; }
   body.asks-split { position: relative; height: 100vh; height: 100dvh; min-height: 0; }
   body.asks-split:not(.page-board) .board-shell { height: 100vh; height: 100dvh; padding-bottom: 0; overflow: hidden; }
-  body.asks-page .round-asks > .ask-question.has-pictures { display: grid; grid-template-columns: clamp(340px, 26vw, 440px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); align-items: stretch; gap: 28px; }
-  body.asks-page .round-asks > .ask-question.has-pictures .ask-pane { height: calc(100vh - 150px); margin: 0; }
+  body.asks-page .round-asks > .ask-question.has-pictures { display: grid; grid-template-columns: clamp(340px, 26vw, 440px) minmax(0, 1fr); grid-template-rows: fit-content(50%) minmax(0, 1fr); align-items: stretch; gap: 8px 28px;
+    /* the Tab key goes down the left column, then into the pictures, as the eye does */
+    reading-flow: grid-columns; }
+  body.asks-page .round-asks > .has-pictures > .question-head { grid-area: 1 / 1; }
+  body.asks-page .round-asks > .has-pictures > .ask-answer { grid-area: 2 / 1; margin-top: 0; }
+  body.asks-page .round-asks > .ask-question.has-pictures .ask-pane { grid-area: 1 / 2 / -1; grid-template-rows: auto minmax(0, 1fr); height: calc(100vh - 150px); margin: 0; }
   body.asks-split .round-asks { padding-bottom: 0; }
   body.asks-split .round-asks > .ask-question.has-pictures { position: absolute; inset: 0; height: auto; }
   body.asks-split .round-asks > .ask-question.has-pictures .ask-pane { height: auto; min-height: 0; padding-bottom: 22px; }
-  body.asks-split .round-asks > .has-pictures > .ask-left { padding: 4px 6px 22px 3px; margin-left: -3px; overflow-y: auto; overscroll-behavior: contain; }
+  body.asks-split .round-asks > .has-pictures > :is(.question-head, .ask-answer) { padding: 4px 8px 0; margin-inline: -8px; overflow-y: auto; overscroll-behavior: contain; }
+  body.asks-split .round-asks > .has-pictures > .ask-answer { padding-block: 8px 22px; }
   .asks-page .has-pictures .question-prompt { font-size: 24px; }
 }
 @media (max-width: 999px) {

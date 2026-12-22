@@ -7,7 +7,7 @@
 
 import { questionBlocks } from './badge.mjs';
 import { strokeIcon } from './icon.mjs';
-import { STATE_WORDS } from './mission-facts.mjs';
+import { stateWord } from './mission-facts.mjs';
 import { missionPages, roundFacts } from './mission-pages.mjs';
 import { pictureFragment, pictureKey } from './picture-link.mjs';
 import { markSvg } from './styles.mjs';
@@ -114,7 +114,7 @@ export function outlineModel(view, pages, { title = '', now = null } = {}) {
   const track = view?.track;
   return {
     name: (view ? view.title || view.key : title) || 'Untitled board',
-    state: view ? { id: view.view, text: STATE_WORDS[view.view] || '' } : null,
+    state: view ? { id: view.view, text: stateWord(view) } : null,
     step: !track ? '' : track.current ? `Step ${track.current.n} of ${track.count}` : 'All steps done',
     front: view ? frontHref(view.key) : null,
     groups,
@@ -196,7 +196,7 @@ export function outlineMarkup(model, { board = null, round = null, front = false
   const frontRow = model.front
     ? `<div class="outline-group" data-group="front"><div class="outline-row"><a class="outline-item${front ? ' is-current' : ''}" href="${esc(model.front)}" title="Front page"${front ? ' aria-current="page"' : ''}><span class="outline-icon">${ICONS.front}</span><span class="outline-label">Front page</span></a></div></div>`
     : '';
-  return `<nav class="outline-nav" aria-label="Pages"><a class="outline-home" href="/" title="Back to Flow">${markSvg(26)}<span class="outline-label">Back to Flow</span></a><div class="outline-head"><b>${esc(model.name)}</b>${state}</div>${frontRow}${model.groups.map(group).join('')}</nav>`;
+  return `<nav class="outline-nav" aria-label="Pages"><a class="outline-home" href="/" title="Back to Flow">${markSvg(26)}<span class="outline-label">Back to Flow</span></a><div class="outline-head"><b>${esc(model.name)}</b>${state}</div><div class="outline-list">${frontRow}${model.groups.map(group).join('')}</div></nav>`;
 }
 
 /** The outline's place in a page, first in its frame, holding `markup` (`outlineMarkup`), an
@@ -320,15 +320,16 @@ export function makeOutline(opts) {
     spy();
   }
 
+  /** What scrolls: the rows between the head and the Shrink button, which stand still. */
+  function rows() { return aside.querySelector('.outline-list'); }
+
   function inSight(el) {
-    if (!el) return;
-    var top = aside.getBoundingClientRect().top;
-    // The Shrink button stays at the foot, over what scrolls; a drawer has none.
-    var foot = shrinker.getBoundingClientRect();
-    var bottom = foot.height > 0 ? foot.top : aside.getBoundingClientRect().bottom;
+    var list = el && rows();
+    if (!list) return;
+    var room = list.getBoundingClientRect();
     var at = el.getBoundingClientRect();
-    if (at.top < top) aside.scrollTop -= top - at.top + 8;
-    else if (at.bottom > bottom) aside.scrollTop += at.bottom - bottom + 8;
+    if (at.top < room.top) list.scrollTop -= room.top - at.top + 8;
+    else if (at.bottom > room.bottom) list.scrollTop += at.bottom - room.bottom + 8;
   }
 
   // --- the parts of the page on screen ---
@@ -422,12 +423,12 @@ export function makeOutline(opts) {
     var had = document.body.classList.contains('has-outline');
     var at = document.activeElement;
     var focus = old && at && at.closest && at.closest('nav.outline-nav') === old ? focusKey(at) : null;
-    var scrolled = aside.scrollTop;
+    var scrolled = old ? rows().scrollTop : 0;
     if (fresh) mark(fresh);
     if (old && fresh) old.replaceWith(fresh);
     else if (old) old.replaceWith();
     else if (fresh) aside.insertBefore(fresh, aside.firstChild);
-    aside.scrollTop = scrolled;
+    if (fresh) rows().scrollTop = scrolled;
     document.body.classList.toggle('has-outline', !!fresh);
     if (!fresh && drawerOpen()) draw(false);
     if (focus) {

@@ -58,6 +58,7 @@ packet's `resolved`, redundant beside `lost`) is the shape of that exception.
 | `src/stage-marks.mjs` | what a stage names in its own html (parts, Show steps, figures, graphs, the source of its first graph), read from the stored page, and the join of a stage's reported positions to those names |
 | `src/show.mjs` | Show: a named round one part at a time over the whole screen ("Show"): its button, what it walks, its page script and its rules |
 | `src/full-size.mjs` | full size: a question's pictures or a strip's screens over the whole window ("Full size"): its controls, its page script and its rules |
+| `src/fading-edges.mjs` | the fade at the edge of a graph or a code block that scrolls sideways, where more lies beyond it: its rules, and the script that keeps them true |
 | `src/over-page.mjs` | what those two and the question page share: a row of named buttons, and a place on the page held while it settles |
 | `src/comment-stops.mjs` | comment mode by keyboard: what a press would comment on, in a stage and a diagram, as stops of the Tab key |
 | `src/icon.mjs` | the stroke icon the outline, the question page, full size, Show and the front page draw theirs with |
@@ -207,8 +208,9 @@ its session closed by number, which no hand-over reopens.
 **Round `title`.** Every round carries the `title` of the post that created it — `ask` requires
 a non-empty one on every call. `createBoard` seeds round 1's from the board title, `addRound`
 takes the post's (falling back to the board title), and `amendRound` may refine the open round's
-but never blanks it. `src/render.mjs` renders it in the round heading: `Round 2 · fix/some-branch`,
-plus ` · sent` once the round is out.
+but never blanks it. The header and the browser tab show the title of the round on screen, and the
+board's own where a round stores none; `src/render.mjs` renders it in the round heading too:
+`Round 2 · fix/some-branch`, plus ` · sent` once the round is out.
 
 **Round `page`** is `'go'` (a go page: the plan the reviewer signs off before a build) or
 `'landing'` (the finished work before its merge), stored when the post named its round and absent
@@ -3219,8 +3221,9 @@ named round may hold a `strip`, questions and a `markdown` block for the fold; a
 stage is a part of the page under its own `title`, and a Show step unless it is a question or `markdown`. An `html` block's `title` is not
 drawn: it names the frame for a screen reader.
 
-What the kit adds to a page never moves a comment. It adds nothing but copy buttons and drawn
-graphs, each last inside its own `<pre>`, and a click on what it adds is a comment on the element of the
+What the kit adds to a page never moves a comment. It adds copy buttons and drawn graphs, each last
+inside its own `<pre>`, and a box round the lines of a code block, which a comment's path is read and
+followed as if it were not there. A click on what it adds is a comment on the element of the
 page's own that holds it. A comment anywhere on a graph is on the whole graph, and reads
 `<the graph's name>: <the text of the node that was clicked>`, or the name alone off every node, never
 the graph's source.
@@ -3407,7 +3410,9 @@ The second column, a code box or a graph, may be left out.
 ```
 
 **A code box or a command** is a `<pre>`, with or without a `<code>` inside; `<ins>`, `<del>` and
-`<small>` colour an added line, a removed one and a remark. The kit puts a copy button in its corner,
+`<small>` colour an added line, a removed one and a remark. Each line stays one line, so columns keep;
+the box scrolls sideways to what is longer than it is wide, fading at the edge more lies beyond as a
+graph does, and a file prints it wrapped. The kit puts a copy button in its corner,
 which copies the box's exact text inside the frame, on a served page and in a saved one: no message
 carries it.
 

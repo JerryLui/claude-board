@@ -30,7 +30,7 @@ import {
 guardRun('browser-check-phone-header', { deadlineMs: 180000 });
 
 const TITLE = 'Doc batch: scope and hit list: ready to build';
-const ROUND_TITLE = 'Landing brief';
+const ROUND_TITLE = 'Doc batch: the scope, the hit list and the landing brief';
 const MOCK = readFileSync(path.join(repoRoot, 'test', 'fixtures', 'lens-mock.html'), 'utf8');
 const PARA = 'A paragraph long enough to wrap over several lines of a phone, so the round runs well past one screen. ';
 const QUESTION = { kind: 'question', prompt: 'Ship it?', widget: 'single', options: [{ label: 'Yes' }, { label: 'No' }] };
@@ -185,7 +185,7 @@ async function main() {
             assert.equal(rest.head.position, 'sticky');
             assert.deepEqual([rest.title.lines, rest.title.clipped], [1, true], 'setup: a title longer than its line');
             assert.ok(rest.title.x >= rest.home.r && rest.title.r <= rest.more.x, 'the title sits between the corner buttons');
-            assert.deepEqual([rest.label, COUNTDOWN.test(rest.state)], [`Round 2 · ${ROUND_TITLE}`, true], 'the round\'s label joins its state, the deadline');
+            assert.deepEqual([rest.label, COUNTDOWN.test(rest.state)], ['Round 2', true], 'the round\'s number joins its state, the deadline');
             await keep(tab, `round-${rest.innerW}-rest`);
             assert.equal(rest.line.shown, true);
             assert.deepEqual(rest.counting, ['head-round-state'], 'the state line is the one countdown on screen');

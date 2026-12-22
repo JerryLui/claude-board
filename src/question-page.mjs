@@ -83,23 +83,27 @@ function opensOn(pictures, choice) {
   return pictures.find(p => p.option !== undefined && picked.includes(p.option)) || pictures[0];
 }
 
-/** One question's page. `left` is its side's html, `pictures` its `picturesOf`, each with the
+/** One question's page, in the order it is read on a narrow window and by a keyboard there:
+ * what is asked (`head`), its pictures, then the answer (`answer`: options, note, Defer) and
+ * the way on. A wide window stands the pictures beside both. `pictures` is its `picturesOf`, each with the
  * `html` it is drawn as and `framed` true where what it holds brings its own box; `choice` is
  * the answer's. */
-export function questionLayout({ left, pictures, choice }) {
+export function questionLayout({ head, answer, pictures, choice }) {
   const foot = `<div class="ask-foot">${moveButton(-1, `${BACK}Back`)}${moveButton(1, `Next${NEXT}`)}</div>`;
-  const side = `<div class="ask-left">${left}${foot}</div>`;
-  if (!pictures.length) return side;
+  const rest = `<div class="ask-answer">${answer}${foot}</div>`;
+  if (!pictures.length) return `${head}
+  ${rest}`;
   const first = opensOn(pictures, choice);
   const tabs = pictures.map(p =>
     `<button type="button" class="ask-tab" data-ask-picture="${esc(p.key)}" title="${esc(p.name)}"${p === first ? ' aria-current="true"' : ''}><span>${esc(p.name)}</span></button>`).join('');
   const drawn = pictures.map(p =>
     `<div class="ask-picture${p === first ? ' is-shown' : ''}" data-picture-key="${esc(p.key)}"${p.option !== undefined ? ` data-option="${esc(p.option)}"` : ''}${p.framed ? ' data-framed' : ''}><p class="ask-picture-name">${esc(p.name)}</p>${p.html}</div>`).join('\n');
-  return `${side}
+  return `${head}
   <div class="ask-pane">
     <div class="ask-tabs"><div class="ask-names">${tabs}</div><button type="button" class="ask-full">${FULL}<span>Full size</span></button></div>
     <div class="ask-pictures">${drawn}</div>
-  </div>`;
+  </div>
+  ${rest}`;
 }
 
 /** The question page's script. `opts`:

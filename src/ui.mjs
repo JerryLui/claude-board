@@ -45,7 +45,7 @@ import {
   graphLabel, findPendingCommentForAnchor, removePendingComment, carryPendingToStripShots, videoSecond, videoTimeSuffix,
 } from './anchor.mjs';
 import {
-  roundPageLabel, roundNumberLabel, isPageRound, roundHasCommentable,
+  roundPageLabel, roundNumberLabel, pageName, isPageRound, roundHasCommentable,
   roundWantsAnswer,
   questionBlocks, roundIsAwaited,
   roundIsAwaitedOpen, roundIsCurrentlyAwaited, roundCountdownText, pageBoardPillMeta,
@@ -429,6 +429,7 @@ export const ui = `
   // screen, and nothing would catch it.
   var roundNumberLabel = ${roundNumberLabel.toString()};
   var roundPageLabel = ${roundPageLabel.toString()};
+  var pageName = ${pageName.toString()};
   var isPageRound = ${isPageRound.toString()};
   // ADR 98: whether the round on screen has anything the comment-mode toggle
   // could ever anchor to -- spliced the same way, so refreshPages' own
@@ -4638,6 +4639,9 @@ export const ui = `
       a.setAttribute('target', '_blank');
       a.setAttribute('rel', 'noopener noreferrer');
     });
+    qsa('pre', doc).forEach(function (pre) {
+      if (!pre.classList.contains('mermaid')) pre.innerHTML = '<div class="kit-lines">' + pre.innerHTML + '</div>';
+    });
     var jobs = [];
     var plans = qsa('pre.mermaid', doc).map(function (pre) {
       var source = pre.textContent;
@@ -6326,7 +6330,8 @@ export const ui = `
       var m = pageBoardPillMeta(cur, now, fullpage, !readonly && currentPageSendable());
       meta.textContent = m.text;
       meta.title = m.title;
-      qsa('span.head-round-label').forEach(function (el) { el.textContent = roundPageLabel(currentRound, (cur && cur.title) || ''); });
+      qsa('.head-round .head-round-label').forEach(function (el) { el.textContent = roundNumberLabel(currentRound); });
+      qsa('.corner-round .head-round-label').forEach(function (el) { el.textContent = roundPageLabel(currentRound, (cur && cur.title) || ''); });
       qsa('span.head-round-state').forEach(function (el) { el.textContent = m.text; });
     }
     var asks = questionBlocks(board);
@@ -6406,6 +6411,11 @@ export const ui = `
     // page it was rendered as, and flipping to the question round puts the
     // ordinary column back with no reload.
     document.body.classList.toggle('page-board', isPageRound(blocksOfRound(currentRound), roundEntry(currentRound)));
+
+    var name = pageName(board, roundEntry(currentRound));
+    var heading = document.querySelector('.board-head h1');
+    if (heading) heading.textContent = name || 'Untitled board';
+    document.title = name || 'board';
 
     // What the round's section says it is, said on <body> for the rules that dress the
     // board round it. A 'body:has(.round-current...)' rule would have the browser lay the
@@ -6576,8 +6586,7 @@ export const ui = `
       if (sendArmed) disarmSend();
       var section = el.closest('.round');
       if (askPage.split()) {
-        var left = el.querySelector('.ask-left');
-        if (left) left.scrollTop = 0;
+        qsa('.question-head, .ask-answer', el).forEach(function (part) { part.scrollTop = 0; });
       } else if (section.getBoundingClientRect().top < headClear() && section.scrollIntoView) {
         section.scrollIntoView({ block: 'start', behavior: 'instant' });
       }
@@ -7737,7 +7746,7 @@ export const ui = `
   // report just below, so the favicon stays the tab's own silent glance.
   // The title used to carry a "(n) " prefix too; it doesn't any more -- a numeral
   // already sitting in the tab mark makes that case weaker, not stronger, so
-  // document.title is just left alone.
+  // document.title names the round on screen and no count.
   //
   // Every part degrades silently and never blocks: no canvas, a throw from it
   // leaves the round pushed and the page working, just unmarked. All of it is

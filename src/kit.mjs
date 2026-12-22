@@ -9,6 +9,7 @@
 // `kitFileStyle` and `graphInFile` into the page's own script, so each names nothing outside
 // itself.
 
+import { fadingEdges } from './fading-edges.mjs';
 import { hoodPalette, interFaces, palettes } from './styles.mjs';
 
 /** Inter as the board's own '@font-face' rules, for src/ui.mjs to send a kit stage. */
@@ -186,6 +187,7 @@ pre.mermaid[data-processed]:not([data-raw]){color:transparent;max-height:320px;o
 pre.mermaid[data-drawn]{max-height:none!important;color:inherit!important;white-space:normal;overflow:visible!important}
 pre.mermaid[data-raw]{position:relative;border-radius:14px;background:var(--tone);padding:16px 54px 16px 18px}
 .kit-drawn{overflow-x:auto;overflow-y:hidden;overflow-wrap:normal}
+${fadingEdges(':is(.kit-drawn,.kit-lines)')}
 .kit-drawn svg{display:block;margin:0 auto;max-width:none!important;font-family:Inter,system-ui,sans-serif!important}
 .kit-drawn .nodeLabel,.kit-drawn .edgeLabel,.kit-drawn foreignObject div{font:500 16px/1.35 Inter,system-ui,sans-serif!important;letter-spacing:-.008em}
 .kit-drawn p{margin:0;font-size:inherit;line-height:inherit;color:inherit}
@@ -242,7 +244,10 @@ pre.mermaid[data-raw]{position:relative;border-radius:14px;background:var(--tone
 .size progress::-webkit-progress-value{background:var(--k)}
 .size progress::-moz-progress-bar{background:var(--k)}
 
-pre:not(.mermaid){position:relative;border-radius:14px;background:var(--tone);padding:16px 54px 16px 18px;font:13.5px/1.65 ${MONO};color:var(--ink-2);white-space:pre-wrap;overflow-wrap:anywhere}
+pre:not(.mermaid){position:relative;border-radius:14px;background:var(--tone);font:13.5px/1.65 ${MONO};color:var(--ink-2);overflow-wrap:normal}
+.kit-lines{padding:16px 18px;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;white-space:pre}
+.kit-lines:not(:last-child){margin-right:52px}
+pre code{overflow-wrap:normal}
 pre code{font:inherit;background:none;color:inherit;padding:0;border-radius:0}
 pre ins{text-decoration:none;color:var(--good)}pre del{text-decoration:none;color:var(--critical)}pre small{color:var(--muted)}
 .kit-copy{position:absolute;top:9px;right:9px;width:34px;height:34px;padding:0;border:0;border-radius:9px;background:var(--raise);color:var(--ink-2);cursor:pointer}
@@ -416,16 +421,19 @@ export function graphDrawing(spacing) {
 
 /** The kit's half of a stage's script, called once by src/render.mjs's stageAgentScript
  * with the stage's own `marked` (the elements naming an attribute, the order
- * its `parts` report lists them in), `how`, graphDrawing's answer, and `drew()`, called as a graph
+ * its `parts` report lists them in), `path` (src/anchor.mjs's `buildSteps` and `resolveSteps`, as `build` and `resolve`), `watchEdges` (src/fading-edges.mjs), `how`, graphDrawing's answer, and `drew()`, called as a graph
  * is drawn anew. It adds a copy button
  * to every code block and draws every diagram, and answers what the agent script asks: `node`
  * and `text`, an element as
- * the page was sent, which is what a comment's path and words are made of; `graph`, for a
+ * the page was sent, which is what a comment's path and words are made of; `steps` and `at`,
+ * the path of an element in the page as sent and the element of one; `graph`, for a
  * graph's own `pre`, the words of the node that was clicked, and null for any other element;
  * `take`, a message from the board.
  *
  * What it adds is added last inside a `pre`, so no element of the page's own moves, and
- * is known by identity (`added`), never by a mark a page could carry too.
+ * is known by identity (`added`), never by a mark a page could carry too. One thing moves the
+ * page's own: the lines of a code block go into a box that scrolls (`lines`, by its `pre`),
+ * and every path is read and followed as if it were not there.
  *
  * A diagram is drawn at 720px of page width and over left to right, under it top to
  * bottom. Text never draws under 12px. A flow graph that has no room across at full size is
@@ -434,15 +442,31 @@ export function graphDrawing(spacing) {
  * library's own, by a directive in its source, the one setting that reaches the library
  * whichever side draws it. The first drawing waits for
  * Inter, a label measured in another font being the wrong size, but not for long. */
-export function kitClient(marked, how, drew) {
+export function kitClient(marked, how, path, watchEdges, drew) {
   var root = document.documentElement;
   var added = new WeakSet();
+  var lines = new Map();
   var sources = new Map();
   var WAIT_MS = 500;
   var drawing = Promise.resolve(), pass = 0, seq = 0, inked = '', look = 0, began = false;
 
+  function linesOver(el) {
+    for (var n = el; n; n = n.parentElement) if (n.parentElement && lines.get(n.parentElement) === n) return n;
+    return null;
+  }
+  function steps(el) {
+    var box = linesOver(el);
+    return box ? path.build(document.body, box.parentElement).concat(path.build(box, el)) : path.build(document.body, el);
+  }
+  function at(steps) {
+    for (var i = 1; i < steps.length; i++) {
+      var box = lines.get(path.resolve(document.body, steps.slice(0, i)));
+      if (box) return path.resolve(box, steps.slice(i));
+    }
+    return path.resolve(document.body, steps);
+  }
   function node(el) {
-    var out = el;
+    var out = el && el === linesOver(el) ? el.parentElement : el;
     for (var n = el; n && n !== document.body; n = n.parentElement) if (added.has(n)) out = n.parentElement;
     return out;
   }
@@ -536,6 +560,7 @@ export function kitClient(marked, how, drew) {
       g.pre.textContent = '';
       g.pre.appendChild(g.box);
       g.pre.setAttribute('data-drawn', '');
+      g.look = watchEdges(g.box);
     }
     if (g.shown !== key) { g.box.innerHTML = svg; g.shown = key; drew(); }
   }
@@ -561,6 +586,7 @@ export function kitClient(marked, how, drew) {
     svg.style.width = view.width * scale + 'px';
     svg.style.height = view.height * scale + 'px';
     if (fits) g.box.removeAttribute('tabindex'); else g.box.setAttribute('tabindex', '0');
+    g.look();
     return fits;
   }
   async function draw(g, mine) {
@@ -638,7 +664,16 @@ export function kitClient(marked, how, drew) {
     if (data.type === 'show' && (data.step === null || Number.isInteger(data.step))) show(data.step, data.hood === true);
   }
 
-  [].forEach.call(document.querySelectorAll('pre'), function (pre) { if (!sources.has(pre)) addCopy(pre); });
+  [].forEach.call(document.querySelectorAll('pre'), function (pre) {
+    if (sources.has(pre)) return;
+    var box = document.createElement('div');
+    box.className = 'kit-lines';
+    [].slice.call(pre.childNodes).forEach(function (n) { box.insertBefore(n, null); });
+    pre.insertBefore(box, null);
+    lines.set(pre, box);
+    watchEdges(box);
+    addCopy(pre);
+  });
   if (graphs.length) {
     if (engine()) engine().initialize({ startOnLoad: false });
     setTimeout(function () { if (!began) begin(); }, WAIT_MS);
@@ -652,7 +687,7 @@ export function kitClient(marked, how, drew) {
     document.addEventListener('toggle', again, true);
   }
 
-  return { node: node, text: text, take: take, graph: function (el, hit) { return sources.has(el) ? nodeText(hit) : null; } };
+  return { node: node, text: text, steps: steps, at: at, take: take, graph: function (el, hit) { return sources.has(el) ? nodeText(hit) : null; } };
 }
 
 // --- a named round saved as a file (src/round-export.mjs) ---
@@ -677,6 +712,7 @@ export const kitFile = {
 .kit-body{container:kit-page/inline-size}
 .kit-room{container:kit-room/inline-size}
 .kit-way{display:none}
+@media print{.kit-lines{overflow:visible;white-space:pre-wrap;overflow-wrap:anywhere}}
 .kit-way svg{width:min(100%,var(--w))!important;min-width:calc(var(--w)*var(--least));height:auto!important}
 .kit-paper{display:none}
 @media print{.kit-screen{display:none}.kit-paper{display:block}details::details-content{display:block;content-visibility:visible;height:auto}

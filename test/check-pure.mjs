@@ -7164,12 +7164,12 @@ check('removePendingComment with an id that matches nothing queued is a no-op', 
 // now feeds through the attended report (below) instead of raising its own.
 // The title used to carry a "(n) " prefix; it lost it for good -- a numeral
 // already sitting in the tab mark makes that case weaker, not stronger, so
-// document.title stays untouched even though the mark itself counts again.
+// document.title names the round on screen (test/check-outline.mjs) and nothing else.
 
-check('the client script never assigns document.title, so the tab title carries no pending count', () => {
+check('the client script assigns document.title the page\'s name alone, so the tab title carries no pending count', () => {
   // The count lives in the tab mark alone (the favicon checks below); a title
-  // prefix would need this assignment, on any path.
-  assert.ok(!/document\.title\s*=/.test(ui), 'nothing may assign document.title any more -- the tab stops counting');
+  // prefix would need another assignment, on any path.
+  assert.deepEqual(ui.match(/document\.title\s*=.*/g), ["document.title = name || 'board';"]);
 });
 
 check('markPendingRound: an awaited round marks the tab; a non-awaited one (including a legacy-shaped round with no awaited key) does not', () => {
