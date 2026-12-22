@@ -2556,9 +2556,11 @@ no `pid` is no tab either when its `id`, or the id its `jobId` is the first 8 ch
 mission's `session.id` or `session.ended.id`, left or not, and every mission naming it so is
 `released` or held by another `id`; a launch's bare reservation is no other `id` yet (ADR 147). `folder` is the cwd's last segment; `command` the name's leading `/word`, else null. `state` is
 `ended` for a blocked `bg` session with no `pid`, tied to no mission's `session.id` or
-`session.ended.id` as above, with no `blockedOn` and a `lastActiveAt`; it leaves `tabs` 24 hours
-after that time, read off the daemon's clock. A session listed with no `lastActiveAt` (a watcher
-older than the field) never reads ended. Else `state` is `needs-you` while a
+`session.ended.id` as above, with no `blockedOn` and a `lastActiveAt`. Every blocked `bg` session
+with no `pid`, whatever its `blockedOn` and whatever it is tied to, leaves `tabs` 24 hours after its
+`lastActiveAt`, read off the daemon's clock; one listed with none (a watcher older than the field)
+never reads ended, and leaves 24 hours after a snapshot first listed it with no `pid`, counted from
+the daemon's start. A round it asked on a board of no mission stays in `onYou` until it is answered. Else `state` is `needs-you` while a
 round owed an answer (its session's newest on the board, or one a hand-over reopened, as a
 mission's needs-you reads a round) sits on a board of no mission whose
 `session.id` is the tab's, or whose `session.id` is null or names no listed session, with the tab's

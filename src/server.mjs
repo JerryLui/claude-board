@@ -3972,7 +3972,8 @@ function broadcastMissions(stream, key) {
  * `rows` (`onYouFor`), and the watcher's state and the spin-down flag read now. */
 function overviewFor(req, overview, { sessions, home, rows }) {
   const tabs = (overview.tabs || []).map(t => ({ ...t, rounds: t.rounds.map(r => ({ ...r, url: boardUrl(req, r.board) })) }));
-  return { ...overview, missions: overview.missions.map(m => missionFor(req, m)), tabs, onYou: onYouFor(overview, rows, home), watcher: sessions.watcher(), spinDown: spinDownBrief(home) };
+  const { stillAsks: _daemons, ...shown } = overview;
+  return { ...shown, missions: overview.missions.map(m => missionFor(req, m)), tabs, onYou: onYouFor(overview, rows, home), watcher: sessions.watcher(), spinDown: spinDownBrief(home) };
 }
 
 /** The entries the bar counts (src/topbar.mjs `onPm`) as Flow draws them: a mission or a

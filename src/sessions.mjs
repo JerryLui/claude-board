@@ -289,9 +289,10 @@ export function createSessionList({ now = Date.now, onChange = () => {} } = {}) 
       return { up: isUp(), lastAt: lastAt === null ? null : iso(lastAt) };
     },
 
-    /** The listed sessions; none while the watcher reads down. */
+    /** The listed sessions, each with `listedSince`, when a snapshot first listed it in its
+     * process; none while the watcher reads down. */
     entries() {
-      return live().map(s => ({ ...s }));
+      return live().map(s => ({ ...s, listedSince: iso(firstListed.get(listKey(s)) ?? lastAt) }));
     },
 
     /** The latest snapshot as the missions read a bound session's liveness from it
@@ -392,10 +393,15 @@ export function commandOf(name) {
  * Nor is a blocked background job with no process a tab once it is tied to a mission and
  * every mission it is tied to has moved on from it (src/missions.mjs `sessionsMovedOn`:
  * released, or another session holds it), tied by its id or its job id as above, its
- * session having left that mission or not: a job left behind asks for nothing (ADR 147). `missions` are the stored
+ * session having left that mission or not: a job left behind asks for nothing (ADR 147). Nor
+ * is one still for `ENDED_TAB_MS`, whatever it is blocked on or tied to (ADR 147), counted
+ * from its `lastActiveAt`, or from its `listedSince` when its watcher sends none, so a job
+ * that ended just now has its day either way. `missions` are the stored
  * records, every one, retired or not; `boards` are `boardLink`s of every board in the
  * store; `home` is the store a hand-started work's rounds are read from. A card reads:
  *
+ *  - ended: a blocked job with no process, tied to no mission, with no `blockedOn` and a
+ *    `lastActiveAt`;
  *  - needs-you: a round owed an answer (`owedRounds`) sits on a board this session posted that
  *    belongs to no mission (a mission's round is its own card's), or the session is a
  *    blocked job;
@@ -407,8 +413,10 @@ export function commandOf(name) {
  * A board links to the listed session with the id it recorded; with no id recorded, or an
  * id no listed session has (resumed in place under a new one), to the one with its pid and
  * process start together. `rounds` are `{ board, round }`; the caller adds each one's
- * `url`, which takes the request's host. */
-export function deriveTabs({ sessions, missions = [], boards = [], now = Date.now(), home }) {
+ * `url`, which takes the request's host. `stillAsks`, an array, is given the same for each job
+ * that needed the PM until it had been still a day and so is no card: a round needs the PM
+ * until it is answered, so it stands alone on On you (src/topbar.mjs `onPm`). */
+export function deriveTabs({ sessions, missions = [], boards = [], now = Date.now(), home, stillAsks = [] }) {
   const links = boards.filter(Boolean);
   const ownerOf = bs => (bs.id != null && sessions.find(s => s.id === bs.id)) || sessions.find(s => sameProcess(s, bs)) || null;
   const held = missionSessions(missions, { home, now });
@@ -428,18 +436,17 @@ export function deriveTabs({ sessions, missions = [], boards = [], now = Date.no
     .map(s => [s, [...movedOn.keys()].map(m => [m, tiesOf(s, m)]).filter(([, ids]) => ids.length > 0)]));
   const leftBehind = s => ties.get(s)?.length > 0 && ties.get(s).every(([m, ids]) => ids.every(id => movedOn.get(m).includes(id)));
   const endedAt = s => (ties.get(s)?.length === 0 && s.blockedOn == null && s.lastActiveAt != null ? Date.parse(s.lastActiveAt) : null);
-  const gone = s => {
-    const at = endedAt(s);
-    return at !== null && now >= at + ENDED_TAB_MS;
-  };
-  const tabs = sessions.filter(s => !isMissions(s) && !leftBehind(s) && !gone(s));
-  const rounds = new Map(tabs.map(t => [t.id, []]));
+  const still = s => ties.has(s) && now - Date.parse(s.lastActiveAt ?? s.listedSince) >= ENDED_TAB_MS;
+  const own = sessions.filter(s => !isMissions(s) && !leftBehind(s));
+  const tabs = own.filter(s => !still(s));
+  const rounds = new Map(own.map(t => [t.id, []]));
   for (const link of links) {
     if (link.mission != null) continue;
     const owner = ownerOf(link.session);
     if (!owner || !rounds.has(owner.id)) continue;
     for (const n of link.open) rounds.get(owner.id).push({ board: link.id, round: n });
   }
+  stillAsks.push(...own.filter(s => still(s) && endedAt(s) === null).flatMap(s => rounds.get(s.id)));
   return tabs.map(t => {
     const linked = rounds.get(t.id);
     const ended = endedAt(t);

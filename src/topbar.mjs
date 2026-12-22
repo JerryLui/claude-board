@@ -17,7 +17,8 @@ import { hangsLeft } from './mission-facts.mjs';
  *  - `session`: a session no mission launched, stopped at what the PM clears. One stopped at
  *    a round it posted, or at a question while such a round waits, is that round's entry;
  *  - `question`: a waiting round no mission's entry stands for, with the `session` that asked
- *    when it is listed: on a board outside any mission, or on a released or deleted
+ *    when it is listed: one a job asked that has been still too long to be a card
+ *    (`overview.stillAsks`), one on a board outside any mission, or on a released or deleted
  *    mission's, where an agent still waits on the answer. A retired mission's asks nothing
  *    (ADR 147). */
 export function onPm(overview, rounds = []) {
@@ -40,6 +41,7 @@ export function onPm(overview, rounds = []) {
     if (!session.rounds.length || (session.blockedOn && session.blockedOn !== 'question')) entries.push({ kind: 'session', session });
     for (const r of session.rounds) ask(r.board, r.round, session);
   }
+  for (const r of overview.stillAsks || []) ask(r.board, r.round);
   const spokenFor = new Set([...(overview.retired || []), ...missions.filter(m => m.view !== 'released').map(m => m.key)]);
   for (const r of rounds) if (!spokenFor.has(r.mission)) ask(r.boardId, r.round);
   return [...entries, ...loose.values()];

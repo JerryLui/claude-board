@@ -68,14 +68,15 @@ function missionsFingerprint(home) {
   }
 }
 
-/** `overview` with its hand-started sessions: `tabs`, each counted in its column's `counts` entry. */
-function withTabs(overview, tabs) {
+/** `overview` with its hand-started sessions: `tabs`, each counted in its column's `counts`
+ * entry, and `stillAsks` (`deriveTabs`), for the daemon alone. */
+function withTabs(overview, tabs, stillAsks) {
   const counts = { ...overview.counts };
   for (const t of tabs) {
     const col = t.state === 'needs-you' ? 'needsYou' : t.state === 'ended' ? 'released' : t.state;
     counts[col] = (counts[col] || 0) + 1;
   }
-  return { ...overview, tabs, counts };
+  return { ...overview, tabs, stillAsks, counts };
 }
 
 /** `view` with its `pages` and `marks`, `stored` being every board summary by id. */
@@ -102,7 +103,7 @@ function withPages(view, stored) {
  * drawn from, for reading alone; and `files()`, a print of every file of both stores. */
 export function createMissionsCache({ home = boardHome(), now = Date.now, sessions = null } = {}) {
   const boundMs = Math.min(MISSIONS_CACHE_MS, missionWatchMs());
-  let read = null; // { print, at, records, tabs, answers: Map(`${all}:${steps}` -> value) }
+  let read = null; // { print, at, records, tabs, stillAsks, answers: Map(`${all}:${steps}` -> value) }
   const look = (nowMs = Date.now()) => {
     const boards = boardSummaries(home, nowMs);
     let stored = null;
@@ -112,8 +113,9 @@ export function createMissionsCache({ home = boardHome(), now = Date.now, sessio
       if (!read || read.print !== print || t - read.at >= boundMs) {
         const records = listMissions(home);
         const entries = sessions ? sessions.entries() : [];
-        const tabs = entries.length === 0 ? [] : deriveTabs({ sessions: entries, missions: records, boards: boards.map(boardLink).filter(Boolean), now: t, home });
-        read = { print, at: t, records, tabs, answers: new Map() };
+        const stillAsks = [];
+        const tabs = entries.length === 0 ? [] : deriveTabs({ sessions: entries, missions: records, boards: boards.map(boardLink).filter(Boolean), now: t, home, stillAsks });
+        read = { print, at: t, records, tabs, stillAsks, answers: new Map() };
       }
       return read;
     };
@@ -131,7 +133,7 @@ export function createMissionsCache({ home = boardHome(), now = Date.now, sessio
           const drawn = missionsOverview({ home, now: t, all, steps: true, records: read.records, listed: sessions ? sessions.listed() : null });
           const stored = new Map(boards.map(b => [b.id, b]));
           const overview = { ...drawn, missions: drawn.missions.map(m => withPages(m, stored)) };
-          read.answers.set(full, sessions ? withTabs(overview, read.tabs) : overview);
+          read.answers.set(full, sessions ? withTabs(overview, read.tabs, read.stillAsks) : overview);
         }
         if (!steps) {
           const withSteps = read.answers.get(full);
