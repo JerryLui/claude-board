@@ -11,6 +11,7 @@ import { buildRoundPushPayload } from '../src/server.mjs';
 import { MAX_IMAGE_BYTES } from '../src/post-limit.mjs';
 import { StandInEvent } from './dom-stand-in.mjs';
 import { checkAsync, finish, flush, pageHarness } from './support.mjs';
+import { sentAnswer, withSendClock } from './send-clock.mjs';
 
 const { loadBoardWithEventSource, answerSingle, click, withFetchCapture } = await pageHarness();
 
@@ -40,7 +41,7 @@ async function paste(el, bytes, type, { settle = true } = {}) {
 
 /** Presses Send and lets whatever it waits on land, answering each submit 200: the
  * bodies posted. */
-async function sendSettled(document) {
+async function sendSettled(document, atPress = () => {}) {
   const original = globalThis.fetch;
   const bodies = [];
   globalThis.fetch = (url, opts) => {
@@ -49,6 +50,7 @@ async function sendSettled(document) {
   };
   try {
     document.getElementById('send-btn').dispatchEvent(new StandInEvent('click'));
+    atPress();
     await flush();
   } finally {
     globalThis.fetch = original;
@@ -112,13 +114,13 @@ await checkAsync('a comment of an image and no words queues, and Send posts it w
   assert.deepEqual(comments[0].images, [asUrl('image/png', PNG)]);
 });
 
-await checkAsync('a Send pressed while a pasted image is still being read waits for it, and posts it on its answer once', async () => {
+await checkAsync('a Send pressed while a pasted image is still being read waits for it, its button saying it is on its way, and posts it on its answer once', async () => {
   const board = createBoard({ title: 'Send mid-read', blocks: [single('Q1: ship it?')] });
   const [q1] = board.blocks.map(b => b.id);
   const { document } = loadBoardWithEventSource(renderBoardPage(board));
   answerSingle(document.querySelector(`.question-block[data-block-id="${q1}"]`), 'Yes');
   await paste(document.querySelector(`textarea[data-note-for="${q1}"]`), PNG, 'image/png', { settle: false });
-  const bodies = await sendSettled(document);
+  const bodies = await sendSettled(document, () => assert.equal(document.getElementById('send-btn').textContent, 'Sending…'));
   assert.equal(bodies.length, 1);
   assert.deepEqual(bodies[0].answers[0].images, [asUrl('image/png', PNG)]);
 });
@@ -132,7 +134,32 @@ await checkAsync('a Send pressed while a pasted image is still being read does n
   document.querySelector(`textarea[data-note-for="${q1}"]`).dispatchEvent(new StandInEvent('paste', { clipboardData: { files: [unreadable] } }));
   assert.deepEqual(await sendSettled(document), []);
   assert.equal(document.querySelector('p.image-refusal').textContent, 'gone.png could not be loaded. Nothing was sent; your answers are kept.');
-  assert.equal(document.getElementById('send-btn').disabled, false);
+  assert.deepEqual([document.getElementById('send-btn').textContent, document.getElementById('send-btn').disabled, document.getElementById('send-status').textContent],
+    ['Not sent, try again', false, 'A picture could not be loaded. What you picked and wrote is still here.']);
+});
+
+await checkAsync('a Send held for a pasted image that cannot be read reads "Already sent" where the round went from elsewhere meanwhile, and the page goes back', async () => {
+  const board = createBoard({ title: 'Sent while held', blocks: [single('Q1: ship it?')] });
+  const [q1] = board.blocks.map(b => b.id);
+  const location = { protocol: 'http:' };
+  const { document, es } = loadBoardWithEventSource(renderBoardPage(board), { location, storage: { getItem: () => null, setItem() {} } });
+  const sendBtn = document.getElementById('send-btn');
+  answerSingle(document.querySelector(`.question-block[data-block-id="${q1}"]`), 'Yes');
+  const { submitted } = await sentAnswer(board, 1).json();
+  let fail;
+  const unreadable = Object.assign(new File([PNG], 'gone.png', { type: 'image/png' }), { arrayBuffer: () => new Promise((_, reject) => { fail = reject; }) });
+  document.querySelector(`textarea[data-note-for="${q1}"]`).dispatchEvent(new StandInEvent('paste', { clipboardData: { files: [unreadable] } }));
+  await withSendClock(() => ({ ok: false, status: 404, json: async () => ({}) }), async clock => {
+    sendBtn.dispatchEvent(new StandInEvent('click'));
+    es.dispatch('submitted', JSON.stringify(submitted));
+    assert.equal(sendBtn.textContent, 'Sending…', 'setup: the press is held');
+    fail(new Error('gone'));
+    await flush();
+    assert.deepEqual([sendBtn.textContent, sendBtn.disabled, document.getElementById('send-status').textContent], ['Already sent', true, '']);
+    assert.equal(clock.posts.filter(p => p.url.endsWith('/submit')).length, 0);
+    clock.elapse(1100);
+  });
+  assert.equal(location.href, '/');
 });
 
 await checkAsync('a comment added while its pasted image is still being read keeps the image', async () => {

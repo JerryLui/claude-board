@@ -3535,6 +3535,16 @@ page's markup. A go page or a landing keeps its questions in its flow.
 - **The last question has Send in place of Next** (ADR 185). It is the bar's Send: the same guard on a
   question unanswered or a comment never added, named on both buttons until an answer changes how
   many are owed, the second press going, and off while the round is out. A sent round and a saved page have neither there.
+- **The pressed button says what became of the press**, on any round the send bar sends: "Sending…" from the press itself,
+  one held for a picture still loading too, then "Sent" for the second until the page goes back. One that did not go reads
+  "Not sent, try again", the reason stands in the bar, every pick, note and comment is kept, and one press sends again.
+  Discuss in chat reads "Handing over…", "Handed over" and "Not handed over, try again". A round another tab sent reads "Already sent",
+  and so does one that reads "Not sent, try again" once the board has it sent (the answer to the press was lost, another tab or
+  a relay sent it): the reason goes, and the page goes back as after any Send.
+- **Until the page's script is live** the answers, Send and Discuss take no press, by pointer or key, and look as they
+  will: nothing would hear one. A saved page and a page run with no script are never held so.
+- **A round's only question with a note and no pick is not owed**: the note is the answer, so the first press sends. It
+  goes out `unanswered` with its `note`, as ever. Beside another question a note alone is still asked about.
 - **The part read first** (ADR 185) is drawn from what the blocks are; nothing on the wire says so.
   - It opens on a large heading: the first block's, when that is a `markdown` with a `title` or an
     opening heading, else the round's title without its work. Its first sentence is set as one line.

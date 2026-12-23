@@ -571,11 +571,13 @@ async function pressSendAndLand(document, respond) {
   return posted;
 }
 
-await checkAsync('a Send that lands leaves the send bar disabled, and only a failed one hands it back for a retry', async () => {
-  for (const [outcome, respond, disabledAfter, statusText] of [
-    ['landed', () => Promise.resolve({ ok: true, status: 200, json: async () => ({}) }), true, 'Sent.'],
-    ['refused with a 500', () => Promise.resolve({ ok: false, status: 500, json: async () => ({}) }), false, 'Error: submit failed: 500'],
-    ['lost on the wire', () => Promise.reject(new Error('network down')), false, 'Error: network down'],
+await checkAsync('a Send that lands leaves the send bar disabled and its button reading that it went, and only a failed one hands it back, saying it did not and why', async () => {
+  const KEPT = '. What you picked and wrote is still here.';
+  for (const [outcome, respond, disabledAfter, label, statusText] of [
+    ['landed', () => Promise.resolve({ ok: true, status: 200, json: async () => ({}) }), true, 'Sent', ''],
+    ['refused with a 500', () => Promise.resolve({ ok: false, status: 500, json: async () => { throw new Error('no JSON'); } }), false, 'Not sent, try again', `The board refused it: the board answered 500${KEPT}`],
+    ['refused with a reason', () => Promise.resolve({ ok: false, status: 400, json: async () => ({ error: 'a note is too long' }) }), false, 'Not sent, try again', `The board refused it: a note is too long${KEPT}`],
+    ['lost on the wire', () => Promise.reject(new Error('network down')), false, 'Not sent, try again', `The board did not answer${KEPT}`],
   ]) {
     const document = loadBoard(renderBoardPage(createBoard({ title: 'Send once', blocks: [singleSpec()] })));
     answerSingle(openBlocks(document)[0], 'Yes');
@@ -586,9 +588,27 @@ await checkAsync('a Send that lands leaves the send bar disabled, and only a fai
         ? 'a Send that landed must leave Send disabled: the round is out, and a second press would post it again'
         : `a Send ${outcome} sent nothing, so Send must come back for a retry`);
     assert.equal(document.getElementById('discuss-btn').disabled, disabledAfter, `Discuss follows Send (${outcome})`);
+    assert.deepEqual([document.getElementById('send-btn').textContent, document.getElementById('send-btn').classList.contains('warn')], [label, !disabledAfter]);
     assert.equal(document.getElementById('send-status').textContent, statusText);
+    if (!disabledAfter) assert.equal((await pressSendAndLand(document, respond)).length, 1, `a Send ${outcome} goes again on one press`);
   }
 });
+
+for (const [what, questions, posts, label] of [
+  ['the round\'s only question sends on the first press', 1, 1, 'Sending…'],
+  ['one of two questions still asks', 2, 0, '2 questions unanswered — send anyway?'],
+]) {
+  check(`a note written and nothing picked: ${what}`, () => {
+    const document = loadBoard(renderBoardPage(createBoard({ title: 'In words', blocks: Array.from({ length: questions }, singleSpec) })));
+    const note = openBlocks(document)[0].querySelector('textarea[data-note-for]');
+    note.value = 'neither, wait a day';
+    note.dispatchEvent(new StandInEvent('input'));
+    const sendBtn = document.getElementById('send-btn');
+    const calls = withFetchCapture(() => sendBtn.dispatchEvent(new StandInEvent('click')));
+    assert.deepEqual([calls.length, sendBtn.textContent], [posts, label]);
+    if (posts) assert.deepEqual(calls[0].body.answers.map(a => [a.status, a.choice, a.note]), [['unanswered', null, 'neither, wait a day']]);
+  });
+}
 
 await checkAsync('Send names the open round in its body, and a 409 for a round already sent reads as already sent: no error, no Send offering it again, and the tab reading "submitted" once the 409 lands, never while the Send is in flight', async () => {
   const board = createBoard({ title: 'Already sent', blocks: [singleSpec()] });
@@ -607,7 +627,7 @@ await checkAsync('Send names the open round in its body, and a 409 for a round a
   assert.equal(tab(), 'open', 'a Send in flight leaves the tab\'s word alone');
   land({ ok: false, status: 409, json: async () => ({}) });
   await flush(1);
-  assert.equal(document.getElementById('send-status').textContent, 'Already sent.',
+  assert.equal(document.getElementById('send-btn').textContent, 'Already sent',
     'a 409 means the round already went out -- not a red error the reviewer clears by pressing Send again');
   assert.equal(document.getElementById('send-btn').disabled, true, 'and Send stays disabled, as on a Send that landed');
   assert.equal(tab(), 'submitted', 'the 409 says another tab sent the round, so this tab reads it sent with no push');
@@ -647,7 +667,7 @@ await checkAsync('Send on the newest page covers that page alone: an earlier ope
   assert.equal(pill.textContent, '0 questions left', 'page 2 is complete; page 1\'s blank is not on screen');
   const sent = press();
   assert.equal(sent.length, 1, 'Send on a complete page posts on the first press, with no ask about another page');
-  assert.equal(sendBtn.textContent, 'Send 3 of 3', 'and never relabels to the unanswered ask');
+  assert.equal(sendBtn.textContent, 'Sending…', 'and never relabels to the unanswered ask');
   assert.equal(block(p1b).classList.contains('flagged'), false, 'nor rings the earlier page\'s blank');
   assert.equal(sent[0].body.round, round2, 'the body names the page on screen');
   assert.deepEqual(sent[0].body.answers.map(a => [a.id, a.status, a.choice]),
@@ -830,7 +850,7 @@ check('the send bar\'s countdown shows on the newest unsent page alone', () => {
   assert.equal(countdown.classList.contains('visible'), false);
 });
 
-await checkAsync('a Send that fails while a sent page is on screen leaves Send off there, and the page it was for gets it back', async () => {
+await checkAsync('a Send that fails while a sent page is on screen leaves Send off there, and the page it was for gets it back, saying it did not go', async () => {
   const board = createBoard({ title: 'Fail on a sent page', blocks: [singleSpec()] });
   applySubmit(board, { action: 'send', answers: [], comments: [] }, 1);
   addRound(board, { blocks: [singleSpec()] });
@@ -854,7 +874,7 @@ await checkAsync('a Send that fails while a sent page is on screen leaves Send o
   assert.equal(sendBtn.disabled, true, 'the sent page on screen is never offered for sending');
   assert.equal(document.getElementById('discuss-btn').disabled, true);
   flip(2);
-  assert.equal(sendBtn.disabled, false, 'the page the failed Send was for gets Send back for a retry');
+  assert.deepEqual([sendBtn.textContent, sendBtn.disabled], ['Not sent, try again', false], 'the page the failed Send was for gets Send back for a retry');
 });
 
 // === what a re-render must keep ================================================
@@ -987,7 +1007,7 @@ for (const [what, fill, label] of [
       assert.equal(second.length, 1, 'the second press is the confirmation and sends');
       assert.deepEqual(second[0].body.comments, [], 'what was never added is not posted');
       assert.equal(sendBtn.classList.contains('warn'), false, 'the confirming press clears the warning');
-      assert.equal(document.getElementById('send-status').textContent, 'Sending...', 'and the guard\'s status line');
+      assert.deepEqual([sendBtn.textContent, document.getElementById('send-status').textContent], ['Sending…', ''], 'and the guard\'s status line');
     });
   }
 }
@@ -1155,7 +1175,7 @@ function loadPageWithBox() {
 }
 
 const WAYS_OUT = [
-  ['Discuss', 'discuss', 'Discuss in chat', () => {
+  ['Discuss', 'discuss', 'Handing over…', () => {
     const { document, input } = loadAnsweredWithOpenBox();
     return { document, input, btn: document.getElementById('discuss-btn'), status: () => document.getElementById('send-status').textContent };
   }],
@@ -1169,7 +1189,27 @@ const WAYS_OUT = [
   }],
 ];
 
-for (const [way, action, idle, load] of WAYS_OUT) {
+await checkAsync('a page round\'s Send says beside its button that it is on its way, then why it did not go, and takes the next press', async () => {
+  const { document, status } = loadPageWithBox();
+  const btn = document.querySelector('.page-send-btn');
+  const original = globalThis.fetch;
+  let posts = 0;
+  let fail;
+  globalThis.fetch = () => { posts++; return new Promise((_, reject) => { fail = reject; }); };
+  try {
+    btn.dispatchEvent(new StandInEvent('click'));
+    assert.deepEqual([status(), btn.disabled], ['Sending…', true]);
+    fail(new Error('network down'));
+    await flush(1);
+    assert.deepEqual([status(), btn.disabled], ['Not sent, try again. The board did not answer. What you picked and wrote is still here.', false]);
+    btn.dispatchEvent(new StandInEvent('click'));
+    assert.equal(posts, 2);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+for (const [way, action, going, load] of WAYS_OUT) {
   const anyway = action === 'discuss' ? ' — discuss anyway?' : ' — send anyway?';
   for (const [what, fill, label] of [
     ['typed text', async input => { input.value = 'typed, never added'; }, '1 comment not added' + anyway],
@@ -1187,7 +1227,7 @@ for (const [way, action, idle, load] of WAYS_OUT) {
       const second = withFetchCapture(() => btn.dispatchEvent(new StandInEvent('click')));
       assert.equal(second.length, 1, 'the second press of the same button is the confirmation and goes');
       assert.deepEqual([second[0].body.action, second[0].body.comments], [action, []], 'what was never added is not posted');
-      assert.deepEqual([btn.textContent, btn.classList.contains('warn')], [idle, false]);
+      assert.deepEqual([btn.textContent, btn.classList.contains('warn')], [going, false]);
     });
   }
 }

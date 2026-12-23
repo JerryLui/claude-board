@@ -127,7 +127,7 @@ Two to four options read best, and every answer carries a free-text note. **Ever
 
 - `answered`: `choice` holds the answer.
 - `deferred`: `choice` may hold a lean too. A lean is not a decision: track it as an open branch rather than re-asking now.
-- `unanswered`: `choice` is `null`. A blank is a signal, not a default: say so, and decide with the reviewer whether to proceed without it or drop the branch.
+- `unanswered`: `choice` is `null`. One whose `note` says something is feedback, not a blank: act on the note. A blank is a signal, not a default: say so, and decide with the reviewer whether to proceed without it or drop the branch.
 
 A comment anchored to a block (`blockId`, `anchor`) is feedback on that block, not an answer; address it as its own input. One packet is one round: no packet redelivers earlier rounds.
 

@@ -823,7 +823,7 @@ for (const [what, change, after, images] of [
 
 for (const [what, texts, sent, says] of [
   ['is not sent by the other in its old ones, which says so', ['x'.repeat(900)], [], 'Sent. 1 comment was not sent, as another tab holds its last words.'],
-  ['goes from the other in its last ones, once they fit', ['x'.repeat(900), 'much bigger button'], ['much bigger button'], 'Sent.'],
+  ['goes from the other in its last ones, once they fit', ['x'.repeat(900), 'much bigger button'], ['much bigger button'], ''],
 ]) {
   await checkAsync(`a queued comment reworded in one tab in words a full browser has no room for ${what}`, async () => {
     const board = createBoard({ title: 'Full', blocks: [single('Ship it?'), { kind: 'html', html: '<p>a mock</p>' }] });

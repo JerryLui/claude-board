@@ -5661,6 +5661,7 @@
       if (readonly) return;
       notes[qid] = ta.value;
       drafts.keep('note', qid, ta.value);
+      updateQuestionsLeftPill();
       reportActivity(ta);
     });
   });
@@ -6687,7 +6688,7 @@
     showDraftImages(key, list);
     drafts.keepImages(key, list, waitingImages[key]);
     var form = key.indexOf('comment:') === 0 && document.querySelector('form#comment-form-' + key.slice(8));
-    if (form) keepCommentForm(form);
+    if (form) keepCommentForm(form); else updateQuestionsLeftPill();
   }
 
   /** The key's images, handed over and cleared from its row. */
@@ -7596,11 +7597,13 @@
    * complete; only 'unanswered' is outstanding), read straight off
    * collectAnswers rather than re-derived, so the send guard below can never
    * disagree with what a submit itself would post. Empty once every question
-   * has been answered or deferred. */
+   * has been answered or deferred, and once a round's only question has its note:
+   * the reader has answered it in words. */
   function outstandingBlocks() {
     var blocks = pageQuestionBlocks();
     var answers = collectAnswers();
     var outstanding = [];
+    if (answers.length === 1 && (answers[0].note.trim() || answers[0].images)) return outstanding;
     answers.forEach(function (a, i) {
       if (a.status === 'unanswered') outstanding.push(blocks[i]);
     });
@@ -7628,11 +7631,10 @@
     var asks = total > 0 && askPage.asks(roundSectionEl(currentRound));
     askPage.refresh();
     if (!sendBtn) return;
-    var label = asks ? 'Send ' + (total - count) + ' of ' + total : 'Send';
     if (sendArmed && sendArmed.btn === sendBtn && sendArmed.owed !== count) disarmSend();
-    if (sendArmed && sendArmed.btn === sendBtn) sendArmed.label = label;
-    else sendBtn.textContent = label;
+    sendLabel = asks ? 'Send ' + (total - count) + ' of ' + total : 'Send';
     sendBtn.classList.toggle('all-answered', asks && count === 0);
+    paintWaysOut();
   }
 
   /** Where the answer to question 'qid' stands, as '{ status, choice }': what went out on a
@@ -7722,6 +7724,12 @@
    * Send button back (setSendBarEnabled is otherwise driven purely by which page
    * you are on). submitBoard owns both edges of this. */
   var submitInFlight = false;
+  // What Send reads while it says nothing else (updateQuestionsLeftPill).
+  var sendLabel = sendBtn ? sendBtn.textContent : '';
+  var discussLabel = discussBtn ? discussBtn.textContent : '';
+  /** What the way out pressed on a round reads in place of its name, '{ round, action, text,
+   * failed }': on its way from the press itself, then gone, or not. Null until one is pressed. */
+  var wayOutSays = null;
   // How many page rounds' own Sends are out (submitPageRound), which leave the send bar alone.
   var pageSubmitsOut = 0;
 
@@ -7949,7 +7957,11 @@
     // a crosshair over an exchange that has already gone, and no visible
     // toggle to turn it back off. Turning the STATE off is the JS half.
     if (sentPage && commentMode) setCommentMode(false);
-    if (!submitInFlight) setSendBarEnabled(currentPageSendable());
+    if (!submitInFlight) {
+      if (wayOutSays && wayOutSays.failed && roundIsSent(wayOutSays.round)) sayWentAfterAll(wayOutSays.round, wayOutSays.action);
+      if (wayOutSays && wayOutSays.round !== currentRound && !wayOutSays.failed && !heldWayOut) wayOutSays = null;
+      setSendBarEnabled(currentPageSendable());
+    }
 
     askPage.refresh();
     var asks = askPage.asks(roundSectionEl(currentRound));
@@ -8284,7 +8296,7 @@
       if (el.focus) el.focus({ preventScroll: true });
       outline.stepped();
     },
-    sendable: function (section) { return !readonly && section.classList.contains('round-open'); },
+    sendable: function (section) { return !readonly && (section.classList.contains('round-open') || !!saidBy('send')); },
     send: function () { if (sendBtn && !sendBtn.disabled) pressWayOut(sendBtn, currentRound, 'send'); },
     full: function (question, btn) { full.open(question, btn); },
     kept: askKept,
@@ -9221,19 +9233,60 @@
     if (on && isPageRound(blocksOfRound(currentRound), roundEntry(currentRound))) on = false;
     if (sendBtn) sendBtn.disabled = !on || heldWayOut === 'discuss';
     if (discussBtn) discussBtn.disabled = !on || heldWayOut === 'send';
-    mirrorSend();
+    paintWaysOut();
   }
 
-  /** The Send at the foot of a round's last question says and does what the bar's does: off
-   * with it, and naming what is owed while the guard holds the bar's. */
-  function mirrorSend() {
+  /** What 'action' reads of its own press on the round on screen, or null. */
+  function saidBy(action) {
+    return wayOutSays && wayOutSays.round === currentRound && wayOutSays.action === action ? wayOutSays : null;
+  }
+
+  function sayOnWayOut(round, action, text, failed) {
+    wayOutSays = { round: round, action: action, text: text, failed: !!failed };
+    paintWaysOut();
+  }
+
+  function sayNotSent(round, action, why) {
+    if (roundIsSent(round)) { sayWentAfterAll(round, action); return; }
+    sayOnWayOut(round, action, action === 'discuss' ? 'Not handed over, try again' : 'Not sent, try again', true);
+    if (sendStatus) sendStatus.textContent = (round === currentRound ? '' : 'Round ' + round + ' was not sent: ') + why + '. ' + STILL_HERE;
+  }
+
+  function roundIsSent(n) {
+    var round = roundEntry(n);
+    return !!round && round.status === 'sent';
+  }
+
+  /** A press that seemed to fail is over once its round is sent: only the answer to it was lost,
+   * or the round went from another tab or by a relay. What it said of a failure goes, and the
+   * page moves on as after any Send. */
+  function sayWentAfterAll(round, action) {
+    var heldBack = heldBackText();
+    sayOnWayOut(round, action, 'Already sent');
+    if (sendStatus) sendStatus.textContent = heldBack.trim();
+    moveOnAfter(round, action, heldBack);
+  }
+
+  /** Writes what Send and Discuss read, the guard's question over all else. The Send at the foot
+   * of a round's last question says and does what the bar's does. The bar keeps the pressed
+   * button on a round just sent ('way-out-says', src/styles.mjs), to read that it went. */
+  function paintWaysOut() {
     if (!sendBtn) return;
-    var asked = sendArmed && sendArmed.btn === sendBtn ? sendArmed.asked : null;
+    [[sendBtn, 'send', sendLabel], [discussBtn, 'discuss', discussLabel]].forEach(function (way) {
+      var btn = way[0];
+      if (!btn || (sendArmed && sendArmed.btn === btn)) return;
+      var says = saidBy(way[1]);
+      btn.textContent = says ? says.text : way[2];
+      btn.classList.toggle('warn', !!says && says.failed);
+      btn.classList.toggle('says', !!says);
+    });
+    var own = saidBy('send') || (sendArmed && sendArmed.btn === sendBtn);
     qsa('.ask-send').forEach(function (btn) {
       btn.disabled = sendBtn.disabled;
-      btn.textContent = asked || 'Send';
-      btn.classList.toggle('warn', !!asked);
+      btn.textContent = own ? sendBtn.textContent : 'Send';
+      ['warn', 'says'].forEach(function (name) { btn.classList.toggle(name, sendBtn.classList.contains(name)); });
     });
+    document.body.classList.toggle('way-out-says', !!(saidBy('send') || saidBy('discuss')));
   }
 
   /** The way out ('send' or 'discuss') pressed while pasted images were still being
@@ -9287,8 +9340,10 @@
     if (isPageRound(blocksOfRound(currentRound), roundEntry(currentRound))) return;
     if (heldWayOut) return;
     takeFromOtherTabs();
+    var discussing = action === 'discuss';
     function letGo() {
       heldWayOut = null;
+      wayOutSays = null;
       setSendBarEnabled(currentPageSendable());
     }
     // The page on screen is the one sent, so a press is over once another is there.
@@ -9300,11 +9355,14 @@
       sayInSendBar(currentRound, leftUnsent[pressedOn]);
       return false;
     }
-    if (afterImageReads('send', function () { if (stillThere()) submitBoard(action); }, stillThere)) {
+    function lost() {
+      if (stillThere()) sayNotSent(pressedOn, action, 'A picture could not be loaded');
+    }
+    if (afterImageReads('send', function () { if (stillThere()) submitBoard(action); }, lost)) {
       heldWayOut = action;
-      var other = action === 'discuss' ? sendBtn : discussBtn;
+      var other = discussing ? sendBtn : discussBtn;
       if (other) other.disabled = true;
-      mirrorSend();
+      sayOnWayOut(pressedOn, action, discussing ? 'Handing over…' : 'Sending…');
       return;
     }
     var answers = collectAnswers();
@@ -9314,6 +9372,7 @@
     // where it is: the daemon refuses the same Send whole.
     var tooMuch = sendImagesRefusal(sentImageKeys, comments);
     if (tooMuch) {
+      sayOnWayOut(currentRound, action, discussing ? 'Not handed over' : 'Not sent', true);
       if (sendStatus) sendStatus.textContent = tooMuch;
       return;
     }
@@ -9324,7 +9383,8 @@
     // that is already in the air).
     submitInFlight = true;
     var round = currentRound;
-    if (sendStatus) sendStatus.textContent = action === 'discuss' ? 'Handing over to chat...' : 'Sending...';
+    if (sendStatus) sendStatus.textContent = '';
+    sayOnWayOut(round, action, discussing ? 'Handing over…' : 'Sending…');
     fetch('/api/board/' + boardId + '/submit', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -9335,7 +9395,7 @@
       // as a success -- stop offering to send it again -- not a red error the
       // reviewer will try to clear by clicking Send once more.
       if (r.status === 409) return { alreadySent: true };
-      if (!r.ok) throw new Error('submit failed: ' + r.status);
+      if (!r.ok) return refused(r);
       return r.json();
     }).then(function (result) {
       submitInFlight = false;
@@ -9354,11 +9414,12 @@
         // the moment the preserved queue becomes sendable again. The tab's
         // pending mark is left alone too: it counts rounds not yet read, which
         // a refused submit says nothing about.
+        sayOnWayOut(round, action, 'Already sent');
         if (sendStatus) {
           sendStatus.textContent = pendingComments.length
             ? 'Already sent by another tab — nothing was submitted. Your '
               + pendingComments.length + ' queued comment(s) are still here and will go with the next round.'
-            : 'Already sent.';
+            : '';
         }
         var entry = roundEntry(round);
         if (entry && entry.status !== 'sent') {
@@ -9375,19 +9436,34 @@
       pendingComments = pendingComments.filter(function (c) { return comments.indexOf(c) === -1; });
       sentImageKeys.forEach(function (key) { setDraftImages(key, []); });
       var heldBack = heldBackText();
+      sayOnWayOut(round, action, discussing ? 'Handed over' : 'Sent');
       applyOwnSend(result);
       refreshPins(document);
       clearPendingMark();
-      if (sendStatus) sendStatus.textContent = sentText(action) + heldBack;
+      if (sendStatus) sendStatus.textContent = heldBack ? sentText(action) + heldBack : '';
       moveOnAfter(round, action, heldBack);
       // Deliberately NOT re-enabled here: the round is out.
     }).catch(function (err) {
       submitInFlight = false;
-      if (sendStatus) sendStatus.textContent = 'Error: ' + err.message;
+      sayNotSent(round, action, whyNot(err));
       // Nothing went out, so the page on screen gets its Send back for a retry --
       // unless a flip mid-flight left a page Send cannot answer on screen.
       setSendBarEnabled(currentPageSendable());
     }).then(readRecast);
+  }
+
+  /** Ends a submit the daemon refused in the words it refused it with. */
+  function refused(r) {
+    return r.json().catch(function () { return null; }).then(function (body) {
+      var err = new Error((body && body.error) || 'the board answered ' + r.status);
+      err.refused = true;
+      throw err;
+    });
+  }
+
+  var STILL_HERE = 'What you picked and wrote is still here.';
+  function whyNot(err) {
+    return err.refused ? 'The board refused it: ' + err.message : 'The board did not answer';
   }
 
   /** The tab that sent closes its round from its own Send's answer: 'stages: held' in
@@ -9625,6 +9701,7 @@
     // can never fire this twice.
     if (pageSendBtn) pageSendBtn.disabled = true;
     if (pageDiscussBtn) pageDiscussBtn.disabled = true;
+    if (pressed) sayInSendBar(roundN, action === 'discuss' ? 'Handing over…' : 'Sending…');
     pageSubmitsOut++;
     fetch('/api/board/' + boardId + '/submit', {
       method: 'POST',
@@ -9636,10 +9713,13 @@
       // on its way, or this thread's next resync) is what settles the
       // surface, exactly submitBoard's own reasoning for the identical case.
       if (r.status === 409) return { alreadySent: true };
-      if (!r.ok) throw new Error('submit failed: ' + r.status);
+      if (!r.ok) return refused(r);
       return r.json();
     }).then(function (result) {
-      if (result && result.alreadySent) return;
+      if (result && result.alreadySent) {
+        if (pressed) sayInSendBar(roundN, 'Already sent.');
+        return;
+      }
       pendingComments = pendingComments.filter(function (c) { return mine.indexOf(c) === -1; });
       var heldBack = heldBackText();
       applyOwnSend(result);
@@ -9648,7 +9728,7 @@
       if (!pressed) return;
       sayInSendBar(roundN, sentText(action) + heldBack);
       moveOnAfter(roundN, action, heldBack);
-    }).catch(function () {
+    }).catch(function (err) {
       // Nothing went out -- hand the controls back so the reviewer can retry,
       // the same recovery submitBoard's own catch performs. Except on a panel
       // that has since frozen (the flush-on-expiry path above): there the round
@@ -9656,6 +9736,12 @@
       // that CSS has already hidden still live to a keyboard -- exactly the
       // "locked twice" rule QUIRKS.md states for every other read-only surface.
       if (pageFrozen(roundN)) return;
+      if (pressed && roundIsSent(roundN)) {
+        sayInSendBar(roundN, 'Already sent.');
+        moveOnAfter(roundN, action, '');
+        return;
+      }
+      if (pressed) sayInSendBar(roundN, 'Not sent, try again. ' + whyNot(err) + '. ' + STILL_HERE);
       if (pageSendBtn) pageSendBtn.disabled = false;
       if (pageDiscussBtn) pageDiscussBtn.disabled = false;
     }).then(function () {
@@ -9720,8 +9806,13 @@
    * the confirmation and goes whatever is still owed; any other press disarms
    * first and asks anew for the round that button submits. */
   function pressWayOut(btn, n, action) {
+    if (heldWayOut && (btn === sendBtn || btn === discussBtn)) return;
     var confirmed = !!sendArmed && sendArmed.btn === btn;
     disarmSend();
+    if (wayOutSays && !submitInFlight) {
+      wayOutSays = null;
+      paintWaysOut();
+    }
     if (!confirmed && armSendGuardIfOwed(btn, n)) return;
     if (btn === sendBtn || btn === discussBtn) submitBoard(action);
     else submitPageRound(n, action, true);
@@ -9755,7 +9846,7 @@
     sendArmed = { btn: btn, round: n, label: btn.textContent, asked: asked, owed: outstanding.length };
     btn.classList.add('warn');
     btn.textContent = asked;
-    mirrorSend();
+    paintWaysOut();
     btn.focus();
     sayInSendBar(n, outstanding.length ? 'jumped to the first unanswered' : 'jumped to the comment not added');
   }
@@ -9790,7 +9881,7 @@
     if (!armed) return;
     armed.btn.classList.remove('warn');
     if (armed.btn.textContent === armed.asked) armed.btn.textContent = armed.label;
-    mirrorSend();
+    paintWaysOut();
     sayInSendBar(armed.round, '');
     updatePageSendControls();
   }
@@ -9921,6 +10012,10 @@
     }
     pressWayOut(sendBtn, currentRound, 'send');
   });
+
+  // Every answer and way out is wired by now, so a press is heard whatever fails below
+  // (src/render.mjs's wakingScript).
+  document.documentElement.removeAttribute('data-waking');
 
   // --- "Open once, then badge" ------------
   //

@@ -5,7 +5,8 @@
 // key going the same way, and Send stays on screen. Nothing scrolls sideways, every text of the page
 // clears 4.5:1 on what is drawn under it, a phone's targets are 44px, and a picture not on
 // screen is laid out at the size it is shown at. The outline opens shrunk and the reader's own
-// choice is kept; and a Send goes back through the tab's own history of views. Layout, a real
+// choice is kept; one press of Send on a round with one question sends, its button saying so while the
+// daemon is slow, once it went and where it did not; and a Send goes back through the tab's own history of views. Layout, a real
 // page load and a real `pagehide` are what the DOM stand-in has none of (QUIRKS.md "The DOM
 // stand-in's ceilings"): test/check-question-page.mjs holds which round, which question and
 // which picture, and test/browser-check-full-size.mjs full size.
@@ -254,8 +255,89 @@ async function main() {
         } finally { await tab.close(); }
       });
 
+      const ONE = { kind: 'question', prompt: 'Which?', widget: 'single', options: [{ label: 'This' }, { label: 'That' }] };
+      const NOTE_FIELD = '.is-asked textarea[data-note-for]';
+      const typed = async (tab, text) => { await clickOn(tab, NOTE_FIELD); await tab.sp('Input.insertText', { text }); };
+      const clickOn = async (tab, sel) => clickAt(tab, await tab.evalPage(`(function () { var r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`));
+      for (const [width, where, sel] of [[1288, 'the bar', '#send-btn'], [1288, 'the foot', '.is-asked .ask-send'], [390, 'the bar', '#send-btn'], [390, 'the foot', '.is-asked .ask-send']]) {
+        await row(`at ${width} on a round with one question, one click on Send in ${where} sends, a pick or a note alone: its button reads that it is sending, that it did not go and why with the answer kept, and that it went`, async () => {
+          for (const [what, answer, want] of [
+            ['a pick', tab => clickOn(tab, '.is-asked .choice-single'), ['answered', 'This', '']],
+            ['a pick and a note', async tab => { await clickOn(tab, '.is-asked .choice-single'); await typed(tab, 'after June'); }, ['answered', 'This', 'after June']],
+            ['a note alone', tab => typed(tab, 'neither'), ['unanswered', null, 'neither']],
+          ]) {
+            const { boardId: one } = await post('/api/board', { title: `Loans: ${what}`, fresh: true, blocks: [ONE] });
+            const tab = await open(`${origin}/b/${one}`, { width, height: width === 390 ? 844 : 900, theme: 'dark' });
+            const out = [];
+            const off = onEvent(m => { if (m.method === 'Fetch.requestPaused' && m.sessionId === tab.sessionId) out.push(m.params.requestId); });
+            // The words on the pressed button as a reader has them: on screen, uncovered, at full strength.
+            const said = () => tab.evalPage(`(function () {
+              var b = document.querySelector(${JSON.stringify(sel)}), r = b && b.getBoundingClientRect();
+              if (!r || !r.width) return null;
+              var over = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+              return { text: b.textContent, off: b.disabled, seen: b.contains(over), dim: getComputedStyle(b).opacity !== '1', why: document.getElementById('send-status').textContent };
+            })()`);
+            try {
+              await tab.sp('Fetch.enable', { patterns: [{ urlPattern: '*/submit' }] });
+              await answer(tab);
+              await clickOn(tab, sel);
+              assert.deepEqual(await said(), { text: 'Sending…', off: true, seen: true, dim: false, why: '' }, `${what}: while the daemon has not answered`);
+              await waitFor(() => out.length, { what: 'the submit' });
+              await keep(tab, `one-${width}-${where.slice(4)}-sending`);
+              await clickOn(tab, sel);
+              await tab.sp('Fetch.failRequest', { requestId: out[0], errorReason: 'ConnectionRefused' });
+              await tab.until(`document.querySelector(${JSON.stringify(sel)}).textContent !== 'Sending…'`, 'the failure said');
+              await keep(tab, `one-${width}-${where.slice(4)}-failed`);
+              assert.deepEqual(await said(), { text: 'Not sent, try again', off: false, seen: true, dim: false, why: 'The board did not answer. What you picked and wrote is still here.' }, what);
+              assert.deepEqual([out.length, readBoard(one, daemon.home).rounds[0].status], [1, 'open'], `${what}: a second click while it is out posts nothing`);
+              await clickOn(tab, sel);
+              await waitFor(() => out.length === 2, { what: 'the second submit' });
+              await tab.sp('Fetch.continueRequest', { requestId: out[1] });
+              await tab.until(`(document.querySelector(${JSON.stringify(sel)}) || {}).textContent === 'Sent'`, 'that it went');
+              await keep(tab, `one-${width}-${where.slice(4)}-sent`);
+              assert.deepEqual(await said(), { text: 'Sent', off: true, seen: true, dim: false, why: '' }, what);
+              const sent = readBoard(one, daemon.home);
+              const { status, choice, note: words } = Object.values(sent.answers)[0];
+              assert.deepEqual([sent.rounds[0].status, status, choice, words], ['sent', ...want], what);
+              await landed(tab, `location.pathname === '/'`);
+            } finally { off(); await tab.close(); }
+          }
+        });
+      }
+
+      await row('before the page\'s script is live an option, a note and Send take neither a click nor the keyboard, looking as they will; once it is, one press of each sends', async () => {
+        const { boardId: late } = await post('/api/board', { title: 'Loans: a late script', fresh: true, blocks: [ONE] });
+        const PARTS = ['.is-asked .choice-single', NOTE_FIELD, '#send-btn', '.is-asked .ask-send'];
+        const LOOKS = `${JSON.stringify(PARTS)}.map(function (sel) { var s = getComputedStyle(document.querySelector(sel)); return [s.color, s.backgroundColor, s.borderTopColor, s.opacity]; })`;
+        const held = {};
+        const off = onEvent(m => { if (m.method === 'Fetch.requestPaused' && m.sessionId === held.sessionId) held.script = m.params.requestId; });
+        const opening = open(`${origin}/b/${late}`, { width: 1288, height: 900, theme: 'dark', prepare: async (sp, sessionId) => {
+          Object.assign(held, { sp, sessionId, evalPage: expression => sp('Runtime.evaluate', { expression, returnByValue: true }).then(r => r.result.value) });
+          await sp('Fetch.enable', { patterns: [{ urlPattern: '*/ui-*.js' }] });
+        } });
+        try {
+          await waitFor(() => held.script, { what: 'the script asked for' });
+          await waitFor(() => held.evalPage(`!!document.querySelector('#send-btn') && document.querySelector('#send-btn').getClientRects().length > 0`), { what: 'the page drawn' });
+          const before = await held.evalPage(LOOKS);
+          await held.evalPage(`window.__took = []; ['click', 'focusin'].forEach(function (type) { document.addEventListener(type, function (ev) { if (ev.target.closest('button, textarea')) window.__took.push(type + ' ' + ev.target.className); }, true); })`);
+          for (const sel of PARTS) {
+            await clickOn(held, sel);
+            await held.evalPage(`document.querySelector(${JSON.stringify(sel)}).focus()`);
+          }
+          assert.deepEqual(await held.evalPage('window.__took'), []);
+          await held.sp('Fetch.continueRequest', { requestId: held.script });
+          const tab = await opening;
+          assert.deepEqual(await tab.evalPage(LOOKS), before);
+          await clickOn(tab, PARTS[0]);
+          await clickOn(tab, '#send-btn');
+          await landed(tab, `location.pathname === '/'`);
+          assert.deepEqual(Object.values(readBoard(late, daemon.home).answers).map(a => a.choice), ['This']);
+          await tab.close();
+        } finally { off(); }
+      });
+
       await row('a Send goes back to Boards, with its search, when the round was opened from there, a reload between them', async () => {
-        const { boardId: asked } = await post('/api/board', { title: 'Loans: one question', fresh: true, blocks: [{ kind: 'question', prompt: 'Which?', widget: 'single', options: [{ label: 'This' }, { label: 'That' }] }] });
+        const { boardId: asked } = await post('/api/board', { title: 'Loans: one question', fresh: true, blocks: [ONE] });
         const tab = await open(`${origin}/boards?q=loans`, { width: 1288, height: 900, theme: 'light' });
         try {
           await tab.evalPage(`location.assign('/b/${asked}')`);
