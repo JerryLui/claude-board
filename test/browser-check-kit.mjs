@@ -254,9 +254,10 @@ async function main() {
             assert.equal(run.wide, 0);
             assert.equal(run.ground, rgb(theme === 'dark' ? '#131a27' : '#ffffff'));
             run.tops.slice(1).forEach(([top], i) => assert.ok(Math.abs(top - run.tops[i][0] - run.tops[i][1] - 8) <= 1, `row ${i + 2} stands ${top - run.tops[i][0] - run.tops[i][1]}px under the one before it`));
-            await stage(`window.focus(), document.querySelector('.row.hood > summary').focus(), 1`);
             await tab.evalPage(`document.querySelectorAll('.bare.html-block iframe[data-kit]')[2].focus()`);
+            await stage(`window.focus(), document.querySelector('.row.hood > summary').focus(), 1`);
             await pressKey(tab, 'Enter');
+            await sleep(300);
             const first = await settled(() => stage(HOOD), 'the open row');
             assert.deepEqual([first.open, first.seen, first.wide, first.drawn], [true, ['How it flows'], 0, [true]]);
             assert.ok(first.low >= 44 && first.room >= 0, JSON.stringify(first));
@@ -276,14 +277,17 @@ async function main() {
           await (await find('.row.hood'))(`document.querySelector('.row.hood').open = true, document.querySelectorAll('.kit-tab')[2].click(), 1`);
           await tab.evalPage(`document.querySelector('.strip-fold > summary').click()`);
           await sleep(400);
+          const frames = [];
+          const off = onEvent(msg => { if (msg.method === 'Target.attachedToTarget' && msg.params.targetInfo.type === 'iframe') frames.push(msg.params.sessionId); });
           const hood = boards.rows.blocks.at(-1), strip = boards.rows.blocks.find(b => b.kind === 'strip');
           const again = { ...rowsLanding().at(-1), id: hood.id, html: hood.html.replace('We undo the merge.', 'We take the merge back.') };
           const { id: _id, ...pictures } = rowsLanding().find(b => b.kind === 'strip');
           await postJson(`http://127.0.0.1:${port}/api/board`, { boardId: boards.rows.id, amend: true, blocks: [again, { ...pictures, id: strip.id, title: 'The pictures' }] }, daemon.secret);
           await tab.until(`(document.querySelector('.strip-fold-title') || {}).textContent === 'The pictures'`, 'the push');
           assert.equal(await tab.evalPage(`document.querySelector('.strip-fold').open`), true);
-          const fresh = await (await stagesOf(send, onEvent, tab))('.row.hood');
-          await settled(() => fresh(`document.querySelector('.row.hood').open && document.querySelector('#undo').textContent === 'We take the merge back.' && document.querySelector('#undo').getClientRects().length > 0`), 'the row open on its tab');
+          const OPEN = `document.querySelector('.row.hood').open && document.querySelector('#undo').textContent === 'We take the merge back.' && document.querySelector('#undo').getClientRects().length > 0`;
+          await settled(async () => (await Promise.all(frames.map(id => evalIn(send, id, OPEN).catch(() => false)))).includes(true), 'the row open on its tab');
+          off();
         } finally { await tab.close(); }
       });
 
