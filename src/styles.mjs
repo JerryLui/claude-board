@@ -623,6 +623,9 @@ body.readonly input, body.readonly textarea, body.readonly button.card-choice { 
    page that is not it. Same two-rule idiom body.readonly uses just above, for
    the same reason (QUIRKS.md "Readonly is locked twice"). */
 body.sent-page:not(.way-out-says) .send-bar { display: none; }
+/* until the page's script is live (src/render.mjs's wakingScript) nothing hears a press, so
+   none is taken, by pointer or key; it looks as it will */
+html[data-waking] :is(.send-bar, .page-send-bar, .ask-foot, .card-choice, .choice-variant, .answer-textarea, .rank-list, .note-field) { pointer-events: none; interactivity: inert; }
 body.sent-page input, body.sent-page textarea, body.sent-page button.card-choice { pointer-events: none; opacity: 0.7; }
 /* ADR 101: and the whole-block comment control goes with them. commentArea
    (src/render.mjs) has always rendered a sent block's compose form disabled --

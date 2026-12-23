@@ -9362,5 +9362,6 @@ export const ui = `
       } catch (e) { /* malformed; the next resync carries the deadline */ }
     });
   }
+  document.documentElement.removeAttribute('data-waking'); // src/render.mjs's wakingScript
 })();
 `;

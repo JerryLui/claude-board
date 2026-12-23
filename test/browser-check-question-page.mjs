@@ -305,6 +305,37 @@ async function main() {
         });
       }
 
+      await row('before the page\'s script is live an option, a note and Send take neither a click nor the keyboard, looking as they will; once it is, one press of each sends', async () => {
+        const { boardId: late } = await post('/api/board', { title: 'Loans: a late script', fresh: true, blocks: [ONE] });
+        const PARTS = ['.is-asked .choice-single', NOTE_FIELD, '#send-btn', '.is-asked .ask-send'];
+        const LOOKS = `${JSON.stringify(PARTS)}.map(function (sel) { var s = getComputedStyle(document.querySelector(sel)); return [s.color, s.backgroundColor, s.borderTopColor, s.opacity]; })`;
+        const held = {};
+        const off = onEvent(m => { if (m.method === 'Fetch.requestPaused' && m.sessionId === held.sessionId) held.script = m.params.requestId; });
+        const opening = open(`${origin}/b/${late}`, { width: 1288, height: 900, theme: 'dark', prepare: async (sp, sessionId) => {
+          Object.assign(held, { sp, sessionId, evalPage: expression => sp('Runtime.evaluate', { expression, returnByValue: true }).then(r => r.result.value) });
+          await sp('Fetch.enable', { patterns: [{ urlPattern: '*/ui-*.js' }] });
+        } });
+        try {
+          await waitFor(() => held.script, { what: 'the script asked for' });
+          await waitFor(() => held.evalPage(`!!document.querySelector('#send-btn') && document.querySelector('#send-btn').getClientRects().length > 0`), { what: 'the page drawn' });
+          const before = await held.evalPage(LOOKS);
+          await held.evalPage(`window.__took = []; ['click', 'focusin'].forEach(function (type) { document.addEventListener(type, function (ev) { if (ev.target.closest('button, textarea')) window.__took.push(type + ' ' + ev.target.className); }, true); })`);
+          for (const sel of PARTS) {
+            await clickOn(held, sel);
+            await held.evalPage(`document.querySelector(${JSON.stringify(sel)}).focus()`);
+          }
+          assert.deepEqual(await held.evalPage('window.__took'), []);
+          await held.sp('Fetch.continueRequest', { requestId: held.script });
+          const tab = await opening;
+          assert.deepEqual(await tab.evalPage(LOOKS), before);
+          await clickOn(tab, PARTS[0]);
+          await clickOn(tab, '#send-btn');
+          await landed(tab, `location.pathname === '/'`);
+          assert.deepEqual(Object.values(readBoard(late, daemon.home).answers).map(a => a.choice), ['This']);
+          await tab.close();
+        } finally { off(); }
+      });
+
       await row('a Send goes back to Boards, with its search, when the round was opened from there, a reload between them', async () => {
         const { boardId: asked } = await post('/api/board', { title: 'Loans: one question', fresh: true, blocks: [ONE] });
         const tab = await open(`${origin}/boards?q=loans`, { width: 1288, height: 900, theme: 'light' });

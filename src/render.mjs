@@ -4104,6 +4104,11 @@ export function isPageBoard(board) {
   return isPageRound((board && board.blocks) || []);
 }
 
+/** Run in the head: marks a page whose script is not live yet, and src/ui.mjs takes the mark
+ * away last. Under it no answer and no way out takes a press (src/styles.mjs), since nothing
+ * would hear it. A page run with no script, or opened from disk, never carries it. */
+const wakingScript = "if (location.protocol !== 'file:') document.documentElement.setAttribute('data-waking', '');";
+
 /** Render a complete, self-contained HTML page for `board`. Pure function of the
  * board JSON: same input, same output, every time. Blocks are grouped by round
  * (renderRoundSection) rather than flattened, and each round is a PAGE of this
@@ -4296,6 +4301,7 @@ export function renderBoardPage(board, { stageHtml = false, outline = null } = {
 ${faviconLink}
 <script>${themeBootScript}</script>
 <script>${outlineBootScript}</script>
+<script>${wakingScript}</script>
 <link rel="stylesheet" href="${STYLE_ASSET}">
 </head>
 <body${bodyClasses.length ? ` class="${bodyClasses.join(' ')}"` : ''}${bodyPage}>
