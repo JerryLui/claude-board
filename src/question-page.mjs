@@ -116,6 +116,10 @@ export function leadRole(block, first) {
   return block.kind === 'markdown' && OBJECTS.test(block.text) ? 'lead-text' : 'lead-row';
 }
 
+/** The least and the most a diagram read first is scaled by, its text being 13px as drawn: the
+ * page's small text, 14.5px, and 17px. */
+export const LEAD_SCALE = { least: 14.5 / 13, most: 17 / 13 };
+
 /** How much a closed row holds, said at its right end; '' for a text that is no list. */
 export function leadCount(block) {
   const text = String(block.text || '').replace(/\n$/, '');

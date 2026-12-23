@@ -22,6 +22,7 @@
 import { readFileSync } from 'node:fs';
 import { MERMAID_NODE_SELECTOR } from './anchor.mjs';
 import { fadingEdges } from './fading-edges.mjs';
+import { LEAD_SCALE } from './question-page.mjs';
 import { TRACK_CELL, TRACK_GAP } from './track-bar.mjs';
 import { FULL_CSS } from './full-size.mjs';
 import { SHOW_CSS } from './show.mjs';
@@ -3306,6 +3307,9 @@ body[data-round-page] .corner-more, body[data-round-page] .corner-round { displa
 
 /* the bar's height where it stands, in one row or two */
 :root:has(> body.asks-page) { --head-clear: 62px; }
+/* The room of a drawing read first decides how it is laid out, so its height may not move the
+   room: the page keeps its scrollbar, as the home page does and for the same reasons. */
+:root:has(> body.asks-page) { overflow-y: scroll; }
 body.asks-page::before { content: none; }
 body.asks-page:not(.page-board) .board-shell { display: flex; flex-direction: column; box-sizing: border-box; min-height: 100vh; min-height: 100dvh; }
 body.asks-page:not(.page-board) .board-head { position: static; margin-bottom: 0; background: none; backdrop-filter: none; }
@@ -3365,9 +3369,10 @@ body.asks-page .round-asks > :is(.lead-decided, .lead-text) { margin-top: 18px; 
 .asks-page .lead-points > li::before { content: counter(list-item); position: absolute; left: 0; top: 7px; font-size: 20px; font-weight: 700; line-height: 1.5; font-variant-numeric: tabular-nums; color: var(--land); }
 body.asks-page .round-asks > .lead-drawing { margin-block: 8px; padding: 18px 20px 8px; border: 0; border-radius: 14px; box-shadow: none; background: var(--panel); }
 /* a diagram's text is 13px as drawn: here 14.5px at the least and 17px at the most, filling the
-   page's width between the two, and a wider one scrolls */
+   page's width between the two. A flowchart wider than that is laid out again (src/ui.mjs's
+   layDiagram), and what is still wider scrolls */
 .asks-page .lead-part pre.mermaid { overflow-x: auto; margin: 0; background: none; border: 0; }
-.asks-page .lead-part pre.mermaid > svg { display: block; width: min(calc(var(--diagram-w, 100%) * 1.3077), max(calc(var(--diagram-w, 100%) * 1.1154), 100%)); max-width: none !important; height: auto; margin-inline: auto; }
+.asks-page .lead-part pre.mermaid > svg { display: block; width: min(calc(var(--diagram-w, 100%) * ${LEAD_SCALE.most}), max(calc(var(--diagram-w, 100%) * ${LEAD_SCALE.least}), 100%)); max-width: none !important; height: auto; margin-inline: auto; }
 body.asks-page .round-asks > .lead-row { border: 0; border-radius: 12px; background: var(--panel); box-shadow: none; }
 @media (prefers-reduced-motion: no-preference) { .asks-page .lead-more > summary::before { transition: transform var(--dur) var(--ease); } }
 body.asks-page .round .ask-question { width: 100%; max-width: 620px; margin: 0 auto; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }

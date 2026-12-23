@@ -94,7 +94,7 @@ Two to four options read best, and every answer carries a free-text note. **Ever
 **The blocks before the questions are the part read first**, drawn as one page. Write it in this order:
 
 - First a `markdown` block: its `title` says the point in a few words, its first sentence what the reader settles here.
-- Then the drawings, each `mermaid` or `html` with a `title`. A long `flowchart LR` scrolls sideways; use `TB` past about five steps.
+- Then the drawings, each `mermaid` or `html` with a `title`. A flowchart too wide for the page is laid out again, top to bottom at last; a wide diagram of any other kind scrolls sideways.
 - Then a `markdown` block titled "Decided" with a numbered list, a line per decision. What holds unless the reader objects (a default, a fix you took, "comment to veto") is a line there, never a titled block of its own.
 - Then the rest, each `markdown` or `code` block with a `title`: it shows as a closed row under that title. Put nothing in one that an answer depends on.
 

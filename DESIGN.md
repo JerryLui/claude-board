@@ -462,9 +462,10 @@ ground of the page's 1100px with 14px corners and a 19px title. Decided is a 19p
 parted by a hairline, each with a 20px number in `--land`. The rest are rows: `--panel`, 12px corners,
 48px high, a chevron in `--accent`, the title at 15px semibold and at the right a count in `--muted`.
 Text is 15.5px in lines of at most 78 characters. A diagram's text is drawn between 14.5px, the
-page's small text, and 17px, filling the width between the two; a wider one scrolls in its box.
-Rejected: the cards of ADR 138, 13px with every block alike, where the PM found no way in; and a
-turned diagram, since a poster's left-to-right order is often the point of it.
+page's small text, and 17px, filling the width between the two; a flowchart wider than that is laid
+out closer, then top to bottom, and only what is still wider scrolls in its box. One that has room
+stays as it was sent. Rejected: the cards of ADR 138, 13px with every block alike, where the PM found
+no way in; and a wide flowchart left in one row to scroll, its last steps out of sight.
 
 **Cards in Linear's density, at every width** (ADR 138). A round page's cards share the home
 page's density: 13px card text, 14 by 16 padding, 8px corners (`--r-card`) and 8px between cards;

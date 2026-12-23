@@ -3267,18 +3267,23 @@
   }
 
   /** A diagram read before the questions is drawn with its text at the page's small text or
-   * larger (src/styles.mjs), so a wide one scrolls: by the keyboard too, its pins with it. */
+   * larger (src/styles.mjs), so one still too wide scrolls: by the keyboard too, its pins with it. */
   function readableDiagram(preEl, svg) {
     var section = svg && preEl.closest('.lead-part');
     var box = section && svg.viewBox && svg.viewBox.baseVal;
     if (!box || !box.width) return;
     preEl.style.setProperty('--diagram-w', box.width + 'px');
-    if (preEl.scrollWidth <= preEl.clientWidth + 1 || preEl.hasAttribute('tabindex')) return;
+    if (preEl.scrollWidth <= preEl.clientWidth + 1) {
+      ['tabindex', 'role', 'aria-label'].forEach(function (name) { preEl.removeAttribute(name); });
+      return;
+    }
     preEl.setAttribute('tabindex', '0');
     preEl.setAttribute('role', 'group');
     preEl.setAttribute('aria-label', 'Diagram, scrolls sideways');
     var layer = section.querySelector('.pin-layer');
-    if (layer) preEl.addEventListener('scroll', function () {
+    if (!layer || preEl.__cbPinsScroll) return;
+    preEl.__cbPinsScroll = true;
+    preEl.addEventListener('scroll', function () {
       renderMermaidPins(section.getAttribute('data-block-id'), preEl.querySelector('svg'), layer, section);
     }, { passive: true });
   }
@@ -3621,6 +3626,8 @@
   function lensClose() {
     if (!lens || !lens.open) return;
     lens.open = false;
+    // Its box can come back to the page as wide as it was at full size, which no observer hears.
+    queueMermaidTask(runDiagramLayoutPass);
     lens.stage.replaceWith();
     lens.tools.replaceWith();
     lens.canvas.innerHTML = '';
@@ -6288,6 +6295,8 @@
     var themes = theme === 'dark' ? ['dark', 'light'] : ['light'];
     var svgs = await drawForFile([].concat.apply([], diagrams.map(function (p) {
       var source = mermaidSourceByBlock && mermaidSourceByBlock.has(p[0]) ? mermaidSourceByBlock.get(p[0]) : null;
+      var laid = leadDrawn && leadDrawn.get(p[0]);
+      if (source && laid) source = graphDraw.turned(source, laid.way);
       return themes.map(function (t) { return { source: source, config: { startOnLoad: false, theme: 'base', themeVariables: EXPORT_MERMAID_VARS[t] } }; });
     })));
     diagrams.forEach(function (p, i) {
@@ -7140,6 +7149,87 @@
     var round = n.closest ? n.closest('.round') : null;
     return !round || round.classList.contains('round-current');
   }
+  // How a diagram read before the questions stands, by its pre: 'svgs' it as drawn in this theme
+  // by the name of each way tried, 'way' the one on screen, 'room' the width that was picked for.
+  var leadDrawn = typeof WeakMap === 'function' ? new WeakMap() : null;
+  var AS_SENT = { name: 'as sent' };
+  var LEAD_SCALE = {"least":1.1153846153846154,"most":1.3076923076923077};
+
+  /** 'source' drawn off screen by the engine as it is set up now; null where it cannot be. */
+  async function drawnAside(source) {
+    var box = document.createElement('div');
+    var node = document.createElement('pre');
+    box.style.cssText = 'position:fixed;left:0;top:0;width:1200px;height:0;overflow:hidden;visibility:hidden';
+    node.textContent = source;
+    box.appendChild(node);
+    document.body.appendChild(box);
+    try {
+      await mermaidMod.run({ nodes: [node], suppressErrors: true });
+      var svg = node.querySelector('svg');
+      if (svg) svg.remove();
+      return svg;
+    } catch (e) { return null; } finally { box.remove(); }
+  }
+
+  /** Lays a flowchart read before the questions out as a graph of a kit page is (src/kit.mjs's
+   * graphDrawing) once it has no room as it was sent: closer, then top to bottom, and where none
+   * has room the narrowest scrolls. One open at full size keeps its way, the width there being the window's.
+   * Runs inside a pass, on the engine set up for the page. */
+  async function layDiagram(preEl, fresh) {
+    var svg = leadDrawn && preEl.closest('.lead-part') && preEl.querySelector('svg');
+    var source = svg && mermaidSourceByBlock.get(preEl);
+    if (!source) return;
+    var kept = leadDrawn.get(preEl) || { way: AS_SENT };
+    leadDrawn.set(preEl, kept);
+    if (fresh) kept.svgs = { 'as sent': svg };
+    var held = !!preEl.closest('.fs-on');
+    if (!held) kept.room = preEl.clientWidth;
+    var ways = held ? [kept.way] : [AS_SENT].concat(graphDraw.ways(source, document.documentElement.clientWidth < graphDraw.NARROW));
+    var way = null;
+    var least = Infinity;
+    for (var i = 0; i < ways.length; i++) {
+      var drawn = kept.svgs[ways[i].name] || (kept.svgs[ways[i].name] = await drawnAside(graphDraw.turned(source, ways[i])));
+      if (!drawn) continue;
+      var view = drawn.viewBox && drawn.viewBox.baseVal;
+      var width = view && view.width > 0 ? view.width : 0;
+      var fits = !width || !(kept.room > 0) || width * (ways[i].whole ? LEAD_SCALE.most : LEAD_SCALE.least) <= kept.room;
+      if (!fits && width >= least) continue;
+      way = ways[i];
+      least = width;
+      if (fits) break;
+    }
+    if (way) {
+      kept.way = way;
+      if (kept.svgs[way.name] !== svg) svg.replaceWith(kept.svgs[way.name]);
+    }
+    if (leadRooms) leadRooms.observe(preEl);
+  }
+
+  // The width a diagram stands in moves with the window, the outline and full size.
+  // One being drawn for a new theme holds no picture as its width moves, so what stands in it is
+  // asked for only at the pass's own turn.
+  var layingOut = false;
+  var leadRooms = typeof ResizeObserver !== 'function' ? null : new ResizeObserver(function (entries) {
+    if (layingOut || !entries.some(function (e) { return movedRoom(e.target); })) return;
+    layingOut = true;
+    queueMermaidTask(runDiagramLayoutPass);
+  });
+  function movedRoom(preEl) {
+    var kept = leadDrawn.get(preEl);
+    return !!kept && preEl.isConnected && preEl.clientWidth > 0 && preEl.clientWidth !== kept.room && !preEl.closest('.fs-on');
+  }
+  async function runDiagramLayoutPass() {
+    layingOut = false;
+    var nodes = qsa('.lead-part pre.mermaid').filter(function (n) { return movedRoom(n) && !!n.querySelector('svg'); });
+    var vars = nodes.length ? mermaidThemeVariables() : null;
+    if (!vars) return;
+    mermaidMod.initialize({ startOnLoad: false, theme: 'base', themeVariables: vars });
+    for (var i = 0; i < nodes.length; i++) {
+      await layDiagram(nodes[i], false);
+      wireMermaidBlock(nodes[i], nodes[i].querySelector('svg'));
+    }
+  }
+
   async function runMermaidRenderPass(root) {
     // Undrawn nodes on the page on screen, and only those: a flip re-scans a
     // section that may already be drawn (goToRound), and an engine initialize
@@ -7176,6 +7266,7 @@
       if (!vars) throw new Error('mermaid theme token unresolved');
       mermaidMod.initialize({ startOnLoad: false, theme: 'base', themeVariables: vars });
       await mermaidMod.run({ nodes: nodes, suppressErrors: true });
+      for (var i = 0; i < nodes.length; i++) await layDiagram(nodes[i], true);
     } catch (e) { /* engine unavailable (never loaded, wrong shape, or a bad chart), or an unresolved theme token: fall through to the source fallback below */ }
     nodes.forEach(function (n) {
       var svg = n.querySelector('svg');
@@ -7446,6 +7537,7 @@
       // replacement for it.
       mermaidMod.initialize({ startOnLoad: false, theme: 'base', themeVariables: vars });
       await mermaidMod.run({ nodes: restorable, suppressErrors: true });
+      for (var i = 0; i < restorable.length; i++) await layDiagram(restorable[i], true);
     } catch (e) { /* a redraw failure leaves the just-restored source in place; the next redraw retries from there */ }
     restorable.forEach(function (n) {
       var svg = n.querySelector('svg');
