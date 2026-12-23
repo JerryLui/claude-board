@@ -306,6 +306,32 @@ summary::-webkit-details-marker{display:none}
 .fold>summary small{color:var(--muted);font-weight:400}
 .fold>:not(summary){margin:14px 2px 20px}
 
+.rows{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding:0 64px 8px}
+.rows>h2{font-size:22px;margin:8px 0 6px}
+.row{border-radius:14px}
+.row:not(.hood){background:var(--raise)}
+.row>summary{display:flex;align-items:center;gap:12px;min-height:52px;padding:12px 20px 12px 18px;border-radius:14px;font-size:16px;font-weight:600;line-height:1.4}
+.row>summary::before{content:"";flex:none;width:18px;height:18px;background:var(--accent);${mask('open', '18px')};transition:transform .16s ease}
+.row[open]>summary::before{transform:rotate(90deg)}
+.row>summary small{flex:none;max-width:45%;margin-left:auto;text-align:right;font-size:15px;font-weight:400;color:var(--muted)}
+.row>summary:focus-visible{outline-offset:-2px;border-radius:14px}
+.row>:not(summary){margin:4px 22px 24px 48px}
+.row h2{font-size:22px}
+.row [data-bit]+[data-bit]{margin-top:36px}
+.row :is(.cards,.picks,.points,.repos,.prs,.steps,.todo){margin-top:20px}
+.row .graph{margin:20px 0 0}
+.row.hood{padding:0}
+.row.hood h2{font-size:22px}
+.row.hood>summary::before{background:var(--k)}
+
+.kit-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 20px}
+.kit-tab{min-height:44px;padding:8px 16px;border:0;border-radius:11px;background:var(--tone);color:var(--ink);font:inherit;font-size:15px;font-weight:600;line-height:1.3;cursor:pointer}
+.kit-tab[aria-selected="true"]{background:var(--k);color:var(--on-k)}
+.tabs>[data-tab]+[data-tab]{margin-top:36px}
+.tabs>[data-tab]::before{content:attr(data-tab);display:block;margin-bottom:14px;font-size:19px;font-weight:600;line-height:1.35}
+.tabs>.kit-tabs~[data-tab]{margin-top:0}
+.tabs>.kit-tabs~[data-tab]::before{content:none}
+
 .text{font-size:16px;line-height:1.6;color:var(--ink-2)}
 .text>*+*{margin-top:12px}
 .text h3,.text h4{color:var(--ink);margin-top:22px}
@@ -337,6 +363,11 @@ html[data-kit-show]:is([data-more="after"],[data-more="both"]) .kit-cur::after{c
 html[data-kit-show] .kit-in>:not(.kit-in):not(.kit-cur){display:none!important}
 html[data-kit-show] .kit-cur [data-own],html[data-kit-show]:not([data-kit-hood]) .kit-cur [data-hood]{display:none!important}
 html[data-kit-show] .kit-in{padding-top:28px;padding-bottom:28px}html[data-kit-show] body.kit-in{padding:0}
+html[data-kit-show] :is(.rows,.tabs,[data-tab]).kit-in{padding-top:0;padding-bottom:0}
+html[data-kit-show] .rows.kit-in{padding-left:0;padding-right:0}
+html[data-kit-show] .row:is(.kit-in,.kit-cur){padding:28px 64px;border-radius:0}
+html[data-kit-show] .row:not(.hood){background:none}
+html[data-kit-show] .row>:not(summary){margin:0}
 html[data-kit-show] .kit-cur{margin:0!important}
 html[data-kit-show] .story{grid-template-columns:minmax(0,1fr)}
 html[data-kit-show] .story .kit-cur{max-width:66ch;margin:0 auto!important}
@@ -344,7 +375,7 @@ html[data-kit-show] .story .kit-cur h2{font-size:38px;margin-bottom:20px}
 html[data-kit-show] .story .kit-cur p{font-size:23px}
 html[data-kit-show] .story .kit-cur .decided>li{font-size:21px}
 html[data-kit-show] .hood{min-height:calc(100vh / var(--zoom));display:grid;grid-template-columns:minmax(0,1fr);align-content:center}
-html[data-kit-show] .kit-cur>h3:first-child{font-size:34px}
+html[data-kit-show] .kit-cur>h3:first-child,html[data-kit-show] .row .kit-cur h2{font-size:34px}
 html[data-kit-show] .kit-cur .cards h3{font-size:20px}
 html[data-kit-show] .kit-cur .cards p.result{font-size:17px}
 @media (min-width:720px){
@@ -354,16 +385,17 @@ html[data-kit-show] .kit-cur :is(.sub,.sum,.picks>li,.points>li,.changes>li,.car
 @media (min-width:1600px){html[data-kit-show]{--zoom:1.3}}
 @media (min-width:2300px){html[data-kit-show]{--zoom:1.7}}
 
-@media (max-width:1040px){.part,.hero{padding-left:44px;padding-right:44px}.story{padding-left:44px;padding-right:44px;gap:44px}.hood{padding-left:44px;padding-right:44px}.graph{margin-left:-20px;margin-right:-20px}.hero{grid-template-columns:minmax(0,1fr) 320px;gap:36px}.cards{gap:24px}h1{font-size:42px}}
+@media (max-width:1040px){.part,.hero{padding-left:44px;padding-right:44px}.story{padding-left:44px;padding-right:44px;gap:44px}.hood{padding-left:44px;padding-right:44px}.rows{padding-left:44px;padding-right:44px}.graph{margin-left:-20px;margin-right:-20px}.hero{grid-template-columns:minmax(0,1fr) 320px;gap:36px}.cards{gap:24px}h1{font-size:42px}}
 @media (max-width:719.98px){
 .part{padding:36px 20px}.hero{padding:36px 20px 28px;grid-template-columns:minmax(0,1fr)}.story{padding-left:20px;padding-right:20px;grid-template-columns:minmax(0,1fr)}.hood{padding-left:20px;padding-right:20px}
+.rows{padding-left:20px;padding-right:20px}.row>summary{padding-left:14px;padding-right:14px}.row>:not(summary){margin:4px 16px 20px}.kit-tab{padding-left:13px;padding-right:13px}
 .graph{margin-left:-8px;margin-right:-8px}h1{font-size:34px}h2{font-size:24px}.hood h2{font-size:28px}.lead{font-size:18px}.verdicts{gap:14px}
 .cards,.picks,.points,.repos,.pr,.todo>li,.sides{grid-template-columns:minmax(0,1fr)}
 .cards>li{position:relative;padding-left:46px}.cards>li::before{position:absolute;left:0;top:-2px;font-size:34px}
 .pr{gap:16px}.todo>li{gap:12px}.sides{gap:12px}.picks{gap:20px}
 .steps{grid-template-columns:minmax(0,1fr);gap:20px}.steps>li{padding:0 0 0 60px;min-height:44px}
 .own{padding:20px}.own li{grid-template-columns:minmax(0,1fr)}.own p,.own em{grid-row:auto;grid-column:auto}.own em{justify-self:start;margin-top:8px}
-html[data-kit-show] .story .kit-cur h2{font-size:28px}html[data-kit-show] .story .kit-cur p{font-size:19px}
+html[data-kit-show] .row:is(.kit-in,.kit-cur){padding-left:20px;padding-right:20px}html[data-kit-show] :is(.story,.row) .kit-cur h2{font-size:28px}html[data-kit-show] .story .kit-cur p{font-size:19px}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 `;
@@ -444,19 +476,25 @@ export function graphDrawing(spacing) {
 
 /** The kit's half of a stage's script, called once by src/render.mjs's stageAgentScript
  * with the stage's own `marked` (the elements naming an attribute, the order
- * its `parts` report lists them in), `path` (src/anchor.mjs's `buildSteps` and `resolveSteps`, as `build` and `resolve`), `watchEdges` (src/fading-edges.mjs), `how`, graphDrawing's answer, and `drew()`, called as a graph
- * is drawn anew. It adds a copy button
- * to every code block and draws every diagram, and answers what the agent script asks: `node`
+ * its `parts` report lists them in), `path` (src/anchor.mjs's `buildSteps` and `resolveSteps`, as `build` and `resolve`), `watchEdges` (src/fading-edges.mjs), `how`, graphDrawing's answer, `drew()`, called as a graph
+ * is drawn anew or something opens, and `say(message)`, to the board. It adds a copy button
+ * to every code block and the tabs over every `tabs` element, draws every diagram, and answers what the agent script asks: `node`
  * and `text`, an element as
  * the page was sent, which is what a comment's path and words are made of; `steps` and `at`,
  * the path of an element in the page as sent and the element of one; `graph`, for a
  * graph's own `pre`, the words of the node that was clicked, and null for any other element;
+ * `reveal`, everything an element is or sits in opened, a closed row and a tab alike;
+ * `standing`, what stands on the page for an element that is not shown;
  * `take`, a message from the board.
  *
  * What it adds is added last inside a `pre`, so no element of the page's own moves, and
- * is known by identity (`added`), never by a mark a page could carry too. One thing moves the
- * page's own: the lines of a code block go into a box that scrolls (`lines`, by its `pre`),
- * and every path is read and followed as if it were not there.
+ * is known by identity (`added`), never by a mark a page could carry too. Two things move the
+ * page's own: the lines of a code block go into a box that scrolls (`lines`, by its `pre`), and
+ * the row of tabs stands first in its `tabs` element, where the Tab key meets it before its
+ * panel. Every path is read and followed as if neither were there.
+ *
+ * What the reader opens is said to the board by place (`rows`), which hands it to the page a push
+ * puts here instead. Show opens what its step sits in and leaves it as it was.
  *
  * A diagram is drawn at 720px of page width and over left to right, under it top to
  * bottom. Text never draws under 12px. A flow graph that has no room across at full size is
@@ -465,11 +503,13 @@ export function graphDrawing(spacing) {
  * library's own, by a directive in its source, the one setting that reaches the library
  * whichever side draws it. The first drawing waits for
  * Inter, a label measured in another font being the wrong size, but not for long. */
-export function kitClient(marked, how, path, watchEdges, drew) {
+export function kitClient(marked, how, path, watchEdges, drew, say) {
   var root = document.documentElement;
   var added = new WeakSet();
   var lines = new Map();
   var sources = new Map();
+  var tabbed = new Map();
+  var stood = [];
   var WAIT_MS = 500;
   var drawing = Promise.resolve(), pass = 0, seq = 0, inked = '', look = 0, began = false;
 
@@ -479,12 +519,16 @@ export function kitClient(marked, how, path, watchEdges, drew) {
   }
   function steps(el) {
     var box = linesOver(el);
-    return box ? path.build(document.body, box.parentElement).concat(path.build(box, el)) : path.build(document.body, el);
+    var out = box ? path.build(document.body, box.parentElement).concat(path.build(box, el)) : path.build(document.body, el);
+    for (var up = out && el.parentElement; up; up = up.parentElement) if (tabbed.has(up)) out[path.build(document.body, up).length] -= 1;
+    return out;
   }
-  function at(steps) {
+  function at(sent) {
+    var steps = sent.slice();
     for (var i = 1; i < steps.length; i++) {
-      var box = lines.get(path.resolve(document.body, steps.slice(0, i)));
+      var on = path.resolve(document.body, steps.slice(0, i)), box = lines.get(on);
       if (box) return path.resolve(box, steps.slice(i));
+      if (tabbed.has(on)) steps[i] += 1;
     }
     return path.resolve(document.body, steps);
   }
@@ -613,7 +657,8 @@ export function kitClient(marked, how, path, watchEdges, drew) {
     return fits;
   }
   async function draw(g, mine) {
-    if (!(g.pre.clientWidth > 0) && g.shown) return;
+    g.waits = !(g.pre.clientWidth > 0);
+    if (g.waits) return;
     var ways = how.ways(g.source, root.clientWidth < how.NARROW);
     for (var i = 0; i < ways.length; i++) {
       var way = ways[i];
@@ -653,7 +698,118 @@ export function kitClient(marked, how, path, watchEdges, drew) {
   }
   function begin() { began = true; redraw(true); }
 
+  var asked = false;
+  function again() {
+    if (asked || !graphs.length || typeof requestAnimationFrame !== 'function') return;
+    asked = true;
+    requestAnimationFrame(function () { asked = false; redraw(false); });
+  }
+
+  function pick(t, i) {
+    t.at = i;
+    t.panels.forEach(function (panel, n) {
+      panel.hidden = n !== i;
+      t.buttons[n].setAttribute('aria-selected', n === i ? 'true' : 'false');
+      t.buttons[n].setAttribute('tabindex', n === i ? '0' : '-1');
+    });
+  }
+  function addTabs(host, nth) {
+    var panels = [].filter.call(host.children, function (el) { return (el.getAttribute('data-tab') || '').trim(); });
+    if (panels.length < 2) return;
+    var list = document.createElement('div'), part = host.closest('[data-part]');
+    var t = { panels: panels, buttons: [], at: 0 };
+    list.className = 'kit-tabs';
+    list.setAttribute('role', 'tablist');
+    list.setAttribute('aria-label', (part && part.getAttribute('data-part').trim()) || 'Parts');
+    panels.forEach(function (panel, i) {
+      var button = document.createElement('button');
+      if (!panel.id) panel.id = 'kit-panel-' + nth + '-' + i;
+      button.type = 'button';
+      button.className = 'kit-tab';
+      button.id = 'kit-tab-' + nth + '-' + i;
+      button.textContent = panel.getAttribute('data-tab').trim();
+      button.setAttribute('role', 'tab');
+      button.setAttribute('aria-controls', panel.id);
+      panel.setAttribute('role', 'tabpanel');
+      panel.setAttribute('aria-labelledby', button.id);
+      panel.setAttribute('tabindex', '0');
+      button.addEventListener('click', function (ev) { ev.stopPropagation(); turn(t, i); });
+      t.buttons.push(button);
+      list.appendChild(button);
+    });
+    list.addEventListener('keydown', function (ev) {
+      if (ev.metaKey || ev.ctrlKey || ev.altKey || ev.shiftKey) return;
+      var last = panels.length - 1;
+      var to = ev.key === 'ArrowRight' ? (t.at === last ? 0 : t.at + 1) : ev.key === 'ArrowLeft' ? (t.at === 0 ? last : t.at - 1)
+        : ev.key === 'Home' ? 0 : ev.key === 'End' ? last : -1;
+      if (to === -1) return;
+      ev.preventDefault();
+      turn(t, to);
+      t.buttons[to].focus();
+    });
+    added.add(list);
+    host.insertBefore(list, host.childNodes[0]);
+    tabbed.set(host, t);
+    pick(t, 0);
+  }
+  function turn(t, i) {
+    pick(t, i);
+    opened();
+  }
+
+  var rows = [].slice.call(document.querySelectorAll('details.row'));
+  function picked(panel) {
+    var t = tabbed.get(panel.parentElement);
+    return !!t && t.panels[t.at] === panel;
+  }
+  function places(els, on) {
+    return els.map(function (el, i) { return on(el) ? i : -1; }).filter(function (i) { return i !== -1; });
+  }
+  function opened() {
+    again();
+    drew();
+    if (!root.hasAttribute('data-kit-show')) say({ type: 'rows', open: places(rows, function (row) { return row.open; }), tabs: places(marked('data-tab'), picked) });
+  }
+  function openAgain(open, tabs) {
+    rows.forEach(function (row, i) { row.open = open.indexOf(i) !== -1; });
+    marked('data-tab').forEach(function (panel, i) {
+      var t = tabbed.get(panel.parentElement);
+      if (t && tabs.indexOf(i) !== -1) pick(t, t.panels.indexOf(panel));
+    });
+  }
+
+  function openOne(el) {
+    var t = tabbed.get(el.parentElement), i = t ? t.panels.indexOf(el) : -1;
+    if (i !== -1 && i !== t.at) {
+      var was = t.at;
+      pick(t, i);
+      return function () { pick(t, was); };
+    }
+    if (el.tagName !== 'DETAILS' || el.open) return null;
+    el.open = true;
+    return function () { el.open = false; };
+  }
+  /** Opens what `el` is or sits in, and answers what closes each again. */
+  function reveal(el) {
+    var undo = [];
+    for (var up = el; up && up !== root; up = up.parentElement) undo.push(openOne(up));
+    undo = undo.filter(Boolean);
+    if (undo.length) opened();
+    return undo;
+  }
+  function standing(el) {
+    var out = el;
+    for (var n = el; n && n.parentElement; n = n.parentElement) {
+      var up = n.parentElement, t = tabbed.get(up), i = t ? t.panels.indexOf(n) : -1;
+      if (i !== -1 && i !== t.at) out = t.buttons[i];
+      if (up.tagName === 'DETAILS' && !up.open && n.tagName !== 'SUMMARY') out = up.querySelector('summary') || up;
+    }
+    return out;
+  }
+
   function show(step, hood) {
+    stood.forEach(function (undo) { undo(); });
+    stood = [];
     ['kit-in', 'kit-cur'].forEach(function (c) {
       [].slice.call(document.querySelectorAll('.' + c)).forEach(function (el) { el.classList.remove(c); });
     });
@@ -664,6 +820,7 @@ export function kitClient(marked, how, path, watchEdges, drew) {
     } else {
       root.setAttribute('data-kit-show', '');
       if (hood) root.setAttribute('data-kit-hood', ''); else root.removeAttribute('data-kit-hood');
+      stood = reveal(el);
       el.classList.add('kit-cur');
       for (var p = el.parentElement; p && p !== root; p = p.parentElement) p.classList.add('kit-in');
       window.scrollTo(0, 0);
@@ -684,6 +841,7 @@ export function kitClient(marked, how, path, watchEdges, drew) {
       if (began && inked !== inkNow()) redraw(true);
     }
     if (data.type === 'kit' && typeof data.faces === 'string') wear(data.faces);
+    if (data.type === 'rows' && Array.isArray(data.open) && Array.isArray(data.tabs)) openAgain(data.open, data.tabs);
     if (data.type === 'show' && (data.step === null || Number.isInteger(data.step))) show(data.step, data.hood === true);
   }
 
@@ -697,21 +855,20 @@ export function kitClient(marked, how, path, watchEdges, drew) {
     watchEdges(box);
     addCopy(pre);
   });
+  [].forEach.call(document.querySelectorAll('.tabs'), addTabs);
+  document.addEventListener('toggle', opened, true);
   watchEdges(root, true);
   if (graphs.length) {
     if (engine()) engine().initialize({ startOnLoad: false });
     setTimeout(function () { if (!began) begin(); }, WAIT_MS);
-    var queued = false;
-    var again = function () {
-      if (queued) return;
-      queued = true;
-      requestAnimationFrame(function () { queued = false; redraw(false); });
-    };
     window.addEventListener('resize', again);
-    document.addEventListener('toggle', again, true);
+    if (typeof ResizeObserver === 'function') {
+      var widths = new ResizeObserver(function () { if (graphs.some(function (g) { return g.waits && g.pre.clientWidth > 0; })) again(); });
+      graphs.forEach(function (g) { widths.observe(g.pre); });
+    }
   }
 
-  return { node: node, text: text, steps: steps, at: at, take: take, graph: function (el, hit) { return sources.has(el) ? nodeText(hit) : null; } };
+  return { node: node, text: text, steps: steps, at: at, take: take, reveal: reveal, standing: standing, graph: function (el, hit) { return sources.has(el) ? nodeText(hit) : null; } };
 }
 
 // --- a named round saved as a file (src/round-export.mjs) ---

@@ -2247,7 +2247,9 @@ export function stageAgentScript(page = null) {
       // decoded, which is how a browser matches one too.
       try { el = elementWithId(decodeURIComponent(id)); } catch (e) { /* malformed escape: no such target */ }
     }
-    if (el) bringToTop(el, 'smooth');
+    if (!el) return;
+    if (kit && reveal(el)) onceGrown(function () { bringToTop(el, 'smooth'); });
+    else bringToTop(el, 'smooth');
   }
 
   function bringToTop(el, behavior) {
@@ -2271,12 +2273,31 @@ export function stageAgentScript(page = null) {
     return top - moved;
   }
 
-  /** The figure a press on its name asks for: whatever it is folded into opened, then the
+  /** Opens what 'el' is folded into, and answers whether anything was closed. */
+  function reveal(el) {
+    if (kit) return kit.reveal(el).length > 0;
+    for (var up = el.parentElement; up; up = up.parentElement) if (up.tagName === 'DETAILS') up.open = true;
+    return false;
+  }
+
+  /** Runs 'then' once the board has given this frame the height it asks for now, or has not. */
+  function onceGrown(then) {
+    var late = setTimeout(grown, 400);
+    function grown() {
+      clearTimeout(late);
+      window.removeEventListener('resize', grown);
+      then();
+    }
+    window.addEventListener('resize', grown);
+    reportHeight();
+  }
+
+  /** The element a press on its name asks for: whatever it is folded into opened, then the
    * walk an in-page anchor takes, at once, since the board may ask again as things settle. */
   function showPicture(ref, ring) {
     var el = resolveRef(ref);
     if (!el) return;
-    for (var up = el.parentElement; up; up = up.parentElement) if (up.tagName === 'DETAILS') up.open = true;
+    reveal(el);
     if (ring) ringForAMoment(el, '-3px');
     bringToTop(el, 'instant');
   }
@@ -2959,7 +2980,7 @@ export function stageAgentScript(page = null) {
       if (kit) kit.take(data);
       return;
     }
-    if (kit && (data.type === 'kit' || data.type === 'show')) { kit.take(data); keepScrollStop(); return; }
+    if (kit && (data.type === 'kit' || data.type === 'show' || data.type === 'rows')) { kit.take(data); keepScrollStop(); return; }
     if (data.type === 'full') { setFullSize(data.on === true); return; }
     if (data.type === 'part') {
       if (Number.isInteger(data.at)) goToPart(data.of, data.at, data.now === true);
@@ -3037,6 +3058,8 @@ export function stageAgentScript(page = null) {
         var ref = data.refs[i];
         if (typeof ref !== 'string') continue;
         var el = resolveRef(ref);
+        // In a closed row or a tab not picked, what opens it is where the comment stands.
+        if (el && kit) el = kit.standing(el);
         if (el && el.getBoundingClientRect) {
           var box = el.getBoundingClientRect();
           positions[ref] = { left: box.left, top: box.top };
@@ -3099,7 +3122,7 @@ export function stageAgentScript(page = null) {
     new MutationObserver(reportModal).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] });
   }
   window.addEventListener('resize', reportModal);
-${page ? `  kit = (${kitClient.toString()})(marked, (${graphDrawing.toString()})(${JSON.stringify(GRAPH_SPACING)}), { build: buildSteps, resolve: resolveSteps }, ${watchEdges.toString()}, function () { if (commentMode) setCommentStops(true); });
+${page ? `  kit = (${kitClient.toString()})(marked, (${graphDrawing.toString()})(${JSON.stringify(GRAPH_SPACING)}), { build: buildSteps, resolve: resolveSteps }, ${watchEdges.toString()}, function () { if (commentMode) setCommentStops(true); }, post);
 ` : ''}  // The board's own script is deferred and this one is not, so the first word may find nobody
   // listening: it is said again until the board answers with the mode. Unanswered, this page would
   // take no comment, and the board would not know of a full-size view open in it.
@@ -3794,17 +3817,31 @@ function renderStripJump(shot, n, boardId) {
 
 const STRIP_NAV = `<span class="strip-nav"><button type="button" class="strip-step" data-strip-step="-1" aria-label="Previous screen">\u2039</button><span class="strip-at" aria-live="polite"></span><button type="button" class="strip-step" data-strip-step="1" aria-label="Next screen">\u203A</button></span>`;
 
-/** The controls stand in one bar ahead of the screens, a child of the strip itself, so it
- * sticks under the header for as long as any of the strip is in the window. */
-function renderStripBlock(block, board, commentsByBlock, historical, folds = true, page = null) {
+/** Whether a landing's strip stands after its merge question, among what the page keeps closed
+ * (ADR 184). One before the question is a landing's from before its page had closed rows. */
+function standsInRow(block, board, page) {
+  if (page !== 'landing') return false;
+  const own = board.blocks.filter(b => b.round === block.round);
+  const asked = own.findIndex(b => b.kind === 'question' && b.action === 'merge');
+  return asked !== -1 && own.findIndex(b => b.id === block.id) > asked;
+}
+
+/** The controls stand in one bar ahead of the screens, a child of what holds them, so it
+ * sticks under the header for as long as any of the strip is in the window. `row` draws the
+ * strip as a closed row, the kit's `row` in the board's own colours. */
+function renderStripBlock(block, board, commentsByBlock, historical, folds = true, page = null, row = false) {
   const shots = block.shots || [];
-  const count = `<span class="strip-count">${shots.length} ${shots.length === 1 ? 'screen' : 'screens'}</span>`;
+  const screens = `${shots.length} ${shots.length === 1 ? 'screen' : 'screens'}`;
+  const count = `<span class="strip-count">${screens}</span>`;
+  const [head, foot] = row
+    ? [`<details class="strip-fold"><summary><span class="strip-fold-title">${escHtml(block.title)}</span>${statusChip(block.status)}<small>${screens}</small></summary>`, '</details>']
+    : [cardHead(cardTitle(block.title), count, statusChip(block.status)), ''];
   return `
-<section class="block strip-block" data-block-id="${escAttr(block.id)}" data-block-kind="strip">
-  ${cardHead(cardTitle(block.title), count, statusChip(block.status))}${cardSummary(block)}
+<section class="block strip-block${row ? ' strip-shut' : ''}" data-block-id="${escAttr(block.id)}" data-block-kind="strip">
+  ${head}${cardSummary(block)}
   <div class="strip-bar">${STRIP_NAV}<div class="strip-jumps" role="group" aria-label="Screens">${shots.map((shot, i) => renderStripJump(shot, i + 1, board.id)).join('')}</div></div>
   <div class="strip-row" role="list">${shots.map((shot, i) => renderStripShot(shot, i + 1, board, commentsByBlock, historical, folds, page)).join('')}</div>
-  ${cardDetails(block)}
+  ${cardDetails(block)}${foot}
 </section>`;
 }
 
@@ -3854,7 +3891,7 @@ function roundPageName(board, n) {
 function renderNamedBlock(block, board, commentsByBlock, historical, page) {
   const drawn = block.kind === 'markdown' ? renderMarkdownBlock(block, false)
     : block.kind === 'html' ? renderHtmlBlock(block, board, commentsByBlock, historical, false, false, '', page)
-    : block.kind === 'strip' ? renderStripBlock(block, board, commentsByBlock, historical, false, page)
+    : block.kind === 'strip' ? renderStripBlock(block, board, commentsByBlock, historical, false, page, standsInRow(block, board, page))
     : renderBlock({ ...block, round: undefined }, board, commentsByBlock, historical, false, false);
   return drawn.replace('<section class="block ', '<section class="block bare ');
 }
