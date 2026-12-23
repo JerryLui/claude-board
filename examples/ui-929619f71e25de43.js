@@ -8439,16 +8439,8 @@
 
   function writeAddress(how, hash) {
     if (location.hash === hash || !window.history || typeof window.history[how] !== 'function') return;
-    window.history[how](SHOWN, '', hash);
+    window.history[how](null, '', hash);
   }
-
-  // What marks a history entry this page has shown: one a link or a typed address just made
-  // holds null, and Back to a marked one keeps the browser's own scroll.
-  var SHOWN = { shown: true };
-  function markShown() {
-    if (window.history && window.history.state === null && typeof window.history.replaceState === 'function') window.history.replaceState(SHOWN, '');
-  }
-  markShown();
 
   /** The entry the reader is about to leave names the round they are on, so Back finds it
    * on a board opened at no round. */
@@ -9166,8 +9158,8 @@
   onFragmentSentinel(onStrandedRound, maybeJumpToStrandedRound, true);
 
   // '#round:<round>': the link to the round a mission waits on (src/mission-facts.mjs, ADR 183)
-  // opens it at its top, past a later round of its board and in a tab already scrolled down
-  // it too, and '#question:<round>:<question id>' opens a round at one question of it.
+  // opens its page at the top, past a later round of its board too, and
+  // '#question:<round>:<question id>' opens a round at one question of it.
   // '#picture:<round>:<block>[:<which>]' shows one picture of a round
   // (src/picture-link.mjs). A sentinel resolved here for the reason '#open-round' is: no id this
   // page emits is safe to navigate by, and no heading slug holds a colon. The round is
@@ -9181,14 +9173,12 @@
   }
   function jumpToFragmentQuestion() {
     var target = fragmentQuestion();
-    var arrived = !!window.history && window.history.state === null;
-    markShown();
     var section = target && roundSectionEl(target.round);
     if (!section) return;
     full.leave();
     if (!target.id) {
       pictures.leave();
-      if (arrived || target.round !== currentRound) goToRound(target.round);
+      if (target.round !== currentRound) goToRound(target.round);
       return;
     }
     if (target.picture) { showPicture(target.round, target.id, target.which); return; }

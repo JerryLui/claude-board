@@ -4,7 +4,7 @@
 
 - **A mission's card opens the page that waits at its top (ADR 183)**: the card, its Answer button and
   the front page's open question no longer jump to the Merge or Start question, so the page is read
-  first. A tab already on that board goes to the top as well, and Back still finds your place.
+  first.
 - **Flow is the home page, and the Missions page goes (ADR 176)**: `/` opens on On you, an entry for
   each thing only you can move with the button that moves it: a mission waiting on you, a session you
   started that stopped at a sign-in, a usage limit or a question, a question on a board of no
