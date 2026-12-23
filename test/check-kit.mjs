@@ -150,18 +150,20 @@ function clicksIn(html, page) {
   return { heard, body, own, found };
 }
 
-check('a comment\'s path and words are the same with the kit and without it, and hold against the stored html', () => {
+check('a comment\'s path and words are the same with the kit and without it, and hold against the stored html; a press on a row\'s heading, which opens it, is no comment, and one on a difference\'s heading is', () => {
   const html = `<h1>Top</h1><section><p>Before</p><pre>${COMMAND}</pre><p>After</p></section><div><pre><code>two</code><ins>three</ins></pre></div><p>Last</p>
-    <details class="row"><summary>More <small>2</small></summary><div class="tabs"><section data-tab="One"><p>First</p><pre>${COMMAND}</pre></section><section data-tab="Two"><div class="tabs"><p>Loose</p><section data-tab="In"><p>Deep</p></section><section data-tab="Out"><b>Deeper</b></section></div></section></div></details>`;
+    <details class="row"><summary>More <small>2</small></summary><div class="tabs"><section data-tab="One"><p>First</p><pre>${COMMAND}</pre></section><section data-tab="Two"><div class="tabs"><p>Loose</p><section data-tab="In"><p>Deep</p></section><section data-tab="Out"><b>Deeper</b></section></div></section></div></details><div class="diffs"><details><summary>A difference</summary><p>Why</p></details></div>`;
   const plain = clicksIn(html, null);
   const kitted = clicksIn(html, 'go');
   assert.equal(kitted.body.querySelectorAll('.kit-copy').length, 3, 'setup: the kit added its buttons');
   assert.equal(kitted.body.querySelectorAll('.kit-tabs').length, 2, 'setup: and its tabs');
   assert.equal(plain.heard.length, plain.own.length, 'setup: every element answered');
-  assert.deepEqual(kitted.heard, plain.heard);
-  assert.deepEqual(kitted.found, plain.own.map((_el, i) => i), 'and each path leads back to its element');
+  const rowHeading = ref => ['5.1', '5.1.1'].includes(ref);
+  assert.deepEqual(kitted.heard, plain.heard.filter(([ref]) => !rowHeading(ref)));
+  assert.ok(kitted.heard.some(([, text]) => text === 'A difference'));
+  assert.deepEqual(kitted.found, plain.own.map((_el, i) => i).filter(i => !rowHeading(plain.heard[i][0])), 'and each path leads back to its element');
   kitted.body.querySelector('.kit-copy').dispatchEvent(new StandInEvent('click', { bubbles: true }));
-  assert.equal(kitted.heard.length, plain.heard.length, 'a press on a copy button is no comment');
+  assert.equal(kitted.heard.length, plain.heard.length - 2, 'a press on a copy button is no comment');
   kitted.body.querySelector('.kit-lines').dispatchEvent(new StandInEvent('click', { bubbles: true }));
   assert.deepEqual(kitted.heard.pop(), plain.heard.find(([ref]) => ref === '2.2'), 'one on the box the kit puts round the lines is on the code block');
   for (const [ref, text] of kitted.heard) assert.equal(resolveDomAnchor(html, ref, extractHint(text)), true, `${ref} resolves`);

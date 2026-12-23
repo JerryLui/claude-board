@@ -3443,7 +3443,7 @@ wide `<table>` goes in a `<div class="scroll">`.
 **Closed rows** hold what a page has but does not open on: on a landing, what stands under its merge
 question. `rows` is the run of them, `row` one: a chevron, its heading, and at the right edge the
 `<small>` that says how much is in it. `row hood` is the dark band as a row. A row is closed as sent;
-`open` on it opens it. An `<h2>` may stand first in `rows`, over the run. Rows in blocks that follow
+`open` on it opens it. A press on its heading in comment mode opens it too and comments on nothing. An `<h2>` may stand first in `rows`, over the run. Rows in blocks that follow
 one another after a question stand as close as inside one block.
 
 ```html
