@@ -374,7 +374,6 @@ async function main() {
         step('p2', 'click', 'you', { state: 'waiting', reason: 'the switch', open: 'https://console.example.com/switch' }), step('p3', 'check', 'agent')]);
       await mission('ASKS_FIRE', { phase: 'grill', waitingOn: 'your yes to the build' });
       const fire = await board({ title: 'Go', mission: 'ASKS_FIRE', blocks: [ASK('Start?', { action: 'fire' })] });
-      const question = readBoard(fire.boardId, home).blocks.find(b => b.action === 'fire').id;
       await mission('ASKS_WORDS', { state: 'needs-you', waitingOn: 'approve the run on https://github.com/o/infra/actions/runs/9.' });
       await mission('ASKS_ROUND', { waitingOn: 'round 1' });
       await track('ASKS_ROUND', [step('r1', 'script', 'agent', { state: 'now' })]);
@@ -391,7 +390,7 @@ async function main() {
           ['1 of 3 · Step p1, your merge', [['GitHub', 'https://github.com/o/service/pull/7']]],
           ['2 of 3 · Step p2, the switch', [['Link', 'https://console.example.com/switch'], ['Done', 'ASKS_LINKS/p2']]],
         ], 'a row a step, Done beside a link no pull request moves');
-        assert.deepEqual(said('mission', 'ASKS_FIRE'), [['your yes to the build', [['Answer', `/b/${fire.boardId}#question:1:${question}`]]]]);
+        assert.deepEqual(said('mission', 'ASKS_FIRE'), [['your yes to the build', [['Answer', `/b/${fire.boardId}#round:1`]]]]);
         assert.deepEqual(said('mission', 'ASKS_WORDS'), [['approve the run on https://github.com/o/infra/actions/runs/9.', [['GitHub', 'https://github.com/o/infra/actions/runs/9']]]]);
         assert.deepEqual(said('mission', 'ASKS_ROUND'), [['round 1', [['Answer', `/b/${round.boardId}#round:1`]]]]);
         assert.deepEqual(said('mission', 'NEEDS_YOU_DIRECT_NONE'), [['Waits on you', [['Open', '/track/NEEDS_YOU_DIRECT_NONE']]]], 'nothing to open but the mission');
@@ -426,7 +425,7 @@ async function main() {
       await bothPaints(doc => assert.deepEqual(['DAY_WAITED', 'DAY_NEXT', 'DAY_SAID'].map(key => subIn(lineOf(doc, key))), ['23 Dec', '5 Jan 2099', '2099-01-05; the shelf is bound']));
     });
 
-    await check('with several rounds waiting, a card\'s Answer opens the one that has waited longest, as opening the mission does, at its Fire or Merge question when it holds one', async () => {
+    await check('with several rounds waiting, a card\'s Answer opens the one that has waited longest, as opening the mission does, at its top though it holds a Fire or a Merge', async () => {
       await mission('ASKS_TWICE');
       const rounds = [];
       for (const [title, action] of [['The older', 'fire'], ['The newer', 'merge']]) {
@@ -434,9 +433,8 @@ async function main() {
       }
       const { missions } = JSON.parse((await get('/api/missions')).body);
       assert.equal(missions.find(m => m.key === 'ASKS_TWICE').waiting.board, rounds[1].boardId, 'setup: the newer round is the one the mission reads as waiting on');
-      const question = readBoard(rounds[0].boardId, home).blocks.find(b => b.action === 'fire').id;
       assert.equal((await get('/track/ASKS_TWICE')).headers.location, `/b/${rounds[0].boardId}#round:1`);
-      await bothPaints(doc => assert.deepEqual(rowsIn(cardOf(doc, 'mission', 'data-key', 'ASKS_TWICE')).map(([, buttons]) => buttons), [[['Answer', `/b/${rounds[0].boardId}#question:1:${question}`]]]));
+      await bothPaints(doc => assert.deepEqual(rowsIn(cardOf(doc, 'mission', 'data-key', 'ASKS_TWICE')).map(([, buttons]) => buttons), [[['Answer', `/b/${rounds[0].boardId}#round:1`]]]));
     });
 
     await check('a card of a mission whose session is gone says so and when it was last seen, once, ahead of what it asks', async () => {
