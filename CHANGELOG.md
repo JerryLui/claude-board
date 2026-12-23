@@ -22,6 +22,11 @@
 - **A round of questions shows one at a time (ADR 174)**, its pictures beside it by name, under a bar
   with a step per question and Send. Older rounds read the same way. A question takes `today`, an
   html block of how the thing asked about looks now.
+- **Send at the foot of the last question, and a part read first that reads as a page (ADR 185)**: the
+  last question's button is the bar's Send, no longer a Next that takes no press. What stands before
+  the questions opens on a large heading and one line, shows its drawings at the page's width with
+  text you can read, what is decided as numbered lines, and the rest in closed rows. Older rounds
+  read the same way. The manual says how to write that part.
 - **What you have not sent stays in your browser (ADR 175)**: picks, notes, comments and pasted
   pictures come back after a reload, a closed tab or a visit to another board, until the round is
   sent or 30 days have passed. Send and Discuss go back to where you opened the round from.
