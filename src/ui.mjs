@@ -6560,7 +6560,8 @@ export const ui = `
     // toggle to turn it back off. Turning the STATE off is the JS half.
     if (sentPage && commentMode) setCommentMode(false);
     if (!submitInFlight) {
-      if (wayOutSays && wayOutSays.round !== currentRound && !heldWayOut) wayOutSays = null;
+      if (wayOutSays && wayOutSays.failed && roundIsSent(wayOutSays.round)) sayWentAfterAll(wayOutSays.round, wayOutSays.action);
+      if (wayOutSays && wayOutSays.round !== currentRound && !wayOutSays.failed && !heldWayOut) wayOutSays = null;
       setSendBarEnabled(currentPageSendable());
     }
 
@@ -7188,6 +7189,26 @@ export const ui = `
     paintWaysOut();
   }
 
+  function sayNotSent(round, action, why) {
+    sayOnWayOut(round, action, action === 'discuss' ? 'Not handed over, try again' : 'Not sent, try again', true);
+    if (sendStatus) sendStatus.textContent = (round === currentRound ? '' : 'Round ' + round + ' was not sent: ') + why + '. ' + STILL_HERE;
+  }
+
+  function roundIsSent(n) {
+    var round = roundEntry(n);
+    return !!round && round.status === 'sent';
+  }
+
+  /** A press that seemed to fail is over once its round is sent: only the answer to it was lost,
+   * or the round went from another tab or by a relay. What it said of a failure goes, and the
+   * page moves on as after any Send. */
+  function sayWentAfterAll(round, action) {
+    var heldBack = heldBackText();
+    sayOnWayOut(round, action, 'Already sent');
+    if (sendStatus) sendStatus.textContent = heldBack.trim();
+    moveOnAfter(round, action, heldBack);
+  }
+
   /** Writes what Send and Discuss read, the guard's question over all else. The Send at the foot
    * of a round's last question says and does what the bar's does. The bar keeps the pressed
    * button on a round just sent ('way-out-says', src/styles.mjs), to read that it went. */
@@ -7276,7 +7297,10 @@ export const ui = `
       sayInSendBar(currentRound, leftUnsent[pressedOn]);
       return false;
     }
-    if (afterImageReads('send', function () { if (stillThere()) submitBoard(action); }, stillThere)) {
+    function lost() {
+      if (stillThere()) sayNotSent(pressedOn, action, 'A picture could not be loaded');
+    }
+    if (afterImageReads('send', function () { if (stillThere()) submitBoard(action); }, lost)) {
       heldWayOut = action;
       var other = discussing ? sendBtn : discussBtn;
       if (other) other.disabled = true;
@@ -7363,8 +7387,7 @@ export const ui = `
       // Deliberately NOT re-enabled here: the round is out.
     }).catch(function (err) {
       submitInFlight = false;
-      sayOnWayOut(round, action, discussing ? 'Not handed over, try again' : 'Not sent, try again', true);
-      if (sendStatus) sendStatus.textContent = (round === currentRound ? '' : 'Round ' + round + ' was not sent: ') + whyNot(err);
+      if (roundIsSent(round)) sayWentAfterAll(round, action); else sayNotSent(round, action, whyNot(err));
       // Nothing went out, so the page on screen gets its Send back for a retry --
       // unless a flip mid-flight left a page Send cannot answer on screen.
       setSendBarEnabled(currentPageSendable());
@@ -7380,9 +7403,9 @@ export const ui = `
     });
   }
 
+  var STILL_HERE = 'What you picked and wrote is still here.';
   function whyNot(err) {
-    return (err.refused ? 'The board refused it: ' + err.message : 'The board did not answer')
-      + '. What you picked and wrote is still here.';
+    return err.refused ? 'The board refused it: ' + err.message : 'The board did not answer';
   }
 
   /** The tab that sent closes its round from its own Send's answer: 'stages: held' in
@@ -7655,7 +7678,12 @@ export const ui = `
       // that CSS has already hidden still live to a keyboard -- exactly the
       // "locked twice" rule QUIRKS.md states for every other read-only surface.
       if (pageFrozen(roundN)) return;
-      if (pressed) sayInSendBar(roundN, 'Not sent, try again. ' + whyNot(err));
+      if (pressed && roundIsSent(roundN)) {
+        sayInSendBar(roundN, 'Already sent.');
+        moveOnAfter(roundN, action, '');
+        return;
+      }
+      if (pressed) sayInSendBar(roundN, 'Not sent, try again. ' + whyNot(err) + '. ' + STILL_HERE);
       if (pageSendBtn) pageSendBtn.disabled = false;
       if (pageDiscussBtn) pageDiscussBtn.disabled = false;
     }).then(function () {
@@ -7926,6 +7954,10 @@ export const ui = `
     }
     pressWayOut(sendBtn, currentRound, 'send');
   });
+
+  // Every answer and way out is wired by now, so a press is heard whatever fails below
+  // (src/render.mjs's wakingScript).
+  document.documentElement.removeAttribute('data-waking');
 
   // --- "Open once, then badge" ------------
   //
@@ -9362,6 +9394,5 @@ export const ui = `
       } catch (e) { /* malformed; the next resync carries the deadline */ }
     });
   }
-  document.documentElement.removeAttribute('data-waking'); // src/render.mjs's wakingScript
 })();
 `;

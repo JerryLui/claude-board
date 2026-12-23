@@ -423,6 +423,31 @@ await check('moving on: a failed Send or Discuss stays on the round with its err
   assert.equal(location.href, undefined);
 });
 
+for (const [order, landsFirst] of [['the round\'s sent record lands before the press is known to have failed', true], ['the press fails, then the round\'s sent record lands', false]]) {
+  await check(`moving on: ${order}, and the button reads "Already sent" with no reason left, and the page goes back`, async () => {
+    const board = createBoard({ title: 'Its answer lost', blocks: [ASK] });
+    const location = { protocol: 'http:' };
+    const { document, es } = loadBoardWithEventSource(renderBoardPage(board), { location, storage: flowHome() });
+    const sendBtn = document.getElementById('send-btn');
+    answerSingle(roundSection(document, 1), 'Yes');
+    const { submitted } = await sentAnswer(board, 1).json();
+    let fail;
+    await withSendClock(call => (call.url.endsWith('/submit') ? new Promise((_, reject) => { fail = reject; }) : { ok: false, status: 404, json: async () => ({}) }), async clock => {
+      sendBtn.dispatchEvent(new StandInEvent('click'));
+      const steps = [() => es.dispatch('submitted', JSON.stringify(submitted)), () => fail(new Error('network down'))];
+      if (!landsFirst) steps.reverse();
+      steps[0]();
+      await flush();
+      assert.equal(sendBtn.textContent, landsFirst ? 'Sending…' : 'Not sent, try again', 'setup');
+      steps[1]();
+      await flush();
+      assert.deepEqual([sendBtn.textContent, sendBtn.disabled, sendBtn.classList.contains('warn'), sendStatusText(document)], ['Already sent', true, false, '']);
+      clock.elapse(1100);
+    });
+    assert.equal(location.href, '/');
+  });
+}
+
 await check('moving on: a 409 (sent in another tab) stays on the round, its queued comment kept', async () => {
   const board = twoWaitingRounds([{ kind: 'html', html: ARTIFACT }, ASK]);
   const location = { protocol: 'http:' };

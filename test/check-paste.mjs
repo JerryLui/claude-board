@@ -133,7 +133,8 @@ await checkAsync('a Send pressed while a pasted image is still being read does n
   document.querySelector(`textarea[data-note-for="${q1}"]`).dispatchEvent(new StandInEvent('paste', { clipboardData: { files: [unreadable] } }));
   assert.deepEqual(await sendSettled(document), []);
   assert.equal(document.querySelector('p.image-refusal').textContent, 'gone.png could not be loaded. Nothing was sent; your answers are kept.');
-  assert.deepEqual([document.getElementById('send-btn').textContent, document.getElementById('send-btn').disabled], ['Send 1 of 1', false]);
+  assert.deepEqual([document.getElementById('send-btn').textContent, document.getElementById('send-btn').disabled, document.getElementById('send-status').textContent],
+    ['Not sent, try again', false, 'A picture could not be loaded. What you picked and wrote is still here.']);
 });
 
 await checkAsync('a comment added while its pasted image is still being read keeps the image', async () => {

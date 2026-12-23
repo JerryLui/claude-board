@@ -4105,7 +4105,7 @@ export function isPageBoard(board) {
 }
 
 /** Run in the head: marks a page whose script is not live yet, and src/ui.mjs takes the mark
- * away last. Under it no answer and no way out takes a press (src/styles.mjs), since nothing
+ * away once they are wired. Under it no answer and no way out takes a press (src/styles.mjs), since nothing
  * would hear it. A page run with no script, or opened from disk, never carries it. */
 const wakingScript = "if (location.protocol !== 'file:') document.documentElement.setAttribute('data-waking', '');";
 
