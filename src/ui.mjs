@@ -6870,14 +6870,12 @@ export const ui = `
    * block that is no stage is one part under its title, and a stage names its own, which it
    * reports ('cb-stage-parts') once it has laid itself out. On a page that asks, a part on
    * another step than the one on screen stands nowhere: 'show' goes to its step, and opens a
-   * closed row. One of a named round that is or sits in a closed row or a tab is opened by
-   * 'open', which goes there too, and so does a part at or under a stage still taking its height. */
+   * closed row. 'go' brings any other there, what it is or sits in opened, and holds it there
+   * while the page over it still moves (src/picture-link.mjs). */
   function partSpots() {
     var section = roundSectionEl(currentRound);
     var step = section && askPage.asks(section) ? (section.classList.contains('asks-lead') ? null : section.querySelector('.ask-question.is-asked')) : undefined;
     var spots = [];
-    // While a stage has less room than its mock takes, or has not said, what stands there moves yet.
-    var short = false;
     blocksOfRound(currentRound).forEach(function (b) {
       var el = section && findBlockEl(section, b.id);
       if (!el) return;
@@ -6891,16 +6889,14 @@ export const ui = `
       if (frame) {
         var top = frame.getBoundingClientRect().top;
         var stored = stageMarksOf(b.id);
-        short = short || !(frame.__cbStageBox >= frame.__cbStageContentH);
         (frame.__cbStageParts ? frame.__cbStageParts.parts : []).forEach(function (p, i) {
-          var spot = { name: p.name, top: top + p.top };
-          if (short || (stored.parts[i].shut && frame.hasAttribute('data-kit'))) spot.open = function () { pictures.reach(b.id, stored.parts[i].ref, false); };
-          spots.push(spot);
+          spots.push({ name: p.name, top: top + p.top, go: function () { pictures.reach(b.id, stored.parts[i].ref, false); } });
         });
       } else if (b.kind !== 'html' && b.title) {
-        var at = { name: b.title, top: el.getBoundingClientRect().top };
-        if (short) at.open = function () { pictures.reach(b.id, null, false); };
-        if (b.kind === 'strip' && stripRow(el)) at.open = function () { pictures.land(b.id, 0); };
+        var at = { name: b.title, top: el.getBoundingClientRect().top, go: function () {
+          openStripRow(el, true);
+          pictures.reach(b.id, null, false);
+        } };
         if (el.querySelector('.lead-more:not([open])')) at.show = function () { askPage.reveal(el); };
         spots.push(at);
       }
@@ -6920,7 +6916,6 @@ export const ui = `
     leaving: keepPlace,
     spots: partSpots,
     clear: headClear,
-    scrollTo: function (top) { scrollBoardSo(top, headClear()); },
     resized: function () { refreshPins(document); reportStageBand(); },
   });
   window.addEventListener('cb-stage-parts', outline.placed);
