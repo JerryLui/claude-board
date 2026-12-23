@@ -330,7 +330,7 @@ export function makeQuestionPage(opts) {
       step.classList.toggle('is-asked', step === on);
       paintPictures(step);
     });
-    all('.ask-move', on || section).forEach(function (btn) {
+    all('.ask-move[data-ask-move]', on || section).forEach(function (btn) {
       var to = i + Number(btn.getAttribute('data-ask-move'));
       btn.disabled = to < 0 || to >= steps.length;
     });

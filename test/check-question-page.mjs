@@ -131,7 +131,7 @@ async function main() {
     key(document, footSend(document), 'Escape');
     assert.deepEqual(foot(document), ['Back', 'Send']);
     withFetchCapture(() => click(footSend(document)));
-    posts = withFetchCapture(() => { click(footSend(document)); assert.deepEqual(foot(document), ['Back', '(Send)']); click(footSend(document)); });
+    posts = withFetchCapture(() => { click(footSend(document)); assert.deepEqual(foot(document), ['Back', '(Send)']); stepTo(document, 1); stepTo(document, 2); assert.deepEqual(foot(document), ['Back', '(Send)'], 'walking the questions leaves it off'); click(footSend(document)); });
     assert.deepEqual(posts.map(p => [p.body.action, p.body.round, p.body.answers.map(a => a.choice)]), [['send', 1, ['Yes', null]]]);
   });
 
