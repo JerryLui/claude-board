@@ -171,7 +171,7 @@ async function main() {
         BLOCKS.find(b => b.title === 'A small one'), BLOCKS.find(b => b.title === 'Who writes'), BLOCKS.at(-1), BLOCKS[5]] });
       const ROAD = `(function () {
         var pre = document.querySelector('.lead-part pre.mermaid'), svg = pre.querySelector('svg');
-        if (!svg) return {};
+        if (!svg || svg.querySelectorAll('.node').length < 5) return {};
         var r = svg.getBoundingClientRect(), p = pre.getBoundingClientRect();
         var nodes = [].map.call(svg.querySelectorAll('.node'), function (n) { return n.getBoundingClientRect(); });
         var pin = pre.parentElement.querySelector('.anchor-pin'), at = pin && pin.getBoundingClientRect();
@@ -233,9 +233,58 @@ async function main() {
           await tab.sp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
           await tab.quiet();
           assert.equal(await tab.evalPage(`document.querySelector('.lens-stage svg').getAttribute('viewBox')`), narrow.view, 'a theme switch keeps the way it lies');
+          // Heard while it is still open, so that nothing about its width changes as it closes.
           await resize(1288);
+          await tab.until(`document.querySelector('.lead-part pre.mermaid').clientWidth > 800`, 'full size in the wide window');
+          await tab.quiet();
           await pressKey(tab, 'Escape');
           await settled(false, 'the wide window again');
+        } finally { await tab.close(); }
+      });
+
+      // Classic scrollbars take 11px: a drawing that fits by less than that, on a page only its own height
+      // makes scroll, is what a room that followed the scrollbar would draw over and over. The library's
+      // tooltip, 6px under the document (QUIRKS.md), hides that by scrolling every page: here it is pinned.
+      const chain = (from, n) => Array.from({ length: n }, (_, i) => `  ${from}${i}[Then step ${i}] --> ${from}${i + 1}[Then step ${i + 1}]`).join('\n');
+      const fan = (n, long) => `flowchart TB\n${Array.from({ length: n }, (_, i) => `  s[The start] --> f${i}[A letter goes out to borrower ${i} of the shelf] --> c0`).join('\n')}\n${chain('c', long)}`;
+      const DRAWING = `(function () { var pre = document.querySelector('.lead-part pre.mermaid'), svg = pre && pre.querySelector('svg'); return !svg ? {} : { room: pre.clientWidth, view: svg.viewBox.baseVal.width, height: svg.getBoundingClientRect().height, page: document.documentElement.scrollHeight, over: pre.scrollWidth - pre.clientWidth }; })()`;
+      const lone = async text => (await post('/api/board', { title: 'Shelves: one flowchart', fresh: true, blocks: [{ kind: 'mermaid', title: 'The road', text }, BLOCKS[5]] })).boardId;
+
+      await row('a flowchart that fits as sent by less than a scrollbar, on a page its own height makes scroll, is laid out a few times at the most and stands still', async note => {
+        const tab = await open(`${origin}/b/${await lone(fan(3, 7))}`, { width: 1150, height: 400, theme: 'light' });
+        const resize = (width, height) => tab.sp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+        try {
+          await read(tab);
+          const sent = await tab.evalPage(DRAWING);
+          assert.ok(sent.view > 850 && sent.view * 14.5 / 13 <= sent.room && sent.over <= 0, `setup: it fits as sent: ${JSON.stringify(sent)}`);
+          const fits = 1150 - (sent.room - Math.ceil(sent.view * 14.5 / 13));
+          await tab.evalPage(`(function () { window.__laid = 0; new MutationObserver(function (all) { window.__laid += all.filter(function (m) { return m.addedNodes.length; }).length; }).observe(document.querySelector('.lead-part pre.mermaid'), { childList: true }); })()`);
+          await tab.evalPage(`document.head.insertAdjacentHTML('beforeend', '<style>.mermaidTooltip{top:0;left:0}</style>')`);
+          const count = () => tab.evalPage('window.__laid');
+          const stood = async (width, height) => { await resize(width, height); await sleep(400); return tab.evalPage(DRAWING); };
+          const moving = [];
+          // Between the height of the page with the drawing as it lies in a tall window and in a short one.
+          for (const width of [fits - 9, fits - 3, fits + 3]) {
+            const tall = await stood(width, 3000);
+            const short = await stood(width, 300);
+            await stood(width, Math.round(short.page + (tall.height - short.height) / 2));
+            const before = await count();
+            await sleep(500);
+            moving.push(await count() - before);
+          }
+          const laid = await count();
+          note(`fits as sent from ${fits}px; laid out ${laid} times over nine windows`);
+          assert.deepEqual([moving, laid >= 1 && laid <= 9], [[0, 0, 0], true], `${laid} times in all`);
+        } finally { await tab.close(); }
+      });
+
+      await row('a tall flowchart too wide every way it is laid out keeps the narrowest, never one long row', async note => {
+        const tab = await open(`${origin}/b/${await lone(fan(5, 12))}`, { width: 900, height: 900, theme: 'light' });
+        try {
+          await read(tab);
+          const m = await tab.evalPage(DRAWING);
+          note(`${Math.round(m.view)} by ${Math.round(m.height)}, ${Math.round(m.over)}px to scroll`);
+          assert.ok(m.over > 0 && m.over < 600 && m.height > m.view / 2, JSON.stringify(m));
         } finally { await tab.close(); }
       });
 

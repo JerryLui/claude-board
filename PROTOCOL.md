@@ -3552,7 +3552,8 @@ page's markup. A go page or a landing keeps its questions in its flow.
     open at the page's width. A diagram's text is 14.5px at the least. A
     flowchart with no room for that as it was sent is laid out again as a graph of a page is ("The page
     kit"): left to right, then closer, then top to bottom, on a page under 720px top to bottom at once,
-    and again when its width changes. What still has no room, and any other kind of diagram, scrolls.
+    and again when its width changes. Where no way has room the narrowest scrolls, as any other kind of
+    diagram does. The page keeps its scrollbar, so a drawing's height never moves its room.
   - A numbered list in the first block, and any list under a heading, a title or an all-bold line that
     starts with Decided, Settled, Fixes, Fixed or Defaults, or says "taken for you", "fixes taken", "veto",
     "unless you" or "comment to", is drawn as numbered lines. A text that says one of the last three under

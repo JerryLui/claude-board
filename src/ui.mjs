@@ -3069,6 +3069,8 @@ export const ui = `
   function lensClose() {
     if (!lens || !lens.open) return;
     lens.open = false;
+    // Its box can come back to the page as wide as it was at full size, which no observer hears.
+    queueMermaidTask(runDiagramLayoutPass);
     lens.stage.replaceWith();
     lens.tools.replaceWith();
     lens.canvas.innerHTML = '';
@@ -5772,8 +5774,8 @@ export const ui = `
   }
 
   /** Lays a flowchart read before the questions out as a graph of a kit page is (src/kit.mjs's
-   * graphDrawing) once it has no room as it was sent: closer, then top to bottom, and the last
-   * way tried scrolls. One open at full size keeps its way, the width there being the window's.
+   * graphDrawing) once it has no room as it was sent: closer, then top to bottom, and where none
+   * has room the narrowest scrolls. One open at full size keeps its way, the width there being the window's.
    * Runs inside a pass, on the engine set up for the page. */
   async function layDiagram(preEl, fresh) {
     var svg = leadDrawn && preEl.closest('.lead-part') && preEl.querySelector('svg');
@@ -5786,12 +5788,17 @@ export const ui = `
     if (!held) kept.room = preEl.clientWidth;
     var ways = held ? [kept.way] : [AS_SENT].concat(graphDraw.ways(source, document.documentElement.clientWidth < graphDraw.NARROW));
     var way = null;
+    var least = Infinity;
     for (var i = 0; i < ways.length; i++) {
       var drawn = kept.svgs[ways[i].name] || (kept.svgs[ways[i].name] = await drawnAside(graphDraw.turned(source, ways[i])));
       if (!drawn) continue;
-      way = ways[i];
       var view = drawn.viewBox && drawn.viewBox.baseVal;
-      if (!view || !(view.width > 0) || !(kept.room > 0) || view.width * (way.whole ? LEAD_SCALE.most : LEAD_SCALE.least) <= kept.room) break;
+      var width = view && view.width > 0 ? view.width : 0;
+      var fits = !width || !(kept.room > 0) || width * (ways[i].whole ? LEAD_SCALE.most : LEAD_SCALE.least) <= kept.room;
+      if (!fits && width >= least) continue;
+      way = ways[i];
+      least = width;
+      if (fits) break;
     }
     if (way) {
       kept.way = way;
@@ -5801,6 +5808,8 @@ export const ui = `
   }
 
   // The width a diagram stands in moves with the window, the outline and full size.
+  // One being drawn for a new theme holds no picture as its width moves, so what stands in it is
+  // asked for only at the pass's own turn.
   var layingOut = false;
   var leadRooms = typeof ResizeObserver !== 'function' ? null : new ResizeObserver(function (entries) {
     if (layingOut || !entries.some(function (e) { return movedRoom(e.target); })) return;
@@ -5809,11 +5818,11 @@ export const ui = `
   });
   function movedRoom(preEl) {
     var kept = leadDrawn.get(preEl);
-    return !!kept && preEl.isConnected && preEl.clientWidth > 0 && preEl.clientWidth !== kept.room && !preEl.closest('.fs-on') && !!preEl.querySelector('svg');
+    return !!kept && preEl.isConnected && preEl.clientWidth > 0 && preEl.clientWidth !== kept.room && !preEl.closest('.fs-on');
   }
   async function runDiagramLayoutPass() {
     layingOut = false;
-    var nodes = qsa('.lead-part pre.mermaid').filter(movedRoom);
+    var nodes = qsa('.lead-part pre.mermaid').filter(function (n) { return movedRoom(n) && !!n.querySelector('svg'); });
     var vars = nodes.length ? mermaidThemeVariables() : null;
     if (!vars) return;
     mermaidMod.initialize({ startOnLoad: false, theme: 'base', themeVariables: vars });

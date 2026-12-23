@@ -3128,6 +3128,9 @@ body[data-round-page] .corner-more, body[data-round-page] .corner-round { displa
 
 /* the bar's height where it stands, in one row or two */
 :root:has(> body.asks-page) { --head-clear: 62px; }
+/* The room of a drawing read first decides how it is laid out, so its height may not move the
+   room: the page keeps its scrollbar, as the home page does and for the same reasons. */
+:root:has(> body.asks-page) { overflow-y: scroll; }
 body.asks-page::before { content: none; }
 body.asks-page:not(.page-board) .board-shell { display: flex; flex-direction: column; box-sizing: border-box; min-height: 100vh; min-height: 100dvh; }
 body.asks-page:not(.page-board) .board-head { position: static; margin-bottom: 0; background: none; backdrop-filter: none; }
