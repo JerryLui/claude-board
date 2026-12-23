@@ -9023,10 +9023,10 @@
   }
   onFragmentSentinel(onStrandedRound, maybeJumpToStrandedRound, true);
 
-  // '#question:<round>:<question id>': the link to a mission's Merge (src/mission-facts.mjs, ADR
-  // 142) opens the landing brief at its merge question rather than answering it, and
-  // '#round:<round>' opens the round waiting on the PM, which a later round of its board
-  // may sit past. '#picture:<round>:<block>[:<which>]' shows one picture of a round
+  // '#round:<round>': the link to the round a mission waits on (src/mission-facts.mjs, ADR 183)
+  // opens its page at the top, past a later round of its board too, and
+  // '#question:<round>:<question id>' opens a round at one question of it.
+  // '#picture:<round>:<block>[:<which>]' shows one picture of a round
   // (src/picture-link.mjs). A sentinel resolved here for the reason '#open-round' is: no id this
   // page emits is safe to navigate by, and no heading slug holds a colon. The round is
   // flipped to, without its own scroll for a question, whose top is then put on screen

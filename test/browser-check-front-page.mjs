@@ -4,7 +4,8 @@
 // not fit across, no node or label past its edges unless its text is at its smallest and it
 // scrolls in its own box. Then the live page: a step
 // moved redraws the steps and leaves the graph and a half-written comment alone, a wait on
-// another mission lands on that step, and opening a mission lands on the round that waits.
+// another mission lands on that step, and opening a mission lands on the round that waits. And a
+// landing whose merge waits is opened at its top from every view that links it.
 //
 // NOT wired into test/run.mjs's `checks` array, on purpose: that suite has to pass on a
 // machine with no Chrome installed. Run this one by hand:
@@ -18,7 +19,7 @@ import { existsSync } from 'node:fs';
 import { sessionToken } from '../src/secret.mjs';
 import { runMain, skipFile } from './support.mjs';
 import { CHROME, guardRun, openTab, postJson, row, startScratchDaemon, unfitBoxes, withChrome } from './browser-support.mjs';
-import { labelBlock } from './fixtures/kit-pages.mjs';
+import { labelBlock, landingBlocks } from './fixtures/kit-pages.mjs';
 import { FRONT, seedFront } from './front-fixture.mjs';
 
 if (!existsSync(CHROME)) skipFile('browser-check-front-page', `browser-check-front-page: no Chrome at ${CHROME} (set CLAUDE_BOARD_CHROME_BIN to override)`);
@@ -121,6 +122,48 @@ async function main() {
             }
             note(at);
             assert.equal(at, to);
+          } finally {
+            await tab.close();
+          }
+        });
+      }
+
+      const session = pid => ({ session: { pid, procStart: '2026-01-01T10:00:00Z' } });
+      const landing = () => landingBlocks().map(({ id, ...b }) => (b.kind === 'question' ? { ...b, action: 'merge' } : b.kind === 'html' ? { ...b, page: 'landing' } : b));
+      const lands = async (key, title) => {
+        await post(`/api/mission/${key}`, { title, phase: 'landing', state: 'needs-you' });
+        return (await post('/api/board', { title: `${title}: landing brief`, mission: key, ...session(81101), blocks: landing() })).boardId;
+      };
+      const onTop = await lands('ONTOP', 'A lost atlas');
+      const passed = await lands('PASSED', 'A lost globe');
+      await post('/api/board', { boardId: passed, title: 'A note since', mission: 'PASSED', ...session(81102), blocks: [{ kind: 'markdown', text: 'Nothing to answer.' }] });
+      const PLACE = `(function () {
+        var round = document.querySelector('.round-current');
+        return { at: location.pathname + location.hash, round: round && round.getAttribute('data-round'), y: Math.round(scrollY), room: document.documentElement.scrollHeight - innerHeight, asked: !!document.activeElement.closest('.question-block') };
+      })()`;
+      const place = async (tab, at) => {
+        let seen = null;
+        for (let i = 0, same = 0; i < 100 && same < 6; i++) {
+          await new Promise(resolve => setTimeout(resolve, 50));
+          const now = await tab.evalPage(PLACE).catch(() => null);
+          same = now && now.round && now.at === at && now.room > 400 && JSON.stringify(now) === JSON.stringify(seen) ? same + 1 : 0;
+          seen = now;
+        }
+        return seen;
+      };
+      const assertTop = (seen, at) => assert.deepEqual([seen.at, seen.round, seen.y, seen.asked], [at, '1', 0, false], JSON.stringify(seen));
+
+      for (const [key, id] of [['ONTOP', onTop], ['PASSED', passed]]) for (const [what, from, link] of [
+        ['card', '/', `.flow-ask[data-key="${key}"] .flow-ask-title`],
+        ['card\'s Answer button', '/', `.flow-ask[data-key="${key}"] a.flow-open`],
+        ['front page\'s open question', `/track/${key}/front`, '.front-card[data-card="question"]'],
+      ]) {
+        await row(`a ${what} opens a landing whose merge waits at its top${id === passed ? ', past a later round of its board' : ''}`, async () => {
+          const tab = await open(from, 1288, 'light');
+          try {
+            await tab.until(`document.querySelector(${JSON.stringify(link)})`, 'the link');
+            await tab.evalPage(`document.querySelector(${JSON.stringify(link)}).click(); 1`);
+            assertTop(await place(tab, `/b/${id}#round:1`), `/b/${id}#round:1`);
           } finally {
             await tab.close();
           }

@@ -453,8 +453,8 @@ alive, a mission the PM's own tab holds counting toward neither; folded with the
 Flow, launched by the Master Chief when one frees. _Avoid_: pending, backlog, deferred.
 
 **Action**: the answer a `single` question names in its `action` field, `fire` or `merge`, its yes
-being option 0. It is answered on its round alone; a view's Answer button opens a waiting merge at
-its question. A Fire's yes records the Fire on the Mission, save in a round whose answers carry a
+being option 0. It is answered on its round alone; a view's Answer button opens that
+round at its top. A Fire's yes records the Fire on the Mission, save in a round whose answers carry a
 note or which holds a comment: its session answers those first and records the Fire itself. _Avoid_:
 shortcut, quick answer, command.
 
