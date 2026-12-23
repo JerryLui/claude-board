@@ -6611,6 +6611,8 @@ export const ui = `
       if (el.focus) el.focus({ preventScroll: true });
       outline.stepped();
     },
+    sendable: function (section) { return !readonly && section.classList.contains('round-open'); },
+    send: function () { if (sendBtn && !sendBtn.disabled) pressWayOut(sendBtn, currentRound, 'send'); },
     full: function (question, btn) { full.open(question, btn); },
     kept: askKept,
     keep: keepAsk,
@@ -7075,6 +7077,19 @@ export const ui = `
     if (on && isPageRound(blocksOfRound(currentRound), roundEntry(currentRound))) on = false;
     if (sendBtn) sendBtn.disabled = !on || heldWayOut === 'discuss';
     if (discussBtn) discussBtn.disabled = !on || heldWayOut === 'send';
+    mirrorSend();
+  }
+
+  /** The Send at the foot of a round's last question says and does what the bar's does: off
+   * with it, and naming what is owed while the guard holds the bar's. */
+  function mirrorSend() {
+    if (!sendBtn) return;
+    var asked = sendArmed && sendArmed.btn === sendBtn ? sendArmed.asked : null;
+    qsa('.ask-send').forEach(function (btn) {
+      btn.disabled = sendBtn.disabled;
+      btn.textContent = asked || 'Send';
+      btn.classList.toggle('warn', !!asked);
+    });
   }
 
   /** The way out ('send' or 'discuss') pressed while pasted images were still being
@@ -7145,6 +7160,7 @@ export const ui = `
       heldWayOut = action;
       var other = action === 'discuss' ? sendBtn : discussBtn;
       if (other) other.disabled = true;
+      mirrorSend();
       return;
     }
     var answers = collectAnswers();
@@ -7594,6 +7610,7 @@ export const ui = `
     sendArmed = { btn: btn, round: n, label: btn.textContent, asked: asked };
     btn.classList.add('warn');
     btn.textContent = asked;
+    mirrorSend();
     btn.focus();
     sayInSendBar(n, outstanding.length ? 'jumped to the first unanswered' : 'jumped to the comment not added');
   }
@@ -7619,6 +7636,7 @@ export const ui = `
     if (!armed) return;
     armed.btn.classList.remove('warn');
     if (armed.btn.textContent === armed.asked) armed.btn.textContent = armed.label;
+    mirrorSend();
     sayInSendBar(armed.round, '');
     updatePageSendControls();
   }

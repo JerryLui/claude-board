@@ -69,6 +69,9 @@ const move = (document, by) => {
 const bar = document => document.querySelectorAll('.ask-step').map(s => [s.querySelector('b').textContent, s.querySelector('span').textContent].filter(Boolean).join(' '));
 const stepTo = (document, n) => click(document.querySelectorAll('.ask-step').find(s => s.querySelector('b').textContent === String(n)));
 const sendBtn = document => document.getElementById('send-btn');
+/** What is drawn at the foot of the question on screen; one that takes no press in brackets. */
+const foot = document => question(document, onScreen(document)).querySelectorAll('.ask-move').filter(drawn).map(b => (b.disabled ? `(${b.textContent})` : b.textContent));
+const footSend = document => question(document, onScreen(document)).querySelector('.ask-send');
 const key = (document, target, name, more = {}) => target.dispatchEvent(Object.assign(new StandInEvent('keydown'), { key: name, ...more }));
 
 async function main() {
@@ -92,15 +95,16 @@ async function main() {
     assert.equal(parseHTML(renderBoardPage(old)).querySelectorAll('.round-asks.round-history').length, 1, 'a sent round too');
   });
 
-  await check('the round opens on its other blocks, then each question alone; Back and Next walk them, end on the first and the last, and the bar goes to any', () => {
+  await check('the round opens on its other blocks, then each question alone; Back and Next walk them, the last question has Send in place of Next, and the bar goes to any', () => {
     const document = page(boardOf([NOTE, pick('One?'), { kind: 'code', text: 'let a;' }, pick('Two?')]));
     const lead = () => document.querySelectorAll('.markdown-block, .code-block').filter(b => b.classList.contains('block')).map(b => b.parentElement === roundOnScreen(document));
     assert.deepEqual([onScreen(document), lead()], ['lead', [true, true]], 'both blocks lead, the one after a question too');
     move(document, 1);
     assert.equal(onScreen(document), 'One?');
+    assert.deepEqual(foot(document), ['Back', 'Next']);
     move(document, 1);
     assert.equal(onScreen(document), 'Two?');
-    assert.equal(question(document, 'Two?').querySelector('.ask-move[data-ask-move="1"]').disabled, true, 'nothing after the last');
+    assert.deepEqual(foot(document), ['Back', 'Send']);
     move(document, -1);
     move(document, -1);
     assert.equal(onScreen(document), 'lead');
@@ -110,7 +114,34 @@ async function main() {
 
     const bare = page(boardOf([pick('Only?')]));
     assert.equal(onScreen(bare), 'Only?', 'a round of questions alone opens on the first');
-    assert.deepEqual(question(bare, 'Only?').querySelectorAll('.ask-move').map(b => b.disabled), [true, true]);
+    assert.deepEqual(foot(bare), ['(Back)', 'Send']);
+  });
+
+  await check('Send at the foot of the last question is the bar\'s Send: it stops on a question unanswered, naming it at the foot too, goes on the second press, and is off while the round is out', () => {
+    const document = page(boardOf([pick('One?'), pick('Two?')]));
+    stepTo(document, 2);
+    let posts = withFetchCapture(() => click(footSend(document)));
+    assert.deepEqual([posts.length, onScreen(document), sendBtn(document).textContent], [0, 'One?', '2 questions unanswered \u2014 send anyway?']);
+    stepTo(document, 2);
+    assert.deepEqual([foot(document), sendBtn(document).textContent], [['Back', 'Send'], 'Send 0 of 2'], 'going on takes the question back');
+
+    answerSingle(question(document, 'One?'), 'Yes');
+    withFetchCapture(() => click(footSend(document)));
+    assert.deepEqual([onScreen(document), foot(document)], ['Two?', ['Back', '1 question unanswered \u2014 send anyway?']]);
+    key(document, footSend(document), 'Escape');
+    assert.deepEqual(foot(document), ['Back', 'Send']);
+    withFetchCapture(() => click(footSend(document)));
+    posts = withFetchCapture(() => { click(footSend(document)); assert.deepEqual(foot(document), ['Back', '(Send)']); click(footSend(document)); });
+    assert.deepEqual(posts.map(p => [p.body.action, p.body.round, p.body.answers.map(a => a.choice)]), [['send', 1, ['Yes', null]]]);
+  });
+
+  await check('Send at the foot stops on a comment never added, as the bar\'s does', () => {
+    const document = page(boardOf([mock('a shelf'), pick('One?')]));
+    stepTo(document, 1);
+    answerSingle(question(document, 'One?'), 'Yes');
+    document.querySelector('.html-block .comment-form input[type=text]').value = 'keep the search';
+    const posts = withFetchCapture(() => click(footSend(document)));
+    assert.deepEqual([posts.length, onScreen(document), sendBtn(document).textContent], [0, 'lead', '1 comment not added \u2014 send anyway?']);
   });
 
   await check('a question shows its pictures by name: what its context holds first, then its options, then Today, which is no option; one with neither has no pane', () => {
@@ -225,6 +256,7 @@ async function main() {
       show(q, 'Today');
       move(document, 1);
       assert.equal(onScreen(document), 'Then?');
+      assert.deepEqual(foot(document), ['Back'], 'nothing to send');
       stepTo(document, 1);
       assert.equal(shown(q), 'Today');
       assert.equal(q.querySelectorAll('.choice-single, textarea, .btn-defer').every(el => el.disabled), true);
@@ -290,6 +322,10 @@ async function main() {
     push('amend', 1, amendRound(board, { blocks: [{ ...DESIGNS, id, explainer: 'Now with a reason.' }, pick('Three?')] }).blockIds);
     const designs = question(document, 'Which shelf page?');
     assert.deepEqual([onScreen(document), shown(designs), bar(document)], ['Which shelf page?', 'Today', ['Read first', '1', '2', '3']]);
+    assert.deepEqual(foot(document), ['Back', 'Next'], 'no longer the last');
+    stepTo(document, 3);
+    assert.deepEqual(foot(document), ['Back', 'Send']);
+    stepTo(document, 2);
     assert.ok(designs.querySelector('.question-explainer'), 'setup: the amended question');
 
     const arrive = title => { const n = addRound(board, { title, blocks: [pick(`${title}?`)] }); push('new-round', n, board.blocks.filter(b => b.round === n).map(b => b.id)); };

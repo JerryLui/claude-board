@@ -3239,9 +3239,11 @@ body[data-round-page] .corner-more, body[data-round-page] .corner-round { displa
 .ask-foot { display: flex; gap: 10px; margin-top: auto; padding-top: 18px; }
 .ask-move { display: inline-flex; flex: 1; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px;
   border: 0; border-radius: 12px; font: inherit; font-size: 15px; font-weight: 600; color: var(--ink); background: var(--panel-3); }
-.ask-move[data-ask-move="1"] { color: var(--accent-ink); background: var(--accent); }
+.ask-move[hidden] { display: none; }
+.ask-move:is([data-ask-move="1"], .ask-send) { color: var(--accent-ink); background: var(--accent); }
 .ask-move:hover:not(:disabled) { filter: brightness(1.08); }
 .ask-move:disabled { opacity: 0.45; }
+.ask-send.warn { color: var(--warning-ink); background: var(--warning-soft); box-shadow: inset 0 0 0 1px var(--warning-border-strong); }
 .ask-lead-foot { display: none; margin-top: 0; }
 .ask-lead-foot .ask-move { flex: none; }
 .ask-picture { margin-top: var(--space-4); }

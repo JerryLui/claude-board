@@ -1139,7 +1139,7 @@ function renderQuestionBlock(block, board, commentsByBlock, historical) {
 <section class="block question-block ask-question${pictures.length ? ' has-pictures' : ''}${asked.first ? ' is-asked' : ''}${block.prompt.length > LONG_PROMPT_CHARS ? ' is-long' : ''}" data-block-id="${escAttr(block.id)}" data-block-kind="question" data-widget="${escAttr(block.widget)}">
   ${questionLayout({ head, answer: `<div class="question-main">${widgetHtml}</div>
     ${note}
-    ${cardDetails(block)}`, pictures, choice: answer && answer.choice })}
+    ${cardDetails(block)}`, pictures, choice: answer && answer.choice, last: asked.last, sendable: !historical })}
 </section>`;
   }
   // From 1440px a question takes the options-and-context halves (ADR 138) unless
@@ -1162,13 +1162,13 @@ function renderQuestionBlock(block, board, commentsByBlock, historical) {
 const LONG_PROMPT_CHARS = 110;
 
 /** Whether `block` is a question a round shows on a page of its own (src/question-page.mjs),
- * as `{ first }`, `first` true for the one such a round opens on; null for any other. A
+ * as `{ first, last }`, `first` true for the one such a round opens on; null for any other. A
  * question inside another block stays part of it. */
 function asksInPage(block, board) {
   const round = board.rounds.find(r => r.n === block.round);
   const together = board.blocks.filter(b => b.round === block.round);
   if (!together.some(b => b.id === block.id) || !asksOnPages(round, together)) return null;
-  return { first: together[0].id === block.id };
+  return { first: together[0].id === block.id, last: together.filter(b => b.kind === 'question').at(-1).id === block.id };
 }
 
 /** One of a question's pictures (src/question-page.mjs's `picturesOf`), drawn for the pane

@@ -69,7 +69,11 @@ const BACK = icon('<path d="M14.5 6l-6 6 6 6"/>');
 const NEXT = icon('<path d="M9.5 6l6 6-6 6"/>');
 const FULL = icon('<path d="M8 16L18 6M9.5 6H18v8.5"/>', 16);
 
-const moveButton = (by, inner) => `<button type="button" class="ask-move" data-ask-move="${by}">${inner}</button>`;
+const moveButton = (by, inner, hidden = false) => `<button type="button" class="ask-move" data-ask-move="${by}"${hidden ? ' hidden' : ''}>${inner}</button>`;
+
+/** The way on from a question: Next, or on the round's last one Send, the bar's own (the page's
+ * script moves the two when an amend changes which question is last). */
+const wayOn = (last, sendable) => `${moveButton(1, `Next${NEXT}`, last)}<button type="button" class="ask-move ask-send"${last && sendable ? '' : ' hidden'}>Send</button>`;
 
 /** The way from the round's other blocks to its first question, after the last of them. */
 export const LEAD_FOOT = `<div class="ask-foot ask-lead-foot">${moveButton(1, `To the questions${NEXT}`)}</div>`;
@@ -87,9 +91,9 @@ function opensOn(pictures, choice) {
  * what is asked (`head`), its pictures, then the answer (`answer`: options, note, Defer) and
  * the way on. A wide window stands the pictures beside both. `pictures` is its `picturesOf`, each with the
  * `html` it is drawn as and `framed` true where what it holds brings its own box; `choice` is
- * the answer's. */
-export function questionLayout({ head, answer, pictures, choice }) {
-  const foot = `<div class="ask-foot">${moveButton(-1, `${BACK}Back`)}${moveButton(1, `Next${NEXT}`)}</div>`;
+ * the answer's. `last` is true on the round's last question, `sendable` while the round is unsent. */
+export function questionLayout({ head, answer, pictures, choice, last = false, sendable = true }) {
+  const foot = `<div class="ask-foot">${moveButton(-1, `${BACK}Back`)}${wayOn(last, sendable)}</div>`;
   const rest = `<div class="ask-answer">${answer}${foot}</div>`;
   if (!pictures.length) return `${head}
   ${rest}`;
@@ -112,6 +116,8 @@ export function questionLayout({ head, answer, pictures, choice }) {
  * - `stands(qid, widget)`: `{ status, choice }`, where a question's answer stands;
  * - `moved(el)`: the reader went to the step `el` (the section itself for the blocks before
  *   the questions);
+ * - `sendable(section)`: whether the round can still be sent from here;
+ * - `send()`: the bar's Send, pressed;
  * - `full(question, btn)`: open the question's pictures at full size;
  * - `kept`, `keep(state)`: what a reload brings back, and where it is put;
  * - `fillRow`: src/over-page.mjs's.
@@ -131,6 +137,7 @@ export function makeQuestionPage(opts) {
   function asks(section) { return !!section && section.classList.contains('round-asks'); }
   function roundOf(section) { return section.getAttribute('data-round'); }
   function idOf(step) { return step ? step.getAttribute('data-block-id') : 'lead'; }
+  function hide(el, off) { if (off) el.setAttribute('hidden', ''); else el.removeAttribute('hidden'); }
   function has(el, name) { return !!el.classList && el.classList.contains(name); }
 
   /** The round's steps in order: null for the blocks before the questions, when it has any,
@@ -227,6 +234,11 @@ export function makeQuestionPage(opts) {
       var to = i + Number(btn.getAttribute('data-ask-move'));
       btn.disabled = to < 0 || to >= steps.length;
     });
+    if (on) {
+      var last = i === steps.length - 1;
+      hide(on.querySelector('.ask-move[data-ask-move="1"]'), last);
+      hide(on.querySelector('.ask-send'), !last || !opts.sendable(section));
+    }
     if (section !== opts.section()) return;
     document.body.classList.toggle('asks-split', !!on && has(on, 'has-pictures'));
     drawNav(steps, i);
@@ -277,6 +289,7 @@ export function makeQuestionPage(opts) {
     var section = has(hit, 'ask-step') ? opts.section() : hit.closest('.round');
     if (!asks(section)) return;
     if (has(hit, 'ask-step')) { goTo(section, Number(hit.getAttribute('data-ask-step'))); return; }
+    if (has(hit, 'ask-send')) { opts.send(); return; }
     if (has(hit, 'ask-move')) { goTo(section, placeOf(section, stepsOf(section)) + Number(hit.getAttribute('data-ask-move'))); return; }
     var question = hit.closest('.ask-question');
     if (!question) return;
