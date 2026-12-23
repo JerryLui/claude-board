@@ -17,6 +17,7 @@ import { boardVersionOf } from '../src/browser-stream.mjs';
 import { SECRET_HEADER } from '../src/secret.mjs';
 import { readBoard, writeBoard } from '../src/store.mjs';
 import { parseHTML, StandInEvent } from './dom-stand-in.mjs';
+import { rowsLanding } from './fixtures/kit-pages.mjs';
 import { check, connectStream, flush, openSseClient, pageHarness, postBoard, rawRequest, runMain, secretHome, waitFor, writeHeaders } from './support.mjs';
 
 const { home, secret: SECRET } = secretHome('claude-board-outline-');
@@ -460,6 +461,30 @@ async function main() {
     stage.getBoundingClientRect = () => ({ top: -520, left: 0, right: 0, bottom: 680, width: 800, height: 1200 });
     document.defaultView.dispatchEvent(new StandInEvent('scroll'));
     assert.deepEqual([marked(), parts[1].getAttribute('aria-current'), moves.length], [['What happens today'], 'true', 2]);
+  });
+
+  await check('a part that is a closed row, a picture in a tab and a comment\'s name each open what they point into, and a strip\'s name its row', async () => {
+    const id = (await round(null, 'Shed: landing brief', rowsLanding().map(({ id: _id, ...b }, i) => (i ? b : { ...b, page: 'landing' })))).boardId;
+    const hood = readBoard(id, home).blocks.at(-1).id;
+    await post(`/api/board/${id}/submit`, { action: 'send', round: 1, answers: [], comments: [{ blockId: hood, anchor: { kind: 'dom', ref: '1.1.2.3.1.1', hint: 'We undo the merge.' }, text: 'By whom?' }] });
+    const page = await get(`/b/${id}`);
+    const pressed = find => {
+      const document = loadBoard(page);
+      document.defaultView.scrollTo = () => {};
+      const frames = document.querySelectorAll('.html-block.bare iframe[data-kit]');
+      frames.forEach(f => f.loadSrcdoc());
+      const target = find(document);
+      target.dispatchEvent(new StandInEvent(...(target.tagName === 'SPAN' ? ['keydown', { bubbles: true, key: 'Enter' }] : ['click', { bubbles: true }])));
+      const bodies = frames.map(f => f.contentDocument.body);
+      return [bodies.flatMap(b => b.querySelectorAll('details.row').filter(d => d.open).map(d => d.getAttribute('data-part'))), bodies.at(-1).querySelectorAll('.kit-tab').find(t => t.getAttribute('aria-selected') === 'true').textContent, document.querySelector('.strip-fold').open];
+    };
+    const named = (sel, name) => document => outline(document).querySelectorAll(sel).find(el => el.textContent.startsWith(name));
+    assert.deepEqual(pressed(named('.outline-part', 'Top')), [[], 'How it flows', false]);
+    assert.deepEqual(pressed(named('.outline-part', 'What nobody has seen')), [['What nobody has seen'], 'How it flows', false]);
+    assert.deepEqual(pressed(named('.outline-part', 'Pictures')), [[], 'How it flows', true]);
+    assert.deepEqual(pressed(named('.outline-picture', 'A refusal')), [['Under the hood'], 'What changes', false]);
+    assert.deepEqual(pressed(named('.outline-picture', 'The desk')), [[], 'How it flows', true]);
+    assert.deepEqual(pressed(document => document.querySelector('.comment-anchor')), [['Under the hood'], 'The way back', false]);
   });
 
   await check('a round that is no page lists its parts too, under its question or on its own; one only read as a go page or a landing lists none', () => {

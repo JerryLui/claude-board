@@ -144,7 +144,7 @@
     if (location.protocol !== 'file:' && window.localStorage.getItem('cb-outline') === 'slim') document.documentElement.setAttribute('data-outline', 'slim');
   } catch (e) { /* storage off: it opens wide */ }
 })();</script>
-<link rel="stylesheet" href="styles-aa1bd83126a145f4.css">
+<link rel="stylesheet" href="styles-eae93cfd7d6270c0.css">
 </head>
 <body class="has-outline sent-page asks-page">
 <div class="page-frame">
@@ -642,7 +642,9 @@
       // decoded, which is how a browser matches one too.
       try { el = elementWithId(decodeURIComponent(id)); } catch (e) { /* malformed escape: no such target */ }
     }
-    if (el) bringToTop(el, 'smooth');
+    if (!el) return;
+    if (kit &amp;&amp; reveal(el)) onceGrown(function () { bringToTop(el, 'smooth'); });
+    else bringToTop(el, 'smooth');
   }
 
   function bringToTop(el, behavior) {
@@ -666,12 +668,31 @@
     return top - moved;
   }
 
-  /** The figure a press on its name asks for: whatever it is folded into opened, then the
+  /** Opens what 'el' is folded into, and answers whether anything was closed. */
+  function reveal(el) {
+    if (kit) return kit.reveal(el).length &gt; 0;
+    for (var up = el.parentElement; up; up = up.parentElement) if (up.tagName === 'DETAILS') up.open = true;
+    return false;
+  }
+
+  /** Runs 'then' once the board has given this frame the height it asks for now, or has not. */
+  function onceGrown(then) {
+    var late = setTimeout(grown, 400);
+    function grown() {
+      clearTimeout(late);
+      window.removeEventListener('resize', grown);
+      then();
+    }
+    window.addEventListener('resize', grown);
+    reportHeight();
+  }
+
+  /** The element a press on its name asks for: whatever it is folded into opened, then the
    * walk an in-page anchor takes, at once, since the board may ask again as things settle. */
   function showPicture(ref, ring) {
     var el = resolveRef(ref);
     if (!el) return;
-    for (var up = el.parentElement; up; up = up.parentElement) if (up.tagName === 'DETAILS') up.open = true;
+    reveal(el);
     if (ring) ringForAMoment(el, '-3px');
     bringToTop(el, 'instant');
   }
@@ -1370,7 +1391,7 @@
       if (kit) kit.take(data);
       return;
     }
-    if (kit &amp;&amp; (data.type === 'kit' || data.type === 'show')) { kit.take(data); keepScrollStop(); return; }
+    if (kit &amp;&amp; (data.type === 'kit' || data.type === 'show' || data.type === 'rows')) { kit.take(data); keepScrollStop(); return; }
     if (data.type === 'full') { setFullSize(data.on === true); return; }
     if (data.type === 'part') {
       if (Number.isInteger(data.at)) goToPart(data.of, data.at, data.now === true);
@@ -1448,6 +1469,8 @@
         var ref = data.refs[i];
         if (typeof ref !== 'string') continue;
         var el = resolveRef(ref);
+        // In a closed row or a tab not picked, what opens it is where the comment stands.
+        if (el &amp;&amp; kit) el = kit.standing(el);
         if (el &amp;&amp; el.getBoundingClientRect) {
           var box = el.getBoundingClientRect();
           positions[ref] = { left: box.left, top: box.top };
@@ -2008,7 +2031,9 @@
       // decoded, which is how a browser matches one too.
       try { el = elementWithId(decodeURIComponent(id)); } catch (e) { /* malformed escape: no such target */ }
     }
-    if (el) bringToTop(el, 'smooth');
+    if (!el) return;
+    if (kit &amp;&amp; reveal(el)) onceGrown(function () { bringToTop(el, 'smooth'); });
+    else bringToTop(el, 'smooth');
   }
 
   function bringToTop(el, behavior) {
@@ -2032,12 +2057,31 @@
     return top - moved;
   }
 
-  /** The figure a press on its name asks for: whatever it is folded into opened, then the
+  /** Opens what 'el' is folded into, and answers whether anything was closed. */
+  function reveal(el) {
+    if (kit) return kit.reveal(el).length &gt; 0;
+    for (var up = el.parentElement; up; up = up.parentElement) if (up.tagName === 'DETAILS') up.open = true;
+    return false;
+  }
+
+  /** Runs 'then' once the board has given this frame the height it asks for now, or has not. */
+  function onceGrown(then) {
+    var late = setTimeout(grown, 400);
+    function grown() {
+      clearTimeout(late);
+      window.removeEventListener('resize', grown);
+      then();
+    }
+    window.addEventListener('resize', grown);
+    reportHeight();
+  }
+
+  /** The element a press on its name asks for: whatever it is folded into opened, then the
    * walk an in-page anchor takes, at once, since the board may ask again as things settle. */
   function showPicture(ref, ring) {
     var el = resolveRef(ref);
     if (!el) return;
-    for (var up = el.parentElement; up; up = up.parentElement) if (up.tagName === 'DETAILS') up.open = true;
+    reveal(el);
     if (ring) ringForAMoment(el, '-3px');
     bringToTop(el, 'instant');
   }
@@ -2736,7 +2780,7 @@
       if (kit) kit.take(data);
       return;
     }
-    if (kit &amp;&amp; (data.type === 'kit' || data.type === 'show')) { kit.take(data); keepScrollStop(); return; }
+    if (kit &amp;&amp; (data.type === 'kit' || data.type === 'show' || data.type === 'rows')) { kit.take(data); keepScrollStop(); return; }
     if (data.type === 'full') { setFullSize(data.on === true); return; }
     if (data.type === 'part') {
       if (Number.isInteger(data.at)) goToPart(data.of, data.at, data.now === true);
@@ -2814,6 +2858,8 @@
         var ref = data.refs[i];
         if (typeof ref !== 'string') continue;
         var el = resolveRef(ref);
+        // In a closed row or a tab not picked, what opens it is where the comment stands.
+        if (el &amp;&amp; kit) el = kit.standing(el);
         if (el &amp;&amp; el.getBoundingClientRect) {
           var box = el.getBoundingClientRect();
           positions[ref] = { left: box.left, top: box.top };
@@ -3321,7 +3367,9 @@
       // decoded, which is how a browser matches one too.
       try { el = elementWithId(decodeURIComponent(id)); } catch (e) { /* malformed escape: no such target */ }
     }
-    if (el) bringToTop(el, 'smooth');
+    if (!el) return;
+    if (kit &amp;&amp; reveal(el)) onceGrown(function () { bringToTop(el, 'smooth'); });
+    else bringToTop(el, 'smooth');
   }
 
   function bringToTop(el, behavior) {
@@ -3345,12 +3393,31 @@
     return top - moved;
   }
 
-  /** The figure a press on its name asks for: whatever it is folded into opened, then the
+  /** Opens what 'el' is folded into, and answers whether anything was closed. */
+  function reveal(el) {
+    if (kit) return kit.reveal(el).length &gt; 0;
+    for (var up = el.parentElement; up; up = up.parentElement) if (up.tagName === 'DETAILS') up.open = true;
+    return false;
+  }
+
+  /** Runs 'then' once the board has given this frame the height it asks for now, or has not. */
+  function onceGrown(then) {
+    var late = setTimeout(grown, 400);
+    function grown() {
+      clearTimeout(late);
+      window.removeEventListener('resize', grown);
+      then();
+    }
+    window.addEventListener('resize', grown);
+    reportHeight();
+  }
+
+  /** The element a press on its name asks for: whatever it is folded into opened, then the
    * walk an in-page anchor takes, at once, since the board may ask again as things settle. */
   function showPicture(ref, ring) {
     var el = resolveRef(ref);
     if (!el) return;
-    for (var up = el.parentElement; up; up = up.parentElement) if (up.tagName === 'DETAILS') up.open = true;
+    reveal(el);
     if (ring) ringForAMoment(el, '-3px');
     bringToTop(el, 'instant');
   }
@@ -4049,7 +4116,7 @@
       if (kit) kit.take(data);
       return;
     }
-    if (kit &amp;&amp; (data.type === 'kit' || data.type === 'show')) { kit.take(data); keepScrollStop(); return; }
+    if (kit &amp;&amp; (data.type === 'kit' || data.type === 'show' || data.type === 'rows')) { kit.take(data); keepScrollStop(); return; }
     if (data.type === 'full') { setFullSize(data.on === true); return; }
     if (data.type === 'part') {
       if (Number.isInteger(data.at)) goToPart(data.of, data.at, data.now === true);
@@ -4127,6 +4194,8 @@
         var ref = data.refs[i];
         if (typeof ref !== 'string') continue;
         var el = resolveRef(ref);
+        // In a closed row or a tab not picked, what opens it is where the comment stands.
+        if (el &amp;&amp; kit) el = kit.standing(el);
         if (el &amp;&amp; el.getBoundingClientRect) {
           var box = el.getBoundingClientRect();
           positions[ref] = { left: box.left, top: box.top };
@@ -4640,7 +4709,9 @@
       // decoded, which is how a browser matches one too.
       try { el = elementWithId(decodeURIComponent(id)); } catch (e) { /* malformed escape: no such target */ }
     }
-    if (el) bringToTop(el, 'smooth');
+    if (!el) return;
+    if (kit &amp;&amp; reveal(el)) onceGrown(function () { bringToTop(el, 'smooth'); });
+    else bringToTop(el, 'smooth');
   }
 
   function bringToTop(el, behavior) {
@@ -4664,12 +4735,31 @@
     return top - moved;
   }
 
-  /** The figure a press on its name asks for: whatever it is folded into opened, then the
+  /** Opens what 'el' is folded into, and answers whether anything was closed. */
+  function reveal(el) {
+    if (kit) return kit.reveal(el).length &gt; 0;
+    for (var up = el.parentElement; up; up = up.parentElement) if (up.tagName === 'DETAILS') up.open = true;
+    return false;
+  }
+
+  /** Runs 'then' once the board has given this frame the height it asks for now, or has not. */
+  function onceGrown(then) {
+    var late = setTimeout(grown, 400);
+    function grown() {
+      clearTimeout(late);
+      window.removeEventListener('resize', grown);
+      then();
+    }
+    window.addEventListener('resize', grown);
+    reportHeight();
+  }
+
+  /** The element a press on its name asks for: whatever it is folded into opened, then the
    * walk an in-page anchor takes, at once, since the board may ask again as things settle. */
   function showPicture(ref, ring) {
     var el = resolveRef(ref);
     if (!el) return;
-    for (var up = el.parentElement; up; up = up.parentElement) if (up.tagName === 'DETAILS') up.open = true;
+    reveal(el);
     if (ring) ringForAMoment(el, '-3px');
     bringToTop(el, 'instant');
   }
@@ -5368,7 +5458,7 @@
       if (kit) kit.take(data);
       return;
     }
-    if (kit &amp;&amp; (data.type === 'kit' || data.type === 'show')) { kit.take(data); keepScrollStop(); return; }
+    if (kit &amp;&amp; (data.type === 'kit' || data.type === 'show' || data.type === 'rows')) { kit.take(data); keepScrollStop(); return; }
     if (data.type === 'full') { setFullSize(data.on === true); return; }
     if (data.type === 'part') {
       if (Number.isInteger(data.at)) goToPart(data.of, data.at, data.now === true);
@@ -5446,6 +5536,8 @@
         var ref = data.refs[i];
         if (typeof ref !== 'string') continue;
         var el = resolveRef(ref);
+        // In a closed row or a tab not picked, what opens it is where the comment stands.
+        if (el &amp;&amp; kit) el = kit.standing(el);
         if (el &amp;&amp; el.getBoundingClientRect) {
           var box = el.getBoundingClientRect();
           positions[ref] = { left: box.left, top: box.top };
@@ -5948,7 +6040,9 @@
       // decoded, which is how a browser matches one too.
       try { el = elementWithId(decodeURIComponent(id)); } catch (e) { /* malformed escape: no such target */ }
     }
-    if (el) bringToTop(el, 'smooth');
+    if (!el) return;
+    if (kit &amp;&amp; reveal(el)) onceGrown(function () { bringToTop(el, 'smooth'); });
+    else bringToTop(el, 'smooth');
   }
 
   function bringToTop(el, behavior) {
@@ -5972,12 +6066,31 @@
     return top - moved;
   }
 
-  /** The figure a press on its name asks for: whatever it is folded into opened, then the
+  /** Opens what 'el' is folded into, and answers whether anything was closed. */
+  function reveal(el) {
+    if (kit) return kit.reveal(el).length &gt; 0;
+    for (var up = el.parentElement; up; up = up.parentElement) if (up.tagName === 'DETAILS') up.open = true;
+    return false;
+  }
+
+  /** Runs 'then' once the board has given this frame the height it asks for now, or has not. */
+  function onceGrown(then) {
+    var late = setTimeout(grown, 400);
+    function grown() {
+      clearTimeout(late);
+      window.removeEventListener('resize', grown);
+      then();
+    }
+    window.addEventListener('resize', grown);
+    reportHeight();
+  }
+
+  /** The element a press on its name asks for: whatever it is folded into opened, then the
    * walk an in-page anchor takes, at once, since the board may ask again as things settle. */
   function showPicture(ref, ring) {
     var el = resolveRef(ref);
     if (!el) return;
-    for (var up = el.parentElement; up; up = up.parentElement) if (up.tagName === 'DETAILS') up.open = true;
+    reveal(el);
     if (ring) ringForAMoment(el, '-3px');
     bringToTop(el, 'instant');
   }
@@ -6676,7 +6789,7 @@
       if (kit) kit.take(data);
       return;
     }
-    if (kit &amp;&amp; (data.type === 'kit' || data.type === 'show')) { kit.take(data); keepScrollStop(); return; }
+    if (kit &amp;&amp; (data.type === 'kit' || data.type === 'show' || data.type === 'rows')) { kit.take(data); keepScrollStop(); return; }
     if (data.type === 'full') { setFullSize(data.on === true); return; }
     if (data.type === 'part') {
       if (Number.isInteger(data.at)) goToPart(data.of, data.at, data.now === true);
@@ -6754,6 +6867,8 @@
         var ref = data.refs[i];
         if (typeof ref !== 'string') continue;
         var el = resolveRef(ref);
+        // In a closed row or a tab not picked, what opens it is where the comment stands.
+        if (el &amp;&amp; kit) el = kit.standing(el);
         if (el &amp;&amp; el.getBoundingClientRect) {
           var box = el.getBoundingClientRect();
           positions[ref] = { left: box.left, top: box.top };
@@ -7286,7 +7401,9 @@
       // decoded, which is how a browser matches one too.
       try { el = elementWithId(decodeURIComponent(id)); } catch (e) { /* malformed escape: no such target */ }
     }
-    if (el) bringToTop(el, 'smooth');
+    if (!el) return;
+    if (kit &amp;&amp; reveal(el)) onceGrown(function () { bringToTop(el, 'smooth'); });
+    else bringToTop(el, 'smooth');
   }
 
   function bringToTop(el, behavior) {
@@ -7310,12 +7427,31 @@
     return top - moved;
   }
 
-  /** The figure a press on its name asks for: whatever it is folded into opened, then the
+  /** Opens what 'el' is folded into, and answers whether anything was closed. */
+  function reveal(el) {
+    if (kit) return kit.reveal(el).length &gt; 0;
+    for (var up = el.parentElement; up; up = up.parentElement) if (up.tagName === 'DETAILS') up.open = true;
+    return false;
+  }
+
+  /** Runs 'then' once the board has given this frame the height it asks for now, or has not. */
+  function onceGrown(then) {
+    var late = setTimeout(grown, 400);
+    function grown() {
+      clearTimeout(late);
+      window.removeEventListener('resize', grown);
+      then();
+    }
+    window.addEventListener('resize', grown);
+    reportHeight();
+  }
+
+  /** The element a press on its name asks for: whatever it is folded into opened, then the
    * walk an in-page anchor takes, at once, since the board may ask again as things settle. */
   function showPicture(ref, ring) {
     var el = resolveRef(ref);
     if (!el) return;
-    for (var up = el.parentElement; up; up = up.parentElement) if (up.tagName === 'DETAILS') up.open = true;
+    reveal(el);
     if (ring) ringForAMoment(el, '-3px');
     bringToTop(el, 'instant');
   }
@@ -8014,7 +8150,7 @@
       if (kit) kit.take(data);
       return;
     }
-    if (kit &amp;&amp; (data.type === 'kit' || data.type === 'show')) { kit.take(data); keepScrollStop(); return; }
+    if (kit &amp;&amp; (data.type === 'kit' || data.type === 'show' || data.type === 'rows')) { kit.take(data); keepScrollStop(); return; }
     if (data.type === 'full') { setFullSize(data.on === true); return; }
     if (data.type === 'part') {
       if (Number.isInteger(data.at)) goToPart(data.of, data.at, data.now === true);
@@ -8092,6 +8228,8 @@
         var ref = data.refs[i];
         if (typeof ref !== 'string') continue;
         var el = resolveRef(ref);
+        // In a closed row or a tab not picked, what opens it is where the comment stands.
+        if (el &amp;&amp; kit) el = kit.standing(el);
         if (el &amp;&amp; el.getBoundingClientRect) {
           var box = el.getBoundingClientRect();
           positions[ref] = { left: box.left, top: box.top };
@@ -8712,7 +8850,9 @@
       // decoded, which is how a browser matches one too.
       try { el = elementWithId(decodeURIComponent(id)); } catch (e) { /* malformed escape: no such target */ }
     }
-    if (el) bringToTop(el, 'smooth');
+    if (!el) return;
+    if (kit &amp;&amp; reveal(el)) onceGrown(function () { bringToTop(el, 'smooth'); });
+    else bringToTop(el, 'smooth');
   }
 
   function bringToTop(el, behavior) {
@@ -8736,12 +8876,31 @@
     return top - moved;
   }
 
-  /** The figure a press on its name asks for: whatever it is folded into opened, then the
+  /** Opens what 'el' is folded into, and answers whether anything was closed. */
+  function reveal(el) {
+    if (kit) return kit.reveal(el).length &gt; 0;
+    for (var up = el.parentElement; up; up = up.parentElement) if (up.tagName === 'DETAILS') up.open = true;
+    return false;
+  }
+
+  /** Runs 'then' once the board has given this frame the height it asks for now, or has not. */
+  function onceGrown(then) {
+    var late = setTimeout(grown, 400);
+    function grown() {
+      clearTimeout(late);
+      window.removeEventListener('resize', grown);
+      then();
+    }
+    window.addEventListener('resize', grown);
+    reportHeight();
+  }
+
+  /** The element a press on its name asks for: whatever it is folded into opened, then the
    * walk an in-page anchor takes, at once, since the board may ask again as things settle. */
   function showPicture(ref, ring) {
     var el = resolveRef(ref);
     if (!el) return;
-    for (var up = el.parentElement; up; up = up.parentElement) if (up.tagName === 'DETAILS') up.open = true;
+    reveal(el);
     if (ring) ringForAMoment(el, '-3px');
     bringToTop(el, 'instant');
   }
@@ -9440,7 +9599,7 @@
       if (kit) kit.take(data);
       return;
     }
-    if (kit &amp;&amp; (data.type === 'kit' || data.type === 'show')) { kit.take(data); keepScrollStop(); return; }
+    if (kit &amp;&amp; (data.type === 'kit' || data.type === 'show' || data.type === 'rows')) { kit.take(data); keepScrollStop(); return; }
     if (data.type === 'full') { setFullSize(data.on === true); return; }
     if (data.type === 'part') {
       if (Number.isInteger(data.at)) goToPart(data.of, data.at, data.now === true);
@@ -9518,6 +9677,8 @@
         var ref = data.refs[i];
         if (typeof ref !== 'string') continue;
         var el = resolveRef(ref);
+        // In a closed row or a tab not picked, what opens it is where the comment stands.
+        if (el &amp;&amp; kit) el = kit.standing(el);
         if (el &amp;&amp; el.getBoundingClientRect) {
           var box = el.getBoundingClientRect();
           positions[ref] = { left: box.left, top: box.top };
@@ -10052,7 +10213,9 @@
       // decoded, which is how a browser matches one too.
       try { el = elementWithId(decodeURIComponent(id)); } catch (e) { /* malformed escape: no such target */ }
     }
-    if (el) bringToTop(el, 'smooth');
+    if (!el) return;
+    if (kit &amp;&amp; reveal(el)) onceGrown(function () { bringToTop(el, 'smooth'); });
+    else bringToTop(el, 'smooth');
   }
 
   function bringToTop(el, behavior) {
@@ -10076,12 +10239,31 @@
     return top - moved;
   }
 
-  /** The figure a press on its name asks for: whatever it is folded into opened, then the
+  /** Opens what 'el' is folded into, and answers whether anything was closed. */
+  function reveal(el) {
+    if (kit) return kit.reveal(el).length &gt; 0;
+    for (var up = el.parentElement; up; up = up.parentElement) if (up.tagName === 'DETAILS') up.open = true;
+    return false;
+  }
+
+  /** Runs 'then' once the board has given this frame the height it asks for now, or has not. */
+  function onceGrown(then) {
+    var late = setTimeout(grown, 400);
+    function grown() {
+      clearTimeout(late);
+      window.removeEventListener('resize', grown);
+      then();
+    }
+    window.addEventListener('resize', grown);
+    reportHeight();
+  }
+
+  /** The element a press on its name asks for: whatever it is folded into opened, then the
    * walk an in-page anchor takes, at once, since the board may ask again as things settle. */
   function showPicture(ref, ring) {
     var el = resolveRef(ref);
     if (!el) return;
-    for (var up = el.parentElement; up; up = up.parentElement) if (up.tagName === 'DETAILS') up.open = true;
+    reveal(el);
     if (ring) ringForAMoment(el, '-3px');
     bringToTop(el, 'instant');
   }
@@ -10780,7 +10962,7 @@
       if (kit) kit.take(data);
       return;
     }
-    if (kit &amp;&amp; (data.type === 'kit' || data.type === 'show')) { kit.take(data); keepScrollStop(); return; }
+    if (kit &amp;&amp; (data.type === 'kit' || data.type === 'show' || data.type === 'rows')) { kit.take(data); keepScrollStop(); return; }
     if (data.type === 'full') { setFullSize(data.on === true); return; }
     if (data.type === 'part') {
       if (Number.isInteger(data.at)) goToPart(data.of, data.at, data.now === true);
@@ -10858,6 +11040,8 @@
         var ref = data.refs[i];
         if (typeof ref !== 'string') continue;
         var el = resolveRef(ref);
+        // In a closed row or a tab not picked, what opens it is where the comment stands.
+        if (el &amp;&amp; kit) el = kit.standing(el);
         if (el &amp;&amp; el.getBoundingClientRect) {
           var box = el.getBoundingClientRect();
           positions[ref] = { left: box.left, top: box.top };
@@ -11351,7 +11535,9 @@
       // decoded, which is how a browser matches one too.
       try { el = elementWithId(decodeURIComponent(id)); } catch (e) { /* malformed escape: no such target */ }
     }
-    if (el) bringToTop(el, 'smooth');
+    if (!el) return;
+    if (kit &amp;&amp; reveal(el)) onceGrown(function () { bringToTop(el, 'smooth'); });
+    else bringToTop(el, 'smooth');
   }
 
   function bringToTop(el, behavior) {
@@ -11375,12 +11561,31 @@
     return top - moved;
   }
 
-  /** The figure a press on its name asks for: whatever it is folded into opened, then the
+  /** Opens what 'el' is folded into, and answers whether anything was closed. */
+  function reveal(el) {
+    if (kit) return kit.reveal(el).length &gt; 0;
+    for (var up = el.parentElement; up; up = up.parentElement) if (up.tagName === 'DETAILS') up.open = true;
+    return false;
+  }
+
+  /** Runs 'then' once the board has given this frame the height it asks for now, or has not. */
+  function onceGrown(then) {
+    var late = setTimeout(grown, 400);
+    function grown() {
+      clearTimeout(late);
+      window.removeEventListener('resize', grown);
+      then();
+    }
+    window.addEventListener('resize', grown);
+    reportHeight();
+  }
+
+  /** The element a press on its name asks for: whatever it is folded into opened, then the
    * walk an in-page anchor takes, at once, since the board may ask again as things settle. */
   function showPicture(ref, ring) {
     var el = resolveRef(ref);
     if (!el) return;
-    for (var up = el.parentElement; up; up = up.parentElement) if (up.tagName === 'DETAILS') up.open = true;
+    reveal(el);
     if (ring) ringForAMoment(el, '-3px');
     bringToTop(el, 'instant');
   }
@@ -12079,7 +12284,7 @@
       if (kit) kit.take(data);
       return;
     }
-    if (kit &amp;&amp; (data.type === 'kit' || data.type === 'show')) { kit.take(data); keepScrollStop(); return; }
+    if (kit &amp;&amp; (data.type === 'kit' || data.type === 'show' || data.type === 'rows')) { kit.take(data); keepScrollStop(); return; }
     if (data.type === 'full') { setFullSize(data.on === true); return; }
     if (data.type === 'part') {
       if (Number.isInteger(data.at)) goToPart(data.of, data.at, data.now === true);
@@ -12157,6 +12362,8 @@
         var ref = data.refs[i];
         if (typeof ref !== 'string') continue;
         var el = resolveRef(ref);
+        // In a closed row or a tab not picked, what opens it is where the comment stands.
+        if (el &amp;&amp; kit) el = kit.standing(el);
         if (el &amp;&amp; el.getBoundingClientRect) {
           var box = el.getBoundingClientRect();
           positions[ref] = { left: box.left, top: box.top };
@@ -12275,7 +12482,7 @@
 
 </div>
 </div>
-<script id="board-data" type="application/json">{"id":"b_00112233445566778899aabbccddeeff","thread":"th_01234567","title":"feature/kitchen-routing-v2","createdAt":"2026-07-14T09:12:00.000Z","updatedAt":"2026-07-15T10:31:00.000Z","state":"submitted","rounds":[{"n":1,"postedAt":"2026-07-14T09:12:00.000Z","status":"open","sentAt":null,"title":"feature/kitchen-routing-v2","awaited":false,"awaitDeadline":null},{"n":2,"postedAt":"2026-07-15T10:05:00.000Z","status":"sent","sentAt":"2026-07-15T10:31:00.000Z","title":"Routing walkthrough","awaited":true,"awaitDeadline":"2026-07-15T10:55:00.000Z","action":"submitted"}],"blocks":[{"round":1,"id":"h1","kind":"html","source":null,"sha":"e66bfc1cdc4d618e4e0813f9628a8f013292841fadcb16cd7eca5cbf20f6165f"},{"round":2,"id":"d1","kind":"markdown","source":null,"text":"# Order-routing redesign\n\nThree things change for the pass. This round asks about the routing rewrite underneath them and the ticket that shows it:\n\n- Fewer manual status updates per ticket\n- A single \"Ready for pickup\" state visible to front-of-house\n- Rush tickets float to the top automatically\n\nThe payload each station receives on a status transition:\n\n```json\n{\n  \"ticketId\": 482,\n  \"status\": \"ready_for_pickup\",\n  \"notifiedStations\": [\"grill\", \"expo\"]\n}\n```\n\n| Station | Avg. ticket time (today) | Avg. ticket time (proposed) |\n| --- | --- | --- |\n| Grill | 46s | 33s |\n| Salad | 28s | 24s |\n| Expo | 19s | 15s |","sha":"01aa0b12a2e3f11625684927462801aff3d549fc9d772d70ab68e0a567c6fde1","html":"\u003ch1 id=\"order-routing-redesign\">Order-routing redesign\u003c/h1>\u003cp>Three things change for the pass. This round asks about the routing rewrite underneath them and the ticket that shows it:\u003c/p>\u003cul>\u003cli id=\"order-routing-redesign-li1\">Fewer manual status updates per ticket\u003c/li>\u003cli id=\"order-routing-redesign-li2\">A single \"Ready for pickup\" state visible to front-of-house\u003c/li>\u003cli id=\"order-routing-redesign-li3\">Rush tickets float to the top automatically\u003c/li>\u003c/ul>\u003cp>The payload each station receives on a status transition:\u003c/p>\u003cdiv class=\"fence-lang\" data-lang=\"json\">\u003cpre>\u003ccode>{\n  \"ticketId\": \u003cspan class=\"tok-number\">482\u003c/span>,\n  \"status\": \u003cspan class=\"tok-string\">\"ready_for_pickup\"\u003c/span>,\n  \"notifiedStations\": [\u003cspan class=\"tok-string\">\"grill\"\u003c/span>, \u003cspan class=\"tok-string\">\"expo\"\u003c/span>]\n}\u003c/code>\u003c/pre>\u003c/div>\u003cdiv class=\"table-scroll\">\u003ctable>\u003ctr>\u003cth>Station\u003c/th>\u003cth>Avg. ticket time (today)\u003c/th>\u003cth>Avg. ticket time (proposed)\u003c/th>\u003c/tr>\u003ctr>\u003ctd>Grill\u003c/td>\u003ctd>46s\u003c/td>\u003ctd>33s\u003c/td>\u003c/tr>\u003ctr>\u003ctd>Salad\u003c/td>\u003ctd>28s\u003c/td>\u003ctd>24s\u003c/td>\u003c/tr>\u003ctr>\u003ctd>Expo\u003c/td>\u003ctd>19s\u003c/td>\u003ctd>15s\u003c/td>\u003c/tr>\u003c/table>\u003c/div>","anchors":[{"kind":"md","ref":"order-routing-redesign","label":"Order-routing redesign"},{"kind":"md","ref":"order-routing-redesign-li1","label":"Fewer manual status updates per ticket"},{"kind":"md","ref":"order-routing-redesign-li2","label":"A single \"Ready for pickup\" state visible to front-of-house"},{"kind":"md","ref":"order-routing-redesign-li3","label":"Rush tickets float to the top automatically"}]},{"round":2,"id":"m1","kind":"mermaid","source":null,"text":"flowchart LR\n  Placed[Order placed] --> Prepping[In prep] --> Ready[Ready for pickup] --> Served[Served]","sha":"0730e47488c90846e75d0577056f696c04cc7c4c4e64ad7a16ddc98d6ddba561"},{"round":2,"id":"c1","kind":"code","source":null,"text":"function priorityScore(ticket) {\n  const waitMs = Date.now() - ticket.placedAt;\n  const rushBonus = ticket.rush ? 500 : 0;\n  return waitMs + rushBonus;\n}","sha":"6e558853c35e89523f1588343da1ee9b1238bcb0df3d25b321582daa452fb690","lang":"javascript"},{"round":2,"id":"c2","kind":"code","source":null,"text":"--- a/routing.js\n+++ b/routing.js\n@@ -1,5 +1,7 @@\n function priorityScore(ticket) {\n   const waitMs = Date.now() - ticket.placedAt;\n   const rushBonus = ticket.rush ? 500 : 0;\n-  return waitMs + rushBonus;\n+  const recallBonus = ticket.recalled ? 1500 : 0;\n+  return waitMs + rushBonus + recallBonus;\n }","sha":"8144b07ac5240a2448b9475511c377247c069376848e0f05a115ac0f1ab61679","lang":"diff"},{"round":2,"id":"x1","kind":"compare","left":{"label":"Before","block":{"round":2,"id":"h2","kind":"html","source":null,"sha":"d2f4bf94fc4f9fb3efc463751e1b1558f6c726ee18d6c6cb32ce16e89d5afe7e"}},"right":{"label":"After","block":{"round":2,"id":"h3","kind":"html","source":null,"sha":"22d5a3e98bc92a5b3b0c9b31e3d273cdc5e44418a219e1c6e2c2e3c1d67d359c"}}},{"round":2,"id":"s1","kind":"strip","shots":[{"title":"Ticket card","summary":"The recall bonus moves recalled tickets up the line.","summaryHtml":"\u003cp>The recall bonus moves recalled tickets up the line.\u003c/p>","after":{"round":2,"id":"h4","kind":"html","source":null,"sha":"22d5a3e98bc92a5b3b0c9b31e3d273cdc5e44418a219e1c6e2c2e3c1d67d359c"},"before":{"round":2,"id":"h5","kind":"html","source":null,"sha":"d2f4bf94fc4f9fb3efc463751e1b1558f6c726ee18d6c6cb32ce16e89d5afe7e"}}],"title":"Screens this change touches"},{"round":2,"id":"q1","kind":"question","prompt":"Does the redesigned ticket match the routing flow (Placed -> In prep -> Ready -> Served) we discussed?","explainer":"This decides whether the ticket ships as drawn. A tweak here changes the display only; the routing rewrite underneath it ships either way.","explainerHtml":"\u003cp>This decides whether the ticket ships as drawn. A tweak here changes the display only; the routing rewrite underneath it ships either way.\u003c/p>","context":[{"round":2,"id":"h6","kind":"html","source":null,"sha":"9d0ad678b12596af38759fb6939c55383200e962827a32b06870b935ad86d709"}],"widget":"single","options":[{"label":"Yes, ship it","description":"","preview":null},{"label":"Close, one tweak needed","description":"","preview":null},{"label":"No, rework it","description":"","preview":null}]},{"round":2,"id":"q2","kind":"question","prompt":"Which stations get the redesigned ticket?","context":[{"round":2,"id":"d2","kind":"markdown","source":null,"text":"Background: average ticket time today is 31 seconds across the three prep stations (grill, salad, expo).","sha":"05178d55126abc3fe8e2f881c14f407099dbd591085b71844695445ef041d892","html":"\u003cp>Background: average ticket time today is 31 seconds across the three prep stations (grill, salad, expo).\u003c/p>","anchors":[]}],"widget":"multi","options":[{"label":"Grill","description":"","preview":null},{"label":"Salad","description":"","preview":null},{"label":"Expo","description":"","preview":null},{"label":"Bar","description":"","preview":null},{"label":"None of these","description":"","preview":null}]},{"round":2,"id":"q3","kind":"question","prompt":"Anything else the kitchen team should flag before we ship?","context":[],"widget":"text","options":[]},{"round":2,"id":"q4","kind":"question","prompt":"Rank these three palettes for the status chips (In prep / Rush / Ready for pickup) by legibility under kitchen pass lighting, most legible first.","context":[{"round":2,"id":"h7","kind":"html","source":null,"sha":"1c0e0cece57adbad19130c165d8e4def5b917cc8202ed9e9b2f3063368abcc5d"}],"widget":"rank","options":[{"label":"High-contrast","description":"","preview":null},{"label":"Pastel","description":"","preview":null},{"label":"Monochrome","description":"","preview":null}]},{"round":2,"id":"q5","kind":"question","prompt":"Which ticket-card layout reads faster at a glance?","context":[],"widget":"choose-between-rendered-variants","options":[{"label":"Layout A","description":"Compact, single line","block":{"round":2,"id":"h8","kind":"html","source":null,"sha":"f9a5a0eae4bfb8e37f564df601089bf20340fd0664dc81f55ce23de254ede822"}},{"label":"Layout B","description":"Spacious, three lines","block":{"round":2,"id":"h9","kind":"html","source":null,"sha":"ae7daf4d634328cacbb56dbdd5a5c4451e4a93dfc4b032a54c4b478386cbd39c"}}]}],"answers":{"q1":{"id":"q1","status":"answered","choice":"Close, one tweak needed","note":"Add a Recall step from Ready back to Prepping for remakes."},"q2":{"id":"q2","status":"answered","choice":["Grill","Expo"],"note":"Bar can wait until next sprint."},"q3":{"id":"q3","status":"answered","choice":"Make sure the Recall state also resets the rush-bonus timer, or repeat rush tickets will always sort to the top.","note":""},"q4":{"id":"q4","status":"answered","choice":["High-contrast","Monochrome","Pastel"],"note":"Pastel washes out completely under the heat-lamp lighting."},"q5":{"id":"q5","status":"answered","choice":"Layout A","note":""}},"comments":[{"n":1,"blockId":"m1","blockKind":"mermaid","anchor":{"kind":"block"},"text":"This matches the walkthrough from Tuesday's stand-up. Nice work.","round":2,"createdAt":"2026-07-15T10:31:00.000Z","resolved":true},{"n":2,"blockId":"h1","blockKind":"html","anchor":{"kind":"dom","ref":"1.2.1.3.1","hint":"Confirm"},"text":"Consider making this button say 'Confirm order' for clarity.","round":2,"createdAt":"2026-07-15T10:31:00.000Z","resolved":true},{"n":3,"blockId":"m1","blockKind":"mermaid","anchor":{"kind":"mermaid","ref":"Ready"},"text":"Should Ready also branch to a Recall state if an item comes back?","round":2,"createdAt":"2026-07-15T10:31:00.000Z","resolved":true}],"marks":{"h1":{"parts":[],"steps":[],"figures":[],"graphs":[],"headings":["Kitchen Display — Dinner Rush"]}}}</script>
-<script defer src="ui-1bbb60a860361240.js"></script>
+<script id="board-data" type="application/json">{"id":"b_00112233445566778899aabbccddeeff","thread":"th_01234567","title":"feature/kitchen-routing-v2","createdAt":"2026-07-14T09:12:00.000Z","updatedAt":"2026-07-15T10:31:00.000Z","state":"submitted","rounds":[{"n":1,"postedAt":"2026-07-14T09:12:00.000Z","status":"open","sentAt":null,"title":"feature/kitchen-routing-v2","awaited":false,"awaitDeadline":null},{"n":2,"postedAt":"2026-07-15T10:05:00.000Z","status":"sent","sentAt":"2026-07-15T10:31:00.000Z","title":"Routing walkthrough","awaited":true,"awaitDeadline":"2026-07-15T10:55:00.000Z","action":"submitted"}],"blocks":[{"round":1,"id":"h1","kind":"html","source":null,"sha":"e66bfc1cdc4d618e4e0813f9628a8f013292841fadcb16cd7eca5cbf20f6165f"},{"round":2,"id":"d1","kind":"markdown","source":null,"text":"# Order-routing redesign\n\nThree things change for the pass. This round asks about the routing rewrite underneath them and the ticket that shows it:\n\n- Fewer manual status updates per ticket\n- A single \"Ready for pickup\" state visible to front-of-house\n- Rush tickets float to the top automatically\n\nThe payload each station receives on a status transition:\n\n```json\n{\n  \"ticketId\": 482,\n  \"status\": \"ready_for_pickup\",\n  \"notifiedStations\": [\"grill\", \"expo\"]\n}\n```\n\n| Station | Avg. ticket time (today) | Avg. ticket time (proposed) |\n| --- | --- | --- |\n| Grill | 46s | 33s |\n| Salad | 28s | 24s |\n| Expo | 19s | 15s |","sha":"01aa0b12a2e3f11625684927462801aff3d549fc9d772d70ab68e0a567c6fde1","html":"\u003ch1 id=\"order-routing-redesign\">Order-routing redesign\u003c/h1>\u003cp>Three things change for the pass. This round asks about the routing rewrite underneath them and the ticket that shows it:\u003c/p>\u003cul>\u003cli id=\"order-routing-redesign-li1\">Fewer manual status updates per ticket\u003c/li>\u003cli id=\"order-routing-redesign-li2\">A single \"Ready for pickup\" state visible to front-of-house\u003c/li>\u003cli id=\"order-routing-redesign-li3\">Rush tickets float to the top automatically\u003c/li>\u003c/ul>\u003cp>The payload each station receives on a status transition:\u003c/p>\u003cdiv class=\"fence-lang\" data-lang=\"json\">\u003cpre>\u003ccode>{\n  \"ticketId\": \u003cspan class=\"tok-number\">482\u003c/span>,\n  \"status\": \u003cspan class=\"tok-string\">\"ready_for_pickup\"\u003c/span>,\n  \"notifiedStations\": [\u003cspan class=\"tok-string\">\"grill\"\u003c/span>, \u003cspan class=\"tok-string\">\"expo\"\u003c/span>]\n}\u003c/code>\u003c/pre>\u003c/div>\u003cdiv class=\"table-scroll\">\u003ctable>\u003ctr>\u003cth>Station\u003c/th>\u003cth>Avg. ticket time (today)\u003c/th>\u003cth>Avg. ticket time (proposed)\u003c/th>\u003c/tr>\u003ctr>\u003ctd>Grill\u003c/td>\u003ctd>46s\u003c/td>\u003ctd>33s\u003c/td>\u003c/tr>\u003ctr>\u003ctd>Salad\u003c/td>\u003ctd>28s\u003c/td>\u003ctd>24s\u003c/td>\u003c/tr>\u003ctr>\u003ctd>Expo\u003c/td>\u003ctd>19s\u003c/td>\u003ctd>15s\u003c/td>\u003c/tr>\u003c/table>\u003c/div>","anchors":[{"kind":"md","ref":"order-routing-redesign","label":"Order-routing redesign"},{"kind":"md","ref":"order-routing-redesign-li1","label":"Fewer manual status updates per ticket"},{"kind":"md","ref":"order-routing-redesign-li2","label":"A single \"Ready for pickup\" state visible to front-of-house"},{"kind":"md","ref":"order-routing-redesign-li3","label":"Rush tickets float to the top automatically"}]},{"round":2,"id":"m1","kind":"mermaid","source":null,"text":"flowchart LR\n  Placed[Order placed] --> Prepping[In prep] --> Ready[Ready for pickup] --> Served[Served]","sha":"0730e47488c90846e75d0577056f696c04cc7c4c4e64ad7a16ddc98d6ddba561"},{"round":2,"id":"c1","kind":"code","source":null,"text":"function priorityScore(ticket) {\n  const waitMs = Date.now() - ticket.placedAt;\n  const rushBonus = ticket.rush ? 500 : 0;\n  return waitMs + rushBonus;\n}","sha":"6e558853c35e89523f1588343da1ee9b1238bcb0df3d25b321582daa452fb690","lang":"javascript"},{"round":2,"id":"c2","kind":"code","source":null,"text":"--- a/routing.js\n+++ b/routing.js\n@@ -1,5 +1,7 @@\n function priorityScore(ticket) {\n   const waitMs = Date.now() - ticket.placedAt;\n   const rushBonus = ticket.rush ? 500 : 0;\n-  return waitMs + rushBonus;\n+  const recallBonus = ticket.recalled ? 1500 : 0;\n+  return waitMs + rushBonus + recallBonus;\n }","sha":"8144b07ac5240a2448b9475511c377247c069376848e0f05a115ac0f1ab61679","lang":"diff"},{"round":2,"id":"x1","kind":"compare","left":{"label":"Before","block":{"round":2,"id":"h2","kind":"html","source":null,"sha":"d2f4bf94fc4f9fb3efc463751e1b1558f6c726ee18d6c6cb32ce16e89d5afe7e"}},"right":{"label":"After","block":{"round":2,"id":"h3","kind":"html","source":null,"sha":"22d5a3e98bc92a5b3b0c9b31e3d273cdc5e44418a219e1c6e2c2e3c1d67d359c"}}},{"round":2,"id":"s1","kind":"strip","shots":[{"title":"Ticket card","summary":"The recall bonus moves recalled tickets up the line.","summaryHtml":"\u003cp>The recall bonus moves recalled tickets up the line.\u003c/p>","after":{"round":2,"id":"h4","kind":"html","source":null,"sha":"22d5a3e98bc92a5b3b0c9b31e3d273cdc5e44418a219e1c6e2c2e3c1d67d359c"},"before":{"round":2,"id":"h5","kind":"html","source":null,"sha":"d2f4bf94fc4f9fb3efc463751e1b1558f6c726ee18d6c6cb32ce16e89d5afe7e"}}],"title":"Screens this change touches"},{"round":2,"id":"q1","kind":"question","prompt":"Does the redesigned ticket match the routing flow (Placed -> In prep -> Ready -> Served) we discussed?","explainer":"This decides whether the ticket ships as drawn. A tweak here changes the display only; the routing rewrite underneath it ships either way.","explainerHtml":"\u003cp>This decides whether the ticket ships as drawn. A tweak here changes the display only; the routing rewrite underneath it ships either way.\u003c/p>","context":[{"round":2,"id":"h6","kind":"html","source":null,"sha":"9d0ad678b12596af38759fb6939c55383200e962827a32b06870b935ad86d709"}],"widget":"single","options":[{"label":"Yes, ship it","description":"","preview":null},{"label":"Close, one tweak needed","description":"","preview":null},{"label":"No, rework it","description":"","preview":null}]},{"round":2,"id":"q2","kind":"question","prompt":"Which stations get the redesigned ticket?","context":[{"round":2,"id":"d2","kind":"markdown","source":null,"text":"Background: average ticket time today is 31 seconds across the three prep stations (grill, salad, expo).","sha":"05178d55126abc3fe8e2f881c14f407099dbd591085b71844695445ef041d892","html":"\u003cp>Background: average ticket time today is 31 seconds across the three prep stations (grill, salad, expo).\u003c/p>","anchors":[]}],"widget":"multi","options":[{"label":"Grill","description":"","preview":null},{"label":"Salad","description":"","preview":null},{"label":"Expo","description":"","preview":null},{"label":"Bar","description":"","preview":null},{"label":"None of these","description":"","preview":null}]},{"round":2,"id":"q3","kind":"question","prompt":"Anything else the kitchen team should flag before we ship?","context":[],"widget":"text","options":[]},{"round":2,"id":"q4","kind":"question","prompt":"Rank these three palettes for the status chips (In prep / Rush / Ready for pickup) by legibility under kitchen pass lighting, most legible first.","context":[{"round":2,"id":"h7","kind":"html","source":null,"sha":"1c0e0cece57adbad19130c165d8e4def5b917cc8202ed9e9b2f3063368abcc5d"}],"widget":"rank","options":[{"label":"High-contrast","description":"","preview":null},{"label":"Pastel","description":"","preview":null},{"label":"Monochrome","description":"","preview":null}]},{"round":2,"id":"q5","kind":"question","prompt":"Which ticket-card layout reads faster at a glance?","context":[],"widget":"choose-between-rendered-variants","options":[{"label":"Layout A","description":"Compact, single line","block":{"round":2,"id":"h8","kind":"html","source":null,"sha":"f9a5a0eae4bfb8e37f564df601089bf20340fd0664dc81f55ce23de254ede822"}},{"label":"Layout B","description":"Spacious, three lines","block":{"round":2,"id":"h9","kind":"html","source":null,"sha":"ae7daf4d634328cacbb56dbdd5a5c4451e4a93dfc4b032a54c4b478386cbd39c"}}]}],"answers":{"q1":{"id":"q1","status":"answered","choice":"Close, one tweak needed","note":"Add a Recall step from Ready back to Prepping for remakes."},"q2":{"id":"q2","status":"answered","choice":["Grill","Expo"],"note":"Bar can wait until next sprint."},"q3":{"id":"q3","status":"answered","choice":"Make sure the Recall state also resets the rush-bonus timer, or repeat rush tickets will always sort to the top.","note":""},"q4":{"id":"q4","status":"answered","choice":["High-contrast","Monochrome","Pastel"],"note":"Pastel washes out completely under the heat-lamp lighting."},"q5":{"id":"q5","status":"answered","choice":"Layout A","note":""}},"comments":[{"n":1,"blockId":"m1","blockKind":"mermaid","anchor":{"kind":"block"},"text":"This matches the walkthrough from Tuesday's stand-up. Nice work.","round":2,"createdAt":"2026-07-15T10:31:00.000Z","resolved":true},{"n":2,"blockId":"h1","blockKind":"html","anchor":{"kind":"dom","ref":"1.2.1.3.1","hint":"Confirm"},"text":"Consider making this button say 'Confirm order' for clarity.","round":2,"createdAt":"2026-07-15T10:31:00.000Z","resolved":true},{"n":3,"blockId":"m1","blockKind":"mermaid","anchor":{"kind":"mermaid","ref":"Ready"},"text":"Should Ready also branch to a Recall state if an item comes back?","round":2,"createdAt":"2026-07-15T10:31:00.000Z","resolved":true}],"marks":{"h1":{"parts":[],"steps":[],"figures":[],"graphs":[],"rows":[],"tabs":[],"headings":["Kitchen Display — Dinner Rush"]}}}</script>
+<script defer src="ui-c4b93dcb6f583bfb.js"></script>
 </body>
 </html>

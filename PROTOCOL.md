@@ -2827,10 +2827,11 @@ from anything else that might postMessage this window (an extension, devtools, a
 | `hover` | `{ ref, tag, text }` | innermost element under the cursor, or `ref: null` on mouseout. The stage also applies its own outline locally |
 | `click` | `{ ref, tag, text, time? }` | step path plus **raw** tag/text, never a composed hint. On a `<video>`, `text` is its identity (`aria-label`, else `title`, else empty) and `time` the whole second it shows |
 | `link` | `{ url }`, `{ top }` or `{ top, scrolled: true }` | `{ url }`: "the reviewer clicked this `http`/`https` address inside me", which the board opens in a new tab. `{ top }`, no `url`: "the reviewer clicked an in-page anchor I have nothing of my own to scroll to; its target sits this far down my viewport", which the board scrolls itself to. `{ top, scrolled: true }`: "I scrolled to an in-page anchor myself; its target now sits this far down my viewport", which the board scrolls to only if that spot is hidden: under its header, or within the same clearance of the window's bottom edge or past it (ADR 113 and 119, and "Links inside a stage" below) |
-| `positions` | `{ requestId, positions }` | response to `locate`: per requested ref, `{left, top}` in the frame's viewport coordinates (the element's own client rect), or `null` if the ref no longer resolves. Numbers and null only |
+| `positions` | `{ requestId, positions }` | response to `locate`: per requested ref, `{left, top}` in the frame's viewport coordinates (the element's own client rect), or `null` if the ref no longer resolves. For an element in a kit page's closed row, or in a tab not picked, the row's heading or the tab. Numbers and null only |
 | `height` | `{ height, view, loaded }` | the height this whole document needs to show with no vertical scrollbar, `view`, its window's height when it measured (see below), and `loaded`, false while its pictures are still coming in. None is sent from a frame with no width, one inside a closed fold say. One sent before the first `mode` came is sent again then, and so is an open `modal`: nobody may have been listening |
 | `parts` | `{ parts, steps, headings? }` | where this page's parts (`data-part`) and Show steps (`data-bit`) stand: each a list of `{ top, height }`, in document order and in this document's pixels. Positions alone: the names, and what sits in a `data-own` or `data-hood` element, the board reads from the page it stored. `headings` is there only where no element is a part: the same for each `h1`, `h2` and `h3` with words in it. Sent by any stage that names one or has a heading, with the height report that finds a position changed, and again after each `mode` |
 | `key` | `{ key }` | "this navigation key was pressed while I hold the focus": `ArrowLeft`, `ArrowRight`, `ArrowUp`, `ArrowDown`, `Escape` or `t`. Not sent from a field, a player or an open dialog, with a modifier, or once the page has taken the key itself |
+| `rows` | `{ open, tabs }` | which of this kit page's closed rows (`<details class="row">`) stand open and which of its `data-tab` sections are picked: two lists of places, from 0 and in document order. Sent as the reader opens, closes or turns one, never for what Show opens. The board joins them to the names it stored, and drops a message naming a place there is not |
 | `scroll` | `{ top }` | "I am at this offset". Deduplicated on the last reported value |
 | `modal` | `{ open }` | "a modal dialog of mine reaches into your top band" (`true`) or "none does any more" (`false`): a full-size view the mock opens over itself, whose own bar sits where a page board's top strip floats. Sent on each change, and only ever on a page board, since no other stage is told a band. The board marks the stage's block, and takes its top strip away while the mock on screen is marked. Known limit (ADR 152): the report is the stage's word, so a mock's script can post `open: true` with no dialog open and keep the strip hidden while its round is on screen. That costs the strip's own controls only: Send and the outline sit outside it, so the mock decides nothing by it |
 | `mermaid` | `{ requestId, sources, config }` | "draw these diagrams for me". Sent only by the engine facade a diagram-bearing stage is given, and **repeated under the same `requestId` until answered** (see below) |
@@ -2931,10 +2932,11 @@ the parent cannot observe it short of being told.
 | `scroll` | `{ top }` | "put yourself at this offset" |
 | `scrollBy` | `{ delta }` | "move yourself this many pixels" — one forwarded wheel notch |
 | `height` | — | "report your height now". Sent by a question round's Download round to each stage of the round that has reported none, or none since its pictures loaded, until it has or 5 seconds pass: a frame the window does not show is given no animation frame, so its first report has not left. Sent too after a strip viewer's screen grows, until it answers from its new box |
-| `picture` | `{ ref, ring }` | "bring the figure at this path under your top": opens what it is folded into, scrolls every box round it as an in-page anchor does, and answers with that anchor's `link`, by which the board scrolls the rest. `ring: true` rings it for a moment. Sent again as things above it settle, without the ring |
+| `picture` | `{ ref, ring }` | "bring the element at this path under your top", a figure, a part or what a comment is on: opens what it is folded into, a closed row and a tab with the rest, scrolls every box round it as an in-page anchor does, and answers with that anchor's `link`, by which the board scrolls the rest. `ring: true` rings it for a moment. Sent again as things above it settle, without the ring |
 | `fit` | `{ whole }` | `true` while the board draws the stage whole: a strip's screen in the viewer, or a stage whose box shows all of its latest report, fitted or opened, the phone's stacked screens among them. The stage then raises no vertical scrollbar of its own (a classic one raised while its box was short stays up after the box grows and narrows a picture scaled to the frame's width). `false` once it folds, is clipped at the cap or outgrows the box it opened to, when it puts the mock's own back. Sent each time the answer changes; a page board's stage is never sent it |
 | `diagrams` | `{ requestId, svgs }` | response to `mermaid`: one entry per requested source, in the same order — the rendered SVG as a string, or `null` for one the board could not draw |
 | `kit` | `{ faces }` | Inter, as the board's own `@font-face` rules, sent to a named round's stage when it announces itself: a sealed frame loads no font, and one message per frame is lighter than a copy in every `srcdoc` |
+| `rows` | `{ open, tabs }` | "open these of your rows and pick these tabs", as the reader had them by name in the page this one replaces. Sent as a kit stage announces itself, where they opened any |
 | `full` | `{ on }` | "you are the picture at full size", or no longer. While it is on, and the page has two parts or more, the stage keeps up and down from scrolling it, since the board answers them with `part` |
 | `part` | `{ of, at, now? }` | "scroll to this part", at once with `now` (full size was left on the way there): the place `at` in the last report's `parts` or `headings`, `of` saying which. The stage scrolls whatever box of its own holds it, an inner pane included, and never the board |
 | `show` | `{ step, hood }` | "show this one step alone", or the whole page again at `step: null` (below) |
@@ -3225,13 +3227,13 @@ stage is a part of the page under its own `title`, and a Show step unless it is 
 drawn: it names the frame for a screen reader.
 
 What the kit adds to a page never moves a comment. It adds copy buttons and drawn graphs, each last
-inside its own `<pre>`, and a box round the lines of a code block, which a comment's path is read and
-followed as if it were not there. A click on what it adds is a comment on the element of the
+inside its own `<pre>`, and a box round the lines of a code block and a row of tabs first in its
+`tabs` element, which a comment's path is read and followed as if they were not there. A click on what it adds is a comment on the element of the
 page's own that holds it. A comment anywhere on a graph is on the whole graph, and reads
 `<the graph's name>: <the text of the node that was clicked>`, or the name alone off every node, never
 the graph's source.
 
-### The four attributes
+### The five attributes
 
 | attribute | on | meaning |
 | --- | --- | --- |
@@ -3239,8 +3241,10 @@ the graph's source.
 | `data-bit="<name>"` | an element in a part, or the part itself | one Show step |
 | `data-own` | any element | between the agent and the person deciding: Show leaves it out, a whole part or one mark inside a step |
 | `data-hood` | any element | how it is built: Show adds it with the T key |
+| `data-tab="<name>"` | a `<section>` straight inside `tabs` | one of the parts shown one at a time, and its tab's name |
 
 A name is at most 120 characters, and an element with an empty one is not listed. Steps do not nest.
+A `data-tab` name is drawn whole.
 
 ### The classes
 
@@ -3437,6 +3441,38 @@ wide `<table>` goes in a `<div class="scroll">`.
   <div class="text"><ul><li>…</li></ul></div></details></div>
 ```
 
+**Closed rows** hold what a page has but does not open on: on a landing, what stands under its merge
+question. `rows` is the run of them, `row` one: a chevron, its heading, and at the right edge the
+`<small>` that says how much is in it. `row hood` is the dark band as a row. A row is closed as sent;
+`open` on it opens it. An `<h2>` may stand first in `rows`, over the run. Rows in blocks that follow
+one another after a question stand as close as inside one block.
+
+```html
+<div class="rows">
+  <details class="row" data-part="What you will see"><summary>What you will see working <small>4 of 4 shown</small></summary>
+    <div data-bit="What you will see">…</div></details>
+  <details class="row hood" data-part="Under the hood" data-hood><summary>Under the hood <small>3 pull requests</small></summary>
+    <div class="tabs">
+      <section data-tab="How it flows"><div data-bit="How it works">…</div></section>
+      <section data-tab="What changes"><div data-bit="What we change">…</div></section>
+    </div></details>
+</div>
+```
+
+**Tabs.** `tabs` shows its `data-tab` sections one at a time under a row of buttons the kit draws from
+their names; two sections at least, and nothing else inside it. The left and right arrow keys, Home and End
+turn them. Where no script runs, in a saved file, the sections stand one under another, each under its name.
+
+Whatever points into a closed row or a tab not picked opens it and then goes there: a part in the
+outline, a picture's name or address, an in-page link, and a press on a comment's name in the list
+under its stage. A pin on something closed stands on the row or the tab
+that holds it. What the reader opened stays open through a push, found by name where the push changed
+the page. A graph is drawn once it has a width.
+
+A landing's `strip` that stands after its merge question (`action: 'merge'`) is drawn as a closed row
+too, with its title and its number of screens; nothing in what is posted or stored says so. One before
+the question is drawn as the viewer it is, and so is any on a go page.
+
 **A picture** is a strip's screen: a `<figure class="shot">` in the shot's own `html` block. It stands on
 the page with one hairline round it, its words above it and a remark under it. `box` marks a place in
 it and `pointer right` or `pointer left` points at one too small for a box, each placed in percent of
@@ -3470,7 +3506,9 @@ page and a saved one, sent or not.
 
 - **What it walks**, in page order over the round's blocks (`showSteps`, `src/show.mjs`): each stage's
   `data-bit` elements, and a `strip` as one step. Left out are `data-own` elements, whole or inside a
-  step, the questions, `markdown` blocks, and every comment, fold and Pull-out control.
+  step, the questions, `markdown` blocks, and every comment, fold and Pull-out control. A step in a
+  closed row, or in a tab not picked, is a step like any other: Show opens what holds it, and draws
+  neither the row's heading nor the tabs, the bar naming the step.
 - **The bar** names the steps and each name is a button; past seven, and on a phone, it names the
   current one and draws the rest as marks.
 - **The keys.** Left and right, and the two buttons, are one walk: inside a strip they go through its
@@ -3478,7 +3516,8 @@ page and a saved one, sent or not.
   names move its screens alone. `T` adds the `data-hood` steps and lands on the first, and takes them out and
   returns to where it stood. Up and down scroll a tall step. No other key reaches the page under it.
 - **The way back.** `Esc`, Leave, or leaving the full screen the browser's own way returns to the
-  exact scroll place, the strip to its screen, comment mode to what it was, and the focus to the button.
+  exact scroll place, the strip to its screen, each row and tab to how the reader had it, comment mode
+  to what it was, and the focus to the button.
 - **A push while it is open** (an amend, a Send elsewhere, a new round) leaves it on its step, found
   by name if it moved; a new round waits in the outline and is not shown.
 
@@ -3636,7 +3675,8 @@ on is set to, and prints light: a diagram saved from a dark page is in the file 
 sent. It has no decisions table: the pick is marked on the question where it stands. Each stage is
 written into the file itself, in a declarative shadow tree (`<template shadowrootmode="open">`)
 under the kit's stylesheet, so the file holds Inter once; a browser older than that (Chrome 111,
-Safari 16.4, Firefox 123) shows the stages empty. Each graph is in the file drawn every way "The
+Safari 16.4, Firefox 123) shows the stages empty. A closed row is closed in it and opens at a press;
+what stood behind tabs stands one part under another. Each graph is in the file drawn every way "The
 page kit" tries, and container queries show the one the room takes. Folds open at a press and
 print open. A copy button needs a script, so there is none, and a graph the library cannot draw
 stays as its source.

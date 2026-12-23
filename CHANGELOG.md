@@ -36,6 +36,10 @@
 - **A post can name its round a go page or a landing (ADR 170, 171)**: `page: 'go'` or `'landing'` on
   a block. Such a round is drawn as one page, with no card, frame or fold, by a kit the board holds:
   its poster sends plain HTML with the kit's class names (`PROTOCOL.md`, "The page kit").
+- **A landing opens on what needs an answer (ADR 184)**: the page kit has closed rows, `row`, and
+  tabs, `data-tab`, for everything else, and a landing's strip after its merge question is such a row
+  by itself. The outline, a picture's address and a press on a comment's name open what they point
+  into; Show and a saved file hold every part. A page posted before draws as it did.
 - **Show (ADR 179)**: a button on a go page and a landing that puts one part at a time on the whole
   screen for a colleague, leaving out the questions and what only you can clear. The arrow keys step,
   `T` adds how it is built, Escape goes back.

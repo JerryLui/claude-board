@@ -2,7 +2,8 @@
 // landing at 390, 820, 1288 and 1600px in light and dark. No sideways scroll, each stage
 // drawn whole on a see-through ground, each flow graph's direction and its smallest text,
 // Inter in the frame, copying in the frame (served and from a saved page), a comment on a
-// drawn graph, the keys and one Show step.
+// drawn graph, the keys and one Show step; a landing's closed rows and tabs, their graphs drawn once
+// opened, by keyboard, through a push and in the saved round.
 //
 // NOT on test/run.mjs's list: that suite passes with no Chrome installed. By hand:
 //
@@ -18,10 +19,10 @@ import { writeBoard, writePage } from '../src/store.mjs';
 import { renderBoardPage } from '../src/render.mjs';
 import { runMain, sleep } from './support.mjs';
 import {
-  copyArchive, evalIn, guardRun, openTab, pressKey, requireChrome, row, startScratchDaemon, unfitBoxes, withChrome,
+  copyArchive, evalIn, guardRun, openTab, postJson, pressKey, requireChrome, row, startScratchDaemon, unfitBoxes, withChrome,
 } from './browser-support.mjs';
 import { kitPalettes } from '../src/kit.mjs';
-import { goBlocks, labelBlock, landingBlocks, pictureStrip, COMMAND } from './fixtures/kit-pages.mjs';
+import { goBlocks, labelBlock, landingBlocks, pictureStrip, rowsLanding, COMMAND } from './fixtures/kit-pages.mjs';
 
 guardRun('browser-check-kit', { deadlineMs: 420000 });
 
@@ -134,7 +135,7 @@ async function copiedText(send, tab) {
 
 async function main() {
   requireChrome('browser-check-kit');
-  const boards = { go: boardNamed('go', goBlocks()), landing: boardNamed('landing', landingWithWide()), labels: boardNamed('go', [labelBlock()]), pictures: boardNamed('landing', [landingBlocks()[0], pictureStrip()]) };
+  const boards = { go: boardNamed('go', goBlocks()), landing: boardNamed('landing', landingWithWide()), labels: boardNamed('go', [labelBlock()]), pictures: boardNamed('landing', [landingBlocks()[0], pictureStrip()]), rows: boardNamed('landing', rowsLanding()) };
   const daemon = await startScratchDaemon('kit-check');
   try {
     const port = await daemon.port();
@@ -222,6 +223,73 @@ async function main() {
           } finally { await tab.close(); }
         });
       }
+
+      const RUN = `(function () {
+        var box = function (el) { return el.getBoundingClientRect(); }, out = [], root = document.documentElement;
+        [].forEach.call(document.querySelectorAll('.round-current iframe[data-kit]'), function (f) { if (f.closest('.bare.html-block') && f.__cbStageParts && !(f.__cbStageBox >= 0)) out = null; });
+        var strip = document.querySelector('.strip-fold'), s = box(strip);
+        var stage = function (i) { var f = document.querySelectorAll('.bare.html-block iframe[data-kit]')[i]; return { top: box(f).top, bottom: box(f).bottom, parts: f.__cbStageParts && f.__cbStageParts.parts }; };
+        var over = stage(1), under = stage(2);
+        return over.parts && under.parts ? { wide: root.scrollWidth - root.clientWidth, strip: [s.left, s.right, s.height], ground: getComputedStyle(strip).backgroundColor,
+          tops: over.parts.map(function (p) { return [over.top + p.top, p.height]; }).concat([[s.top, s.height]], under.parts.map(function (p) { return [under.top + p.top, p.height]; })) } : null;
+      })()`;
+      const HOOD = `(function () {
+        var row = document.querySelector('.row.hood'), tabs = [].slice.call(row.querySelectorAll('.kit-tab')), root = document.documentElement;
+        var seen = [].filter.call(row.querySelectorAll('[data-tab]'), function (p) { return p.getClientRects().length; });
+        var graphs = [].filter.call(row.querySelectorAll('pre.mermaid'), function (g) { return g.getClientRects().length; });
+        if (graphs.some(function (g) { return !g.querySelector('svg'); })) return null;
+        return { open: row.open, seen: seen.map(function (p) { return p.getAttribute('data-tab'); }), low: Math.min.apply(null, tabs.map(function (t) { return t.getBoundingClientRect().height; })),
+          room: Math.min.apply(null, tabs.map(function (t) { return root.clientWidth - t.getBoundingClientRect().right; })), wide: root.scrollWidth - root.clientWidth,
+          focus: document.activeElement.textContent, ring: getComputedStyle(document.activeElement).outlineStyle,
+          drawn: graphs.map(function (g) { var svg = g.querySelector('svg'); return svg.getBoundingClientRect().width / svg.viewBox.baseVal.width * 16 >= 11.99; }) };
+      })()`;
+      for (const theme of ['light', 'dark']) for (const width of [390, 1288]) {
+        await row(`rows, ${width}px, ${theme}: a landing's rows and its strip's stand as one run, 8px apart; the tab key and Enter open one, the arrow keys turn its tabs, and each graph is drawn once it shows`, async note => {
+          const tab = await openTab(send, onEvent, urlOf('rows'), cookie, { width, height: 4200, theme, expr: '1' });
+          try {
+            const stage = await (await stagesOf(send, onEvent, tab))('.row.hood');
+            const run = await settled(() => tab.evalPage(RUN), 'the rows');
+            await shoot(tab, `rows-${width}-${theme}`);
+            note(JSON.stringify(run));
+            assert.equal(run.wide, 0);
+            assert.equal(run.ground, rgb(theme === 'dark' ? '#131a27' : '#ffffff'));
+            run.tops.slice(1).forEach(([top], i) => assert.ok(Math.abs(top - run.tops[i][0] - run.tops[i][1] - 8) <= 1, `row ${i + 2} stands ${top - run.tops[i][0] - run.tops[i][1]}px under the one before it`));
+            await tab.evalPage(`document.querySelectorAll('.bare.html-block iframe[data-kit]')[2].focus()`);
+            await stage(`window.focus(), document.querySelector('.row.hood > summary').focus(), 1`);
+            await pressKey(tab, 'Enter');
+            await sleep(300);
+            const first = await settled(() => stage(HOOD), 'the open row');
+            assert.deepEqual([first.open, first.seen, first.wide, first.drawn], [true, ['How it flows'], 0, [true]]);
+            assert.ok(first.low >= 44 && first.room >= 0, JSON.stringify(first));
+            await pressKey(tab, 'Tab');
+            await pressKey(tab, 'ArrowRight');
+            const next = await settled(() => stage(HOOD), 'the next tab');
+            assert.deepEqual([next.seen, next.focus, next.ring, next.drawn], [['What changes'], 'What changes', 'solid', [true]]);
+            await shoot(tab, `rows-open-${width}-${theme}`);
+          } finally { await tab.close(); }
+        });
+      }
+
+      await row('the rows a reader opened, a strip\'s too, stand open after a push that puts another page in their place', async () => {
+        const tab = await openTab(send, onEvent, urlOf('rows'), cookie, { width: 1288, height: 3000, theme: 'light', expr: '1' });
+        try {
+          const find = await stagesOf(send, onEvent, tab);
+          await (await find('.row.hood'))(`document.querySelector('.row.hood').open = true, document.querySelectorAll('.kit-tab')[2].click(), 1`);
+          await tab.evalPage(`document.querySelector('.strip-fold > summary').click()`);
+          await sleep(400);
+          const frames = [];
+          const off = onEvent(msg => { if (msg.method === 'Target.attachedToTarget' && msg.params.targetInfo.type === 'iframe') frames.push(msg.params.sessionId); });
+          const hood = boards.rows.blocks.at(-1), strip = boards.rows.blocks.find(b => b.kind === 'strip');
+          const again = { ...rowsLanding().at(-1), id: hood.id, html: hood.html.replace('We undo the merge.', 'We take the merge back.') };
+          const { id: _id, ...pictures } = rowsLanding().find(b => b.kind === 'strip');
+          await postJson(`http://127.0.0.1:${port}/api/board`, { boardId: boards.rows.id, amend: true, blocks: [again, { ...pictures, id: strip.id, title: 'The pictures' }] }, daemon.secret);
+          await tab.until(`(document.querySelector('.strip-fold-title') || {}).textContent === 'The pictures'`, 'the push');
+          assert.equal(await tab.evalPage(`document.querySelector('.strip-fold').open`), true);
+          const OPEN = `document.querySelector('.row.hood').open && document.querySelector('#undo').textContent === 'We take the merge back.' && document.querySelector('#undo').getClientRects().length > 0`;
+          await settled(async () => (await Promise.all(frames.map(id => evalIn(send, id, OPEN).catch(() => false)))).includes(true), 'the row open on its tab');
+          off();
+        } finally { await tab.close(); }
+      });
 
       const SPACE = `(function () {
         return [].slice.call(document.querySelectorAll('body > [data-part] + [data-part]')).map(function (el) { return parseFloat(getComputedStyle(el.previousElementSibling).paddingBottom) + parseFloat(getComputedStyle(el).paddingTop); });

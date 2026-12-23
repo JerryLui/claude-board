@@ -67,7 +67,7 @@ import { copyText, wireCopyButtons, withCopyButtons } from './copy.mjs';
 import { openSharedStream, boardVersion, STREAM_WORKER_URL } from './stream-worker.mjs';
 import { activityMinMs } from './activity.mjs';
 import { graphDrawing, graphInFile, GRAPH_SPACING, kitFaces, kitFile, kitFileStyle, kitPalettes, STAGE_KEYS } from './kit.mjs';
-import { joinStageMarks } from './stage-marks.mjs';
+import { joinStageMarks, openRowNames, openRowPlaces } from './stage-marks.mjs';
 import { watchEdges } from './fading-edges.mjs';
 import { showSteps, showClient, SHOW_BARS } from './show.mjs';
 import { commentStops } from './comment-stops.mjs';
@@ -1060,6 +1060,7 @@ export const ui = `
         : document.querySelector('div#comment-list-' + entry.blockId);
       if (list) list.appendChild(renderPendingCommentItem(entry, base + i));
     });
+    markCommentPlaces(document);
     refreshStrips();
     drafts.keepComments(pendingComments);
   }
@@ -1083,6 +1084,31 @@ export const ui = `
     else block.appendChild(list);
     return list;
   }
+
+  // --- a comment on a named round's stage leads to what it is on ---
+
+  /** Makes the name of each listed comment on an element of a kit stage a press that goes to that
+   * element, opening the closed row and the tab it is in. One whose place is lost leads nowhere. */
+  function markCommentPlaces(root) {
+    qsa('.comment-item[data-anchor-kind="dom"][data-anchor-ref]', root).forEach(function (item) {
+      var label = item.querySelector('.comment-anchor');
+      var block = item.closest('.html-block');
+      if (!label || label.classList.contains('comment-lost') || !block || !block.querySelector('iframe.html-stage[data-kit]')) return;
+      label.setAttribute('role', 'button');
+      label.setAttribute('tabindex', '0');
+      label.setAttribute('title', 'Show what this is on');
+    });
+  }
+  function goToComment(ev) {
+    var label = ev.target && ev.target.closest ? ev.target.closest('.comment-anchor[role="button"]') : null;
+    if (!label || (ev.type === 'keydown' && ev.key !== 'Enter' && ev.key !== ' ')) return;
+    if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    ev.preventDefault();
+    var item = label.closest('.comment-item');
+    pictures.reach(item.getAttribute('data-block-id'), item.getAttribute('data-anchor-ref'), true);
+  }
+  document.addEventListener('click', goToComment);
+  document.addEventListener('keydown', goToComment);
 
   /** Page-scoped 'dom' pins for one block section. ADR.md entry 28 narrowed what
    * can reach here: a code block's own <pre> used to be full of anchorable lines,
@@ -1386,6 +1412,7 @@ export const ui = `
     frame.__cbStageWhole = false;
     tellStageFit(frame);
     if (frame.hasAttribute('data-kit')) postToStage(frame, { type: 'kit', faces: KIT_FACES });
+    if (openRows[blockId] && stageMarksOf(blockId)) postToStage(frame, openRowPlaces(stageMarksOf(blockId), openRows[blockId]));
     pictures.heard(frame);
     if (layer) requestStagePositions(frame, blockId, layer);
   }
@@ -1407,6 +1434,18 @@ export const ui = `
     if (!joined) return;
     frame.__cbStageParts = joined;
     window.dispatchEvent(new CustomEvent('cb-stage-parts', { detail: { frame: frame, parts: joined.parts, steps: joined.steps } }));
+  }
+
+  // The closed rows and tabs the reader opened in each stage, by its block's id and by their
+  // names, for the document a push puts there instead. A comment in one moves with it.
+  var openRows = {};
+  var openRowNames = ${openRowNames.toString()};
+  var openRowPlaces = ${openRowPlaces.toString()};
+  function handleStageRows(data, frame, blockId) {
+    var names = openRowNames(stageMarksOf(blockId), data);
+    if (!names) return;
+    openRows[blockId] = names;
+    relocateStagePins(frame);
   }
 
   // Only the frame the reader's focus is in can be the one a key was pressed in.
@@ -2558,6 +2597,7 @@ export const ui = `
     }
     if (data.type === 'height') { handleStageHeight(data, frame); return; }
     if (data.type === 'parts') { handleStageParts(data, frame, blockId); return; }
+    if (data.type === 'rows') { handleStageRows(data, frame, blockId); return; }
     if (data.type === 'key') { handleStageKey(data, frame); return; }
     if (data.type === 'mermaid') {
       // A stage asking this page to draw its diagrams -- the archive half of
@@ -3967,7 +4007,28 @@ export const ui = `
   function markStripViewing(strip) {
     strip.classList.add('strip-viewing');
     strip.setAttribute('tabindex', '-1');
+    var row = stripRow(strip);
+    if (row && stripView(strip).open) row.open = true;
   }
+
+  /** The closed row a landing's strip stands in, or null for a strip drawn as itself. */
+  function stripRow(strip) { return strip.querySelector('details.strip-fold'); }
+
+  function openStripRow(strip, on) {
+    var row = stripRow(strip);
+    if (!row) return null;
+    var was = !!row.open;
+    row.open = on;
+    return was;
+  }
+
+  // Not what Show and a save open for themselves, which each puts back.
+  document.addEventListener('toggle', function (ev) {
+    var row = ev.target;
+    if (!row.classList || !row.classList.contains('strip-fold') || row.classList.contains('strip-before-measuring') || show.on()) return;
+    stripView(row.closest('.strip-block')).open = row.open;
+    groundStripBars();
+  }, true);
 
   function drawStrip(strip, counts) {
     var shots = qsa('.strip-shot', strip);
@@ -4082,7 +4143,8 @@ export const ui = `
 
   function stripViewerAt(el) {
     var strip = el && el.closest ? el.closest('.strip-viewing') : null;
-    return strip || null;
+    var row = strip && stripRow(strip);
+    return row && !row.open ? null : strip;
   }
 
   document.addEventListener('click', function (ev) {
@@ -4111,6 +4173,7 @@ export const ui = `
       count: function (el) { return qsa('.strip-shot', el).length; },
       at: function (el) { return stripView(el).at; },
       show: showStripShot,
+      open: openStripRow,
     },
     comments: { on: function () { return commentMode; }, set: setCommentMode },
     left: function () { outline.placed(); readRecast(); },
@@ -4171,6 +4234,7 @@ export const ui = `
   function wireRoot(root) {
 
   qsa('.strip-block', root).forEach(markStripViewing);
+  markCommentPlaces(root);
 
   qsa('.choice-single', root).forEach(function (btn) {
     if (selections[btn.getAttribute('data-question-id')] === btn.getAttribute('data-choice')) btn.classList.add('selected');
@@ -4870,6 +4934,7 @@ export const ui = `
     qsa('[draggable], [tabindex], [aria-disabled]', copy).forEach(function (el) {
       el.removeAttribute('draggable');
       el.removeAttribute('tabindex');
+      if (el.classList.contains('comment-anchor')) { el.removeAttribute('role'); el.removeAttribute('title'); }
       el.removeAttribute('aria-disabled');
     });
     stripActiveAttributes(copy);
@@ -4978,8 +5043,8 @@ export const ui = `
   // viewer hides every screen but one, and a hidden stage has no width to
   // report or print at, so its screens are laid out unseen while the file is
   // made ('.strip-measuring'). A Before the reader left closed lays nothing
-  // out either, so it is opened unseen for as long ('.strip-before-measuring'),
-  // and closed again after unless the reader opened it meanwhile, which takes
+  // out either, nor does a strip that stands as a closed row, so each is opened unseen for as
+  // long ('.strip-before-measuring'), and closed again after unless the reader opened it meanwhile, which takes
   // the mark off it.
   async function downloadRound(section) {
     var n = Number(section.getAttribute('data-round'));
@@ -4989,7 +5054,7 @@ export const ui = `
       return;
     }
     var strips = qsa('.strip-viewing', section);
-    var closed = qsa('details.strip-before:not([open])', section);
+    var closed = qsa('details.strip-before:not([open]), details.strip-fold:not([open])', section);
     strips.forEach(function (strip) { strip.classList.add('strip-measuring'); });
     closed.forEach(function (before) { before.classList.add('strip-before-measuring'); before.open = true; });
     try {
@@ -6652,7 +6717,10 @@ export const ui = `
     },
     ask: askPage,
     strip: showStripShot,
-    unfold: function (el) { if (el.classList.contains('folded')) setFoldState(el, false); },
+    unfold: function (el) {
+      if (el.classList.contains('folded')) setFoldState(el, false);
+      openStripRow(el, true);
+    },
     tell: function (frame, message) {
       if (!isWiredStage(frame)) return false;
       postToStage(frame, message);
@@ -6808,7 +6876,8 @@ export const ui = `
    * block that is no stage is one part under its title, and a stage names its own, which it
    * reports ('cb-stage-parts') once it has laid itself out. On a page that asks, a part on
    * another step than the one on screen stands nowhere: 'show' goes to its step, and opens a
-   * closed row. */
+   * closed row. One of a named round that is or sits in a closed row or a tab is opened by
+   * 'open', which goes there too. */
   function partSpots() {
     var section = roundSectionEl(currentRound);
     var step = section && askPage.asks(section) ? (section.classList.contains('asks-lead') ? null : section.querySelector('.ask-question.is-asked')) : undefined;
@@ -6825,11 +6894,17 @@ export const ui = `
       var frame = b.kind === 'html' ? el.querySelector('iframe.html-stage') : null;
       if (frame) {
         var top = frame.getBoundingClientRect().top;
-        (frame.__cbStageParts ? frame.__cbStageParts.parts : []).forEach(function (p) { spots.push({ name: p.name, top: top + p.top }); });
+        var stored = stageMarksOf(b.id);
+        (frame.__cbStageParts ? frame.__cbStageParts.parts : []).forEach(function (p, i) {
+          var spot = { name: p.name, top: top + p.top };
+          if (stored.parts[i].shut && frame.hasAttribute('data-kit')) spot.open = function () { pictures.reach(b.id, stored.parts[i].ref, false); };
+          spots.push(spot);
+        });
       } else if (b.kind !== 'html' && b.title) {
-        var spot = { name: b.title, top: el.getBoundingClientRect().top };
-        if (el.querySelector('.lead-more:not([open])')) spot.show = function () { askPage.reveal(el); };
-        spots.push(spot);
+        var at = { name: b.title, top: el.getBoundingClientRect().top };
+        if (b.kind === 'strip' && stripRow(el)) at.open = function () { pictures.land(b.id, 0); };
+        if (el.querySelector('.lead-more:not([open])')) at.show = function () { askPage.reveal(el); };
+        spots.push(at);
       }
     });
     return spots;

@@ -22,6 +22,7 @@ import path from 'node:path';
 import { sessionToken } from '../src/secret.mjs';
 import { readBoard } from '../src/store.mjs';
 import { runMain, waitFor } from './support.mjs';
+import { rowsLanding } from './fixtures/kit-pages.mjs';
 import { copyArchive, guardRun, openPhone, openTab, postJson, pressKey, requireChrome, row, startScratchDaemon, withChrome } from './browser-support.mjs';
 
 guardRun('browser-check-outline', { deadlineMs: 300000 });
@@ -299,6 +300,36 @@ async function main() {
           await tab.until(`(document.querySelector('.outline-part.is-on') || {}).textContent === 'The checklist'`, 'the last part marked');
         } finally { await tab.close(); }
       });
+
+      await postJson(`${origin}/api/mission/ROWS`, { title: 'A shelf in rows', state: 'working' }, daemon.secret);
+      const rows = (await postJson(`${origin}/api/board`, { title: 'Shelf: landing brief', mission: 'ROWS', fresh: true, blocks: rowsLanding().map(({ id: _id, ...b }, i) => (i ? b : { ...b, page: 'landing' })) }, daemon.secret)).boardId;
+      for (const view of [{ width: 1288, height: 900, theme: 'light' }, { width: 390, height: 844, theme: 'dark' }]) {
+        await row(`at ${view.width} a press on a closed row's part, on a strip's and on a picture in a tab opens it and brings it under the header`, async note => {
+          const tab = await open(`${origin}/b/${rows}`, view);
+          try {
+            await tab.until(`[].every.call(document.querySelectorAll('.bare.html-block iframe[data-kit]'), function (f) { return !!f.__cbStageParts; })`, 'the stages');
+            const tall = () => tab.evalPage(`document.documentElement.scrollHeight`);
+            const stands = sel => tab.evalPage(`(function () { ${sel === 'hood' ? `var f = document.querySelectorAll('.bare.html-block iframe[data-kit]')[2]; var top = f.getBoundingClientRect().top + f.__cbStageParts.parts[0].top;` : `var top = document.querySelector('.strip-fold').getBoundingClientRect().top;`} return { top: top, head: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--head-clear')), row: document.querySelector('.strip-fold').open }; })()`);
+            for (const [sel, name, grows] of [['hood', '.outline-part[data-outline-part="Under the hood"]', 200], ['strip', '.outline-part[data-outline-part="Pictures"]', 100]]) {
+              const was = await tall();
+              await tab.evalPage(`document.querySelector(${JSON.stringify(name)}).click()`);
+              await waitFor(async () => (await tall()) > was + grows, { timeoutMs: 8000, what: `${sel} opening` });
+              await tab.quiet();
+              await tab.quiet();
+              const m = await stands(sel);
+              note(`${sel} at ${Math.round(m.top)}px, the header clears ${m.head}px`);
+              assert.ok(Math.abs(m.top - m.head) <= 14, `${sel} stands at ${m.top}px, not ${m.head}px`);
+              if (sel === 'strip') assert.equal(m.row, true);
+            }
+            await tab.evalPage(`[].find.call(document.querySelectorAll('.outline-picture'), function (a) { return a.textContent.indexOf('A refusal') === 0; }).click()`);
+            await tab.quiet();
+            await tab.quiet();
+            await keep(tab, `rows-picture-${view.width}`);
+            const at = await tab.evalPage(`(function () { var f = document.querySelectorAll('.bare.html-block iframe[data-kit]')[2]; return { top: f.getBoundingClientRect().top, hood: f.__cbStageParts.parts[0] }; })()`);
+            assert.ok(at.top + at.hood.top < 60 && at.top + at.hood.top + at.hood.height > 200, `the row stands from ${at.top + at.hood.top}px, ${at.hood.height}px tall`);
+          } finally { await tab.close(); }
+        });
+      }
 
       const pics = await seedPictures(origin, daemon.secret);
       for (const view of [{ width: 1288, height: 900, theme: 'light' }, { width: 390, height: 844, theme: 'dark' }]) {

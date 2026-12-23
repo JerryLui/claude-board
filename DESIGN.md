@@ -373,7 +373,8 @@ box and relying on the lens alone, and clipping under a fade the way prose folds
 in-page links, keyboard focus and fixed footers inside the mock unless each gets its own handling.
 Top-level stages fold too, one rule for every card; a variant option keeps its clip with no bar,
 since a click on its card picks it. Where there is no card there is no fold: a named round's stage
-and a strip's screen are drawn whole at any height, so the page has one scroll (entries 171, 163),
+and a strip's screen are drawn whole at any height, so the page has one scroll (entries 171, 163;
+what a landing does not open on is a closed row its builder names, never a cut by height, entry 184),
 and a mock beside its question fills the pane and scrolls inside it, the question staying in view
 (entry 174). Four rules came out of a red-team round, each against a mock that sizes itself from its
 own frame:

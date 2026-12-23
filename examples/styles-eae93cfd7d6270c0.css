@@ -599,6 +599,28 @@ body.readonly .round-download, body.readonly [data-fs="download"] { display: non
 /* it stands on whatever the page draws there, the dark band included, and in the air over its words */
 .bare-tools .comment-btn { position: relative; min-height: 28px; background: var(--panel); }
 @container (max-width: 719.98px) { .bare-tools { top: 4px; } .bare-tools .comment-btn::before { content: ""; position: absolute; inset: -8px 0; } }
+/* a landing's strip after its merge question: the kit's closed row (src/kit.mjs's 'row'), in the
+   run of rows its neighbours draw in their stages */
+.round-named > .bare.strip-shut:not(.fs-on) { margin-block: 0 8px; }
+.round-named > .question-block ~ .html-block > .comment-list:empty { margin: 0; }
+/* a pin on a stage's first row stands half over its edge; the frame never scrolls */
+.round-named > .question-block ~ .html-block > .stage-wrap > .pin-layer { overflow: visible; }
+.strip-fold { border-radius: 14px; background: var(--panel); }
+.strip-fold > summary { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 12px 20px 12px 18px; border-radius: 14px; box-sizing: border-box;
+  font-size: 16px; font-weight: 600; line-height: 1.4; color: var(--ink); cursor: pointer; list-style: none; }
+.strip-fold > summary::-webkit-details-marker { display: none; }
+.strip-fold > summary::before { content: ""; flex: none; width: 7px; height: 7px; margin: 0 6.5px 0 3px; border-right: 1.5px solid var(--accent); border-bottom: 1.5px solid var(--accent); transform: rotate(-45deg); transition: transform var(--dur) var(--ease); }
+.strip-fold[open] > summary::before { transform: rotate(45deg); }
+.strip-fold > summary small { flex: none; max-width: 45%; margin-left: auto; text-align: right; font-size: 15px; font-weight: 400; color: var(--muted); }
+.strip-fold > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.strip-fold > :not(summary) { margin-inline: 22px; }
+.strip-fold > :last-child { padding-bottom: 22px; }
+.strip-fold .strip-bar { margin-bottom: var(--space-2); }
+.strip-over .strip-fold .strip-bar { background: var(--panel); box-shadow: 0 calc(-1 * var(--space-6)) 0 var(--panel); }
+.strip-fold.strip-before-measuring { position: relative; }
+.strip-fold.strip-before-measuring > :not(summary) { position: absolute; left: 0; right: 0; height: 0; padding: 0; overflow: hidden; visibility: hidden; }
+.strip-fold.strip-before-measuring > summary::before { transform: rotate(-45deg); }
+@container (max-width: 719.98px) { .strip-fold > summary { padding-inline: 14px; } .strip-fold > :not(summary) { margin-inline: 16px; } }
 .round-named .round-end .line { visibility: hidden; }
 body[data-round-page]::before { position: absolute; height: 560px; }
 body[data-round-page="go"]::before { background: radial-gradient(900px 460px at 14% -8%, var(--go-glow), transparent 72%); }
@@ -976,6 +998,9 @@ body[data-round-page="landing"]::before { background: radial-gradient(900px 460p
 .comment-item.comment-pending { border-style: dashed; border-color: var(--accent); border-left-color: var(--accent); padding-right: 30px; }
 .comment-item .comment-anchor { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; margin-right: 8px; }
 .comment-item .comment-lost { color: var(--critical); }
+.comment-anchor[role="button"] { cursor: pointer; }
+.comment-anchor[role="button"]:hover { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.comment-anchor[role="button"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
 /* the "x" on a queued comment's own
    list entry -- removes that one entry, its hollow pin, and (src/ui.mjs's
    refreshPendingCommentItems) renumbers whatever queued comments are left so
@@ -3270,10 +3295,16 @@ body.showing .round.round-current { position: fixed; z-index: 1; inset: var(--sh
 .round .show-cur.block:not(.html-block) { padding: 20px var(--page-gutter) 28px; }
 .show-cur.bare > .card-head > .card-title { font-size: 34px; }
 .show-cur .strip-shot-title { font-size: 20px; }
+.show-cur .strip-fold { background: none; }
+.show-cur .strip-fold > summary { min-height: 0; margin-bottom: 8px; padding: 0; font-size: 34px; line-height: 1.2; letter-spacing: -0.022em; pointer-events: none; }
+.show-cur .strip-fold > summary::before { display: none; }
+.show-cur .strip-fold > summary small { letter-spacing: 0; }
+.show-cur .strip-fold > :not(summary) { margin-inline: 0; }
+.show-cur .strip-over .strip-bar { background: var(--bg); }
 /* the strip's bar sticks on the board's flat colour, which shows as a box over the page's light */
 body.showing:has(.show-cur.strip-block)::before { background: none; }
 .show-cur.strip-block .strip-bar { top: -20px; }
-@container (max-width: 719.98px) { .round .show-cur.block:not(.html-block) { padding-inline: 20px; } .show-cur.bare > .card-head > .card-title { font-size: 28px; } }
+@container (max-width: 719.98px) { .round .show-cur.block:not(.html-block) { padding-inline: 20px; } .show-cur.bare > .card-head > .card-title, .show-cur .strip-fold > summary { font-size: 28px; } }
 @keyframes show-in { from { opacity: 0; } }
 .show-names { position: fixed; z-index: 2; top: env(safe-area-inset-top, 0px); left: 0; right: 0; height: 62px; display: flex; align-items: flex-start; gap: 7px; padding: 8px 28px 0; }
 .show-names button { flex: 1; min-width: 0; min-height: 44px; position: relative; padding: 22px 0 0; border: 0; background: none; font: inherit; font-size: 13.5px;

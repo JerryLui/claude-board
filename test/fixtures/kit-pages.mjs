@@ -115,3 +115,35 @@ export const landingBlocks = () => [
     { title: 'The desk', after: { kind: 'html', html: '<p>The desk</p>' } }] },
   question('land-ask', null, 'Merge the pull request?', ['Merge', 'Needs changes', 'Hold']),
 ];
+
+/** A landing that opens on what needs an answer: the rest stands under its merge question as
+ * closed rows, one of them its strip, and the parts of Under the hood behind tabs. */
+export const rowsLanding = () => [
+  html('open-top', 'The result', `<header class="hero" data-part="Top" data-bit="The result"><div><p class="kind">Landing</p><h1>A lost book no longer blocks the shelf</h1><p class="lead">It is built the way you agreed, with two changes.</p></div></header>
+<section class="part" data-part="Only you can clear" data-own><div class="own" data-bit="Only you can clear"><h2>What only you can clear</h2><ul><li><b>The release to every branch library</b><p>Your Merge does not start it.</p><em>Its own yes</em></li></ul></div></section>
+<section class="part" data-part="What changed"><div data-bit="What changed"><h2>What changed since you said go</h2><div class="diffs">
+  <details><summary>A book with no label stays on its shelf, so someone has to look at it.</summary><div class="sides"><p><small>You agreed</small>Every lost book is set aside.</p><p><small>What you got</small>One without a label stays.</p></div></details></div></div></section>`),
+  question('open-ask', 'merge', 'Merge with this difference?', ['Merge', 'Needs changes', 'Hold']),
+  html('open-shown', 'What you will see', `<div class="rows">
+<details class="row" data-part="What you will see"><summary>What you will see working <small>3 of 3 shown</small></summary>
+  <div data-bit="What you will see"><ol class="cards"><li><h3>Ana lends from the shelf</h3><p class="result good">It works.</p></li><li><h3>Bo finds the atlas again</h3><p class="result good">It is back within the hour.</p></li><li><h3>An old list is used</h3><p class="result good">It is refused, and says why.</p></li></ol></div></details>
+<details class="row" data-part="What nobody has seen"><summary>What nobody has seen yet <small>1 thing</small></summary>
+  <div data-bit="What nobody has seen"><ul class="picks"><li>The first real count of a branch library.</li></ul></div></details>
+</div>`),
+  { ...pictureStrip(), id: 'open-pictures' },
+  html('open-hood', 'Under the hood', `<div class="rows">
+<details class="row hood" data-part="Under the hood" data-hood><summary>Under the hood <small>1 rule, 1 pull request</small></summary>
+  <div class="tabs">
+    <section data-tab="How it flows"><div data-bit="How it works"><p class="sub">A small check reads the shelf before anyone lends from it.</p>
+      <figure class="graph" aria-label="How a loan works. The check reads the shelf first."><pre class="mermaid">${FLOW}</pre></figure></div></section>
+    <section data-tab="What changes"><div data-bit="What we change"><div class="repos"><div><h4>shelf-service</h4><p>Keeps the shelves</p><ul class="changes"><li class="new"><b>A set-aside list</b></li><li class="changed"><b>The loan rule</b></li></ul></div></div></div>
+      <div data-bit="The pull request"><h3>The pull request</h3><figure class="graph" aria-label="A refusal"><pre class="mermaid">graph TD
+  desk[The desk] --> why[The reason]:::changed --> ana[Ana]</pre></figure><pre>${COMMAND}</pre></div></section>
+    <section data-tab="The way back"><div data-bit="The way back"><p id="undo">We undo the merge.</p></div></section>
+  </div></details>
+<details class="row" data-part="Your steps" data-own><summary>Your steps after the merge <small>2 steps</small></summary>
+  <div data-bit="Your steps"><ol class="todo"><li><div><h3>Run the check once</h3></div><pre>${COMMAND}</pre></li><li><div><h3>Approve it</h3></div></li></ol></div></details>
+<details class="row" data-part="The checklist"><summary>The checklist <small>3 lines</small></summary>
+  <div class="text"><ul><li>Every shelf is counted</li><li>The night run is quiet</li><li>The desk was told</li></ul></div></details>
+</div>`),
+];

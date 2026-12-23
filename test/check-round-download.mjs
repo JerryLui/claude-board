@@ -21,7 +21,7 @@ import { buildRoundPushPayload } from '../src/server.mjs';
 import { decisionRows, exportDocument, exportFileName, printScale, stageOwnSource, mockDocument, STAGE_MARGIN_RESET } from '../src/round-export.mjs';
 import { MERMAID_ASSET, MERMAID_SOURCE } from '../src/vendor/mermaid/index.mjs';
 import { parseHTML, StandInEvent } from './dom-stand-in.mjs';
-import { goBlocks, landingBlocks, pictureStrip } from './fixtures/kit-pages.mjs';
+import { goBlocks, landingBlocks, pictureStrip, rowsLanding } from './fixtures/kit-pages.mjs';
 import { kitFile, kitFileStyle, kitPalettes, kitStyle } from '../src/kit.mjs';
 import { interFaces } from '../src/styles.mjs';
 import { check, finish, flush, pageHarness, waitFor } from './support.mjs';
@@ -374,6 +374,22 @@ await check('a landing\'s pictures drawn with the kit are in its file as its sta
   } finally {
     stubs.restore();
   }
+});
+
+await check('a landing\'s closed rows are in its file closed, each part and every screen in them; what stood behind tabs stands one under another, no tab drawn; and the page is left as it was', async () => {
+  const board = namedBoard('landing', rowsLanding());
+  applySubmit(board, { action: 'send', answers: [], comments: [{ blockId: board.blocks.at(-1).id, anchor: { kind: 'dom', ref: '1.1.2.3.1.1', hint: 'We undo the merge.' }, text: 'By whom?' }] }, 1);
+  const { file } = await savedRound(board, 'light');
+  const pages = file.querySelectorAll('.kit-page template[shadowrootmode="open"]');
+  const parts = pages.flatMap(t => t.querySelectorAll('details.row')).map(d => [d.getAttribute('data-part'), d.open]);
+  assert.deepEqual(parts, ['What you will see', 'What nobody has seen', 'Under the hood', 'Your steps', 'The checklist'].map(name => [name, false]));
+  const tabs = pages.flatMap(t => t.querySelectorAll('[data-tab]'));
+  assert.deepEqual([tabs.map(t => t.getAttribute('data-tab')), tabs.filter(t => t.hasAttribute('hidden')).length], [['How it flows', 'What changes', 'The way back'], 0]);
+  assert.equal(file.querySelectorAll('.kit-tabs').length + pages.flatMap(t => t.querySelectorAll('.kit-tabs')).length, 0);
+  const strip = file.querySelector('.strip-fold');
+  assert.deepEqual([strip.open, strip.className, strip.querySelectorAll('.strip-shot').length, strip.querySelectorAll('.kit-page').length], [false, 'strip-fold', 2, 2]);
+  const comment = file.querySelector('.comment-anchor');
+  assert.deepEqual([comment.textContent, comment.hasAttribute('role')], ['#1 · We undo the merge.', false], 'a comment is a record there, no control');
 });
 
 await check('a graph on the page\'s own ground is in a dark file twice, in the page\'s ink for the screen and in the light one for paper, and in a light file once; one the library cannot draw stays as its source', async () => {
