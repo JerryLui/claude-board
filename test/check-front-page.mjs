@@ -277,15 +277,14 @@ async function main() {
       }
     });
 
-    await check('its latest landing by number and brief, and its open question: the one that has waited longest named, how many there are, a Merge opened at its question', async () => {
+    await check('its latest landing by number and brief, and its open question: the one that has waited longest named, how many there are, a Merge\'s round opened at its top', async () => {
       await store('LANDS', { phase: 'landing' });
       const at = pid => ({ session: { pid, procStart: '2026-01-01T10:00:00Z' } });
       const { boardId } = await round('LANDS', 'Loans: landing brief', [{ kind: 'markdown', text: 'Built.' }], at(72001));
       assert.deepEqual(cards(await served('LANDS')), [['landing', 'Landing', `Posted ${TODAY}`, `/b/${boardId}#round:1`]]);
       await round('LANDS', 'Loans: landing brief 2', [asks('Merge?', { action: 'merge' })], { boardId, ...at(72001) });
-      const merge = JSON.parse((await get(`/api/mission/LANDS`)).body).actions[0].question;
       assert.deepEqual(cards(await served('LANDS')), [['landing', 'Landing, second brief', 'Waits on your answer', `/b/${boardId}#round:2`],
-        ['question', 'Open question', 'Loans: landing brief 2', `/b/${boardId}#question:2:${merge}`]]);
+        ['question', 'Open question', 'Loans: landing brief 2', `/b/${boardId}#round:2`]]);
       await round('LANDS', 'Two names to pick', [asks()], { boardId, ...at(72002) });
       assert.deepEqual(cards(await served('LANDS'))[1], ['question', '2 open questions', 'Loans: landing brief 2', `/b/${boardId}#round:2`]);
     });
