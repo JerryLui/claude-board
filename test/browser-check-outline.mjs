@@ -299,6 +299,7 @@ async function main() {
           const topOf = name => tab.evalPage(`(function () { var f = document.querySelector('.round-current iframe.html-stage'); var p = f.__cbStageParts.parts.filter(function (p) { return p.name === ${JSON.stringify(name)}; })[0]; return f.getBoundingClientRect().top + p.top; })()`);
           for (const name of ['Under the hood', 'What happens today']) {
             const m = await press(tab, `.outline-part[data-outline-part="${name}"]`);
+            await atRest(tab);
             const top = await topOf(name);
             note(`${name} at ${Math.round(top)}px`);
             assert.ok(top >= m.head.b - 1 && top < 140, `${name} lands at ${top}px, the header ends at ${m.head.b}px`);
