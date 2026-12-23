@@ -40,7 +40,7 @@ async function paste(el, bytes, type, { settle = true } = {}) {
 
 /** Presses Send and lets whatever it waits on land, answering each submit 200: the
  * bodies posted. */
-async function sendSettled(document) {
+async function sendSettled(document, atPress = () => {}) {
   const original = globalThis.fetch;
   const bodies = [];
   globalThis.fetch = (url, opts) => {
@@ -49,6 +49,7 @@ async function sendSettled(document) {
   };
   try {
     document.getElementById('send-btn').dispatchEvent(new StandInEvent('click'));
+    atPress();
     await flush();
   } finally {
     globalThis.fetch = original;
@@ -112,13 +113,13 @@ await checkAsync('a comment of an image and no words queues, and Send posts it w
   assert.deepEqual(comments[0].images, [asUrl('image/png', PNG)]);
 });
 
-await checkAsync('a Send pressed while a pasted image is still being read waits for it, and posts it on its answer once', async () => {
+await checkAsync('a Send pressed while a pasted image is still being read waits for it, its button saying it is on its way, and posts it on its answer once', async () => {
   const board = createBoard({ title: 'Send mid-read', blocks: [single('Q1: ship it?')] });
   const [q1] = board.blocks.map(b => b.id);
   const { document } = loadBoardWithEventSource(renderBoardPage(board));
   answerSingle(document.querySelector(`.question-block[data-block-id="${q1}"]`), 'Yes');
   await paste(document.querySelector(`textarea[data-note-for="${q1}"]`), PNG, 'image/png', { settle: false });
-  const bodies = await sendSettled(document);
+  const bodies = await sendSettled(document, () => assert.equal(document.getElementById('send-btn').textContent, 'Sending…'));
   assert.equal(bodies.length, 1);
   assert.deepEqual(bodies[0].answers[0].images, [asUrl('image/png', PNG)]);
 });
@@ -132,7 +133,7 @@ await checkAsync('a Send pressed while a pasted image is still being read does n
   document.querySelector(`textarea[data-note-for="${q1}"]`).dispatchEvent(new StandInEvent('paste', { clipboardData: { files: [unreadable] } }));
   assert.deepEqual(await sendSettled(document), []);
   assert.equal(document.querySelector('p.image-refusal').textContent, 'gone.png could not be loaded. Nothing was sent; your answers are kept.');
-  assert.equal(document.getElementById('send-btn').disabled, false);
+  assert.deepEqual([document.getElementById('send-btn').textContent, document.getElementById('send-btn').disabled], ['Send 1 of 1', false]);
 });
 
 await checkAsync('a comment added while its pasted image is still being read keeps the image', async () => {

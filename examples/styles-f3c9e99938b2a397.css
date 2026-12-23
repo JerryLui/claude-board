@@ -439,7 +439,7 @@ body.readonly input, body.readonly textarea, body.readonly button.card-choice { 
    every round section and would otherwise still submit the open round from a
    page that is not it. Same two-rule idiom body.readonly uses just above, for
    the same reason (QUIRKS.md "Readonly is locked twice"). */
-body.sent-page .send-bar { display: none; }
+body.sent-page:not(.way-out-says) .send-bar { display: none; }
 body.sent-page input, body.sent-page textarea, body.sent-page button.card-choice { pointer-events: none; opacity: 0.7; }
 /* ADR 101: and the whole-block comment control goes with them. commentArea
    (src/render.mjs) has always rendered a sent block's compose form disabled --
@@ -1579,7 +1579,8 @@ body.readonly:not(.page-board) .board-shell { padding-bottom: var(--space-6); }
   border-radius: var(--r-md); padding: 11px 20px; font: inherit; font-size: 13.5px; font-weight: 600;
   transition: border-color var(--dur) var(--ease), color var(--dur) var(--ease), background var(--dur) var(--ease); }
 .btn-discuss:hover:not(:disabled) { border-color: var(--hairline-2); background: var(--panel-3); color: var(--ink); }
-.btn-send:disabled, .btn-discuss:disabled { opacity: 0.5; box-shadow: none; }
+.btn-send:disabled:not(.says), .btn-discuss:disabled:not(.says) { opacity: 0.5; }
+.btn-send:disabled, .btn-discuss:disabled { box-shadow: none; }
 .send-status { color: var(--muted); font-size: 12.5px; align-self: center; margin-right: auto; }
 
 /* the home views (src/indexpage.mjs): Flow and Boards, each under the one top
@@ -3089,7 +3090,7 @@ body[data-round-page] .corner-more, body[data-round-page] .corner-round { displa
 .ask-move[hidden] { display: none; }
 .ask-move:is([data-ask-move="1"], .ask-send) { color: var(--accent-ink); background: var(--accent); }
 .ask-move:hover:not(:disabled) { filter: brightness(1.08); }
-.ask-move:disabled { opacity: 0.45; }
+.ask-move:disabled:not(.says) { opacity: 0.45; }
 .ask-send.warn { color: var(--warning-ink); background: var(--warning-soft); box-shadow: inset 0 0 0 1px var(--warning-border-strong); }
 .ask-lead-foot { display: none; margin-top: 0; }
 .ask-lead-foot .ask-move { flex: none; }
@@ -3138,8 +3139,8 @@ body.asks-page .round-chips, body.asks-page .round-end, body.asks-page .ask-ques
 
 body.asks-page:not(.page-board) .send-bar { display: flex; top: 0; bottom: auto; width: 100%; max-width: none; margin: 0; padding: 4px 0 20px; background: linear-gradient(to bottom, var(--bg) calc(100% - 14px), var(--bg-fade-0)); }
 body.asks-page .send-bar::before { content: none; }
-/* on a sent round and in an archive the bar holds the way between the questions alone */
-body.asks-page.sent-page .send-bar .btn-send, body.asks-page.sent-page .send-bar .btn-discuss, body.asks-page.sent-page .send-bar .questions-left-pill,
+/* on a sent round, once its pressed button has said so, and in an archive the bar holds the way between the questions alone */
+body.asks-page.sent-page:not(.way-out-says) .send-bar .btn-send, body.asks-page.sent-page:not(.way-out-says) .send-bar .btn-discuss, body.asks-page.sent-page .send-bar .questions-left-pill,
 body.asks-page.readonly .send-bar .btn-send, body.asks-page.readonly .send-bar .btn-discuss, body.asks-page.readonly .send-bar .questions-left-pill,
 body.asks-page.readonly .send-bar .send-status, body.asks-page .send-bar .round-countdown { display: none; }
 body.asks-page .ask-steps { display: flex; flex: 1 1 0; gap: 7px; min-width: 0; padding: 3px; overflow-x: auto; scrollbar-width: none; }
@@ -3153,7 +3154,7 @@ body.asks-page .ask-steps { display: flex; flex: 1 1 0; gap: 7px; min-width: 0; 
 .ask-step.is-done > b::before { content: "\2713  "; }
 .ask-step[aria-current] { color: var(--bg); background: var(--ink); }
 body.asks-page .send-bar :is(.btn-send, .btn-discuss) { min-height: 40px; padding: 0 18px; border-radius: 11px; font-size: 15px; box-shadow: none; white-space: nowrap; }
-body.asks-page .btn-send:not(.warn, .all-answered) { color: var(--ink); background: var(--panel-3); }
+body.asks-page .btn-send:not(.warn, .all-answered, .says) { color: var(--ink); background: var(--panel-3); }
 body.asks-page .send-bar .notice { top: 100%; bottom: auto; margin: 6px 0 0; }
 
 body.asks-page:not(.page-board) .blocks { flex: 1; box-sizing: border-box; width: 100%; max-width: none; min-height: 0; }

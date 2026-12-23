@@ -25,6 +25,9 @@
 - **A round of questions shows one at a time (ADR 174)**, its pictures beside it by name, under a bar
   with a step per question and Send. Older rounds read the same way. A question takes `today`, an
   html block of how the thing asked about looks now.
+- **Send says on the button you pressed that it is sending, then that it went, or that it did not**, with the reason
+  in the bar and all you picked and wrote kept. It was a small grey line beside a dimmed "Send 1 of 1", and on a go page
+  or a landing the bar went away without a word. A note alone answers a round's only question, so one press sends it.
 - **Send at the foot of the last question, and a part read first that reads as a page (ADR 185)**: the
   last question's button is the bar's Send, no longer a Next that takes no press. What stands before
   the questions opens on a large heading and one line, shows its drawings at the page's width with
