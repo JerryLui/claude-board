@@ -3466,7 +3466,7 @@ Whatever points into a closed row or a tab not picked opens it and then goes the
 outline, a picture's name or address, an in-page link, and a press on a comment's name in the list
 under its stage. A pin on something closed stands on the row or the tab
 that holds it. What the reader opened stays open through a push that leaves the page as it was; one that
-changes the page brings it closed. A graph is drawn once it has a width.
+changes the page brings it as it was sent. A graph is drawn once it has a width.
 
 A landing's `strip` that stands after its merge question (`action: 'merge'`) is drawn as a closed row
 too, with its title and its number of screens; nothing in what is posted or stored says so. One before
@@ -3542,8 +3542,8 @@ page's markup. A go page or a landing keeps its questions in its flow.
     open at the page's width. A diagram's text is 14.5px at the least, so a wide one scrolls.
   - A numbered list in the first block, and any list under a heading, a title or an all-bold line that
     starts with Decided, Settled, Fixes, Fixed or Defaults, or says "taken for you", "fixes taken", "veto",
-    "unless you" or "comment to", is drawn as numbered lines: what holds unless the reader objects is
-    never in a closed row.
+    "unless you" or "comment to", is drawn as numbered lines. A text that says one of the last three under
+    any other title stays open where it stands, under that title.
   - Every other `markdown` with a name and every `code` with a title or a path is a closed row: the
     name, its points or lines counted at the right, its `status`. A text with no name stays open.
   - The blocks keep their order, and no text is cut under Show the rest. A name in the outline and
