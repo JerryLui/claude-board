@@ -352,12 +352,12 @@ async function main() {
         }
       });
 
-      await check('a mission\'s ask opens its Fire or Merge question, else the round it waits on, and nothing once that round is sent', async () => {
+      await check('a mission\'s ask opens the round it waits on, never its Merge question, and nothing once that round is sent', async () => {
         await liveMission('MERGE_ASK');
         const { boardId, round, questionId } = await actionRound('MERGE_ASK', 'merge', ['Merge both', 'Hold']);
         const plain = await mission('NEEDS_ONE');
         assert.deepEqual([facts.askHref(await mission('MERGE_ASK')), facts.askHref(plain)],
-          [`/b/${boardId}#question:${round}:${questionId}`, `/b/${plain.waiting.board}#round:1`]);
+          [`/b/${boardId}#round:${round}`, `/b/${plain.waiting.board}#round:1`]);
         assert.equal((await post(`/api/board/${boardId}/submit`, { round, answers: [{ id: questionId, status: 'answered', choice: 'Hold', note: '' }] })).status, 200);
         assert.equal(facts.askHref(await mission('MERGE_ASK')), '');
       });

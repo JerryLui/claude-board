@@ -3323,6 +3323,8 @@ body.asks-page .round-asks > .lead-open { margin-top: -2px; }
 body.asks-page .round-asks > :is(.lead-decided, .lead-text) { margin-top: 18px; }
 .asks-page .lead-open > .card-head { margin-bottom: 8px; }
 .asks-page .lead-part .md-content { font-size: 15.5px; line-height: 1.55; }
+/* on the page's own ground a sent round's dimming would take its code under 4.5:1 */
+.asks-page .round-history .lead-part .md-content { opacity: 1; }
 .asks-page .lead-part .md-content > p, .asks-page .lead-part .md-content > ul:not(.lead-points), .asks-page .lead-part .md-content > ol:not(.lead-points), .asks-page .lead-part .md-content > blockquote { max-width: 78ch; }
 .asks-page .lead-part .md-content > .lead-line { max-width: 62ch; font-size: 17px; line-height: 1.5; color: var(--ink-2); }
 .asks-page .lead-decided > .card-head > .card-title, .asks-page .lead-drawing > .card-head > .card-title,

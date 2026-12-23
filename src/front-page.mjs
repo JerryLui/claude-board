@@ -147,7 +147,7 @@ function cardsPart({ view, pages, graph, nowMs }) {
   const open = view.retired || view.view === 'released' ? [] : pages.rounds.filter(r => r.owed);
   if (open.length) {
     const [{ board, n, title }] = open;
-    cards.push(card('question', missionFacts.askHref({ actions: view.actions, waiting: { board, round: n } }),
+    cards.push(card('question', missionFacts.askHref({ waiting: { board, round: n } }),
       open.length === 1 ? 'Open question' : `${open.length} open questions`, title || `Round ${n}`));
   }
   return cards.length ? `<div class="front-cards">${cards.join('')}</div>` : '';

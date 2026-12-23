@@ -444,9 +444,10 @@ An amend into the open round stores them the same way.
 
 **`action`** is `'fire'` or `'merge'`, on a `single` question only, and absent on one that carries
 none: the question's yes is option 0, and while its round, its board's newest, waits on an
-answer, the mission whose board it is links to that question from Flow and its front page:
-`/b/<id>#question:<round>:<question id>`, which the round page resolves by flipping to that
-round and putting that question on screen with the focus, so the merge is answered on the brief. A `fire` question answered yes, from the
+answer, the mission whose board it is links to that round from Flow and its front page, as to any
+round it waits on: `/b/<id>#round:<n>`, which opens the page at its top, never at the question, so
+it is read before it is answered. (`/b/<id>#question:<round>:<question id>` opens a round with that
+question on screen and the focus on it.) A `fire` question answered yes, from the
 page or a relay, records `fire` on the mission (the submit route below), unless its
 round carries a note or a comment. Any other
 value, or an `action` on another widget, is a 400.
@@ -2082,8 +2083,7 @@ actions: [ { kind, board, round, postedAt, question, choice } ]   // kind: 'fire
 
 one per `single` question carrying an `action`, in a linked board's newest round while it still
 wants its answer as `needs-you` reads it: `board` the board id, `round` the round's number, `postedAt` its posting time,
-`question` the question block's id, which the Answer button on Flow and the front page opens a
-`merge` at (`#question:<round>:<id>`), and `choice` option 0's label.
+`question` the question block's id, and `choice` option 0's label.
 
 ```
 GET  /api/missions[?all=1][&steps=1]
