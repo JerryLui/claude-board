@@ -95,7 +95,7 @@ Two to four options read best, and every answer carries a free-text note. **Ever
 
 - First a `markdown` block: its `title` says the point in a few words, its first sentence what the reader settles here.
 - Then the drawings, each `mermaid` or `html` with a `title`. A long `flowchart LR` scrolls sideways; use `TB` past about five steps.
-- Then a `markdown` block titled "Decided" with a numbered list, a line per decision.
+- Then a `markdown` block titled "Decided" with a numbered list, a line per decision. What holds unless the reader objects (a default, a fix you took, "comment to veto") is a line there, never a titled block of its own.
 - Then the rest, each `markdown` or `code` block with a `title`: it shows as a closed row under that title. Put nothing in one that an answer depends on.
 
 **`today` is how the thing looks now**: `today: { source: { path } }` or `{ html }` on any question, shown under the name Today and never an option. Send it whenever the options redesign something that exists, in place of a "keep it as it is" option's picture.

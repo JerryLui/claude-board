@@ -95,7 +95,8 @@ export function leadTop(title) {
   return `<div class="lead-top"><p class="lead-eye">Read first</p><h2 class="lead-title">${esc(said.charAt(0).toUpperCase() + said.slice(1))}</h2></div>`;
 }
 
-const DECIDED = /^(decided|settled|taken (for you|as given)|(stated |this round's )?defaults)\b/i;
+// What the reader accepts by saying nothing is decided too, whatever its heading calls it.
+const DECIDED = /^(decided|settled|fixe[sd]|(stated |this round's )?defaults)\b|\b(fixes,? taken|taken (for you|as (given|defaults))|veto(ed)?|unless you|comment to)\b/i;
 
 /** The class a block of the part read first is drawn by, `first` true for the one it opens on:
  * the opening text, what is looked at, the numbered lines, a closed row under the block's name,

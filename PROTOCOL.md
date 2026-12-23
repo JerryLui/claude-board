@@ -3541,7 +3541,9 @@ page's markup. A go page or a landing keeps its questions in its flow.
   - A `mermaid`, `html`, `compare` or `strip` block, and a text holding a diagram or an image, stands
     open at the page's width. A diagram's text is 14.5px at the least, so a wide one scrolls.
   - A numbered list in the first block, and any list under a heading, a title or an all-bold line that
-    starts with Decided, Settled, Taken for you, Taken as given or Defaults, is drawn as numbered lines.
+    starts with Decided, Settled, Fixes, Fixed or Defaults, or says "taken for you", "fixes taken", "veto",
+    "unless you" or "comment to", is drawn as numbered lines: what holds unless the reader objects is
+    never in a closed row.
   - Every other `markdown` with a name and every `code` with a title or a path is a closed row: the
     name, its points or lines counted at the right, its `status`. A text with no name stays open.
   - The blocks keep their order, and no text is cut under Show the rest. A name in the outline and

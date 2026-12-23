@@ -187,6 +187,15 @@ async function main() {
     assert.equal(document.querySelector('.ask-to').textContent, 'To the 2 questions');
   });
 
+  await check('what the reader accepts by saying nothing stands open as numbered lines whatever its title calls it, and a title that only names fixes or a comment is a closed row', () => {
+    const rows = [
+      ['Decided for you, comment to change', 'decided'], ['Fixed in the spec, comment to veto', 'decided'], ['Fixes to the plan', 'decided'], ['Mechanism fixes, taken unless you veto (15)', 'decided'], ['Red-team: 12 findings, each a default (veto in a note)', 'decided'], ['Mechanism fixes taken', 'decided'],
+      ['Review findings and their fixes', 'row'], ['Small fixes: ready to build', 'row'], ['Your comment: the design', 'row'], ['What was not decided', 'row'],
+    ];
+    const document = page(boardOf([NOTE, ...rows.map(([title]) => ({ kind: 'markdown', title, text: '- The borrower pays.\n- One letter.' })), pick('One?')]));
+    assert.deepEqual(leads(document).slice(1).map(([kind, title, said, open]) => [title, kind, said, open]), rows.map(([title, kind]) => [title, kind, kind === 'row' ? '2 points' : 2, kind !== 'row']));
+  });
+
   // Which of the two headings is drawn is measured in Chrome (test/browser-check-question-page.mjs).
   await check('the round\'s own title, its work left out, stands ready over an opening text with no heading, a long text is never cut, and a list or a table it opens on makes no line', () => {
     const heading = document => document.querySelectorAll('.lead-title, .lead-open .card-title').map(h => h.textContent);
