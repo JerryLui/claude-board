@@ -100,13 +100,11 @@ export function makeMissionFacts(outcomes, esc) {
   }
 
   // Where the answer a mission asks for is given: the round opening it goes to
-  // (`pages.opens`), else the one it waits on, at its Fire or Merge question (`actions`) when
-  // it holds one; '' with neither.
+  // (`pages.opens`), else the one it waits on, at the top of its page whatever it asks, a page
+  // being read before it is answered (ADR 183); '' with neither.
   function askHref(m) {
     var at = (m.pages && m.pages.opens) || m.waiting;
-    if (!at) return '';
-    var act = (m.actions || []).filter(function (a) { return a.board === at.board && a.round === at.round; })[0];
-    return '/b/' + at.board + (act ? '#question:' + act.round + ':' + act.question : '#round:' + at.round);
+    return at ? '/b/' + at.board + '#round:' + at.round : '';
   }
 
   return { age: age, hangLine: hangLine, prChip: prChip, stepPrChip: stepPrChip, goneLine: goneLine, rejoinLine: rejoinLine,
