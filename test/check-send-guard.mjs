@@ -58,6 +58,7 @@ import { closeLapsedAwaitedRounds } from '../src/badge.mjs';
 // amend payload rebuilt here would assert a local copy of the rule.
 import { buildRoundPushPayload } from '../src/server.mjs';
 import { StandInEvent } from './dom-stand-in.mjs';
+import { rowsLanding } from './fixtures/kit-pages.mjs';
 import { check, checkAsync, finish, flush, pageHarness } from './support.mjs';
 
 const { loadBoard, loadBoardWithEventSource, openBlocks, answerSingle, deferBlock, withFetchCapture, enableCommentMode } = await pageHarness();
@@ -669,6 +670,22 @@ await checkAsync('Send on the newest page covers that page alone: an earlier ope
   assert.equal(confirmed[0].body.round, 1);
   assert.deepEqual(confirmed[0].body.answers.map(a => [a.id, a.status, a.choice, a.note]),
     [[p1a, 'answered', 'Yes', 'keep this note'], [p1b, 'unanswered', null, '']]);
+});
+
+check('a Send stopped by a comment never added to a landing\'s picture opens the closed row it is in and shows its screen, one before the change too', () => {
+  for (const [screen, holds] of [[1, '.strip-shot[data-shot="2"]'], [0, '.strip-shot[data-shot="1"] .strip-before']]) {
+    const landing = rowsLanding().map(({ id: _id, ...b }, i) => (i ? b : { ...b, page: 'landing' }));
+    const document = loadBoard(renderBoardPage(createBoard({ title: 'Shelf: landing brief', blocks: landing })));
+    answerSingle(openBlocks(document)[0], 'Merge');
+    const row = document.querySelector('.strip-fold');
+    const form = row.querySelector(`${holds} .comment-form`);
+    form.querySelector('input[type=text]').value = 'darker';
+    row.querySelectorAll('.strip-jump')[1 - screen].dispatchEvent(new StandInEvent('click', { bubbles: true }));
+    const calls = withFetchCapture(() => document.getElementById('send-btn').dispatchEvent(new StandInEvent('click')));
+    const shut = [];
+    for (let up = form.parentElement; up; up = up.parentElement) if (up.tagName === 'DETAILS' && !up.open) shut.push(up.className);
+    assert.deepEqual([calls.length, shut, row.querySelector('.strip-shot-current').getAttribute('data-shot'), form.scrollIntoViewCallCount], [0, [], String(screen + 1), 1], holds);
+  }
 });
 
 check('an armed Send does not carry across a page flip: Send on the arriving page runs its own check', () => {

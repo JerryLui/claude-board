@@ -7701,6 +7701,7 @@ export const ui = `
       flaggedBlock.classList.add('flagged');
     }
     askPage.reveal(target);
+    unfoldAround(target);
     if (target.scrollIntoView) target.scrollIntoView({ block: 'center' });
     var asked = sendGuardLabel(outstanding.length, drafts) + (btn === sendBtn || btn.classList.contains('page-send-btn') ? ' — send anyway?' : ' — discuss anyway?');
     sendArmed = { btn: btn, round: n, label: btn.textContent, asked: asked };
@@ -7709,6 +7710,15 @@ export const ui = `
     mirrorSend();
     btn.focus();
     sayInSendBar(n, outstanding.length ? 'jumped to the first unanswered' : 'jumped to the comment not added');
+  }
+
+  /** Opens every closed row 'el' stands in, and turns its strip to the screen that holds it. */
+  function unfoldAround(el) {
+    for (var up = el.parentElement; up; up = up.parentElement) if (up.tagName === 'DETAILS') up.open = true;
+    var shot = el.closest('.strip-shot');
+    var strip = shot && shot.closest('.strip-block');
+    var at = strip ? qsa('.strip-shot', strip).indexOf(shot) : -1;
+    if (at !== -1 && at !== stripView(strip).at) showStripShot(strip, at);
   }
 
   function sendGuardLabel(questions, drafts) {
