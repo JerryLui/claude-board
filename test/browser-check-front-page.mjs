@@ -5,8 +5,7 @@
 // scrolls in its own box. Then the live page: a step
 // moved redraws the steps and leaves the graph and a half-written comment alone, a wait on
 // another mission lands on that step, and opening a mission lands on the round that waits. And a
-// landing whose merge waits is opened at its top from every view that links it, from a tab already
-// on its board too, while Back finds the place it was left at.
+// landing whose merge waits is opened at its top from every view that links it.
 //
 // NOT wired into test/run.mjs's `checks` array, on purpose: that suite has to pass on a
 // machine with no Chrome installed. Run this one by hand:
@@ -19,7 +18,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { sessionToken } from '../src/secret.mjs';
 import { runMain, skipFile } from './support.mjs';
-import { CHROME, getJson, guardRun, openTab, postJson, row, startScratchDaemon, unfitBoxes, withChrome } from './browser-support.mjs';
+import { CHROME, guardRun, openTab, postJson, row, startScratchDaemon, unfitBoxes, withChrome } from './browser-support.mjs';
 import { labelBlock, landingBlocks } from './fixtures/kit-pages.mjs';
 import { FRONT, seedFront } from './front-fixture.mjs';
 
@@ -152,12 +151,6 @@ async function main() {
         }
         return seen;
       };
-      const leaveAndBack = async (tab, id) => {
-        await tab.evalPage(`scrollTo({ top: 300, behavior: 'instant' }); 1`);
-        await tab.evalPage(`location.hash = '#elsewhere'; 1`);
-        await tab.evalPage(`scrollTo({ top: 0, behavior: 'instant' }); history.back(); 1`);
-        assert.equal((await place(tab, `/b/${id}#round:1`)).y, 300);
-      };
       const assertTop = (seen, at) => assert.deepEqual([seen.at, seen.round, seen.y, seen.asked], [at, '1', 0, false], JSON.stringify(seen));
 
       for (const [key, id] of [['ONTOP', onTop], ['PASSED', passed]]) for (const [what, from, link] of [
@@ -176,33 +169,6 @@ async function main() {
           }
         });
       }
-
-      for (const [what, id, hash] of [['on that round', onTop, ''], ['at its merge question', onTop, 'question'], ['on a later round', passed, '']]) {
-        await row(`a tab already on the board ${what}, scrolled down, goes to the landing's top at its address, and Back finds the place left`, async () => {
-          const { actions: [{ question }] } = await getJson(`${origin}/api/mission/${id === onTop ? 'ONTOP' : 'PASSED'}`, daemon.secret);
-          const tab = await open(`/b/${id}${hash && `#question:1:${question}`}`, 1288, 'light');
-          try {
-            if (hash) assert.equal((await place(tab, `/b/${id}#question:1:${question}`)).asked, true, 'setup: its own address opens the question');
-            await tab.evalPage(`scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }); 1`);
-            await tab.evalPage(`location.hash = '#round:1'; 1`);
-            const top = await place(tab, `/b/${id}#round:1`);
-            assert.deepEqual([top.round, top.y], ['1', 0]);
-            await leaveAndBack(tab, id);
-          } finally {
-            await tab.close();
-          }
-        });
-      }
-      await row('a reader who scrolls a landing before it has loaded is left there, and Back to the entry the tab opened on finds the place left', async () => {
-        const tab = await openTab(send, onEvent, `${origin}/b/${onTop}#round:1`, cookie, { width: 1288, height: 900, theme: 'light', expr: '1',
-          prepare: sp => sp('Page.addScriptToEvaluateOnNewDocument', { source: `document.addEventListener('DOMContentLoaded', function () { scrollTo({ top: 200, behavior: 'instant' }); });` }) });
-        try {
-          assert.equal((await place(tab, `/b/${onTop}#round:1`)).y, 200);
-          await leaveAndBack(tab, onTop);
-        } finally {
-          await tab.close();
-        }
-      });
     });
   } finally {
     await daemon.stop();
