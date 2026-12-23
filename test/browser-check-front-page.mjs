@@ -193,9 +193,11 @@ async function main() {
           }
         });
       }
-      await row('Back to the entry a tab opened the landing on finds the place left', async () => {
-        const tab = await open(`/b/${onTop}#round:1`, 1288, 'light');
+      await row('a reader who scrolls a landing before it has loaded is left there, and Back to the entry the tab opened on finds the place left', async () => {
+        const tab = await openTab(send, onEvent, `${origin}/b/${onTop}#round:1`, cookie, { width: 1288, height: 900, theme: 'light', expr: '1',
+          prepare: sp => sp('Page.addScriptToEvaluateOnNewDocument', { source: `document.addEventListener('DOMContentLoaded', function () { scrollTo({ top: 200, behavior: 'instant' }); });` }) });
         try {
+          assert.equal((await place(tab, `/b/${onTop}#round:1`)).y, 200);
           await leaveAndBack(tab, onTop);
         } finally {
           await tab.close();
