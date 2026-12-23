@@ -82,7 +82,7 @@ import {
 // refusal and a daemon refusal always agree. Spliced into the `ui` template
 // literal by value, same discipline as MERMAID_ASSET above.
 import { MAX_IMAGE_BYTES, MAX_SEND_IMAGE_BYTES, megabytes } from './post-limit.mjs';
-import { asksOnPages, makeQuestionPage } from './question-page.mjs';
+import { asksOnPages, makeQuestionPage, toQuestions } from './question-page.mjs';
 import { nameOfRound } from './round-name.mjs';
 import { CAME_FROM_KEY, keepCameFrom } from './came-from.mjs';
 import { makePictureLink, ringForAMoment } from './picture-link.mjs';
@@ -2691,7 +2691,25 @@ export const ui = `
     return true;
   }
 
+  /** A diagram read before the questions is drawn with its text at the page's small text or
+   * larger (src/styles.mjs), so a wide one scrolls: by the keyboard too, its pins with it. */
+  function readableDiagram(preEl, svg) {
+    var section = svg && preEl.closest('.lead-drawing');
+    var box = section && svg.viewBox && svg.viewBox.baseVal;
+    if (!box || !box.width) return;
+    preEl.style.setProperty('--diagram-w', box.width + 'px');
+    if (preEl.scrollWidth <= preEl.clientWidth + 1 || preEl.hasAttribute('tabindex')) return;
+    preEl.setAttribute('tabindex', '0');
+    preEl.setAttribute('role', 'group');
+    preEl.setAttribute('aria-label', 'Diagram, scrolls sideways');
+    var layer = section.querySelector('.pin-layer');
+    if (layer) preEl.addEventListener('scroll', function () {
+      renderMermaidPins(section.getAttribute('data-block-id'), preEl.querySelector('svg'), layer, section);
+    }, { passive: true });
+  }
+
   function wireMermaidBlock(preEl, svg) {
+    readableDiagram(preEl, svg);
     var section = preEl.closest('.mermaid-block');
     if (!section) return;
     var blockId = section.getAttribute('data-block-id');
@@ -4600,7 +4618,7 @@ export const ui = `
   var STAGE_MARGIN_RESET = ${JSON.stringify(STAGE_MARGIN_RESET)};
   // Everything in a round that is a control or a pin rather than what the round
   // said. The round's chip line goes too: the file's own head names the round.
-  var EXPORT_DROP = '.round-chips, .round-end, .comment-btn, .comment-form, .comment-target, .pin-layer, '
+  var EXPORT_DROP = '.round-chips, .lead-top, .round-end, .comment-btn, .comment-form, .comment-target, .pin-layer, '
     + '.pull-out, .stage-fold, .fold-toggle, .btn-defer, .rank-grip, .rank-moves, .question-picks, .note-head, '
     + '.paste-hint, .thumb-remove, .strip-bar, .copy-btn, .ask-tabs, .ask-foot, '
     + 'script, noscript, source, object, embed, base, meta';
@@ -6617,6 +6635,7 @@ export const ui = `
     kept: askKept,
     keep: keepAsk,
     fillRow: fillRow,
+    toQuestions: ${toQuestions.toString()},
   });
 
   // --- one picture, in its place (src/picture-link.mjs) ---
@@ -6780,7 +6799,8 @@ export const ui = `
   /** Where the parts of the round on screen stand, in window coordinates, in page order: a
    * block that is no stage is one part under its title, and a stage names its own, which it
    * reports ('cb-stage-parts') once it has laid itself out. On a page that asks, a part on
-   * another step than the one on screen stands nowhere: 'show' goes to its step. */
+   * another step than the one on screen stands nowhere: 'show' goes to its step, and opens a
+   * closed row. */
   function partSpots() {
     var section = roundSectionEl(currentRound);
     var step = section && askPage.asks(section) ? (section.classList.contains('asks-lead') ? null : section.querySelector('.ask-question.is-asked')) : undefined;
@@ -6798,7 +6818,11 @@ export const ui = `
       if (frame) {
         var top = frame.getBoundingClientRect().top;
         (frame.__cbStageParts ? frame.__cbStageParts.parts : []).forEach(function (p) { spots.push({ name: p.name, top: top + p.top }); });
-      } else if (b.kind !== 'html' && b.title) spots.push({ name: b.title, top: el.getBoundingClientRect().top });
+      } else if (b.kind !== 'html' && b.title) {
+        var spot = { name: b.title, top: el.getBoundingClientRect().top };
+        if (el.querySelector('.lead-more:not([open])')) spot.show = function () { askPage.reveal(el); };
+        spots.push(spot);
+      }
     });
     return spots;
   }
@@ -8639,6 +8663,8 @@ export const ui = `
           var existing = findBlockEl(roundSection, id);
           if (existing) {
             var jumpsScroll = stripJumpsScroll(existing);
+            var row = existing.querySelector('.lead-more[open]') && blockEl.querySelector('.lead-more');
+            if (row) row.setAttribute('open', '');
             var landed = swapKeepingStages(existing, blockEl);
             keepStripJumpInView(landed, jumpsScroll);
             placed.push(landed);

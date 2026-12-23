@@ -47,7 +47,7 @@ import { MAX_IMAGE_BYTES, megabytes } from './post-limit.mjs';
 import { IMAGE_NAME } from './images.mjs';
 import { themeBootScript, themeToggle } from './theme.mjs';
 import { withCopyButtons, COPY_SCRIPT } from './copy.mjs';
-import { ASK_STEPS, asksOnPages, LEAD_FOOT, picturesOf, questionLayout } from './question-page.mjs';
+import { ASK_STEPS, asksOnPages, leadCount, leadFoot, leadRole, leadRow, leadText, leadTop, picturesOf, questionLayout } from './question-page.mjs';
 import { ringForAMoment } from './picture-link.mjs';
 import { boardPages, OUTLINE_BUTTON, outlineBootScript, outlineMarkup, outlineModel, outlineShell, namedMark } from './outline.mjs';
 import { resolveComments, stripDaemonOnly } from './board.mjs';
@@ -599,8 +599,9 @@ function foldParts(source, idSeed) {
  * there is no list here to render it into. `block.anchors` and the heading/list-item
  * `id` attributes stay (they are stored state, and the ids are what
  * test/check-archive-ids.mjs's collision guard is about) — what is gone is the
- * `md` COMMENT anchor kind that used to point at them. */
-function renderMarkdownBlock(block, folds = true) {
+ * `md` COMMENT anchor kind that used to point at them. `dressed` is what the body, its
+ * lifted heading gone, is drawn as. */
+function renderMarkdownBlock(block, folds = true, dressed = html => html) {
   const { titleHtml, lifted } = titleParts(block);
   const head = cardHead(titleHtml, '', statusChip(block.status));
   if (block.error) {
@@ -620,7 +621,7 @@ function renderMarkdownBlock(block, folds = true) {
   return `
 <section class="block markdown-block${fold.itemClass}" data-block-id="${escAttr(block.id)}" data-block-kind="markdown">
   ${head}${cardSummary(block)}
-  <div class="md-content${fold.bodyClass}"${fold.bodyId}>${withCopyButtons(lifted ? lifted.rest : block.html)}</div>${fold.control}
+  <div class="md-content${fold.bodyClass}"${fold.bodyId}>${withCopyButtons(dressed(lifted ? lifted.rest : block.html))}</div>${fold.control}
   ${cardDetails(block)}
 </section>`;
 }
@@ -1156,6 +1157,31 @@ function renderQuestionBlock(block, board, commentsByBlock, historical) {
   ${note}
   ${cardDetails(block)}
 </section>`;
+}
+
+/** Whether `block` is one a round that asks shows before its questions (src/question-page.mjs),
+ * as `{ first }`, `first` true for the one that part opens on; null for any other. */
+function leadsQuestions(block, board) {
+  if (block.kind === 'question' || block.round === undefined) return null;
+  const round = (board.rounds || []).find(r => r.n === block.round);
+  const together = (board.blocks || []).filter(b => b.round === block.round);
+  if (!together.some(b => b.id === block.id) || !asksOnPages(round, together)) return null;
+  return { first: together.find(b => b.kind !== 'question').id === block.id };
+}
+
+/** A block read before the questions, drawn as its `leadRole` says and folded nowhere but in a
+ * closed row that names it. */
+function renderLeadBlock(block, board, commentsByBlock, historical, folds, first) {
+  const role = leadRole(block, first);
+  const as = html => html.replace('<section class="block ', `<section class="block lead-part ${role} `);
+  if (role === 'lead-row') {
+    const { titleHtml, lifted } = titleParts(block);
+    const bare = { ...block, round: undefined, title: undefined, status: undefined, html: lifted ? lifted.rest : block.html };
+    const drawn = block.kind === 'code' ? renderCodeBlock(bare) : renderMarkdownBlock(bare, false);
+    return as(leadRow(drawn, titleHtml || cardTitle(String(block.source?.path).split('/').pop()), leadCount(block), statusChip(block.status)));
+  }
+  if (block.kind === 'markdown') return as(renderMarkdownBlock(block, false, html => leadText(html, { opening: role === 'lead-open', decided: role === 'lead-decided' })));
+  return as(renderBlock({ ...block, round: undefined }, board, commentsByBlock, historical, false, folds));
 }
 
 /** Past this many characters a prompt on a page of its own is set smaller. */
@@ -3832,6 +3858,8 @@ function renderStripBlock(block, board, commentsByBlock, historical, folds = tru
 export function renderBlock(block, board, commentsByBlock, historical = false, fullpage = false, folds = true) {
   const page = roundPageName(board, block.round);
   if (page) return renderNamedBlock(block, board, commentsByBlock, historical, page);
+  const lead = leadsQuestions(block, board);
+  if (lead) return renderLeadBlock(block, board, commentsByBlock, historical, folds, lead.first);
   switch (block.kind) {
     case 'markdown': return renderMarkdownBlock(block);
     case 'question': return renderQuestionBlock(block, board, commentsByBlock, historical);
@@ -3967,9 +3995,10 @@ export function renderRoundSection(board, roundN, commentsByBlock) {
   const roundLabel = fullpage || page ? '' : `
   <div class="round-chips"><div class="round-label">${escHtml(label)}</div>${ROUND_DOWNLOAD_BUTTON}</div>`;
   return `
-<section class="round ${historical ? 'round-history' : 'round-open'}${current ? ' round-current' : ''}${page ? ' round-named' : ''}${asks ? ' round-asks' : ''}${lead ? ' asks-lead' : ''}"${page ? ` data-page="${page}"` : readAs} data-round="${roundN}" data-round-status="${historical ? 'sent' : 'open'}">${roundLabel}
+<section class="round ${historical ? 'round-history' : 'round-open'}${current ? ' round-current' : ''}${page ? ' round-named' : ''}${asks ? ' round-asks' : ''}${lead ? ' asks-lead' : ''}"${page ? ` data-page="${page}"` : readAs} data-round="${roundN}" data-round-status="${historical ? 'sent' : 'open'}">${roundLabel}${asks ? `
+  ${leadTop(title || board.title)}` : ''}
   ${blocksHtml}${asks ? `
-  ${LEAD_FOOT}` : ''}
+  ${leadFoot(questionCount)}` : ''}
   ${endRail}
 </section>`;
 }

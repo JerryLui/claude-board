@@ -1,7 +1,7 @@
 // A round that asks: one question on screen at a time, its pictures beside it, one shown at
-// a time by name. Three parts: what goes on such a page (`asksOnPages`, `picturesOf`, pure),
-// how one question is laid out (`questionLayout`, given the pieces src/render.mjs drew), and
-// `makeQuestionPage`, self-contained and spliced into the page's script by `.toString()`.
+// a time by name. Four parts: what goes on such a page (`asksOnPages`, `picturesOf`, pure),
+// how the part read first is drawn (`leadRole` to `leadFoot`), how one question is laid out
+// (`questionLayout`, given the pieces src/render.mjs drew), and `makeQuestionPage`, self-contained and spliced into the page's script by `.toString()`.
 // Every question and every picture is in the page; the rules that show one are the `.ask-*`
 // ones in src/styles.mjs, all under `body.asks-page`, so a saved round stacks them.
 
@@ -19,14 +19,19 @@ export function asksOnPages(round, blocks) {
 
 const KIND_NAMES = { markdown: 'Text', code: 'Code', mermaid: 'Diagram', html: 'Picture', question: 'Question' };
 
+/** The heading a text opens on, without its marks, or ''. */
+function openingHeading(block) {
+  const heading = /^#{1,6}[ \t]+([^\n]+)/.exec(String(block.text || '').trim());
+  return heading ? heading[1].replace(/[ \t]+#+$/, '').replace(/[*_`]/g, '').trim() : '';
+}
+
 /** What a picture nobody titled is called: a text's opening heading, a file's name, a nested
  * question's prompt, else what it is. */
 function ownName(block) {
   if (block.title) return block.title;
   if (block.kind === 'markdown') {
     const text = String(block.text || '').trim();
-    const heading = /^#{1,6}[ \t]+([^\n]+)/.exec(text);
-    if (heading) return heading[1].replace(/[ \t]+#+$/, '').replace(/[*_`]/g, '').trim() || KIND_NAMES.markdown;
+    if (/^#{1,6}[ \t]+[^\n]/.test(text)) return openingHeading(block) || KIND_NAMES.markdown;
     const image = /^!\[([^\]\n]*)\]\([^)\n]*\)$/.exec(text);
     if (image) return image[1].trim() || KIND_NAMES.html;
   }
@@ -75,8 +80,102 @@ const moveButton = (by, inner, hidden = false) => `<button type="button" class="
  * script moves the two when an amend changes which question is last). */
 const wayOn = (last, sendable) => `${moveButton(1, `Next${NEXT}`, last)}<button type="button" class="ask-move ask-send"${last && sendable ? '' : ' hidden'}>Send</button>`;
 
-/** The way from the round's other blocks to its first question, after the last of them. */
-export const LEAD_FOOT = `<div class="ask-foot ask-lead-foot">${moveButton(1, `To the questions${NEXT}`)}</div>`;
+/** What the button after the part read first says; spliced into the page's script too. */
+export function toQuestions(n) {
+  return n === 1 ? 'To the question' : 'To the ' + n + ' questions';
+}
+
+/** The way from the part read first to the `n` questions, after the last of its blocks. */
+export const leadFoot = n => `<div class="ask-foot ask-lead-foot">${moveButton(1, `<span class="ask-to">${toQuestions(n)}</span>${NEXT}`)}</div>`;
+
+/** The top of the part read first. `title` is the round's, its work left out; it stands in for
+ * a heading only where the block after it has none of its own (src/styles.mjs). */
+export function leadTop(title) {
+  const said = String(title || '').replace(/^[^:]*:\s+(?=\S)/, '');
+  return `<div class="lead-top"><p class="lead-eye">Read first</p><h2 class="lead-title">${esc(said.charAt(0).toUpperCase() + said.slice(1))}</h2></div>`;
+}
+
+const DECIDED = /^(decided|settled|taken (for you|as given)|(stated |this round's )?defaults)\b/i;
+
+/** The class a block of the part read first is drawn by, `first` true for the one it opens on:
+ * the opening text, what is looked at, the numbered lines, a closed row under the block's name,
+ * and `lead-text` for what has no name to close it under. */
+export function leadRole(block, first) {
+  if (['html', 'mermaid', 'compare', 'strip'].includes(block.kind)) return 'lead-drawing';
+  if (block.error) return 'lead-text';
+  if (block.kind === 'markdown') {
+    if (first) return 'lead-open';
+    if (/<img\b|<pre class="mermaid"/.test(block.html || '')) return 'lead-drawing';
+  }
+  const name = block.title || (block.kind === 'code' ? block.source?.path : openingHeading(block));
+  if (!name) return 'lead-text';
+  return DECIDED.test(name) ? 'lead-decided' : 'lead-row';
+}
+
+/** How much a closed row holds, said at its right end; '' for a text that is no list. */
+export function leadCount(block) {
+  const text = String(block.text || '').replace(/\n$/, '');
+  const [n, one] = block.kind === 'code' ? [text.split('\n').length, 'line'] : [(text.match(/^(?:[-*+]|\d+[.)])[ \t]/gm) || []).length, 'point'];
+  return n > 1 || (n && one === 'line') ? `${n} ${one}${n === 1 ? '' : 's'}` : '';
+}
+
+/** The elements `html` is made of at its top level, or null where it does not read as that:
+ * src/markdown.mjs closes what it opens and escapes every other angle bracket. */
+function topLevel(html) {
+  const out = [];
+  let depth = 0;
+  let from = 0;
+  for (const tag of html.matchAll(/<(\/?)([a-z][a-z0-9]*)[^>]*>/g)) {
+    if (tag[1]) depth--;
+    else if (!/^(br|hr|img|input)$/.test(tag[2])) depth++;
+    if (depth < 0) return null;
+    if (depth === 0) { out.push(html.slice(from, tag.index + tag[0].length)); from = tag.index + tag[0].length; }
+  }
+  return depth === 0 && !html.slice(from).trim() ? out : null;
+}
+
+/** A paragraph as its first sentence, the page's one line, and the rest under it. A sentence
+ * ends outside every tag, or with the bold that says it. */
+function firstLine(p) {
+  const inner = p.slice(3, -4);
+  let depth = 0;
+  let end = inner.length;
+  for (const at of inner.matchAll(/<(\/?)[a-z][^>]*>|[.!?](?=(<\/(?:strong|em)>)*\s+(?:<[a-z]+[^>]*>)*["\u201c]?[\p{Lu}\d])/gu)) {
+    if (at[0][0] === '<') { depth += at[1] ? -1 : 1; continue; }
+    const closes = at[2] ? /^(?:<\/(?:strong|em)>)+/.exec(inner.slice(at.index + 1))[0] : '';
+    if (depth !== (closes.match(/</g) || []).length || at.index < 8) continue;
+    end = at.index + 1 + closes.length;
+    break;
+  }
+  const rest = inner.slice(end).trim();
+  return `<p class="lead-line">${inner.slice(0, end)}</p>${rest ? `<p>${rest}</p>` : ''}`;
+}
+
+/** A text of the part read first, its first sentence set as the page's line where it is the
+ * `opening` one, a line all in bold as a heading, and its numbered lists, with any list under a
+ * heading of what is decided (or the whole text is `decided`), as numbered lines. */
+export function leadText(html, { opening = false, decided = false } = {}) {
+  const parts = topLevel(html);
+  if (!parts) return html;
+  let settled = decided;
+  return parts.map((part, i) => {
+    const sub = /^<p><strong>([^<]{1,80})<\/strong>:?<\/p>$/.exec(part);
+    if (sub || /^<h[1-6]/.test(part)) {
+      settled = decided || DECIDED.test(sub ? sub[1] : part.replace(/<[^>]*>/g, ''));
+      return sub ? `<p class="lead-sub" role="heading" aria-level="4"><strong>${sub[1].replace(/:$/, '')}</strong></p>` : part;
+    }
+    if (part.startsWith('<ol') || (settled && part.startsWith('<ul'))) return part.replace(/^<([ou]l)/, '<$1 class="lead-points" role="list"');
+    return opening && i === 0 && part.startsWith('<p>') ? firstLine(part) : part;
+  }).join('');
+}
+
+/** A drawn block as a closed row: `section` its markup without its title, which `name` is, and
+ * `chip` its verdict. */
+export function leadRow(section, name, count, chip) {
+  const at = section.indexOf('>') + 1;
+  const end = section.lastIndexOf('</section>');
+  return `${section.slice(0, at)}<details class="lead-more"><summary>${name}<span class="lead-count">${esc(count)}</span>${chip}</summary><div class="lead-in">${section.slice(at, end)}</div></details>${section.slice(end)}`;
+}
 
 /** The bar's row of steps, which the page's script fills. */
 export const ASK_STEPS = '<nav class="ask-steps" aria-label="Questions"></nav>';
@@ -120,10 +219,11 @@ export function questionLayout({ head, answer, pictures, choice, last = false, s
  * - `send()`: the bar's Send, pressed;
  * - `full(question, btn)`: open the question's pictures at full size;
  * - `kept`, `keep(state)`: what a reload brings back, and where it is put;
- * - `fillRow`: src/over-page.mjs's.
+ * - `fillRow`: src/over-page.mjs's;
+ * - `toQuestions`: the one above.
  *
  * Answers `refresh()`, the round on screen or an answer changed; `reveal(el)`, put the
- * question and the picture `el` sits in on screen, in whatever round; `see(question,
+ * question and the picture `el` sits in on screen, in whatever round, and a closed row open; `see(question,
  * picture)`, show that one; `asks(section)`; and `split()`, whether the question on screen has
  * pictures beside it. */
 export function makeQuestionPage(opts) {
@@ -239,6 +339,8 @@ export function makeQuestionPage(opts) {
       hide(on.querySelector('.ask-move[data-ask-move="1"]'), last);
       hide(on.querySelector('.ask-send'), !last || !opts.sendable(section));
     }
+    var to = section.querySelector('.ask-to');
+    if (to) to.textContent = opts.toQuestions(steps.length - (steps[0] ? 0 : 1));
     if (section !== opts.section()) return;
     document.body.classList.toggle('asks-split', !!on && has(on, 'has-pictures'));
     drawNav(steps, i);
@@ -273,6 +375,7 @@ export function makeQuestionPage(opts) {
     var step = el;
     while (step && step.parentElement !== section) step = step.parentElement;
     if (!step) return;
+    all('.lead-more', step).forEach(function (row) { row.setAttribute('open', ''); });
     var steps = stepsOf(section);
     var question = steps.indexOf(step) !== -1 ? step : null;
     at[roundOf(section)] = { id: idOf(question), i: Math.max(0, steps.indexOf(question)) };
