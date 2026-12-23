@@ -3140,7 +3140,8 @@ body.asks-page .round-chips, body.asks-page .round-end, body.asks-page .ask-ques
 body.asks-page:not(.page-board) .send-bar { display: flex; top: 0; bottom: auto; width: 100%; max-width: none; margin: 0; padding: 4px 0 20px; background: linear-gradient(to bottom, var(--bg) calc(100% - 14px), var(--bg-fade-0)); }
 body.asks-page .send-bar::before { content: none; }
 /* on a sent round, once its pressed button has said so, and in an archive the bar holds the way between the questions alone */
-body.asks-page.sent-page:not(.way-out-says) .send-bar .btn-send, body.asks-page.sent-page:not(.way-out-says) .send-bar .btn-discuss, body.asks-page.sent-page .send-bar .questions-left-pill,
+body.asks-page.sent-page:not(.way-out-says) .send-bar .btn-send, body.asks-page.sent-page:not(.way-out-says) .send-bar .btn-discuss { display: none; }
+body.asks-page.sent-page .send-bar .questions-left-pill,
 body.asks-page.readonly .send-bar .btn-send, body.asks-page.readonly .send-bar .btn-discuss, body.asks-page.readonly .send-bar .questions-left-pill,
 body.asks-page.readonly .send-bar .send-status, body.asks-page .send-bar .round-countdown { display: none; }
 body.asks-page .ask-steps { display: flex; flex: 1 1 0; gap: 7px; min-width: 0; padding: 3px; overflow-x: auto; scrollbar-width: none; }
