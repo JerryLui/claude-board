@@ -43,8 +43,9 @@ const BLOCKS = [
   { kind: 'question', prompt: `${LONG}Which reminders go out, to whom, and who reads the answers that come back?`, widget: 'multi', options: [{ label: 'After a week' }, { label: 'After a month', description: 'By letter.' }] },
   { kind: 'question', prompt: 'What comes first?', widget: 'rank', options: [{ label: 'The search' }, { label: 'The shelf' }] },
   { kind: 'question', prompt: 'What have we missed?', widget: 'text' },
-  { kind: 'mermaid', title: 'The road', text: `flowchart LR\n  ${Array.from({ length: 9 }, (_, i) => `s${i}[Step ${i}: a letter goes out] --> s${i + 1}[Step ${i + 1}: a letter goes out]`).join('\n  ')}` },
+  { kind: 'mermaid', title: 'The road', text: 'flowchart LR\n  a[30 Dec: PostgreSQL answers every firm] --> b[One good week]\n  b --> c[Test runs on the flag]\n  c --> d[Every condition met]\n  d --> e[The flag goes on]' },
   { kind: 'mermaid', title: 'A small one', text: 'flowchart LR\n  a[Late] --> b[Lost]' },
+  { kind: 'mermaid', title: 'Who writes', text: `sequenceDiagram\n${Array.from({ length: 14 }, (_, n) => `  P${n}->>P${n + 1}: a letter`).join('\n')}` },
   { kind: 'markdown', title: 'Decided', text: '1. One letter.\n2. One year.' },
   { kind: 'markdown', title: 'Smaller', text: '- the stamp\n- the card' },
 ];
@@ -167,25 +168,39 @@ async function main() {
 
       const { boardId: inText } = await post('/api/board', { title: 'Shelves: a road in words', fresh: true, blocks: [
         { kind: 'markdown', title: 'The road in words', text: `A letter goes out at each step.\n\n\`\`\`mermaid\n${BLOCKS.find(b => b.title === 'The road').text}\n\`\`\`\n\nThen the book is lost.` },
-        BLOCKS.find(b => b.title === 'A small one'), BLOCKS.at(-1), BLOCKS[5]] });
+        BLOCKS.find(b => b.title === 'A small one'), BLOCKS.find(b => b.title === 'Who writes'), BLOCKS.at(-1), BLOCKS[5]] });
+      const ROAD = `(function () {
+        var pre = document.querySelector('.lead-part pre.mermaid'), svg = pre.querySelector('svg');
+        if (!svg) return {};
+        var r = svg.getBoundingClientRect(), p = pre.getBoundingClientRect();
+        var nodes = [].map.call(svg.querySelectorAll('.node'), function (n) { return n.getBoundingClientRect(); });
+        var pin = pre.parentElement.querySelector('.anchor-pin'), at = pin && pin.getBoundingClientRect();
+        var second = [].filter.call(svg.querySelectorAll('.node'), function (n) { return /One good week/.test(n.textContent); })[0].getBoundingClientRect();
+        return { px: parseFloat(getComputedStyle(svg.querySelector('.nodeLabel')).fontSize) * r.width / svg.viewBox.baseVal.width,
+          inSight: nodes.filter(function (n) { return n.left >= p.left - 1 && n.right <= p.right + 1 && n.width > 0; }).length,
+          over: pre.scrollWidth - pre.clientWidth, stop: pre.tabIndex, down: nodes[4].top > nodes[0].bottom, view: svg.getAttribute('viewBox'),
+          second: [second.left + second.width / 2, second.top + 8], pinned: !!at && at.width > 0 && at.left < second.right && at.right > second.left && at.top < second.bottom && at.bottom > second.top };
+      })()`;
+
       for (const width of [390, 1288]) for (const [where, id] of [['', boardId], [' in the opening text', inText]]) {
-        await row(`at ${width} a diagram read first${where} has its text at 14.5px or larger, a wide one scrolling in its own box by the arrow keys too, and Enter opens a closed row`, async note => {
+        await row(`at ${width} a flowchart read first${where} with no room as it was sent shows every step in its box with text at 14.5px or larger; a small one stays as it was sent, and another kind that is too wide scrolls, by the arrow keys too, and Enter opens a closed row`, async note => {
           const tab = await open(`${origin}/b/${id}`, { width, height: width === 390 ? 844 : 900, theme: 'light' });
           try {
             await read(tab);
-            await tab.until(`document.querySelectorAll('.lead-part pre.mermaid > svg').length === 2`, 'the diagrams');
-            const drawings = await tab.evalPage(`[].map.call(document.querySelectorAll('.lead-part pre.mermaid'), function (p) {
-              var svg = p.querySelector('svg'), label = svg.querySelector('.nodeLabel'), r = svg.getBoundingClientRect();
-              return { px: parseFloat(getComputedStyle(label).fontSize) * r.width / svg.viewBox.baseVal.width, over: p.scrollWidth - p.clientWidth, stop: p.tabIndex, side: r.left - p.getBoundingClientRect().left, room: p.clientWidth - r.width };
-            })`);
+            await tab.until(`document.querySelectorAll('.lead-part pre.mermaid > svg').length === 3`, 'the diagrams');
+            const road = await tab.evalPage(ROAD);
             await keep(tab, `lead-diagram-${width}${where ? '-in-text' : ''}`);
-            note(drawings.map(d => `${d.px.toFixed(1)}px text, ${Math.round(d.over)}px to scroll`).join('; '));
-            assert.ok(drawings.every(d => d.px >= 14.49 && d.px <= 17.1), JSON.stringify(drawings));
-            assert.ok(drawings[0].over > 200 && drawings[0].stop === 0, 'the wide one scrolls');
-            assert.ok(drawings[1].over <= 0 && drawings[1].stop === -1 && Math.abs(drawings[1].side - drawings[1].room / 2) <= 1, 'the small one stands in the middle');
-            await tab.evalPage(`document.querySelector('.lead-part pre.mermaid').focus()`);
+            note(`${road.px.toFixed(1)}px text, ${road.down ? 'top to bottom' : 'left to right'}`);
+            assert.deepEqual([road.inSight, road.over <= 0, road.stop, road.px >= 14.49 && road.px <= 17.1], [5, true, -1, true], JSON.stringify(road));
+            const [small, wide] = await tab.evalPage(`[].slice.call(document.querySelectorAll('.lead-part pre.mermaid'), 1).map(function (p) {
+              var r = p.querySelector('svg').getBoundingClientRect(), n = p.querySelectorAll('.node');
+              return { over: p.scrollWidth - p.clientWidth, stop: p.tabIndex, side: r.left - p.getBoundingClientRect().left, room: p.clientWidth - r.width, row: n.length === 2 && Math.abs(n[0].getBoundingClientRect().top - n[1].getBoundingClientRect().top) < 2 };
+            })`);
+            assert.ok(small.row && small.over <= 0 && small.stop === -1 && Math.abs(small.side - small.room / 2) <= 1, `the small one: ${JSON.stringify(small)}`);
+            assert.ok(wide.over > 200 && wide.stop === 0, `the wide one: ${JSON.stringify(wide)}`);
+            await tab.evalPage(`document.querySelectorAll('.lead-part pre.mermaid')[2].focus()`);
             await pressKey(tab, 'ArrowRight');
-            await tab.until(`document.querySelector('.lead-part pre.mermaid').scrollLeft > 0`, 'the arrow key');
+            await tab.until(`document.querySelectorAll('.lead-part pre.mermaid')[2].scrollLeft > 0`, 'the arrow key');
             assert.equal(await tab.evalPage(`document.querySelector('.lead-in').checkVisibility({ contentVisibilityAuto: true, checkVisibilityCSS: true }) && document.querySelector('.lead-more').open`), false, 'setup: a closed row');
             await tab.evalPage(`document.querySelector('.lead-more > summary').focus()`);
             await pressKey(tab, 'Enter');
@@ -193,6 +208,36 @@ async function main() {
           } finally { await tab.close(); }
         });
       }
+
+      await row('a comment on a step of a flowchart laid out again stays on that step as the window narrows and widens, in the dark too, and its Pull-out opens it as it stands', async () => {
+        const tab = await open(`${origin}/b/${boardId}`, { width: 1288, height: 900, theme: 'light' });
+        const resize = width => tab.sp('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
+        const settled = async (down, what) => { await tab.until(`${ROAD}.down === ${down}`, what); await tab.quiet(); const m = await tab.evalPage(ROAD); assert.deepEqual([m.inSight, m.pinned], [5, true], `${what}: ${JSON.stringify(m)}`); return m; };
+        try {
+          await read(tab);
+          await press(tab, '#comment-mode-toggle');
+          await tab.evalPage(`document.querySelector('.lead-part pre.mermaid').scrollIntoView({ block: 'center', behavior: 'instant' })`);
+          await tab.quiet();
+          const start = await tab.evalPage(ROAD);
+          assert.equal(start.down, false, 'setup: across at 1288');
+          await clickAt(tab, { x: start.second[0], y: start.second[1] });
+          await tab.until(`!!document.querySelector('.lead-drawing .comment-form.open')`, 'the comment form');
+          await tab.evalPage(`(function () { var f = document.querySelector('.lead-drawing .comment-form'); f.querySelector('input[type=text]').value = 'Two weeks'; f.requestSubmit(); })()`);
+          await settled(false, 'the comment');
+          await resize(500);
+          const narrow = await settled(true, 'the narrow window');
+          await tab.evalPage(`document.querySelector('.lead-drawing .pull-out').click()`);
+          await tab.until(`!!document.querySelector('.lens-stage svg')`, 'full size');
+          const full = await tab.evalPage(`[document.querySelector('.lens-stage svg').getAttribute('viewBox'), document.querySelectorAll('.lens-stage .anchor-pin').length]`);
+          assert.deepEqual(full, [narrow.view, 1]);
+          await tab.sp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
+          await tab.quiet();
+          assert.equal(await tab.evalPage(`document.querySelector('.lens-stage svg').getAttribute('viewBox')`), narrow.view, 'a theme switch keeps the way it lies');
+          await resize(1288);
+          await pressKey(tab, 'Escape');
+          await settled(false, 'the wide window again');
+        } finally { await tab.close(); }
+      });
 
       for (const [width, height] of [[390, 844], [1288, 900], [1600, 900]]) {
         await row(`at ${width} the Tab key, from the page's top, reaches every control of a question once each, in the order of the markup: the names, the picture, the options, the note and the way on`, async note => {
