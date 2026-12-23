@@ -164,23 +164,27 @@ async function main() {
         }
       });
 
-      for (const width of [390, 1288]) {
-        await row(`at ${width} a diagram read first has its text at 14.5px or larger, a wide one scrolling in its own box by the arrow keys too, and Enter opens a closed row`, async note => {
-          const tab = await open(`${origin}/b/${boardId}`, { width, height: width === 390 ? 844 : 900, theme: 'light' });
+      const { boardId: inText } = await post('/api/board', { title: 'Shelves: a road in words', fresh: true, blocks: [
+        { kind: 'markdown', title: 'The road in words', text: `A letter goes out at each step.\n\n\`\`\`mermaid\n${BLOCKS.find(b => b.title === 'The road').text}\n\`\`\`\n\nThen the book is lost.` },
+        BLOCKS.find(b => b.title === 'A small one'), BLOCKS.at(-1), BLOCKS[5]] });
+      for (const width of [390, 1288]) for (const [where, id] of [['', boardId], [' in the opening text', inText]]) {
+        await row(`at ${width} a diagram read first${where} has its text at 14.5px or larger, a wide one scrolling in its own box by the arrow keys too, and Enter opens a closed row`, async note => {
+          const tab = await open(`${origin}/b/${id}`, { width, height: width === 390 ? 844 : 900, theme: 'light' });
           try {
             await read(tab);
-            await tab.until(`document.querySelectorAll('.lead-drawing pre.mermaid > svg').length === 2`, 'the diagrams');
-            const drawings = await tab.evalPage(`[].map.call(document.querySelectorAll('.lead-drawing pre.mermaid'), function (p) {
+            await tab.until(`document.querySelectorAll('.lead-part pre.mermaid > svg').length === 2`, 'the diagrams');
+            const drawings = await tab.evalPage(`[].map.call(document.querySelectorAll('.lead-part pre.mermaid'), function (p) {
               var svg = p.querySelector('svg'), label = svg.querySelector('.nodeLabel'), r = svg.getBoundingClientRect();
               return { px: parseFloat(getComputedStyle(label).fontSize) * r.width / svg.viewBox.baseVal.width, over: p.scrollWidth - p.clientWidth, stop: p.tabIndex, side: r.left - p.getBoundingClientRect().left, room: p.clientWidth - r.width };
             })`);
+            await keep(tab, `lead-diagram-${width}${where ? '-in-text' : ''}`);
             note(drawings.map(d => `${d.px.toFixed(1)}px text, ${Math.round(d.over)}px to scroll`).join('; '));
             assert.ok(drawings.every(d => d.px >= 14.49 && d.px <= 17.1), JSON.stringify(drawings));
             assert.ok(drawings[0].over > 200 && drawings[0].stop === 0, 'the wide one scrolls');
             assert.ok(drawings[1].over <= 0 && drawings[1].stop === -1 && Math.abs(drawings[1].side - drawings[1].room / 2) <= 1, 'the small one stands in the middle');
-            await tab.evalPage(`document.querySelector('.lead-drawing pre.mermaid').focus()`);
+            await tab.evalPage(`document.querySelector('.lead-part pre.mermaid').focus()`);
             await pressKey(tab, 'ArrowRight');
-            await tab.until(`document.querySelector('.lead-drawing pre.mermaid').scrollLeft > 0`, 'the arrow key');
+            await tab.until(`document.querySelector('.lead-part pre.mermaid').scrollLeft > 0`, 'the arrow key');
             assert.equal(await tab.evalPage(`document.querySelector('.lead-in').checkVisibility({ contentVisibilityAuto: true, checkVisibilityCSS: true }) && document.querySelector('.lead-more').open`), false, 'setup: a closed row');
             await tab.evalPage(`document.querySelector('.lead-more > summary').focus()`);
             await pressKey(tab, 'Enter');

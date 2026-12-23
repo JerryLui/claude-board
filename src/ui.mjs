@@ -2721,7 +2721,7 @@ export const ui = `
   /** A diagram read before the questions is drawn with its text at the page's small text or
    * larger (src/styles.mjs), so a wide one scrolls: by the keyboard too, its pins with it. */
   function readableDiagram(preEl, svg) {
-    var section = svg && preEl.closest('.lead-drawing');
+    var section = svg && preEl.closest('.lead-part');
     var box = section && svg.viewBox && svg.viewBox.baseVal;
     if (!box || !box.width) return;
     preEl.style.setProperty('--diagram-w', box.width + 'px');

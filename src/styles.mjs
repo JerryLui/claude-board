@@ -3361,8 +3361,8 @@ body.asks-page .round-asks > :is(.lead-decided, .lead-text) { margin-top: 18px; 
 body.asks-page .round-asks > .lead-drawing { margin-block: 8px; padding: 18px 20px 8px; border: 0; border-radius: 14px; box-shadow: none; background: var(--panel); }
 /* a diagram's text is 13px as drawn: here 14.5px at the least and 17px at the most, filling the
    page's width between the two, and a wider one scrolls */
-.asks-page .lead-drawing pre.mermaid { overflow-x: auto; margin: 0; background: none; border: 0; }
-.asks-page .lead-drawing pre.mermaid > svg { display: block; width: min(calc(var(--diagram-w, 100%) * 1.3077), max(calc(var(--diagram-w, 100%) * 1.1154), 100%)); max-width: none !important; height: auto; margin-inline: auto; }
+.asks-page .lead-part pre.mermaid { overflow-x: auto; margin: 0; background: none; border: 0; }
+.asks-page .lead-part pre.mermaid > svg { display: block; width: min(calc(var(--diagram-w, 100%) * 1.3077), max(calc(var(--diagram-w, 100%) * 1.1154), 100%)); max-width: none !important; height: auto; margin-inline: auto; }
 body.asks-page .round-asks > .lead-row { border: 0; border-radius: 12px; background: var(--panel); box-shadow: none; }
 @media (prefers-reduced-motion: no-preference) { .asks-page .lead-more > summary::before { transition: transform var(--dur) var(--ease); } }
 body.asks-page .round .ask-question { width: 100%; max-width: 620px; margin: 0 auto; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
