@@ -34,8 +34,10 @@
 
 import { randomBytes } from 'node:crypto';
 import { readBoard, boardSummary, boardSummaries, boardExists, boardHome, readMission, writeMission, listMissions, assertMissionKey, SAFE_MISSION_KEY, MISSION_RETENTION_MS } from './store.mjs';
-import { questionBlocks } from './badge.mjs';
-import { processStartUtc } from './proc-start.mjs';
+import { owedRounds, questionBlocks, roundWantsAnswer, sessionsNewest } from './badge.mjs';
+export { roundWantsAnswer };
+import { processStartUtc, sameStart, sessionMatches } from './proc-start.mjs';
+export { sameStart, sessionMatches };
 import { prKey, factBound, stepDone, stepDoneAt, mergedSeenAt, hasOpenStep } from './step-done.mjs';
 
 export { SAFE_MISSION_KEY, assertMissionKey, MISSION_RETENTION_MS };
@@ -51,11 +53,11 @@ export const PR_STATES = ['draft', 'open', 'green', 'red', 'merged', 'closed'];
 const PR_ENDED = ['merged', 'closed'];
 /** A listed PR's state in the view before the first fact for it arrives. */
 export const PR_CHECKING = 'checking';
-/** What an order asks: a card's Stop or comment (`CARD_ORDER_KINDS`, the only kinds a card or
- * a tab's card may post), or `pm`, the PM's own words the Master Chief carries to the bound
+/** What an order asks: a Stop or comment from a mission's front page (`CARD_ORDER_KINDS`, the
+ * only kinds a page may post), or `pm`, the PM's own words the Master Chief carries to the bound
  * session word for word. */
 export const ORDER_KINDS = ['stop', 'comment', 'pm'];
-export const CARD_ORDER_KINDS = ['stop', 'comment'];
+const CARD_ORDER_KINDS = ['stop', 'comment'];
 
 /** The fields `POST /api/mission/:key` may write; anything else in its body is a 400. */
 export const MISSION_FIELDS = ['title', 'cwd', 'phase', 'state', 'summary', 'waitingOn', 'next', 'prs', 'handoff', 'fire', 'queue', 'retiredAt', 'hangs'];
@@ -391,13 +393,13 @@ function httpsUrl(value) {
 }
 
 /** One step of a track write, checked and answered as it is stored, or a 400 naming the step
- * and the field. `reads`, `n`, `link`, `opens` and a `doneAt` beside a state other than done,
+ * and the field. `reads`, `n`, `link`, `opens`, `running` and a `doneAt` beside a state other than done,
  * which a full read carries (`trackOf`), are taken and dropped, so a list read writes back as read. */
 function validateStep(step, i) {
   assertObject(step, `steps[${i}]`);
   if (typeof step.id !== 'string' || !SAFE_STEP_ID.test(step.id)) throw refuse(`steps[${i}].id must be 1 to 40 of A-Z, a-z, 0-9, _ and -`);
   const what = `steps[${i}] (${step.id})`;
-  assertOnly(step, ['id', 'label', 'kind', 'holder', 'state', 'pr', 'reason', 'waitsOn', 'open', 'doneAt', 'reads', 'n', 'link', 'opens'], what);
+  assertOnly(step, ['id', 'label', 'kind', 'holder', 'state', 'pr', 'reason', 'waitsOn', 'open', 'doneAt', 'reads', 'n', 'link', 'opens', 'running'], what);
   str(step.label, `${what}.label`, MAX_STEP_LABEL_CHARS);
   if (!step.label.trim()) throw refuse(`${what}.label must not be empty`);
   const out = {
@@ -535,17 +537,18 @@ function linkField(m, step, lookup) {
 
 /** One stored step of `m` as a reader gets it: its stored fields, `open` only when it is an
  * https link (`openOf`), with `n`, its `doneAt` read as `stepDoneAt` gives it, `reads`
- * (`readStep`), `opens` (`opensOf`) when it reads `you`, and `link` (`linkField`). */
+ * (`readStep`), `opens` (`opensOf`) when it reads `you`, `running` (`waitsOnRunning`) when it
+ * reads `preparing` by what its session left running, and `link` (`linkField`). */
 function stepView(m, s, i, current, lookup, now, ctx) {
   const { open: _stored, ...fields } = s;
   const open = openOf(s);
   const reads = readStep(m, s, current, lookup, now, ctx);
-  return { n: i + 1, ...fields, ...(open ? { open } : {}), doneAt: stepDoneAt(m, s), reads, ...(reads === 'you' ? { opens: opensOf(s, ctx) } : {}), ...linkField(m, s, lookup) };
+  return { n: i + 1, ...fields, ...(open ? { open } : {}), doneAt: stepDoneAt(m, s), reads, ...(reads === 'you' ? { opens: opensOf(s, ctx) } : {}), ...(reads === 'preparing' && ctx.running ? { running: ctx.running } : {}), ...linkField(m, s, lookup) };
 }
 
 /** The track of `m` as a reader gets it, `context` building its `readContext` only when it
  * has steps, or null when it has none: `count`, `done`, `current` (the first step not done, as `{ n, id, label, kind,
- * holder, reads, reason, pr, waitsOn }` with its `open`, `opens` and `link` when it carries
+ * holder, reads, reason, pr, waitsOn }` with its `open`, `opens`, `link` and `running` when it carries
  * them, else null) and `steps`, each stored step as `stepView` reads it. */
 function trackOf(m, lookup, now, context) {
   const stored = Array.isArray(m.steps) ? m.steps : [];
@@ -555,7 +558,7 @@ function trackOf(m, lookup, now, context) {
   const currentAt = doneFlags.indexOf(false);
   const steps = stored.map((s, i) => stepView(m, s, i, i === currentAt, lookup, now, ctx));
   const c = currentAt === -1 ? null : steps[currentAt];
-  const carried = c && Object.fromEntries(['open', 'opens', 'link'].filter(field => field in c).map(field => [field, c[field]]));
+  const carried = c && Object.fromEntries(['open', 'opens', 'link', 'running'].filter(field => field in c).map(field => [field, c[field]]));
   return {
     count: steps.length,
     done: doneFlags.filter(Boolean).length,
@@ -785,48 +788,6 @@ function linkedBoards(m, home) {
   return linked;
 }
 
-/** A round still waiting on the PM: open (neither sent nor abandoned) and one that asks for
- * an answer, by a question in it or by a wait it was minted with. A round that only shows
- * something stays open for good and asks nothing. A tab card reads needs-you by the same
- * rule (src/sessions.mjs). */
-export function roundWantsAnswer(round, questions) {
-  if (round.status !== 'open') return false;
-  if (round.awaitDeadline) return true;
-  return questions.some(q => q.round === round.n);
-}
-
-/** The newest round of each session that posted on `board`. A mission's board is shared
- * (ADR 150), so one session's newer round never hides another's. Rounds are one session's
- * by `sessionMatches`: its id, or its process to the second, so a resumed session or a
- * start read with milliseconds is still one poster. A round from before rounds recorded
- * their poster is the board's first poster's. */
-function sessionsNewest(board) {
-  const newest = [];
-  for (const r of board.rounds || []) {
-    const poster = (r && r.session) || board.session || null;
-    // Matched against every poster a group holds, so a session read first by its process and
-    // later by its id, then resumed under that id in another process, stays one group.
-    const slot = newest.find(e => e.posters.some(p => p === poster || sessionMatches(p, poster)));
-    if (slot) {
-      slot.round = r;
-      if (!slot.posters.includes(poster)) slot.posters.push(poster);
-    } else newest.push({ posters: [poster], round: r });
-  }
-  return new Set(newest.map(e => e.round));
-}
-
-/** The rounds of `board` that hold its mission at needs you, newest first: a session's
- * newest round (`sessionsNewest`) when it still wants an answer, and every round a hand-over
- * reopened (`reopenedAt`, ADR 151) that still does, whatever rounds its session posted since
- * (ADR 155). An older page a session left open, never reopened, is answered from its own
- * page on the board. */
-function owedRounds({ board, questions }) {
-  const newest = sessionsNewest(board);
-  return (board.rounds || [])
-    .filter(r => (r.reopenedAt || newest.has(r)) && roundWantsAnswer(r, questions))
-    .sort((a, b) => b.n - a.n);
-}
-
 /** The round `m`'s card opens, `{ entry, round }`, or null: the newest of its linked boards'
  * `owedRounds`, by when it was posted. */
 function waitingOf(linked) {
@@ -838,6 +799,10 @@ function waitingOf(linked) {
   return hit;
 }
 
+/** The answers a mission's `linked` boards wait for, one per question carrying an `action` (Fire or Merge)
+ * in a linked board's newest round of a session while it waits on the PM, the latest such
+ * (ADR 155). A click answers `question` in `round` of `board`, posted at `postedAt`, with
+ * option 0, whose label is `choice`. A sent or abandoned round, or an older one, reopened or not, offers none. */
 function actionsOf(linked) {
   const actions = [];
   for (const entry of linked) {
@@ -852,14 +817,6 @@ function actionsOf(linked) {
   return actions;
 }
 
-/** The buttons `m`'s card offers: one per question carrying an `action` (Fire or Merge)
- * in a linked board's newest round of a session while it waits on the PM, the latest such
- * (ADR 155). A click answers `question` in `round` of `board`, posted at `postedAt`, with
- * option 0, whose label is `choice`. A sent or abandoned round, or an older one, reopened or not, offers none. */
-export function missionActions(m, { home = boardHome() } = {}) {
-  return actionsOf(linkedBoards(m, home));
-}
-
 /** `m` carries a retired time: its `retiredAt` parses (ADR 147). */
 function isRetired(m) {
   return Number.isFinite(Date.parse(m.retiredAt));
@@ -870,13 +827,34 @@ function asksByLink(m, lookup) {
   return !isRetired(m) && Array.isArray(m.steps) && m.steps.some(s => waitsByLink(m, s, lookup));
 }
 
-/** The bound session of `m` reads working: the snapshot (`listed`) lists it busy, or, while
- * the watcher reads down, it was heard from inside `STALL_SILENCE_MS`. */
+/** What the session listed as `entry` started that still runs, `{ agents, commands }`, else
+ * null: a blocked session waits on the PM whatever it left running. */
+const runningOf = entry => (entry && entry.status !== 'blocked' && entry.running) || null;
+
+/** The bound session of `m` reads working: the snapshot (`listed`) lists it busy, or with
+ * agents or commands of its own still running (`runningOf`), or, while the watcher reads
+ * down, it was heard from inside `STALL_SILENCE_MS`. */
 function sessionBusy(m, now, listed) {
   const s = currentSession(m);
-  if (listed) return listingOf(s, listed)?.entry.status === 'busy';
+  if (listed) {
+    const entry = listingOf(s, listed)?.entry;
+    return entry?.status === 'busy' || !!runningOf(entry);
+  }
   const beat = Date.parse(s.seenAt);
   return Number.isFinite(beat) && now - beat <= STALL_SILENCE_MS;
+}
+
+/** A session holds `m` (`hasLiveSession`), neither parked nor stalled. */
+function sessionOpen(m, now, isAlive, listed) {
+  return m.state !== 'parked' && hasLiveSession(m, now, isAlive, listed) && !sessionStalled(m, now, isAlive, listed);
+}
+
+/** What `m`'s session waits on, its own turn over: the agents and commands it left running
+ * (`runningOf`), else null, as in the middle of a turn and once `m` is retired. */
+function waitsOnRunning(m, now, isAlive, listed) {
+  if (isRetired(m) || !sessionOpen(m, now, isAlive, listed)) return null;
+  const entry = listingOf(currentSession(m), listed)?.entry;
+  return entry?.status === 'idle' ? runningOf(entry) : null;
 }
 
 /** What `m`'s session reads for the PM's current step when nothing asks: `preparing` while a
@@ -884,7 +862,7 @@ function sessionBusy(m, now, listed) {
  * is queued, `idle` while a session holds it otherwise, else `nobody`: no session, ended,
  * parked or stalled. */
 function sessionReading(m, now, isAlive, listed) {
-  const open = m.state !== 'parked' && hasLiveSession(m, now, isAlive, listed) && !sessionStalled(m, now, isAlive, listed);
+  const open = sessionOpen(m, now, isAlive, listed);
   if (open && sessionBusy(m, now, listed)) return 'preparing';
   if (m.state === 'queued') return 'queued';
   return open ? 'idle' : 'nobody';
@@ -892,12 +870,13 @@ function sessionReading(m, now, isAlive, listed) {
 
 /** What `readStep` reads off `m` beyond the step: `retired` (`isRetired`), `round`, the
  * round its card opens while one is owed (`waiting`, `waitingOf`'s answer) as `{ board, n }`,
- * else null, and `session` (`sessionReading`). */
+ * else null, `session` (`sessionReading`) and `running` (`waitsOnRunning`). */
 function readContext(m, waiting, now, isAlive, listed) {
   return {
     retired: isRetired(m),
     round: waiting && { board: waiting.entry.board.id, n: waiting.round.n },
     session: sessionReading(m, now, isAlive, listed),
+    running: waitsOnRunning(m, now, isAlive, listed),
   };
 }
 
@@ -914,6 +893,12 @@ function hasOpenWork(v) {
   return (v.prs || []).some(pr => !ended.has(prKey(pr))) || (typeof v.next === 'string' && v.next.startsWith('release:')) || openTrack(v);
 }
 
+/** A work stored waiting whose session has agents or commands of its own running is worked on,
+ * in the session's turn or after it, so its column does not move as each turn ends. */
+function worksOnWhileWaiting(m, now, isAlive, listed) {
+  return m.state === 'waiting' && sessionOpen(m, now, isAlive, listed) && !!runningOf(listingOf(currentSession(m), listed)?.entry);
+}
+
 function viewState(m, linked, now, isAlive, listed, byLink) {
   if (m.state === 'released') return 'released';
   // A retired mission asks nothing and is expected to stop, whatever its rounds or its
@@ -924,20 +909,22 @@ function viewState(m, linked, now, isAlive, listed, byLink) {
   if (m.state === 'parked') return 'parked';
   if (m.handStarted === true) return handStartedState(m, now, isAlive, listed);
   if (sessionStalled(m, now, isAlive, listed)) return 'stalled';
-  return m.state;
+  return worksOnWhileWaiting(m, now, isAlive, listed) ? 'working' : m.state;
 }
 
 /** The column of a hand-started work (`handStarted`) that no round of its holds at needs-you.
  * With no step left (`handStartedDone`) it is released, whatever its session does. Its
  * session is a tab the PM runs, which nothing relaunches, so it never reads stalled: once
  * that session has ended (left, its process gone) or, working, gone silent, a step not done
- * parks the work; a session still running leaves the stored state. */
+ * parks the work; a session still running leaves the stored state, working in place of waiting
+ * while agents or commands of its own run (`worksOnWhileWaiting`). */
 function handStartedState(m, now, isAlive, listed) {
   if (handStartedDone(m)) return 'released';
   const s = currentSession(m);
   const listing = s && listingOf(s, listed);
   const ended = !s || sessionGone(s, now, isAlive, listing);
-  return ended || sessionSilent(m, now, listing) ? 'parked' : m.state;
+  if (ended || sessionSilent(m, now, listing)) return 'parked';
+  return worksOnWhileWaiting(m, now, isAlive, listed) ? 'working' : m.state;
 }
 
 /** `{ lastSeenAt }` while the session bound or reserved on `m` is gone (`sessionGone`) and
@@ -997,7 +984,8 @@ function aliveOnce(isAlive) {
 /** The column `m` shows in: released stays released; a retired mission waits; then a
  * board's round waiting on the PM, or a step asking by its link alone (`asksByLink`),
  * whatever its session is doing; then a parked mission; then a hand-started work as
- * `handStartedState` reads it; then a stalled session; else the stored state. */
+ * `handStartedState` reads it; then a stalled session; else the stored state, working in place
+ * of waiting while its session's agents or commands run (`worksOnWhileWaiting`). */
 export function deriveState(m, { home = boardHome(), now = Date.now(), isAlive = pidAlive, listed = null } = {}) {
   return viewState(m, () => linkedBoards(m, home), now, isAlive, listed, () => asksByLink(m, recordLookup(home)));
 }
@@ -1008,8 +996,8 @@ export function deriveState(m, { home = boardHome(), now = Date.now(), isAlive =
  * opens, `{ board, round, postedAt }` by id, number and posting time, `waitingOf`, else null), `retired` (its `retiredAt` parses), `gone`
  * (`goneOf`), `live` (a session holds the mission, `hasLiveSession`), `listedAt` (the time
  * of the snapshot that lists its bound session, the heard-from time beside its own
- * `session.seenAt`, else null), `rejoin`
- * (`rejoinOf`) and `actions` (`missionActions`). `listed` is the session watcher's latest
+ * `session.seenAt`, else null), `running` (`waitsOnRunning`), `rejoin`
+ * (`rejoinOf`) and `actions` (`actionsOf`). `listed` is the session watcher's latest
  * snapshot, null while it reads down: then only heartbeats count, as before it. `track` is
  * `{ count, done, current }` (`trackOf`), null with no steps; the stored `steps` come back,
  * each read as `trackOf` reads it, only with `steps: true`. `lookup` answers another work's
@@ -1037,6 +1025,7 @@ export function missionView(m, { home = boardHome(), now = Date.now(), isAlive =
     gone: goneOf(m, now, alive, listed),
     live: hasLiveSession(m, now, alive, listed),
     listedAt: listing ? iso(listing.at) : null,
+    running: waitsOnRunning(m, now, alive, listed),
     rejoin: rejoinOf(m, listed),
     actions: actionsOf(linked),
   };
@@ -1056,7 +1045,8 @@ function liveCounts(views, listed) {
     live.alive += 1;
     // The stored state, not the view: a live session stored working still works when it
     // reads stalled (silent) or waiting (retired, ADR 147), or needs-you by a reopened
-    // round (ADR 155). One whose own newest round waits on the PM holds no working slot.
+    // round (ADR 155), and one stored waiting takes no working slot by what its session left
+    // running. One whose own newest round waits on the PM holds no working slot.
     if (v.state === 'working' && !v.asking) live.working += 1;
   }
   return live;
@@ -1085,8 +1075,8 @@ function onList(v, now, all) {
   return !releasedLongAgo(v, now) || openTrack(v);
 }
 
-/** Hand-started work `m` is on the Missions list (`onList`): while it is, its session shows
- * as that one card, never as a tab card beside it (src/sessions.mjs `deriveTabs`). `records`
+/** Hand-started work `m` is on the missions list (`onList`): while it is, its session shows
+ * as that one entry, never as a hand-started session beside it (src/sessions.mjs `deriveTabs`). `records`
  * are every stored record, the ones a step's link reads. */
 export function handStartedListed(m, { home = boardHome(), now = Date.now(), records = null } = {}) {
   if (m.handStarted !== true) return false;
@@ -1099,7 +1089,8 @@ export function handStartedListed(m, { home = boardHome(), now = Date.now(), rec
  * listed by no read but one by key (ADR 147).
  * `records` are the stored records when the caller has read them already
  * (src/missions-cache.mjs); a step's link to another work reads from them. `steps` gives each
- * view its full track (`missionView`). */
+ * view its full track (`missionView`). `retired` holds the key of every retired mission, the
+ * ones on no list included. */
 export function missionsOverview({ home = boardHome(), now = Date.now(), all = false, isAlive = pidAlive, records = null, listed = null, steps = false } = {}) {
   const stored = records ?? listMissions(home);
   const lookup = recordLookup(home, stored);
@@ -1109,7 +1100,7 @@ export function missionsOverview({ home = boardHome(), now = Date.now(), all = f
   const counts = { needsYou: 0, working: 0, waiting: 0, stalled: 0, released: 0, queued: 0, parked: 0 };
   for (const v of missions) counts[v.view === 'needs-you' ? 'needsYou' : v.view] += 1;
   const live = liveCounts(views, listed);
-  return { missions, counts, live, slotFree: slotFree(live), now: iso(now) };
+  return { missions, counts, live, slotFree: slotFree(live), retired: views.filter(v => v.retired).map(v => v.key), now: iso(now) };
 }
 
 /** `GET /api/mission/:key`: the view, its full track with `steps`, or a 404. */
@@ -1124,15 +1115,6 @@ export function getMissionView(key, { home = boardHome(), now = Date.now(), isAl
 function trackRead(m, home, now, isAlive = pidAlive, listed = null) {
   const alive = aliveOnce(isAlive);
   return trackOf(m, recordLookup(home), now, () => readContext(m, waitingOf(linkedBoards(m, home)), now, alive, listed));
-}
-
-/** The track of the work stored under `key` as a round's page draws it: `trackOf`'s
- * `{ count, done, current, steps }` with the work's `key`, or null when no record is stored
- * under `key` or it holds no steps. */
-export function workTrack(key, { home = boardHome(), now = Date.now(), isAlive = pidAlive, listed = null } = {}) {
-  const m = readMission(key, home);
-  const track = m && trackRead(m, home, now, isAlive, listed);
-  return track ? { key: m.key, ...track } : null;
 }
 
 /** What a track write or a step move answers: `{ key, track }`, `track` as a view reads it
@@ -1566,23 +1548,6 @@ function sessionRef(body, { needId }) {
   return ref;
 }
 
-/** Two process starts name one second (`...:15Z`, `...:15.000Z` and `...:15.400Z` alike):
- * a watcher's reading and a shim's may differ in their milliseconds. Anything but two
- * strings is no match. */
-export function sameStart(a, b) {
-  if (typeof a !== 'string' || typeof b !== 'string') return false;
-  return Math.floor(Date.parse(a) / 1000) === Math.floor(Date.parse(b) / 1000);
-}
-
-/** `ref` names the session `s`: by its id, or by its process, the same pid with the same
- * process start. A pid alone names no one: the OS reuses a dead session's pid, and only the
- * start tells the two apart. */
-export function sessionMatches(s, ref) {
-  if (!s || !ref) return false;
-  if (s.id != null && ref.id != null && s.id === ref.id) return true;
-  return s.pid != null && s.pid === ref.pid && sameStart(s.procStart, ref.procStart);
-}
-
 /** `ref` is the session `m` records as ended: it left, was taken over, or a launch replaced
  * it, and no launch has run since it left. */
 export function endedHere(m, ref) {
@@ -1975,12 +1940,12 @@ export function roundFired(board, round) {
 }
 
 /** A submit that fired its round (`roundFired`): records `fire: { at, by }` on the board's
- * mission, `by` being `'card'` for a click on the mission's card and `'round'` for a Send or
- * a relay. Answers the stored record, or null
+ * mission, `by` being `'round'`: `'card'` stands in records from when the Missions page's
+ * cards could fire. Answers the stored record, or null
  * when the round fired nothing or the board has no mission. */
-export function recordFire(board, round, by, { home = boardHome(), now = Date.now() } = {}) {
+export function recordFire(board, round, { home = boardHome(), now = Date.now() } = {}) {
   if (!board.mission || !roundFired(board, round)) return null;
-  return upsertMission(board.mission, { fire: { by } }, { home, now });
+  return upsertMission(board.mission, { fire: { by: 'round' } }, { home, now });
 }
 
 /** The board mission `key`'s sessions post on (ADR 150): the latest board it links that is

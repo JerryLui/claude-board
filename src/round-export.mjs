@@ -4,7 +4,9 @@
 // file each saves. Two kinds of file (ADR.md entry 154). A question round's, and
 // one diagram's, is made in the browser from the drawn round (src/ui.mjs's
 // downloadRound), so a diagram is already SVG, a mock inside it is a still copy
-// and the file holds no script at all. A mock saved alone, from its Pull-out or
+// and the file holds no script at all. A named round's stages are no copies of
+// frames: each is written into the file itself (kitPage), so the kit's text
+// takes Inter from the one stylesheet the file carries. A mock saved alone, from its Pull-out or
 // as the one mock of a round drawn full page, is the mock's own page: its source
 // as its stage holds it, scripts and all, under a policy that admits no file on
 // the reader's disk and the diagram library's text where the mock draws a
@@ -17,6 +19,8 @@
 // module-scope name, since its text runs in the tab on its own. The one
 // exception is PRINT_PAGE_H, which src/ui.mjs embeds beside printScale.
 // STAGE_MARGIN_RESET is handed to the two that need it.
+
+import { palettes, tokenBlock } from './styles.mjs';
 
 const DOWNLOAD_ICON = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="M7 11l5 5 5-5"/><path d="M5 21h14"/></svg>';
 
@@ -37,7 +41,7 @@ export const ROUND_DOWNLOAD_BUTTON = downloadButton('', 'Save this round as one 
  * the same. */
 export const HEAD_DOWNLOAD_BUTTON = downloadButton('head-download', 'Download round');
 
-/** The same control as an item of the phone header's ⋯ menu, for the round in
+/** The same control as an item of the ⋯ menu, for the round in
  * view; it stays open so a note on what it saved shows under it. */
 export const MENU_DOWNLOAD_BUTTON = downloadButton('corner-item', 'Download round', ' role="menuitem" data-keep-open');
 
@@ -88,9 +92,9 @@ export const STAGE_MARGIN_RESET = '<style>html,body{margin:0;padding:0}</style>'
  * is STAGE_MARGIN_RESET. Answers `{ html, engine }`, and null for text that is
  * not a stage's. `html` is the source as the stage holds it: the text the block
  * was posted with, a line ending of CR or CRLF read as LF, as the browser reads
- * every attribute. `engine` names the diagram library's file where the board
- * gave the stage the library (its tag, then the board's stand-in), and is null
- * for a stage given none. The file is told by its shape, `mermaid-<16 hex>.js`,
+ * every attribute, behind the kit's stylesheet in a stage given it. `engine`
+ * names the diagram library's file where the board gave the stage the library
+ * (its tag, then the board's stand-in), and is null for a stage given none. The file is told by its shape, `mermaid-<16 hex>.js`,
  * not by this build's own name: a tab left open across an upgrade holds stages
  * that name the build before, whose file the daemon still serves. A stage whose
  * lent library does not end is no stage this can read, so it answers null too.
@@ -147,7 +151,7 @@ export function stageOwnSource(srcdoc, marginReset) {
  * is the diagram library's text for a mock that draws a diagram, written in as
  * a script ahead of the mock's own, so the mock finds the library on `window`
  * and reaches for no address; null for a mock with none. Nothing else of the
- * board's rides: no stage script, no stylesheet, no address of the daemon.
+ * board's rides: no stage script, no address of the daemon.
  *
  * The mock's scripts run wherever the file is opened, and opened from disk
  * that is a `file:` page, which a browser lets load any other file on the disk
@@ -184,6 +188,16 @@ export function printScale(height) {
   return height > PRINT_PAGE_H ? PRINT_PAGE_H / height : 1;
 }
 
+/** A stage of a named round as the saved file holds it: the page's own markup in
+ * a tree of its own, which the browser builds as it reads the file, no script
+ * needed. The kit's rules (`css`, src/kit.mjs's kitFileStyle) and the board's
+ * reach neither the other, while a font the file declares reaches both. `html` is
+ * agent-authored and stands in the file outside any sandbox: the caller has taken
+ * every script out, and the file's policy admits none. */
+export function kitPage(css, html) {
+  return '<div class="kit-page"><template shadowrootmode="open"><style>' + css + '</style><div class="kit-body">' + html + '</div></template></div>';
+}
+
 /** A round's file. `css` is the board's stylesheet as text, so the drawn blocks
  * in `contentHtml` read as they did on the board; EXPORT_CSS lays out the rest
  * and prints it. The policy admits styles, fonts and images inline and nothing
@@ -194,6 +208,10 @@ export function printScale(height) {
  * draft: the file opens on a line saying so, heads the table as picks so far and
  * marks the round's content, where EXPORT_CSS writes 'picked, unsent' after each
  * picked option. A round that asked nothing has no draft to warn of.
+ *
+ * `o.theme` is the theme the page was read in, and the file opens in it; print is
+ * always light (EXPORT_CSS). `o.page` is a named round's page: the file is that
+ * page, under one line naming the board and the round, its answers where it asks.
  *
  * `o.only` names a file of one diagram ('One diagram'): `contentHtml` is that
  * diagram alone, under the same head, with no table. (One mock saved alone is
@@ -215,26 +233,31 @@ export function exportDocument(o) {
   var sent = o.only ? '<span>' + esc(o.only) + '</span>'
     : draft ? '<span><b>Not sent</b></span>'
     : o.sentDate ? '<span>Sent <b>' + esc(o.sentDate) + '</b></span>' : '';
-  var body = o.only ? ''
+  var body = o.only || o.page ? ''
     : '<h2 class="export-section">' + (draft ? 'Picks so far, not sent' : 'Decisions') + '</h2>\n' + decisions + '\n'
       + '<h2 class="export-section">Round content</h2>\n';
-  return '<!DOCTYPE html>\n<html lang="en" data-theme="light">\n<head>\n<meta charset="utf-8">\n'
-    + '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:; font-src data:; media-src data:">\n'
+  var titleTag = o.page ? 'p' : 'h1';
+  return '<!DOCTYPE html>\n<html lang="en" data-theme="' + (o.theme === 'dark' ? 'dark' : 'light') + '">\n<head>\n<meta charset="utf-8">\n'
+    + '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:; font-src data:; media-src data:; form-action \'none\'; base-uri \'none\'">\n'
     + '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
     + '<title>' + esc(o.title) + ', ' + roundName + (o.only ? ', ' + esc(o.only).toLowerCase() : '') + '</title>\n'
     + '<style>\n' + String(o.css || '').replace(/</g, '\\3c ') + '\n</style>\n'
     + '<style>\n' + o.exportCss + '\n</style>\n</head>\n'
-    + '<body class="round-export">\n<main class="export-doc">\n'
+    + '<body class="round-export">\n<main class="export-doc' + (o.page ? ' export-named' : '') + '">\n'
     + (draft ? '<p class="export-unsent-note"><b>Not sent:</b> these picks are a draft, not a decision.</p>\n' : '')
-    + '<header class="export-head"><div class="export-from">From claude-board</div><h1 class="export-title">' + esc(o.title) + '</h1>'
+    + '<header class="export-head"><div class="export-from">From claude-board</div><' + titleTag + ' class="export-title">' + esc(o.title) + '</' + titleTag + '>'
     + '<div class="export-meta"><span><b>' + roundName + '</b>' + subtitle + '</span>' + sent + '</div></header>\n'
     + body
-    + '<section class="round round-current export-round' + (draft ? ' export-unsent' : '') + '">\n' + o.contentHtml + '\n</section>\n'
+    + '<section class="round round-current export-round' + (o.page ? ' round-named' : '') + (draft ? ' export-unsent' : '') + '"'
+    + (o.page ? ' data-page="' + esc(o.page) + '"' : '') + '>\n' + o.contentHtml + '\n</section>\n'
     + '</main>\n</body>\n</html>\n';
 }
 
-/** Layout A, decisions first, over the board's own stylesheet; light, since a
- * file is printed. An unsent round's picked option wears no settled tint: a dashed
+/** Layout A, decisions first, over the board's own stylesheet. A named round's file
+ * takes the board's column instead and leads with the page. The file wears the theme
+ * it was saved in and prints light: its colours are tokens, set back to the light
+ * ones on paper, and a diagram's, which are not, are drawn a second time for paper
+ * ('.on-paper') when the file is dark. An unsent round's picked option wears no settled tint: a dashed
  * edge, and 'picked, unsent' after its label; its question's state chip says
  * unsent too. The print half keeps a card, a question, a diagram, a stage and
  * a decisions row each on one page, and keeps the marks a reader needs (the picked
@@ -297,14 +320,34 @@ body.round-export::before { display: none; }
 .export-round .html-stage { max-height: none; }
 .export-round .export-missing { color: var(--muted); font-style: italic; font-size: 12.5px; }
 .export-round .comment-list { display: block; }
+.export-round .ask-question .options, .export-round .ask-question .rank-list, .export-round .ask-question .export-text { margin-top: var(--space-3); }
+.export-round .note-field { margin-top: var(--space-3); }
+.export-round pre:not(.mermaid) { height: auto !important; max-height: none; resize: none; }
+.on-paper { display: none; }
+body.round-export:has(.export-named)::before { display: block; }
+.export-named { max-width: 1100px; }
+.export-named .export-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; margin: 0 0 8px; padding: 0 0 12px; font-size: 13px; }
+.export-named .export-from { margin: 0; }
+.export-named .export-title { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: 0; color: var(--ink-2); }
+.export-round.round-named { margin-inline: 0; gap: 0; }
+.export-round.round-named .block { background: none; }
+/* a stage's own rules cannot reach this far out, so what it draws stays inside its place */
+.export-named .stage-wrap:has(> .kit-page) { contain: layout; overflow: clip; }
+@media (max-width: 620px) { body.round-export { padding: 24px 16px; } body.round-export:has(.export-named) { padding-inline: 0; } .export-named > :not(.export-round) { margin-inline: 20px; } }
 @media print {
+${tokenBlock(':root[data-theme="dark"]', palettes.light, 'light')}
+  .on-screen { display: none; }
+  .on-paper { display: block; }
+  body.round-export::before, body.round-export:has(.export-named)::before { display: none; }
+  .export-round details::details-content { display: block; content-visibility: visible; height: auto; }
   body.round-export { padding: 0; background: #fff; }
   .export-unsent-note { break-after: avoid; }
   .export-round .block { box-shadow: none; }
-  .export-round .block, .export-round .question-block, .export-round .card-choice, .export-round .variant-card,
+  .export-round .block, .export-round .question-block, .export-round .card-choice, .export-round .opt-code, .export-round .variant-card,
   .export-round .stage-wrap, .export-round pre.mermaid, .export-round .comment-item, .export-decisions tr,
   .export-round p, .export-round li, .export-round tr, .export-round .export-text, .export-round .export-note-box { break-inside: avoid; }
-  .export-round .card-head, .export-round .question-prompt { break-after: avoid; }
+  .export-named .block:has(> .stage-wrap > .kit-page), .export-named .stage-wrap:has(> .kit-page) { break-inside: auto; }
+  .export-round .card-head, .export-round .question-prompt, .export-round .card-choice:has(+ .opt-code), .export-round .ask-picture-name { break-after: avoid; }
   .export-round pre.mermaid svg { max-height: ${PRINT_PAGE_H}px; }
   .export-round pre:not(.mermaid) { height: auto !important; max-height: none; overflow: visible; white-space: pre-wrap; overflow-wrap: anywhere; }
   .export-round .stage-wrap { container-type: inline-size; }

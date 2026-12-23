@@ -38,20 +38,30 @@
 // src/server.mjs), so the pin src/ui.mjs draws and the comment list beside it can
 // never disagree about whether an anchor still resolves.
 
-import { palettes, faviconLink, markSvg } from './styles.mjs';
+import { createHash } from 'node:crypto';
+import { palettes, faviconLink, markSvg, COPY_MASK, COPIED_MASK } from './styles.mjs';
 import { SCRIPT_ASSET, STYLE_ASSET } from './assets.mjs';
 import { STATUS_TONES } from './card-status.mjs';
 import { ROUND_DOWNLOAD_BUTTON, HEAD_DOWNLOAD_BUTTON, MENU_DOWNLOAD_BUTTON, STAGE_MARGIN_RESET } from './round-export.mjs';
 import { MAX_IMAGE_BYTES, megabytes } from './post-limit.mjs';
 import { IMAGE_NAME } from './images.mjs';
 import { themeBootScript, themeToggle } from './theme.mjs';
-import { trackBar, trackLine, holderChip, trackHref } from './track-bar.mjs';
+import { withCopyButtons, COPY_SCRIPT } from './copy.mjs';
+import { ASK_STEPS, asksOnPages, LEAD_FOOT, picturesOf, questionLayout } from './question-page.mjs';
+import { ringForAMoment } from './picture-link.mjs';
+import { boardPages, OUTLINE_BUTTON, outlineBootScript, outlineMarkup, outlineModel, outlineShell, namedMark } from './outline.mjs';
 import { resolveComments, stripDaemonOnly } from './board.mjs';
 import { buildSteps, stepsToPath, pathToSteps, resolveSteps, videoIdentity, videoSecond } from './anchor.mjs';
+import { commentStops } from './comment-stops.mjs';
+import { watchEdges } from './fading-edges.mjs';
+import { graphDrawing, isKitPicture, kitStyle, kitClient, GRAPH_SPACING, STAGE_KEYS } from './kit.mjs';
+import { SHOW_BUTTON, SHOW_ICON } from './show.mjs';
+import { nameOfRound, PAGE_NAMES } from './round-name.mjs';
+import { stageHeadings, stageMarks } from './stage-marks.mjs';
 import { grammarFor, Prism } from './vendor/prism/index.mjs';
 import { MERMAID_ASSET } from './vendor/mermaid/index.mjs';
 import {
-  roundPageLabel, foldRounds, PAGER_GAP_LABEL, roundCountLabel, roundCountName, isPageRound, roundHasCommentable,
+  roundNumberLabel, roundPageLabel, pageName, isPageRound, roundHasCommentable,
   roundIsAwaitedOpen, pageBoardPillMeta,
   ANSWER_CHIP_LABEL,
 } from './badge.mjs';
@@ -222,9 +232,9 @@ export function commentAndThemeItems() {
   ];
 }
 
-/** The ⋯ button and its menu, which float in the top right corner at 560px
- * wide and under while the header scrolls away (src/styles.mjs), the header's
- * mark, '.back-to-index', floating in the left one. `items` is markup, each a
+/** The ⋯ button and its menu, at the right end of the header's one row at 560px
+ * wide and under (src/styles.mjs), the header's mark, '.back-to-index', at the
+ * left one. Wider, a named page alone has them, last in its header. `items` is markup, each a
  * cornerItem or another role="menuitem" button; null draws a separator.
  * src/ui.mjs's wireCornerMenu wires it. */
 export function cornerMenu(items) {
@@ -232,7 +242,8 @@ export function cornerMenu(items) {
   return `<div class="corner-more"><button type="button" class="corner-more-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="corner-menu" aria-label="More" title="More">${MORE_ICON}</button><div class="corner-menu" id="corner-menu" role="menu" aria-label="More" hidden>${body}</div></div>`;
 }
 
-/** The Pull-out (ADR.md entry 120): the one way into the lens, for a stage
+/** The Pull-out (ADR.md entry 120): the one way to full size, and on a strip's
+ * screen into the strip's full size (src/full-size.mjs), for a stage
  * and for a diagram alike, wherever the block sits -- top level, a compare
  * side, a question's context, a rendered-variant option. It sits in the
  * top-right corner of the frame itself (the '.stage-wrap' around the iframe or
@@ -241,22 +252,22 @@ export function cornerMenu(items) {
  *
  * Explicit, and never the artifact itself: a click on a diagram node or inside
  * a stage keeps its own meaning (comment on it, with comment mode on; nothing,
- * with it off), so the lens needs a control of its own.
+ * with it off), so full size needs a control of its own.
  *
  * Rendered server-side rather than injected by src/ui.mjs so it is in the
- * standalone archive's own bytes, where the lens is still expected to open
+ * standalone archive's own bytes, where full size is still expected to open
  * (view-only under 'body.readonly', not absent). That is also why src/ui.mjs's
  * readonly and sent-round passes, which hard-disable every other button on the
  * page, skip this one by class ('staysLive').
  *
  * Inside a variant option's card it is a real <button>, and the card's own
- * click handler stands down for any nested button, so pressing it opens the
- * lens and never picks the option.
+ * click handler stands down for any nested button, so pressing it opens
+ * full size and never picks the option.
  *
  * Not emitted where there is nothing to open: a page board (the stage already
  * fills the window) and a block whose reference failed (no stage, no diagram).
  * src/ui.mjs's 'wireDiagramPullOut' removes it again from a diagram mermaid
- * never drew: a control that opens an empty lens is worse than no control.
+ * never drew: a control that opens nothing is worse than no control.
  *
  * 'what' names the thing being opened in the accessible name and is this
  * file's own word, never board content. */
@@ -274,7 +285,8 @@ function commentButton(blockId) {
 
 // --- the titled card -----------------------------------------------------------
 //
-// Every block is a card in one look: a head row holding the title and, at the
+// Every block opens in one look, and is a card unless it holds a picture ("one box
+// round a picture", below): a head row holding the title and, at the
 // card's own right edge, the status chip; then an optional short summary, the
 // content, and the folds. No block names its own type: the MARKDOWN, HTML STAGE,
 // COMPARE, MERMAID and question-kind captions this replaced said nothing the card
@@ -320,7 +332,7 @@ function blockCardHead(block, tools = '', lead = '') {
 }
 
 function cardSummary(block) {
-  return block.summaryHtml ? `<div class="card-summary md-content">${block.summaryHtml}</div>` : '';
+  return block.summaryHtml ? `<div class="card-summary md-content">${withCopyButtons(block.summaryHtml)}</div>` : '';
 }
 
 /** `details`, closed, under the content. A native disclosure, so it opens in a
@@ -328,7 +340,7 @@ function cardSummary(block) {
 function cardDetails(block) {
   if (!block.detailsHtml) return '';
   const label = typeof block.detailsLabel === 'string' && block.detailsLabel.trim() ? block.detailsLabel : 'Details';
-  return `<details class="card-details"><summary>${escHtml(label)}</summary><div class="md-content">${block.detailsHtml}</div></details>`;
+  return `<details class="card-details"><summary>${escHtml(label)}</summary><div class="md-content">${withCopyButtons(block.detailsHtml)}</div></details>`;
 }
 
 /** A markdown body's opening heading, lifted out to be the card's title:
@@ -588,7 +600,7 @@ function foldParts(source, idSeed) {
  * `id` attributes stay (they are stored state, and the ids are what
  * test/check-archive-ids.mjs's collision guard is about) — what is gone is the
  * `md` COMMENT anchor kind that used to point at them. */
-function renderMarkdownBlock(block) {
+function renderMarkdownBlock(block, folds = true) {
   const { titleHtml, lifted } = titleParts(block);
   const head = cardHead(titleHtml, '', statusChip(block.status));
   if (block.error) {
@@ -604,11 +616,11 @@ function renderMarkdownBlock(block) {
   // rule, and the reader clicks Show the rest once. The section itself is the
   // item -- '.md-content' is the body that gets clipped, and the control sits
   // under it inside the same card.
-  const fold = foldParts(block.text, block.id);
+  const fold = folds ? foldParts(block.text, block.id) : NO_FOLD;
   return `
 <section class="block markdown-block${fold.itemClass}" data-block-id="${escAttr(block.id)}" data-block-kind="markdown">
   ${head}${cardSummary(block)}
-  <div class="md-content${fold.bodyClass}"${fold.bodyId}>${lifted ? lifted.rest : block.html}</div>${fold.control}
+  <div class="md-content${fold.bodyClass}"${fold.bodyId}>${withCopyButtons(lifted ? lifted.rest : block.html)}</div>${fold.control}
   ${cardDetails(block)}
 </section>`;
 }
@@ -618,35 +630,42 @@ function renderMarkdownBlock(block) {
 // widget sets data-question-id / data-choice (or data-answer-for) so src/ui.mjs can
 // read the current value generically without per-widget branching at Send time.
 
-/** `opt.preview` is a plain string: rendered as an <img> when it looks like an image
- * URL, otherwise as a small preformatted snippet. No markdown/code rendering here —
- * a preview is a glance, not a second content block. */
-function renderOptionPreview(preview) {
+/** `opt.preview` is a plain string: an image when it looks like an image URL, else a
+ * snippet beside its copy button. */
+function renderOptionImage(opt) {
+  const image = opt.preview ? previewImage(opt.preview) : null;
+  return image ? `<img class="opt-preview" src="${escAttr(image)}" alt="">` : '';
+}
+
+/** An option's snippet, under the option and never in it: a copy button cannot sit inside
+ * the option's own button. */
+function renderOptionCode(opt) {
+  return opt.preview && !previewImage(opt.preview) ? `<div class="opt-code code-block">${snippet(opt.preview)}</div>` : '';
+}
+
+const snippet = text => withCopyButtons(`<pre><code>${escHtml(text)}</code></pre>`);
+
+/** The image URL a preview is, or null for a snippet. What is emitted is the string that
+ * was vetted, not the raw one -- same discipline as stripUrlControls in src/markdown.mjs. */
+function previewImage(preview) {
   const trimmed = String(preview ?? '').trim();
   // Parsed, not pattern-matched, and not by accident: an extension sniff written
   // as a regex (`^https?://\S+\.(png|...)(\?\S*)?$`) backtracks quadratically on a
   // crafted `.png?`-repeated string -- ~46s at 400KB, re-paid on every read, since
   // the board is persisted after the render. URL parsing is linear and answers the
   // same question.
-  let looksLikeImage = false;
   try {
     const u = new URL(trimmed);
-    looksLikeImage = (u.protocol === 'http:' || u.protocol === 'https:')
-      && /\.(png|jpe?g|gif|webp|svg)$/i.test(u.pathname);
-  } catch { /* not a URL: render as a snippet, same as before */ }
-  if (looksLikeImage) {
-    // The emitted src is the string that was vetted, not the raw one -- same
-    // discipline as stripUrlControls in src/markdown.mjs.
-    return `<img class="opt-preview opt-preview-img" src="${escAttr(trimmed)}" alt="">`;
-  }
-  return `<pre class="opt-preview opt-preview-code">${escHtml(preview)}</pre>`;
+    if ((u.protocol === 'http:' || u.protocol === 'https:') && /\.(png|jpe?g|gif|webp|svg)$/i.test(u.pathname)) return trimmed;
+  } catch { /* not a URL: a snippet */ }
+  return null;
 }
 
-function renderOptionBody(opt) {
+function renderOptionBody(opt, previews = true) {
   return `<span class="opt-main">
       <span class="opt-label">${escHtml(opt.label)}</span>
       ${opt.description ? `<span class="opt-desc">${escHtml(opt.description)}</span>` : ''}
-    </span>${opt.preview ? renderOptionPreview(opt.preview) : ''}`;
+    </span>${previews ? renderOptionImage(opt) : ''}`;
 }
 
 /** Single-choice: cards for every option, all visible at once (the whole point
@@ -656,27 +675,27 @@ function renderOptionBody(opt) {
  * level, so a sent round's blocks still carry their answer) but the control is
  * rendered `disabled` so it can never be nudged into changing a decision that was
  * already sent, nor accidentally re-included by a later Send. */
-function renderSingleChoice(block, answer, historical) {
+function renderSingleChoice(block, answer, historical, previews) {
   const selected = answer && typeof answer.choice === 'string' ? answer.choice : null;
   const cards = block.options.map(opt => {
     const isSel = selected === opt.label;
     return `<button type="button" class="card-choice choice-single${isSel ? ' selected' : ''}" data-question-id="${escAttr(block.id)}" data-choice="${escAttr(opt.label)}"${historical ? ' disabled' : ''}>
-      ${renderOptionBody(opt)}
-    </button>`;
+      ${renderOptionBody(opt, previews)}
+    </button>${previews ? renderOptionCode(opt) : ''}`;
   }).join('');
   return `<div class="options">${cards}</div>`;
 }
 
 /** Multi-select: same cards, toggled independently; choice is the array of selected
  * labels (order not meaningful — see rank for ordering). */
-function renderMultiChoice(block, answer, historical) {
+function renderMultiChoice(block, answer, historical, previews) {
   const selected = answer && Array.isArray(answer.choice) ? answer.choice : [];
   const cards = block.options.map(opt => {
     const isSel = selected.includes(opt.label);
     return `<button type="button" class="card-choice choice-multi${isSel ? ' selected' : ''}" data-question-id="${escAttr(block.id)}" data-choice="${escAttr(opt.label)}"${historical ? ' disabled' : ''}>
       <span class="opt-check" aria-hidden="true"></span>
-      ${renderOptionBody(opt)}
-    </button>`;
+      ${renderOptionBody(opt, previews)}
+    </button>${previews ? renderOptionCode(opt) : ''}`;
   }).join('');
   return `<div class="options">${cards}</div>`;
 }
@@ -697,7 +716,7 @@ function rankMoveButton(direction, label, disabled) {
  * options order. The answer is the ordered array of option labels; the moves (the
  * up and down buttons, and the drag, whose gesture no node check drives) live in
  * src/ui.mjs. */
-function renderRankWidget(block, answer, historical) {
+function renderRankWidget(block, answer, historical, previews) {
   const hasOrder = answer && Array.isArray(answer.choice) && answer.choice.length;
   const order = hasOrder ? answer.choice : block.options.map(o => o.label);
   const byLabel = new Map(block.options.map(o => [o.label, o]));
@@ -706,8 +725,8 @@ function renderRankWidget(block, answer, historical) {
     return `<li draggable="${historical ? 'false' : 'true'}" data-choice="${escAttr(label)}">
       <span class="rank-index">${i + 1}</span>
       <span class="rank-grip" aria-hidden="true"><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg></span>
-      ${renderOptionBody(opt)}
-      <span class="rank-moves">${rankMoveButton('up', label, historical || i === 0)}${rankMoveButton('down', label, historical || i === order.length - 1)}</span>
+      ${renderOptionBody(opt, previews)}
+      <span class="rank-moves">${rankMoveButton('up', label, historical || i === 0)}${rankMoveButton('down', label, historical || i === order.length - 1)}</span>${previews ? renderOptionCode(opt) : ''}
     </li>`;
   }).join('');
   return `<ul class="rank-list" data-question-id="${escAttr(block.id)}">${items}</ul>`;
@@ -781,7 +800,8 @@ function renderVariantOption(opt, isSelected, board, commentsByBlock, historical
     ? renderBlock(opt.block, board, commentsByBlock, historical, false, false)
     : '<p class="unsupported-widget">no content</p>';
   const stageModifier = opt.block && opt.block.kind === 'html' ? ' variant-card--stage' : '';
-  return `<div class="variant-card choice-variant${stageModifier}${isSelected ? ' selected' : ''}" role="button" tabindex="${historical ? '-1' : '0'}"${historical ? ' aria-disabled="true"' : ''} data-question-id="${escAttr(questionId)}" data-choice="${escAttr(opt.label)}">
+  const unboxed = holdsStage(opt.block) ? ' data-unboxed' : '';
+  return `<div class="variant-card choice-variant${stageModifier}${isSelected ? ' selected' : ''}" role="button" tabindex="${historical ? '-1' : '0'}"${historical ? ' aria-disabled="true"' : ''}${unboxed} data-question-id="${escAttr(questionId)}" data-choice="${escAttr(opt.label)}">
     <div class="variant-label">
       <span class="opt-label">${escHtml(opt.label)}</span>
       ${opt.description ? `<span class="opt-desc">${escHtml(opt.description)}</span>` : ''}
@@ -798,12 +818,12 @@ function renderVariantChoice(block, answer, historical, board, commentsByBlock) 
   return `<div class="options options-variants">${cards}</div>`;
 }
 
-function renderWidget(block, answer, historical, board, commentsByBlock) {
+function renderWidget(block, answer, historical, board, commentsByBlock, previews) {
   switch (block.widget) {
-    case 'single': return renderSingleChoice(block, answer, historical);
-    case 'multi': return renderMultiChoice(block, answer, historical);
+    case 'single': return renderSingleChoice(block, answer, historical, previews);
+    case 'multi': return renderMultiChoice(block, answer, historical, previews);
     case 'text': return renderTextWidget(block, answer, historical);
-    case 'rank': return renderRankWidget(block, answer, historical);
+    case 'rank': return renderRankWidget(block, answer, historical, previews);
     case 'choose-between-rendered-variants': return renderVariantChoice(block, answer, historical, board, commentsByBlock);
     // Unreachable through createBoard/addRound/amendRound: src/board.mjs's
     // normalizeBlock rejects any `widget` not in WIDGETS before a block is ever
@@ -816,6 +836,36 @@ function renderWidget(block, answer, historical, board, commentsByBlock) {
     // widget is recoverable; a silent fallback is not" reasoning -- loud, at
     // the one place that can name which widget's case is missing.
     default: throw new Error(`renderWidget: no render case for widget ${JSON.stringify(block.widget)}`);
+  }
+}
+
+// --- one box round a picture ----------------------------------------------------
+//
+// A picture stands in one drawn box, the one nearest it. An embedded page brings its own,
+// the hairline on its frame, so nothing round it draws another; a diagram, an image and an
+// option's preview have none, so the first card or panel round them is it. `html` and
+// `strip` blocks are always unboxed, by their class; anything else that would be a second
+// box is marked `data-unboxed` here, and src/styles.mjs takes its look off.
+
+/** A page drawn in its own frame, here or on a compare side. */
+function holdsStage(block) {
+  if (!block) return false;
+  if (block.kind === 'compare') return [block.left, block.right].some(side => holdsStage(side && side.block));
+  return block.kind === 'html' && !block.error;
+}
+
+const PICTURE_IN_PROSE = /<img |<pre class="mermaid">/;
+
+/** Anything a reader looks at as a picture: a framed page, a diagram, an image. */
+function holdsPicture(block) {
+  if (!block || block.error) return false;
+  switch (block.kind) {
+    case 'html': case 'mermaid': return true;
+    case 'markdown': return PICTURE_IN_PROSE.test(block.html || '');
+    case 'compare': return [block.left, block.right].some(side => holdsPicture(side && side.block));
+    case 'question': return (block.context || []).some(holdsPicture) || !!block.today
+      || (block.options || []).some(opt => holdsPicture(opt && opt.block) || !!previewImage(opt && opt.preview));
+    default: return false;
   }
 }
 
@@ -842,7 +892,7 @@ function questionCarriesStage(block) {
   const inContext = (block.context || []).some(blockCarriesStage);
   const inOptions = block.widget === 'choose-between-rendered-variants'
     && (block.options || []).some(opt => blockCarriesStage(opt && opt.block));
-  return inContext || inOptions;
+  return inContext || inOptions || !!block.today;
 }
 
 /** A context block's bare content, with none of `.block`'s card chrome --
@@ -869,14 +919,14 @@ function questionCarriesStage(block) {
  * `opened` is an html stage's stageRendersOpened answer, decided by
  * renderContextItem below, which needs the same answer for the item's own
  * class. */
-function renderContextInner(block, board, commentsByBlock, historical, fold = NO_FOLD, opened = false, body = block.html) {
+function renderContextInner(block, board, commentsByBlock, historical, fold = NO_FOLD, opened = false, body = block.html, inPane = false) {
   switch (block.kind) {
     case 'markdown':
       // The one kind that folds here (ADR.md entry 110, prose only): `fold` is
       // decided by renderContextItem, which needs the same answer for the
       // item's own state class and for the control under this body. `body` is
       // the markdown with its opening heading lifted into the item's head.
-      return block.error ? resolveErrorNote(block) : `<div class="md-content${fold.bodyClass}"${fold.bodyId}>${body}</div>`;
+      return block.error ? resolveErrorNote(block) : `<div class="md-content${fold.bodyClass}"${fold.bodyId}>${withCopyButtons(body)}</div>`;
     case 'code': {
       // The panel drops the CARD, never the excerpt's provenance (ADR.md entry
       // 110). So a code item renders through the code block's OWN body --
@@ -896,7 +946,7 @@ function renderContextInner(block, board, commentsByBlock, historical, fold = NO
       return block.error ? resolveErrorNote(block) : stageWrap(block.id, `<pre class="mermaid">${escHtml(block.text)}</pre>`, 'diagram');
     case 'html':
       return block.error ? resolveErrorNote(block)
-        : stageWrap(block.id, stageFrame(block), 'stage') + stageFoldBar(opened);
+        : stageWrap(block.id, stageFrame(block), 'stage') + (inPane ? '' : stageFoldBar(opened));
     case 'compare':
       return `<div class="compare-grid">${renderContextCompareSide(block.left, board, commentsByBlock, historical)}${renderContextCompareSide(block.right, board, commentsByBlock, historical)}</div>`;
     default:
@@ -946,12 +996,15 @@ function renderContextCompareSide(side, board, commentsByBlock, historical) {
  * every pin on a context item lands somewhere else on the card.
  *
  * `.context-tools` is the control group a commentable item wears in place of the
- * kicker the panel dropped: the comment button. The way into the lens is not in
+ * kicker the panel dropped: the comment button. The way to full size is not in
  * it: a context stage or diagram carries its Pull-out in its own frame's corner
  * (stageWrap), the same place a top-level one does (ADR.md entry 120), and
  * src/ui.mjs finds it from the `.html-block`/`.mermaid-block` class the wrapper
- * already wears, so it needs no wiring of its own. */
-function renderContextItem(block, board, commentsByBlock, historical) {
+ * already wears, so it needs no wiring of its own.
+ *
+ * `inPane` is a picture beside its question (src/question-page.mjs), whose pane is as tall
+ * as the window allows and scrolls: nothing in it folds, and a stage fills it. */
+function renderContextItem(block, board, commentsByBlock, historical, inPane = false) {
   const commentable = block.kind === 'html' || block.kind === 'mermaid';
   // `code` wears `.code-block` for the same reason `html`/`mermaid` wear theirs:
   // the class, not `.block`, is what carries the gutter/scroll-box styling
@@ -980,17 +1033,17 @@ function renderContextItem(block, board, commentsByBlock, historical) {
   // is two lines. A markdown block on a compare side reaches this same line
   // (renderContextCompareSide calls back into here), so it folds too, which is
   // the prose-only rule holding rather than a second decision.
-  const fold = block.kind === 'markdown' && !block.error ? foldParts(block.text, block.id) : NO_FOLD;
+  const fold = block.kind === 'markdown' && !block.error && !inPane ? foldParts(block.text, block.id) : NO_FOLD;
   // A stage, which is not that fold: ADR.md entry 119's Show full height, and a
   // stage holding a comment renders opened (stageRendersOpened). The class goes
   // on this item, the stage's own '.html-block'; the bar renderContextInner draws.
-  const opened = block.kind === 'html' && !block.error && stageRendersOpened(block, commentsByBlock, true);
+  const opened = block.kind === 'html' && !block.error && !inPane && stageRendersOpened(block, commentsByBlock, true);
   // The same titled head a top-level card wears, on the nested scale
   // (src/styles.mjs), and only when there is a title or a chip to show: an
   // untitled item stays bare prose in the panel.
   const { titleHtml, lifted } = titleParts(block);
   const head = cardHead(titleHtml, '', statusChip(block.status)) + cardSummary(block);
-  const inner = renderContextInner(block, board, commentsByBlock, historical, fold, opened, lifted ? lifted.rest : block.html);
+  const inner = renderContextInner(block, board, commentsByBlock, historical, fold, opened, lifted ? lifted.rest : block.html, inPane);
   return `<div class="context-item${kindClass}${opened ? ' stage-opened' : ''}${fold.itemClass}" data-block-id="${escAttr(block.id)}" data-block-kind="${escAttr(block.kind)}">${head}${inner}${fold.control}${cardDetails(block)}${affordance}</div>`;
 }
 
@@ -1033,12 +1086,19 @@ function renderQuestionBlock(block, board, commentsByBlock, historical) {
   const answer = board.answers[block.id];
   const status = answer ? answer.status : 'unanswered';
   const isDeferred = !!(answer && answer.status === 'deferred');
-  const widgetHtml = renderWidget(block, answer, historical, board, commentsByBlock);
-  const contextItems = block.context || [];
+  const asked = asksInPage(block, board);
+  // A picture beside the question is no part of the option it belongs to, so a click in it,
+  // or by it, picks nothing, and an option that is a mock is an ordinary button (ADR 78).
+  const widgetHtml = asked && block.widget === 'choose-between-rendered-variants'
+    ? renderSingleChoice(block, answer, historical, false)
+    : renderWidget(block, answer, historical, board, commentsByBlock, !asked);
+  const contextItems = [...(block.context || []), ...(block.today ? [{ ...block.today, title: 'Today' }] : [])];
   const stagey = questionCarriesStage(block);
   const items = contextItems.map(c => renderContextItem(c, board, commentsByBlock, historical)).join('');
   const proseContextHtml = stagey && contextItems.length ? `<div class="question-context-prose">${items}</div>` : '';
-  const panelContextHtml = !stagey && contextItems.length ? `<div class="question-context">${items}</div>` : '';
+  // A question asked inside another's context keeps its own box round its picture.
+  const panelUnboxed = contextItems.some(c => c.kind === 'question' && holdsPicture(c)) ? ' data-unboxed' : '';
+  const panelContextHtml = !stagey && contextItems.length ? `<div class="question-context"${panelUnboxed}>${items}</div>` : '';
   // Rendered to HTML at post time by src/board.mjs (`explainerHtml`), the same
   // way a by-value markdown block is: render.mjs cannot reach src/markdown.mjs
   // without closing a second import cycle. Absent on a question that carries no
@@ -1055,25 +1115,15 @@ function renderQuestionBlock(block, board, commentsByBlock, historical) {
   // title.
   const explainerFold = block.explainerHtml ? foldParts(block.explainer, `${block.id}-explainer`) : NO_FOLD;
   const explainerHtml = block.explainerHtml
-    ? `<div class="question-explainer md-content${explainerFold.bodyClass}"${explainerFold.bodyId}>${block.explainerHtml}</div>${explainerFold.control}`
+    ? `<div class="question-explainer md-content${explainerFold.bodyClass}"${explainerFold.bodyId}>${withCopyButtons(block.explainerHtml)}</div>${explainerFold.control}`
     : '';
   const picks = PICKS_LINE[block.widget] ? `<p class="question-picks">${PICKS_LINE[block.widget]}</p>` : '';
-  // From 1440px a question takes the options-and-context halves (ADR 138) unless
-  // its options are rendered variants or its context carries a stage.
-  const split = block.widget !== 'choose-between-rendered-variants' && !proseContextHtml ? ' question-split' : '';
-  return `
-<section class="block question-block${split}" data-block-id="${escAttr(block.id)}" data-block-kind="question" data-widget="${escAttr(block.widget)}">
-  <div class="question-head${explainerFold.itemClass}">
+  const head = `<div class="question-head${explainerFold.itemClass}">
     <div class="card-head"><p class="question-prompt card-title">${escHtml(block.prompt)}</p>${answerChip(status)}</div>
     ${picks}
     ${explainerHtml}
-  </div>
-  <div class="question-main">
-    ${proseContextHtml}
-    ${widgetHtml}
-  </div>
-  ${panelContextHtml}
-  <div class="note-field">
+  </div>`;
+  const note = `<div class="note-field">
     <div class="note-head">
       <label for="note-${escAttr(block.id)}">Note</label>
       <button type="button" class="btn-defer${isDeferred ? ' active' : ''}" data-defer-for="${escAttr(block.id)}"${historical ? ' disabled' : ''}>Defer</button>
@@ -1081,9 +1131,57 @@ function renderQuestionBlock(block, board, commentsByBlock, historical) {
     <textarea id="note-${escAttr(block.id)}" data-note-for="${escAttr(block.id)}" placeholder="Optional note"${historical ? ' disabled' : ''}>${escHtml(answer ? answer.note : '')}</textarea>
     ${sentImagesHtml(board.id, answer && answer.images)}
     ${imageTray(`note:${block.id}`, historical, true)}
+  </div>`;
+  if (asked) {
+    const pictures = picturesOf(block).map(p => ({ ...p, html: renderPicture(p, board, commentsByBlock, historical),
+      framed: holdsStage(p.block) || (p.block?.kind === 'question' && questionCarriesStage(p.block)) }));
+    return `
+<section class="block question-block ask-question${pictures.length ? ' has-pictures' : ''}${asked.first ? ' is-asked' : ''}${block.prompt.length > LONG_PROMPT_CHARS ? ' is-long' : ''}" data-block-id="${escAttr(block.id)}" data-block-kind="question" data-widget="${escAttr(block.widget)}">
+  ${questionLayout({ head, answer: `<div class="question-main">${widgetHtml}</div>
+    ${note}
+    ${cardDetails(block)}`, pictures, choice: answer && answer.choice })}
+</section>`;
+  }
+  // From 1440px a question takes the options-and-context halves (ADR 138) unless
+  // its options are rendered variants or its context carries a stage.
+  const split = block.widget !== 'choose-between-rendered-variants' && !proseContextHtml ? ' question-split' : '';
+  return `
+<section class="block question-block${split}" data-block-id="${escAttr(block.id)}" data-block-kind="question" data-widget="${escAttr(block.widget)}"${holdsPicture(block) ? ' data-unboxed' : ''}>
+  ${head}
+  <div class="question-main">
+    ${proseContextHtml}
+    ${widgetHtml}
   </div>
+  ${panelContextHtml}
+  ${note}
   ${cardDetails(block)}
 </section>`;
+}
+
+/** Past this many characters a prompt on a page of its own is set smaller. */
+const LONG_PROMPT_CHARS = 110;
+
+/** Whether `block` is a question a round shows on a page of its own (src/question-page.mjs),
+ * as `{ first }`, `first` true for the one such a round opens on; null for any other. A
+ * question inside another block stays part of it. */
+function asksInPage(block, board) {
+  const round = board.rounds.find(r => r.n === block.round);
+  const together = board.blocks.filter(b => b.round === block.round);
+  if (!together.some(b => b.id === block.id) || !asksOnPages(round, together)) return null;
+  return { first: together[0].id === block.id };
+}
+
+/** One of a question's pictures (src/question-page.mjs's `picturesOf`), drawn for the pane
+ * beside it. */
+function renderPicture({ block, preview, name, about }, board, commentsByBlock, historical) {
+  if (!block) {
+    const image = previewImage(preview);
+    return image
+      ? `<img class="ask-image" src="${escAttr(image)}" alt="${escAttr(name)}">`
+      : `<div class="code-block">${snippet(preview)}</div>`;
+  }
+  const compared = about ? cardSummary(about) + cardDetails(about) : '';
+  return compared + renderContextItem(block, board, commentsByBlock, historical, true);
 }
 
 /** The plain-words line under a prompt whose widget takes more than one pick.
@@ -1340,7 +1438,10 @@ function highlightRows(text, grammar) {
   for (const [leafText, cls] of leaves) {
     const parts = leafText.split('\n');
     for (let i = 0; i < parts.length; i++) {
-      if (parts[i]) buf += cls ? `<span class="${cls}">${escHtml(parts[i])}</span>` : escHtml(parts[i]);
+      // A page's parser turns a raw carriage return into a newline, so a file that ends its
+      // lines on both would be copied without it.
+      const part = escHtml(parts[i]).replace(/\r/g, '&#13;');
+      if (parts[i]) buf += cls ? `<span class="${cls}">${part}</span>` : part;
       if (i < parts.length - 1) { rows.push(buf); buf = ''; }
     }
   }
@@ -1690,7 +1791,7 @@ function codeBody(block) {
   // by specificity alone (src/styles.mjs) -- syntax colour "drops to --code-ink"
   // for a diff block specifically, never for an ordinary highlighted one.
   const codeClass = isDiff ? ' class="code-diff"' : '';
-  return `<pre><code${codeClass}>${numbered}${trailingNewline ? '\n' : ''}</code></pre>`;
+  return withCopyButtons(`<pre><code${codeClass}>${numbered}${trailingNewline ? '\n' : ''}</code></pre>`);
 }
 
 // --- the stage postMessage channel ------------------------------------
@@ -1779,7 +1880,10 @@ export const STAGE_ACCENT_HEX = '#3251c9';
  * which needs `document.body` to already exist and works regardless of
  * whether the mock's own content was added before or after this script runs --
  * see test/dom-stand-in.mjs's `runInlineScripts` for why this placement
- * matters for a real browser, not just this stand-in. */
+ * matters for a real browser, not just this stand-in.
+ *
+ * `page` is what the stage's round was named, or null: a named round's stage carries the
+ * kit's own script inside this one (src/kit.mjs's kitClient), and no other stage does. */
 // Exported so test/check-pure.mjs and test/check-stage-isolation.mjs
 // can inspect and execute this exact string -- the same reason `ui` is exported
 // from src/ui.mjs. Behavioural checks (test/check-click.mjs and friends) already
@@ -1789,7 +1893,7 @@ export const STAGE_ACCENT_HEX = '#3251c9';
 // turning on") without parsing it back out of a rendered page's escaped HTML
 // attribute.
 
-export function stageAgentScript() {
+export function stageAgentScript(page = null) {
   return `<script>(function () {
   var CB = 'cb-stage';
   var HOVER_CLASS = 'cb-anchor-hover';
@@ -1800,6 +1904,7 @@ export function stageAgentScript() {
   // stylesheets, one palette" already documents for HOVER_CLASS -- two
   // separate documents, one name).
   var SENT_CLASS = 'cb-anchor-sent';
+  var answered = false;
   var commentMode = false;
   var hovered = null;
   var styleInjected = false;
@@ -1833,10 +1938,18 @@ export function stageAgentScript() {
 
   var buildSteps = ${buildSteps.toString()};
   var stepsToPath = ${stepsToPath.toString()};
+  var ringForAMoment = ${ringForAMoment.toString()};
   var pathToSteps = ${pathToSteps.toString()};
   var resolveSteps = ${resolveSteps.toString()};
   var videoIdentity = ${videoIdentity.toString()};
   var videoSecond = ${videoSecond.toString()};
+
+  var kit = null;
+  /** An element and its words as the page was sent, whatever the kit has since put in
+   * it: a comment's path and hint are read back against the stored html. */
+  function sentNode(el) { return kit && el ? kit.node(el) : el; }
+  function sentText(el) { return kit ? kit.text(el) : el.textContent; }
+  function stepsTo(el) { return kit ? kit.steps(el) : buildSteps(document.body, el); }
 
   function post(msg) {
     try {
@@ -1973,6 +2086,7 @@ export function stageAgentScript() {
       // is simply no rule adding one), so an already-sent element reads as inert
       // rather than as a differently-styled target.
       style.textContent = '.' + HOVER_CLASS + ' { outline: 2px solid ${STAGE_ACCENT_HEX} !important; outline-offset: 2px; cursor: pointer !important; } '
+        + '[tabindex]:focus-visible { outline: 2px solid ${STAGE_ACCENT_HEX}; outline-offset: 2px; } '
         + '.' + SENT_CLASS + ' { cursor: not-allowed !important; } '
         + 'body { cursor: default; }';
       (document.head || document.body).appendChild(style);
@@ -2016,11 +2130,11 @@ export function stageAgentScript() {
 
   document.body.addEventListener('mouseover', function (ev) {
     if (!commentMode) return;
-    var el = ev.target;
+    var el = sentNode(ev.target);
     clearHover();
     if (!el || el.nodeType !== 1 || el === document.body || !el.classList) return;
     hovered = el;
-    var steps = buildSteps(document.body, el);
+    var steps = stepsTo(el);
     var ref = (steps && steps.length) ? stepsToPath(steps) : null;
     hoveredRef = ref;
     // The VISIBILITY half only: an element whose own ref already carries a SENT
@@ -2032,7 +2146,7 @@ export function stageAgentScript() {
     // tell a resolved sent comment from a stale ref this document has no way to
     // distinguish on its own.
     markHovered();
-    post({ type: 'hover', ref: ref, tag: el.tagName, text: el.textContent });
+    post({ type: 'hover', ref: ref, tag: el.tagName, text: sentText(el) });
   });
   // A hovered video's second moves under a resting pointer when it plays
   // (autoplay or the stage's script), and whether that second is already sent
@@ -2133,7 +2247,11 @@ export function stageAgentScript() {
       // decoded, which is how a browser matches one too.
       try { el = elementWithId(decodeURIComponent(id)); } catch (e) { /* malformed escape: no such target */ }
     }
-    if (!el || typeof el.getBoundingClientRect !== 'function') return;
+    if (el) bringToTop(el, 'smooth');
+  }
+
+  function bringToTop(el, behavior) {
+    if (typeof el.getBoundingClientRect !== 'function') return;
     var box = el.getBoundingClientRect();
     if (!box || !isFinite(box.top)) return;
     var boxes = frameScrollBoxes(el);
@@ -2142,9 +2260,25 @@ export function stageAgentScript() {
     // around it takes it the rest of the way, by what is left after the moves
     // before it: the walk the browser's own scroll-into-view makes, stopped at
     // this frame's edge.
+    post({ type: 'link', top: bringTo(boxes, box.top, behavior), scrolled: true });
+  }
+
+  /** Scrolls 'boxes', innermost first, so a point 'top' down this frame's viewport comes to
+   * the top, and returns how far down it is left. */
+  function bringTo(boxes, top, behavior) {
     var moved = 0;
-    for (var i = 0; i < boxes.length; i++) moved += scrollBoxTo(boxes[i], box.top - moved);
-    post({ type: 'link', top: box.top - moved, scrolled: true });
+    for (var i = 0; i < boxes.length; i++) moved += scrollBoxTo(boxes[i], top - moved, behavior);
+    return top - moved;
+  }
+
+  /** The figure a press on its name asks for: whatever it is folded into opened, then the
+   * walk an in-page anchor takes, at once, since the board may ask again as things settle. */
+  function showPicture(ref, ring) {
+    var el = resolveRef(ref);
+    if (!el) return;
+    for (var up = el.parentElement; up; up = up.parentElement) if (up.tagName === 'DETAILS') up.open = true;
+    if (ring) ringForAMoment(el, '-3px');
+    bringToTop(el, 'instant');
   }
 
   /** The boxes inside this frame that can scroll vertically toward 'el',
@@ -2185,7 +2319,7 @@ export function stageAgentScript() {
    * target never sits a fraction above 'bandTop', and so what this returns is
    * where the browser actually stops. Feature-detected with 'scrollTop' as the
    * floor, the same shape as scrollTo below. */
-  function scrollBoxTo(box, top) {
+  function scrollBoxTo(box, top, behavior) {
     var root = document.scrollingElement || document.documentElement;
     var visibleTop = 0;
     if (box !== root) visibleTop = box.getBoundingClientRect().top + (box.clientTop || 0);
@@ -2194,7 +2328,7 @@ export function stageAgentScript() {
     var to = Math.floor(Math.min(max, Math.max(0, from + top - visibleTop - bandTop)));
     if (typeof box.scrollTo === 'function') {
       try {
-        box.scrollTo({ top: to, behavior: 'smooth' });
+        box.scrollTo({ top: to, behavior: behavior });
         return to - from;
       } catch (e) { /* no options form: the floor below */ }
     }
@@ -2276,6 +2410,39 @@ export function stageAgentScript() {
     heldControls = [];
   }
 
+  /** What a press here would comment on: each thing drawn, and each element with words of its own. */
+  var setCommentStops = (${commentStops.toString()})(function () {
+    return [].filter.call(document.body.querySelectorAll('*'), function (el) {
+      var box = el.getBoundingClientRect ? el.getBoundingClientRect() : { width: 0, height: 0 };
+      if (/^(SCRIPT|STYLE|TEMPLATE|NOSCRIPT)$/.test(el.tagName) || box.width < 3 || box.height < 3) return false;
+      // The words of an SVG are its 'text'. The drawing library measures them in a bare 'svg'
+      // of its own at the page's end, which is no part of the page.
+      if (el.tagName === 'tspan' || (el.ownerSVGElement && !el.ownerSVGElement.attributes.length)) return false;
+      return /^(IMG|VIDEO|CANVAS|svg|text)$/.test(el.tagName) || [].some.call(el.childNodes, function (n) { return n.nodeType === 3 && n.data.trim(); });
+    });
+  });
+
+  // A page that scrolls in its frame and shows no control has nothing for the Tab key to land on,
+  // and the arrow keys scroll only what has the focus. One it holds and does not show, in a part
+  // another Show step stands alone without, is none. Asked again as the page is laid out
+  // (heightObserver, below): a frame may load before it has a size, and no 'resize' always
+  // follows. A stop that stands is left alone, since taking it away takes the focus with it.
+  var scrollStop = false;
+  function keepScrollStop() {
+    var root = document.documentElement;
+    if (root.hasAttribute('tabindex') && !scrollStop) return;
+    var wants = root.scrollHeight > window.innerHeight + 1
+      && ![].some.call(document.querySelectorAll('a[href], button, input, select, textarea, summary, [tabindex]:not(html), video[controls]'), function (el) {
+        return !el.checkVisibility || el.checkVisibility({ visibilityProperty: true });
+      });
+    if (wants === scrollStop) return;
+    scrollStop = wants;
+    if (wants) root.setAttribute('tabindex', '0');
+    else root.removeAttribute('tabindex');
+  }
+  window.addEventListener('load', keepScrollStop);
+  window.addEventListener('resize', keepScrollStop);
+
   document.body.addEventListener('click', function (ev) {
     // A link inside a stage never navigates this frame, whichever mode is on:
     // 'srcdoc' resolves an href against the BOARD's own address, so the
@@ -2292,12 +2459,14 @@ export function stageAgentScript() {
       if (link) followLink(link);
       return;
     }
-    var el = ev.target;
+    var el = sentNode(ev.target);
     if (!el || el.nodeType !== 1 || el === document.body) return;
-    var steps = buildSteps(document.body, el);
+    var steps = stepsTo(el);
     if (!steps || !steps.length) return;
     clearHover();
-    var click = { type: 'click', ref: stepsToPath(steps), tag: el.tagName, text: el.textContent };
+    var click = { type: 'click', ref: stepsToPath(steps), tag: el.tagName, text: sentText(el) };
+    var node = kit ? kit.graph(el, ev.target) : null;
+    if (node !== null) click.text = node;
     if (isVideo(el)) {
       // A video comment carries the second it was paused at, and the video's
       // own name rather than its fallback text (videoIdentity). The click is
@@ -2316,7 +2485,7 @@ export function stageAgentScript() {
   function resolveRef(ref) {
     var steps = pathToSteps(ref);
     if (!steps.length) return null;
-    return resolveSteps(document.body, steps);
+    return kit ? kit.at(steps) : resolveSteps(document.body, steps);
   }
 
   // This document is the only thing that can
@@ -2364,8 +2533,14 @@ export function stageAgentScript() {
   var heightLast = -1;
   var heightConfirmQueued = false;
   function reportHeight() {
+    // One Show step alone is not this page: the board keeps the height the page has.
+    if (document.documentElement.hasAttribute('data-kit-show')) return;
+    // A frame the board does not lay out has no width: every word of it stands on a line of
+    // its own, and a height read then is of no page anyone sees.
+    if (window.innerWidth === 0) return;
     var h = measureHeight();
-    post({ type: 'height', height: h, view: window.innerHeight });
+    post({ type: 'height', height: h, view: window.innerHeight, loaded: document.readyState === 'complete' });
+    reportParts(false);
     if (h === heightLast) return;
     heightLast = h;
     heightConfirm();
@@ -2380,6 +2555,85 @@ export function stageAgentScript() {
       });
     });
   }
+
+  // Where the page's parts ('data-part') and Show steps ('data-bit') stand in this
+  // document, reported with every height report that finds one moved. Positions alone, in
+  // document order: the board reads the names from the page it stored (src/stage-marks.mjs),
+  // so what counts as named here is what counts there.
+  // While one step is shown alone the list stands still: the rest have no place then.
+  var partsLast = '';
+  function marked(attr) {
+    return [].filter.call(document.querySelectorAll('[' + attr + ']'), function (el) { return el.getAttribute(attr).trim(); });
+  }
+  // The parts of a page that marks none, for full size alone.
+  function headings() {
+    return [].filter.call(document.querySelectorAll('h1, h2, h3'), function (el) { return el.textContent.trim(); });
+  }
+  // From the top of what scrolls, so a place stands still while the reader moves: the page,
+  // or the inner pane that was last scrolled.
+  function placesOf(els) {
+    var from = window.pageYOffset || 0;
+    return els.map(function (el) {
+      var box = el.getBoundingClientRect();
+      var inner = scroller && scroller.contains(el) ? scroller.scrollTop : 0;
+      return { top: Math.round(box.top + from + inner), height: Math.round(box.height) };
+    });
+  }
+  function reportParts(again) {
+    if (document.documentElement.hasAttribute('data-kit-show')) return;
+    var parts = placesOf(marked('data-part')), steps = placesOf(marked('data-bit'));
+    var heads = parts.length ? [] : placesOf(headings());
+    var now = parts.length || steps.length || heads.length ? JSON.stringify([parts, steps, heads]) : '';
+    if (!now && !partsLast) return;
+    if (now === partsLast && !again) return;
+    partsLast = now;
+    var said = { type: 'parts', parts: parts, steps: steps };
+    if (heads.length) said.headings = heads;
+    post(said);
+  }
+
+  // At full size the up and down keys go from part to part, by the board's word ('part'), so
+  // this document does not also move by them.
+  var fullSize = false;
+  function setFullSize(on) {
+    if (on === fullSize) return;
+    fullSize = on;
+    if (on) landing = null;
+    reportParts(true);
+  }
+  function goToPart(of, at, now) {
+    if (now && strayed) return;
+    strayed = false;
+    var el = (of === 'parts' ? marked('data-part') : headings())[at];
+    landing = now && el ? { el: el, until: performance.now() + LANDING_MS } : null;
+    if (el) bringTo(frameScrollBoxes(el), el.getBoundingClientRect().top - 12, now ? 'instant' : 'smooth');
+  }
+  // The part full size was on its way to as the reader left it keeps the top while this frame takes
+  // its old size, a moment later: Chrome puts the smooth scroll it broke off back where that stood. A
+  // reader who moved on their own since the board asked for the part keeps the place they took.
+  var LANDING_MS = 1000, landing = null, strayed = false;
+  function keepLanded() {
+    if (landing && performance.now() < landing.until) bringTo(frameScrollBoxes(landing.el), landing.el.getBoundingClientRect().top - 12, 'instant');
+  }
+  window.addEventListener('resize', keepLanded);
+  document.addEventListener('scroll', keepLanded, true);
+  ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach(function (name) {
+    document.addEventListener(name, function (ev) { if (ev.key !== 'Escape') { landing = null; strayed = true; } }, { capture: true, passive: true });
+  });
+
+  // A navigation key pressed while this frame holds the focus: the board's own listener
+  // never hears it. Not from a field or a player, which use these keys themselves, nor
+  // one the page has taken, nor an Escape that closes a dialog of its own.
+  var KEYS = ${JSON.stringify(STAGE_KEYS)};
+  document.addEventListener('keydown', function (ev) {
+    if (ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    var key = ev.key === 'T' ? 't' : ev.key;
+    if (KEYS.indexOf(key) === -1 || (ev.shiftKey && key !== 't')) return;
+    var at = ev.target;
+    if (at && at.closest && at.closest('input, textarea, select, video, audio, dialog[open], [contenteditable]')) return;
+    if (fullSize && (key === 'ArrowUp' || key === 'ArrowDown') && (marked('data-part').length || headings().length) > 1) ev.preventDefault();
+    post({ type: 'key', key: key });
+  });
 
   // The height a frame needs to show this whole document with no vertical
   // scrollbar. Three readings, the largest wins:
@@ -2540,7 +2794,44 @@ export function stageAgentScript() {
   function onScroll(ev) {
     scroller = isViewportTarget(ev.target) ? null : ev.target;
     reportScroll();
+    if (!resizing) holdPlace();
   }
+
+  // Opened at full size and closed again, this frame takes another width, and what the reader
+  // had at the top stays there. A browser holds a page's place through that by itself, but not
+  // that of an inner pane whose own height changes with the frame's ('100vh'), and Safari
+  // holds neither. So what stands at the top is kept at each scroll and put back two frames
+  // after a resize, when a browser that does it has: then there is nothing left to move.
+  var heldPlace = null;
+  var resizing = false;
+  function paneTop() { return scroller ? scroller.getBoundingClientRect().top : 0; }
+  function holdPlace() {
+    heldPlace = null;
+    if (!document.elementFromPoint || scrollTopNow() <= 0) return;
+    var box = (scroller || document.documentElement).getBoundingClientRect(), top = paneTop();
+    [1, 24, 60].some(function (down) {
+      var el = document.elementFromPoint(box.left + box.width / 2, top + down);
+      if (!el || el === scroller || el === document.body || el === document.documentElement || (scroller && !scroller.contains(el))) return false;
+      // What holds other elements reflows unevenly: the first of the few that does not is it.
+      if (heldPlace && el.children.length) return false;
+      var at = el.getBoundingClientRect();
+      heldPlace = at.top >= top ? { el: el, under: at.top - top, share: 0 } : { el: el, under: 0, share: (top - at.top) / at.height };
+      return !el.children.length;
+    });
+  }
+  function putPlaceBack() {
+    resizing = false;
+    if (!heldPlace || !heldPlace.el.isConnected) return;
+    var at = heldPlace.el.getBoundingClientRect();
+    var off = at.top + heldPlace.share * at.height - heldPlace.under - paneTop();
+    if (Math.abs(off) >= 1) (scroller || document.scrollingElement || document.documentElement).scrollTop += off;
+    holdPlace();
+  }
+  window.addEventListener('resize', function () {
+    if (resizing || typeof requestAnimationFrame !== 'function') return;
+    resizing = true;
+    requestAnimationFrame(function () { requestAnimationFrame(putPlaceBack); });
+  });
 
   /** Put this document at 'top' -- the inbound half of the one message type.
    * Aimed at whatever last scrolled (see above), never at the viewport by
@@ -2603,7 +2894,7 @@ export function stageAgentScript() {
   // made it, which for one that sets no colour is the light scheme, in a dark
   // board too: the artboard behind this document is a light neutral in both
   // palettes, and the frame it renders in is declared 'color-scheme: light' to
-  // match (src/styles.mjs's '.html-stage' and '.stage-lens-frame'). So the UA's
+  // match (src/styles.mjs's '.html-stage'). So the UA's
   // default ink here is always the light scheme's: black text, the #0000ee link
   // blue, light form controls and scrollbars. Measured in real Chrome on the
   // dark artboard (#c3c6cd): stamping the board's scheme on this root turns that
@@ -2628,6 +2919,15 @@ export function stageAgentScript() {
     var data = ev.data;
     if (!data || typeof data !== 'object' || data.cb !== CB || typeof data.type !== 'string') return;
     if (data.type === 'mode') {
+      // What was said before the board listened was heard by nobody, and is not said again of
+      // itself: a height only as it changes, an open view only as it opens. A mock left at the
+      // height it starts at would stay cut there, with no bar to scroll it by (applyWhole).
+      if (!answered) {
+        answered = true;
+        if (heightLast !== -1) { heightLast = -1; reportHeight(); }
+        if (modalOpen) post({ type: 'modal', open: true });
+      }
+      reportParts(true);
       commentMode = !!data.commentMode;
       // 'sentRefs' widens this message (still 'mode',
       // not a new type -- sent-ness is exactly the kind of fact that matters
@@ -2655,6 +2955,14 @@ export function stageAgentScript() {
       if (data.theme === 'light' || data.theme === 'dark') applyTheme(data.theme);
       if (commentMode) ensureHoverStyle(); else clearHover();
       holdVideoControls(commentMode);
+      setCommentStops(commentMode);
+      if (kit) kit.take(data);
+      return;
+    }
+    if (kit && (data.type === 'kit' || data.type === 'show')) { kit.take(data); keepScrollStop(); return; }
+    if (data.type === 'full') { setFullSize(data.on === true); return; }
+    if (data.type === 'part') {
+      if (Number.isInteger(data.at)) goToPart(data.of, data.at, data.now === true);
       return;
     }
     if (data.type === 'scroll') {
@@ -2701,8 +3009,12 @@ export function stageAgentScript() {
       // The inbound half: the parent asking for a report now. A frame the
       // window does not show gets no animation frame and no ResizeObserver
       // delivery, so its first report has not left; a message still reaches
-      // it, and measuring lays the document out.
+      // it, and measuring lays the document out, if the board gave it a width.
       reportHeight();
+      return;
+    }
+    if (data.type === 'picture') {
+      if (typeof data.ref === 'string') showPicture(data.ref, data.ring === true);
       return;
     }
     if (data.type === 'locate') {
@@ -2753,7 +3065,7 @@ export function stageAgentScript() {
   // measureHeight reads first: a margin collapsing through the body moves the
   // root and leaves the body's own box exactly as it was.
   if (typeof ResizeObserver === 'function') {
-    var heightObserver = new ResizeObserver(reportHeight);
+    var heightObserver = new ResizeObserver(function () { reportHeight(); keepScrollStop(); });
     heightObserver.observe(document.body);
     if (document.documentElement) heightObserver.observe(document.documentElement);
   }
@@ -2787,7 +3099,19 @@ export function stageAgentScript() {
     new MutationObserver(reportModal).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] });
   }
   window.addEventListener('resize', reportModal);
+${page ? `  kit = (${kitClient.toString()})(marked, (${graphDrawing.toString()})(${JSON.stringify(GRAPH_SPACING)}), { build: buildSteps, resolve: resolveSteps }, ${watchEdges.toString()}, function () { if (commentMode) setCommentStops(true); });
+` : ''}  // The board's own script is deferred and this one is not, so the first word may find nobody
+  // listening: it is said again until the board answers with the mode. Unanswered, this page would
+  // take no comment, and the board would not know of a full-size view open in it.
+  var askedTimes = 0, asking = 0;
   post({ type: 'ready' });
+  if (!answered && typeof setInterval === 'function') {
+    asking = setInterval(function () {
+      if (answered || ++askedTimes > 80) { clearInterval(asking); return; }
+      post({ type: 'ready' });
+    }, 150);
+    if (asking && typeof asking.unref === 'function') asking.unref();
+  }
 })();</script>`;
 }
 
@@ -2901,13 +3225,9 @@ export function stageCarriesMermaid(html) {
  *    parse; giving up releases every claim so the figures read as their own raw
  *    source rather than staying claimed forever.
  *
- * The same race exists, unfixed, for `stageAgentScript`'s own `ready` message
- * one function up -- a stage that announces itself before the parent listens is
- * never wired for comment mode, pins or the chrome band. It predates this and
- * is not this function's to fix; a shared handshake would not close it either,
- * since a parent broadcast can land on the `about:blank` window a `srcdoc`
- * frame holds before its own navigation commits. The honest fix there is the
- * same one used here, applied to that script. */
+ * `stageAgentScript`'s own `ready` runs the same race and repeats itself the same way. A
+ * word from the board first would not close it: that can land on the `about:blank` window a
+ * `srcdoc` frame holds before its own navigation commits. */
 export function stageMermaidPrelude() {
   return `<script src="${MERMAID_ASSET}"></script><script>(function () {
   var CB = 'cb-stage', pending = {}, seq = 0, config = {}, timer = null, ticks = 0;
@@ -3009,10 +3329,11 @@ export function stageMermaidPrelude() {
  * what they were before any of this existed, and a stage with one has the engine
  * live before its own first script. Both tags are head-only elements, so they
  * hoist out of `body` with the margin reset already there (see renderHtmlBlock's
- * own comment on that hoist) and no `dom` anchor's index chain shifts. */
-export function buildStageSrcdoc(block) {
+ * own comment on that hoist) and no `dom` anchor's index chain shifts. The page kit's
+ * stylesheet, in a stage given the kit alone (`page`), stands there for the same reason. */
+export function buildStageSrcdoc(block, page = null) {
   const prelude = stageCarriesMermaid(block.html) ? stageMermaidPrelude() : '';
-  return STAGE_MARGIN_RESET + prelude + block.html + stageAgentScript();
+  return STAGE_MARGIN_RESET + prelude + (page ? kitStyle(page) : '') + block.html + stageAgentScript(page);
 }
 
 // --- A page carries each stage once (ADR 122) ------------------------------------
@@ -3036,16 +3357,20 @@ const HELD_STAGE = Symbol('held stage');
  * live frame in its place (or, for a tab that turns out not to hold it, fills it
  * from the page). A push, a tab's own reads of the page and the page as served are
  * rendered from a held view (src/server.mjs), the last holding every round but the one
- * on screen (holdRoundsOffScreen); the archived page carries every stage in its frame. */
-function stageFrame(block) {
-  const sha = block.sha ? ` data-sha="${escAttr(block.sha)}"` : '';
+ * on screen (holdRoundsOffScreen); the archived page carries every stage in its frame.
+ *
+ * A named round's stage (`page`) names the page after its sha, since the same html is
+ * another document with the kit in it and without. `name` is the frame's for a screen reader. */
+function stageFrame(block, page = null, name = block.title) {
+  const sha = block.sha ? ` data-sha="${escAttr(page ? `${block.sha}.${page}` : block.sha)}"` : '';
+  const kit = page ? ` data-kit title="${escAttr(name || (page === 'go' ? 'Go page' : 'Landing'))}"` : '';
   return block[HELD_STAGE]
-    ? `<iframe class="html-stage" sandbox="allow-scripts"${sha} data-held></iframe>`
-    : `<iframe class="html-stage" sandbox="allow-scripts"${sha} srcdoc="${escAttr(buildStageSrcdoc(block))}"></iframe>`;
+    ? `<iframe class="html-stage" sandbox="allow-scripts"${kit}${sha} data-held></iframe>`
+    : `<iframe class="html-stage" sandbox="allow-scripts"${kit}${sha} srcdoc="${escAttr(buildStageSrcdoc(block, page))}"></iframe>`;
 }
 
 /** `blocks` with `fn` applied to every html block, wherever it sits: top level, a
- * question's context, a compare side, a rendered-variant option (the tree
+ * question's context or `today`, a compare side, a rendered-variant option (the tree
  * src/patch.mjs's flattenBlocks walks). Every block is a copy; keys keep their order,
  * so the JSON of what `fn` leaves alone is byte for byte the stored block's. */
 function mapStages(blocks, fn) {
@@ -3056,6 +3381,7 @@ function mapStages(blocks, fn) {
     if (b.left && b.left.block) out.left = { ...b.left, block: visit(b.left.block) };
     if (b.right && b.right.block) out.right = { ...b.right, block: visit(b.right.block) };
     if (Array.isArray(b.options)) out.options = b.options.map(o => (o && o.block ? { ...o, block: visit(o.block) } : o));
+    if (b.today) out.today = visit(b.today);
     if (Array.isArray(b.shots)) out.shots = b.shots.map(s => (s ? { ...s, after: visit(s.after), before: visit(s.before) } : s));
     return out;
   };
@@ -3071,15 +3397,30 @@ function mapStages(blocks, fn) {
  * and an archive would hand to whoever it is sent to; the stranded rule's daemon-only
  * bookkeeping (`stripDaemonOnly`, src/board.mjs, says why); and every html block's
  * `html`, which the page carries once, in the stage's frame. Nothing in src/ui.mjs
- * reads a stage's html off the board: the Lens copies the frame's own `srcdoc`, and
- * the push diff (src/patch.mjs) sees a stage change through its `sha`, which stays.
+ * reads a stage's html off the board: the push diff (src/patch.mjs) sees a stage change through its `sha`, which stays. In its
+ * place `marks` holds, by block id, what each stage that names parts, Show steps, figures or graphs
+ * names, as stored (src/stage-marks.mjs), which the page joins to the positions the stage reports. One
+ * that names no part has its headings there instead, the parts full size lists for it. Beside the
+ * blocks and never in one: a tab open across an update would read each such block as changed,
+ * and draw it again over what is being typed on it.
  *
  * `stageHtml` keeps the html: the copy a page script from before ADR 122 holds, whose
  * diff sees a stage change through its html, so a copy without it would read as every
  * stage changed (src/server.mjs serves it only to such a script). */
 export function boardForClient(board, resolvedComments, { stageHtml = false } = {}) {
   const { cwd: _cwd, ...client } = stripDaemonOnly({ ...board, comments: resolvedComments });
-  if (!stageHtml) client.blocks = mapStages(client.blocks, ({ html: _html, ...stage }) => stage);
+  if (!stageHtml) {
+    const named = {};
+    client.blocks = mapStages(client.blocks, block => {
+      const { html: _html, ...stage } = block;
+      const own = stageMarks(block);
+      const headings = !own.parts.length ? stageHeadings(block) : [];
+      const marks = headings.length ? { ...own, headings } : own;
+      if (Object.values(marks).some(names => names.length)) named[block.id] = marks;
+      return stage;
+    });
+    if (Object.keys(named).length) client.marks = named;
+  }
   return client;
 }
 
@@ -3133,7 +3474,7 @@ export function roundInView(board) {
 /** `board` with every html stage held outside the round the page opens on (roundInView):
  * the page the live route serves (src/server.mjs's handleGetPage, ADR 164). A round's
  * blocks sit at the top level of `board.blocks`, each naming its round, and a stage nested
- * in one is held with it. src/ui.mjs fills a round's held stages when the pager shows it
+ * in one is held with it. src/ui.mjs fills a round's held stages when it is shown
  * (fillHeldStages). */
 export function holdRoundsOffScreen(board) {
   const inView = roundInView(board);
@@ -3147,7 +3488,11 @@ export function holdRoundsOffScreen(board) {
 export function renderStageFrames(blocks, shas) {
   const frames = new Map();
   mapStages(blocks, b => {
-    if (b.sha && shas.has(b.sha) && !frames.has(b.sha)) frames.set(b.sha, stageFrame(b));
+    if (!b.sha) return b;
+    for (const page of [null, ...PAGE_NAMES]) {
+      const name = page ? `${b.sha}.${page}` : b.sha;
+      if (shas.has(name) && !frames.has(name)) frames.set(name, stageFrame(b, page));
+    }
     return b;
   });
   return [...frames.values()].join('\n');
@@ -3273,7 +3618,7 @@ function renderPageCommentPanel(block, round, commentsByBlock) {
  * The kicker's comment button and the frame's Pull-out go rather than being
  * hidden, since neither holds any state: the comment button mints a whole-block
  * comment the click gesture inside the frame already covers, and the Pull-out
- * opens a lens that is a copy of what already fills the viewport (ADR.md entry
+ * opens at full size what already fills the viewport (ADR.md entry
  * 120). The send bar is the
  * opposite case and is deliberately still emitted: see renderBoardPage.
  * Nor does a page board's stage ever render opened (stageRendersOpened): it has
@@ -3284,8 +3629,26 @@ function renderPageCommentPanel(block, round, commentsByBlock) {
  * carries no fold bar.
  *
  * `sideLabel`: a compare side's label, which this stage's head row then opens
- * with (renderCompareSide). */
-function renderHtmlBlock(block, board, commentsByBlock, historical, fullpage = false, folds = true, sideLabel = '') {
+ * with (renderCompareSide).
+ *
+ * `page`: the name this top-level stage's round was given. It is then a piece of one page,
+ * drawn with no head, no Pull-out and no fold; its title names the frame, and the comment
+ * button, the one keyboard way to comment on it, stands in its corner.
+ *
+ * `picture`: `{ page, name }` of a strip's screen drawn with the kit (renderStripShot). */
+function renderHtmlBlock(block, board, commentsByBlock, historical, fullpage = false, folds = true, sideLabel = '', page = null, picture = null) {
+  if (page && !block.error) {
+    return `
+<section class="block html-block" data-block-id="${escAttr(block.id)}" data-block-kind="html">
+  <div class="bare-tools">${commentButton(block.id)}</div>
+  <div class="stage-wrap">
+    ${stageFrame(block, page)}
+    <div class="pin-layer" data-block-id="${escAttr(block.id)}"></div>
+  </div>
+  ${cardSummary(block)}${cardDetails(block)}
+  ${commentArea(block.id, commentsByBlock, historical)}
+</section>`;
+  }
   const head = blockCardHead(block, commentButton(block.id), sideLabel);
   // A referenced source can fail to resolve (sliced
   // with lines/section, over the byte cap, or outside the confinement boundary) --
@@ -3327,7 +3690,7 @@ function renderHtmlBlock(block, board, commentsByBlock, historical, fullpage = f
   // itself the first element of that same head-only run, so it hoists out of body
   // alongside a mock's own leading `<style>`, in encounter order, and a <style>
   // element's rules apply wherever it ends up in the tree regardless.
-  const frame = stageFrame(block);
+  const frame = picture ? stageFrame(block, picture.page, picture.name) : stageFrame(block);
   if (fullpage) {
     const round = board.rounds.find(r => r.n === block.round);
     return `
@@ -3369,7 +3732,7 @@ function renderCompareSide(side, board, commentsByBlock, historical, folds = tru
     : block.kind === 'mermaid' ? renderMermaidBlock(block, board, commentsByBlock, historical, label)
     : renderBlock(block, board, commentsByBlock, historical, false, folds);
   const labelInHead = block && (block.kind === 'html' || block.kind === 'mermaid');
-  return `<div class="compare-side">
+  return `<div class="compare-side"${holdsStage(block) ? ' data-unboxed' : ''}>
     ${labelInHead ? body : `${label}
     ${body}`}
   </div>`;
@@ -3399,7 +3762,7 @@ function renderCompareSide(side, board, commentsByBlock, historical, folds = tru
  * variant option's card keeps its stages clipped there too. */
 function renderCompareBlock(block, board, commentsByBlock, historical, folds = true) {
   return `
-<section class="block compare-block" data-block-id="${escAttr(block.id)}" data-block-kind="compare">
+<section class="block compare-block" data-block-id="${escAttr(block.id)}" data-block-kind="compare"${holdsPicture(block) ? ' data-unboxed' : ''}>
   ${blockCardHead(block)}
   <div class="compare-grid">
     ${renderCompareSide(block.left, board, commentsByBlock, historical, folds)}
@@ -3409,14 +3772,17 @@ function renderCompareBlock(block, board, commentsByBlock, historical, folds = t
 </section>`;
 }
 
-function renderStripShot(shot, n, board, commentsByBlock, historical, nav = '') {
-  const title = `${nav}<span class="strip-shot-title">${escHtml(shot.title)}</span>`;
-  const after = shot.after ? renderHtmlBlock(shot.after, board, commentsByBlock, historical, false, true, title) : '';
+/** `page` is the name of the strip's round, which gives the kit to a screen that is a picture
+ * of the kit's own. */
+function renderStripShot(shot, n, board, commentsByBlock, historical, folds, page) {
+  const picture = (block, name) => (page && isKitPicture(block.html) ? { page, name } : null);
+  const title = `<span class="strip-shot-title">${escHtml(shot.title)}</span>`;
+  const after = shot.after ? renderHtmlBlock(shot.after, board, commentsByBlock, historical, false, folds, title, null, picture(shot.after, shot.title)) : '';
   const note = shot.summaryHtml
-    ? `<details class="card-details strip-note"><summary>Note</summary><div class="md-content">${shot.summaryHtml}</div></details>`
+    ? `<details class="card-details strip-note"><summary>Note</summary><div class="md-content">${withCopyButtons(shot.summaryHtml)}</div></details>`
     : '';
   const before = shot.before
-    ? `<details class="strip-before"><summary>Before</summary>${renderHtmlBlock(shot.before, board, commentsByBlock, historical, false, true, '')}</details>`
+    ? `<details class="strip-before"><summary>Before</summary>${renderHtmlBlock(shot.before, board, commentsByBlock, historical, false, folds, '', null, picture(shot.before, `${shot.title}, before`))}</details>`
     : '';
   return `<div class="strip-shot" role="listitem" data-shot="${n}">${after}${note}${before}</div>`;
 }
@@ -3428,15 +3794,16 @@ function renderStripJump(shot, n, boardId) {
 
 const STRIP_NAV = `<span class="strip-nav"><button type="button" class="strip-step" data-strip-step="-1" aria-label="Previous screen">\u2039</button><span class="strip-at" aria-live="polite"></span><button type="button" class="strip-step" data-strip-step="1" aria-label="Next screen">\u203A</button></span>`;
 
-function renderStripBlock(block, board, commentsByBlock, historical) {
+/** The controls stand in one bar ahead of the screens, a child of the strip itself, so it
+ * sticks under the header for as long as any of the strip is in the window. */
+function renderStripBlock(block, board, commentsByBlock, historical, folds = true, page = null) {
   const shots = block.shots || [];
   const count = `<span class="strip-count">${shots.length} ${shots.length === 1 ? 'screen' : 'screens'}</span>`;
-  const pictures = shots.some(shot => typeof shot.thumb === 'string');
   return `
 <section class="block strip-block" data-block-id="${escAttr(block.id)}" data-block-kind="strip">
   ${cardHead(cardTitle(block.title), count, statusChip(block.status))}${cardSummary(block)}
-  <div class="strip-row" role="list">${shots.map((shot, i) => renderStripShot(shot, i + 1, board, commentsByBlock, historical, i === 0 ? STRIP_NAV : '')).join('')}</div>
-  <div class="strip-jumps${pictures ? ' strip-jumps-pictures' : ''}" role="group" aria-label="Screens">${shots.map((shot, i) => renderStripJump(shot, i + 1, board.id)).join('')}</div>
+  <div class="strip-bar">${STRIP_NAV}<div class="strip-jumps" role="group" aria-label="Screens">${shots.map((shot, i) => renderStripJump(shot, i + 1, board.id)).join('')}</div></div>
+  <div class="strip-row" role="list">${shots.map((shot, i) => renderStripShot(shot, i + 1, board, commentsByBlock, historical, folds, page)).join('')}</div>
   ${cardDetails(block)}
 </section>`;
 }
@@ -3457,8 +3824,14 @@ function renderStripBlock(block, board, commentsByBlock, historical) {
  *
  * `folds` (default true) is whether a stage rendered here can fold, and so
  * render opened (stageRendersOpened): false in a variant option's card, threaded
- * for the same reason -- a block cannot see the card it sits in. */
+ * for the same reason -- a block cannot see the card it sits in.
+ *
+ * A top-level block of a round its post named a go page or a landing is drawn bare, with
+ * no card of its own ('.block.bare', src/styles.mjs) and nothing folded: only a top-level
+ * block carries its `round`, so one nested in it is drawn as it is anywhere else. */
 export function renderBlock(block, board, commentsByBlock, historical = false, fullpage = false, folds = true) {
+  const page = roundPageName(board, block.round);
+  if (page) return renderNamedBlock(block, board, commentsByBlock, historical, page);
   switch (block.kind) {
     case 'markdown': return renderMarkdownBlock(block);
     case 'question': return renderQuestionBlock(block, board, commentsByBlock, historical);
@@ -3469,6 +3842,21 @@ export function renderBlock(block, board, commentsByBlock, historical = false, f
     case 'strip': return renderStripBlock(block, board, commentsByBlock, historical);
     default: return '';
   }
+}
+
+/** The name round `n`'s post gave it, `'go'` or `'landing'`, or null: a round only read as
+ * one from its question or title keeps the look it was posted in. */
+function roundPageName(board, n) {
+  const round = n === undefined ? null : (board.rounds || []).find(r => r.n === n);
+  return round && PAGE_NAMES.includes(round.page) ? round.page : null;
+}
+
+function renderNamedBlock(block, board, commentsByBlock, historical, page) {
+  const drawn = block.kind === 'markdown' ? renderMarkdownBlock(block, false)
+    : block.kind === 'html' ? renderHtmlBlock(block, board, commentsByBlock, historical, false, false, '', page)
+    : block.kind === 'strip' ? renderStripBlock(block, board, commentsByBlock, historical, false, page)
+    : renderBlock({ ...block, round: undefined }, board, commentsByBlock, historical, false, false);
+  return drawn.replace('<section class="block ', '<section class="block bare ');
 }
 
 /** Groups comments ALREADY run through resolveComment (see renderBoardPage below)
@@ -3497,7 +3885,7 @@ export function groupCommentsByBlock(resolvedComments, boardId = null) {
  * never a second, stale place to edit the same question. "A board is a
  * session-scoped thread with rounds": a sent round stays readable and stops being
  * editable. ADR.md entry 42 moved that from a history rail stacked under the open
- * round to a page of its own, and the pager keeps the guarantee (src/ui.mjs's
+ * round to a page of its own, and a flip keeps the guarantee (src/ui.mjs's
  * goToRound puts `sent-page` on <body> when a sent page is the one showing, which
  * is what reaches the send bar — the one control no round-scoped mechanism can).
  * Exported so this is also what
@@ -3528,7 +3916,8 @@ export function renderRoundSection(board, roundN, commentsByBlock) {
   // good, and the question round that follows it is an ordinary round on the
   // next page. current: the board opens on its newest round, so that is the one
   // page rendered visible at first paint (src/styles.mjs hides the rest).
-  const fullpage = isPageRound(blocksForRound);
+  const fullpage = isPageRound(blocksForRound, round);
+  const page = roundPageName(board, roundN);
   const current = board.rounds.length > 0 && roundInView(board) === roundN;
   const blocksHtml = blocksForRound.map(b => renderBlock(b, board, commentsByBlock, historical, fullpage)).join('\n');
   // The round's own title, when it has one (src/board.mjs stores it per round). A
@@ -3555,10 +3944,10 @@ export function renderRoundSection(board, roundN, commentsByBlock) {
   const endRail = historical || fullpage ? '' : `
   <div class="round-end"><span class="line"></span><span class="tag">${escHtml(endTag)}</span><span class="line"></span></div>`;
   // An artifact round keeps its section (data-round is how a push, an amend and
-  // the pager all find a round, and the section IS the page). It never draws
+  // the outline all find a round, and the section IS the page). It never draws
   // the closing rail or its chip line, sent or not: the "Round N"
   // chip and the rail are chrome ABOUT a round, printed over a full-viewport
-  // artifact, and the pager at the bottom of the page already names the round
+  // artifact, and the outline already names the round
   // for anyone who needs it -- exactly the "no card, no kicker" noise this
   // layout exists to remove. The rail carries a second meaning too (it is what
   // docks the send bar), which a page with nothing to send has no use for
@@ -3567,12 +3956,20 @@ export function renderRoundSection(board, roundN, commentsByBlock) {
   //
   // The label sits in the round's chip line, whose right end holds Download round
   // (src/round-export.mjs), sent or not: a round not yet sent saves a file that
-  // says so at its top.
-  const roundLabel = fullpage ? '' : `
+  // says so at its top. A named round has neither: both are in the corner menu.
+  //
+  // A named round draws its page's mark itself; one only read as a go page or a landing says
+  // so here, and the header shows the mark for the round on screen (src/styles.mjs).
+  const { page: read, named } = round ? nameOfRound(round, blocksForRound) : {};
+  const readAs = read && !named ? ` data-read="${read}"` : '';
+  const asks = asksOnPages(round, blocksForRound);
+  const lead = asks && blocksForRound.some(b => b.kind !== 'question');
+  const roundLabel = fullpage || page ? '' : `
   <div class="round-chips"><div class="round-label">${escHtml(label)}</div>${ROUND_DOWNLOAD_BUTTON}</div>`;
   return `
-<section class="round ${historical ? 'round-history' : 'round-open'}${current ? ' round-current' : ''}" data-round="${roundN}" data-round-status="${historical ? 'sent' : 'open'}">${roundLabel}
-  ${blocksHtml}
+<section class="round ${historical ? 'round-history' : 'round-open'}${current ? ' round-current' : ''}${page ? ' round-named' : ''}${asks ? ' round-asks' : ''}${lead ? ' asks-lead' : ''}"${page ? ` data-page="${page}"` : readAs} data-round="${roundN}" data-round-status="${historical ? 'sent' : 'open'}">${roundLabel}
+  ${blocksHtml}${asks ? `
+  ${LEAD_FOOT}` : ''}
   ${endRail}
 </section>`;
 }
@@ -3636,109 +4033,6 @@ export function isPageBoard(board) {
   return isPageRound((board && board.blocks) || []);
 }
 
-// A SENT round owes nothing. The pager's dot accuses the reviewer of stalling, so it must
-// come off a round nobody can answer any more -- and since ADR 114 that is the sent round
-// alone: an abandoned round's questions are still answerable, so the dot stays on it. Its
-// twin in src/ui.mjs asks the same question the same way.
-function roundOwesAnswer(board, round) {
-  if (!round || round.status === 'sent') return false;
-  return board.blocks.some(b => b.round === round.n && b.kind === 'question');
-}
-
-/** More entries than the pager's 560px dock can ever hold on one line: each is at
- * least 30px wide and 2px from the next (src/styles.mjs), beside the row's label. */
-const PAGER_MOST_ENTRIES = 15;
-
-/** The board's pages, named, at the bottom of the page (ADR.md entry 42). Three
- * always-present controls, never two alternatives (criterion 26): the two edge
- * chevrons step one round, the pill in the middle names every round and jumps
- * straight to one. They are rendered here with their first-paint state already
- * correct -- current round, disabled ends, the dot on the round still owing an
- * answer -- so a board that opens on its newest round shows the right page with
- * no flash and no client script; src/ui.mjs's goToRound then owns all three.
- * At 560px wide or less `.round-pill` stands in for the chevrons and the caption:
- * its own arrows around this round's count, the count opening the numbers.
- *
- * The chevrons are siblings of the pill rather than children of it, because
- * '.round-pager' carries a `transform` to centre itself and a transformed
- * ancestor becomes the containing block for `position: fixed` descendants --
- * chevrons nested inside would be pinned to the pill's box instead of the
- * viewport's edges.
- *
- * Every entry is in the markup, and one the fold hides carries `hidden`: whether
- * the row fits is the client's measurement (fitPager, src/ui.mjs), so first paint
- * folds only a board that can fit no window. Any other paints every number, on as
- * many lines as they take.
- *
- * "Owes an answer" is a round that is not yet sent AND actually asks something:
- * the same rule the index badge counts by, so a page-board
- * round -- open forever, since nothing sends it -- is never dotted as though
- * the reviewer were holding it up. */
-function roundPagerMarkup(board, currentN) {
-  const rounds = board.rounds || [];
-  const numbers = rounds.map(r => r.n);
-  const owed = rounds.filter(r => roundOwesAnswer(board, r)).map(r => r.n);
-  const items = rounds.length > PAGER_MOST_ENTRIES
-    ? foldRounds({ rounds: numbers, current: currentN, owed })
-    : numbers;
-  const entry = r => {
-    const classes = ['round-page'];
-    if (r.n === currentN) classes.push('round-page-current');
-    if (owed.includes(r.n)) classes.push('round-page-owed');
-    // Bare numeral on the face; the round's full NAME is its accessible name and
-    // its hover title, so neither a screen reader nor a mouse loses what the
-    // caption below only ever says about the current round. See roundNumberLabel
-    // (src/badge.mjs) for why a name stopped being printed on the face at all.
-    const full = roundPageLabel(r.n, r.title || '');
-    return `<button type="button" class="${classes.join(' ')}" data-round="${r.n}" title="${escAttr(full)}" aria-label="${escAttr(full)}"${r.n === currentN ? ' aria-current="page"' : ''}${items.includes(r.n) ? '' : ' hidden'}>${r.n}</button>`;
-  };
-  const gap = `<button type="button" class="round-gap" title="${PAGER_GAP_LABEL}" aria-label="${PAGER_GAP_LABEL}">…</button>`;
-  const pages = rounds.map(r => {
-    const at = items.indexOf(r.n);
-    return (at > 0 && items[at - 1] === 'gap' ? gap : '') + entry(r);
-  }).join('');
-  const first = rounds.length ? rounds[0].n : 1;
-  const last = rounds.length ? rounds[rounds.length - 1].n : 1;
-  const current = rounds.find(r => r.n === currentN);
-  const waits = rounds.some(r => r.n !== currentN && (owed.includes(r.n) || roundIsAwaitedOpen(r)));
-  // The dock, not the pill, is the fixed and centred box: the caption has to sit
-  // above the numerals and share their centre line, and stacking them inside one
-  // fixed column is what keeps that true with no measured offset between them.
-  // The chevrons stay OUTSIDE it for the reason they were already outside the
-  // pill -- a transformed ancestor becomes the containing block for a fixed
-  // descendant, which would pin them to this box instead of the viewport.
-  const step = (cls, id, by) => {
-    const name = by < 0 ? 'Previous round' : 'Next round';
-    const end = by < 0 ? currentN <= first : currentN >= last;
-    return `<button type="button" class="${cls}" id="${id}" data-step="${by}" aria-label="${name}" title="${name}"${end ? ' disabled' : ''}>${by < 0 ? '‹' : '›'}</button>`;
-  };
-  return `  ${step('round-flip round-flip-prev', 'round-prev', -1)}
-  ${step('round-flip round-flip-next', 'round-next', 1)}
-  <div class="round-pager-dock">
-    <div class="round-pager-caption" id="round-pager-caption">${escHtml(roundPageLabel(currentN, (current && current.title) || ''))}</div>
-    <nav class="round-pager" id="round-pager" aria-label="Rounds"><span class="round-pager-lede" aria-hidden="true">Rounds</span>${pages}</nav>
-    <div class="round-pill">
-      ${step('round-pill-step', 'round-pill-prev', -1)}
-      <button type="button" class="round-pill-count${waits ? ' round-pill-count-owed' : ''}" id="round-pill-count" aria-controls="round-pager" aria-expanded="false" aria-label="${escAttr(roundCountName(currentN, rounds.length, waits))}">${roundCountLabel(currentN, rounds.length)}</button>
-      ${step('round-pill-step', 'round-pill-next', 1)}
-    </div>
-  </div>`;
-}
-
-/** The track bar under the header of every round's page: the linked work's full bar, then
- * its current step's holder, the one line and the link to its track page. One per board,
- * outside every round, so a round's download never holds it. `track` is src/missions.mjs's
- * workTrack. The page draws it, and a tab's repaint reads it alone (src/server.mjs's
- * handleGetPage, `?track`). */
-export function roundTrackMarkup(track) {
-  const href = trackHref(track.key);
-  return `  <div class="round-track">
-    ${trackBar(track.steps, { form: 'full', href })}
-    <div class="round-track-row">${track.current ? holderChip(track.current) : ''}<span class="round-track-line">${trackLine(track, track.key)}</span><a class="round-track-open" href="${escAttr(href)}">Open the track ›</a></div>
-  </div>
-`;
-}
-
 /** Render a complete, self-contained HTML page for `board`. Pure function of the
  * board JSON: same input, same output, every time. Blocks are grouped by round
  * (renderRoundSection) rather than flattened, and each round is a PAGE of this
@@ -3795,11 +4089,11 @@ export function roundTrackMarkup(track) {
  * script from before ADR 122 (src/server.mjs's handleGetPage); the page as served,
  * pushed and archived never carries it.
  *
- * `track` (src/missions.mjs's workTrack) draws the linked work's track bar under the header
- * (roundTrackMarkup). Only the page as served passes it (src/server.mjs's handleGetPage): a
- * track is live state, so the archived file, a push and a board with no tracked work render
- * without it, byte for byte as before it. */
-export function renderBoardPage(board, { stageHtml = false, track = null } = {}) {
+ * `outline` is the outline's markup (src/outline.mjs's `outlineMarkup`) as the page as served
+ * carries it, over every board of the linked mission (src/server.mjs's `outlineOf`). Without
+ * it the page draws the outline of its own rounds: the archived file, which holds no other
+ * board and no live state. */
+export function renderBoardPage(board, { stageHtml = false, outline = null } = {}) {
   const resolvedComments = resolveComments(board, board.comments);
   const commentsByBlock = groupCommentsByBlock(resolvedComments, board.id);
   // The page-board layout (ADR.md entries 32 and 33) is carried two ways: down
@@ -3816,7 +4110,7 @@ export function renderBoardPage(board, { stageHtml = false, track = null } = {})
   // now, so "which round" is a page choice, not a scroll position: the last
   // entry of `board.rounds` (src/board.mjs never reorders or skips a round
   // number). Everything below that names a round reads this one value -- the
-  // badge's first-paint label, the pager's current entry and its disabled ends,
+  // state line's first-paint label, the outline's current entry,
   // and whether <body> is laid out as a page board -- so a fresh load can never
   // paint one page and name another. src/ui.mjs's goToRound takes over from
   // here and keeps all three in step for every later flip.
@@ -3830,7 +4124,7 @@ export function renderBoardPage(board, { stageHtml = false, track = null } = {})
   // whose first round was an artifact and whose second asks a question is one
   // board with one full-viewport page and one ordinary one, and flipping between
   // them is what adds and drops this class (src/ui.mjs's goToRound).
-  const fullpage = isPageRound(board.blocks.filter(b => b.round === initialRoundInView));
+  const fullpage = isPageRound(board.blocks.filter(b => b.round === initialRoundInView), board.rounds.find(r => r.n === initialRoundInView));
   // The pill's first-paint count and label (see openRoundQuestionCount above) --
   // 'visible' only at a nonzero count, matching the docked toggle's own first-paint
   // assumption (no '.docked' class until an intersection is actually reported, i.e.
@@ -3856,11 +4150,13 @@ export function renderBoardPage(board, { stageHtml = false, track = null } = {})
   const initialRoundOpenAwaited = roundIsAwaitedOpen(initialRound);
   const roundMeta = initialRoundOpenAwaited ? { text: '', title: '' }
     : pageBoardPillMeta(initialRound, NaN, fullpage, hasOpenRound(board));
+  const name = pageName(board, initialRound);
+  const roundLine = label => `<span class="head-round-label">${escHtml(label)}</span><span class="head-round-state">${escHtml(roundMeta.text)}</span>`;
   // Status alone, no `fullpage` and no clock -- the identical question
-  // src/ui.mjs's refreshPager asks of `roundEntry(currentRound)` to toggle
+  // src/ui.mjs's refreshPages asks of `roundEntry(currentRound)` to toggle
   // `sent-page`, asked here so the class is on <body> in the served bytes
   // rather than only from hydrate onwards (ADR 101). The two must agree
-  // exactly: a first paint that disagreed with the first refreshPager would
+  // exactly: a first paint that disagreed with the first refreshPages would
   // show the send bar and the comment control for one frame and then take
   // them away.
   const initialRoundSent = !!initialRound && initialRound.status === 'sent';
@@ -3871,7 +4167,7 @@ export function renderBoardPage(board, { stageHtml = false, track = null } = {})
   // board never carries, so the header still offered "Comment mode: off", still
   // flipped to "on", and still put a crosshair cursor over an artifact where every
   // click is swallowed. Deterministic here (`roundIsAwaitedOpen`, no clock, same
-  // split as the pill above); src/ui.mjs's refreshPager keeps it true afterwards,
+  // split as the pill above); src/ui.mjs's refreshPages keeps it true afterwards,
   // including the round that expires under the reviewer.
   const pageUncommentable = fullpage && !initialRoundOpenAwaited;
   // ADR 98 (widens entry 46): the comment-mode toggle renders only when the
@@ -3880,7 +4176,7 @@ export function renderBoardPage(board, { stageHtml = false, track = null } = {})
   // `pageUncommentable` above this is not page-board-specific -- an ORDINARY
   // round of only question/markdown/code blocks is exactly as uncommentable as
   // a never-awaited artifact -- so it is asked of every board, not gated on
-  // `fullpage` first. src/ui.mjs's refreshPager re-asks the identical function
+  // `fullpage` first. src/ui.mjs's refreshPages re-asks the identical function
   // on every flip, the same split `pageUncommentable`/refreshAwaitDisplay
   // already uses for the awaited-ness half.
   const roundUncommentable = !roundHasCommentable(board.blocks.filter(b => b.round === initialRoundInView));
@@ -3892,61 +4188,85 @@ export function renderBoardPage(board, { stageHtml = false, track = null } = {})
   // than the old fullpage-only ternary, since `roundUncommentable` and
   // `initialRoundSent` -- unlike `pageUncommentable` -- apply to an ordinary
   // board too.
+  const initialOutline = outline ?? outlineMarkup(outlineModel(null, boardPages(board), { title: board.title }), { board: board.id, round: initialRoundInView });
+  const asking = asksOnPages(initialRound, board.blocks);
+  const firstBlock = board.blocks.find(b => b.round === initialRoundInView);
+  const split = asking && firstBlock.kind === 'question' && picturesOf(firstBlock).length > 0;
+  const asked = board.blocks.filter(b => b.round === initialRoundInView && b.kind === 'question').length;
+  const sendLabel = asking && hasOpenRound(board) ? `Send ${asked - pillCount} of ${asked}` : 'Send';
+  // On a page that asks, the bar stands over the question (src/question-page.mjs), so it
+  // comes before it; src/ui.mjs moves it as the reader goes between rounds.
+  const sendBar = `  <div class="send-bar">
+    ${ASK_STEPS}
+    <button type="button" class="questions-left-pill${pillCount > 0 ? ' visible' : ''}" id="questions-left-pill"${hasOpenRound(board) ? '' : ' disabled'}>${escHtml(pillLabel)}</button>
+    <span class="round-countdown${initialRoundOpenAwaited ? ' visible' : ''}" id="round-countdown" title=""></span>
+    <span class="send-status" id="send-status">${hasOpenRound(board) ? '' : 'This round has been sent. Waiting for the next one.'}</span>
+    <button type="button" class="btn-discuss" id="discuss-btn"${hasOpenRound(board) ? '' : ' disabled'}>Discuss in chat</button>
+    <button type="button" class="btn-send" id="send-btn"${hasOpenRound(board) ? '' : ' disabled'}>${sendLabel}</button>
+  </div>`;
   const bodyClasses = [
+    ...(initialOutline ? ['has-outline'] : []),
     ...(fullpage ? ['page-board'] : []),
     ...(initialRoundSent ? ['sent-page'] : []),
     ...(pageUncommentable ? ['page-uncommentable'] : []),
     ...(roundUncommentable ? ['round-uncommentable'] : []),
+    ...(asking ? ['asks-page'] : []),
+    ...(split ? ['asks-split'] : []),
   ];
+  const { page: initialPage, named: initialNamed } = initialRound ? nameOfRound(initialRound, board.blocks) : {};
+  const bodyPage = initialPage ? ` data-round-${initialNamed ? 'page' : 'read'}="${initialPage}"` : '';
   return `<!doctype html>
-<html lang="en">
+<html lang="en"${asking ? ' data-outline="slim"' : ''}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="${escAttr(CSP)}">
-<title>${escHtml(board.title || 'board')}</title>
+<title>${escHtml(name || 'board')}</title>
 ${faviconLink}
 <script>${themeBootScript}</script>
+<script>${outlineBootScript}</script>
 <link rel="stylesheet" href="${STYLE_ASSET}">
 </head>
-<body${bodyClasses.length ? ` class="${bodyClasses.join(' ')}"` : ''}>
+<body${bodyClasses.length ? ` class="${bodyClasses.join(' ')}"` : ''}${bodyPage}>
+<div class="page-frame">
+${outlineShell(initialOutline)}
 <div class="board-shell">
   <div class="readonly-banner">Read-only: opened from disk, without the daemon running.</div>
   <header class="board-head">
     <div class="board-head-title">
       <a class="back-to-index" href="/" aria-label="Home" title="Home">${markSvg(30)}</a>
       <div class="board-head-ident">
-        <h1>${escHtml(board.title || 'Untitled board')}</h1>
+        ${namedMark('go')}${namedMark('landing')}
+        <h1>${escHtml(name || 'Untitled board')}</h1>
         <div class="meta">${escHtml(board.thread)} · ${escHtml(board.id)}</div>
-        <div class="head-round"><span class="head-round-label">${escHtml(roundPageLabel(initialRoundInView, (initialRound && initialRound.title) || ''))}</span><span class="head-round-state">${escHtml(roundMeta.text)}</span></div>
+        <div class="head-round">${roundLine(roundNumberLabel(initialRoundInView))}</div>
       </div>
     </div>
     <div class="board-head-actions">
+      ${OUTLINE_BUTTON}
+      ${SHOW_BUTTON}
       ${commentModeToggle()}
       ${HEAD_DOWNLOAD_BUTTON}
       ${themeToggle()}
       <span class="round-meta" id="round-meta" title="${escAttr(roundMeta.title)}">${escHtml(roundMeta.text)}</span>
     </div>
     ${cornerMenu([
+      cornerItem({ label: 'Show', icon: SHOW_ICON, proxy: 'button#show-open' }),
       ...commentAndThemeItems(),
       MENU_DOWNLOAD_BUTTON,
       null,
+      `<div class="corner-round" role="presentation">${roundLine(roundPageLabel(initialRoundInView, (initialRound && initialRound.title) || ''))}</div>`,
       cornerItem({ label: 'Board', copy: board.id }),
       cornerItem({ label: 'Thread', copy: board.thread }),
     ])}
   </header>
-${track ? roundTrackMarkup(track) : ''}  <div class="blocks" id="blocks">
+${asking ? sendBar : ''}
+  <div class="blocks" id="blocks">
     ${roundsHtml}
   </div>
   <button type="button" class="back-to-top" id="back-to-top" aria-label="Back to top" title="Back to top">Back to top</button>
-${roundPagerMarkup(board, initialRoundInView)}
-  <div class="send-bar">
-    <button type="button" class="questions-left-pill${pillCount > 0 ? ' visible' : ''}" id="questions-left-pill"${hasOpenRound(board) ? '' : ' disabled'}>${escHtml(pillLabel)}</button>
-    <span class="round-countdown${initialRoundOpenAwaited ? ' visible' : ''}" id="round-countdown" title=""></span>
-    <span class="send-status" id="send-status">${hasOpenRound(board) ? '' : 'This round has been sent. Waiting for the next one.'}</span>
-    <button type="button" class="btn-discuss" id="discuss-btn"${hasOpenRound(board) ? '' : ' disabled'}>Discuss in chat</button>
-    <button type="button" class="btn-send" id="send-btn"${hasOpenRound(board) ? '' : ' disabled'}>Send</button>
-  </div>
+${asking ? '' : sendBar}
+</div>
 </div>
 <script id="board-data" type="application/json">${safeJson(clientBoard)}</script>
 <script defer src="${SCRIPT_ASSET}"></script>
@@ -3954,6 +4274,10 @@ ${roundPagerMarkup(board, initialRoundInView)}
 </html>
 `;
 }
+
+/** The policy of `renderRefusalPage`, in its markup and in its header: the copy script by its
+ * hash, no other script, and nothing to send to or load from. */
+export const REFUSAL_CSP = `default-src 'none'; script-src 'sha256-${createHash('sha256').update(COPY_SCRIPT).digest('base64')}'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; frame-ancestors 'none'; base-uri 'none'`;
 
 /** The page a browser holding no credential gets instead of a board ("the
  * refusal is a page that names the single command which restores
@@ -3973,27 +4297,32 @@ ${roundPagerMarkup(board, initialRoundInView)}
  * board id, no title, no store contents, not even whether the board exists — the whole
  * point of the gate is that an unauthorized caller learns nothing behind it, and a
  * "board not found" here would leak existence to anything that could enumerate ids; no
- * absolute path or username either, for the same reason. Self-contained (inline style
- * only, no script, no network) so it renders under the same locked-down CSP every board
- * page carries. */
+ * absolute path or username either, for the same reason. Self-contained: inline style, and
+ * one inline script, the copy button's, which its own policy (`REFUSAL_CSP`) allows by hash
+ * while it allows no request at all. Without script the page reads whole, button aside. */
 export function renderRefusalPage(recoveryCommand, { away = false } = {}) {
+  const command = withCopyButtons(`<pre><code>${escHtml(recoveryCommand)}</code></pre>`);
   if (away) {
     return standalonePage({
+      csp: REFUSAL_CSP,
+      script: COPY_SCRIPT,
       title: 'claude-board — this device is not signed in',
       body: `  <h1>This device is not signed in</h1>
   <p>Open a fresh sign-in link from your Mac. A link works once, for 10 minutes. Run this in
   the claude-board folder there and open what it prints on this device:</p>
-  <pre><code>${escHtml(recoveryCommand)}</code></pre>`,
+  ${command}`,
     });
   }
   return standalonePage({
+    csp: REFUSAL_CSP,
+    script: COPY_SCRIPT,
     title: 'claude-board — this browser is not authorized',
     body: `  <h1>This browser is not authorized</h1>
   <p>claude-board serves boards only to a browser it has handed a credential to. This
   one is holding none — a cleared cookie jar, a different browser, or a fresh profile.</p>
   <p>Run this to authorize it. It opens a tab and nothing else changes: no reinstall, no
   restart, and your boards are untouched.</p>
-  <pre><code>${escHtml(recoveryCommand)}</code></pre>
+  ${command}
   <p class="muted">Add <code>--print</code> to get a link to paste into some other
   browser instead of opening your default one.</p>`,
   });
@@ -4008,7 +4337,7 @@ export function renderListFromElsewherePage(address) {
     body: `  <h1>You are signed in here</h1>
   <p>Another page sent you here, so the list stays closed. Type this address in the address
   bar, or use your bookmark.</p>
-  <pre style="white-space: pre-wrap; overflow-wrap: anywhere"><code>${escHtml(address)}</code></pre>`,
+  <pre><code>${escHtml(address)}</code></pre>`,
   });
 }
 
@@ -4026,7 +4355,7 @@ export function renderSignInPage() {
   });
 }
 
-function standalonePage({ title, body, csp = CSP }) {
+function standalonePage({ title, body, csp = CSP, script = '' }) {
   // The tokens these pages actually use, emitted inline from the real palettes
   // rather than hand-copied out of them. Self-containment (see above) rules out a
   // link to src/styles.mjs's stylesheet, but it does not rule out reading the same
@@ -4038,7 +4367,7 @@ function standalonePage({ title, body, csp = CSP }) {
   // did not match. The stage keeps its literal because it renders on a surface the
   // page's tokens deliberately never reach; this page renders on the page's own
   // background, so it has no such excuse.
-  const tokens = ['--bg', '--ink', '--ink-2', '--panel-2', '--hairline-2', '--code-ink', '--muted', '--accent', '--accent-ink'];
+  const tokens = ['--bg', '--ink', '--ink-2', '--panel-2', '--hairline-2', '--code-ink', '--muted', '--accent', '--accent-ink', '--critical'];
   const block = (palette) => tokens.map(t => `    ${t}: ${palette[t]};`).join('\n');
   return `<!doctype html>
 <html lang="en">
@@ -4070,16 +4399,23 @@ ${block(palettes.light).replace(/^/gm, '  ')}
   main { max-width: 40rem; margin: 12vh auto; padding: 0 1.5rem; }
   h1 { font-size: 1.35rem; margin: 0 0 .75rem; color: var(--ink); }
   p { margin: 0 0 1rem; }
-  pre { background: var(--panel-2); border: 1px solid var(--hairline-2); border-radius: 6px; padding: .85rem 1rem; overflow-x: auto; user-select: all; }
+  pre { background: var(--panel-2); border: 1px solid var(--hairline-2); border-radius: 6px; padding: .85rem 1rem; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
   code { font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--code-ink); }
+  .code-copy { display: flex; gap: .5rem; margin: 0 0 1rem; }
+  .code-copy pre { flex: 1 1 auto; min-width: 0; margin: 0; }
   .muted { color: var(--muted); font-size: .9rem; }
   button { min-height: 48px; padding: 0 1.5rem; border: 0; border-radius: 6px; background: var(--accent); color: var(--accent-ink); font: inherit; font-weight: 600; cursor: pointer; }
+  .copy-btn { display: none; }
+  .copies .copy-btn { flex: none; width: 48px; padding: 0; display: grid; place-items: center; background: var(--panel-2); color: var(--ink-2); }
+  .copy-btn::before { content: ""; width: 18px; height: 18px; background: currentColor; -webkit-mask: ${COPY_MASK} center / contain no-repeat; mask: ${COPY_MASK} center / contain no-repeat; }
+  .copies .copy-btn[data-copied="no"] { color: var(--critical); }
+  .copy-btn[data-copied="yes"]::before { -webkit-mask-image: ${COPIED_MASK}; mask-image: ${COPIED_MASK}; }
 </style>
 </head>
 <body>
 <main>
 ${body}
-</main>
+</main>${script ? `\n<script>${script}</script>` : ''}
 </body>
 </html>
 `;

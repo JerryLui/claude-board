@@ -1,0 +1,553 @@
+// The outline left of the page (src/outline.mjs): every round of every board a mission links,
+// each once, in groups that open and close; what waits on the PM in amber; the parts of the
+// page being read; and its reading again when any of those boards changes. The boards are
+// posted to a real daemon on a temporary store, and the page is its real markup and script
+// over test/dom-stand-in.mjs. Where it stands and how it looks at four widths is
+// test/browser-check-outline.mjs's.
+
+import assert from 'node:assert/strict';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { startServer } from '../src/server.mjs';
+import { createBoard, addRound, applySubmit } from '../src/board.mjs';
+import { oneAtATime } from '../src/one-at-a-time.mjs';
+import { makeOutline, OUTLINE_GROUPS_KEY, OUTLINE_KEY, outlineBootScript } from '../src/outline.mjs';
+import { renderBoardPage, renderRoundSection, groupCommentsByBlock } from '../src/render.mjs';
+import { boardVersionOf } from '../src/browser-stream.mjs';
+import { SECRET_HEADER } from '../src/secret.mjs';
+import { readBoard, writeBoard } from '../src/store.mjs';
+import { parseHTML, StandInEvent } from './dom-stand-in.mjs';
+import { check, connectStream, flush, openSseClient, pageHarness, postBoard, rawRequest, runMain, secretHome, waitFor, writeHeaders } from './support.mjs';
+
+const { home, secret: SECRET } = secretHome('claude-board-outline-');
+const { loadBoard, loadBoardWithEventSource, click } = await pageHarness();
+
+const ask = (labels, action) => ({ kind: 'question', prompt: 'And now?', widget: 'single', options: labels.map(label => ({ label })), ...(action ? { action } : {}) });
+const PICK = ask(['One', 'Two']);
+const FIRE = ask(['Fire', 'Hold'], 'fire');
+const MERGE = ask(['Merge', 'Hold'], 'merge');
+const note = (text, fields) => ({ kind: 'markdown', text, ...fields });
+const GO = [
+  { kind: 'html', page: 'go', html: '<header data-part="Top">Shed</header><section data-part="What happens today"><figure aria-label="How the roof goes on. Rafters first."></figure></section>' },
+  note('Everything else', { title: 'The checklist' }),
+];
+
+let server, port;
+const get = async url => {
+  const r = await rawRequest(port, 'GET', url, { headers: { [SECRET_HEADER]: SECRET } });
+  assert.equal(r.status, 200, `setup: GET ${url} answered ${r.status}`);
+  return r.body;
+};
+const post = async (route, body) => {
+  const r = await rawRequest(port, 'POST', route, { headers: writeHeaders(SECRET), body: JSON.stringify(body) });
+  assert.equal(r.status, 200, `setup: ${route} answered ${r.status}: ${r.body}`);
+  return JSON.parse(r.body);
+};
+const round = (mission, title, blocks, boardId) => postBoard(port, SECRET, { title, blocks, ...(mission ? { mission } : {}), ...(boardId ? { boardId } : { fresh: true }) });
+const send = (boardId, n) => post(`/api/board/${boardId}/submit`, { action: 'send', round: n, answers: [], comments: [] });
+
+/** Boards A, B and C of one mission: two answered questions and a fired go page; a sketch, a
+ * landing's first brief, held, and a question that waits; the second brief, which waits too. */
+async function mission(key, title = 'A shed that stands') {
+  await post(`/api/mission/${key}`, { title, state: 'working' });
+  const a = (await round(key, 'Shed: two questions', [PICK])).boardId;
+  await send(a, 1);
+  await round(key, 'Shed: which roof', [PICK], a);
+  await send(a, 2);
+  await round(key, 'Shed: ready to build', [...GO, FIRE], a);
+  await send(a, 3);
+  const b = (await round(key, 'Shed: a sketch', [{ kind: 'mermaid', title: 'Order of work', text: 'flowchart LR\n a --> b' }])).boardId;
+  await round(key, 'Shed: landing brief', [note('Built'), MERGE], b);
+  await send(b, 2);
+  const c = (await round(key, 'Shed: landing brief 2', [note('Built again'), MERGE])).boardId;
+  await round(key, 'Shed: one more question', [PICK], b);
+  return { a, b, c };
+}
+
+const outline = document => document.querySelector('aside.outline');
+const rowsOf = root => [...root.querySelectorAll('.outline-entry, .outline-entry-row')].filter(a => !a.hasAttribute('data-picture'));
+const said = a => a.querySelector('.outline-label').textContent.replace(', waits on you', '');
+const group = (root, id) => root.querySelector(`.outline-group[data-group="${id}"]`);
+const inGroup = (root, id, cls) => {
+  const list = group(root, id).querySelector(`.${cls}`);
+  return list ? rowsOf(list).map(said) : [];
+};
+const row = (root, id) => group(root, id).querySelector('.outline-item');
+const entry = (document, n) => rowsOf(outline(document)).find(a => a.getAttribute('data-round') === String(n) && a.getAttribute('href').startsWith('#'));
+const onScreen = document => document.querySelector('.round-current').getAttribute('data-round');
+const press = (document, key, props) => {
+  const ev = new StandInEvent('keydown', { key, ...props });
+  document.dispatchEvent(ev);
+  return ev;
+};
+const isOpen = (document, id) => group(outline(document), id).classList.contains('is-open');
+
+/** A stand-in for the browser's storage, over `kept`. */
+const storage = (kept = {}) => ({
+  kept,
+  getItem: k => (Object.hasOwn(kept, k) ? kept[k] : null),
+  setItem: (k, v) => { kept[k] = String(v); },
+  removeItem: k => { delete kept[k]; },
+});
+
+/** Runs `fn` with the page's reads going to the daemon, and answers what it read. */
+async function reading(fn) {
+  const original = globalThis.fetch;
+  const read = [];
+  globalThis.fetch = async (url, opts) => {
+    // The page's word that it is looked at, which a refusal would have it repeat for good.
+    if (opts && opts.method === 'POST') return { ok: true, status: 200, json: async () => ({}) };
+    read.push(url);
+    const r = await rawRequest(port, 'GET', url, { headers: { [SECRET_HEADER]: SECRET } });
+    return { ok: r.status === 200, status: r.status, text: async () => r.body, json: async () => JSON.parse(r.body) };
+  };
+  try {
+    await fn(read);
+  } finally {
+    globalThis.fetch = original;
+  }
+  return read;
+}
+
+async function main() {
+  ({ server, port } = await startServer({ home, port: 0 }));
+  const { a, b, c } = await mission('SHED');
+
+  await check('each of a mission\'s three boards lists every round of all three, once, its own by fragment and the others\' by address, under the mission\'s name, state, Flow and front page (ablation: list only the current board\'s rounds)', async () => {
+    const all = [[a, 1], [a, 2], [a, 3], [b, 1], [b, 2], [b, 3], [c, 1]];
+    for (const [board, newest] of [[a, 3], [b, 3], [c, 1]]) {
+      const root = outline(parseHTML(await get(`/b/${board}`)));
+      const rows = rowsOf(root);
+      assert.deepEqual(rows.map(r => `${r.getAttribute('data-board')} ${r.getAttribute('data-round')}`).sort(), all.map(r => r.join(' ')).sort());
+      for (const r of rows) {
+        const [id, n] = [r.getAttribute('data-board'), r.getAttribute('data-round')];
+        assert.equal(r.getAttribute('href'), id === board ? `#round:${n}` : `/b/${id}#round:${n}`);
+      }
+      assert.deepEqual(rows.filter(r => r.getAttribute('aria-current')).map(r => [r.getAttribute('data-board'), r.getAttribute('data-round')]), [[board, String(newest)]]);
+      assert.deepEqual([root.querySelector('.outline-head b').textContent, root.querySelector('.outline-state').textContent], ['A shed that stands', 'Waits on you']);
+      assert.equal(root.querySelector('a.outline-home').getAttribute('href'), '/');
+      assert.equal(row(root, 'front').getAttribute('href'), '/track/SHED/front');
+    }
+  });
+
+  await check('rounds stand in groups: the go page and the landing by their marks, a later brief under its landing, the pictures by name, an answered question folded under a count and a waiting one on its own', async () => {
+    const root = outline(parseHTML(await get(`/b/${b}`)));
+    assert.deepEqual([...root.querySelectorAll('.outline-group')].map(g => [g.getAttribute('data-group'), said(g.querySelector('.outline-item'))]), [
+      ['front', 'Front page'], ['go', 'Go page'], ['landing', 'Landing'], ['pictures', 'Pictures'], ['questions', 'Questions'], ['others', 'Other rounds'],
+    ]);
+    assert.equal(row(root, 'landing').querySelector('small').textContent, '2 briefs');
+    assert.deepEqual(inGroup(root, 'landing', 'outline-entries'), ['First brief', 'Brief 2']);
+    assert.deepEqual([...group(root, 'pictures').querySelectorAll('a[data-picture]')].map(p => [said(p), p.getAttribute('href')]), [
+      ['Order of work', '#picture:1:m1'], ['How the roof goes on', `/b/${a}#picture:3:h1:1`],
+    ]);
+    assert.equal(row(root, 'questions').querySelector('small').textContent, '2 answered');
+    assert.deepEqual([inGroup(root, 'questions', 'outline-waiting'), inGroup(root, 'questions', 'outline-entries')], [['One more question'], ['Which roof', 'Two questions']]);
+    assert.deepEqual(rowsOf(root).filter(r => r.classList.contains('is-waiting')).map(said), ['Brief 2', 'One more question']);
+    assert.deepEqual(['go', 'landing', 'questions'].map(id => group(root, id).classList.contains('has-waiting')), [false, true, true]);
+    assert.equal(row(root, 'questions').getAttribute('href'), '#round:3', 'its row goes to the question that waits');
+  });
+
+  await check('two landings are listed by the work each lands, the newest first, a later brief of one under it', async () => {
+    await post('/api/mission/TWO', { title: 'Shed and fence' });
+    const id = (await round('TWO', 'Shed: landing brief', [MERGE])).boardId;
+    const board = readBoard(id, home);
+    const [question] = board.blocks;
+    applySubmit(board, { action: 'send', answers: [{ questionId: question.id, blockId: question.id, choice: 'Merge' }], comments: [] }, 1);
+    board.answers[question.id] = { ...board.answers[question.id], choice: 'Merge' };
+    writeBoard(board, home);
+    await round('TWO', 'Fence: landing brief', [MERGE], id);
+    await send(id, 2);
+    await round('TWO', 'Fence: landing brief 2', [MERGE], id);
+    const root = outline(parseHTML(await get(`/b/${id}`)));
+    assert.deepEqual([said(row(root, 'landing')), row(root, 'landing').querySelector('small').textContent], ['Landings', '2']);
+    assert.deepEqual(inGroup(root, 'landing', 'outline-entries'), ['Fence', 'Brief 2', 'Shed']);
+    assert.deepEqual(inGroup(root, 'landing', 'outline-later'), ['Brief 2']);
+  });
+
+  await check('a board of no mission shows its own rounds; one round alone shows none, unless it is a go page or a landing', () => {
+    const drawn = board => {
+      const document = parseHTML(renderBoardPage(board));
+      return [document.body.classList.contains('has-outline'), rowsOf(outline(document)).map(r => r.getAttribute('data-round'))];
+    };
+    const one = createBoard({ title: 'Shed', blocks: [PICK] });
+    assert.deepEqual(drawn(one), [false, []]);
+    addRound(one, { title: 'Shed: again', blocks: [PICK] });
+    assert.deepEqual(drawn(one), [true, ['1', '2']]);
+    for (const [title, blocks] of [['Shed', GO], ['Shed: ready to build', [note('x')]], ['Shed', [MERGE]]]) {
+      assert.deepEqual(drawn(createBoard({ title, blocks })), [true, ['1']], title);
+    }
+  });
+
+  await check('a click on a round of the board on screen flips to it without a load, from the served page and from a saved one; one of another board is left to the browser', async () => {
+    for (const protocol of ['http:', 'file:']) {
+      const document = loadBoard(protocol === 'file:' ? readFileSync(path.join(home, 'pages', `${a}.html`), 'utf8') : await get(`/b/${a}`), { protocol });
+      const to = n => {
+        const ev = new StandInEvent('click');
+        entry(document, n).dispatchEvent(ev);
+        return ev.defaultPrevented;
+      };
+      assert.deepEqual([onScreen(document), to(1), onScreen(document)], ['3', true, '1'], protocol);
+      assert.deepEqual(rowsOf(outline(document)).filter(r => r.classList.contains('is-current')).map(said), ['Two questions'], protocol);
+      assert.equal(group(outline(document), 'questions').querySelector('button.outline-fold').disabled, false, `${protocol} a group opens on a saved page too`);
+      assert.deepEqual([to(3), onScreen(document)], [true, '3'], protocol);
+    }
+    const document = loadBoard(await get(`/b/${a}`));
+    const ev = new StandInEvent('click');
+    rowsOf(outline(document)).find(r => r.getAttribute('data-board') === c).dispatchEvent(ev);
+    assert.deepEqual([ev.defaultPrevented, onScreen(document)], [false, '3']);
+    const beside = new StandInEvent('click', { metaKey: true });
+    entry(document, 1).dispatchEvent(beside);
+    assert.deepEqual([beside.defaultPrevented, onScreen(document)], [false, '3'], 'Cmd-click opens a tab');
+  });
+
+  await check('a saved board draws the outline of its own rounds alone, and reads nothing', () => {
+    const file = readFileSync(path.join(home, 'pages', `${a}.html`), 'utf8');
+    assert.deepEqual(rowsOf(outline(parseHTML(file))).map(r => r.getAttribute('data-board')), [a, a, a]);
+    const original = globalThis.fetch;
+    const read = [];
+    globalThis.fetch = url => { read.push(url); return new Promise(() => {}); };
+    const kept = storage({ 'cb-outline': 'slim' });
+    try {
+      const document = loadBoard(file, { protocol: 'file:', storage: kept });
+      click(outline(document).querySelector('button.outline-shrink'));
+      assert.equal(document.documentElement.getAttribute('data-outline'), 'slim', 'it shrinks for as long as the page is open');
+    } finally {
+      globalThis.fetch = original;
+    }
+    assert.deepEqual([read, kept.kept], [[], { 'cb-outline': 'slim' }]);
+  });
+
+  await check('the arrow keys flip no round', async () => {
+    const document = loadBoard(await get(`/b/${a}`));
+    entry(document, 2).dispatchEvent(new StandInEvent('click'));
+    for (const key of ['ArrowLeft', 'ArrowRight']) assert.deepEqual([press(document, key).defaultPrevented, onScreen(document)], [false, '2'], key);
+  });
+
+  await check('the header and the tab name the round on screen, whatever its kind, and the board only on a round without a title; a flip renames both', () => {
+    const board = createBoard({ title: 'Shed', blocks: [note('Old')] });
+    const rounds = [['Shed: which roof', [PICK]], ['Shed: ready to build', [...GO, FIRE]], ['Shed: a note', [note('x')]], ['Shed: landing brief', [MERGE]]];
+    for (const [title, blocks] of rounds) addRound(board, { title, blocks });
+    board.rounds[0].title = '';
+    const html = renderBoardPage(board);
+    const heading = d => d.querySelector('.board-head h1').textContent;
+    const served = parseHTML(html);
+    assert.deepEqual([heading(served), served.querySelector('title').textContent], ['Shed: landing brief', 'Shed: landing brief']);
+    const document = loadBoard(html);
+    const said = n => {
+      click(entry(document, n));
+      return [heading(document), document.title, document.querySelector('.head-round .head-round-label').textContent];
+    };
+    for (const [n, name] of [[2, 'Shed: which roof'], [3, 'Shed: ready to build'], [4, 'Shed: a note'], [1, 'Shed'], [5, 'Shed: landing brief']]) {
+      assert.deepEqual(said(n), [name, name, `Round ${n}`]);
+    }
+  });
+
+  await check('a board opened at #round:<n> shows round n though a later one is the newest, inert on one it does not hold, and its address follows a flip', async () => {
+    const html = await get(`/b/${a}`);
+    for (const [hash, shown, after] of [['#round:1', '1', '#round:2'], ['#round:9', '3', '#round:2'], ['', '3', '']]) {
+      const location = { protocol: 'http:', hash };
+      const document = loadBoard(html, { location });
+      document.defaultView.history = { replaceState: (_state, _title, to) => { location.hash = to; } };
+      document.defaultView.dispatchEvent(new StandInEvent('load'));
+      assert.equal(onScreen(document), shown, hash);
+      entry(document, 2).dispatchEvent(new StandInEvent('click'));
+      assert.equal(location.hash, after, `${hash} after a flip`);
+    }
+  });
+
+  await check('a change on another board of the mission reaches an open page, which reads its outline alone and keeps the round on screen, the open group and the focus (ablation: drop the page\'s missions listener)', async () => {
+    const boards = await mission('LIVE', 'A live shed');
+    const { document, es } = loadBoardWithEventSource(await get(`/b/${boards.a}`));
+    entry(document, 1).dispatchEvent(new StandInEvent('click'));
+    click(group(outline(document), 'others').querySelector('button.outline-fold'));
+    row(outline(document), 'go').focus();
+    const sse = await openSseClient(port, boards.a, { secret: SECRET, query: '?stages=held' });
+    try {
+      assert.deepEqual(inGroup(outline(document), 'questions', 'outline-waiting'), ['One more question']);
+      const read = await reading(async () => {
+        await send(boards.b, 3);
+        await round('LIVE', 'Shed: and a door', [PICK], boards.b);
+        const told = await waitFor(() => sse.events.filter(e => e.event === 'missions' && e.data.key === 'LIVE').length >= 2 && sse.events, { what: 'the change on this board\'s stream' });
+        for (const { event, data } of told.filter(e => e.event === 'missions')) es.dispatch(event, JSON.stringify(data));
+        await waitFor(() => inGroup(outline(document), 'questions', 'outline-waiting')[0] === 'And a door', { what: 'the outline drawn again' });
+        await flush();
+      });
+      assert.deepEqual([...new Set(read)], [`/b/${boards.a}?outline`]);
+      assert.deepEqual(inGroup(outline(document), 'questions', 'outline-waiting'), ['And a door']);
+      assert.equal(row(outline(document), 'questions').querySelector('small').textContent, '3 answered');
+      assert.deepEqual([onScreen(document), said(outline(document).querySelector('a.is-current')), isOpen(document, 'others')], ['1', 'Two questions', true]);
+      assert.equal(document.activeElement, row(outline(document), 'go'), 'the focus stands on the same entry');
+    } finally {
+      sse.req.destroy();
+    }
+  });
+
+  await check('a round arriving on the board being read, while an earlier one is on screen, joins the outline in amber; the first second round brings the outline itself', async () => {
+    const id = (await round(null, 'Lone shed', [PICK])).boardId;
+    const { document, es } = loadBoardWithEventSource(await get(`/b/${id}`));
+    assert.equal(document.body.classList.contains('has-outline'), false, 'setup: one round, no outline');
+    const arrive = async (title, n) => {
+      await round(null, title, [PICK], id);
+      const board = readBoard(id, home);
+      await reading(async () => {
+        es.dispatch('round', JSON.stringify({ round: n, mode: 'new-round', blockIds: [], board, html: renderRoundSection(board, n, groupCommentsByBlock([])) }));
+        await waitFor(() => entry(document, n), { what: `round ${n} in the outline` });
+      });
+    };
+    await send(id, 1);
+    await arrive('Lone shed: a second', 2);
+    assert.deepEqual([document.body.classList.contains('has-outline'), onScreen(document), said(outline(document).querySelector('a.is-current'))], [true, '2', 'A second']);
+    await send(id, 2);
+    entry(document, 1).dispatchEvent(new StandInEvent('click'));
+    await arrive('Lone shed: a third', 3);
+    assert.equal(onScreen(document), '1', 'the round being read stays');
+    assert.deepEqual(inGroup(outline(document), 'questions', 'outline-waiting'), ['A third']);
+    assert.equal(document.querySelector('button.outline-open').classList.contains('has-waiting'), true, 'the button of a closed drawer says so too');
+  });
+
+  await check('a hand-started work\'s first track write makes the boards its session posted the work\'s: each lists the rounds of both, and the step it stands on moves on an open page with the work', async () => {
+    const start = '2026-12-14T08:00:00Z';
+    const session = { pid: process.pid, procStart: start };
+    await post('/api/sessions', { intervalMs: 600_000, sessions: [{ id: 'hand-tab', ...session, kind: 'interactive', jobId: null, cwd: '/Users/pm/work', login: null, name: null, status: 'idle', reason: null }] });
+    try {
+      const boards = [];
+      for (const title of ['Gate: older', 'Gate: newer']) boards.push((await postBoard(port, SECRET, { title, blocks: [PICK], session })).boardId);
+      assert.equal(new Set(boards).size, 2, 'setup: two boards');
+      const steps = [['dig', 'done'], ['hang', 'now'], ['paint', undefined]].map(([id, state]) => ({ id, label: id, kind: 'click', holder: 'you', ...(state ? { state } : {}) }));
+      await post('/api/mission/HAND/track', { steps, session: { id: 'hand-tab' } });
+      for (const id of boards) {
+        assert.deepEqual(rowsOf(outline(parseHTML(await get(`/b/${id}`)))).map(r => r.getAttribute('data-board')).sort(), [...boards].sort());
+      }
+      const { document, es } = loadBoardWithEventSource(await get(`/b/${boards[0]}`));
+      const step = () => outline(document).querySelector('.outline-state em').textContent;
+      assert.equal(step(), 'Step 2 of 3');
+      await reading(async () => {
+        await post('/api/mission/HAND/step/hang', { state: 'done' });
+        es.dispatch('missions', JSON.stringify({ key: 'HAND' }));
+        await waitFor(() => step() === 'Step 3 of 3', { what: 'the step the work moved to' });
+      });
+    } finally {
+      await post('/api/sessions', { intervalMs: 600_000, sessions: [] });
+    }
+  });
+
+  await check('a page reads its outline on a missions event naming its mission or none, never another\'s; on a board of no mission only on one naming a mission, which may link it; and on a connect that skips the catch-up', async () => {
+    const lone = (await round(null, 'Unlinked shed', [PICK])).boardId;
+    for (const [id, keys] of [[a, { null: 1, SHED: 1, LIVE: 0 }], [lone, { null: 0, LIVE: 1 }]]) {
+      const { es } = loadBoardWithEventSource(await get(`/b/${id}`));
+      for (const [key, times] of Object.entries(keys)) {
+        const read = await reading(async () => {
+          es.dispatch('missions', JSON.stringify({ key: key === 'null' ? null : key }));
+          await flush();
+        });
+        assert.deepEqual(read, Array(times).fill(`/b/${id}?outline`), `${id === a ? 'linked' : 'unlinked'}, ${key}`);
+      }
+    }
+    const { es } = loadBoardWithEventSource(await get(`/b/${a}`));
+    const read = await reading(async () => {
+      connectStream(es, boardVersionOf(readBoard(a, home)));
+      await flush();
+    });
+    assert.deepEqual(read, [`/b/${a}?outline`]);
+  });
+
+  await check('a catch-up draws the outline the page it read carries, with no read of its own', async () => {
+    const boards = await mission('CATCH');
+    const { document, es } = loadBoardWithEventSource(await get(`/b/${boards.a}`));
+    await round('CATCH', 'Shed: a late question', [PICK], boards.b);
+    const parser = globalThis.DOMParser;
+    globalThis.DOMParser = class { parseFromString(text) { return parseHTML(text); } };
+    try {
+      const read = await reading(async () => {
+        connectStream(es, 'another version');
+        await waitFor(() => inGroup(outline(document), 'questions', 'outline-waiting').includes('A late question'), { what: 'the outline drawn again' });
+        await flush();
+      });
+      assert.deepEqual(read, [`/b/${boards.a}?stages=held`]);
+      assert.equal(outline(document).querySelector('a.is-current').getAttribute('data-round'), '3', 'and the round on screen is still marked');
+    } finally { globalThis.DOMParser = parser; }
+  });
+
+  await check('one read of the outline is out at a time, the changes while it is out reading once more after it', async () => {
+    const { es } = loadBoardWithEventSource(await get(`/b/${a}`));
+    const original = globalThis.fetch;
+    const out = [];
+    globalThis.fetch = url => new Promise(resolve => out.push(() => resolve({ ok: true, status: 200, text: async () => '' })) && url);
+    try {
+      for (let i = 0; i < 3; i++) es.dispatch('missions', JSON.stringify({ key: 'SHED' }));
+      const seen = [out.length];
+      out[0]();
+      await flush();
+      seen.push(out.length);
+      out[1]();
+      await flush();
+      seen.push(out.length);
+      assert.deepEqual(seen, [1, 2, 2]);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  await check('one button shrinks and widens it, the browser keeps that, and a kept choice is drawn before the page is', async () => {
+    const kept = storage();
+    const html = await get(`/b/${a}`);
+    const document = loadBoard(html, { storage: kept });
+    const slim = d => d.documentElement.getAttribute('data-outline') === 'slim';
+    const button = outline(document).querySelector('button.outline-shrink');
+    click(button);
+    assert.deepEqual([slim(document), kept.kept['cb-outline'], button.getAttribute('aria-label')], [true, 'slim', 'Widen the outline']);
+    const next = parseHTML(html);
+    next.defaultView.localStorage = kept;
+    new Function('document', 'window', 'location', 'EventSource', outlineBootScript)(next, next.defaultView, { protocol: 'http:' }, undefined);
+    assert.equal(slim(next), true, 'the head\'s own script draws it shrunk');
+    click(button);
+    assert.deepEqual([slim(document), kept.kept['cb-outline'], button.getAttribute('aria-label')], [false, undefined, 'Shrink the outline']);
+  });
+
+  await check('a page that asks for the room shrinks it only while it is on screen and leaves the kept choice alone, and the button still widens it there', async () => {
+    const kept = storage();
+    const document = parseHTML(await get(`/b/${a}`));
+    document.defaultView.localStorage = kept;
+    const made = new Function('document', 'window', 'location', 'EventSource', `return (${makeOutline.toString()});`)(document, document.defaultView, { protocol: 'http:' }, undefined);
+    const resized = [];
+    const it = made({ keys: { slim: OUTLINE_KEY, groups: OUTLINE_GROUPS_KEY }, beside: 1000, kept: true, url: '/x', oneAtATime, board: a, go() {}, spots: () => [], clear: () => 0, scrollTo() {}, resized: () => resized.push(1) });
+    const slim = () => document.documentElement.getAttribute('data-outline') === 'slim';
+    const seen = [];
+    for (const act of [() => it.shrink(true), () => it.shrink(false), () => it.shrink(true), () => click(outline(document).querySelector('button.outline-shrink')), () => it.shrink(false)]) {
+      act();
+      seen.push(slim());
+    }
+    assert.deepEqual([seen, kept.kept, resized.length], [[true, false, true, false, false], {}, 4]);
+  });
+
+  await check('a group opens and closes, one closed by hand stays so on the next page, and the one holding the page on screen stands open', async () => {
+    const kept = storage();
+    const document = loadBoard(await get(`/b/${a}`), { storage: kept });
+    const fold = id => group(outline(document), id).querySelector('button.outline-fold');
+    assert.deepEqual(['go', 'landing', 'pictures', 'questions'].map(id => isOpen(document, id)), [true, false, false, false]);
+    click(fold('pictures'));
+    assert.deepEqual([isOpen(document, 'pictures'), fold('pictures').getAttribute('aria-expanded')], [true, 'true']);
+    entry(document, 1).dispatchEvent(new StandInEvent('click'));
+    assert.deepEqual([isOpen(document, 'questions'), isOpen(document, 'go')], [true, false], 'the page moved to a question');
+    click(fold('questions'));
+    assert.equal(isOpen(document, 'questions'), false);
+    const next = loadBoard(await get(`/b/${c}`), { storage: kept });
+    assert.deepEqual(['go', 'landing', 'pictures', 'questions'].map(id => isOpen(next, id)), [false, true, true, false]);
+  });
+
+  await check('the open page lists its parts, a click goes to one, a stage\'s once the stage has said where it is, and the part in view is marked', async () => {
+    const document = loadBoard(await get(`/b/${a}`));
+    const moves = [];
+    document.defaultView.scrollTo = to => moves.push(to.top);
+    const parts = group(outline(document), 'go').querySelectorAll('button.outline-part');
+    assert.deepEqual(parts.map(p => p.textContent), ['Top', 'What happens today', 'The checklist']);
+    assert.equal(outline(parseHTML(await get(`/b/${c}`))).querySelectorAll('button.outline-part').length, 0, 'another board\'s page lists none');
+
+    const stage = document.querySelector('.round-current iframe.html-stage');
+    stage.getBoundingClientRect = () => ({ top: 100, left: 0, right: 0, bottom: 1300, width: 800, height: 1200 });
+    const checklist = [...document.querySelectorAll('.round-current .block')].find(el => el.textContent.includes('Everything else'));
+    checklist.getBoundingClientRect = () => ({ top: 1300, left: 0, right: 0, bottom: 1500, width: 800, height: 200 });
+    click(parts[2]);
+    assert.deepEqual(moves, [1300 - 88], 'a block that is no stage is one part, under its title');
+    click(parts[1]);
+    assert.equal(moves.length, 1, 'the stage has not said where its parts are');
+    document.defaultView.dispatchEvent(new StandInEvent('message', {
+      source: stage.contentWindow, origin: 'null', data: { cb: 'cb-stage', type: 'parts', parts: [{ top: 0, height: 600 }, { top: 600, height: 600 }], steps: [] },
+    }));
+    assert.deepEqual(moves.slice(1), [700 - 88], 'and is gone to when it does');
+    const marked = () => parts.filter(p => p.classList.contains('is-on')).map(p => p.textContent);
+    assert.deepEqual(marked(), ['Top']);
+    stage.getBoundingClientRect = () => ({ top: -520, left: 0, right: 0, bottom: 680, width: 800, height: 1200 });
+    document.defaultView.dispatchEvent(new StandInEvent('scroll'));
+    assert.deepEqual([marked(), parts[1].getAttribute('aria-current'), moves.length], [['What happens today'], 'true', 2]);
+  });
+
+  await check('a round that is no page lists its parts too, under its question or on its own; one only read as a go page or a landing lists none', () => {
+    const titled = [note('The yard', { title: 'What we know' }), note('The fence', { title: 'What we do not' })];
+    const parts = (title, blocks) => {
+      const board = createBoard({ title: 'Shed', blocks: [PICK] });
+      addRound(board, { title, blocks });
+      return outline(parseHTML(renderBoardPage(board))).querySelectorAll('button.outline-part').map(p => p.textContent);
+    };
+    const both = ['What we know', 'What we do not'];
+    assert.deepEqual([parts('Shed: a note', titled), parts('Shed: a question', [...titled, PICK])], [both, both]);
+    assert.deepEqual([parts('Shed: ready to build', titled), parts('Shed: landing brief', titled)], [[], []]);
+  });
+
+  await check('on a page that asks, a part of what stands before the questions is marked only while that is on screen, and a click on it goes back there', () => {
+    const board = createBoard({ title: 'Shed', blocks: [PICK] });
+    addRound(board, { title: 'Shed: a question', blocks: [note('The yard', { title: 'What we know' }), PICK] });
+    const document = loadBoard(renderBoardPage(board));
+    const moves = [];
+    // The part stands a little over 300px down the stand-in's page: in the window, under no bar.
+    Object.assign(document.defaultView, { innerHeight: 800, scrollTo: to => moves.push(to) });
+    document.defaultView.dispatchEvent(new StandInEvent('scroll'));
+    const seen = () => [document.querySelector('.round-current').classList.contains('asks-lead'), outline(document).querySelectorAll('.outline-part.is-on').map(p => p.textContent)];
+    assert.deepEqual(seen(), [true, ['What we know']]);
+    click(document.querySelectorAll('button.ask-step')[1]);
+    assert.deepEqual(seen(), [false, []]);
+    click(outline(document).querySelector('button.outline-part'));
+    assert.deepEqual([seen(), moves.length], [[true, ['What we know']], 1], 'marked at once: a page already at its top does not scroll');
+  });
+
+  await check('a day of another year than the newest round\'s carries its year', () => {
+    const board = createBoard({ title: 'Shed', blocks: [PICK] });
+    addRound(board, { title: 'Shed: again', blocks: [PICK] });
+    ['2024-09-03T12:00:00.000Z', '2026-09-04T12:00:00.000Z'].forEach((at, i) => { board.rounds[i].postedAt = at; });
+    const days = rowsOf(outline(parseHTML(renderBoardPage(board)))).map(r => [r.getAttribute('data-round'), r.querySelector('small').textContent]).sort();
+    assert.deepEqual(days, [['1', '3 Sep 2024'], ['2', '4 Sep']]);
+  });
+
+  await check('under the drawer\'s width the button opens it, the page behind it inert, Tab stays in it, and Esc, the shade or a pick closes it with the focus back on the button', async () => {
+    const document = loadBoard(await get(`/b/${a}`));
+    const opener = document.querySelector('button.outline-open');
+    const drawn = () => [outline(document).classList.contains('is-drawn'), opener.getAttribute('aria-expanded'), document.querySelector('.board-shell').hasAttribute('inert')];
+    const closers = {
+      Esc: () => press(document, 'Escape'),
+      shade: () => click(document.querySelector('.outline-shade')),
+      pick: () => entry(document, 2).dispatchEvent(new StandInEvent('click')),
+    };
+    for (const [how, close] of Object.entries(closers)) {
+      click(opener);
+      assert.deepEqual(drawn(), [true, 'true', true], how);
+      assert.equal(document.activeElement, outline(document).querySelector('a.is-current'), `${how}: the focus moves in`);
+      close();
+      assert.deepEqual(drawn(), [false, 'false', false], how);
+      assert.equal(document.activeElement, opener, how);
+    }
+    assert.equal(onScreen(document), '2', 'the pick flipped the page');
+    click(opener);
+    const stops = outline(document).querySelectorAll('a, button');
+    stops[stops.length - 1].focus();
+    assert.deepEqual([press(document, 'Tab').defaultPrevented, document.activeElement], [true, stops[0]]);
+    assert.deepEqual([press(document, 'Tab', { shiftKey: true }).defaultPrevented, document.activeElement], [true, stops[stops.length - 1]]);
+  });
+
+  await check('GET /b/<id>?outline answers the outline alone, empty for a board that draws none, a 404 for one not stored; a mission whose record will not read leaves the board its own rounds', async () => {
+    const alone = await get(`/b/${a}?outline`);
+    assert.ok(alone.startsWith('<nav class="outline-nav"') && alone.endsWith('</nav>'));
+    assert.equal(rowsOf(parseHTML(alone)).length, 7);
+    const lone = (await round(null, 'Alone', [PICK])).boardId;
+    assert.equal(await get(`/b/${lone}?outline`), '');
+    const missing = await rawRequest(port, 'GET', '/b/b_not_stored?outline', { headers: { [SECRET_HEADER]: SECRET } });
+    assert.deepEqual([missing.status, missing.body], [404, 'board not found']);
+
+    const { a: own } = await mission('TORN');
+    writeFileSync(path.join(home, 'missions', 'TORN.json'), '{');
+    const error = console.error;
+    const logged = [];
+    console.error = line => logged.push(line);
+    try {
+      assert.deepEqual(rowsOf(parseHTML(await get(`/b/${own}?outline`))).map(r => r.getAttribute('data-board')), [own, own, own]);
+    } finally {
+      console.error = error;
+      rmSync(path.join(home, 'missions', 'TORN.json'));
+    }
+    assert.equal(logged.length, 1);
+    assert.match(logged[0], new RegExp(`^claude-board: mission TORN could not be read for board ${own}'s outline: `));
+  });
+}
+
+await runMain('check-outline', main, {
+  cleanup: () => server && new Promise(r => server.close(r)),
+});

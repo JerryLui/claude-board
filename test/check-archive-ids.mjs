@@ -36,8 +36,8 @@
 // Extended, post-merge: the first sweep covered the files as they stood on
 // `direct/theme`. A later batch landed seven MORE id-by-blockId lookups it
 // never saw -- `comment-list-<blockId>` (the queued comment list), a second
-// `comment-form-<blockId>` (the html-stage message guard), the lens's two
-// `lensAdopt` lookups, the delete handler's `comment-target-<blockId>`, and
+// `comment-form-<blockId>` (the html-stage message guard), the
+// lens's two, the delete handler's `comment-target-<blockId>`, and
 // `round-badge` twice (also promoted from a <div> to a <button>) -- every one
 // of them a bare
 // getElementById. Three things guard the class of defect now rather than the
@@ -314,7 +314,6 @@ check('the sweep\'s own patterns match every bare-lookup and unqualified #id sam
   for (const sample of [
     "var el = document.getElementById('theme-toggle');",
     "var list = document.getElementById('comment-list-' + entry.blockId);",
-    "lensAdopt(document.getElementById('comment-target-' + blockId));",
     "root.getElementById('x')",
   ]) {
     assert.match(sample, bareRe, `the bare-lookup pattern must match ${JSON.stringify(sample)}`);

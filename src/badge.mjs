@@ -5,68 +5,25 @@
 // one place either can import from -- src/ui.mjs cannot import src/render.mjs
 // (render.mjs imports the client script, so the edge would be circular).
 // See PROTOCOL.md "Board document" for `rounds`.
-//
-// ADR.md entry 42: the header used to carry a `round N of M` badge (`badgeLabel`,
-// deleted from here) whose click routed through the same `jumpToOpenRound`
-// (src/ui.mjs) the pager's own chevrons already did -- three doors onto one
-// mechanism, and a round named twice (the pager dock's caption is now the only
-// place a round is named at all). `roundNumberLabel` below is what survives.
 
-// "Round N", the half of a round's name that is only ever the number. The pager
-// used to print the whole label below on every entry, title and all, and a
-// five-round thread turned it into five ellipsed stubs -- "Round 1 ·...",
-// "Round 2 · Pag...", "Round 3 · Pa..." -- naming nothing while costing the
-// width of a name, and the truncation also ate the '.round-page-owed' dot that
-// marks the round still owing an answer (the ::after sits past the clipped
-// text). Titles are agent-supplied and `ask` requires one on every call, so
-// their length is not something a control holding every round can assume
-// anything about. The pager's entries are bare numerals now, under a caption
-// naming the round the reviewer is actually on; every entry still carries its
-// full label as its accessible name and its hover title.
+import { sessionMatches } from './proc-start.mjs';
+
+// "Round N", the half of a round's name that is only ever the number.
 export function roundNumberLabel(n) {
   return 'Round ' + n;
 }
 
-// A round's own full name: the label src/render.mjs prints at the top of an
-// ordinary round, where there is a line's worth of room for it, the pager's
-// caption for the current round, and every pager entry's accessible name and
-// hover title (ADR.md entry 42 -- "a pill at the bottom naming the rounds").
-// Built on roundNumberLabel above so the number the pager shows and the number
-// the heading opens with are one string, not two that could drift.
-// Embedded into the client script by `.toString()`, same discipline as every
-// other export here (see this file's own header comment), since the pager is
-// rebuilt live whenever a round arrives or is sent.
+// A round's own full name: the label src/render.mjs prints at the top of an ordinary round,
+// and the round's line in the header's menu. Embedded into the client script by
+// `.toString()`, as every other export here.
 export function roundPageLabel(n, title) {
   return title ? roundNumberLabel(n) + ' · ' + title : roundNumberLabel(n);
 }
 
-export const PAGER_GAP_LABEL = 'Show all rounds';
-
-/** The pager's entries when the full row does not fit: the round numbers to show,
- * in order, with 'gap' where a run of them is hidden. A run of one shows its number,
- * which is never wider than the gap's button. Spliced into the client script by
- * `.toString()`, so it names nothing outside itself. */
-export function foldRounds({ rounds, current, owed }) {
-  var at = rounds.indexOf(current);
-  var items = [];
-  var run = [];
-  rounds.forEach(function (n, i) {
-    var kept = i === 0 || i === rounds.length - 1 || Math.abs(i - at) <= 2 || owed.indexOf(n) !== -1;
-    if (!kept) { run.push(n); return; }
-    if (run.length === 1) items.push(run[0]);
-    else if (run.length) items.push('gap');
-    run = [];
-    items.push(n);
-  });
-  return items;
-}
-
-export function roundCountLabel(n, total) {
-  return n + ' / ' + total;
-}
-
-export function roundCountName(n, total, waits) {
-  return roundNumberLabel(n) + ' of ' + total + (waits ? ', another round waits for an answer' : '') + '. ' + PAGER_GAP_LABEL;
+// What the page with `round` on screen is called, in its header and its tab: the round's own
+// title, the board's where the round has none. '' with neither.
+export function pageName(board, round) {
+  return (round && round.title) || board.title || '';
 }
 
 // Is this list of blocks a PAGE -- one rendered artifact filling the viewport,
@@ -82,8 +39,11 @@ export function roundCountName(n, total, waits) {
 // A block whose reference failed to resolve is excluded deliberately: there is
 // no stage to fill anything with, only the red "could not resolve" card, and a
 // page board's chrome would render that error alone across the viewport.
-export function isPageRound(blocks) {
-  return blocks.length === 1 && blocks[0].kind === 'html' && !blocks[0].error;
+//
+// `round`, when given, is the blocks' round record: one its post named a go page or a
+// landing is drawn as one page on the board's own background, however few blocks it has.
+export function isPageRound(blocks, round) {
+  return !(round && round.page) && blocks.length === 1 && blocks[0].kind === 'html' && !blocks[0].error;
 }
 
 // Does this round hold a Commentable block -- 'html' or 'mermaid', WHEREVER it
@@ -108,7 +68,7 @@ export function roundHasCommentable(blocks) {
     if (!b) return false;
     if (b.kind === 'html' || b.kind === 'mermaid') return true;
     if (b.kind === 'question') {
-      return (b.context || []).some(visit) || (b.options || []).some(o => visit(o.block));
+      return (b.context || []).some(visit) || (b.options || []).some(o => visit(o.block)) || visit(b.today);
     }
     if (b.kind === 'compare') {
       return visit(b.left && b.left.block) || visit(b.right && b.right.block);
@@ -190,6 +150,47 @@ export function roundIsAwaited(board, r) {
   if (!r) return false;
   if (typeof r.awaited === 'boolean') return r.awaited;
   return questionBlocks(board).some(q => q.round === r.n);
+}
+
+/** A round still waiting on the PM: open (neither sent nor abandoned) and one that asks for
+ * an answer, by a question in it or by a wait it was minted with. A round that only shows
+ * something stays open for good and asks nothing. */
+export function roundWantsAnswer(round, questions) {
+  if (round.status !== 'open') return false;
+  if (round.awaitDeadline) return true;
+  return questions.some(q => q.round === round.n);
+}
+
+/** The newest round of each session that posted on `board`. A mission's board is shared
+ * (ADR 150), so one session's newer round never hides another's. Rounds are one session's
+ * by `sessionMatches`: its id, or its process to the second, so a resumed session or a
+ * start read with milliseconds is still one poster. A round from before rounds recorded
+ * their poster is the board's first poster's. */
+export function sessionsNewest(board) {
+  const newest = [];
+  for (const r of board.rounds || []) {
+    const poster = (r && r.session) || board.session || null;
+    // Matched against every poster a group holds, so a session read first by its process and
+    // later by its id, then resumed under that id in another process, stays one group.
+    const slot = newest.find(e => e.posters.some(p => p === poster || sessionMatches(p, poster)));
+    if (slot) {
+      slot.round = r;
+      if (!slot.posters.includes(poster)) slot.posters.push(poster);
+    } else newest.push({ posters: [poster], round: r });
+  }
+  return new Set(newest.map(e => e.round));
+}
+
+/** The rounds of `board` owed an answer, newest first: a session's newest round
+ * (`sessionsNewest`) when it still wants one, and every round a hand-over reopened
+ * (`reopenedAt`, ADR 151) that still does, whatever rounds its session posted since (ADR 155).
+ * They hold a mission at needs you and put a hand-started session on the PM. An older page a
+ * session left open, never reopened, is answered from its own page on the board. */
+export function owedRounds({ board, questions }) {
+  const newest = sessionsNewest(board);
+  return (board.rounds || [])
+    .filter(r => (r.reopenedAt || newest.has(r)) && roundWantsAnswer(r, questions))
+    .sort((a, b) => b.n - a.n);
 }
 
 // The other half of the flag above: `mintAwait` (src/board.mjs) stamps

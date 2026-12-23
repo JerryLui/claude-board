@@ -24,13 +24,12 @@
   var readonly = (location.protocol === 'file:');
   if (readonly) document.body.classList.add('readonly');
 
-  // The Home mark goes to the overview this browser last opened (HOME_STORAGE_KEY in
-  // src/ui.mjs), Missions when none is remembered or storage is off.
+  // The Home mark goes to Boards when this browser had it open last (HOME_STORAGE_KEY in
+  // src/ui.mjs), else to Flow at '/'.
   try {
-    var home = window.localStorage.getItem('cb-home');
-    if (home === '/boards' || home === '/flow') {
+    if (window.localStorage.getItem('cb-home') === '/boards') {
       var homeLink = document.querySelector('a.back-to-index');
-      if (homeLink) homeLink.setAttribute('href', home);
+      if (homeLink) homeLink.setAttribute('href', '/boards');
     }
   } catch (e) { /* storage off: the mark keeps '/' */ }
 
@@ -51,19 +50,24 @@
   // addressed for edit/delete even when several on the same block share one
   // anchor (a whole-block comment carries no ref at all -- see
   // removePendingComment's own comment, src/anchor.mjs). Never sent to the
-  // server as anything meaningful -- applySubmit (src/board.mjs) only ever
-  // reads blockId/anchor/text off a posted comment, so an extra id field is
-  // silently ignored there.
-  var nextPendingId = 1;
+  // server, which numbers a comment itself. Counted up from the clock, since a queued comment
+  // outlives its tab (src/drafts.mjs) and two tabs on one board share a store:
+  // no two loads may mint the same id, and an id tells when its comment was made.
+  var nextPendingId = Date.now() * 1000 + Math.floor(Math.random() * 1000);
   var selections = {};   // qid -> string (single/text) | string[] (multi/rank)
   var notes = {};
   var deferred = {};     // qid -> bool, the per-question defer affordance
   // Images pasted or dropped on a composer and not sent yet, keyed as its
   // '.thumb-row' is ('note:<qid>', 'answer:<qid>', 'comment:<blockId>'), each
-  // { name, size, data } with 'data' the data: URL a submit carries. A queued
+  // { id, name, size, data } with 'data' the data: URL a submit carries. A queued
   // comment takes its form's list with it ('images' on its pendingComments entry).
-  // Page memory only, as 'notes' is: a reload keeps neither.
   var draftImages = {};
+  // The names of a composer's kept pictures that have not come back, keyed alike: a load could
+  // not read them, or the box was opened on a queued comment still waiting for its own.
+  var waitingImages = {};
+  // blockId -> the open comment box on it that holds something not added yet, as
+  // keepCommentForm reads it off the form.
+  var formDrafts = {};
 
   // Comment mode: off by default, so every ordinary
   // widget handler below runs exactly as it always has. Declared here, at the very
@@ -141,6 +145,7 @@
       // option's block would report nothing changed and the reviewer's stale
       // field state against the OLD option content would ride along.
       if (b.options) flattenBlocks(b.options.map(function (o) { return o.block; }).filter(Boolean), out);
+      if (b.today) flattenBlocks([b.today], out);
       if (b.shots) b.shots.forEach(function (s) { if (s) flattenBlocks([s.after, s.before].filter(Boolean), out); });
     });
     return out;
@@ -161,7 +166,7 @@
   function ownContent(block) {
     var copy = {};
     Object.keys(block).forEach(function (k) {
-      if (k === 'context' || k === 'left' || k === 'right' || k === 'options' || k === 'shots') return;
+      if (k === 'context' || k === 'left' || k === 'right' || k === 'options' || k === 'today' || k === 'shots') return;
       copy[k] = block[k];
     });
     if (block.shots) {
@@ -169,6 +174,7 @@
         return { title: s.title, summary: s.summary, afterId: s.after ? s.after.id : null, beforeId: s.before ? s.before.id : null };
       });
     }
+    if (block.today) copy.todayId = block.today.id;
     if (block.left) copy.leftLabel = block.left.label;
     if (block.right) copy.rightLabel = block.right.label;
     if (block.options) {
@@ -324,8 +330,8 @@
   return ' at ' + (h ? h + ':' + two(m) : String(m)) + ':' + two(sec);
 };
 
-  // Two pure round facts from src/badge.mjs, spliced the same way: the
-  // pager names a round with the SAME function src/render.mjs printed that
+  // Two pure round facts from src/badge.mjs, spliced the same way: the page
+  // names a round with the SAME function src/render.mjs printed that
   // round's own label with, and it asks whether the page it is flipping to is a
   // full-viewport artifact with the SAME function that decided how the server
   // rendered it. Both are the "one implementation, embedded not copied" rule --
@@ -337,32 +343,14 @@
   var roundPageLabel = function roundPageLabel(n, title) {
   return title ? roundNumberLabel(n) + ' · ' + title : roundNumberLabel(n);
 };
-  var foldRounds = function foldRounds({ rounds, current, owed }) {
-  var at = rounds.indexOf(current);
-  var items = [];
-  var run = [];
-  rounds.forEach(function (n, i) {
-    var kept = i === 0 || i === rounds.length - 1 || Math.abs(i - at) <= 2 || owed.indexOf(n) !== -1;
-    if (!kept) { run.push(n); return; }
-    if (run.length === 1) items.push(run[0]);
-    else if (run.length) items.push('gap');
-    run = [];
-    items.push(n);
-  });
-  return items;
+  var pageName = function pageName(board, round) {
+  return (round && round.title) || board.title || '';
 };
-  var PAGER_GAP_LABEL = "Show all rounds";
-  var roundCountLabel = function roundCountLabel(n, total) {
-  return n + ' / ' + total;
-};
-  var roundCountName = function roundCountName(n, total, waits) {
-  return roundNumberLabel(n) + ' of ' + total + (waits ? ', another round waits for an answer' : '') + '. ' + PAGER_GAP_LABEL;
-};
-  var isPageRound = function isPageRound(blocks) {
-  return blocks.length === 1 && blocks[0].kind === 'html' && !blocks[0].error;
+  var isPageRound = function isPageRound(blocks, round) {
+  return !(round && round.page) && blocks.length === 1 && blocks[0].kind === 'html' && !blocks[0].error;
 };
   // ADR 98: whether the round on screen has anything the comment-mode toggle
-  // could ever anchor to -- spliced the same way, so refreshPager's own
+  // could ever anchor to -- spliced the same way, so refreshPages' own
   // round-uncommentable toggle (below, this file) and src/render.mjs's
   // first-paint decision can never disagree about which rounds qualify.
   var roundHasCommentable = function roundHasCommentable(blocks) {
@@ -370,7 +358,7 @@
     if (!b) return false;
     if (b.kind === 'html' || b.kind === 'mermaid') return true;
     if (b.kind === 'question') {
-      return (b.context || []).some(visit) || (b.options || []).some(o => visit(o.block));
+      return (b.context || []).some(visit) || (b.options || []).some(o => visit(o.block)) || visit(b.today);
     }
     if (b.kind === 'compare') {
       return visit(b.left && b.left.block) || visit(b.right && b.right.block);
@@ -415,6 +403,11 @@
   };
   for (const b of board.blocks) visit(b);
   return out;
+};
+  var roundWantsAnswer = function roundWantsAnswer(round, questions) {
+  if (round.status !== 'open') return false;
+  if (round.awaitDeadline) return true;
+  return questions.some(q => q.round === round.n);
 };
   var roundIsAwaited = function roundIsAwaited(board, r) {
   if (!r) return false;
@@ -470,6 +463,422 @@
   return roundIsCurrentlyAwaited(round, nowMs) && round.movingDeadline === true;
 };
 
+  // Everything above but comment mode is kept in the browser as it is made, so a
+  // reload, a closed tab or a visit to another board brings it back.
+  var boardVersion = function boardVersion(text) {
+  var h1 = 0xdeadbeef ^ text.length;
+  var h2 = 0x41c6ce57 ^ text.length;
+  for (var i = 0; i < text.length; i++) {
+    var c = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 2654435761);
+    h2 = Math.imul(h2 ^ c, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  var hex = function (n) { return ('0000000' + (n >>> 0).toString(16)).slice(-8); };
+  return text.length.toString(36) + '-' + hex(h2) + hex(h1);
+};
+  var openDrafts = function openDrafts(board, opts) {
+  // Each queued comment as this tab last wrote or read it, by id: `{ key, json, text }`, `json`
+  // what it would write now and `text` what the store held.
+  var keptComments = {};
+  // What this tab holds of each field but a comment, by key: `{ block, of, images }`, as kept
+  // or brought back; and the ids of the pictures it knows the browser has the bytes of.
+  var held = {};
+  var pictures = {};
+  var prints = new WeakMap();
+
+  function keyOf(round, kind, id) { return ['cb-draft', board().id, round, kind, id].join(':'); }
+
+  function roundOf(key) { return Number(key.split(':')[2]); }
+
+  function isBlock(v) { return !!v && typeof v === 'object' && !!v.id && !!v.kind; }
+
+  function blockAt(id) {
+    var found = null;
+    function walk(node, top) {
+      if (found || !node || typeof node !== 'object') return;
+      if (isBlock(node) && node.id === id) { found = { block: node, top: top, round: top.round }; return; }
+      Object.keys(node).forEach(function (k) { walk(node[k], top); });
+    }
+    (board().blocks || []).forEach(function (b) { walk(b, b); });
+    return found;
+  }
+
+  function roundIs(n, sent) {
+    return (board().rounds || []).some(function (r) { return r.n === n && (r.status === 'sent') === sent; });
+  }
+  function roundOpen(n) { return roundIs(n, false); }
+
+  function printOf(block) {
+    if (!prints.has(block)) {
+      prints.set(block, opts.version(JSON.stringify(block, function (k, v) {
+        if (k === 'context') return undefined;
+        return k && isBlock(v) ? v.id : v;
+      })));
+    }
+    return prints.get(block);
+  }
+
+  /** Every field kept, or with `own` this board's alone. A push asks for its own: the
+   * others may hold millions of characters. */
+  function fields(own) {
+    var out = [];
+    var under = own ? 'cb-draft:' + board().id + ':' : 'cb-draft:';
+    try {
+      var s = window.localStorage;
+      for (var i = 0; i < s.length; i++) {
+        var key = s.key(i);
+        if (!key || key.indexOf(under) !== 0) continue;
+        var m = /^cb-draft:([^:]+):([0-9]+):([a-z]+):(.+)$/.exec(key);
+        if (!m) continue;
+        var text = s.getItem(key) || '';
+        var f = null;
+        try { f = JSON.parse(text); } catch (e) { /* unreadable: dated 0, so it expires */ }
+        f = f && typeof f === 'object' ? f : {};
+        out.push({
+          key: key, board: m[1], round: Number(m[2]), kind: m[3], id: m[4],
+          at: f.at || 0, of: f.of, v: f.v, images: f.images || [], chars: key.length + text.length,
+        });
+      }
+    } catch (e) { return []; }
+    return out;
+  }
+
+  function remove(key) {
+    try { window.localStorage.removeItem(key); } catch (e) { /* storage off */ }
+  }
+
+  function roundsOldestFirst() {
+    var by = {};
+    fields().forEach(function (f) {
+      var name = f.board + ':' + f.round;
+      var r = by[name] || (by[name] = { board: f.board, at: 0, chars: 0, bytes: 0, keys: [] });
+      r.at = Math.max(r.at, f.at);
+      r.chars += f.chars;
+      f.images.forEach(function (img) { r.bytes += img.size || 0; });
+      r.keys.push(f.key);
+    });
+    return Object.keys(by).map(function (name) { return by[name]; }).sort(function (a, b) { return a.at - b.at; });
+  }
+
+  /** What the store holds under `key`, null where there is nothing. */
+  function stored(key) {
+    try { return window.localStorage.getItem(key); } catch (e) { return null; }
+  }
+
+  /** Writes a field, or takes away what the store still has of it where there is no room: the
+   * older words brought back would read as the last ones. */
+  function put(key, field) {
+    var text = JSON.stringify(field);
+    if (text.length > opts.chars) return remove(key);
+    for (;;) {
+      try { window.localStorage.setItem(key, text); return; } catch (e) {
+        var oldest = roundsOldestFirst().filter(function (r) { return r.board !== board().id; })[0];
+        if (!oldest) return remove(key);
+        oldest.keys.forEach(remove);
+        // A store that will not let go of a key would be asked for it for ever.
+        if (fields().some(function (f) { return f.key === oldest.keys[0]; })) return remove(key);
+      }
+    }
+  }
+
+  function inImages(mode, act) {
+    return new Promise(function (resolve, reject) {
+      var opening = window.indexedDB.open('cb-drafts', 1);
+      opening.onupgradeneeded = function () { opening.result.createObjectStore('images', { keyPath: 'id' }); };
+      opening.onerror = function () { reject(opening.error); };
+      opening.onsuccess = function () {
+        var db = opening.result;
+        function fail(e) { db.close(); reject(e); }
+        try {
+          var tx = db.transaction('images', mode);
+          var asked = act(tx.objectStore('images'));
+          tx.oncomplete = function () { db.close(); resolve(asked); };
+          tx.onabort = function () { fail(tx.error); };
+        } catch (e) { fail(e); }
+      };
+    });
+  }
+
+  function hold(key, block, of, value, images) {
+    if (!value || value.length === 0) delete held[key];
+    else held[key] = { block: block, of: of, images: images || [] };
+  }
+
+  function putImages(list) {
+    if (!list.length) return;
+    inImages('readwrite', function (store) {
+      list.forEach(function (img) { store.put({ id: img.id, name: img.name, size: img.size, data: img.data }); });
+    }).then(function () {
+      list.forEach(function (img) { pictures[img.id] = true; });
+      opts.landed();
+    }).catch(function () { /* kept in the tab alone */ });
+  }
+
+  function refsOf(list) {
+    return (list || []).map(function (img) { return { id: img.id, name: img.name, size: img.size }; });
+  }
+
+  // A picture still being read back counts as the comment's own: a comment rewritten
+  // before it lands would otherwise be kept without it.
+  function commentImages(c) { return (c.waiting || []).concat(refsOf(c.images)); }
+
+  // Each of a strip's screens takes a new id when the strip is posted again, so a comment
+  // on one is kept with the strip's titles, by which opts.carry finds its screen.
+  function commentField(c, top) {
+    var v = { id: c.id, blockId: c.blockId, anchor: c.anchor, text: c.text, under: top.id };
+    if (c.lostScreen) v.lostScreen = c.lostScreen;
+    else if (top.kind === 'strip') {
+      v.strip = { id: top.id, kind: 'strip', shots: (top.shots || []).map(function (s) {
+        return { title: s.title, after: s.after && { id: s.after.id }, before: s.before && { id: s.before.id } };
+      }) };
+    }
+    return { v: v, images: commentImages(c) };
+  }
+
+  /** The block a queued comment is kept under: its own, or the strip its screen left. */
+  function homeOf(c) { return blockAt(c.lostScreen ? c.lostScreen.strip : c.blockId); }
+
+  /** What this tab would write of a queued comment now, null where its block is gone. */
+  function jsonOf(c) {
+    var home = homeOf(c);
+    return home && JSON.stringify(commentField(c, home.top));
+  }
+
+  /** Whether the board already holds queued comment `c` as sent, by another tab that
+   * brought back the same one: a sent comment carries no queue id, so it is known by what
+   * it says, where, and being sent after `c` was made (its id is its time, src/ui.mjs). */
+  function delivered(c) {
+    var a = c.anchor || {};
+    return (board().comments || []).some(function (s) {
+      var b = s.anchor || {};
+      return s.blockId === c.blockId && s.text === c.text && a.kind === b.kind
+        && (a.ref || '') === (b.ref || '') && (a.time == null ? null : a.time) === (b.time == null ? null : b.time)
+        && (s.images || []).length === commentImages(c).length && Date.parse(s.createdAt) >= Math.floor(c.id / 1000);
+    });
+  }
+
+  /** Drops what can no longer be sent as it was made: every field of a round that went
+   * out, and an answer or an open comment box whose block changed or left the board. */
+  function settle() {
+    fields(true).forEach(function (f) {
+      if (roundIs(f.round, true)) return remove(f.key);
+      // A round this tab has not heard of yet is another tab's to settle.
+      if (f.kind === 'comment' || !roundOpen(f.round)) return;
+      var home = blockAt(f.kind === 'images' ? f.id.split(':')[1] : f.id);
+      if (!home || (f.kind !== 'images' && f.of !== printOf(home.block))) remove(f.key);
+    });
+  }
+
+  /** Drops the oldest rounds of other boards past the limits; whether any went. */
+  function trim() {
+    var chars = 0, bytes = 0, went = false;
+    var rounds = roundsOldestFirst();
+    rounds.forEach(function (r) { chars += r.chars; bytes += r.bytes; });
+    rounds.forEach(function (r) {
+      var frees = chars > opts.chars || (bytes > opts.imageBytes && r.bytes > 0);
+      if (r.board === board().id || !frees) return;
+      r.keys.forEach(remove);
+      chars -= r.chars;
+      bytes -= r.bytes;
+      went = true;
+    });
+    return went;
+  }
+
+  /** Deletes every stored picture no field of any board names. */
+  function sweep() {
+    inImages('readwrite', function (store) {
+      var keys = store.getAllKeys();
+      keys.onsuccess = function () {
+        var named = {};
+        fields().forEach(function (f) { f.images.forEach(function (img) { named[img.id] = true; }); });
+        keys.result.forEach(function (id) { if (!named[id]) store.delete(id); });
+      };
+    }).catch(function () { /* no store, nothing to sweep */ });
+  }
+
+  return {
+    /** Keeps a question's `pick`, `note` or `defer`, or a block's open comment box
+     * (`form`), as it now stands; null drops it. */
+    keep: function (kind, id, value) {
+      var home = blockAt(id);
+      if (!home) return;
+      var key = keyOf(home.round, kind, id);
+      hold(key, id, printOf(home.block), value);
+      if (value == null) remove(key);
+      else if (roundOpen(home.round)) put(key, { at: Date.now(), of: printOf(home.block), v: value });
+    },
+
+    /** Keeps the pictures on one composer ('note:<id>', 'answer:<id>', 'comment:<id>'), and the
+     * names of those of it that have not come back (`waiting`). */
+    keepImages: function (composer, list, waiting) {
+      var home = blockAt(composer.split(':')[1]);
+      if (!home) return;
+      var key = keyOf(home.round, 'images', composer);
+      var refs = (waiting || []).concat(refsOf(list));
+      hold(key, composer.split(':')[1], null, refs, list);
+      if (!refs.length) return remove(key);
+      if (!roundOpen(home.round)) return;
+      // The field first: sweep() deletes a picture no field names.
+      put(key, { at: Date.now(), images: refs });
+      putImages(list);
+    },
+
+    /** Keeps the queue as it now stands, writing only the comments this tab changed. Each is
+     * marked with the top-level block it sits in (`under`), which outlives an amend that takes
+     * its own block away: such a comment stays as it was last written. */
+    keepComments: function (list) {
+      var queued = {};
+      list.forEach(function (c) {
+        queued[c.id] = true;
+        if (c.elsewhere) return;
+        var home = homeOf(c);
+        if (!home || !roundOpen(home.round)) return;
+        c.under = home.top.id;
+        var field = commentField(c, home.top);
+        var json = JSON.stringify(field);
+        if (keptComments[c.id] && keptComments[c.id].json === json) return;
+        var key = keyOf(home.round, 'comment', c.id);
+        var was = stored(key) !== null;
+        put(key, Object.assign({ at: Date.now() }, field));
+        // No room for the new words: a tab that brought the old ones back hears they are old.
+        if (was && stored(key) === null) put(key, { at: Date.now(), reworded: true });
+        keptComments[c.id] = { key: key, json: json, text: stored(key) };
+        putImages(c.images || []);
+      });
+      Object.keys(keptComments).forEach(function (id) {
+        if (queued[id]) return;
+        var key = keptComments[id].key;
+        // Said rather than removed, or a tab that brought the same comment back would send it:
+        // a key that is only missing was sent, or made room for something else.
+        if (roundOpen(roundOf(key))) put(key, { at: Date.now(), gone: true });
+        else remove(key);
+        delete keptComments[id];
+      });
+    },
+
+    /** The queue `list` as the other tabs of this board have left it: a comment one of them
+     * reworded since this tab read it reads as it does there, `waiting` naming the pictures
+     * whose bytes this tab lacks, and one deleted there is gone. One reworded there in words
+     * the store had no room for is `elsewhere`: they stand in that tab alone, and these are
+     * old. `list` itself when no tab changed any. */
+    fromOtherTabs: function (list) {
+      var changed = false;
+      var now = [];
+      list.forEach(function (c) {
+        var kept = keptComments[c.id];
+        var text = kept ? stored(kept.key) : null;
+        if (text === null || text === kept.text) { now.push(c); return; }
+        var f = JSON.parse(text);
+        changed = true;
+        if (f.gone) { delete keptComments[c.id]; return; }
+        if (!f.v) {
+          keptComments[c.id] = { key: kept.key, json: kept.json, text: text };
+          now.push(Object.assign({}, c, { elsewhere: true }));
+          return;
+        }
+        var here = {};
+        (c.images || []).forEach(function (img) { here[img.id] = img; });
+        var next = Object.assign({}, c, { anchor: f.v.anchor, text: f.v.text, waiting: undefined, elsewhere: undefined });
+        next.images = f.images.map(function (ref) { return here[ref.id]; }).filter(Boolean);
+        var lacking = f.images.filter(function (ref) { return !here[ref.id]; });
+        if (lacking.length) next.waiting = lacking;
+        // As this tab would write it, so it does not write back what it just read.
+        keptComments[c.id] = { key: kept.key, json: jsonOf(next), text: text };
+        now.push(next);
+      });
+      return changed ? now : list;
+    },
+
+    settle: settle,
+
+    /** Whether the board holds block `id`, at any depth: the daemon drops a comment on none. */
+    holds: function (id) { return !!blockAt(id); },
+
+    /** What would be lost with this tab, null when nothing would: `{ comments }`, those of the
+     * queue `list` the store does not hold, none where it is a pick, a note, an open comment
+     * box or a picture. Read off the store itself: another tab may have made room by them. */
+    alone: function (list) {
+      function stands(key, images) {
+        return stored(key) !== null && images.every(function (img) { return pictures[img.id]; });
+      }
+      var comments = list.filter(function (c) {
+        var kept = keptComments[c.id];
+        // A comment whose one picture is lost has nothing more to lose, nor has one in old words.
+        return !c.elsewhere && (c.text || (c.images || []).length > 0)
+          && !(kept && roundOpen(roundOf(kept.key)) && stands(kept.key, c.images || []) && !JSON.parse(stored(kept.key)).reworded);
+      });
+      var fields = Object.keys(held).some(function (key) {
+        var home = blockAt(held[key].block);
+        // One of a round sent, or of a question that reads differently now, is no one's to send.
+        return home && roundOpen(home.round) && (!held[key].of || held[key].of === printOf(home.block))
+          && !stands(key, held[key].images);
+      });
+      return comments.length || fields ? { comments: comments } : null;
+    },
+
+    /** `list` without what went out: a comment the board holds as sent, and the old words of
+     * one another tab reworded, once their round is sent. */
+    undelivered: function (list) {
+      return list.filter(function (c) {
+        return !delivered(c) && !(c.elsewhere && roundIs(roundOf(keptComments[c.id].key), true));
+      });
+    },
+
+    /** Puts what is kept for this board into `state` (`selections`, `notes`, `deferred`,
+     * `forms`), and answers the queued comments and the composers' pictures, whose bytes
+     * readImages brings. */
+    restore: function (state) {
+      trim();
+      settle();
+      var comments = [];
+      var images = [];
+      fields(true).forEach(function (f) {
+        if (f.kind === 'pick') state.selections[f.id] = f.v;
+        if (f.kind === 'note') state.notes[f.id] = f.v;
+        if (f.kind === 'defer') state.deferred[f.id] = f.v;
+        if (f.kind === 'form') state.forms[f.id] = f.v;
+        if (f.kind === 'images') images.push({ key: f.id, refs: f.images });
+        if (f.kind !== 'comment') hold(f.key, f.kind === 'images' ? f.id.split(':')[1] : f.id, f.of, f.kind === 'images' || f.v);
+        if (f.kind !== 'comment' || !f.v) return;
+        var c = Object.assign({}, f.v, { images: [] });
+        if (f.images.length) c.waiting = f.images;
+        if (c.strip) c = opts.carry([c], { blocks: [c.strip] }, board())[0];
+        delete c.strip;
+        if (delivered(c)) return remove(f.key);
+        keptComments[c.id] = { key: f.key, json: jsonOf(c), text: stored(f.key) };
+        comments.push(c);
+      });
+      comments.sort(function (a, b) { return a.id - b.id; });
+      return { comments: comments, images: images };
+    },
+
+    /** The kept pictures under `ids`, by id; one no longer there is absent. Rejects when
+     * the store cannot be read, or has not answered in three seconds: a Send waits on it. */
+    readImages: function (ids) {
+      return new Promise(function (resolve, reject) {
+        var timer = setTimeout(function () { reject(new Error('the picture store did not answer')); }, 3000);
+        if (timer && typeof timer.unref === 'function') timer.unref();
+        inImages('readonly', function (store) {
+          return ids.map(function (id) { return store.get(id); });
+        }).then(function (asked) {
+          var found = {};
+          asked.forEach(function (r) { if (r.result) { found[r.result.id] = r.result; pictures[r.result.id] = true; } });
+          resolve(found);
+        }, reject).then(function () { clearTimeout(timer); });
+      });
+    },
+
+    sweep: sweep,
+  };
+};
+  var drafts = openDrafts(function () { return board; }, {
+    version: boardVersion, carry: carryPendingToStripShots, landed: function () { readRecast(); },
+    chars: 2000000, imageBytes: 209715200,
+  });
+
   function seedAnswers(blockIds, boardData) {
     blockIds.forEach(function (id) {
       var a = (boardData.answers || {})[id];
@@ -481,17 +890,32 @@
   }
 
   seedAnswers(Object.keys(board.answers || {}), board);
+  // Ahead of wireRoot, which paints an answer, a note or an open comment box from
+  // these same variables on every push.
+  var keptImages = [];
+  if (!readonly) {
+    var kept = drafts.restore({ selections: selections, notes: notes, deferred: deferred, forms: formDrafts });
+    pendingComments = kept.comments;
+    keptImages = kept.images;
+  }
 
   function qsa(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
 
   /** The controls that stay live when everything else on a round is disabled:
    * the Pull-out on a stage or diagram (ADR.md entry 120), the fold's Show
-   * more, and a stage's Show full height bar (ADR.md entry 119). Read by both
+   * more, a stage's Show full height bar (ADR.md entry 119) and the way between a
+   * round's questions and their pictures. Read by both
    * the readonly pass below and the sent-round pass (markRoundHistory), so a
    * new read-only affordance is one edit, not two that drift apart silently. */
   function staysLive(el) {
     return !!(el.classList && (el.classList.contains('pull-out') || el.classList.contains('fold-toggle')))
-      || isStageFoldToggle(el) || isCornerControl(el) || isStripControl(el);
+      || isStageFoldToggle(el) || isCornerControl(el) || isStripControl(el) || isCopyControl(el) || isAskControl(el) || el.id === 'show-open';
+  }
+  function isAskControl(el) {
+    return !!(el.closest && el.closest('.ask-steps, .ask-tabs, .ask-foot'));
+  }
+  function isCopyControl(el) {
+    return !!(el.classList && el.classList.contains('copy-btn'));
   }
   function isStripControl(el) {
     return !!(el.classList && (el.classList.contains('strip-step') || el.classList.contains('strip-jump')));
@@ -516,12 +940,9 @@
   // The fold is a reading convenience over content the archive already
   // carries in its own bytes -- disabling it would leave a reader looking at a
   // fade with no way past it, which is strictly worse than not folding at all.
-  // As for the lens: 'The lens is view-only under body.readonly. Pan and zoom work in a
-  // standalone archive (pure JS, no network, consistent with the archive's
-  // guarantee); the comment gesture inside it is gated exactly like every other
-  // comment gesture' -- so the control that OPENS it has to stay live, while the
-  // gesture INSIDE it stays gated by the same 'readonly || !commentMode' guard
-  // every other anchor-minting handler carries. Skipped by class here rather
+  // As for the Pull-out: full size works in a standalone archive (pure JS, no network),
+  // and its comment gesture is gated by the same 'readonly || !commentMode' guard every
+  // other anchor-minting handler carries. Skipped by class here rather
   // than re-enabled afterwards, so there is never a frame in which it is
   // disabled. (The round badge is the counter-example this is written
   // against: it became a <button>, this loop disabled it, and nobody noticed
@@ -573,31 +994,13 @@
   //
   // The lookups here follow this file's tag-qualified id rule (stated once, at
   // the board-data lookup above). Two of them are worth naming: 'comment-list-'
-  // is a <div>, not a <ul>, checked against src/render.mjs rather than assumed;
-  // and the qualifier survives the diagram lens, since lensAdopt MOVES the real
-  // div#comment-target-/form#comment-form- into a <dialog> appended to
-  // document.body -- both stay in THIS document, so a document-rooted qualified
-  // selector still finds exactly one of each while the lens is open (what it
-  // leaves behind is a <span class="lens-slot">, which carries no id at all).
+  // is a <div>, not a <ul>, checked against src/render.mjs rather than assumed.
   function openCommentForm(blockId, anchorKind, anchorRef, anchorHint, anchorDomRef, editing, anchorTime) {
     var form = document.querySelector('form#comment-form-' + blockId);
     if (!form) return;
-    form.setAttribute('data-anchor-kind', anchorKind);
-    form.setAttribute('data-anchor-ref', anchorRef || '');
-    form.setAttribute('data-anchor-label', anchorHint || '');
-    form.setAttribute('data-anchor-domref', anchorDomRef || '');
-    // A video comment's second (handleStageClick), cleared on every other
-    // open so it never rides along to an anchor that is not that video's.
-    if (typeof anchorTime === 'number') form.setAttribute('data-anchor-time', String(anchorTime));
-    else form.removeAttribute('data-anchor-time');
-    if (editing) form.setAttribute('data-editing-id', String(editing.id));
-    else form.removeAttribute('data-editing-id');
-    var target = document.querySelector('div#comment-target-' + blockId);
-    if (target) {
-      target.textContent = anchorKind === 'block' ? 'commenting on: whole block' : 'commenting on: ' + (anchorHint || anchorRef);
-      target.classList.add('open');
-    }
-    form.classList.add('open');
+    aimCommentForm(form, document.querySelector('div#comment-target-' + blockId), {
+      kind: anchorKind, ref: anchorRef, hint: anchorHint, domRef: anchorDomRef, time: anchorTime, editing: editing && editing.id,
+    });
     var input = form.querySelector('input[type=text]');
     if (input) {
       // A DRAFT IN PROGRESS IS NEVER SILENTLY THROWN AWAY. Comment mode makes
@@ -620,9 +1023,55 @@
       else if (!String(input.value || '').trim()) input.value = '';
       // Its images follow the same rule: an edit shows the entry's own, and any
       // other open keeps whatever the draft already holds.
-      if (editing) setDraftImages('comment:' + blockId, (editing.images || []).slice());
+      if (editing) {
+        if (editing.waiting) waitingImages['comment:' + blockId] = editing.waiting.slice();
+        else delete waitingImages['comment:' + blockId];
+        setDraftImages('comment:' + blockId, (editing.images || []).slice());
+      }
+      keepCommentForm(form);
       input.focus();
     }
+  }
+
+  /** Opens 'form' on the anchor 'at' ({ kind, ref, hint, domRef, time, editing }) and
+   * says so in 'target', the line above it. */
+  function aimCommentForm(form, target, at) {
+    form.setAttribute('data-anchor-kind', at.kind);
+    form.setAttribute('data-anchor-ref', at.ref || '');
+    form.setAttribute('data-anchor-label', at.hint || '');
+    form.setAttribute('data-anchor-domref', at.domRef || '');
+    // A video comment's second (handleStageClick), cleared on every other
+    // open so it never rides along to an anchor that is not that video's.
+    if (typeof at.time === 'number') form.setAttribute('data-anchor-time', String(at.time));
+    else form.removeAttribute('data-anchor-time');
+    if (at.editing) form.setAttribute('data-editing-id', String(at.editing));
+    else form.removeAttribute('data-editing-id');
+    if (target) {
+      target.textContent = at.kind === 'block' ? 'commenting on: whole block' : 'commenting on: ' + (at.hint || at.ref);
+      target.classList.add('open');
+    }
+    form.classList.add('open');
+  }
+
+  /** Keeps 'form' while it is open and holds text or a picture Add has not queued, and
+   * drops it once it does not. */
+  function keepCommentForm(form) {
+    var id = form.getAttribute('data-block-id');
+    var input = form.querySelector('input[type=text]');
+    var text = input ? String(input.value || '') : '';
+    var time = form.getAttribute('data-anchor-time');
+    if (form.classList.contains('open') && (text.trim() || draftImages['comment:' + id])) {
+      formDrafts[id] = {
+        kind: form.getAttribute('data-anchor-kind') || 'block',
+        ref: form.getAttribute('data-anchor-ref') || '',
+        hint: form.getAttribute('data-anchor-label') || '',
+        domRef: form.getAttribute('data-anchor-domref') || '',
+        time: time ? Number(time) : null,
+        editing: Number(form.getAttribute('data-editing-id')) || null,
+        text: text,
+      };
+    } else delete formDrafts[id];
+    drafts.keep('form', id, formDrafts[id]);
   }
 
   // Every SENT comment whose anchor STILL RESOLVES against the board as it
@@ -956,12 +1405,14 @@
     item.setAttribute('data-pending-id', String(entry.id));
     var label = document.createElement('span');
     var lost = entry.lostScreen;
-    label.className = 'comment-anchor' + (lost ? ' comment-lost' : '');
+    label.className = 'comment-anchor' + (lost || blockTaken(entry) ? ' comment-lost' : '');
     label.textContent = '#' + n + ' · ' + (lost
       ? 'lost: screen ' + lost.title + (lost.side === 'before' ? ' (before)' : '')
-      : pendingAnchorTag(entry.anchor));
+      : blockTaken(entry) ? 'lost: an update took away what it was on' : pendingAnchorTag(entry.anchor)
+        + (entry.elsewhere ? ' · reworded in another tab' : ''));
     item.appendChild(label);
-    item.appendChild(document.createTextNode(entry.text));
+    var lostPicture = entry.waiting && !(entry.images || []).length;
+    item.appendChild(document.createTextNode(entry.text || (lostPicture ? 'a picture that could not be brought back' : '')));
     // Its images, small and without a remove: deleting the comment is the way
     // to take one back.
     if (entry.images && entry.images.length) {
@@ -1000,22 +1451,31 @@
     qsa('.strip-lost', document).forEach(function (el) { el.replaceWith(); });
     var base = nextCommentNumber();
     pendingComments.forEach(function (entry, i) {
-      var list = entry.lostScreen ? stripLostList(entry.lostScreen.strip) : document.querySelector('div#comment-list-' + entry.blockId);
+      var list = entry.lostScreen || blockTaken(entry) ? lostList(entry.lostScreen ? entry.lostScreen.strip : entry.under)
+        : document.querySelector('div#comment-list-' + entry.blockId);
       if (list) list.appendChild(renderPendingCommentItem(entry, base + i));
     });
     refreshStrips();
+    drafts.keepComments(pendingComments);
   }
 
-  /** The list at the foot of strip 'id' holding its comments whose screen left it on an
-   * update (carryPendingToStripShots): a strip has no comment list of its own. */
-  function stripLostList(id) {
-    var strip = findBlockEl(document, id);
-    if (!strip) return null;
-    var list = strip.querySelector('.strip-lost');
+  /** An update took away the block queued comment 'c' was on: an amended question gives each
+   * of its pictures a new id. No Send takes it, as the daemon would drop it. */
+  function blockTaken(c) { return !c.lostScreen && !drafts.holds(c.blockId); }
+
+  /** The list at the foot of top-level block 'id' holding its comments an update left nowhere
+   * else to sit: those on a screen that left a strip (carryPendingToStripShots), or on a block
+   * that is gone. */
+  function lostList(id) {
+    var block = findBlockEl(document, id);
+    if (!block) return null;
+    var list = block.querySelector('.strip-lost');
     if (list) return list;
     list = document.createElement('div');
     list.className = 'comment-list strip-lost';
-    strip.appendChild(list);
+    var foot = block.querySelector('.ask-foot');
+    if (foot) foot.parentElement.insertBefore(list, foot);
+    else block.appendChild(list);
     return list;
   }
 
@@ -1118,8 +1578,6 @@
   // band a mock breathing a few pixels either side of it (a loader, an
   // animation) would put the Show full height bar in and out on every frame.
   var STAGE_FOLD_SLACK = 32;
-  // The phone breakpoint, held in step with src/styles.mjs's own.
-  var narrowWindow = window.matchMedia ? window.matchMedia('(max-width: 560px)') : null;
   // How long a smaller height has to hold before a stage shrinks to it. Growth
   // applies at once (content must never sit behind a scrollbar it does not
   // need); a shrink waits, so a mock whose height keeps moving does not jump
@@ -1134,10 +1592,7 @@
   // a dead zone moves the boundary, it does not remove it.
   //
   // 140px is a bit over one scroll notch, so an accidental nudge barely stains
-  // the header while a deliberate read completes it. Shared, unchanged, by
-  // refreshDocumentScrollChrome: the same "one
-  // notch is a nudge, past it is a read" fact holds for a reader scrolling an
-  // ordinary board's own document, not just a page board's stage.
+  // the header while a deliberate read completes it.
   var STAGE_SCROLL_CONDENSE_PX = 140;
 
   /** Post one message to 'frame''s stage agent. Wrapped in try/catch: a frame
@@ -1207,7 +1662,7 @@
     var roundSection = section && section.closest('.round');
     var n = roundSection ? parseInt(roundSection.getAttribute('data-round'), 10) : NaN;
     if (!isFinite(n)) return true;
-    if (!isPageRound(blocksOfRound(n))) return true;
+    if (!isPageRound(blocksOfRound(n), roundEntry(n))) return true;
     return roundIsCurrentlyAwaited(roundEntry(n), Date.now());
   }
   /** Tell every wired stage the CURRENT comment mode, the CURRENT sent-refs for
@@ -1225,15 +1680,23 @@
     qsa('.html-stage', document).forEach(function (frame) {
       if (!isWiredStage(frame)) return;
       var section = frame.closest('.html-block');
-      var blockId = section && section.getAttribute('data-block-id');
-      postToStage(frame, {
-        type: 'mode',
-        commentMode: commentMode && pageRoundCommentsAllowed(section),
-        sentRefs: blockId ? sentDomRefsForBlock(blockId) : [],
-        sentTimes: blockId ? sentVideoSecondsForBlock(blockId) : [],
-        theme: activeTheme(),
-      });
+      tellStageMode(frame, section, section && section.getAttribute('data-block-id'), false);
     });
+  }
+  /** Tells 'frame' the three, with 'again' also where it was told the same last: a stage answers
+   * every telling with where its parts are, and refreshAwaitDisplay comes by every 20 seconds. */
+  function tellStageMode(frame, section, blockId, again) {
+    var mode = {
+      type: 'mode',
+      commentMode: commentMode && pageRoundCommentsAllowed(section),
+      sentRefs: blockId ? sentDomRefsForBlock(blockId) : [],
+      sentTimes: blockId ? sentVideoSecondsForBlock(blockId) : [],
+      theme: activeTheme(),
+    };
+    var told = JSON.stringify(mode);
+    if (!again && frame.__cbMode === told) return;
+    frame.__cbMode = told;
+    postToStage(frame, mode);
   }
 
   /** The '.html-stage' frame whose live 'contentWindow' is 'win', or null.
@@ -1308,7 +1771,7 @@
     // function at all, and would hand a non-awaited (or since-expired) page
     // round's stage 'commentMode: true' straight from the global toggle with
     // no gate in the way.
-    postToStage(frame, { type: 'mode', commentMode: commentMode && pageRoundCommentsAllowed(section), sentRefs: sentDomRefsForBlock(blockId), sentTimes: sentVideoSecondsForBlock(blockId), theme: activeTheme() });
+    tellStageMode(frame, section, blockId, true);
     // A stage that has just announced itself is
     // exactly the moment its own padding is still whatever its markup alone
     // gave it -- the first (and often only) chance to top it up before the
@@ -1317,7 +1780,54 @@
     reportStageBand();
     frame.__cbStageWhole = false;
     tellStageFit(frame);
+    if (frame.hasAttribute('data-kit')) postToStage(frame, { type: 'kit', faces: KIT_FACES });
+    pictures.heard(frame);
     if (layer) requestStagePositions(frame, blockId, layer);
+  }
+
+  // What a stage says of its own page: where its parts and Show steps are, joined here to
+  // the names the board stored, and a navigation key pressed while it holds the focus.
+  // Neither does anything here but tell the page, as a 'cb-stage-parts' or
+  // 'cb-stage-key' event on the window with the frame in its detail, so what listens
+  // decides, and nothing a stage says picks, sends or leaves the page. The last good
+  // list stands on the frame.
+  var KIT_FACES = "@font-face {\n  font-family: Inter;\n  font-style: normal;\n  font-weight: 400;\n  font-display: swap;\n  src: url(data:font/woff2;base64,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) format(\"woff2\");\n}\n@font-face {\n  font-family: Inter;\n  font-style: normal;\n  font-weight: 500;\n  font-display: swap;\n  src: url(data:font/woff2;base64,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) format(\"woff2\");\n}\n@font-face {\n  font-family: Inter;\n  font-style: normal;\n  font-weight: 600;\n  font-display: swap;\n  src: url(data:font/woff2;base64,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) format(\"woff2\");\n}\n@font-face {\n  font-family: Inter;\n  font-style: normal;\n  font-weight: 700;\n  font-display: swap;\n  src: url(data:font/woff2;base64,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) format(\"woff2\");\n}";
+  var STAGE_KEYS = ["ArrowLeft","ArrowRight","ArrowUp","ArrowDown","Escape","t"];
+  var joinStageMarks = function joinStageMarks(marks, message) {
+  if (!marks) return null;
+  function join(stored, sent) {
+    if (!Array.isArray(sent) || sent.length !== stored.length) return null;
+    var out = [];
+    for (var i = 0; i < stored.length; i++) {
+      var at = sent[i];
+      if (!at || !Number.isFinite(at.top) || !Number.isFinite(at.height) || at.height < 0) return null;
+      out.push({ name: stored[i].name, own: stored[i].own, hood: stored[i].hood, top: at.top, height: at.height });
+    }
+    return out;
+  }
+  var parts = join(marks.parts, message.parts);
+  var steps = join(marks.steps, message.steps);
+  if (!parts || !steps) return null;
+  var joined = { parts: parts, steps: steps };
+  if (marks.headings) joined.headings = join(marks.headings.map(function (name) { return { name: name, own: false, hood: false }; }), message.headings) || [];
+  return joined;
+};
+  function stageMarksOf(blockId) { return (board.marks || {})[blockId] || null; }
+  var graphLabel = function graphLabel(name, nodeText) {
+  return nodeText ? name + ': ' + nodeText : name;
+};
+
+  function handleStageParts(data, frame, blockId) {
+    var joined = joinStageMarks(stageMarksOf(blockId), data);
+    if (!joined) return;
+    frame.__cbStageParts = joined;
+    window.dispatchEvent(new CustomEvent('cb-stage-parts', { detail: { frame: frame, parts: joined.parts, steps: joined.steps } }));
+  }
+
+  // Only the frame the reader's focus is in can be the one a key was pressed in.
+  function handleStageKey(data, frame) {
+    if (STAGE_KEYS.indexOf(data.key) === -1 || document.activeElement !== frame) return;
+    window.dispatchEvent(new CustomEvent('cb-stage-key', { detail: { frame: frame, key: data.key } }));
   }
 
   function handleStageClick(data, section, blockId) {
@@ -1370,6 +1880,10 @@
     // The label names the second too ("Criterion 2 clip at 0:07"), beside the
     // anchor's own 'time'.
     if (time !== null) hint += videoTimeSuffix(time);
+    // A graph in a kit page is named as the board stored it, never by its source.
+    var marks = section.querySelector('.html-stage[data-kit]') ? stageMarksOf(blockId) : null;
+    var graph = marks && marks.graphs.filter(function (g) { return g.ref === data.ref; })[0];
+    if (graph) hint = graphLabel(graph.name, extractHint(text));
     // No 'editing' argument, deliberately, and unlike every OTHER caller of
     // openCommentForm on this page. The
     // second-click-edits behaviour is driven by matching a queued comment
@@ -1437,7 +1951,7 @@
   function isPageStage(frame) {
     var round = frame.closest('.round');
     var n = round ? Number(round.getAttribute('data-round')) : NaN;
-    return isFinite(n) && isPageRound(blocksOfRound(n));
+    return isFinite(n) && isPageRound(blocksOfRound(n), roundEntry(n));
   }
 
   /** 'frame''s stage reporting its own content height -- the parent cannot
@@ -1469,8 +1983,10 @@
     frame.__cbStageMatched = h === frame.__cbStageContentH;
     frame.__cbStageContentH = h;
     frame.__cbStageView = Number.isFinite(data.view) ? data.view : 0;
-    if (isPageStage(frame)) return;
+    frame.__cbStageLoaded = data.loaded !== false;
+    if (isPageStage(frame) || frame.closest('.ask-pane')) { pictures.heard(frame); return; }
     scheduleStageHeight(frame);
+    pictures.heard(frame);
   }
 
   /** Book one animation frame to apply 'frame''s latest report; a frame
@@ -1543,7 +2059,7 @@
    * window is the one change to that which does not. */
   function markStageScrolls(frame, block) {
     var box = frame.__cbStageBox || STAGE_HEIGHT_FLOOR;
-    block.classList.toggle('stage-scrolls', frame.__cbStageContentH + STAGE_FRAME_EDGE > box);
+    block.classList.toggle('stage-scrolls', frame.__cbStageContentH + stageFrameEdge(frame) > box);
     tellStageFit(frame);
   }
 
@@ -1611,10 +2127,10 @@
    *     measured mid-build (a mock whose script is still building it, an
    *     image still loading), and the real height arriving after it would
    *     fold the stage over the comment the mark was there to keep in view.
-   *   - A strip's screen in the viewer never folds, fits up to
-   *     STAGE_TRAVEL_CAP and keeps the opened mark it carries. Each move of
+   *   - A named round's stage (inNamedRound) and a strip's screen
+   *     never fold, fit up to STAGE_TRAVEL_CAP and keep the opened mark they carry. Each move of
    *     its box is held against its own echo, the box standing still while
-   *     the mock answers it (judgeStageEdge), in the viewer and stacked.
+   *     the mock answers it (judgeStageEdge).
    *   - Whatever box those rules leave, the block is marked '.stage-scrolls'
    *     while the report is taller than it (markStageScrolls). */
   function applyStageHeight(frame) {
@@ -1629,10 +2145,20 @@
     markStageScrolls(frame, block);
   }
 
+  /** A stage of a round its post named a go page or a landing is part of one page, so
+   * it takes its reported height whole: no fold, no cap but STAGE_TRAVEL_CAP, which no
+   * report passes, no floor and no border. A variant option's stage keeps its clip. */
+  function inNamedRound(frame) {
+    return !!frame.closest('.round-named') && !frame.closest('.choice-variant');
+  }
+
+  function stageFrameEdge(frame) { return inNamedRound(frame) ? 0 : STAGE_FRAME_EDGE; }
+
   function fitStageBox(frame, block) {
     var reported = frame.__cbStageContentH;
     var want = reported + judgeStageEdge(frame);
-    var whole = !!frame.closest('.strip-shot') && stripViewerShown();
+    var named = inNamedRound(frame);
+    var whole = named || !!frame.closest('.strip-shot');
     var opened = block.classList.contains('stage-opened');
     if (whole) frame.__cbStageOpenBox = 0;
     if (opened && !whole) {
@@ -1659,7 +2185,7 @@
       target = cap;
       if (folds) state = 'folded';
     } else {
-      target = Math.max(STAGE_HEIGHT_MIN, want);
+      target = named ? want : Math.max(STAGE_HEIGHT_MIN, want);
       if (target < STAGE_HEIGHT_FLOOR && !frame.__cbStageMatched) {
         target = Math.max(target, Math.min(current, STAGE_HEIGHT_FLOOR));
       }
@@ -1712,12 +2238,12 @@
 
   function judgeStageEdge(frame) {
     var hold = frame.__cbStageViewHold;
-    if (!hold || hold.box !== frame.__cbStageBox) return STAGE_FRAME_EDGE;
+    if (!hold || hold.box !== frame.__cbStageBox) return stageFrameEdge(frame);
     var reported = frame.__cbStageContentH;
     var view = frame.__cbStageView;
     if (hold.waiting && view !== hold.view) {
       hold.waiting = false;
-      hold.edge = reported - hold.reported === view - hold.view ? hold.box - reported : STAGE_FRAME_EDGE;
+      hold.edge = reported - hold.reported === view - hold.view ? hold.box - reported : stageFrameEdge(frame);
     }
     return hold.edge;
   }
@@ -1811,30 +2337,18 @@
   /** How far down the window the board's page is in plain sight: the top edge
    * of the highest bottom chrome drawn over it, or the window's own bottom
    * edge with none. Each box is measured where it stands, never a copied
-   * height: the sticky send bar, the questions-left pill floating above it,
-   * and the round pager's dock, fixed at the bottom centre. One the page is
-   * not showing has no box and does not count (a sent round and an archive
-   * hide the send bar, and the pill inside it).
-   *
-   * The pill is the exception to "showing". It comes and goes with the
-   * round's closing rail (setupSendBarDock), and the board move this floor is
-   * measured for can push that rail out of the window and bring the pill back
-   * over whatever was just placed there. So its place counts whenever the
-   * round has a question left, shown or not: a hidden one is shown for the
-   * length of this one measurement and put back, with no paint in between,
-   * and updateQuestionsLeftPill stays the only thing that decides it. A round
-   * with nothing left never shows it, so it never counts there. Not counted:
-   * the Notice, which floats in the pill's place for five seconds and goes. */
+   * height: the sticky send bar.
+   * One the page is not showing has no box and does not count (a sent round and an archive
+   * hide it). Not counted: the Notice, which floats over
+   * the bar for five seconds and goes. */
   function boardFloor() {
     var floor = typeof window.innerHeight === 'number' ? window.innerHeight : Infinity;
-    var pill = document.querySelector('.questions-left-pill');
-    var lift = !!pill && !pill.classList.contains('visible') && outstandingBlocks().length > 0;
-    if (lift) pill.classList.add('visible');
-    qsa('.send-bar, .questions-left-pill, .round-pager-dock', document).forEach(function (el) {
+    // Where a round asks, the bar stands over the page and nothing is drawn at its foot.
+    if (askPage.asks(roundSectionEl(currentRound))) return floor;
+    qsa('.send-bar', document).forEach(function (el) {
       var box = el.getBoundingClientRect();
       if (box && box.height > 0 && box.top < floor) floor = box.top;
     });
-    if (lift) pill.classList.remove('visible');
     return floor;
   }
 
@@ -1898,7 +2412,7 @@
    * mock's own document, and the parent cannot scroll an opaque-origin document
    * itself. Forwarding the NOTCH rather than relaxing that rule is the whole
    * point -- no pointer event reaches the stage, so this adds no path from a
-   * stage to its own selection; the lens (the Pull-out) stays the place
+   * stage to its own selection; full size (the Pull-out) stays the place
    * a stage becomes genuinely live.
    *
    * Returns nothing; the caller is the listener, and the only side effects are
@@ -2025,14 +2539,14 @@
   function handleStageScroll(data, frame, blockId, layer) {
     frame.__cbStageTop = data.top;
     refreshStageChrome();
+    full.placed();
     if (!blockId || !layer || !isWiredStage(frame)) return;
     if (!domPinCommentsFor(blockId).length) return;
     requestStagePositions(frame, blockId, layer);
   }
 
-  /** Shared by refreshStageChrome and refreshDocumentScrollChrome (below): both
-   * derive the identical 0-to-1 figure from a different offset, and this is the
-   * one place that turns it into what the stylesheet reads.
+  /** The one place that turns the condense's 0-to-1 figure into what the stylesheet
+   * reads.
    *
    * It is also the present -> absent edge of 'stage-scrolled', which is the only
    * moment reportStageBand can be trusted to re-measure the header from.
@@ -2084,15 +2598,13 @@
    * than at a threshold, and the control is fully transparent there
    * (src/styles.mjs), so nothing appears until the fade actually starts. */
   function refreshStageChrome() {
-    // ADR.md entry 40: an ordinary board's own
-    // header condenses off this DOCUMENT's scroll instead
-    // (refreshDocumentScrollChrome, below). Returning here rather than
-    // forcing '--stage-p' to 0 is what keeps the two writers from fighting --
-    // stageAgentScript is the SAME script in every stage, so an ordinary
-    // board's own embedded artifact still posts scroll reports on this
-    // channel, and one arriving after the reader has scrolled the document
-    // itself must not stomp the value that scroll set.
-    if (!document.body.classList.contains('page-board')) return;
+    // Any other board's header is a bar that never condenses (src/styles.mjs), so a flip
+    // off an artifact puts it at rest, the back-to-top control with it.
+    if (!document.body.classList.contains('page-board')) {
+      applyStageProgress(0);
+      if (backToTopBtn) backToTopBtn.classList.remove('visible');
+      return;
+    }
     var frame = document.querySelector('.round-current .html-stage');
     var top = frame && typeof frame.__cbStageTop === 'number' ? frame.__cbStageTop : 0;
     var p = Math.min(1, Math.max(0, top / STAGE_SCROLL_CONDENSE_PX));
@@ -2102,8 +2614,8 @@
 
   /** ADR.md entry 59: the board clears its own chrome band, the artifact
    * does not. This measures the two bands the board's own floating chrome
-   * occupies on a page board -- the header at rest, and the round pager dock
-   * plus its own clearance -- and hands them to the CURRENT round's stage over
+   * occupies on a page board -- the header at rest, and the comment rail at the
+   * foot while it carries anything -- and hands them to the CURRENT round's stage over
    * the same postMessage channel every other stage fact travels on
    * (stageAgentScript's 'band' handler tops its own padding up to whichever is
    * larger, never adds the two, which is what keeps criterion 2 true without
@@ -2123,28 +2635,16 @@
    * variable and resent on every later call, including ones a mid-scroll
    * resize fires.
    *
-   * The bottom band is the dock's own clearance (--space-4 + the dock's real
-   * measured height + --space-3, the same arithmetic '.page-comments''s
-   * 'bottom' offset already uses, src/styles.mjs) PLUS the comment rail's own
-   * height on top of it, when the rail is actually carrying chrome. The dock
-   * term alone is only "clear of the dock" -- '.page-comments' floats ABOVE
-   * that offset and is 'position: fixed' with a 'max-height' that can run to
-   * nearly the full viewport (the rail is named
-   * separately from the dock precisely because it is not bounded by the
-   * dock's own size), so an artifact's last element sits under the rail
-   * whenever the rail holds a form, a comment or the send bar --
-   * '.page-comments:has(...)' is the same three-selector test this mirrors in
-   * JS, since 'querySelector' is what a stand-in without ':has()' support can
-   * still answer. A rail with none of the three contributes nothing: it is
-   * either not rendered at all (no page round, ADR.md entry 45) or rendered
-   * empty (a page round that is not awaited and has no comments on record),
-   * and an empty '.page-comments' reserves no chrome of its own.
+   * The bottom band is the comment rail ('.page-comments'), which floats over the
+   * artifact's foot at '--space-4' from the window's edge: its height, that offset and
+   * '--space-3' of air, so the artifact's last element can always be scrolled clear of it.
+   * A rail holding no form, comment or send bar draws nothing and takes nothing.
    *
    * Re-observed on every call rather than wired once at boot: the rail's own
    * height changes as comments are queued or the compose form opens, with no
    * resize, scroll or round flip in the picture, so its ResizeObserver has to
    * be re-pointed at whichever round's rail is current right now -- the same
-   * reasoning 'frame'/'head'/'dock' above are re-derived fresh on every call,
+   * reasoning 'frame'/'head' above are re-derived fresh on every call,
    * not cached from the first one. */
   var lastTopBand = 0;
   var bandRailObserver = null;
@@ -2174,18 +2674,14 @@
       lastTopBand = head.getBoundingClientRect().height;
     }
     var bottom = 0;
-    var dock = document.querySelector('.round-pager-dock');
-    if (dock && dock.getBoundingClientRect) {
+    var rail = document.querySelector('.round-current .page-comments');
+    if (rail && rail.getBoundingClientRect && railHasChrome(rail)) {
       var cs = typeof getComputedStyle === 'function' ? getComputedStyle(document.documentElement) : null;
       var space4 = cs ? parseFloat(cs.getPropertyValue('--space-4')) : NaN;
       var space3 = cs ? parseFloat(cs.getPropertyValue('--space-3')) : NaN;
-      bottom = dock.getBoundingClientRect().height
+      bottom = rail.getBoundingClientRect().height
         + (isFinite(space4) ? space4 : 16)
         + (isFinite(space3) ? space3 : 12);
-    }
-    var rail = document.querySelector('.round-current .page-comments');
-    if (rail && rail.getBoundingClientRect && railHasChrome(rail)) {
-      bottom += rail.getBoundingClientRect().height;
     }
     if (typeof ResizeObserver === 'function') {
       if (!bandRailObserver) bandRailObserver = new ResizeObserver(reportStageBand);
@@ -2196,55 +2692,6 @@
       }
     }
     postToStage(frame, { type: 'band', top: lastTopBand, bottom: bottom });
-  }
-
-  /** ADR.md entry 40: an ordinary board's own
-   * sticky header condenses on THIS document's scroll, off the identical
-   * '--stage-p' the stylesheet ramps every page-board rule on -- just
-   * written from a plain scroll offset instead of a stage's postMessage'd
-   * one, since an ordinary board scrolls itself rather than a fixed-height
-   * stage frame. Gated dynamically (checked on every scroll, not just once at
-   * setup), so a page board that turns into an ordinary one in place (a round
-   * arriving, applyRoundPush) picks this up with no extra wiring -- the exact
-   * counterpart of refreshStageChrome's own gate above, for the reverse
-   * direction. */
-  function refreshDocumentScrollChrome() {
-    if (document.body.classList.contains('page-board')) return;
-    var top = typeof window.pageYOffset === 'number' ? window.pageYOffset
-      : (document.documentElement && typeof document.documentElement.scrollTop === 'number'
-        ? document.documentElement.scrollTop : 0);
-    applyStageProgress(Math.min(1, Math.max(0, top / STAGE_SCROLL_CONDENSE_PX)));
-    // Unlike refreshStageChrome, always forced off rather than derived from
-    // 'p': back-to-top is a page-board affordance only (there is no fixed
-    // 100vh frame here for it to scroll, ADR.md entry 40 -- this ticket
-    // condenses the header, not the frame it floats over). Needed for
-    // goToRound's own call through refreshCondenseChrome above: without this,
-    // flipping FROM a condensed page board TO an ordinary one left the
-    // control visible and offering to scroll a stage that is no longer on
-    // screen -- refreshStageChrome's own early return (above) is what stops
-    // it from being cleared any other way once this document is the one
-    // driving the chrome.
-    if (backToTopBtn) backToTopBtn.classList.remove('visible');
-  }
-  window.addEventListener('scroll', refreshDocumentScrollChrome, { passive: true });
-  // Explicit initial call, the same reasoning measurePillHalf's own comment
-  // below gives: a reader who reloads mid-scroll, or arrives via a '#anchor'
-  // link already partway down the page, must not wait for the NEXT scroll
-  // event to see a condensed header that already matches where they are.
-  refreshDocumentScrollChrome();
-
-  /** The one caller (goToRound, below) that cannot know in advance which of
-   * the two condense mechanisms owns the page it is about to land on: a flip
-   * can go either way, page board to ordinary or back, and ADR.md entry 40's
-   * "the chrome belongs to the page that earned it" has to be true the
-   * instant the flip completes, not only after the next scroll or stage
-   * report arrives. handleStageScroll and the window 'scroll' listener each
-   * already know which mechanism they are (a stage message only ever means
-   * one, a document scroll only ever means the other), so they call their own
-   * function directly and never need this. */
-  function refreshCondenseChrome() {
-    if (document.body.classList.contains('page-board')) refreshStageChrome();
-    else refreshDocumentScrollChrome();
   }
 
   /** The pill's own half-width, handed to the stylesheet so its centred band is
@@ -2326,6 +2773,47 @@
 };
   trackDocWidth();
 
+  var copyText = function copyText(text, host, done) {
+  var clip = typeof navigator !== 'undefined' && navigator.clipboard;
+  if (clip && clip.writeText) {
+    clip.writeText(text).then(function () { done(true); }, function () { done(false); });
+    return;
+  }
+  var focused = document.activeElement;
+  var field = document.createElement('textarea');
+  field.value = text;
+  field.setAttribute('readonly', '');
+  field.style.position = 'fixed';
+  field.style.opacity = '0';
+  host.appendChild(field);
+  field.select();
+  var ok = false;
+  try { ok = !!document.execCommand('copy'); } catch (e) { ok = false; }
+  field.remove();
+  if (focused && focused.focus) focused.focus({ preventScroll: true });
+  done(ok);
+};
+  var wireCopyButtons = function wireCopyButtons() {
+  document.addEventListener('click', function (ev) {
+    var btn = ev.target && ev.target.closest ? ev.target.closest('.copy-btn') : null;
+    var box = btn && btn.closest('.code-copy');
+    var code = box && box.querySelector('code');
+    if (!code) return;
+    copyText(code.textContent, box, function (ok) {
+      btn.setAttribute('data-copied', ok ? 'yes' : 'no');
+      btn.setAttribute('aria-label', ok ? 'Copied' : 'Could not copy');
+      btn.setAttribute('title', ok ? 'Copied' : 'Could not copy: select the text instead');
+      clearTimeout(btn.__cbCopied);
+      btn.__cbCopied = setTimeout(function () {
+        btn.removeAttribute('data-copied');
+        btn.setAttribute('aria-label', 'Copy this code');
+        btn.setAttribute('title', 'Copy');
+      }, 1500);
+    });
+  });
+};
+  wireCopyButtons();
+
   var wireCornerMenu = function wireCornerMenu(onOpen) {
   var btn = document.querySelector('button.corner-more-btn');
   var menu = document.querySelector('div.corner-menu');
@@ -2374,20 +2862,6 @@
     label.textContent = 'Copied';
     setTimeout(function () { label.textContent = was; }, 1200);
   }
-  function copy(text, item) {
-    var clip = typeof navigator !== 'undefined' && navigator.clipboard;
-    if (clip && clip.writeText) { clip.writeText(text).then(function () { copied(item); }, function () {}); return; }
-    var field = document.createElement('textarea');
-    field.value = text;
-    field.setAttribute('readonly', '');
-    field.style.position = 'fixed';
-    field.style.opacity = '0';
-    menu.appendChild(field);
-    field.select();
-    try { if (document.execCommand('copy')) copied(item); } catch (e) { /* the id stays readable in the item */ }
-    field.remove();
-    item.focus();
-  }
   btn.addEventListener('click', function () { setOpen(menu.hidden, menu.hidden ? 'first' : null); });
   btn.addEventListener('keydown', function (ev) {
     if (ev.key !== 'ArrowDown' && ev.key !== 'ArrowUp') return;
@@ -2409,7 +2883,8 @@
     var proxy = item.getAttribute('data-proxy');
     var target = proxy && document.querySelector(proxy);
     if (target) { target.click(); sync(); }
-    if (item.hasAttribute('data-copy')) copy(item.getAttribute('data-copy'), item);
+    // Refused, the id stays readable in the item.
+    if (item.hasAttribute('data-copy')) copyText(item.getAttribute('data-copy'), menu, function (ok) { if (ok) copied(item); });
     if (!item.hasAttribute('data-keep-open')) setOpen(false, true);
   });
   menu.parentElement.addEventListener('focusout', function (ev) {
@@ -2520,10 +2995,11 @@
     return url.href;
   }
 
-  /** A stage asking the board to open an address. A refused one changes
-   * nothing at all -- nothing opens, nothing navigates, no trace. */
-  function handleStageLink(data) {
-    var url = stageLinkAddress(data.url);
+  /** A stage asking the board to open an address, taken only from the frame that has the focus:
+   * a press anywhere on the board lets the browser open a tab for some seconds, whoever asks. A
+   * refused one changes nothing at all -- nothing opens, nothing navigates, no trace. */
+  function handleStageLink(data, frame) {
+    var url = document.activeElement === frame ? stageLinkAddress(data.url) : null;
     if (!url) return;
     window.open(url, '_blank', 'noopener');
   }
@@ -2564,11 +3040,13 @@
     if (!box || !(box.height > 0)) return;
     var inside = Math.min(Math.max(data.top, 0), box.height);
     var edge = typeof frame.clientTop === 'number' ? frame.clientTop : 0;
-    var clear = headClear();
+    var clear = clearOver(frame);
     var at = box.top + edge + inside;
     var low = typeof window.innerHeight === 'number' ? window.innerHeight - clear : Infinity;
     if (data.scrolled === true && at >= clear && at <= low) return;
-    scrollBoardSo(at, clear, 'smooth');
+    var placing = pictures.placing(frame);
+    scrollBoardSo(at, clear, placing ? 'instant' : 'smooth');
+    if (placing) pictures.placed();
   }
 
   // One listener for every stage on the page, registered once (never inside
@@ -2603,7 +3081,7 @@
       // itself is one this page will open at all. One with no 'url' is an
       // in-page anchor, which the board may have to scroll to
       // (handleStageAnchor).
-      if (data.url !== undefined) handleStageLink(data);
+      if (data.url !== undefined) handleStageLink(data, frame);
       else handleStageAnchor(data, frame);
       return;
     }
@@ -2625,6 +3103,8 @@
       return;
     }
     if (data.type === 'height') { handleStageHeight(data, frame); return; }
+    if (data.type === 'parts') { handleStageParts(data, frame, blockId); return; }
+    if (data.type === 'key') { handleStageKey(data, frame); return; }
     if (data.type === 'mermaid') {
       // A stage asking this page to draw its diagrams -- the archive half of
       // stage mermaid delivery (src/render.mjs's stage prelude), where the frame
@@ -2789,6 +3269,7 @@
         if (nid && sentRefs.indexOf(nid) !== -1) node.classList.add('cb-anchor-sent');
       });
     }
+    if (commentMode) setCommentStops(true);
     // A theme switch calls this again for the SAME preEl (a fresh
     // <svg> inside it, not a fresh <pre>), purely to refresh the pins above --
     // the click listener itself must attach exactly once per element, ever,
@@ -2811,32 +3292,13 @@
 
   // --- the diagram lens -----------------------------
   //
-  // "A mermaid block carries a Pull-out (ADR.md entry 120) that opens the
-  // diagram in a full-viewport lens: drag pans, scroll zooms, with fit and 1:1
-  // controls." "A mermaid node can be commented on from inside the
-  // lens, and that comment is the same comment as one minted inline -- same
-  // anchor, and its pin appears on the inline diagram after Send."
-  //
-  // Modelled on /explain's lens (~/.claude/skills/explain/template.html), as the
-  // spec's Decision directs, and differing from it in the three places that
-  // matter here:
-  //
-  //   1. It is opened by the explicit .pull-out ONLY, never by clicking the
-  //      diagram. /explain has no other meaning for a diagram click; this page
-  //      does (comment on this node), and the spec is explicit that "the click
-  //      gesture on a diagram keeps its current meaning in both modes".
-  //   2. It is COMMENTABLE, through mintMermaidComment above -- the same
-  //      function the inline gesture calls, so "the same comment"
-  //      is structural.
-  //   3. The block's own comment <form> is MOVED in here while it is open rather
-  //      than duplicated (lensAdopt below). A showModal()'d <dialog> makes the
-  //      rest of the document inert, so a form left behind it could be opened
-  //      and never typed into -- and a second form would be a second submit
-  //      handler, i.e. exactly the "second parallel kind of comment" this
-  //      exists to avoid.
+  // The zoom and pan a diagram has at full size (src/full-size.mjs): drag pans, scroll
+  // zooms, with fit and 1:1 in the bar. It lies over the diagram where that stands, so the
+  // block's own comment form is beside it, and a node clicked in it is commented on through
+  // mintMermaidComment above, the function the inline gesture calls: the same comment.
   //
   // THE CLONED-ID TRAP, which the spec names rather than leaving to be
-  // discovered: /explain's lensOpen clones the SVG, and a clone carries
+  // discovered: lensOpen clones the SVG, and a clone carries
   // duplicate element ids -- with the lens open, every mermaid node id exists
   // TWICE in this document. So nothing in here ever resolves an id against
   // 'document'. Node identity crosses between the two copies structurally
@@ -2877,8 +3339,8 @@
   // { x, y, s } -- what 'translate(x, y) scale(s)' on .lens-canvas means, with
   // that element's transform-origin pinned to its own top-left (src/styles.mjs).
   var lensView = { x: 0, y: 0, s: 1 };
-  // Built lazily on the first open and reused for every diagram afterwards:
-  // one <dialog>, whose listeners are registered exactly once. A per-block lens
+  // Built lazily on the first open and reused for every diagram afterwards,
+  // its listeners registered exactly once. A per-block lens
   // would re-register pan/zoom handlers on every open, which is the same
   // stacked-listener failure every wiring loop in this file is scoped to avoid.
   var lens = null;
@@ -2903,41 +3365,27 @@
     return twin.getAttribute('id') === node.getAttribute('id') ? twin : null;
   }
 
-  function lensButton(action, label) {
+  function lensButton(action, label, press) {
     var b = document.createElement('button');
     b.type = 'button';
     b.className = 'lens-btn';
     b.setAttribute('data-lens', action);
     b.textContent = label;
+    b.addEventListener('click', press);
     return b;
   }
 
   function buildLens() {
     if (lens) return lens;
-    var dlg = document.createElement('dialog');
-    dlg.className = 'diagram-lens';
-    dlg.setAttribute('aria-label', 'Diagram lens');
-
-    var bar = document.createElement('div');
-    bar.className = 'lens-bar';
-    var title = document.createElement('span');
-    title.className = 'lens-title';
-    title.textContent = 'Diagram lens';
-    var hint = document.createElement('span');
-    hint.className = 'lens-hint';
     var pct = document.createElement('span');
     pct.className = 'lens-pct';
     pct.textContent = '100%';
-    bar.appendChild(title);
-    bar.appendChild(hint);
-    bar.appendChild(pct);
-    bar.appendChild(lensButton('fit', 'fit'));
-    bar.appendChild(lensButton('one', '1:1'));
-    bar.appendChild(lensButton('download', 'download'));
-    bar.appendChild(lensButton('close', 'close'));
-
-    var formHost = document.createElement('div');
-    formHost.className = 'lens-form-host';
+    pct.title = '+ and - zoom, Shift and an arrow move the diagram';
+    var tools = document.createElement('span');
+    tools.className = 'lens-tools';
+    tools.appendChild(pct);
+    tools.appendChild(lensButton('fit', 'fit', lensDoFit));
+    tools.appendChild(lensButton('one', '1:1', lensDoOneToOne));
 
     var stage = document.createElement('div');
     stage.className = 'lens-stage';
@@ -2954,15 +3402,8 @@
     canvas.appendChild(layer);
     stage.appendChild(canvas);
 
-    dlg.appendChild(bar);
-    dlg.appendChild(formHost);
-    dlg.appendChild(stage);
-    document.body.appendChild(dlg);
-
-    lens = { dlg: dlg, bar: bar, hint: hint, pct: pct, formHost: formHost, stage: stage,
-      canvas: canvas, layer: layer, slots: [], open: false,
+    lens = { tools: tools, pct: pct, stage: stage, canvas: canvas, layer: layer, open: false,
       blockId: null, section: null, svg: null, clone: null, size: { w: 1, h: 1 } };
-    wireLensChrome();
     wireLensStage();
     return lens;
   }
@@ -3043,51 +3484,10 @@
     lensScalePins();
   }
 
-  function lensUpdateHint() {
-    if (!lens || !lens.hint) return;
-    lens.hint.textContent = (commentMode && !readonly)
-      ? 'drag pans · scroll zooms · click a node to comment on it'
-      : 'drag pans · scroll zooms';
-  }
-
-  /** Move 'el' into the lens, leaving a placeholder where it was so it can be put
-   * back exactly where it came from. Used for the block's own comment form and
-   * its "commenting on:" label -- see this section's design comment for why they
-   * are moved rather than copied. Listeners survive a move, which is the whole
-   * reason this works: the form that submits from inside the lens is the same
-   * element, with the same submit handler, as the one that submits inline. */
-  function lensAdopt(el) {
-    if (!lens || !el) return;
-    var slot = document.createElement('span');
-    slot.className = 'lens-slot';
-    el.replaceWith(slot);
-    lens.slots.push({ slot: slot, el: el });
-    lens.formHost.appendChild(el);
-  }
-
-  function lensReturnAdopted() {
-    if (!lens) return;
-    lens.slots.forEach(function (s) {
-      // Detach from the lens explicitly before re-inserting: a real DOM insert
-      // would move the node for us, but this file's DOM stand-in appends without
-      // unlinking, and a form present in two childNodes lists at once is a bug
-      // that would only ever show up in a check.
-      if (s.el.replaceWith) s.el.replaceWith();
-      s.slot.replaceWith(s.el);
-    });
-    lens.slots = [];
-  }
-
-  function lensOpen(section, blockId, svg) {
-    if (!svg || !svg.cloneNode) return;
+  /** Lays the diagram 'svg' of 'section' over 'over', the '.stage-wrap' it stands in. */
+  function lensOpen(section, blockId, svg, over) {
+    if (!svg.cloneNode) return;
     var l = buildLens();
-    // Already open: refuse rather than re-enter. A modal <dialog> makes the rest
-    // of the document inert, so no second Pull-out is reachable while one
-    // is open -- and showModal() on an already-open dialog throws, while the
-    // close it would need first fires its 'close' event on a LATER task, so
-    // "close then reopen" here would tear the new lens down a tick after
-    // building it.
-    if (l.open) return;
     // Natural size: the viewBox if mermaid emitted one (its own coordinate
     // space, independent of however wide the block happens to be right now),
     // falling back to the rendered box.
@@ -3112,18 +3512,21 @@
     l.clone = clone;
     l.size = { w: w, h: h };
     l.open = true;
-    // Under readonly there is no comment gesture to host a form for, and every
-    // input on the page is hard-disabled anyway -- so nothing is moved, and the
-    // archive's lens is exactly what the spec asks for: pan and zoom, nothing else.
-    if (!readonly) {
-      lensAdopt(document.querySelector('div#comment-target-' + blockId));
-      lensAdopt(document.querySelector('form#comment-form-' + blockId));
-    }
-    if (l.dlg.showModal) l.dlg.showModal();
-    else l.dlg.setAttribute('open', ''); // no <dialog> support (this repo's DOM stand-in)
-    lensUpdateHint();
+    over.appendChild(l.stage);
     lensDoFit();
     renderLensPins();
+  }
+
+  /** Puts the zoom and pan over the drawn diagram of 'block', where it stands at full size, and
+   * answers their controls; with no block takes them away. Called again for the diagram they
+   * are on, it leaves the reader's view alone. */
+  function diagramAtFullSize(block) {
+    var svg = block && block.querySelector('pre.mermaid svg');
+    if (svg && lens && lens.open && lens.section === block && lens.svg === svg) return lens.tools;
+    lensClose();
+    if (!svg) return null;
+    lensOpen(block, block.getAttribute('data-block-id'), svg, svg.closest('.stage-wrap'));
+    return lens.tools;
   }
 
   /** A theme change re-renders every inline diagram (runMermaidRedrawPass,
@@ -3133,20 +3536,17 @@
    * showing a dark diagram inside light chrome (or the reverse) until it is
    * closed and reopened.
    *
-   * Reachable WITHOUT the theme control: a modal dialog makes the rest of the
-   * document inert, so the control itself cannot be clicked while the lens is
-   * open -- but src/theme.mjs dispatches the same event on a live OS
-   * light/dark switch while System is in force (its own matchMedia listener),
-   * which is exactly the reader who leaves a diagram open at sunset.
+   * The theme control is off the screen at full size, but src/theme.mjs
+   * dispatches the same event on a live OS light/dark switch while System is
+   * in force (its own matchMedia listener): the reader who leaves a diagram
+   * open at sunset.
    *
    * Re-clones from the fresh svg and keeps the reviewer's current pan and zoom:
    * the source text is identical across a redraw, so the layout is identical
    * too and only the colours moved -- resetting the view here would throw away
    * a position the reviewer had panned to for a change they did not ask for.
    * The pins have to be redrawn regardless, since renderLensPins measures them
-   * off the clone that was just replaced. wireDiagramPullOut already re-reads
-   * the live svg on click, so a lens opened AFTER a redraw was never affected;
-   * this is only ever about one already open. */
+   * off the clone that was just replaced. */
   function lensRetheme() {
     if (!lens || !lens.open || !lens.section) return;
     var fresh = lens.section.querySelector('pre.mermaid svg');
@@ -3171,15 +3571,11 @@
     renderLensPins();
   }
 
-  /** Undo everything lensOpen did. Reached both ways a modal dialog can close --
-   * the close button (lensClose -> dlg.close() -> the 'close' event) and Esc,
-   * which the browser handles itself and which would otherwise strand the
-   * block's comment form inside a hidden dialog. */
-  function lensTeardown() {
+  function lensClose() {
     if (!lens || !lens.open) return;
     lens.open = false;
-    lensReturnAdopted();
-    lens.dlg.removeAttribute('open');
+    lens.stage.replaceWith();
+    lens.tools.replaceWith();
     lens.canvas.innerHTML = '';
     lens.canvas.appendChild(lens.layer);
     lens.layer.innerHTML = '';
@@ -3189,43 +3585,14 @@
     lens.clone = null;
   }
 
-  function lensClose() {
-    if (!lens || !lens.open) return;
-    // close() first, teardown second, and never the other way round: removing the
-    // 'open' attribute by hand hides a modal dialog without taking it out of the
-    // top layer, leaving the whole page inert behind an invisible sheet. The
-    // 'close' event this fires lands on a later task and finds lensTeardown
-    // already done (it is idempotent), which is also what makes the Esc path --
-    // where the browser closes the dialog and only then tells us -- work.
-    if (lens.dlg.close) lens.dlg.close();
-    lensTeardown();
-  }
-
-  function wireLensChrome() {
-    var l = lens;
-    l.dlg.addEventListener('close', function () { lensTeardown(); });
-    qsa('.lens-btn', l.bar).forEach(function (b) {
-      b.addEventListener('click', function () {
-        var act = b.getAttribute('data-lens');
-        if (act === 'close') { lensClose(); return; }
-        if (act === 'download') {
-          lensDownload(b, l.section, l.svg && l.svg.closest && l.svg.closest('pre.mermaid'), 'diagram', l.blockId);
-          return;
-        }
-        if (act === 'one') lensDoOneToOne();
-        else lensDoFit();
-      });
-    });
-  }
-
   function wireLensStage() {
     var l = lens;
     var stage = l.stage;
 
     stage.addEventListener('wheel', function (ev) {
       if (!lens.open) return;
-      // Non-passive on purpose: without preventDefault the page behind the
-      // dialog scrolls instead of the diagram zooming.
+      // Non-passive on purpose: without preventDefault the page scrolls
+      // instead of the diagram zooming.
       if (ev.preventDefault) ev.preventDefault();
       // A trackpad pinch arrives as a wheel event with ctrlKey set, an order of
       // magnitude coarser per notch than an ordinary scroll.
@@ -3287,6 +3654,19 @@
       var r = lensStageRect();
       lensView = lensZoomAt(lensView, x - r.left, y - r.top, factor, LENS_MIN_SCALE, LENS_MAX_SCALE);
     }
+    // The keyboard's own zoom and pan, wherever the focus is but in a field; the plain arrows
+    // are full size's (src/full-size.mjs).
+    var PAN = { ArrowLeft: [80, 0], ArrowRight: [-80, 0], ArrowUp: [0, 80], ArrowDown: [0, -80] };
+    document.addEventListener('keydown', function (ev) {
+      if (!lens.open || ev.metaKey || ev.ctrlKey || ev.altKey || (ev.target.closest && ev.target.closest('input, textarea'))) return;
+      var by = ev.shiftKey && PAN[ev.key];
+      var factor = ev.key === '+' || ev.key === '=' ? 1.25 : ev.key === '-' ? 0.8 : 0;
+      if (!by && !factor) return;
+      ev.preventDefault();
+      if (by) lensView = { x: lensView.x + by[0], y: lensView.y + by[1], s: lensView.s };
+      else { var r = lensStageRect(); zoomAtClient(r.left + r.width / 2, r.top + r.height / 2, factor); }
+      lensApply();
+    });
     stage.addEventListener('pointerdown', function (ev) {
       if (!lens.open || ev.button) return;
       lastPressTouch = ev.pointerType === 'touch';
@@ -3382,7 +3762,7 @@
    * (src/render.mjs's pullOut) in the frame's corner so it exists in a
    * standalone archive's own bytes; this only binds it, and removes it outright
    * when mermaid left no SVG behind (engine missing, invalid chart) rather than
-   * leaving a control that opens an empty lens. */
+   * leaving a control that opens nothing. */
   function wireDiagramPullOut(section, blockId, svg) {
     var btn = section.querySelector('.pull-out');
     if (!btn) return;
@@ -3391,148 +3771,14 @@
     btn.__cbPullOutWired = true;
     btn.addEventListener('click', function (ev) {
       if (ev && ev.preventDefault) ev.preventDefault();
-      // Re-read the live SVG rather than trusting the one captured at wire time:
-      // a re-render (a theme change, an amended block) replaces it.
-      var live = section.querySelector('pre.mermaid svg') || svg;
-      lensOpen(section, blockId, live);
+      full.open(section, btn);
     });
-  }
-
-  // --- the html-stage lens --------------------
-  //
-  // "Every html stage carries a Pull-out that opens the stage in the
-  // lens" (ADR.md entry 120), and "inside the lens the stage receives real pointer input: a mock
-  // with its own scrollable content can be scrolled there".
-  //
-  // It BORROWS THE DIAGRAM LENS'S CHROME, NOT ITS VIEW MATHS (the spec's Out of
-  // Scope says so in as many words): same full-viewport <dialog>, same
-  // '.lens-bar' / '.lens-title' / '.lens-btn' vocabulary, built once and reused.
-  // But its contents are a LIVE BROWSING CONTEXT, not a cloned SVG on a pannable
-  // canvas -- an iframe scrolls, zooms and lays itself out on its own, so
-  // lensZoomAt/lensFit/lensOneToOne and the whole clone-and-transform path above
-  // have nothing to do here. A second <dialog> rather than a mode flag on the
-  // first: they share no state, only styling, and folding two unrelated stages
-  // into one element is how the diagram lens's pan/zoom listeners would end up
-  // firing over an iframe.
-  //
-  // THE FRAME IS A SECOND MOUNT OF THE SAME SRCDOC, AND DELIBERATELY NOT A
-  // '.html-stage'. findStageFrame (above) identifies a message's sender by
-  // walking qsa('.html-stage', document) and comparing event.source to each
-  // frame's contentWindow, and that walk carries an ASSUMPTION rather than just a
-  // lookup: every mounted '.html-stage' is exactly one block's inline stage, so
-  // the frame it finds names the block ('.html-block' ancestor), the pin layer to
-  // draw into and the sentRefs to send. A second frame wearing that class for the
-  // same block makes the claim false -- 'ready' would re-run handleStageReady for
-  // an already-wired block, and the two frames' 'positions' replies would race
-  // for one pin layer (which keeps only the latest requestId, so the loser's pins
-  // vanish). So the lens frame carries '.stage-lens-frame' and never
-  // '.html-stage': findStageFrame returns null for it and its messages are
-  // dropped at the identity check, before any shape validation -- a strictly
-  // SMALLER surface than the inline stage has, which is the direction to fail in
-  // for a frame whose whole content is agent-authored. What it costs is
-  // element-level commenting inside the lens copy: its 'ready' is never answered,
-  // and the one message it is ever sent carries the theme with comment mode off
-  // (tellStageLensTheme, below). The inline stage is unchanged, and for a variant
-  // option the spec had already given that up to the inertness rule.
-  //
-  // A COPY, NOT THE INLINE FRAME MOVED IN (which is what lensAdopt does for the
-  // block's comment form). Re-parenting an <iframe> destroys and recreates its
-  // browsing context, so "move it in, move it back" is two reloads of the mock --
-  // and while it sat in the dialog it would be outside its own '.html-block', so
-  // findStageFrame would match it while the closest('.html-block') lookup right
-  // after returned null: every message from the block's own stage silently
-  // dropped for as long as the lens was open.
-  //
-  // POINTER-EVENTS, i.e. why this costs nothing at the trust boundary.
-  // '.choice-variant .html-stage { pointer-events: none; }' (src/styles.mjs) is a
-  // security rule, not a style choice (the spec's Decisions pin it verbatim).
-  // Nothing here relaxes it: the lens frame is neither inside a '.choice-variant'
-  // card nor a '.html-stage', so the rule simply does not address it. "The lens is
-  // where a stage becomes live" (ADR 22) is implemented by mounting a second copy
-  // somewhere the rule was never about, never by weakening the rule.
-  //
-  // THE SANDBOX IS COPIED, NEVER RE-SPELLED. The attribute is read off the inline
-  // frame and set on the copy before it is attached, so the two are sandboxed
-  // identically by construction and there is no moment in which agent script
-  // could run under a weaker one. A lens frame that gained 'allow-same-origin'
-  // would re-open that chain wholesale (test/check-stage-isolation.mjs's header),
-  // so a frame with no sandbox attribute at all is refused outright rather than
-  // mounted: fail closed, because the failure this guards is total.
-  //
-  // THE PICK CONTROL lives in the bar, in the '.lens-actions' slot between the
-  // title and close. See stageLensPick below for why that address is the security
-  // property and not a layout preference.
-  var stageLens = null;
-
-  function buildStageLens() {
-    if (stageLens) return stageLens;
-    var dlg = document.createElement('dialog');
-    dlg.className = 'stage-lens';
-    dlg.setAttribute('aria-label', 'Stage lens');
-
-    var bar = document.createElement('div');
-    bar.className = 'lens-bar';
-    var title = document.createElement('span');
-    title.className = 'lens-title';
-    title.textContent = 'Stage lens';
-    // The pick control's slot, filled per open (stageLensPick) rather than
-    // built once: which control belongs here is a fact about the stage being
-    // opened, not about the lens, and "a lens opened from a
-    // standalone stage carries no such control" is exactly the case where it
-    // has to be empty. Emptied on teardown too, so a stale control can never
-    // outlive the option it named.
-    var actions = document.createElement('span');
-    actions.className = 'lens-actions';
-    bar.appendChild(title);
-    bar.appendChild(actions);
-    bar.appendChild(lensButton('download', 'download'));
-    // The dialog opens with its focus on close, as it did while close was the
-    // bar's first control: Enter straight after a Pull-out still closes it.
-    var close = lensButton('close', 'close');
-    close.setAttribute('autofocus', '');
-    bar.appendChild(close);
-
-    var body = document.createElement('div');
-    body.className = 'stage-lens-body';
-
-    dlg.appendChild(bar);
-    dlg.appendChild(body);
-    document.body.appendChild(dlg);
-
-    stageLens = { dlg: dlg, bar: bar, actions: actions, body: body, frame: null,
-      blockId: null, section: null, card: null, opener: null, open: false };
-    wireStageLensChrome();
-    return stageLens;
-  }
-
-  /** Tell the lens's copy of a stage the board's theme, and nothing else.
-   *
-   * The copy is not a wired stage (this section's design comment): its 'ready'
-   * is never answered and broadcastStageMode never reaches it. Left untold it
-   * carries no 'data-theme' at all, so a mock that keys its palette on that
-   * attribute falls back to its own 'prefers-color-scheme' query, and that reads
-   * light inside every stage frame (src/styles.mjs declares both frames
-   * 'color-scheme: light'). On a dark board such a mock drew dark in its block
-   * and light in the lens.
-   *
-   * It rides the 'mode' message a wired stage already hears, with comment mode
-   * off and no sent refs whatever the board's own state is: the lens is
-   * view-only, and the copy's agent reports no gesture while it believes comment
-   * mode is off. Parent to frame only. Nothing here makes the copy a sender this
-   * page listens to: findStageFrame still returns null for it.
-   *
-   * Called when the copy's document has loaded (stageLensOpen) and on every
-   * theme change while the lens is open. */
-  function tellStageLensTheme() {
-    var l = stageLens;
-    if (!l || !l.open || !l.frame) return;
-    postToStage(l.frame, { type: 'mode', commentMode: false, sentRefs: [], theme: activeTheme() });
   }
 
   var STAGE_LOADING_NOTE = 'This stage is still loading. Open it full size once it shows.';
   var STAGE_UNLOADED_NOTE = 'This stage did not load. Press again to retry, or reload the page.';
 
-  /** A Pull-out pressed on a held frame (fillHeldStages) has no stage to copy yet:
+  /** A Pull-out pressed on a held frame (fillHeldStages) has no stage to show yet:
    * the frame waits for a fill, or one failed. The press starts a fill, or joins the
    * one out, and the control and a note beside it say why nothing opened. A fill
    * that lands the stage takes the note away and gives the control back what it
@@ -3588,196 +3834,17 @@
     return shown ? { text: shown.textContent, failed: shown.classList.contains('pull-out-note-failed') } : null;
   }
 
-  /** Mount 'section''s stage in the lens. 'opener' is the control that asked for
-   * it, kept so this can hand focus back to it -- passed in rather than
-   * read off document.activeElement, since whether a click focuses a button at
-   * all is browser-dependent (Safari does not) and the answer must not be. */
-  function stageLensOpen(section, blockId, opener) {
-    var inline = section.querySelector('iframe.html-stage');
-    if (!inline || !inline.getAttribute) return;
-    if (inline.hasAttribute('data-held')) { pullOutHeldStage(inline); return; }
-    var srcdoc = inline.getAttribute('srcdoc');
-    var sandbox = inline.getAttribute('sandbox');
-    // Fail closed on both: with no srcdoc there is nothing to show, and with no
-    // sandbox attribute the copy would be a same-origin frame running
-    // agent-authored script -- see this section's design comment.
-    if (srcdoc == null || !sandbox) return;
-    var l = buildStageLens();
-    if (l.open) return; // already open: refuse rather than re-enter (lensOpen's own reasoning)
-    var frame = document.createElement('iframe');
-    frame.className = 'stage-lens-frame';
-    // Named for a screen reader the same way the inline stage is named by its
-    // block kicker; an unlabelled frame is announced as "frame" and nothing else.
-    frame.setAttribute('title', 'Expanded stage');
-    frame.setAttribute('sandbox', sandbox);
-    frame.setAttribute('srcdoc', srcdoc);
-    // The copy is told the theme once its document has loaded: the stage agent
-    // is an inline script, so it has run and is listening by the time 'load'
-    // fires, where a post made any earlier lands in the empty document the
-    // frame starts with. On every load, not the first only: a mock that reloads
-    // itself starts again from a document nobody has told. A frame from an
-    // earlier open whose load lands late is no longer the lens's and is told
-    // nothing.
-    frame.addEventListener('load', function () {
-      if (l.frame === frame) tellStageLensTheme();
-    });
-    l.body.innerHTML = '';
-    l.body.appendChild(frame);
-    l.frame = frame;
-    l.blockId = blockId;
-    l.section = section;
-    l.opener = opener || null;
-    l.open = true;
-    stageLensPick(section);
-    if (l.dlg.showModal) l.dlg.showModal();
-    else l.dlg.setAttribute('open', ''); // no <dialog> support (this repo's DOM stand-in)
-  }
-
-  /** The control that picks the option this lens was opened from. Built per open
-   * and dropped on teardown -- never once, at build time -- because WHICH option
-   * it names is a fact about this open, and "a lens opened from a standalone
-   * stage carries no such control" is the case where the answer is "none at all".
-   *
-   * WHY THE BAR IS THE SECURITY PROPERTY, not a layout preference (the terms ADR
-   * 22 was accepted on): the control is an ordinary <button> in the PARENT
-   * document, a flex sibling of the '.stage-lens-body' that holds the frame --
-   * never inside the frame, never overlapping it. Four attacks, each stopped
-   * structurally rather than by a guard:
-   *
-   *   - PRESSING IT. A click inside a cross-origin frame is delivered in that
-   *     frame's own document and does not cross the boundary.
-   *   - REACHING IT THROUGH THE DOM. 'sandbox="allow-scripts"' with no
-   *     'allow-same-origin' gives the frame an opaque origin, so
-   *     'window.parent.document' is unreachable from inside it -- the property
-   *     test/check-stage-isolation.mjs exists to pin.
-   *   - FORGING A MESSAGE. There is no message type on the stage channel that
-   *     records a pick (src/render.mjs's stage-channel comment: there is
-   *     deliberately no 'select' message), and this lens's frame is not even in
-   *     the '.html-stage' walk the listener identifies senders with, so nothing
-   *     it posts is dispatched at all.
-   *   - COVERING IT. A frame paints only inside its own box, and nothing in the
-   *     lens's own CSS takes the body or the frame out of flow (no position, no
-   *     z-index -- src/styles.mjs).
-   *
-   * What remains, accepted rather than solved (ADR 22's Consequences): a mock can
-   * draw CONVINCING FAKE CHROME inside its own box. Pressing that does nothing --
-   * which is the point -- but nothing here can stop it being drawn. The real
-   * control's fixed home in the bar, above and outside the frame, is the whole of
-   * the mitigation.
-   *
-   * The label is agent-authored board content and lands via 'textContent': no
-   * parse, so no markup in a label can ever become an element in this document.
-   *
-   * THREE STATES WHERE A PICK IS REFUSED, each of them 'selectVariant''s own
-   * guard mirrored into the chrome so the control never reads as live while being
-   * inert. readonly (a standalone file: archive): no control at all, since there
-   * is no answer to record there -- the diagram lens sets the same precedent by
-   * hosting no comment form. A historical round ('aria-disabled' on the card):
-   * rendered, disabled, so it says present-but-unavailable where an absent
-   * control would read as a missing feature. Comment mode on: rendered, disabled,
-   * for the same reason the card itself stands down. Decided once, at open -- a
-   * modal dialog makes the rest of the page inert, so the toggle cannot be
-   * reached while the lens is up and the state cannot change under it. */
-  function stageLensPick(section) {
-    var l = stageLens;
-    l.actions.innerHTML = '';
-    l.card = null;
-    var card = section.closest ? section.closest('.choice-variant') : null;
-    if (!card || readonly) return;
-    l.card = card;
-    var pick = document.createElement('button');
-    pick.type = 'button';
-    pick.className = 'lens-btn lens-pick';
-    pick.textContent = 'Pick ' + (card.getAttribute('data-choice') || 'this option');
-    if (commentMode || card.getAttribute('aria-disabled') === 'true') pick.disabled = true;
-    pick.addEventListener('click', function () {
-      // The stand-in does not model a browser refusing to fire a click on a
-      // disabled button (test/check-archive.mjs's own note on that), and this
-      // handler must not be the one place that difference matters -- so the
-      // disabled state is re-read here rather than trusted to the platform.
-      if (pick.disabled) return;
-      // selectVariant re-applies all three guards above on its own -- this
-      // control is a caller, never an authority -- so a pick it refuses records
-      // nothing and simply closes the lens.
-      if (l.card) selectVariant(l.card);
-      stageLensClose();
-    });
-    l.actions.appendChild(pick);
-  }
-
-  /** Undo everything stageLensOpen did, and hand focus back to the control that
-   * opened it. Idempotent for exactly the reason lensTeardown is:
-   * it is reached from this page's own Esc/backdrop handling AND from the
-   * dialog's native 'close' event, which lands on a later task. Dropping the
-   * frame is what ends the copy's browsing context -- the mock's script, timers
-   * and all -- so a closed lens is not a hidden one still running. */
-  function stageLensTeardown() {
-    if (!stageLens || !stageLens.open) return;
-    stageLens.open = false;
-    stageLens.dlg.removeAttribute('open');
-    stageLens.body.innerHTML = '';
-    // The pick control named ONE option, and its listener holds that card. The
-    // next open clears this slot again before filling it (stageLensPick), so
-    // correctness does not rest on this line alone -- what it adds is that a
-    // CLOSED lens holds neither a control nor a reference to a card an SSE
-    // re-render may already have replaced.
-    stageLens.actions.innerHTML = '';
-    stageLens.card = null;
-    stageLens.frame = null;
-    stageLens.blockId = null;
-    stageLens.section = null;
-    var opener = stageLens.opener;
-    stageLens.opener = null;
-    if (opener && opener.focus) opener.focus();
-  }
-
-  function stageLensClose() {
-    if (!stageLens || !stageLens.open) return;
-    // close() first, teardown second -- removing the 'open' attribute by hand
-    // hides a modal dialog without taking it out of the top layer, leaving the
-    // page inert behind an invisible sheet (lensClose's own comment).
-    if (stageLens.dlg.close) stageLens.dlg.close();
-    stageLensTeardown();
-  }
-
-  function wireStageLensChrome() {
-    var l = stageLens;
-    l.dlg.addEventListener('close', function () { stageLensTeardown(); });
-    qsa('.lens-btn', l.bar).forEach(function (b) {
-      b.addEventListener('click', function () {
-        if (b.getAttribute('data-lens') === 'close') stageLensClose();
-        if (b.getAttribute('data-lens') === 'download') {
-          lensDownload(b, l.section, l.section && l.section.querySelector('.stage-wrap'), 'mock', l.blockId);
-        }
-      });
-    });
-    // Esc. A real browser closes a modal <dialog> on Esc by itself
-    // and tells us afterwards through 'close' -- but only when the key event
-    // lands in THIS document, and this lens is the one page surface that can hold
-    // focus inside a cross-origin frame, where the parent sees no key event at
-    // all. Handling it here as well is therefore not belt-and-braces, and it is
-    // also the only version of this that any check without a browser can drive
-    // (the DOM stand-in has no dialog semantics whatsoever). Registered on
-    // 'document' rather than on the dialog so a press with focus anywhere in the
-    // parent document counts; harmless when the lens is shut, since every path
-    // out of here is guarded on 'open'.
-    document.addEventListener('keydown', function (ev) {
-      if (!stageLens || !stageLens.open) return;
-      if (ev.key !== 'Escape' && ev.key !== 'Esc') return;
-      stageLensClose();
-    });
-    // Backdrop. Two targets, because "the backdrop" is two
-    // different elements depending on how the dialog ends up sized: the dialog
-    // itself is what a real browser reports for a click on the ::backdrop area,
-    // and the padded surround around the frame is what a reviewer actually aims
-    // at while the dialog fills the viewport. Anything else -- the bar, its
-    // controls, the frame -- keeps its own meaning, and a click INSIDE the stage
-    // never reaches this document at all (it belongs to the frame's own).
-    l.dlg.addEventListener('click', function (ev) {
-      if (!stageLens.open) return;
-      if (ev.target !== l.dlg && ev.target !== l.body) return;
-      stageLensClose();
-    });
+  /** The option the picture 'el' draws, as the control that stands for it: its button beside
+   * the picture, or, in a round that shows its questions in its flow, the card it stands in.
+   * Null for a picture that is no option's own, and for a card that takes no pick. */
+  function optionOfPicture(el) {
+    var card = el.closest('.choice-variant');
+    if (card) return readonly || card.getAttribute('aria-disabled') === 'true' ? null : card;
+    var picture = el.closest('.ask-picture');
+    if (!picture || !picture.hasAttribute('data-option')) return null;
+    return qsa('button[data-choice]', picture.closest('.ask-question')).find(function (btn) {
+      return btn.getAttribute('data-choice') === picture.getAttribute('data-option');
+    }) || null;
   }
 
   /** Binding half of a stage's Pull-out: the control itself is server-rendered
@@ -3799,7 +3866,12 @@
       // keeps this stage's frame puts the push's control into the live block and
       // drops the block it came in (swapKeepingStages).
       var block = btn.closest('.html-block') || section;
-      stageLensOpen(block, block.getAttribute('data-block-id'), btn);
+      // A strip's screens are at full size together, each one the way to the next.
+      var strip = block.closest('.strip-block');
+      if (strip) { full.open(strip, btn, block); return; }
+      var frame = block.querySelector('iframe.html-stage');
+      if (frame.hasAttribute('data-held')) { pullOutHeldStage(frame); return; }
+      full.open(block, btn);
     });
   }
 
@@ -3887,10 +3959,8 @@
     // valve had already unfolded on this page comes back folded after a Send.
     // Re-measured here, attached, like unlockCodeCapForDrag above.
     dropSettledFolds(root);
-    // The lens's own pin layer is not under any 'root' -- the dialog is a direct
-    // child of <body> -- so it needs its own line here rather than being found by
-    // the loops above. This is what makes a comment queued from INSIDE the lens
-    // get its hollow pin there immediately, exactly as one queued inline does.
+    // The lens's own pins sit on its clone, which the loops above never reach: a
+    // comment queued from inside the lens gets its hollow pin there at once.
     renderLensPins();
   }
 
@@ -4008,10 +4078,8 @@
     }
     document.body.classList.toggle('comment-mode', commentMode);
     if (!commentMode) clearAnchorHover();
-    // The lens rides the same body class for its own
-    // node hover/cursor affordance (src/styles.mjs's .lens-canvas rules), so the
-    // only thing it needs told directly is what its hint line should now say.
-    lensUpdateHint();
+    setCommentStops(commentMode);
+    if (full) full.draw();
     // Every wired html stage is told the CURRENT state on every toggle, on or
     // off: a stage's own hover/click lives in a separate document that a
     // page-level 'body.comment-mode' class cannot reach into (QUIRKS.md "Two
@@ -4026,6 +4094,29 @@
     // differently-shaped message.
     broadcastStageMode();
   }
+
+  /** The nodes of the page's own diagrams; a stage keeps its own stops (src/render.mjs). */
+  var setCommentStops = (function commentStops(find) {
+  var made = [];
+  document.addEventListener('keydown', function (ev) {
+    if ((ev.key !== 'Enter' && ev.key !== ' ') || ev.metaKey || ev.ctrlKey || ev.altKey || made.indexOf(ev.target) === -1) return;
+    ev.preventDefault();
+    ev.target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+  });
+  // Chrome brings no part of a drawing on screen when it takes the focus.
+  document.addEventListener('focusin', function (ev) {
+    if (ev.target.ownerSVGElement && made.indexOf(ev.target) !== -1) ev.target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  });
+  return function (on) {
+    made.forEach(function (el) { el.removeAttribute('tabindex'); });
+    made = on ? find().filter(function (el) { return !el.hasAttribute('tabindex') && !(el.tabIndex >= 0); }) : [];
+    made.forEach(function (el) { el.setAttribute('tabindex', '0'); });
+  };
+})(function () {
+    var nodes = [];
+    qsa('.mermaid-block svg', document).forEach(function (svg) { nodes = nodes.concat(qsa(MERMAID_NODE_SELECTOR, svg)); });
+    return nodes.filter(function (g) { return !g.classList.contains('cb-anchor-sent'); });
+  });
 
   if (modeToggleBtn) {
     modeToggleBtn.addEventListener('click', function () {
@@ -4062,12 +4153,6 @@
   // a gesture -- anchoring a stage's own blank padding -- nothing needs. It does
   // NOT change what a click INSIDE either stage mints.
   //
-  // .diagram-lens: the lens dialog is a direct child of <body>, so nothing inside
-  // it has a [data-block-id] ancestor -- EXCEPT the block's own comment form,
-  // moved into the lens while it is open, which does. Excluding the lens outright
-  // keeps the generic gesture out of it entirely (hover marking included) and
-  // leaves the lens's own listener, which mints the specific mermaid anchor its
-  // surface needs, as the only thing that answers a click in there.
   // .page-comments is the page board's floating comment rail (renderPageCommentPanel,
   // src/render.mjs) -- the comment infrastructure itself, exactly like .comment-form
   // and .comment-list above, and listed for both reasons this list exists. It is
@@ -4102,9 +4187,9 @@
   // the whole bar, not just its button, so a click beside the pill mints
   // nothing either. It sits in an html block, whose 'dom' anchors resolve
   // through the iframe's document, where nothing of the bar exists.
-  var ANCHOR_CHROME_SELECTOR = '.card-head, .card-summary, .card-details, .context-tools, .fold-toggle, .pull-out, .comment-btn, .comment-form, .comment-target, '
+  var ANCHOR_CHROME_SELECTOR = '.card-head, .card-summary, .card-details, .context-tools, .fold-toggle, .copy-btn, .pull-out, .comment-btn, .comment-form, .comment-target, '
     + '.comment-list, .page-comments, .pin-layer, .anchor-pin, .mode-toggle, .compare-label, .variant-label, .round-label, '
-    + 'pre.mermaid, .html-stage, .stage-wrap, .diagram-lens'
+    + 'pre.mermaid, .html-stage, .stage-wrap'
     + ', .stage-fold';
 
   function isAnchorChrome(el) {
@@ -4236,17 +4321,11 @@
   var lockedNoticeBarEl = document.createElement('span');
   lockedNoticeBarEl.className = 'notice-bar';
   lockedNoticeEl.appendChild(lockedNoticeBarEl);
-  // The questions-left pill floats in this EXACT spot too (both centered
-  // above the send bar, same idiom) -- '.notice-open' on this shared host
-  // couples the pill's own visibility to the Notice's, below, so the pill
-  // yields for as long as the Notice is up instead of the two overlapping.
-  var lockedNoticeHostEl = document.querySelector('.send-bar') || document.body;
-  lockedNoticeHostEl.appendChild(lockedNoticeEl);
+  (document.querySelector('.send-bar') || document.body).appendChild(lockedNoticeEl);
 
   function dismissLockedNotice() {
     if (lockedNoticeTimer) { clearTimeout(lockedNoticeTimer); lockedNoticeTimer = null; }
     lockedNoticeEl.classList.remove('visible');
-    lockedNoticeHostEl.classList.remove('notice-open');
   }
 
   /** Show the one Notice this page ever has. A second blocked click while it
@@ -4263,7 +4342,6 @@
       // too, not just the very first one on the page.
       lockedNoticeMsgEl.textContent = NOTICE_LOCKED_TEXT;
       lockedNoticeEl.classList.add('visible');
-      lockedNoticeHostEl.classList.add('notice-open');
     }
     // The accent bar counts ITS OWN 5s down, restarted every time the
     // dismiss timer is (QUIRKS.md doesn't cover this one: forcing a reflow
@@ -4287,19 +4365,10 @@
    *
    * Declared HERE, at the client script's outer scope, rather than beside the
    * '.choice-variant' wiring loop inside wireRoot where it reads like it
-   * belongs -- the lens pick control is a second caller,
-   * and it is built from stageLensOpen, which wireRoot's locals are invisible
-   * from. QUIRKS.md ("A function declared inside wireRoot is invisible from a
-   * page-scoped listener, and the failure is silent") records the last time
-   * this exact helper was on the wrong side of that line: the call threw a
-   * ReferenceError that unwound into a postMessage try/catch several frames
-   * away and vanished, with the plain-click path still working perfectly. Its
-   * closing line -- "the next feature that shares a helper between wireRoot
-   * and a page-scoped listener will [demonstrate it]" -- is this feature.
-   *
-   * There is still exactly ONE path that records a variant pick. The lens's
-   * control calls this function; it does not maintain a second notion of what
-   * is selected, and every guard above applies to it identically. */
+   * belongs: full size's Pick is a second caller, and wireRoot's locals are
+   * invisible from it (QUIRKS.md "A function declared inside wireRoot is
+   * invisible from a page-scoped listener, and the failure is silent"). There is
+   * still exactly ONE path that records a variant pick. */
   function selectVariant(card) {
     if (readonly || commentMode || card.getAttribute('aria-disabled') === 'true') {
       // Only comment mode earns the Notice -- an aria-disabled card (a
@@ -4314,8 +4383,46 @@
     qsa('.choice-variant[data-question-id="' + qid + '"]').forEach(function (c) {
       c.classList.toggle('selected', c === card);
     });
+    drafts.keep('pick', qid, choice);
     updateQuestionsLeftPill();
     reportActivity(card);
+  }
+
+  /** Picks the option 'btn' stands for, on its own press or full size's. Comment mode's
+   * click-to-anchor listener owns a click made while it is on, and the Notice says why
+   * nothing was picked. */
+  function selectSingle(btn) {
+    if (readonly || commentMode) {
+      if (commentMode && !readonly) raiseLockedNotice();
+      return;
+    }
+    var qid = btn.getAttribute('data-question-id');
+    var choice = btn.getAttribute('data-choice');
+    selections[qid] = choice;
+    qsa('.choice-single[data-question-id="' + qid + '"]').forEach(function (b) {
+      b.classList.toggle('selected', b === btn);
+    });
+    drafts.keep('pick', qid, choice);
+    updateQuestionsLeftPill();
+    reportActivity(btn);
+  }
+
+  /** The same for an option of a question that takes several: picks it, or takes it back. */
+  function toggleMulti(btn) {
+    if (readonly || commentMode) {
+      if (commentMode && !readonly) raiseLockedNotice();
+      return;
+    }
+    var qid = btn.getAttribute('data-question-id');
+    var choice = btn.getAttribute('data-choice');
+    var arr = Array.isArray(selections[qid]) ? selections[qid].slice() : [];
+    var idx = arr.indexOf(choice);
+    if (idx === -1) arr.push(choice); else arr.splice(idx, 1);
+    selections[qid] = arr;
+    btn.classList.toggle('selected', idx === -1);
+    drafts.keep('pick', qid, arr);
+    updateQuestionsLeftPill();
+    reportActivity(btn);
   }
 
   // --- the fold: a long prose item is clipped with a Show more control ---------
@@ -4368,8 +4475,7 @@
     });
   }
 
-  // --- the strip's viewer: one screen at a time over a wide window, its jump
-  // row under it. The screen on show and the screens opened are this tab's,
+  // --- the strip's viewer: one screen at a time, its controls over it. The screen on show and the screens opened are this tab's,
   // kept by the strip's block id so a push that redraws the strip keeps them. ---
 
   var stripViews = {};
@@ -4378,10 +4484,6 @@
     var id = strip.getAttribute('data-block-id');
     if (!stripViews[id]) stripViews[id] = { at: 0, seen: {} };
     return stripViews[id];
-  }
-
-  function stripViewerShown() {
-    return !(narrowWindow && narrowWindow.matches);
   }
 
   /** Tell a live stage whether the board draws it whole, so it raises no
@@ -4395,25 +4497,16 @@
     postToStage(frame, { type: 'fit', whole: whole });
   }
 
-  /** Drawn whole: a strip's screen in the viewer, which fits it at any height,
-   * or a stage whose box shows all of its latest report, fitted or opened,
-   * the phone's stacked screens among them. A folded stage, one clipped at
-   * the cap or opened short of its mock, and a page board's full-window
-   * stage, scroll inside and keep their own scrollbar. */
+  /** Drawn whole: a named round's stage and a strip's screen, which fit at any height, or a
+   * stage whose box shows all of its latest report, fitted or opened. A folded stage, one
+   * clipped at the cap or opened short of its mock, a page board's full-window stage and
+   * one standing alone at full size scroll inside and keep their own scrollbar. */
   function stageDrawnWhole(frame) {
-    if (frame.closest('.strip-shot') && stripViewerShown()) return true;
+    if (frame.closest('.fs-alone')) return false;
+    if (inNamedRound(frame) || frame.closest('.strip-shot')) return true;
     var block = frame.closest('.html-block');
-    if (!block || !(frame.__cbStageContentH > 0) || isPageStage(frame)) return false;
+    if (!block || !(frame.__cbStageContentH > 0) || isPageStage(frame) || frame.closest('.ask-pane')) return false;
     return !block.classList.contains('stage-folded') && !block.classList.contains('stage-scrolls');
-  }
-
-  if (narrowWindow && narrowWindow.addEventListener) {
-    narrowWindow.addEventListener('change', function () {
-      qsa('.strip-shot iframe.html-stage').forEach(function (frame) {
-        tellStageFit(frame);
-        scheduleStageHeight(frame);
-      });
-    });
   }
 
   function commentCountsByBlock() {
@@ -4438,7 +4531,6 @@
     view.at = Math.min(view.at, shots.length - 1);
     view.seen[view.at] = true;
     shots.forEach(function (shot, i) { shot.classList.toggle('strip-shot-current', i === view.at); });
-    placeStripNav(strip, shots[view.at]);
     var at = strip.querySelector('.strip-at');
     if (at) at.textContent = (view.at + 1) + ' of ' + shots.length;
     qsa('.strip-jump', strip).forEach(function (jump, i) {
@@ -4457,26 +4549,64 @@
     });
   }
 
-  function placeStripNav(strip, shot) {
-    var nav = strip.querySelector('.strip-nav');
-    var title = shot.querySelector('.strip-shot-title');
-    if (!nav || !title || nav.parentNode === title.parentNode) return;
-    var focused = document.activeElement;
-    var kept = focused && focused.closest && focused.closest('.strip-nav') === nav ? focused : null;
-    title.parentNode.insertBefore(nav, title);
-    if (kept) kept.focus({ preventScroll: true });
-  }
-
   function refreshStrips() {
     var counts = commentCountsByBlock();
     qsa('.strip-viewing').forEach(function (strip) { drawStrip(strip, counts); });
+    groundStripBars();
   }
+
+  var STRIP_PAD = 8; // the controls' own padding, and the gap to the screen under them
+
+  /** Where a strip's controls stick: their own padding tucked under the header. On a page that
+   * asks the send bar holds the window's top, and '--head-clear' is its height there. */
+  function stripTop() {
+    var head = document.body.classList.contains('asks-page') ? null : document.querySelector('header.board-head');
+    return head && head.offsetHeight > 0 ? head.offsetHeight - STRIP_PAD : headClear() - 6;
+  }
+
+  /** Marks each strip whose controls stand over its screen, stuck under the header. */
+  function groundStripBars() {
+    var strips = qsa('.strip-viewing');
+    if (!strips.length) return;
+    var top = stripTop() + 'px';
+    if (document.body.style.getPropertyValue('--strip-top') !== top) document.body.style.setProperty('--strip-top', top);
+    strips.forEach(function (strip) {
+      var bar = strip.querySelector('.strip-bar');
+      var row = strip.querySelector('.strip-row');
+      if (!bar || !row) return;
+      strip.classList.toggle('strip-over', bar.getBoundingClientRect().bottom > row.getBoundingClientRect().top);
+    });
+  }
+  // Captured, since in Show the strip scrolls inside its own block, not the window.
+  document.addEventListener('scroll', groundStripBars, { capture: true, passive: true });
+  window.addEventListener('resize', groundStripBars);
 
   function showStripShot(strip, at) {
     var count = qsa('.strip-shot', strip).length;
     if (!count) return;
     stripView(strip).at = (at + count) % count;
     drawStrip(strip, commentCountsByBlock());
+    showStripJump(strip);
+    showStripTop(strip);
+  }
+
+  /** A screen reached from far down a taller one opens on its own top, under the
+   * controls: left where it stood, the window would show what follows the strip. */
+  function showStripTop(strip) {
+    var row = strip.querySelector('.strip-row');
+    if (!row || typeof window.scrollTo !== 'function') return;
+    var clear = clearOver(strip);
+    var top = row.getBoundingClientRect().top;
+    if (top < clear) scrollBoardSo(top, clear, 'instant');
+  }
+
+  /** How far under the window's top 'el' has to land to be clear of the header, and inside a
+   * strip of that strip's stuck controls. */
+  function clearOver(el) {
+    var strip = el.closest('.strip-viewing');
+    var bar = strip && strip.querySelector('.strip-bar');
+    var box = bar && bar.getBoundingClientRect();
+    return box && box.height > 0 ? stripTop() + box.height + STRIP_PAD : headClear();
   }
 
   function stripJumpsScroll(block) {
@@ -4490,9 +4620,14 @@
   function keepStripJumpInView(block, scrollLeft) {
     var row = block.querySelector('.strip-jumps');
     if (!row) return;
-    var jumps = qsa('.strip-jump', row);
-    var jump = jumps[Math.min(stripView(block).at, jumps.length - 1)];
     row.scrollLeft = scrollLeft;
+    showStripJump(block);
+  }
+
+  function showStripJump(strip) {
+    var row = strip.querySelector('.strip-jumps');
+    var jumps = row ? qsa('.strip-jump', row) : [];
+    var jump = jumps[Math.min(stripView(strip).at, jumps.length - 1)];
     if (!jump) return;
     var r = row.getBoundingClientRect();
     var j = jump.getBoundingClientRect();
@@ -4502,7 +4637,7 @@
 
   function stripViewerAt(el) {
     var strip = el && el.closest ? el.closest('.strip-viewing') : null;
-    return strip && stripViewerShown() ? strip : null;
+    return strip || null;
   }
 
   document.addEventListener('click', function (ev) {
@@ -4511,6 +4646,731 @@
     if (!strip) return;
     if (btn.classList.contains('strip-step')) showStripShot(strip, stripView(strip).at + Number(btn.getAttribute('data-strip-step')));
     else showStripShot(strip, Number(btn.getAttribute('data-shot')) - 1);
+  });
+
+  var fillRow = function fillRow(row, count, at, said, draw) {
+  while (row.children.length > count) row.children[row.children.length - 1].remove();
+  while (row.children.length < count) {
+    var made = document.createElement('button');
+    made.type = 'button';
+    row.appendChild(made);
+  }
+  for (var i = 0; i < count; i++) {
+    var button = row.children[i];
+    draw(button, i);
+    if (i === at) button.setAttribute('aria-current', said); else button.removeAttribute('aria-current');
+  }
+  var on = row.children[at];
+  if (!on) return;
+  var r = row.getBoundingClientRect(), b = on.getBoundingClientRect();
+  if (b.left < r.left) row.scrollLeft -= r.left - b.left; else if (b.right > r.right) row.scrollLeft += b.right - r.right;
+  if (b.top < r.top) row.scrollTop -= r.top - b.top; else if (b.bottom > r.bottom) row.scrollTop += b.bottom - r.bottom;
+};
+  var holdPlace = function holdPlace(moved) {
+  var HOLD_MS = 1500, held = null;
+  ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach(function (name) {
+    window.addEventListener(name, function (ev) { held = null; if (moved) moved(ev); }, { capture: true, passive: true });
+  });
+  return {
+    on: function () { return !!held; },
+    drop: function () { held = null; },
+    hold: function (stand, longer) {
+      var mine = held = {}, until = Date.now() + HOLD_MS;
+      (function again() {
+        if (held !== mine) return;
+        stand();
+        if (typeof requestAnimationFrame === 'function' && (Date.now() < until || (longer && longer()))) requestAnimationFrame(again);
+      })();
+    },
+  };
+};
+
+  // Show (src/show.mjs): the round on screen one part at a time, where its post named it.
+  var show = (function showClient(page) {
+  var root = document.documentElement;
+  var opener = document.querySelector('button#show-open');
+  var MOST_NAMES = 7;
+  var st = null, bars = null, place = page.holdPlace();
+
+  function part(selector) { return bars.querySelector(selector); }
+  function steps(hood) { return page.steps(page.blocks(), hood, page.marks); }
+  function current() { return st.list[st.at]; }
+  function elementOf(step) {
+    var section = page.section(st.round);
+    return section ? page.block(section, step.block) : null;
+  }
+  /** A stage's own frame: a strip's pictures may wear the kit too, and scroll with the strip. */
+  function frameOf(el) { return el && el.classList.contains('html-block') ? el.querySelector('iframe[data-kit]') : null; }
+
+  function indexOf(list, step) {
+    var tests = [
+      function (s) { return s.block === step.block && s.step === step.step && s.name === step.name; },
+      function (s) { return s.block === step.block && s.name === step.name; },
+      function (s) { return s.name === step.name; },
+    ];
+    for (var t = 0; t < tests.length; t++) {
+      for (var i = 0; i < list.length; i++) if (tests[t](list[i])) return i;
+    }
+    return -1;
+  }
+
+  // What stands in the frame now is remembered by the frame itself, its content's name and the
+  // step, so a push that changes nothing here leaves the reader's place in a long step alone.
+  function tell(again) {
+    var step = current(), frame = frameOf(elementOf(step));
+    if (!frame || step.step === null) { st.told = null; return; }
+    var sha = frame.getAttribute('data-sha'), was = st.told;
+    if (!again && was && was.frame === frame && was.sha === sha && was.step === step.step && was.hood === st.hood) return;
+    st.told = { frame: frame, sha: sha, step: step.step, hood: st.hood };
+    page.post(frame, { type: 'show', step: step.step, hood: st.hood });
+  }
+
+  function screens(el) { return current().step === null && el ? page.strip.count(el) : 0; }
+
+  // A block that is no stage scrolls here; a stage scrolls, and fades, in its own frame.
+  function fadeFoot(el) {
+    if (!el || frameOf(el)) return;
+    if (!el.__cbFoot) el.__cbFoot = page.watchEdges(el, true);
+    el.__cbFoot();
+  }
+
+  function drawBars() {
+    var names = part('nav.show-names'), step = current(), el = elementOf(step);
+    var count = screens(el), at = count ? page.strip.at(el) : 0;
+    names.classList.toggle('show-many', st.list.length > MOST_NAMES);
+    page.fillRow(names, st.list.length, st.at, 'step', function (button, i) {
+      var name = st.list[i].name;
+      button.textContent = name;
+      button.title = name;
+      button.setAttribute('aria-label', name);
+      button.setAttribute('data-at', String(i));
+      button.classList.toggle('show-past', i < st.at);
+    });
+    part('[data-show="back"]').disabled = st.at === 0 && !(count && at > 0);
+    part('[data-show="next"]').disabled = st.at === st.list.length - 1 && !(count && at < count - 1);
+    var hood = part('[data-show="hood"]');
+    hood.hidden = !st.hood && !steps(true).some(function (s) { return s.hood; });
+    hood.setAttribute('aria-pressed', st.hood ? 'true' : 'false');
+    var said = (st.at + 1) + ' of ' + st.list.length + ': ' + step.name;
+    if (part('p.show-said').textContent !== said) part('p.show-said').textContent = said;
+  }
+
+  function draw() {
+    var section = page.section(st.round), el = elementOf(current());
+    tell(false);
+    [].slice.call(section.querySelectorAll('.show-cur')).forEach(function (old) { if (old !== el) old.classList.remove('show-cur'); });
+    if (el) el.classList.add('show-cur');
+    fadeFoot(el);
+    drawBars();
+  }
+
+  // The keys are the page's own wherever the focus is: a stage hands over the ones pressed in
+  // it. The step has it so that the up and down arrows, Space and Page Down scroll a tall one.
+  function focusStep() {
+    var el = elementOf(current()), to = frameOf(el) || el;
+    if (!to) return;
+    if (to === el && !el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
+    to.focus({ preventScroll: true });
+  }
+
+  /** `from` is where a strip is entered: 'start', 'end', or null to leave its screen. */
+  function go(at, from) {
+    st.at = Math.max(0, Math.min(st.list.length - 1, at));
+    var el = elementOf(current()), count = screens(el);
+    if (count && from) {
+      var id = current().block;
+      if (!(id in st.screens)) st.screens[id] = page.strip.at(el);
+      page.strip.show(el, from === 'end' ? count - 1 : 0);
+    }
+    draw();
+    if (el && current().step === null) el.scrollTop = 0;
+  }
+
+  // A screen opens on its own top, however far down the one before it stood.
+  function newScreen(el) {
+    el.scrollTop = 0;
+    fadeFoot(el);
+    drawBars();
+  }
+
+  function walk(by) {
+    var el = elementOf(current()), count = screens(el);
+    var next = count ? page.strip.at(el) + by : -1;
+    if (count && next >= 0 && next < count) { page.strip.show(el, next); newScreen(el); return; }
+    if (st.at + by < 0 || st.at + by >= st.list.length) return;
+    go(st.at + by, by < 0 ? 'end' : 'start');
+  }
+
+  function toggleHood() {
+    var all = steps(!st.hood), was = current(), at = -1;
+    if (st.hood) {
+      at = indexOf(all, was);
+      if (at === -1 && st.stood) at = indexOf(all, st.stood);
+      if (!all.length) return;
+    } else {
+      all.forEach(function (s, i) { if (s.hood && at === -1) at = i; });
+      if (at === -1) return;
+      st.stood = was;
+    }
+    st.hood = !st.hood;
+    st.list = all;
+    go(at, null);
+  }
+
+  function open() {
+    var list = steps(false);
+    if (st || !list.length) return;
+    place.drop();
+    st = { round: page.round(), list: list, at: 0, hood: false, stood: null, told: null, screens: {}, full: false,
+      y: window.pageYOffset || 0, comments: page.comments.on() };
+    if (st.comments) page.comments.set(false);
+    bars = document.createElement('div');
+    bars.className = 'show-bars';
+    bars.innerHTML = page.bars;
+    bars.addEventListener('click', onBars);
+    document.body.appendChild(bars);
+    document.body.classList.add('showing');
+    go(0, 'start');
+    focusStep();
+    fillScreen();
+  }
+
+  function fillScreen() {
+    if (typeof root.requestFullscreen !== 'function') return;
+    var mine = st, asked = null;
+    try { asked = root.requestFullscreen({ navigationUI: 'hide' }); } catch (e) { return; }
+    if (asked && asked.then) asked.then(function () { if (st !== mine) leaveScreen(); }, function () {});
+  }
+  function leaveScreen() {
+    if (!document.fullscreenElement || typeof document.exitFullscreen !== 'function') return;
+    var left = document.exitFullscreen();
+    if (left && left.catch) left.catch(function () {});
+  }
+
+  function leave() {
+    var was = st, section = page.section(was.round);
+    Object.keys(was.screens).forEach(function (id) {
+      var el = section && page.block(section, id);
+      if (el) page.strip.show(el, was.screens[id]);
+    });
+    st = null;
+    bars.remove();
+    bars = null;
+    document.body.classList.remove('showing');
+    if (section) {
+      [].slice.call(section.querySelectorAll('.show-cur')).forEach(function (el) { el.classList.remove('show-cur'); });
+      [].slice.call(section.querySelectorAll('iframe[data-kit]')).forEach(function (frame) {
+        page.post(frame, { type: 'show', step: null, hood: false });
+        page.post(frame, { type: 'height' });
+      });
+    }
+    if (was.comments && !document.body.classList.contains('sent-page')) page.comments.set(true);
+    leaveScreen();
+    page.left();
+    if (page.round() !== was.round) return;
+    // The page is back at once, but the window may take a second to leave the full screen and a
+    // strip's screens to answer their old width: its place is held until both have.
+    place.hold(function () {
+      if (typeof window.scrollTo === 'function' && Math.abs((window.pageYOffset || 0) - was.y) >= 1) window.scrollTo({ top: was.y, left: 0, behavior: 'instant' });
+    }, function () { return !!document.fullscreenElement; });
+    if (!opener) return;
+    opener.focus({ preventScroll: true });
+    // On a phone the button lives in the corner menu, and the control on screen is the menu's.
+    var menu = document.querySelector('button.corner-more-btn');
+    if (document.activeElement !== opener && menu) menu.focus({ preventScroll: true });
+  }
+
+  function press(key) {
+    if (key === 'ArrowRight') walk(1);
+    else if (key === 'ArrowLeft') walk(-1);
+    else if (key === 't' || key === 'T') toggleHood();
+    else if (key === 'Escape') { leave(); return true; }
+    else return false;
+    focusStep();
+    return true;
+  }
+
+  function onBars(ev) {
+    var button = ev.target && ev.target.closest ? ev.target.closest('button') : null;
+    if (!button || button.disabled) return;
+    var act = button.getAttribute('data-show');
+    if (act === 'leave') { leave(); return; }
+    if (act === 'hood') toggleHood();
+    else if (act) walk(act === 'back' ? -1 : 1);
+    else go(Number(button.getAttribute('data-at')), 'start');
+    // A press from the keyboard leaves the focus on the button it was made on.
+    if (ev.detail !== 0 || button.disabled) focusStep();
+  }
+
+  function refresh() {
+    var list = steps(!!st && st.hood);
+    if (opener) opener.hidden = !steps(false).length;
+    if (!st) return;
+    if (page.round() !== st.round || !list.length) { leave(); return; }
+    var at = indexOf(list, current());
+    st.list = list;
+    st.at = at === -1 ? Math.min(st.at, list.length - 1) : at;
+    draw();
+    // A push that replaced the frame took the focus with it.
+    if (document.activeElement === document.body) focusStep();
+  }
+
+  if (opener) opener.addEventListener('click', open);
+  window.addEventListener('cb-stage-key', function (ev) { if (st) press(ev.detail.key); });
+  // A stage says where its parts are only while it shows its whole page, so one heard from
+  // the frame on screen is a fresh document that has yet to be told its step.
+  window.addEventListener('cb-stage-parts', function (ev) { if (st && st.told && st.told.frame === ev.detail.frame) tell(true); });
+  document.addEventListener('click', function (ev) {
+    if (st && ev.target && ev.target.closest && ev.target.closest('.strip-step, .strip-jump')) newScreen(elementOf(current()));
+  });
+  document.addEventListener('fullscreenchange', function () {
+    if (!st) return;
+    if (document.fullscreenElement) st.full = true;
+    else if (st.full) leave();
+  });
+
+  return {
+    on: function () { return !!st; },
+    refresh: refresh,
+    key: function (ev) {
+      if (!st) return false;
+      if (!ev.metaKey && !ev.ctrlKey && !ev.altKey && (!ev.shiftKey || ev.key === 'T') && press(ev.key)) ev.preventDefault();
+      return true;
+    },
+  };
+})({
+    steps: function showSteps(blocks, hood, marksOf) {
+  var steps = [];
+  blocks.forEach(function (b) {
+    if (b.kind === 'question' || b.kind === 'markdown') return;
+    if (b.kind !== 'html') {
+      var title = b.title || (b.kind === 'strip' ? 'The screens' : '');
+      if (title) steps.push({ block: b.id, name: title, step: null, hood: false });
+      return;
+    }
+    ((marksOf(b.id) || {}).steps || []).forEach(function (s, i) {
+      if (s.own || (s.hood && !hood)) return;
+      steps.push({ block: b.id, name: s.name, step: i, hood: s.hood });
+    });
+  });
+  return steps;
+},
+    watchEdges: function watchEdges(box, down) {
+  function look() {
+    var beyond = down ? box.scrollHeight - box.clientHeight : box.scrollWidth - box.clientWidth;
+    var at = down ? box.scrollTop : box.scrollLeft;
+    var before = at > 1;
+    var after = at < beyond - 1;
+    if (beyond > 1 && (before || after)) box.setAttribute('data-more', before && after ? 'both' : before ? 'before' : 'after');
+    else box.removeAttribute('data-more');
+  }
+  (box === document.documentElement ? document : box).addEventListener('scroll', look, { passive: true });
+  if (typeof ResizeObserver === 'function') {
+    var sizes = new ResizeObserver(look);
+    [box].concat([].slice.call(box.children)).forEach(function (el) { sizes.observe(el); });
+  }
+  look();
+  return look;
+},
+    bars: "<nav class=\"show-names\" aria-label=\"Parts of this page\"></nav>\n<div class=\"show-foot\">\n  <button type=\"button\" class=\"show-key\" data-show=\"leave\" aria-label=\"Leave Show\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M6.5 6.5l11 11M17.5 6.5l-11 11\"/></svg><span class=\"show-word\">Leave</span><kbd>Esc</kbd></button>\n  <span class=\"show-steps\"><button type=\"button\" data-show=\"back\" aria-label=\"Previous\"><svg viewBox=\"0 0 24 24\" width=\"21\" height=\"21\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M14.5 6l-6 6 6 6\"/></svg></button><button type=\"button\" data-show=\"next\" aria-label=\"Next\"><svg viewBox=\"0 0 24 24\" width=\"21\" height=\"21\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M9.5 6l6 6-6 6\"/></svg></button></span>\n  <button type=\"button\" class=\"show-key\" data-show=\"hood\" aria-pressed=\"false\"><span class=\"show-word\">Under the hood</span><kbd>T</kbd></button>\n</div>\n<p class=\"show-said\" role=\"status\"></p>",
+    round: function () { return currentRound; },
+    blocks: function () { var r = roundEntry(currentRound); return r && r.page ? blocksOfRound(currentRound) : []; },
+    marks: stageMarksOf,
+    section: roundSectionEl,
+    block: findBlockEl,
+    post: postToStage,
+    strip: {
+      count: function (el) { return qsa('.strip-shot', el).length; },
+      at: function (el) { return stripView(el).at; },
+      show: showStripShot,
+    },
+    comments: { on: function () { return commentMode; }, set: setCommentMode },
+    left: function () { outline.placed(); readRecast(); },
+    fillRow: fillRow,
+    holdPlace: holdPlace,
+  });
+
+  // Full size (src/full-size.mjs): a question's pictures, a strip's screens or a picture
+  // standing alone over the window.
+  var full = (function fullSizeClient(page) {
+  var JUMP_MS = 900, STEERED_MS = 600, NEAR = 60, AIR = 12;
+  var st = null, bars = null;
+  var place = page.holdPlace(function (ev) { if (st && ev.key !== 'Escape') st.partUntil = 0; });
+
+  function all(sel, from) { return [].slice.call(from.querySelectorAll(sel)); }
+  function isStrip(host) { return host.classList.contains('strip-block'); }
+  /** Whether `host` is a mock or a diagram standing alone: the one picture there is, and the box
+   * that holds it. */
+  function isAlone(host) { return ['html-block', 'mermaid-block'].some(function (c) { return host.classList.contains(c); }); }
+  /** What is open, as the page has it now: null once an amend took it or the last of its pictures. */
+  function hostNow() {
+    var host = page.block(st.id);
+    return host && bodyOf(host) && picturesOf(host).length ? host : null;
+  }
+  function bodyOf(host) { return isAlone(host) ? host : host.querySelector(isStrip(host) ? '.strip-row' : '.ask-pictures'); }
+  function textOf(el) { return el ? el.textContent.replace(/\s+/g, ' ').trim() : ''; }
+
+  /** What there is to look at, in order: `{ name, el }`. */
+  function picturesOf(host) {
+    if (isAlone(host)) return [{ name: textOf(host.querySelector('.card-title')) || 'Picture', el: host }];
+    var strip = isStrip(host);
+    return all(strip ? '.strip-shot' : '.ask-picture', bodyOf(host)).map(function (el, i) {
+      return { name: textOf(el.querySelector(strip ? '.strip-shot-title' : '.ask-picture-name')) || 'Screen ' + (i + 1), el: el };
+    });
+  }
+  function atOf(host) {
+    if (isStrip(host)) return page.strip.at(host);
+    var on = 0;
+    picturesOf(host).forEach(function (p, i) { if (p.el.classList.contains('is-shown')) on = i; });
+    return on;
+  }
+  function inView(host) { return picturesOf(host)[atOf(host)].el; }
+
+  /** The block a picture is, when it is a mock or a diagram; null for text, code, an image and
+   * a question. */
+  function drawnIn(el) {
+    if (isAlone(el)) return el;
+    return el.querySelector('.question-block') ? null : el.querySelector('.html-block, .mermaid-block');
+  }
+  function frameOf(el) { var block = drawnIn(el); return block ? block.querySelector('iframe.html-stage') : null; }
+  /** What scrolls the picture `el`, null for a mock beside a question, which scrolls itself. */
+  function scrollerOf(host, el) { return isStrip(host) ? bodyOf(host) : frameOf(el) ? null : el; }
+
+  /** The parts of the picture `el`: `{ name, top }`, `top` how far under the top of what is in
+   * view each stands. A mock names its own (src/stage-marks.mjs), by its headings where it
+   * marks none; any other picture has the headings of its text. */
+  function partsOf(host, el) {
+    var frame = frameOf(el), scroller = scrollerOf(host, el);
+    if (!frame) {
+      return drawnIn(el) ? [] : all('h1, h2, h3', el).filter(textOf).map(function (h) {
+        return { name: textOf(h), top: h.getBoundingClientRect().top - scroller.getBoundingClientRect().top };
+      });
+    }
+    var said = frame.__cbStageParts || { parts: [] };
+    var of = said.parts.length ? 'parts' : 'headings';
+    var from = scroller ? frame.getBoundingClientRect().top - scroller.getBoundingClientRect().top : -(frame.__cbStageTop || 0);
+    return (said[of] || []).map(function (p, i) { return { name: p.name, top: from + p.top, seen: p.height > 0, of: of, at: i }; })
+      .filter(function (p) { return p.seen; });
+  }
+  /** The part the reader stands in: the last one gone to, until they scroll on their own, and
+   * the first at the very top, however close the second stands to it. */
+  function partAt(host, el, parts) {
+    if (st.part !== null && Date.now() < st.partUntil) return Math.min(st.part, parts.length - 1);
+    var scroller = scrollerOf(host, el), on = 0;
+    if ((scroller ? scroller.scrollTop : frameOf(el).__cbStageTop) > 0) parts.forEach(function (p, i) { if (p.top <= NEAR) on = i; });
+    st.part = on;
+    return on;
+  }
+
+  /** Goes to part `i`, `now` without the way there. */
+  function goToPart(i, now) {
+    var host = hostNow(), el = inView(host), part = partsOf(host, el)[i];
+    if (!part) return;
+    st.part = i;
+    st.moved = true;
+    st.partUntil = Date.now() + JUMP_MS;
+    place.drop();
+    var scroller = scrollerOf(host, el);
+    if (scroller) scroller.scrollTo({ top: scroller.scrollTop + part.top - AIR, behavior: now ? 'instant' : 'smooth' });
+    else page.post(frameOf(el), { type: 'part', of: part.of, at: part.at, now: !!now });
+    drawParts();
+  }
+
+  /** One button per name in `row`, the one at `at` the current one. */
+  function drawRow(row, names, at, attr) {
+    page.fillRow(row, names.length, at, 'true', function (button, i) {
+      if (button.textContent !== names[i]) button.textContent = names[i];
+      button.title = names[i];
+      button.setAttribute(attr, String(i));
+    });
+  }
+
+  function drawParts() {
+    var host = hostNow(), el = inView(host), parts = partsOf(host, el);
+    var many = parts.length > 1;
+    document.body.classList.toggle('fs-has-parts', many);
+    drawRow(bars.querySelector('.fs-parts'), many ? parts.map(function (p) { return p.name; }) : [], many ? partAt(host, el, parts) : -1, 'data-fs-part');
+  }
+
+  function act(name) { return bars.querySelector('[data-fs="' + name + '"]'); }
+
+  function draw() {
+    var host = st && hostNow();
+    if (!host) return;
+    var pictures = picturesOf(host), at = atOf(host), el = pictures[at].el, block = drawnIn(el);
+    var alone = isAlone(host);
+    var title = alone ? '' : textOf(host.querySelector(isStrip(host) ? '.card-title' : '.question-prompt')) || 'The screens';
+    act('back').querySelector('span').textContent = title || 'Back';
+    act('back').setAttribute('aria-label', title ? 'Back to ' + title : 'Back');
+    bars.querySelector('.fs-names').hidden = alone;
+    drawRow(bars.querySelector('.fs-names'), pictures.map(function (p) { return p.name; }), at, 'data-fs-picture');
+    var before = isStrip(host) && el.querySelector('.strip-before');
+    act('before').hidden = !before;
+    if (before) act('before').setAttribute('aria-expanded', before.open ? 'true' : 'false');
+    act('comment').hidden = !page.comments.can();
+    act('comment').setAttribute('aria-pressed', page.comments.on() ? 'true' : 'false');
+    act('download').hidden = !block || !page.download;
+    var option = page.option(el), pick = act('pick');
+    pick.hidden = !option || option.disabled;
+    if (!pick.hidden) {
+      var picked = option.classList.contains('selected');
+      pick.querySelector('span').textContent = (!picked ? 'Pick ' : option.classList.contains('choice-multi') ? 'Unpick ' : 'Picked ') + option.getAttribute('data-choice');
+      pick.disabled = page.comments.on();
+      pick.title = pick.disabled ? 'Comment mode is on, answers locked' : '';
+    }
+    var said = (at + 1) + ' of ' + pictures.length + ': ' + pictures[at].name;
+    if (bars.querySelector('.fs-said').textContent !== said) bars.querySelector('.fs-said').textContent = said;
+    drawParts();
+  }
+
+  /** Puts the picture in view on the whole window, in whatever elements the page has now. */
+  function mount() {
+    var host = hostNow(), body = bodyOf(host), el = inView(host), frame = frameOf(el);
+    all('.fs-on', document).forEach(function (old) { if (old !== body) lower(old); });
+    if (!body.classList.contains('fs-on')) {
+      if (isStrip(host)) host.style.minHeight = host.getBoundingClientRect().height + 'px';
+      if (isAlone(host)) keepSpot(host);
+      body.classList.add('fs-on');
+      body.classList.toggle('fs-alone', isAlone(host));
+      body.setAttribute('popover', 'manual');
+      if (body.showPopover) body.showPopover();
+      body.addEventListener('scroll', placed, true);
+    }
+    var zoom = bars.querySelector('.fs-zoom'), block = drawnIn(el);
+    var controls = page.diagram(block && block.querySelector('pre.mermaid svg') ? block : null);
+    if (controls && controls.parentElement !== zoom) zoom.appendChild(controls);
+    if (frame) page.post(frame, { type: 'full', on: true });
+  }
+  // What stands where a picture standing alone stood, so nothing under it moves: a mock that
+  // slid into the window would lay itself out and say so.
+  var spot = null;
+  function keepSpot(host) {
+    // An amend put another element where the one it stood in for was.
+    if (spot) spot.remove();
+    spot = document.createElement('div');
+    spot.style.height = host.getBoundingClientRect().height + 'px';
+    spot.style.margin = window.getComputedStyle ? window.getComputedStyle(host).margin || '' : '';
+    host.parentElement.insertBefore(spot, host);
+  }
+  function lower(body) {
+    if (spot) { spot.remove(); spot = null; }
+    body.removeEventListener('scroll', placed, true);
+    body.classList.remove('fs-on');
+    body.classList.remove('fs-alone');
+    body.removeAttribute('popover');
+    if (body.parentElement) body.parentElement.style.minHeight = '';
+  }
+
+  // The keys are heard wherever the focus is: a mock hands over the ones pressed in it. The
+  // picture has it, so Space and Page Down scroll it.
+  function focusPicture() {
+    var host = hostNow(), el = inView(host), frame = frameOf(el);
+    var to = frame && page.wired(frame) ? frame : scrollerOf(host, el) || el;
+    if (to !== frame && !to.hasAttribute('tabindex')) to.setAttribute('tabindex', '-1');
+    to.focus({ preventScroll: true });
+  }
+
+  /** How far into the screen `el` the point `y` of the window is, 0 to 1. */
+  function share(el, y) {
+    var box = el.getBoundingClientRect();
+    return box.height > 0 ? Math.max(0, Math.min(1, (y - box.top) / box.height)) : 0;
+  }
+
+  function see(i) {
+    var host = hostNow(), pictures = picturesOf(host);
+    if (i === atOf(host) || !pictures[i]) return;
+    place.drop();
+    st.part = null;
+    if (page.download) page.download(act('download'), null);
+    if (isStrip(host)) { page.strip.show(host, i); bodyOf(host).scrollTop = 0; } else page.see(host, pictures[i].el);
+    mount();
+    draw();
+  }
+
+  function open(host, btn, el) {
+    if (st || page.blocked() || !bodyOf(host) || !picturesOf(host).length) return;
+    var strip = isStrip(host), shot = inView(host);
+    var share0 = strip ? share(shot, page.strip.clear(host)) : 0;
+    st = { id: host.getAttribute('data-block-id'), round: page.round(), y: window.pageYOffset || 0, btn: strip ? null : btn,
+      part: null, partUntil: 0, pickFrom: 0, shot: strip ? atOf(host) : 0, moved: false };
+    bars = document.createElement('div');
+    bars.className = 'fs-bars';
+    bars.innerHTML = page.bars;
+    bars.addEventListener('click', onBars);
+    document.body.appendChild(bars);
+    document.body.classList.add('full-size');
+    document.body.classList.toggle('fs-lone', isAlone(host));
+    mount();
+    draw();
+    focusPicture();
+    page.placed(host);
+    if (!strip) return;
+    var body = bodyOf(host), before = el && el.closest('.strip-before');
+    // A strip's screens take another height when their width changes, a moment later.
+    place.hold(function () {
+      body.scrollTop = before ? body.scrollTop + before.getBoundingClientRect().top - body.getBoundingClientRect().top - AIR
+        : share0 * shot.getBoundingClientRect().height;
+    });
+  }
+
+  function leave() {
+    var was = st, host = hostNow();
+    // Left on the way to a part, the picture comes back at that part and not halfway.
+    if (host && st.part !== null && Date.now() < st.partUntil) goToPart(st.part, true);
+    var strip = !!host && isStrip(host), shot = strip ? inView(host) : null;
+    var body = host && bodyOf(host);
+    var depth = strip ? share(shot, body.getBoundingClientRect().top) : 0;
+    var frame = host && inView(host) ? frameOf(inView(host)) : null;
+    page.diagram(null);
+    st = null;
+    place.drop();
+    bars.remove();
+    bars = null;
+    document.body.classList.remove('full-size');
+    document.body.classList.remove('fs-has-parts');
+    document.body.classList.remove('fs-lone');
+    all('.fs-on', document).forEach(lower);
+    if (host) all('iframe.html-stage', body).forEach(function (f) { page.post(f, { type: 'full', on: false }); });
+    if (frame) page.post(frame, { type: 'height' });
+    page.left();
+    if (page.round() !== was.round) return;
+    if (host) page.placed(host);
+    var back = strip && (was.moved || atOf(host) !== was.shot);
+    place.hold(function () {
+      if (typeof window.scrollTo !== 'function') return;
+      var y = was.y;
+      if (back) {
+        var box = shot.getBoundingClientRect();
+        y = (window.pageYOffset || 0) + box.top + depth * box.height - page.strip.clear(host);
+      }
+      if (Math.abs((window.pageYOffset || 0) - y) >= 1) window.scrollTo({ top: Math.max(0, y), left: 0, behavior: 'instant' });
+    });
+    var to = host && (strip ? host : host.querySelector('.ask-full, .pull-out'));
+    if (to) to.focus({ preventScroll: true });
+  }
+
+  function press(key) {
+    var host = hostNow(), count = picturesOf(host).length;
+    if (key === 'Escape') { leave(); return true; }
+    if (key === 'ArrowLeft' || key === 'ArrowRight') {
+      see((atOf(host) + (key === 'ArrowLeft' ? count - 1 : 1)) % count);
+      focusPicture();
+      return true;
+    }
+    if (key !== 'ArrowUp' && key !== 'ArrowDown') return false;
+    var parts = partsOf(host, inView(host));
+    if (parts.length < 2) return false;
+    goToPart(Math.max(0, Math.min(parts.length - 1, (st.part || 0) + (key === 'ArrowUp' ? -1 : 1))));
+    return true;
+  }
+
+  function onBars(ev) {
+    var button = ev.target && ev.target.closest ? ev.target.closest('button') : null;
+    if (!button || button.disabled) return;
+    var host = hostNow(), el = inView(host), name = button.getAttribute('data-fs');
+    if (button.hasAttribute('data-fs-picture')) see(Number(button.getAttribute('data-fs-picture')));
+    else if (button.hasAttribute('data-fs-part')) goToPart(Number(button.getAttribute('data-fs-part')));
+    else if (name === 'back') { leave(); return; }
+    else if (name === 'pick' && Date.now() < st.pickFrom) return;
+    else if (name === 'pick') { page.pick(page.option(el)); leave(); return; }
+    else if (name === 'comment') page.comments.set(!page.comments.on());
+    else if (name === 'download') { if (page.download) page.download(button, drawnIn(el)); return; }
+    else if (name === 'before') {
+      var before = el.querySelector('.strip-before'), body = bodyOf(host);
+      before.open = !before.open;
+      st.moved = true;
+      place.hold(function () { body.scrollTop = before.open ? body.scrollTop + before.getBoundingClientRect().top - body.getBoundingClientRect().top - AIR : 0; });
+      draw();
+    } else return;
+    // A press from the keyboard leaves the focus on the button it was made on.
+    if (ev.detail !== 0) focusPicture();
+  }
+
+  function placed(ev) {
+    if (!st) return;
+    if (ev && !place.on()) st.moved = true;
+    drawParts();
+  }
+
+  function refresh() {
+    if (!st) return;
+    var host = hostNow();
+    if (page.round() !== st.round || !host) { leave(); return; }
+    mount();
+    draw();
+    // A push that replaced the picture took the focus with it.
+    if (document.activeElement === document.body) focusPicture();
+  }
+
+  // A mock's own script can send a key too, as the pointer comes down on Pick: that press must
+  // not pick the picture the key brought in.
+  window.addEventListener('cb-stage-key', function (ev) {
+    if (!st) return;
+    if (ev.detail.key === 'ArrowLeft' || ev.detail.key === 'ArrowRight') st.pickFrom = Date.now() + STEERED_MS;
+    press(ev.detail.key);
+  });
+  // Heard from a fresh document too, which has yet to be told it is at full size.
+  window.addEventListener('cb-stage-parts', function (ev) {
+    if (!st || frameOf(inView(hostNow())) !== ev.detail.frame) return;
+    page.post(ev.detail.frame, { type: 'full', on: true });
+    drawParts();
+  });
+
+  return {
+    on: function () { return !!st; },
+    leave: function () { if (st) leave(); },
+    open: open, refresh: refresh, draw: draw, placed: placed,
+    key: function (ev) {
+      if (!st) return false;
+      if (ev.metaKey || ev.ctrlKey || ev.altKey || ev.shiftKey) return true;
+      var at = ev.target;
+      var typing = at && at.closest && at.closest('input, textarea, select, [contenteditable]');
+      if ((!typing || ev.key === 'Escape') && press(ev.key)) ev.preventDefault();
+      return true;
+    },
+  };
+})({
+    bars: "<div class=\"fs-bar\" role=\"toolbar\" aria-label=\"Full size\">\n  <button type=\"button\" class=\"fs-back\" data-fs=\"back\" title=\"Back (Esc)\"><svg viewBox=\"0 0 24 24\" width=\"17\" height=\"17\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M14.5 6l-6 6 6 6\"/></svg><span></span></button>\n  <nav class=\"fs-names\" aria-label=\"Pictures\"></nav>\n  <span class=\"fs-tools\"><span class=\"fs-zoom\"></span><button type=\"button\" class=\"fs-tool\" data-fs=\"before\" aria-label=\"Before\" title=\"Before\" aria-expanded=\"false\"><svg viewBox=\"0 0 24 24\" width=\"17\" height=\"17\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M4.5 12a7.5 7.5 0 1 0 2.4-5.5M4.5 4v4.5H9\"/></svg><span>Before</span></button><button type=\"button\" class=\"fs-tool\" data-fs=\"comment\" aria-label=\"Comment\" title=\"Comment\" aria-pressed=\"false\"><svg viewBox=\"0 0 24 24\" width=\"17\" height=\"17\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z\"/></svg><span>Comment</span></button><button type=\"button\" class=\"fs-tool\" data-fs=\"download\" aria-label=\"Download\" title=\"Download\"><svg viewBox=\"0 0 24 24\" width=\"17\" height=\"17\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 4v11M7 10.5l5 5 5-5M5 20h14\"/></svg><span>Download</span></button></span>\n  <button type=\"button\" class=\"fs-pick\" data-fs=\"pick\"><svg viewBox=\"0 0 24 24\" width=\"17\" height=\"17\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M5 12.5l4.5 4.5L19 7.5\"/></svg><span></span></button>\n</div>\n<nav class=\"fs-parts\" aria-label=\"Parts of this picture\"></nav>\n<p class=\"fs-said\" role=\"status\"></p>",
+    round: function () { return currentRound; },
+    block: function (id) { return drawnBlock(id, roundSectionEl(currentRound)); },
+    blocked: function () { return show.on(); },
+    see: function (question, picture) { askPage.see(question, picture); },
+    strip: {
+      at: function (el) { return stripView(el).at; },
+      show: showStripShot,
+      clear: clearOver,
+    },
+    post: postToStage,
+    wired: isWiredStage,
+    diagram: diagramAtFullSize,
+    comments: {
+      can: function () {
+        var cls = document.body.classList;
+        return !readonly && !cls.contains('sent-page') && !cls.contains('round-uncommentable');
+      },
+      on: function () { return commentMode; },
+      set: setCommentMode,
+    },
+    option: optionOfPicture,
+    pick: function (btn) { if (btn.classList.contains('choice-variant')) selectVariant(btn); else if (btn.classList.contains('choice-multi')) toggleMulti(btn); else selectSingle(btn); },
+    download: readonly ? null : function (btn, block) {
+      if (!block) { sayByDownload(btn, null); return; }
+      var diagram = block.querySelector('pre.mermaid');
+      lensDownload(btn, block, diagram || block.querySelector('.stage-wrap'), diagram ? 'diagram' : 'mock', block.getAttribute('data-block-id'));
+    },
+    placed: function (host) {
+      fillHeldStages();
+      groundStripBars();
+      qsa('.html-stage', host).forEach(tellStageFit);
+      qsa('.html-stage', host).forEach(relocateStagePins);
+      qsa('.mermaid-block', host).forEach(function (section) {
+        var layer = section.querySelector('.pin-layer');
+        if (layer) renderMermaidPins(section.getAttribute('data-block-id'), section.querySelector('pre.mermaid svg'), layer, section);
+      });
+    },
+    left: readRecast,
+    fillRow: fillRow,
+    holdPlace: holdPlace,
   });
 
   // --- wiring, factored so it can run once at hydrate (root = document) and again
@@ -4522,28 +5382,8 @@
   qsa('.strip-block', root).forEach(markStripViewing);
 
   qsa('.choice-single', root).forEach(function (btn) {
-    var qid = btn.getAttribute('data-question-id');
-    var choice = btn.getAttribute('data-choice');
-    if (selections[qid] === choice) btn.classList.add('selected');
-    btn.addEventListener('click', function () {
-      // commentMode: the generic click-to-anchor listener (below) owns
-      // this click instead -- see its own comment for why every ordinary widget
-      // handler stands down rather than firing alongside it. The Notice is
-      // what tells the reviewer why (raised by this exact blocked click,
-      // never by the toggle turning on) -- readonly stays silent, since a
-      // historical option is a native disabled <button> there and this
-      // handler never runs for a real click on one at all.
-      if (readonly || commentMode) {
-        if (commentMode && !readonly) raiseLockedNotice();
-        return;
-      }
-      selections[qid] = choice;
-      qsa('.choice-single[data-question-id="' + qid + '"]').forEach(function (b) {
-        b.classList.toggle('selected', b === btn);
-      });
-      updateQuestionsLeftPill();
-      reportActivity(btn);
-    });
+    if (selections[btn.getAttribute('data-question-id')] === btn.getAttribute('data-choice')) btn.classList.add('selected');
+    btn.addEventListener('click', function () { selectSingle(btn); });
   });
 
   qsa('.choice-multi', root).forEach(function (btn) {
@@ -4551,20 +5391,7 @@
     var choice = btn.getAttribute('data-choice');
     if (!Array.isArray(selections[qid])) selections[qid] = [];
     if (selections[qid].indexOf(choice) !== -1) btn.classList.add('selected');
-    btn.addEventListener('click', function () {
-      // Same guard, same Notice -- see the .choice-single wiring just above.
-      if (readonly || commentMode) {
-        if (commentMode && !readonly) raiseLockedNotice();
-        return;
-      }
-      var arr = Array.isArray(selections[qid]) ? selections[qid].slice() : [];
-      var idx = arr.indexOf(choice);
-      if (idx === -1) arr.push(choice); else arr.splice(idx, 1);
-      selections[qid] = arr;
-      btn.classList.toggle('selected', idx === -1);
-      updateQuestionsLeftPill();
-      reportActivity(btn);
-    });
+    btn.addEventListener('click', function () { toggleMulti(btn); });
   });
 
   // --- choose-between-rendered-variants: each option is a fully rendered content
@@ -4593,6 +5420,8 @@
     var choice = card.getAttribute('data-choice');
     if (selections[qid] === choice) card.classList.add('selected');
     card.addEventListener('click', function (ev) {
+      // Its picture is over the window (src/full-size.mjs), where Pick alone picks.
+      if (full.on()) return;
       // A click landing on interactive chrome nested inside this option's OWN
       // rendered block (its comment button/form, a nested defer button, an
       // inline markdown anchor button, an existing comment-list entry, ...)
@@ -4627,9 +5456,11 @@
 
   qsa('textarea[data-answer-for]', root).forEach(function (ta) {
     var qid = ta.getAttribute('data-answer-for');
+    if (typeof selections[qid] === 'string') ta.value = selections[qid];
     ta.addEventListener('input', function () {
       if (readonly) return;
       selections[qid] = ta.value;
+      drafts.keep('pick', qid, ta.value);
       updateQuestionsLeftPill();
       reportActivity(ta);
     });
@@ -4658,10 +5489,23 @@
   }
 
   function settleRank(list) {
-    selections[list.getAttribute('data-question-id')] = rankOrder(list);
+    var qid = list.getAttribute('data-question-id');
+    selections[qid] = rankOrder(list);
+    drafts.keep('pick', qid, selections[qid]);
     renumberRankList(list);
     updateQuestionsLeftPill();
     reportActivity(list);
+  }
+
+  /** Puts the rows in the order the reviewer left them in, where the list was drawn in
+   * another: a reload and a push both draw the options' own. */
+  function orderRank(list, order) {
+    var items = qsa('li', list);
+    var shown = rankOrder(list);
+    if (order.length !== shown.length || order.every(function (choice, i) { return choice === shown[i]; })) return;
+    if (!order.every(function (choice) { return shown.indexOf(choice) !== -1; })) return;
+    order.forEach(function (choice) { list.insertBefore(items[shown.indexOf(choice)], null); });
+    renumberRankList(list);
   }
 
   // The neighbour is what moves past the pressed row: a row taken out of the
@@ -4683,7 +5527,8 @@
 
   qsa('.rank-list', root).forEach(function (list) {
     var qid = list.getAttribute('data-question-id');
-    if (!Array.isArray(selections[qid])) selections[qid] = rankOrder(list);
+    if (Array.isArray(selections[qid])) orderRank(list, selections[qid]);
+    else selections[qid] = rankOrder(list);
     var dragging = null;
     list.addEventListener('dragstart', function (ev) {
       if (readonly || commentMode || ev.target.tagName !== 'LI') {
@@ -4733,6 +5578,7 @@
     ta.addEventListener('input', function () {
       if (readonly) return;
       notes[qid] = ta.value;
+      drafts.keep('note', qid, ta.value);
       reportActivity(ta);
     });
   });
@@ -4753,6 +5599,7 @@
       }
       deferred[qid] = !deferred[qid];
       btn.classList.toggle('active', !!deferred[qid]);
+      drafts.keep('defer', qid, deferred[qid]);
       updateQuestionsLeftPill();
       reportActivity(btn);
     });
@@ -4780,6 +5627,16 @@
   });
 
   qsa('.comment-form', root).forEach(function (form) {
+    var field = form.querySelector('input[type=text]');
+    var draft = formDrafts[form.getAttribute('data-block-id')];
+    if (draft && field && !field.disabled) {
+      var queued = pendingComments.some(function (c) { return c.id === draft.editing; });
+      field.value = draft.text;
+      aimCommentForm(form, qsa('.comment-target', root).find(function (el) {
+        return el.id === 'comment-target-' + form.getAttribute('data-block-id');
+      }), Object.assign({}, draft, { editing: queued ? draft.editing : null }));
+    }
+    if (field) field.addEventListener('input', function () { if (!readonly) keepCommentForm(form); });
     form.addEventListener('submit', function addComment(ev) {
       if (ev) ev.preventDefault();
       if (readonly) return;
@@ -4789,6 +5646,8 @@
       if (afterImageReads('comment:' + blockId, function () { addComment(null); })) return;
       // An image says something on its own: a comment needs words or an image.
       if (!text && !draftImages['comment:' + blockId]) return;
+      var waiting = waitingImages['comment:' + blockId];
+      delete waitingImages['comment:' + blockId];
       var anchorKind = form.getAttribute('data-anchor-kind') || 'block';
       var anchorRef = form.getAttribute('data-anchor-ref') || '';
       var anchorLabel = form.getAttribute('data-anchor-label') || '';
@@ -4820,11 +5679,13 @@
       // was refilled with the entry's own when it reopened (openCommentForm).
       var images = takeDraftImages('comment:' + blockId);
       if (editing) {
-        editing.anchor = anchor;
-        editing.text = text;
-        editing.images = images;
+        // A new entry, so a Send in flight with the old words does not take the new ones off the queue.
+        // A picture that has not come back was never shown in the box, so nobody took it off.
+        pendingComments = pendingComments.map(function (c) {
+          return c === editing ? Object.assign({}, c, { anchor: anchor, text: text, images: images, waiting: waiting || c.waiting, elsewhere: undefined }) : c;
+        });
       } else {
-        pendingComments.push({ id: nextPendingId++, blockId: blockId, anchor: anchor, text: text, images: images });
+        pendingComments.push({ id: nextPendingId++, blockId: blockId, anchor: anchor, text: text, images: images, waiting: waiting });
       }
       reportActivity(form);
       // The whole layer is re-rendered rather than one pin appended, so the
@@ -4852,6 +5713,7 @@
       input.value = '';
       form.removeAttribute('data-editing-id');
       form.classList.remove('open');
+      keepCommentForm(form);
       var targetEl = document.querySelector('div#comment-target-' + blockId);
       if (targetEl) targetEl.classList.remove('open');
     });
@@ -4935,17 +5797,19 @@
   // The copy is the round's own markup with every control and pin taken out, its
   // answers written as text, its images inlined as data: URLs and its stages
   // script-free: each mock is its srcdoc with every script removed, in a frame
-  // sandboxed with no allow-scripts, as tall as the stage last reported itself.
-  // The file's own policy admits no script at all. Its diagrams are drawn again
-  // in the light palette, since a file is printed.
+  // sandboxed with no allow-scripts, as tall as the stage last reported itself,
+  // its diagrams drawn in it first. A named round's stage is written into the file
+  // itself, its graphs drawn every way its page draws them (kitStage). The file's
+  // own policy admits no script at all. It opens in the theme the page is read in;
+  // paper is light, so out of a dark page each diagram is drawn for both.
   //
   // A mock saved alone, from its Pull-out or as the one mock of a round drawn
   // full page, is the mock's own page instead (downloadMock): its source as its
   // stage holds it, its scripts kept, under a policy that admits no file on the
   // reader's disk, with the diagram library's text written in where the mock
   // draws a diagram.
-  var EXPORT_CSS = "\nbody.round-export { min-height: 0; padding: 40px 24px; background: var(--bg); -webkit-print-color-adjust: exact; print-color-adjust: exact; }\nbody.round-export::before { display: none; }\n.export-doc { max-width: 1065px; margin: 0 auto; }\n.export-head { padding-bottom: 20px; border-bottom: 1px solid var(--hairline-2); margin-bottom: 28px; }\n.export-from { font-size: 11px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); margin-bottom: 10px; }\n.export-title { font-size: 22px; font-weight: 650; margin: 0 0 6px; letter-spacing: -0.01em; }\n.export-meta { font-size: 13px; color: var(--muted); display: flex; gap: 14px; flex-wrap: wrap; }\n.export-meta b { color: var(--ink-2); font-weight: 600; }\n.export-section { font-size: 15px; font-weight: 650; margin: 36px 0 14px; display: flex; align-items: center; gap: 10px; break-after: avoid; }\n.export-section::after { content: \"\"; flex: 1; height: 1px; background: var(--hairline-2); }\n.export-decisions { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 13px;\n  background: var(--panel); border: 1px solid var(--hairline); border-radius: var(--r-card); overflow: hidden; }\n.export-decisions th, .export-decisions td { text-align: left; vertical-align: top; padding: 12px 16px; border-bottom: 1px solid var(--hairline); overflow-wrap: anywhere; }\n.export-decisions tr:last-child td { border-bottom: none; }\n.export-decisions th { background: var(--panel-2); font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }\n.export-decisions th:first-child { width: 40%; }\n.export-q { color: var(--ink-2); }\n.export-pick { font-weight: 650; color: var(--ink); white-space: pre-wrap; }\n.export-note { color: var(--muted); font-style: italic; white-space: pre-wrap; }\n.export-empty { color: var(--muted); }\n.export-round { gap: 16px; }\n.export-round .round-history .block, .export-round .block { background: var(--panel); }\n.export-round .folded > .fold-body { max-height: none; overflow: visible; -webkit-mask-image: none; mask-image: none; }\n.export-round .card-choice { cursor: default; opacity: 1; }\n.export-round .opt-check { display: none; }\n.export-round .card-choice.selected, .export-round .variant-card.selected { border-color: var(--good); background: var(--good-soft); box-shadow: inset 3px 0 0 var(--good); }\n.export-round .card-choice.selected .opt-label::before, .export-round .variant-card.selected .opt-label::before { content: \"\\2713  \"; color: var(--good); }\n.export-unsent-note { margin: 0 0 24px; padding: 10px 14px; font-size: 13.5px; color: var(--ink); background: var(--panel-2);\n  border: 1.5px solid var(--ink-2); border-radius: var(--r-md); }\n.export-unsent .card-choice.selected, .export-unsent .variant-card.selected { border: 1px dashed var(--ink-2); background: var(--panel-2); box-shadow: none; }\n.export-unsent .card-choice.selected .opt-label::before, .export-unsent .variant-card.selected .opt-label::before { color: var(--ink-2); }\n.export-unsent .card-choice.selected .opt-label::after, .export-unsent .variant-card.selected .opt-label::after { content: \" \\00b7  picked, unsent\"; white-space: pre;\n  font-weight: 500; color: var(--muted); }\n.export-unsent .answer-status[data-status] { background: var(--panel-2); color: var(--muted); }\n.export-unsent .answer-status[data-status]::after { content: \", unsent\"; }\n.export-round .export-text { white-space: pre-wrap; font-size: 13px; color: var(--ink); background: var(--panel-2); border: 1px solid var(--hairline);\n  border-radius: var(--r-md); padding: 12px 14px; }\n.export-round .export-note-box { font-size: 12.5px; color: var(--ink-2); background: var(--accent-soft); border: 1px solid var(--hairline);\n  border-radius: var(--r-sm); padding: 8px 12px; white-space: pre-wrap; }\n.export-round .export-note-tag { display: block; font-weight: 650; font-size: 10.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin-bottom: 3px; }\n.export-round .html-stage { max-height: none; }\n.export-round .export-missing { color: var(--muted); font-style: italic; font-size: 12.5px; }\n.export-round .comment-list { display: block; }\n@media print {\n  body.round-export { padding: 0; background: #fff; }\n  .export-unsent-note { break-after: avoid; }\n  .export-round .block { box-shadow: none; }\n  .export-round .block, .export-round .question-block, .export-round .card-choice, .export-round .variant-card,\n  .export-round .stage-wrap, .export-round pre.mermaid, .export-round .comment-item, .export-decisions tr,\n  .export-round p, .export-round li, .export-round tr, .export-round .export-text, .export-round .export-note-box { break-inside: avoid; }\n  .export-round .card-head, .export-round .question-prompt { break-after: avoid; }\n  .export-round pre.mermaid svg { max-height: 960px; }\n  .export-round pre:not(.mermaid) { height: auto !important; max-height: none; overflow: visible; white-space: pre-wrap; overflow-wrap: anywhere; }\n  .export-round .stage-wrap { container-type: inline-size; }\n  .export-round .export-frame { break-inside: avoid; }\n  @supports (width: 1cqw) and (rotate: atan2(1px, 1px)) {\n    .export-round .export-fit { --export-fit: min(var(--export-scale), tan(atan2(100cqw, var(--export-w))));\n      height: calc(var(--export-h) * var(--export-fit)); overflow: hidden; }\n    .export-round .export-fit > iframe.html-stage { width: var(--export-w); max-width: none;\n      transform: scale(var(--export-fit)); transform-origin: 0 0; }\n  }\n}\n";
-  var EXPORT_MERMAID_VARS = {"darkMode":false,"background":"transparent","fontFamily":"Inter, -apple-system, BlinkMacSystemFont, system-ui, sans-serif","fontSize":"13px","primaryColor":"#f5f6fb","primaryTextColor":"#171c2a","primaryBorderColor":"#3251c9","secondaryColor":"#e2e6f0","tertiaryColor":"#ffffff","lineColor":"#515c76","textColor":"#3c4459","mainBkg":"#f5f6fb","nodeBorder":"#3251c9","clusterBkg":"rgba(50, 81, 201, 0.06)","clusterBorder":"rgba(0, 0, 0, 0.18)","edgeLabelBackground":"#ffffff"};
+  var EXPORT_CSS = "\nbody.round-export { min-height: 0; padding: 40px 24px; background: var(--bg); -webkit-print-color-adjust: exact; print-color-adjust: exact; }\nbody.round-export::before { display: none; }\n.export-doc { max-width: 1065px; margin: 0 auto; }\n.export-head { padding-bottom: 20px; border-bottom: 1px solid var(--hairline-2); margin-bottom: 28px; }\n.export-from { font-size: 11px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); margin-bottom: 10px; }\n.export-title { font-size: 22px; font-weight: 650; margin: 0 0 6px; letter-spacing: -0.01em; }\n.export-meta { font-size: 13px; color: var(--muted); display: flex; gap: 14px; flex-wrap: wrap; }\n.export-meta b { color: var(--ink-2); font-weight: 600; }\n.export-section { font-size: 15px; font-weight: 650; margin: 36px 0 14px; display: flex; align-items: center; gap: 10px; break-after: avoid; }\n.export-section::after { content: \"\"; flex: 1; height: 1px; background: var(--hairline-2); }\n.export-decisions { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 13px;\n  background: var(--panel); border: 1px solid var(--hairline); border-radius: var(--r-card); overflow: hidden; }\n.export-decisions th, .export-decisions td { text-align: left; vertical-align: top; padding: 12px 16px; border-bottom: 1px solid var(--hairline); overflow-wrap: anywhere; }\n.export-decisions tr:last-child td { border-bottom: none; }\n.export-decisions th { background: var(--panel-2); font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }\n.export-decisions th:first-child { width: 40%; }\n.export-q { color: var(--ink-2); }\n.export-pick { font-weight: 650; color: var(--ink); white-space: pre-wrap; }\n.export-note { color: var(--muted); font-style: italic; white-space: pre-wrap; }\n.export-empty { color: var(--muted); }\n.export-round { gap: 16px; }\n.export-round .round-history .block, .export-round .block { background: var(--panel); }\n.export-round .folded > .fold-body { max-height: none; overflow: visible; -webkit-mask-image: none; mask-image: none; }\n.export-round .card-choice { cursor: default; opacity: 1; }\n.export-round .opt-check { display: none; }\n.export-round .card-choice.selected, .export-round .variant-card.selected { border-color: var(--good); background: var(--good-soft); box-shadow: inset 3px 0 0 var(--good); }\n.export-round .card-choice.selected .opt-label::before, .export-round .variant-card.selected .opt-label::before { content: \"\\2713  \"; color: var(--good); }\n.export-unsent-note { margin: 0 0 24px; padding: 10px 14px; font-size: 13.5px; color: var(--ink); background: var(--panel-2);\n  border: 1.5px solid var(--ink-2); border-radius: var(--r-md); }\n.export-unsent .card-choice.selected, .export-unsent .variant-card.selected { border: 1px dashed var(--ink-2); background: var(--panel-2); box-shadow: none; }\n.export-unsent .card-choice.selected .opt-label::before, .export-unsent .variant-card.selected .opt-label::before { color: var(--ink-2); }\n.export-unsent .card-choice.selected .opt-label::after, .export-unsent .variant-card.selected .opt-label::after { content: \" \\00b7  picked, unsent\"; white-space: pre;\n  font-weight: 500; color: var(--muted); }\n.export-unsent .answer-status[data-status] { background: var(--panel-2); color: var(--muted); }\n.export-unsent .answer-status[data-status]::after { content: \", unsent\"; }\n.export-round .export-text { white-space: pre-wrap; font-size: 13px; color: var(--ink); background: var(--panel-2); border: 1px solid var(--hairline);\n  border-radius: var(--r-md); padding: 12px 14px; }\n.export-round .export-note-box { font-size: 12.5px; color: var(--ink-2); background: var(--accent-soft); border: 1px solid var(--hairline);\n  border-radius: var(--r-sm); padding: 8px 12px; white-space: pre-wrap; }\n.export-round .export-note-tag { display: block; font-weight: 650; font-size: 10.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin-bottom: 3px; }\n.export-round .html-stage { max-height: none; }\n.export-round .export-missing { color: var(--muted); font-style: italic; font-size: 12.5px; }\n.export-round .comment-list { display: block; }\n.export-round .ask-question .options, .export-round .ask-question .rank-list, .export-round .ask-question .export-text { margin-top: var(--space-3); }\n.export-round .note-field { margin-top: var(--space-3); }\n.export-round pre:not(.mermaid) { height: auto !important; max-height: none; resize: none; }\n.on-paper { display: none; }\nbody.round-export:has(.export-named)::before { display: block; }\n.export-named { max-width: 1100px; }\n.export-named .export-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; margin: 0 0 8px; padding: 0 0 12px; font-size: 13px; }\n.export-named .export-from { margin: 0; }\n.export-named .export-title { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: 0; color: var(--ink-2); }\n.export-round.round-named { margin-inline: 0; gap: 0; }\n.export-round.round-named .block { background: none; }\n/* a stage's own rules cannot reach this far out, so what it draws stays inside its place */\n.export-named .stage-wrap:has(> .kit-page) { contain: layout; overflow: clip; }\n@media (max-width: 620px) { body.round-export { padding: 24px 16px; } body.round-export:has(.export-named) { padding-inline: 0; } .export-named > :not(.export-round) { margin-inline: 20px; } }\n@media print {\n:root[data-theme=\"dark\"] {\n  color-scheme: light;\n  --bg: #eef1f7;\n  --bg-tint: #f7f9fc;\n  --panel: #ffffff;\n  --panel-2: #f5f6fb;\n  --panel-3: #e2e6f0;\n  --scrollbar-hover: #c9d0e2;\n  --history-bg: rgba(255, 255, 255, 0.55);\n  --stage-bg: #e6e8ee;\n  --bg-fade-0: rgba(238, 241, 247, 0);\n  --ink: #171c2a;\n  --ink-2: #3c4459;\n  --muted: #515c76;\n  --code-ink: #3a4c78;\n  --code-keyword: #7a3fd6;\n  --code-string: #1a7a3d;\n  --code-function: #0d6f96;\n  --code-number: #a15a00;\n  --code-comment: #5b6479;\n  --code-base: #3a4c78;\n  --hairline: rgba(0, 0, 0, 0.1);\n  --hairline-2: rgba(0, 0, 0, 0.18);\n  --accent: #3251c9;\n  --accent-hi: #2a46b8;\n  --accent-soft: rgba(50, 81, 201, 0.13);\n  --accent-glow: rgba(50, 81, 201, 0.06);\n  --accent-underline: rgba(50, 81, 201, 0.4);\n  --accent-select: rgba(50, 81, 201, 0.3);\n  --accent-ink: #f5f8ff;\n  --good: #007530;\n  --diff-add-fill: rgba(0, 117, 48, 0.12);\n  --good-soft: rgba(0, 117, 48, 0.08);\n  --warning: #805300;\n  --shade: rgba(4, 7, 12, 0.55);\n  --warning-soft: rgba(128, 83, 0, 0.12);\n  --warning-ink: #7a4a00;\n  --warning-border: rgba(128, 83, 0, 0.35);\n  --warning-border-strong: rgba(128, 83, 0, 0.45);\n  --warning-ring: rgba(128, 83, 0, 0.5);\n  --warning-fade: rgba(128, 83, 0, 0);\n  --go: #0b6a90;\n  --go-soft: rgba(13, 111, 150, 0.12);\n  --go-glow: rgba(13, 111, 150, 0.16);\n  --land: #6539c4;\n  --land-soft: rgba(105, 65, 198, 0.11);\n  --land-glow: rgba(105, 65, 198, 0.15);\n  --ask: #f1bb4f;\n  --ask-ink: #2b1d00;\n  --critical: #b81b1b;\n  --critical-soft: rgba(184, 27, 27, 0.08);\n  --critical-border: rgba(184, 27, 27, 0.25);\n  --diff-del-fill: rgba(184, 27, 27, 0.12);\n  --shadow-1: 0 1px 2px rgba(16, 24, 40, 0.06);\n  --shadow-2: 0 6px 20px -6px rgba(16, 24, 40, 0.12);\n  --ring: 0 0 0 3px rgba(50, 81, 201, 0.28);\n}\n  .on-screen { display: none; }\n  .on-paper { display: block; }\n  body.round-export::before, body.round-export:has(.export-named)::before { display: none; }\n  .export-round details::details-content { display: block; content-visibility: visible; height: auto; }\n  body.round-export { padding: 0; background: #fff; }\n  .export-unsent-note { break-after: avoid; }\n  .export-round .block { box-shadow: none; }\n  .export-round .block, .export-round .question-block, .export-round .card-choice, .export-round .opt-code, .export-round .variant-card,\n  .export-round .stage-wrap, .export-round pre.mermaid, .export-round .comment-item, .export-decisions tr,\n  .export-round p, .export-round li, .export-round tr, .export-round .export-text, .export-round .export-note-box { break-inside: avoid; }\n  .export-named .block:has(> .stage-wrap > .kit-page), .export-named .stage-wrap:has(> .kit-page) { break-inside: auto; }\n  .export-round .card-head, .export-round .question-prompt, .export-round .card-choice:has(+ .opt-code), .export-round .ask-picture-name { break-after: avoid; }\n  .export-round pre.mermaid svg { max-height: 960px; }\n  .export-round pre:not(.mermaid) { height: auto !important; max-height: none; overflow: visible; white-space: pre-wrap; overflow-wrap: anywhere; }\n  .export-round .stage-wrap { container-type: inline-size; }\n  .export-round .export-frame { break-inside: avoid; }\n  @supports (width: 1cqw) and (rotate: atan2(1px, 1px)) {\n    .export-round .export-fit { --export-fit: min(var(--export-scale), tan(atan2(100cqw, var(--export-w))));\n      height: calc(var(--export-h) * var(--export-fit)); overflow: hidden; }\n    .export-round .export-fit > iframe.html-stage { width: var(--export-w); max-width: none;\n      transform: scale(var(--export-fit)); transform-origin: 0 0; }\n  }\n}\n";
+  var EXPORT_MERMAID_VARS = {"light":{"darkMode":false,"background":"transparent","fontFamily":"Inter, -apple-system, BlinkMacSystemFont, system-ui, sans-serif","fontSize":"13px","primaryColor":"#f5f6fb","primaryTextColor":"#171c2a","primaryBorderColor":"#3251c9","secondaryColor":"#e2e6f0","tertiaryColor":"#ffffff","lineColor":"#515c76","textColor":"#3c4459","mainBkg":"#f5f6fb","nodeBorder":"#3251c9","clusterBkg":"rgba(50, 81, 201, 0.06)","clusterBorder":"rgba(0, 0, 0, 0.18)","edgeLabelBackground":"#ffffff"},"dark":{"darkMode":true,"background":"transparent","fontFamily":"Inter, -apple-system, BlinkMacSystemFont, system-ui, sans-serif","fontSize":"13px","primaryColor":"#18202f","primaryTextColor":"#eaeef6","primaryBorderColor":"#7c9cff","secondaryColor":"#1e2839","tertiaryColor":"#131a27","lineColor":"#8690a2","textColor":"#b6bfd0","mainBkg":"#18202f","nodeBorder":"#7c9cff","clusterBkg":"rgba(124, 156, 255, 0.06)","clusterBorder":"rgba(255, 255, 255, 0.14)","edgeLabelBackground":"#131a27"}};
   var decisionRows = function decisionRows(questions, answers) {
   return (questions || []).map(function (q) {
     var a = (answers && answers[q.id]) || null;
@@ -4988,27 +5852,100 @@
   var sent = o.only ? '<span>' + esc(o.only) + '</span>'
     : draft ? '<span><b>Not sent</b></span>'
     : o.sentDate ? '<span>Sent <b>' + esc(o.sentDate) + '</b></span>' : '';
-  var body = o.only ? ''
+  var body = o.only || o.page ? ''
     : '<h2 class="export-section">' + (draft ? 'Picks so far, not sent' : 'Decisions') + '</h2>\n' + decisions + '\n'
       + '<h2 class="export-section">Round content</h2>\n';
-  return '<!DOCTYPE html>\n<html lang="en" data-theme="light">\n<head>\n<meta charset="utf-8">\n'
-    + '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:; font-src data:; media-src data:">\n'
+  var titleTag = o.page ? 'p' : 'h1';
+  return '<!DOCTYPE html>\n<html lang="en" data-theme="' + (o.theme === 'dark' ? 'dark' : 'light') + '">\n<head>\n<meta charset="utf-8">\n'
+    + '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:; font-src data:; media-src data:; form-action \'none\'; base-uri \'none\'">\n'
     + '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
     + '<title>' + esc(o.title) + ', ' + roundName + (o.only ? ', ' + esc(o.only).toLowerCase() : '') + '</title>\n'
     + '<style>\n' + String(o.css || '').replace(/</g, '\\3c ') + '\n</style>\n'
     + '<style>\n' + o.exportCss + '\n</style>\n</head>\n'
-    + '<body class="round-export">\n<main class="export-doc">\n'
+    + '<body class="round-export">\n<main class="export-doc' + (o.page ? ' export-named' : '') + '">\n'
     + (draft ? '<p class="export-unsent-note"><b>Not sent:</b> these picks are a draft, not a decision.</p>\n' : '')
-    + '<header class="export-head"><div class="export-from">From claude-board</div><h1 class="export-title">' + esc(o.title) + '</h1>'
+    + '<header class="export-head"><div class="export-from">From claude-board</div><' + titleTag + ' class="export-title">' + esc(o.title) + '</' + titleTag + '>'
     + '<div class="export-meta"><span><b>' + roundName + '</b>' + subtitle + '</span>' + sent + '</div></header>\n'
     + body
-    + '<section class="round round-current export-round' + (draft ? ' export-unsent' : '') + '">\n' + o.contentHtml + '\n</section>\n'
+    + '<section class="round round-current export-round' + (o.page ? ' round-named' : '') + (draft ? ' export-unsent' : '') + '"'
+    + (o.page ? ' data-page="' + esc(o.page) + '"' : '') + '>\n' + o.contentHtml + '\n</section>\n'
     + '</main>\n</body>\n</html>\n';
 };
   var PRINT_PAGE_H = 960;
   var printScale = function printScale(height) {
   return height > PRINT_PAGE_H ? PRINT_PAGE_H / height : 1;
 };
+  var kitPage = function kitPage(css, html) {
+  return '<div class="kit-page"><template shadowrootmode="open"><style>' + css + '</style><div class="kit-body">' + html + '</div></template></div>';
+};
+  var kitFileStyle = function kitFileStyle(file, page, theme) {
+  return ':host{display:block;color-scheme:' + theme + ';' + file.colours[theme] + ';' + file.pages[page] + '}'
+    + (theme === 'dark' ? '@media print{:host{color-scheme:light;' + file.colours.light + '}}' : '')
+    + '.hood{' + file.hood[page] + '}' + file.rules;
+};
+  var graphInFile = function graphInFile(name, svgs, ways, narrow, drawing, where) {
+  var least = drawing.LEAST_TEXT / 16;
+  var names = Object.keys(svgs);
+  var wide = {};
+  names.forEach(function (n) {
+    var box = /viewBox="[-\d.]+[ ,]+[-\d.]+[ ,]+([\d.]+)/.exec(svgs[n]);
+    wide[n] = box ? Math.ceil(Number(box[1])) : 0;
+  });
+  var on = function (shown) {
+    return names.map(function (n, k) { return '.' + name + ' .kit-way-' + k + '{display:' + (n === shown ? 'block' : 'none') + '}'; }).join('');
+  };
+  var tried = ways.map(function (w) { return w.name; }).filter(function (n) { return names.indexOf(n) !== -1; });
+  var rules = on(tried[tried.length - 1]);
+  ways.slice().reverse().forEach(function (w) {
+    if (w.name in svgs) rules += '@container kit-room (min-width:' + Math.ceil(wide[w.name] * (w.whole ? 1 : least)) + 'px){' + on(w.name) + '}';
+  });
+  if (narrow.name in svgs) rules += '@container kit-page (max-width:' + (drawing.NARROW - 0.02) + 'px){' + on(narrow.name) + '}';
+  return '<div class="kit-drawn kit-room ' + name + (where ? ' ' + where : '') + '"><style>' + rules + '</style>'
+    + names.map(function (n, k) { return '<div class="kit-way kit-way-' + k + '" style="--w:' + wide[n] + 'px;--least:' + least + '">' + svgs[n] + '</div>'; }).join('') + '</div>';
+};
+  var KIT_FILE = {"rules":"\n*{box-sizing:border-box}\n\n.kit-body{margin:0;color:var(--ink);font:16px/1.6 Inter,-apple-system,BlinkMacSystemFont,\"SF Pro Text\",system-ui,sans-serif;font-feature-settings:\"cv05\" 1,\"ss01\" 1;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;overflow-wrap:break-word}\nh1,h2,h3,h4,p,ol,ul,dl,dd,figure,pre{margin:0;padding:0}\nsmall{font-size:inherit}\n.spoken{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}\na{color:var(--accent);text-underline-offset:3px}\n:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}\nimg{max-width:100%;height:auto}\ncode{font:.875em/1.5 ui-monospace,\"SF Mono\",Menlo,Consolas,monospace;background:var(--tone);color:var(--ink);padding:.12em .42em;border-radius:5px;overflow-wrap:anywhere}\nh1{font-size:46px;line-height:1.08;letter-spacing:-.03em;font-weight:700;margin-top:24px;max-width:21ch;text-wrap:balance}\nh2{font-size:28px;line-height:1.2;letter-spacing:-.022em;font-weight:700}\nh3{font-size:18.5px;line-height:1.35;letter-spacing:-.012em;font-weight:600}\nh4{font-size:19px;line-height:1.35;letter-spacing:-.012em;font-weight:600}\n.sub{font-size:16px;color:var(--muted);margin-top:6px;max-width:66ch}\n.lead{font-size:20px;line-height:1.5;color:var(--ink-2);margin-top:18px;max-width:54ch;text-wrap:pretty}\n.part{padding:52px 64px}\n:is(.hero,.story,.part)+.part{padding-top:0}\n[data-bit]+[data-bit]{margin-top:58px}\n\n.hero{padding:60px 64px 52px;display:grid;grid-template-columns:minmax(0,1fr) 372px;gap:56px;align-items:center}\n.hero>:only-child{grid-column:1/-1}\n.kind{position:relative;min-height:38px;padding-left:50px;display:flex;align-items:center;gap:12px;font-size:16px;font-weight:600;color:var(--k)}\n.kind::before,.kind::after{content:\"\";position:absolute;left:0;top:0;width:38px;height:38px;border-radius:11px}\n.kind::before{background:var(--k)}\n.kind::after{background:var(--on-k);-webkit-mask:var(--i-page) center/21px no-repeat;mask:var(--i-page) center/21px no-repeat}\n.kind small{color:var(--muted);font-weight:500}\n\n.turn{display:grid;gap:10px}\n.turn>*{position:relative;padding:20px 22px 20px 82px;border-radius:18px;background:var(--band)}\n.turn>*::before,.turn>*::after{content:\"\";position:absolute;left:22px;top:20px;width:44px;height:44px;border-radius:50%}\n.turn .today::before{background:var(--critical-soft)}\n.turn .today::after{background:var(--critical);-webkit-mask:var(--i-no) center/22px no-repeat;mask:var(--i-no) center/22px no-repeat}\n.turn .after{background:var(--good-soft)}\n.turn .after::before{background:var(--good)}\n.turn .after::after{background:var(--bg);-webkit-mask:var(--i-yes) center/22px no-repeat;mask:var(--i-yes) center/22px no-repeat}\n.turn small{display:block;font-size:14px;color:var(--muted);line-height:1.3}\n.turn .after small{color:var(--ink-2)}\n.turn b{display:block;font-size:21px;font-weight:700;letter-spacing:-.02em;line-height:1.25;margin-top:1px}\n.turn p{font-size:15px;line-height:1.45;color:var(--ink-2);margin-top:5px}\n.chips{list-style:none;display:flex;gap:7px;flex-wrap:wrap;margin-top:9px}\n.chips li{font-size:14px;font-weight:600;line-height:1.5;padding:4px 11px;border-radius:8px;background:var(--k-soft);color:var(--k)}\n.turn .today .chips li{background:var(--tone);color:var(--ink-2)}\n.turn .after .chips li{background:none;box-shadow:inset 0 0 0 1.5px var(--dash);color:var(--ink)}\n.chips li.off{text-decoration:line-through}\n.turn .after .chips li.off{color:var(--ink-2)}\n\n.verdicts{list-style:none;display:grid;gap:20px}\n.verdicts li{position:relative;padding-left:60px;min-height:44px}\n.verdicts li::before,.verdicts li::after{content:\"\";position:absolute;left:0;top:0;width:44px;height:44px;border-radius:50%}\n.verdicts li::before{background:var(--tone)}\n.verdicts li::after{background:var(--ink-2);-webkit-mask:var(--i-open) center/22px no-repeat;mask:var(--i-open) center/22px no-repeat}\n.verdicts .good::before{background:var(--good)}.verdicts .good::after{background:var(--bg);-webkit-mask:var(--i-yes) center/22px no-repeat;mask:var(--i-yes) center/22px no-repeat}\n.verdicts .warn::before,.verdicts .mine::before{background:var(--fill)}\n.verdicts .warn::after{background:var(--on-fill);-webkit-mask:var(--i-warn) center/22px no-repeat;mask:var(--i-warn) center/22px no-repeat}\n.verdicts .mine::after{background:var(--on-fill);-webkit-mask:var(--i-person) center/22px no-repeat;mask:var(--i-person) center/22px no-repeat}\n.verdicts .bad::before{background:var(--critical-soft)}.verdicts .bad::after{background:var(--critical);-webkit-mask:var(--i-no) center/22px no-repeat;mask:var(--i-no) center/22px no-repeat}\n.verdicts b{display:block;font-size:20px;font-weight:700;letter-spacing:-.02em;line-height:1.25}\n.verdicts p{font-size:15px;line-height:1.45;color:var(--ink-2);margin-top:3px}\n\n.story{padding:12px 64px 60px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:64px}\n.story>*{margin-top:0!important}\n.story h2{margin-bottom:12px}\n.story p{font-size:18.5px;line-height:1.6;color:var(--ink-2);text-wrap:pretty}\n.story p+p{margin-top:12px}\n.decided{list-style:none;display:grid;gap:13px;counter-reset:n}\n.decided>li{position:relative;padding-left:32px;font-size:17px;line-height:1.5;color:var(--ink-2)}\n.decided>li::before{counter-increment:n;content:counter(n);position:absolute;left:0;font-weight:700;color:var(--k);font-size:18px}\n.decided b{color:var(--ink);font-weight:600}\n\n.cards{list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:36px;margin-top:28px;counter-reset:n}\n.cards>li::before{counter-increment:n;content:counter(n);display:block;font-size:50px;line-height:1;font-weight:700;letter-spacing:-.05em;color:var(--k);margin-bottom:14px}\n.cards h3{font-size:18px;line-height:1.3}\n.cards p{font-size:15.5px;line-height:1.5;color:var(--ink-2);margin-top:4px}\n.result{position:relative;list-style:none}\n.cards p.result{padding-left:34px;margin-top:14px;color:var(--ink);font-weight:500}\n.result::before,.result::after{content:\"\";position:absolute;left:0;top:0;width:24px;height:24px;border-radius:50%}\n.result::before{background:var(--tone)}.result::after{background:var(--ink-2);-webkit-mask:var(--i-open) center/13px no-repeat;mask:var(--i-open) center/13px no-repeat}\n.result.good::before{background:var(--good-soft)}.result.good::after{background:var(--good);-webkit-mask:var(--i-yes) center/13px no-repeat;mask:var(--i-yes) center/13px no-repeat}\n.result.warn::before{background:var(--warning-soft)}.result.warn::after{background:var(--warning);-webkit-mask:var(--i-warn) center/13px no-repeat;mask:var(--i-warn) center/13px no-repeat}\n.result.bad::before{background:var(--critical-soft)}.result.bad::after{background:var(--critical);-webkit-mask:var(--i-no) center/13px no-repeat;mask:var(--i-no) center/13px no-repeat}\n.cards .proof{margin-top:16px;font:13.5px/1.7 ui-monospace,\"SF Mono\",Menlo,Consolas,monospace;color:var(--ink-2);overflow-wrap:anywhere}\n.proof b{font-weight:600;color:var(--good)}.proof i{font-style:normal;color:var(--warning)}\n\n.picks{list-style:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:32px 40px;margin-top:20px}\n.picks>li{font-size:15.5px;line-height:1.55;color:var(--ink-2)}\n.picks p{margin-top:5px}\n.picks h3{color:var(--ink)}\n.picks em{font-style:normal;font-weight:600;color:var(--muted)}\n.tag{display:inline-block;font-style:normal;font-size:14px;font-weight:600;line-height:1.5;padding:3px 11px;border-radius:999px;background:var(--tone);color:var(--ink-2)}\n.tag.good{background:var(--good-soft);color:var(--good)}.tag.warn,.picks em.tag,.decided em.tag{background:var(--warning-soft);color:var(--warning)}\n.tag.bad{background:var(--critical-soft);color:var(--critical)}.tag.k{background:var(--k-soft);color:var(--k)}\n\n.hood{--bg:#0f2440;--ink:#f2f7ff;--ink-2:#c6d5eb;--muted:#9ab1d0;--accent:#9cc4ff;--go:#7fd8f7;--on-go:#062030;--go-soft:rgba(127, 216, 247, 0.2);--land:#c5b3ff;--on-land:#1a0f3a;--land-soft:rgba(197, 179, 255, 0.2);--band:rgba(255, 255, 255, 0.07);--tone:rgba(255, 255, 255, 0.12);--raise:#2b3d57;--good:#7be8a8;--good-soft:rgba(123, 232, 168, 0.18);--warning:#ffd078;--warning-soft:rgba(255, 208, 120, 0.18);--critical:#ffa3a5;--critical-soft:rgba(255, 163, 165, 0.18);--line:rgba(160, 200, 255, 0.32);--dash:rgba(160, 200, 255, 0.4);--node:#24456d;--node-stop:#33383f;--node-line:#7ba3d4;--go-node:#17395c;--land-node:#2c3167;--graph-ground:#0f2440;color:var(--ink);background-color:var(--bg);background-image:linear-gradient(rgba(160,200,255,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(160,200,255,.05) 1px,transparent 1px);background-size:28px 28px;padding:60px 64px 64px}\n.hood h2{font-size:34px}\n.hood [data-bit]>h3:first-child{font-size:22px;letter-spacing:-.016em}\n.head{display:flex;justify-content:space-between;align-items:flex-end;gap:24px;flex-wrap:wrap}\n.head>:first-child{flex:1 1 420px}\n.key{list-style:none;display:flex;gap:20px;align-items:center;flex-wrap:wrap;font-size:14px;color:var(--muted)}\n.key li{display:flex;align-items:center;gap:8px}\n.key li::before{content:\"\";width:13px;height:13px;border-radius:50%;background:var(--node)}\n.key .new::before{background:var(--k)}.key .changed::before{background:var(--k-node);box-shadow:inset 0 0 0 2px var(--k)}\n.key .stop::before{background:var(--node-stop);box-shadow:inset 0 0 0 2px var(--warning)}\n.key .removed::before{box-sizing:border-box;background:none;border:2px dashed var(--critical)}\n\n.graph{margin:38px -36px 0}\n.graph figcaption{font-size:15px;color:var(--muted);margin-bottom:14px}\nforeignObject div[style*=\"break-spaces\"]{max-width:none!important}\npre.mermaid{font:13.5px/1.65 ui-monospace,\"SF Mono\",Menlo,Consolas,monospace;color:var(--ink-2);white-space:pre-wrap;overflow-wrap:anywhere}\npre.mermaid[data-processed]:not([data-raw]){color:transparent;max-height:320px;overflow:hidden}\npre.mermaid[data-drawn]{max-height:none!important;color:inherit!important;white-space:normal;overflow:visible!important}\npre.mermaid[data-raw]{position:relative;border-radius:14px;background:var(--tone);padding:16px 54px 16px 18px}\n.kit-drawn{overflow-x:auto;overflow-y:hidden;overflow-wrap:normal}\n:is(.kit-drawn,.kit-lines)[data-more=\"before\"]{-webkit-mask-image:linear-gradient(90deg,transparent,black 36px);mask-image:linear-gradient(90deg,transparent,black 36px)}:is(.kit-drawn,.kit-lines)[data-more=\"after\"]{-webkit-mask-image:linear-gradient(90deg,black calc(100% - 36px),transparent);mask-image:linear-gradient(90deg,black calc(100% - 36px),transparent)}:is(.kit-drawn,.kit-lines)[data-more=\"both\"]{-webkit-mask-image:linear-gradient(90deg,transparent,black 36px,black calc(100% - 36px),transparent);mask-image:linear-gradient(90deg,transparent,black 36px,black calc(100% - 36px),transparent)}@media print{:is(.kit-drawn,.kit-lines){-webkit-mask-image:none!important;mask-image:none!important}}\n.kit-drawn svg{display:block;margin:0 auto;max-width:none!important;font-family:Inter,system-ui,sans-serif!important}\n.kit-drawn p{margin:0;font-size:inherit;line-height:inherit;color:inherit}\n.kit-drawn .node rect,.kit-drawn .node polygon,.kit-drawn .node path,.kit-drawn .node circle{fill:var(--node)!important;stroke:var(--node)!important;stroke-width:2px!important}\n.kit-drawn .node rect{rx:13px;ry:13px}\n.kit-drawn .node .nodeLabel,.kit-drawn .node .nodeLabel p,.kit-drawn .cluster .nodeLabel,.kit-drawn .cluster .nodeLabel p{color:var(--ink)!important}\n.kit-drawn .node.new rect,.kit-drawn .node.new polygon,.kit-drawn .node.new path,.kit-drawn .node.new circle{fill:var(--k)!important;stroke:var(--k)!important}\n.kit-drawn .node.new .nodeLabel,.kit-drawn .node.new .nodeLabel p{color:var(--on-k)!important}\n.kit-drawn .node.changed rect,.kit-drawn .node.changed polygon,.kit-drawn .node.changed path,.kit-drawn .node.changed circle{fill:var(--k-node)!important;stroke:var(--k)!important}\n.kit-drawn .node.stop rect,.kit-drawn .node.stop polygon,.kit-drawn .node.stop path,.kit-drawn .node.stop circle{fill:var(--node-stop)!important;stroke:var(--warning)!important}\n.kit-drawn .node.removed rect,.kit-drawn .node.removed polygon,.kit-drawn .node.removed path,.kit-drawn .node.removed circle{fill:var(--graph-ground)!important;stroke:var(--critical)!important;stroke-dasharray:7 5!important}\n.kit-drawn .cluster rect{fill:var(--band)!important;stroke:var(--line)!important;rx:16px;ry:16px}\n.kit-drawn .flowchart-link,.kit-drawn .edgePath path,.kit-drawn .edgePaths path,.kit-drawn .relationshipLine{stroke:var(--node-line)!important;stroke-width:2px!important;fill:none!important}\n.kit-drawn .flowchart marker path,.kit-drawn .marker.flowchart-pointEnd path,.kit-drawn .marker.flowchart-pointStart path,.kit-drawn [id*=\"flowchart\"] .arrowMarkerPath{fill:var(--node-line)!important;stroke:var(--node-line)!important}\n.kit-drawn .edgeLabel,.kit-drawn .edgeLabel p,.kit-drawn .edgeLabel span,.kit-drawn .labelBkg{background:var(--graph-ground)!important;color:var(--ink-2)!important}\n.kit-drawn foreignObject{overflow:visible}\n.kit-drawn .edgeLabel p{margin:0 -5px;padding:1px 5px!important;border-radius:7px}\n.kit-drawn .marker.er circle,.kit-drawn .marker.onlyOne path,.kit-drawn .marker[class*=\"More\"] circle,.kit-drawn .marker[class*=\"zero\"] circle{fill:var(--graph-ground)!important;stroke:var(--node-line)!important}\n.kit-drawn .edgeLabel rect{fill:var(--graph-ground)!important;opacity:1!important}\n.kit-drawn .actor{fill:var(--node)!important;stroke:var(--node)!important}\n.kit-drawn rect.actor{rx:13px;ry:13px}\n.kit-drawn text.actor,.kit-drawn text.actor tspan{fill:var(--ink)!important;font:600 16px Inter,system-ui,sans-serif!important;stroke:none!important}\n.kit-drawn .actor-man line,.kit-drawn .actor-man circle{stroke:var(--k)!important;stroke-width:2.4px!important;fill:none!important}\n.kit-drawn .actor-line{stroke:var(--node-line)!important;stroke-width:1.5px!important;stroke-dasharray:3 6;opacity:.75}\n.kit-drawn .messageText{fill:var(--ink)!important;font:500 15.5px Inter,system-ui,sans-serif!important;stroke:none!important}\n.kit-drawn .messageLine0,.kit-drawn .messageLine1{stroke:var(--k)!important;stroke-width:2px!important}\n.kit-drawn .messageLine1{stroke:var(--node-line)!important;stroke-dasharray:5 5!important}\n.points{list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:24px 30px;margin-top:30px;counter-reset:n}\n.points>li{position:relative;padding-left:42px;min-height:30px;font-size:15.5px;line-height:1.5;color:var(--ink-2)}\n.points>li::before{counter-increment:n;content:counter(n);position:absolute;left:0;top:-2px;width:30px;height:30px;border-radius:50%;background:var(--k-soft);color:var(--k);text-align:center;line-height:30px;font-weight:700;font-size:15px}\n.points b{color:var(--ink);font-weight:600}\n\n.repos{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:36px 44px;margin-top:30px}\n.repos h4+p{font-size:14.5px;color:var(--muted)}\n.changes{list-style:none;margin-top:16px;display:grid;gap:13px}\n.changes>li{position:relative;padding-left:35px;min-height:24px;font-size:15.5px;line-height:1.5;color:var(--ink-2)}\n.changes>li::before,.changes>li::after{content:\"\";position:absolute;left:0;top:0;width:24px;height:24px;border-radius:7px}\n.changes>li::before{background:var(--tone)}\n.changes .new::before{background:var(--k)}.changes .new::after{background:var(--on-k);-webkit-mask:var(--i-plus) center/15px no-repeat;mask:var(--i-plus) center/15px no-repeat}\n.changes .changed::before{background:var(--k-soft)}.changes .changed::after{background:var(--k);-webkit-mask:var(--i-pen) center/14px no-repeat;mask:var(--i-pen) center/14px no-repeat}\n.changes .removed::before{box-sizing:border-box;background:none;border:2px dashed var(--critical)}.changes .removed::after{background:var(--critical);-webkit-mask:var(--i-minus) center/14px no-repeat;mask:var(--i-minus) center/14px no-repeat}\n.changes b{color:var(--ink);font-weight:600}\n.changes .tag{margin-top:6px}\n\n.prs{display:grid;gap:44px;margin-top:26px}\n.pr{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:44px;align-items:start}\n.pr>:only-child{grid-column:1/-1}\n.pr h4{font-size:21px;line-height:1.3;letter-spacing:-.016em}\n.pr .from{font-size:14.5px;color:var(--muted);margin-bottom:6px}\n.pr .from a{font-weight:600;margin-right:6px}\n.size{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;font-size:14.5px;color:var(--ink-2);margin-top:10px}\n.size progress{appearance:none;-webkit-appearance:none;width:190px;max-width:100%;height:8px;border:0;border-radius:99px;overflow:hidden;background:var(--k-soft)}\n.size progress::-webkit-progress-bar{background:var(--k-soft)}\n.size progress::-webkit-progress-value{background:var(--k)}\n.size progress::-moz-progress-bar{background:var(--k)}\n\npre:not(.mermaid){position:relative;border-radius:14px;background:var(--tone);font:13.5px/1.65 ui-monospace,\"SF Mono\",Menlo,Consolas,monospace;color:var(--ink-2);overflow-wrap:normal}\n.kit-lines{padding:16px 18px;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;white-space:pre}\n.kit-lines:not(:last-child){margin-right:52px}\npre code{overflow-wrap:normal}\npre code{font:inherit;background:none;color:inherit;padding:0;border-radius:0}\npre ins{text-decoration:none;color:var(--good)}pre del{text-decoration:none;color:var(--critical)}pre small{color:var(--muted)}\n.kit-copy{position:absolute;top:9px;right:9px;width:34px;height:34px;padding:0;border:0;border-radius:9px;background:var(--raise);color:var(--ink-2);cursor:pointer}\n.kit-copy::after{content:\"\";position:absolute;inset:0;background:currentColor;-webkit-mask:var(--i-copy) center/17px no-repeat;mask:var(--i-copy) center/17px no-repeat}\n.kit-copy:hover{color:var(--ink)}\n.kit-copy[data-said=\"yes\"]{color:var(--good)}.kit-copy[data-said=\"yes\"]::after{-webkit-mask:var(--i-yes) center/17px no-repeat;mask:var(--i-yes) center/17px no-repeat}\n.kit-copy[data-said=\"no\"]{color:var(--critical)}.kit-copy[data-said=\"no\"]::after{-webkit-mask:var(--i-no) center/17px no-repeat;mask:var(--i-no) center/17px no-repeat}\n\n.steps{list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:28px 16px;margin-top:32px;overflow:hidden}\n.steps>li{position:relative;padding-top:56px}\n.steps>li::before,.steps>li::after{content:\"\";position:absolute;left:0;top:0;width:44px;height:44px;border-radius:50%}\n.steps>li::before{box-shadow:inset 0 0 0 2px var(--dash)}\n.steps>li::after{background:var(--ink-2);-webkit-mask:var(--i-agent) center/20px no-repeat;mask:var(--i-agent) center/20px no-repeat}\n.steps .you::before{background:var(--fill);box-shadow:none}\n.steps .you::after{background:var(--on-fill);-webkit-mask:var(--i-person) center/20px no-repeat;mask:var(--i-person) center/20px no-repeat}\n.steps small{display:block;font-size:13.5px;font-weight:600;color:var(--muted)}\n.steps .you small{color:var(--warning)}\n.steps b{display:block;font-size:15.5px;line-height:1.35;font-weight:600;letter-spacing:-.008em;margin-top:2px}\n.steps p{font-size:14px;line-height:1.45;color:var(--muted);margin-top:4px}\n\n.todo{list-style:none;display:grid;gap:18px;margin-top:26px;counter-reset:n}\n.todo>li{position:relative;padding-left:64px;min-height:44px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,430px);gap:18px;align-items:start}\n.todo>li>:only-child{grid-column:1/-1}\n.todo>li::before{counter-increment:n;content:counter(n);position:absolute;left:0;top:0;width:44px;height:44px;border-radius:50%;background:var(--fill);color:var(--on-fill);text-align:center;line-height:44px;font-size:18px;font-weight:700}\n.todo h3{font-size:18px;padding-top:2px}\n.todo p{font-size:15.5px;color:var(--ink-2);line-height:1.5;margin-top:2px}\n.btn{justify-self:start;min-height:44px;padding:0 20px;border-radius:12px;display:inline-flex;align-items:center;gap:9px;font-size:16px;font-weight:600;background:var(--tone);color:var(--ink);text-decoration:none}\n.btn::before{content:\"\";width:18px;height:18px;background:currentColor;-webkit-mask:var(--i-out) center/18px no-repeat;mask:var(--i-out) center/18px no-repeat}\n\n.own{border-radius:22px;background:var(--warning-soft);padding:26px 30px 28px}\n.own ul{list-style:none;display:grid;gap:14px;margin-top:14px}\n.own li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 22px;align-items:center}\n.own b{font-size:19px;font-weight:700;letter-spacing:-.016em;line-height:1.35}\n.own p{font-size:16px;color:var(--ink-2);line-height:1.5;grid-row:2}\n.own em{font-style:normal;font-size:15px;font-weight:600;background:var(--fill);color:var(--on-fill);border-radius:99px;padding:5px 16px;grid-row:1/3;grid-column:2}\n\n.sum{font-size:17px;color:var(--ink-2);margin-top:8px}\n.diffs{display:grid;gap:8px;margin-top:20px}\n.diffs details{border-radius:16px;background:var(--band)}\nsummary{cursor:pointer;list-style:none}\nsummary::-webkit-details-marker{display:none}\n.diffs summary{position:relative;padding:18px 58px 18px 22px;border-radius:16px;font-size:17px;line-height:1.45;font-weight:500}\n.diffs summary::after{content:\"\";position:absolute;right:22px;top:21px;width:18px;height:18px;background:var(--muted);-webkit-mask:var(--i-open) center/18px no-repeat;mask:var(--i-open) center/18px no-repeat;transition:transform .16s ease}\n.diffs [open]>summary::after{transform:rotate(90deg)}\n.sides{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:26px;padding:0 22px 20px}\n.sides>*{font-size:15.5px;line-height:1.5;color:var(--ink-2)}\n.sides small{display:block;font-size:13.5px;color:var(--muted)}\n\n.folds{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start}\n*+.folds{margin-top:44px}\n.fold{max-width:100%}\n.fold[open]{flex:1 0 100%}\n.fold>summary{display:inline-flex;align-items:center;gap:10px;padding:11px 18px;border-radius:12px;background:var(--band);font-size:15px;font-weight:500;line-height:1.5}\n.fold>summary::before{content:\"\";flex:none;width:16px;height:16px;background:currentColor;-webkit-mask:var(--i-open) center/16px no-repeat;mask:var(--i-open) center/16px no-repeat;transition:transform .16s ease}\n.fold[open]>summary::before{transform:rotate(90deg)}\n.fold>summary small{color:var(--muted);font-weight:400}\n.fold>:not(summary){margin:14px 2px 20px}\n\n.text{font-size:16px;line-height:1.6;color:var(--ink-2)}\n.text>*+*{margin-top:12px}\n.text h3,.text h4{color:var(--ink);margin-top:22px}\n.text ul,.text ol{padding-left:22px}\n.text li+li{margin-top:5px}\n.text b{color:var(--ink);font-weight:600}\n.scroll{overflow-x:auto}\ntable{border-collapse:collapse;font-size:15px;line-height:1.5;color:var(--ink-2)}\nth,td{text-align:left;vertical-align:top;padding:9px 22px 9px 0;border-bottom:1px solid var(--line)}\nth{font-weight:600;color:var(--muted);font-size:14px}\n\n.shot+.shot{margin-top:32px}\n.shot figcaption{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin-bottom:10px;font-size:15px;line-height:1.5;color:var(--muted)}\n.shot figcaption b{color:var(--ink);font-weight:600}\n.shot .frame{position:relative;display:inline-block;max-width:100%;vertical-align:top}\n.shot :is(img,video){display:block;max-width:100%;height:auto;border:1px solid var(--line);border-radius:10px;background:var(--raise)}\n.shot.changed :is(img,video){outline:2px solid var(--accent);outline-offset:-2px}\n.shot .box,.shot .pointer{position:absolute;pointer-events:none}\n.shot .box{border:2px solid var(--accent);border-radius:4px;box-shadow:0 0 0 2px var(--bg)}\n.shot .pointer{height:10px;margin-top:-5px;background:var(--accent)}\n.shot .right{clip-path:polygon(0 50%,35% 0,35% 40%,100% 40%,100% 60%,35% 60%,35% 100%)}\n.shot .left{clip-path:polygon(100% 50%,65% 0,65% 40%,0 40%,0 60%,65% 60%,65% 100%)}\n.shot .note{margin-top:10px;font-size:14px;line-height:1.5;color:var(--muted)}\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n@container kit-page (max-width:1040px){.part,.hero{padding-left:44px;padding-right:44px}.story{padding-left:44px;padding-right:44px;gap:44px}.hood{padding-left:44px;padding-right:44px}.graph{margin-left:-20px;margin-right:-20px}.hero{grid-template-columns:minmax(0,1fr) 320px;gap:36px}.cards{gap:24px}h1{font-size:42px}}\n@container kit-page (max-width:719.98px){\n.part{padding:36px 20px}.hero{padding:36px 20px 28px;grid-template-columns:minmax(0,1fr)}.story{padding-left:20px;padding-right:20px;grid-template-columns:minmax(0,1fr)}.hood{padding-left:20px;padding-right:20px}\n.graph{margin-left:-8px;margin-right:-8px}h1{font-size:34px}h2{font-size:24px}.hood h2{font-size:28px}.lead{font-size:18px}.verdicts{gap:14px}\n.cards,.picks,.points,.repos,.pr,.todo>li,.sides{grid-template-columns:minmax(0,1fr)}\n.cards>li{position:relative;padding-left:46px}.cards>li::before{position:absolute;left:0;top:-2px;font-size:34px}\n.pr{gap:16px}.todo>li{gap:12px}.sides{gap:12px}.picks{gap:20px}\n.steps{grid-template-columns:minmax(0,1fr);gap:20px}.steps>li{padding:0 0 0 60px;min-height:44px}\n.own{padding:20px}.own li{grid-template-columns:minmax(0,1fr)}.own p,.own em{grid-row:auto;grid-column:auto}.own em{justify-self:start;margin-top:8px}\n\n}\n@media (prefers-reduced-motion:reduce){*{transition:none!important}}\n\n.kit-body{container:kit-page/inline-size}\n.kit-room{container:kit-room/inline-size}\n.kit-way{display:none}\n@media print{.kit-lines{overflow:visible;white-space:pre-wrap;overflow-wrap:anywhere}}\n.kit-way svg{width:min(100%,var(--w))!important;min-width:calc(var(--w)*var(--least));height:auto!important}\n.kit-paper{display:none}\n@media print{.kit-screen{display:none}.kit-paper{display:block}details::details-content{display:block;content-visibility:visible;height:auto}\n.graph,.cards>li,.picks>li,.points>li,.changes>li,.pr,.steps>li,.todo>li,.own,.diffs details,.shot,tr{break-inside:avoid}.shot :is(img,video){width:auto;max-height:820px}h2,h3,h4{break-after:avoid}}","pages":{"go":"--i-go:url(\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M5%2021V4M5%204.5c4-2.4%208%202.4%2014%200v9.5c-6%202.4-10-2.4-14%200%22%2F%3E%3C%2Fsvg%3E\");--i-landing:url(\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%226%22%20cy%3D%225%22%20r%3D%222.5%22%2F%3E%3Ccircle%20cx%3D%226%22%20cy%3D%2219%22%20r%3D%222.5%22%2F%3E%3Ccircle%20cx%3D%2218%22%20cy%3D%2213%22%20r%3D%222.5%22%2F%3E%3Cpath%20d%3D%22M6%207.5v9M6%208c0%204%204%205%209.5%205%22%2F%3E%3C%2Fsvg%3E\");--i-no:url(\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%222.4%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M6.5%206.5l11%2011M17.5%206.5l-11%2011%22%2F%3E%3C%2Fsvg%3E\");--i-yes:url(\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%222.4%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M5%2012.5l4.5%204.5L19%207.5%22%2F%3E%3C%2Fsvg%3E\");--i-minus:url(\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M5.5%2012h13%22%2F%3E%3C%2Fsvg%3E\");--i-plus:url(\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M12%205.5v13M5.5%2012h13%22%2F%3E%3C%2Fsvg%3E\");--i-pen:url(\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M5%2019l1-4L16.2%204.8a1.8%201.8%200%200%201%202.6%200l.4.4a1.8%201.8%200%200%201%200%202.6L9%2018l-4%201z%22%2F%3E%3C%2Fsvg%3E\");--i-person:url(\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%228%22%20r%3D%223.6%22%2F%3E%3Cpath%20d%3D%22M5%2020c0-4%203-6.2%207-6.2s7%202.2%207%206.2%22%2F%3E%3C%2Fsvg%3E\");--i-agent:url(\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%224.5%22%20y%3D%228%22%20width%3D%2215%22%20height%3D%2211%22%20rx%3D%223%22%2F%3E%3Cpath%20d%3D%22M12%208V4.5M9.5%2013v1.4M14.5%2013v1.4%22%2F%3E%3C%2Fsvg%3E\");--i-warn:url(\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M12%208v5M12%2016.4v.1%22%2F%3E%3Cpath%20d%3D%22M10.4%204.4L3%2017.2A1.9%201.9%200%200%200%204.6%2020h14.8a1.9%201.9%200%200%200%201.6-2.8L13.6%204.4a1.9%201.9%200%200%200-3.2%200z%22%2F%3E%3C%2Fsvg%3E\");--i-open:url(\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M9.5%206l6%206-6%206%22%2F%3E%3C%2Fsvg%3E\");--i-copy:url(\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%228.5%22%20y%3D%228.5%22%20width%3D%2211%22%20height%3D%2211%22%20rx%3D%222.5%22%2F%3E%3Cpath%20d%3D%22M15.5%208.5V7A2.5%202.5%200%200%200%2013%204.5H7A2.5%202.5%200%200%200%204.5%207v6A2.5%202.5%200%200%200%207%2015.5h1.5%22%2F%3E%3C%2Fsvg%3E\");--i-out:url(\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M8%2016L18%206M9.5%206H18v8.5%22%2F%3E%3C%2Fsvg%3E\");--i-page:url(\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M5%2021V4M5%204.5c4-2.4%208%202.4%2014%200v9.5c-6%202.4-10-2.4-14%200%22%2F%3E%3C%2Fsvg%3E\");--k:var(--go);--on-k:var(--on-go);--k-soft:var(--go-soft);--k-node:var(--go-node)","landing":"--i-go:url(\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M5%2021V4M5%204.5c4-2.4%208%202.4%2014%200v9.5c-6%202.4-10-2.4-14%200%22%2F%3E%3C%2Fsvg%3E\");--i-landing:url(\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%226%22%20cy%3D%225%22%20r%3D%222.5%22%2F%3E%3Ccircle%20cx%3D%226%22%20cy%3D%2219%22%20r%3D%222.5%22%2F%3E%3Ccircle%20cx%3D%2218%22%20cy%3D%2213%22%20r%3D%222.5%22%2F%3E%3Cpath%20d%3D%22M6%207.5v9M6%208c0%204%204%205%209.5%205%22%2F%3E%3C%2Fsvg%3E\");--i-no:url(\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%222.4%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M6.5%206.5l11%2011M17.5%206.5l-11%2011%22%2F%3E%3C%2Fsvg%3E\");--i-yes:url(\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%222.4%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M5%2012.5l4.5%204.5L19%207.5%22%2F%3E%3C%2Fsvg%3E\");--i-minus:url(\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M5.5%2012h13%22%2F%3E%3C%2Fsvg%3E\");--i-plus:url(\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M12%205.5v13M5.5%2012h13%22%2F%3E%3C%2Fsvg%3E\");--i-pen:url(\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M5%2019l1-4L16.2%204.8a1.8%201.8%200%200%201%202.6%200l.4.4a1.8%201.8%200%200%201%200%202.6L9%2018l-4%201z%22%2F%3E%3C%2Fsvg%3E\");--i-person:url(\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%228%22%20r%3D%223.6%22%2F%3E%3Cpath%20d%3D%22M5%2020c0-4%203-6.2%207-6.2s7%202.2%207%206.2%22%2F%3E%3C%2Fsvg%3E\");--i-agent:url(\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%224.5%22%20y%3D%228%22%20width%3D%2215%22%20height%3D%2211%22%20rx%3D%223%22%2F%3E%3Cpath%20d%3D%22M12%208V4.5M9.5%2013v1.4M14.5%2013v1.4%22%2F%3E%3C%2Fsvg%3E\");--i-warn:url(\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M12%208v5M12%2016.4v.1%22%2F%3E%3Cpath%20d%3D%22M10.4%204.4L3%2017.2A1.9%201.9%200%200%200%204.6%2020h14.8a1.9%201.9%200%200%200%201.6-2.8L13.6%204.4a1.9%201.9%200%200%200-3.2%200z%22%2F%3E%3C%2Fsvg%3E\");--i-open:url(\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M9.5%206l6%206-6%206%22%2F%3E%3C%2Fsvg%3E\");--i-copy:url(\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%228.5%22%20y%3D%228.5%22%20width%3D%2211%22%20height%3D%2211%22%20rx%3D%222.5%22%2F%3E%3Cpath%20d%3D%22M15.5%208.5V7A2.5%202.5%200%200%200%2013%204.5H7A2.5%202.5%200%200%200%204.5%207v6A2.5%202.5%200%200%200%207%2015.5h1.5%22%2F%3E%3C%2Fsvg%3E\");--i-out:url(\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M8%2016L18%206M9.5%206H18v8.5%22%2F%3E%3C%2Fsvg%3E\");--i-page:url(\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%226%22%20cy%3D%225%22%20r%3D%222.5%22%2F%3E%3Ccircle%20cx%3D%226%22%20cy%3D%2219%22%20r%3D%222.5%22%2F%3E%3Ccircle%20cx%3D%2218%22%20cy%3D%2213%22%20r%3D%222.5%22%2F%3E%3Cpath%20d%3D%22M6%207.5v9M6%208c0%204%204%205%209.5%205%22%2F%3E%3C%2Fsvg%3E\");--k:var(--land);--on-k:var(--on-land);--k-soft:var(--land-soft);--k-node:var(--land-node)"},"hood":{"go":"--k:var(--go);--on-k:var(--on-go);--k-soft:var(--go-soft);--k-node:var(--go-node)","landing":"--k:var(--land);--on-k:var(--on-land);--k-soft:var(--land-soft);--k-node:var(--land-node)"},"colours":{"light":"--bg:#eef1f7;--ink:#171c2a;--ink-2:#3c4459;--muted:#515c76;--accent:#3251c9;--go:#0b6a90;--go-soft:rgba(13, 111, 150, 0.12);--land:#6539c4;--land-soft:rgba(105, 65, 198, 0.11);--on-go:#ffffff;--on-land:#ffffff;--band:#e3e8f3;--tone:#d9dfed;--raise:#ffffff;--good:#00702d;--good-soft:rgba(0, 117, 48, 0.11);--warning:#7a4f00;--warning-soft:rgba(150, 98, 0, 0.14);--critical:#b01a1a;--critical-soft:rgba(184, 27, 27, 0.09);--fill:#f1bb4f;--on-fill:#2b1d00;--line:rgba(20, 25, 39, 0.16);--dash:rgba(20, 25, 39, 0.3);--node:#d9dfed;--node-stop:#fbefd6;--node-line:#7f8fae;--go-node:#dcf0f9;--land-node:#ece5fd;--graph-ground:#eef1f7","dark":"--bg:#0a0e15;--ink:#eaeef6;--ink-2:#b6bfd0;--muted:#8690a2;--accent:#7c9cff;--go:#62cdf2;--go-soft:rgba(98, 205, 242, 0.14);--land:#bba6ff;--land-soft:rgba(187, 166, 255, 0.15);--on-go:#062030;--on-land:#170c36;--band:#101725;--tone:#1a2335;--raise:#141c2b;--good:#5bdb90;--good-soft:rgba(86, 214, 138, 0.13);--warning:#eab856;--warning-soft:rgba(229, 176, 77, 0.15);--critical:#f58a8e;--critical-soft:rgba(240, 117, 122, 0.13);--fill:#eab856;--on-fill:#150f02;--line:rgba(255, 255, 255, 0.16);--dash:rgba(255, 255, 255, 0.32);--node:#1c263a;--node-stop:#2d281d;--node-line:#64789b;--go-node:#0f2a3a;--land-node:#241c40;--graph-ground:#0a0e15"}};
+  var KIT_COLOURS = {"light":{"--bg":"#eef1f7","--ink":"#171c2a","--ink-2":"#3c4459","--muted":"#515c76","--accent":"#3251c9","--go":"#0b6a90","--go-soft":"rgba(13, 111, 150, 0.12)","--land":"#6539c4","--land-soft":"rgba(105, 65, 198, 0.11)","--on-go":"#ffffff","--on-land":"#ffffff","--band":"#e3e8f3","--tone":"#d9dfed","--raise":"#ffffff","--good":"#00702d","--good-soft":"rgba(0, 117, 48, 0.11)","--warning":"#7a4f00","--warning-soft":"rgba(150, 98, 0, 0.14)","--critical":"#b01a1a","--critical-soft":"rgba(184, 27, 27, 0.09)","--fill":"#f1bb4f","--on-fill":"#2b1d00","--line":"rgba(20, 25, 39, 0.16)","--dash":"rgba(20, 25, 39, 0.3)","--node":"#d9dfed","--node-stop":"#fbefd6","--node-line":"#7f8fae","--go-node":"#dcf0f9","--land-node":"#ece5fd","--graph-ground":"#eef1f7"},"dark":{"--bg":"#0a0e15","--ink":"#eaeef6","--ink-2":"#b6bfd0","--muted":"#8690a2","--accent":"#7c9cff","--go":"#62cdf2","--go-soft":"rgba(98, 205, 242, 0.14)","--land":"#bba6ff","--land-soft":"rgba(187, 166, 255, 0.15)","--on-go":"#062030","--on-land":"#170c36","--band":"#101725","--tone":"#1a2335","--raise":"#141c2b","--good":"#5bdb90","--good-soft":"rgba(86, 214, 138, 0.13)","--warning":"#eab856","--warning-soft":"rgba(229, 176, 77, 0.15)","--critical":"#f58a8e","--critical-soft":"rgba(240, 117, 122, 0.13)","--fill":"#eab856","--on-fill":"#150f02","--line":"rgba(255, 255, 255, 0.16)","--dash":"rgba(255, 255, 255, 0.32)","--node":"#1c263a","--node-stop":"#2d281d","--node-line":"#64789b","--go-node":"#0f2a3a","--land-node":"#241c40","--graph-ground":"#0a0e15"},"hood":{"--bg":"#0f2440","--ink":"#f2f7ff","--ink-2":"#c6d5eb","--muted":"#9ab1d0","--accent":"#9cc4ff","--go":"#7fd8f7","--on-go":"#062030","--go-soft":"rgba(127, 216, 247, 0.2)","--land":"#c5b3ff","--on-land":"#1a0f3a","--land-soft":"rgba(197, 179, 255, 0.2)","--band":"rgba(255, 255, 255, 0.07)","--tone":"rgba(255, 255, 255, 0.12)","--raise":"#2b3d57","--good":"#7be8a8","--good-soft":"rgba(123, 232, 168, 0.18)","--warning":"#ffd078","--warning-soft":"rgba(255, 208, 120, 0.18)","--critical":"#ffa3a5","--critical-soft":"rgba(255, 163, 165, 0.18)","--line":"rgba(160, 200, 255, 0.32)","--dash":"rgba(160, 200, 255, 0.4)","--node":"#24456d","--node-stop":"#33383f","--node-line":"#7ba3d4","--go-node":"#17395c","--land-node":"#2c3167","--graph-ground":"#0f2440"}};
+  var graphDraw = (function graphDrawing(spacing) {
+  var FLOW = /^([ \t]*(?:flowchart|graph))(?:-elk)?(?:[ \t]+(?:LR|RL|TB|TD|BT))?(?=[ \t]*(?:;|$))/m;
+  var AS_SENT = { name: 'as sent' };
+  var ACROSS = { name: 'across', dir: 'LR', space: spacing.roomy, whole: true };
+  var CLOSER = { name: 'closer', dir: 'LR', space: spacing.tight };
+  var DOWN = { name: 'down', dir: 'TB', space: spacing.roomy };
+  return {
+    LEAST_TEXT: 12, NARROW: 720,
+    faces: function () {
+      var set = document.fonts;
+      return set && set.load ? Promise.all([500, 600].map(function (w) { return set.load(w + ' 16px Inter'); })).catch(function () {}) : Promise.resolve();
+    },
+    ways: function (source, narrow) { return !FLOW.test(source) ? [AS_SENT] : narrow ? [DOWN] : [ACROSS, CLOSER, DOWN, CLOSER]; },
+    turned: function (source, way) {
+      if (!way.dir) return source;
+      var out = source.replace(FLOW, '$1 ' + way.dir);
+      if (!/^\s*(?:---|%%\{)/.test(out)) out = '%%{init: ' + JSON.stringify({ flowchart: way.space }) + '}%%\n' + out;
+      return way.dir === 'TB' ? out.replace(/^([ \t]*direction)[ \t]+(?:LR|RL)/gm, '$1 TB') : out;
+    },
+    config: function (v) {
+      var ink = v('--ink'), fill = v('--node'), line = v('--node-line'), ground = v('--graph-ground');
+      return {
+        startOnLoad: false, suppressErrorRendering: true, theme: 'base',
+        themeCSS: '.nodeLabel, .edgeLabel, foreignObject div { font: 500 16px/1.35 Inter, system-ui, sans-serif !important; letter-spacing: -.008em !important }'
+          + ' .new .nodeLabel, .new .nodeLabel p { font-weight: 600 !important }',
+        themeVariables: {
+          fontFamily: 'Inter, system-ui, sans-serif', fontSize: '16px', background: ground,
+          primaryColor: fill, primaryTextColor: ink, primaryBorderColor: line, lineColor: line, textColor: ink,
+          secondaryColor: v('--k-node'), secondaryTextColor: ink, secondaryBorderColor: line,
+          tertiaryColor: ground, tertiaryTextColor: ink, tertiaryBorderColor: line,
+          mainBkg: fill, nodeBorder: line, nodeTextColor: ink, titleColor: ink, edgeLabelBackground: ground,
+          clusterBkg: ground, clusterBorder: line, noteBkgColor: v('--node-stop'), noteTextColor: ink, noteBorderColor: line,
+          actorBkg: fill, actorBorder: fill, actorTextColor: ink, actorLineColor: line, signalColor: line, signalTextColor: ink,
+          labelBoxBkgColor: fill, labelBoxBorderColor: line, labelTextColor: ink, loopTextColor: ink,
+          attributeBackgroundColorOdd: ground, attributeBackgroundColorEven: fill,
+          rowOdd: ground, rowEven: fill,
+        },
+      };
+    },
+  };
+})({"roomy":{"nodeSpacing":28,"rankSpacing":26,"wrappingWidth":150,"padding":12},"tight":{"nodeSpacing":22,"rankSpacing":18,"wrappingWidth":92,"padding":8}});
   var stageOwnSource = function stageOwnSource(srcdoc, marginReset) {
   var text = String(srcdoc == null ? '' : srcdoc);
   var open = '<' + 'script', close = '</' + 'script>';
@@ -5048,7 +5985,7 @@
   // said. The round's chip line goes too: the file's own head names the round.
   var EXPORT_DROP = '.round-chips, .round-end, .comment-btn, .comment-form, .comment-target, .pin-layer, '
     + '.pull-out, .stage-fold, .fold-toggle, .btn-defer, .rank-grip, .rank-moves, .question-picks, .note-head, '
-    + '.paste-hint, .thumb-remove, .strip-nav, .strip-jumps, '
+    + '.paste-hint, .thumb-remove, .strip-bar, .copy-btn, .ask-tabs, .ask-foot, '
     + 'script, noscript, source, object, embed, base, meta';
   var nextExportDiagramId = 0;
 
@@ -5070,11 +6007,71 @@
   }
 
   // A stage's srcdoc with every script, and everything else that acts, taken out.
-  function scriptFreeHtml(html) {
+  function scriptFree(html) {
     var doc = new DOMParser().parseFromString(html, 'text/html');
     qsa('script, noscript, object, embed, base, meta[http-equiv]', doc).forEach(function (el) { el.remove(); });
     stripActiveAttributes(doc);
+    return doc;
+  }
+
+  // A mock as its still copy's srcdoc: each diagram whose source it holds drawn,
+  // in the library's own colours, since what its script would have asked for went
+  // with the script.
+  async function stillHtml(srcdoc) {
+    var doc = scriptFree(srcdoc);
+    doc.documentElement.setAttribute('data-theme', activeTheme());
+    var nodes = qsa('pre.mermaid, div.mermaid', doc);
+    var svgs = await drawForFile(nodes.map(function (n) { return { source: n.textContent, config: { startOnLoad: false } }; }));
+    nodes.forEach(function (n, i) { if (svgs[i]) n.innerHTML = svgs[i]; });
     return '<!DOCTYPE html>' + doc.documentElement.outerHTML;
+  }
+
+  // One stage of a round named 'page' as markup for the file: its page less what
+  // the board wrote around it, under the kit's rules, each graph drawn in every
+  // direction its page would try. A graph the library cannot draw stays as its
+  // source, in a box, as in a stage.
+  async function kitStage(srcdoc, page, theme) {
+    var doc = scriptFree(srcdoc);
+    qsa('style', doc).forEach(function (el, i) { if (i === 0 || el.hasAttribute('data-kit')) el.remove(); });
+    qsa('a[href]', doc).forEach(function (a) {
+      if (!/^https?:/i.test(a.getAttribute('href'))) return;
+      a.setAttribute('target', '_blank');
+      a.setAttribute('rel', 'noopener noreferrer');
+    });
+    qsa('pre', doc).forEach(function (pre) {
+      if (!pre.classList.contains('mermaid')) pre.innerHTML = '<div class="kit-lines">' + pre.innerHTML + '</div>';
+    });
+    var jobs = [];
+    var plans = qsa('pre.mermaid', doc).map(function (pre) {
+      var source = pre.textContent;
+      // The hood is one colour in both themes, and so are its graphs.
+      var hood = pre.closest('.hood');
+      var themes = theme === 'dark' && !hood ? ['dark', 'light'] : [theme];
+      var ways = graphDraw.ways(source, false);
+      var narrow = graphDraw.ways(source, true)[0];
+      return { pre: pre, ways: ways, narrow: narrow, sets: themes.map(function (t, i) {
+        var colours = Object.assign({}, KIT_COLOURS[t], hood ? KIT_COLOURS.hood : null);
+        var config = graphDraw.config(function (name) { return colours[name === '--k-node' ? (page === 'go' ? '--go-node' : '--land-node') : name] || ''; });
+        var set = { where: themes.length < 2 ? '' : i === 0 ? 'kit-screen' : 'kit-paper', jobs: {} };
+        ways.concat(narrow).forEach(function (way) {
+          if (!(way.name in set.jobs)) set.jobs[way.name] = jobs.push({ source: graphDraw.turned(source, way), config: config, kit: true }) - 1;
+        });
+        return set;
+      }) };
+    });
+    var svgs = await drawForFile(jobs);
+    plans.forEach(function (plan, g) {
+      var drawn = plan.sets.map(function (set, i) {
+        var own = {};
+        Object.keys(set.jobs).forEach(function (name) { if (svgs[set.jobs[name]]) own[name] = svgs[set.jobs[name]]; });
+        return Object.keys(own).length ? graphInFile('kit-graph-' + g + '-' + i, own, plan.ways, plan.narrow, graphDraw, set.where) : '';
+      });
+      if (!drawn[0]) { plan.pre.setAttribute('data-raw', ''); return; }
+      plan.pre.innerHTML = drawn.join('');
+      plan.pre.setAttribute('data-drawn', '');
+    });
+    var styles = qsa('style', doc.head).map(function (el) { return el.outerHTML; }).join('');
+    return kitPage(kitFileStyle(KIT_FILE, page, theme), styles + doc.body.innerHTML);
   }
 
   // 'orig' as drawn on the page, copied into 'copy' as a data: URL of its pixels.
@@ -5107,22 +6104,24 @@
     copy.replaceWith(note);
   }
 
-  // Each diagram's source drawn again in the light palette, through the one
-  // queue every mermaid pass shares; null where a diagram cannot be, which
-  // keeps the copy of what the page drew.
-  function exportDiagramSvgs(nodes) {
+  // Each of 'jobs', a diagram's 'source' under 'config', drawn through the one queue
+  // every mermaid pass shares; null for one that cannot be. The library measures a
+  // label in this page, under an id src/styles.mjs knows a kit page's graph by.
+  function drawForFile(jobs) {
+    var out = jobs.map(function () { return null; });
+    if (!jobs.length) return Promise.resolve(out);
     return queueMermaidTask(async function () {
-      var out = nodes.map(function () { return null; });
-      var sources = nodes.map(function (n) { return mermaidSourceByBlock && mermaidSourceByBlock.has(n) ? mermaidSourceByBlock.get(n) : null; });
-      if (!sources.some(Boolean)) return out;
       try {
         var engine = await ensureMermaidEngine();
-        engine.initialize({ startOnLoad: false, theme: 'base', themeVariables: EXPORT_MERMAID_VARS });
-        for (var i = 0; i < sources.length; i++) {
-          if (!sources[i]) continue;
-          try { out[i] = (await engine.render('cb-export-diagram-' + (nextExportDiagramId++), sources[i])).svg; } catch (e) { out[i] = null; }
+        if (jobs.some(function (j) { return j.kit; })) await graphDraw.faces();
+        for (var i = 0; i < jobs.length; i++) {
+          if (!jobs[i].source) continue;
+          try {
+            engine.initialize(jobs[i].config);
+            out[i] = (await engine.render((jobs[i].kit ? 'cb-kit-diagram-' : 'cb-export-diagram-') + (nextExportDiagramId++), jobs[i].source)).svg;
+          } catch (e) { out[i] = null; }
         }
-      } catch (e) { /* no engine: the copies of what the page drew stay */ }
+      } catch (e) { /* no engine: a copy of what the page drew, or the source, stays */ }
       return out;
     });
   }
@@ -5130,6 +6129,8 @@
   // The round's markup, made into the file's content. With 'only', an element
   // inside 'section', the content is that element's copy alone.
   async function exportRoundContent(section, only) {
+    var theme = activeTheme();
+    var page = section.closest('.round').getAttribute('data-page');
     if (only) only.setAttribute('data-export-only', '');
     var copy = section.cloneNode(true);
     if (only) only.removeAttribute('data-export-only');
@@ -5159,14 +6160,20 @@
       p[1].replaceWith(box);
     });
 
-    frames.forEach(function (p) {
+    for (const p of frames) {
       var srcdoc = p[0].getAttribute('srcdoc');
       if (srcdoc == null) {
         var missing = document.createElement('p');
         missing.className = 'export-missing';
         missing.textContent = 'This mock was not loaded on the page, so the file does not carry it.';
         p[1].replaceWith(missing);
-        return;
+        continue;
+      }
+      if (page && p[0].hasAttribute('data-kit')) {
+        var whole = document.createElement('div');
+        whole.innerHTML = await kitStage(srcdoc, page, theme);
+        p[1].replaceWith(whole.firstElementChild);
+        continue;
       }
       var reported = p[0].__cbStageContentH;
       var height = Math.ceil(reported > 0 ? reported + STAGE_FRAME_EDGE : (p[0].getBoundingClientRect().height || 320));
@@ -5175,7 +6182,7 @@
       frame.className = 'html-stage';
       frame.setAttribute('sandbox', '');
       frame.setAttribute('title', 'Mock');
-      frame.setAttribute('srcdoc', scriptFreeHtml(srcdoc));
+      frame.setAttribute('srcdoc', await stillHtml(srcdoc));
       frame.style.height = height + 'px';
       // A mock taller than a printed page prints at the board's width, so it lays
       // out as it was drawn, scaled into one page (EXPORT_CSS's print half). Any
@@ -5191,11 +6198,17 @@
         holder.style.setProperty('--export-scale', String(scale));
       }
       p[1].replaceWith(holder);
-    });
+    }
 
-    var svgs = await exportDiagramSvgs(diagrams.map(function (p) { return p[0]; }));
+    var themes = theme === 'dark' ? ['dark', 'light'] : ['light'];
+    var svgs = await drawForFile([].concat.apply([], diagrams.map(function (p) {
+      var source = mermaidSourceByBlock && mermaidSourceByBlock.has(p[0]) ? mermaidSourceByBlock.get(p[0]) : null;
+      return themes.map(function (t) { return { source: source, config: { startOnLoad: false, theme: 'base', themeVariables: EXPORT_MERMAID_VARS[t] } }; });
+    })));
     diagrams.forEach(function (p, i) {
-      if (svgs[i]) p[1].innerHTML = svgs[i];
+      var drawn = svgs.slice(i * themes.length, (i + 1) * themes.length);
+      if (drawn.length > 1 && drawn[0] && drawn[1]) p[1].innerHTML = '<div class="on-screen">' + drawn[0] + '</div><div class="on-paper">' + drawn[1] + '</div>';
+      else if (drawn[0]) p[1].innerHTML = drawn[0];
       p[1].removeAttribute('style');
     });
 
@@ -5209,9 +6222,12 @@
       while (btn.firstChild) box.appendChild(btn.firstChild);
       btn.replaceWith(box);
     });
-    qsa('details', copy).forEach(function (d) { d.setAttribute('open', ''); });
+    // A named round's folds stay as its page has them: a click opens one, and print opens all.
+    qsa(page ? 'details.strip-before-measuring' : 'details', copy).forEach(function (d) {
+      if (page) d.removeAttribute('open'); else d.setAttribute('open', '');
+    });
     qsa('.folded, .stage-folded, .stage-opened, .stage-scrolls, .strip-viewing, .strip-before-measuring', copy).forEach(function (el) {
-      el.classList.remove('folded', 'stage-folded', 'stage-opened', 'stage-scrolls', 'strip-viewing', 'strip-measuring', 'strip-before-measuring');
+      el.classList.remove('folded', 'stage-folded', 'stage-opened', 'stage-scrolls', 'strip-viewing', 'strip-over', 'strip-measuring', 'strip-before-measuring');
     });
     qsa('.note-field', copy).forEach(function (field) {
       if (!field.textContent.trim() && !field.querySelector('img')) field.remove();
@@ -5247,14 +6263,20 @@
 
   // A stage the reader never scrolled to has reported no height: the browser
   // lays out no frame it does not show. Each is asked for one, and asked
-  // again while it has not answered, since a frame just shown can measure
-  // before its new size reaches it and answer nothing; one that never does
-  // keeps the box it has.
+  // again while it has not answered, since a frame just shown answers nothing
+  // before its new size reaches it; one that never does keeps the box it has. A
+  // stage put in a moment ago can answer before its pictures are in, short by
+  // all of them, so it is asked until it has loaded, or for LOAD_WAIT_MS.
+  var LOAD_WAIT_MS = 5000;
   async function askStageHeights(section) {
     var unheard = function (frame) { return !(frame.__cbStageContentH > 0); };
-    var asked = qsa('iframe.html-stage', section).filter(unheard);
-    for (var i = 0; i < 10 && asked.some(unheard); i++) {
-      asked.filter(unheard).forEach(function (frame) { postToStage(frame, { type: 'height' }); });
+    var loading = function (frame) { return frame.__cbStageLoaded === false; };
+    var frames = qsa('iframe.html-stage', section);
+    var until = Date.now() + LOAD_WAIT_MS;
+    for (var i = 0; Date.now() < until; i++) {
+      var asked = frames.filter(function (frame) { return loading(frame) || (i < 10 && unheard(frame)); });
+      if (!asked.length) return;
+      asked.forEach(function (frame) { postToStage(frame, { type: 'height' }); });
       await new Promise(function (done) { setTimeout(done, 30); });
     }
   }
@@ -5327,7 +6349,7 @@
   async function downloadRound(section) {
     var n = Number(section.getAttribute('data-round'));
     if (section.querySelector('iframe.html-stage[data-held]')) await fillHeldStages();
-    if (isPageRound(blocksOfRound(n))) {
+    if (isPageRound(blocksOfRound(n), roundEntry(n))) {
       await downloadMock(section.querySelector('iframe.html-stage'), exportFileName(board.title, n));
       return;
     }
@@ -5354,8 +6376,10 @@
     var unsent = section.getAttribute('data-round-status') !== 'sent';
     var html = exportDocument({
       title: board.title || '',
+      theme: activeTheme(),
       roundN: n,
       roundTitle: round.title || '',
+      page: section.getAttribute('data-page'),
       unsent: unsent,
       sentDate: exportDate(round.sentAt),
       rows: decisionRows(questions, unsent ? picksSoFar(questions) : board.answers || {}),
@@ -5379,6 +6403,7 @@
     var round = (board.rounds || []).find(function (r) { return r.n === n; }) || {};
     var html = exportDocument({
       title: board.title || '',
+      theme: activeTheme(),
       roundN: n,
       roundTitle: round.title || '',
       only: 'One diagram',
@@ -5393,9 +6418,8 @@
   // the control's label and in a note under it, on screen, or with no note what
   // the control said before (sayOnHeldStage's way, for a Pull-out). The note
   // takes no pointer and a screen reader skips it, since the control's own
-  // label says the same words. It goes at the control's next press, when the
-  // lens the control sits in closes, and for the top strip's control when the
-  // reader flips to another round (goToRound).
+  // label says the same words. It goes at the control's next press, and for the top
+  // strip's control when the reader flips to another round (goToRound).
   function sayByDownload(btn, note) {
     var shown = btn.querySelector('.download-note');
     var was = btn.__cbDownloadLabel;
@@ -5417,11 +6441,6 @@
       btn.appendChild(shown);
     }
     shown.textContent = note;
-    var lens = btn.closest('dialog');
-    if (lens && !btn.__cbDownloadClears) {
-      btn.__cbDownloadClears = true;
-      lens.addEventListener('close', function () { sayByDownload(btn, null); });
-    }
   }
 
   // 'btn' is off while its file is made, so a second press saves no second one.
@@ -5436,7 +6455,7 @@
     });
   }
 
-  // Pull-out's Download, in either lens's bar.
+  // Full size's Download.
   function lensDownload(btn, block, only, kind, blockId) {
     if (readonly || btn.disabled || !block || !only) return;
     saveBehind(btn, downloadArtifact(block, only, kind, blockId));
@@ -5506,6 +6525,7 @@
       var input = openForm.querySelector('input[type=text]');
       if (input) input.value = '';
       var openBlockId = openForm.getAttribute('data-block-id');
+      delete waitingImages['comment:' + openBlockId];
       setDraftImages('comment:' + openBlockId, []);
       var openTarget = document.querySelector('div#comment-target-' + openBlockId);
       if (openTarget) openTarget.classList.remove('open');
@@ -5574,10 +6594,17 @@
     list.forEach(function (img, i) { row.appendChild(thumbEl(img, i)); });
   }
 
-  function setDraftImages(key, list) {
+  function showDraftImages(key, list) {
     if (list.length) draftImages[key] = list; else delete draftImages[key];
     var row = thumbRowFor(key);
     if (row) paintThumbRow(row);
+  }
+
+  function setDraftImages(key, list) {
+    showDraftImages(key, list);
+    drafts.keepImages(key, list, waitingImages[key]);
+    var form = key.indexOf('comment:') === 0 && document.querySelector('form#comment-form-' + key.slice(8));
+    if (form) keepCommentForm(form);
   }
 
   /** The key's images, handed over and cleared from its row. */
@@ -5613,11 +6640,18 @@
       + megabytes(SEND_IMAGES_MAX_BYTES) + ' per Send.' + KEPT_LINE;
   }
 
+  /** Whether queued comment 'c' says anything: one that was a picture alone, which the
+   * browser could not hand back, does not, and no Send takes it off the queue as sent. */
+  function saysSomething(c) { return !!c.text || (c.images || []).length > 0; }
+
+  /** Whether a Send may take queued comment 'c': it says something, and in its last words. */
+  function goesOut(c) { return saysSomething(c) && !c.elsewhere; }
+
   /** Queued comments as a submit carries them: an 'images' list of data: URLs,
    * the key absent when there are none. */
   function wireComments(list) {
     return list.map(function (c) {
-      var out = { id: c.id, blockId: c.blockId, anchor: c.anchor, text: c.text };
+      var out = { blockId: c.blockId, anchor: c.anchor, text: c.text };
       if (c.images && c.images.length) out.images = c.images.map(function (img) { return img.data; });
       return out;
     });
@@ -5670,14 +6704,29 @@
   // Add, pressed while a pasted image is read is held until it lands, so the
   // image goes with it. Keyed, so a second press while held still sends once;
   // Send and Discuss share a key, and the first of the two pressed is the one
-  // held (heldWayOut, heldPageWayOut).
+  // held (heldWayOut, heldPageWayOut). A press that must not go once an image is lost
+  // gives its 'stop', which hands its buttons back.
   var imageReads = 0;
   var afterReads = {};
   var readingImages = {};
-  function afterImageReads(key, fn) {
+  // A page round's way out held the same way, by round number: submitBoard's
+  // heldWayOut for the awaited page's own two buttons. Up here because the page's
+  // first repaint may send a lapsed round's kept queue (flushPendingOnExpiry).
+  var heldPageWayOut = {};
+  function afterImageReads(key, fn, stop) {
     if (!imageReads) return false;
-    afterReads[key] = fn;
+    afterReads[key] = { go: fn, stop: stop };
     return true;
+  }
+  /** An image is lost, so a Send or Discuss held for it would go without it: the press is
+   * dropped, and the next one is the reader's own answer to what they are told. */
+  function stopHeldWaysOut() {
+    Object.keys(afterReads).forEach(function (k) {
+      var stop = afterReads[k].stop;
+      if (!stop) return;
+      delete afterReads[k];
+      stop();
+    });
   }
   function imageReadDone() {
     if (--imageReads) return;
@@ -5686,8 +6735,9 @@
     // Each on its own: one that throws must not keep the next from running, since
     // a held Send or Discuss hands its buttons back only inside its own.
     Object.keys(waiting).forEach(function (k) {
-      try { waiting[k](); } catch (e) { if (window.console) console.error('A press held for an image failed', e); }
+      try { waiting[k].go(); } catch (e) { if (window.console) console.error('A press held for an image failed', e); }
     });
+    readRecast();
   }
 
   /** The image files in a clipboard or a drop, in order. */
@@ -5725,13 +6775,14 @@
     Promise.all(taken.map(function (f) {
       return readDataUrl(f).then(function (data) {
         var name = pasted || !f.name ? 'pasted-' + (++pastedCount) + '.' + IMAGE_TYPES[f.type] : f.name;
-        return { name: name, size: f.size, data: data };
+        return { id: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2), name: name, size: f.size, data: data };
       }, function () {
         unread.push(f.name || 'A pasted image');
         return null;
       });
     })).then(function (imgs) {
       setDraftImages(key, (draftImages[key] || []).concat(imgs.filter(Boolean)));
+      if (unread.length) stopHeldWaysOut();
       if (unread.length) showImageRefusal(key, (refusal ? refusal + ' ' : '') + unread.join(', ') + ' could not be loaded.' + KEPT_LINE);
       reportActivity(from);
     }).then(settled, settled);
@@ -5774,6 +6825,72 @@
     setDraftImages(key, list);
     clearImageRefusal(key);
   });
+
+  /** Brings back the pictures the browser kept (src/drafts.mjs), each to its composer or
+   * its queued comment. They are read after the page is drawn, so a Send or an Add
+   * pressed first waits for them as it does for one still being pasted. A comment keeps
+   * the names of those that do not come back in 'waiting', and the next load asks again. */
+  function loadKeptImages(rows, comments) {
+    var ids = [];
+    function ask(refs) { refs.forEach(function (ref) { ids.push(ref.id); }); }
+    rows.forEach(function (row) { ask(row.refs); });
+    comments.forEach(function (c) { ask(c.waiting || []); });
+    if (!ids.length) { drafts.sweep(); return; }
+    function sayLost(n) {
+      if (!n) return;
+      stopHeldWaysOut();
+      sayInSendBar(currentRound, n + (n === 1 ? ' pasted image' : ' pasted images') + ' could not be brought back.');
+    }
+    imageReads++;
+    drafts.readImages(ids).then(function (found) {
+      takeFromOtherTabs(); // a comment given its pictures is written anew
+      function back(refs) { return refs.map(function (ref) { return found[ref.id]; }).filter(Boolean); }
+      rows.forEach(function (row) {
+        var here = draftImages[row.key] || [];
+        var list = back(row.refs);
+        // Written again only where it differs from what is kept already.
+        if (here.length || list.length < row.refs.length) setDraftImages(row.key, list.concat(here));
+        else showDraftImages(row.key, list);
+      });
+      Object.keys(waitingImages).forEach(function (key) {
+        var here = draftImages[key] || [];
+        var came = back(waitingImages[key]).filter(function (img) { return !here.some(function (h) { return h.id === img.id; }); });
+        waitingImages[key] = waitingImages[key].filter(function (ref) { return !found[ref.id]; });
+        if (!waitingImages[key].length) delete waitingImages[key];
+        if (came.length) setDraftImages(key, came.concat(here));
+      });
+      pendingComments.forEach(function (c) {
+        if (!c.waiting) return;
+        c.images = back(c.waiting).concat(c.images || []);
+        c.waiting = c.waiting.filter(function (ref) { return !found[ref.id]; });
+        if (!c.waiting.length) delete c.waiting;
+      });
+      refreshPins(document);
+      sayLost(ids.filter(function (id) { return !found[id]; }).length);
+      drafts.sweep();
+    }, function () {
+      rows.forEach(function (row) { waitingImages[row.key] = row.refs; });
+      sayLost(ids.length);
+    }).then(imageReadDone, imageReadDone);
+  }
+
+  /** Takes on what the other tabs of this board did to the queued comments: each time the
+   * browser tells of a change, and again at a Send, which goes in the last words whichever
+   * tab they were typed in, told or not. */
+  function takeFromOtherTabs() {
+    var before = pendingComments;
+    pendingComments = drafts.fromOtherTabs(before);
+    if (pendingComments === before) return;
+    var lacking = pendingComments.filter(function (c) { return c.waiting && before.indexOf(c) === -1; });
+    if (lacking.length) loadKeptImages([], lacking);
+    refreshPins(document);
+  }
+  if (!readonly) {
+    loadKeptImages(keptImages, pendingComments);
+    window.addEventListener('storage', function (ev) {
+      if (/^cb-draft:/.test(ev.key || '')) takeFromOtherTabs();
+    });
+  }
 
   // --- mermaid: client-side, from the daemon's own vendored copy -----------
 
@@ -5991,7 +7108,7 @@
       // qsa('pre.mermaid', document) forever after.
       if (n.getAttribute('data-processed') === 'true') return;
       var wrap = document.createElement('div');
-      wrap.innerHTML = '<p class="missing">mermaid engine unavailable or chart invalid — raw source:</p><pre><code></code></pre>';
+      wrap.innerHTML = '<p class="missing">mermaid engine unavailable or chart invalid — raw source:</p>' + "<div class=\"code-copy\"><pre><code></code></pre><button type=\"button\" class=\"copy-btn\" aria-label=\"Copy this code\" title=\"Copy\"></button></div>";
       wrap.querySelector('code').textContent = n.textContent;
       n.replaceWith(wrap);
       // still wire pins (lost-styled, since there's no live SVG to position
@@ -6280,14 +7397,9 @@
   // control's three states down to the two a stage can act on. This is what
   // makes the artifact carry no theme control of its own: there is exactly one
   // on the page, and it paints both documents.
-  //
-  // An open stage lens holds a second copy of one stage that the broadcast
-  // does not walk, so it is told separately (tellStageLensTheme): a no-op
-  // while no stage lens is open.
   window.addEventListener('cb-theme-change', function () {
     redrawMermaidForTheme();
     broadcastStageMode();
-    tellStageLensTheme();
   });
 
   // Cheap, partial mitigation for pin drift: reposition every pin on a window
@@ -6319,7 +7431,7 @@
   // a sent round's blocks are already recorded and their controls are disabled
   // server-side (see src/render.mjs renderRoundSection), so Send can never
   // silently rewrite an answer that already went out. Another open page keeps
-  // what was typed on it, and its pager dot, and sends from its own page: the
+  // what was typed on it, and its mark in the outline, and sends from its own page: the
   // daemon stores only the answers of the round a submit names (applySubmit,
   // src/board.mjs), so collecting it here would post answers that are dropped.
 
@@ -6412,17 +7524,6 @@
     return outstanding;
   }
 
-  /** Best-known answer to "is the round's own closing rail on screen right now" --
-   * written ONLY by setupSendBarDock's own IntersectionObserver callback, below,
-   * the exact signal that already docks the send bar (one IntersectionObserver
-   * on the closing rail drives both, so the two can never disagree and no
-   * scroll handler is introduced). Defaults to false -- "the rail is not on screen" -- matching
-   * setupSendBarDock's own pre-report default (no '.docked' class until an
-   * intersection actually arrives) and its "no IntersectionObserver at all"
-   * fallback (the bar stays permanently floating): both are exactly the state
-   * this pill assumes too until told otherwise. */
-  var railIntersecting = false;
-
   /** The pill's own count and label, reusing outstandingBlocks -- the send guard's
    * own single source of truth for what is still outstanding (the
    * count "reaches zero exactly when the send guard would no longer arm" for a
@@ -6439,7 +7540,29 @@
     if (!questionsLeftPill) return;
     var count = outstandingBlocks().length;
     questionsLeftPill.textContent = count + (count === 1 ? ' question left' : ' questions left');
-    questionsLeftPill.classList.toggle('visible', count > 0 && !railIntersecting);
+    questionsLeftPill.classList.toggle('visible', count > 0);
+    var total = pageQuestionBlocks().length;
+    var asks = total > 0 && askPage.asks(roundSectionEl(currentRound));
+    askPage.refresh();
+    if (!sendBtn) return;
+    var label = asks ? 'Send ' + (total - count) + ' of ' + total : 'Send';
+    if (sendArmed && sendArmed.btn === sendBtn) sendArmed.label = label;
+    else sendBtn.textContent = label;
+    sendBtn.classList.toggle('all-answered', asks && count === 0);
+  }
+
+  /** Where the answer to question 'qid' stands, as '{ status, choice }': what went out on a
+   * sent round, else what this tab holds. */
+  function answerStands(qid, widget) {
+    // Off the board, not the page: a key press asks this once per question of the round.
+    var block = (board.blocks || []).find(function (b) { return b.id === qid; });
+    var round = block && roundEntry(block.round);
+    if (round && round.status === 'sent') {
+      var sent = (board.answers || {})[qid];
+      return { status: sent ? sent.status : 'unanswered', choice: sent ? sent.choice : null };
+    }
+    var result = currentAnswer(qid, widget);
+    return { status: answerStatus(qid, result), choice: result.choice };
   }
 
   /** Each open question's chip, in its card head, says where the answer stands
@@ -6477,10 +7600,8 @@
 
   // --- rounds are the board's pages -------------------------------------------
   //
-  // ADR.md entry 42: a thread keeps its single board and its rounds become that
-  // board's pages -- edge chevrons to flip, a pill at the bottom numbering them
-  // (full name on hover) and dotting the one that still owes an answer, landing
-  // on the newest. Exactly
+  // A thread keeps its single board and its rounds become that board's pages,
+  // landing on the newest and reached from the outline (src/outline.mjs). Exactly
   // one '.round' section carries 'round-current' and the stylesheet displays
   // only that one, so "which round am I on" is EXPLICIT STATE here, written in
   // one place, rather than a scroll position measured against the header.
@@ -6493,10 +7614,10 @@
   // band has nothing to measure, and the observer is deleted rather than left
   // running against a layout it can no longer describe.
   //
-  // Everything that names a round now reads currentRound: the pager's own
-  // current entry and its dot, the chevrons' disabled ends, whether <body> is
+  // Everything that names a round now reads currentRound: the outline's
+  // current entry, whether <body> is
   // laid out as a page board, whether <body> is a sent page, and whether the
-  // send bar may be used at all. refreshPager is the single place that writes
+  // send bar may be used at all. refreshPages is the single place that writes
   // them all, and goToRound is the single place that moves currentRound, so
   // they cannot drift out of step with each other.
   var sendBarDockObserver = null;
@@ -6517,6 +7638,11 @@
    * Send button back (setSendBarEnabled is otherwise driven purely by which page
    * you are on). submitBoard owns both edges of this. */
   var submitInFlight = false;
+  // How many page rounds' own Sends are out (submitPageRound), which leave the send bar alone.
+  var pageSubmitsOut = 0;
+
+  // What is said of each round whose held press was over before it went, for the return to it.
+  var leftUnsent = {};
 
   /** Can Send answer the page on screen? The newest unsent page always (whatever
    * it asks), and an older unsent page only while it asks something: an agent
@@ -6549,8 +7675,7 @@
    * keeps the dot off a page-board round: nothing ever sends one, so it is open
    * forever and would otherwise sit there accusing the reviewer of stalling. A round
    * left 'abandoned' by a boundary declaration still owes one (ADR 114 -- it can
-   * still be answered); only a sent round is settled. Its twin is roundOwesAnswer
-   * in src/render.mjs, asked the same way. */
+   * still be answered); only a sent round is settled. */
   function roundOwesAnswer(r) {
     if (!r || r.status === 'sent') return false;
     return (board.blocks || []).some(function (b) { return b.round === r.n && b.kind === 'question'; });
@@ -6561,7 +7686,7 @@
    * reader's own clock -- '#round-meta' (the page board's own pill/meta slot,
    * for whichever round is CURRENT) and '#round-countdown' (the ordinary send
    * bar's, for whichever round is OPEN, page board or not). Called from
-   * refreshPager (every flip and every push), from a periodic tick (so a round
+   * refreshPages (every flip and every push), from a periodic tick (so a round
    * left open on screen counts down and can revert on its own, with nobody
    * touching anything), and the instant an 'awaitExpired' SSE push says a
    * round's wait just died (below) -- never later than a real signal saying it
@@ -6587,13 +7712,13 @@
     // Read once, used by both the uncommentable class below and the pill/meta
     // title just after it -- both need to know whether the round on screen is
     // a page board's or an ordinary one's.
-    var fullpage = isPageRound(blocksOfRound(currentRound));
+    var fullpage = isPageRound(blocksOfRound(currentRound), roundEntry(currentRound));
     var cur = roundEntry(currentRound);
     // ADR.md entry 46's half that outlives the first paint (src/render.mjs's own
     // 'pageUncommentable' is the render-time half): the comment-mode toggle has
     // to go on a page board that was never awaited AND on one whose wait dies
     // while the reviewer is reading it -- so this asks the clock, which is why it
-    // lives here rather than in refreshPager (which calls this on every flip
+    // lives here rather than in refreshPages (which calls this on every flip
     // anyway, so the class is correct on both routes).
     document.body.classList.toggle('page-uncommentable',
       fullpage && !roundIsCurrentlyAwaited(cur, now));
@@ -6607,18 +7732,16 @@
       var m = pageBoardPillMeta(cur, now, fullpage, !readonly && currentPageSendable());
       meta.textContent = m.text;
       meta.title = m.title;
-      var lineLabel = document.querySelector('span.head-round-label');
-      var lineState = document.querySelector('span.head-round-state');
-      if (lineLabel) lineLabel.textContent = roundPageLabel(currentRound, (cur && cur.title) || '');
-      if (lineState) lineState.textContent = m.text;
+      qsa('.head-round .head-round-label').forEach(function (el) { el.textContent = roundNumberLabel(currentRound); });
+      qsa('.corner-round .head-round-label').forEach(function (el) { el.textContent = roundPageLabel(currentRound, (cur && cur.title) || ''); });
+      qsa('span.head-round-state').forEach(function (el) { el.textContent = m.text; });
     }
-    var pillCount = document.querySelector('button#round-pill-count');
-    if (pillCount) {
-      var rounds = board.rounds || [];
-      var waits = rounds.some(function (r) { return r.n !== currentRound && roundWaits(r, now); });
-      pillCount.setAttribute('aria-label', roundCountName(currentRound, rounds.length, waits));
-      pillCount.classList.toggle('round-pill-count-owed', waits);
-    }
+    var asks = questionBlocks(board);
+    outline.show(currentRound, function (n) {
+      var r = roundEntry(n);
+      return !!r && r.status !== 'sent'
+        && (roundWantsAnswer(r, asks) || commentsSentFrom(n).length > 0 || holdsUnaddedComment(n));
+    });
     var cd = document.querySelector('span#round-countdown');
     if (cd) {
       // The newest unsent page's wait, shown only on that page: Send answers the
@@ -6644,11 +7767,10 @@
       // server's own historical markup on the 'submitted' push.
       var abandoned = !!round && round.status === 'abandoned';
       if (abandoned || (roundIsAwaitedOpen(round) && !roundIsCurrentlyAwaited(round, now))) {
-        // Last exit before the freeze. 'pendingComments' lives ONLY in this tab's
-        // memory (see its declaration) and the Send control is the only thing that
-        // ever moves it to the board, so freezing the control with the queue still
-        // in it is the one way a reviewer's typed comments get silently destroyed:
-        // they sit on screen looking saved until the tab is reloaded. Flushed
+        // Last exit before the freeze. The Send control is the only thing that ever
+        // moves 'pendingComments' to the board, so freezing it with the queue still
+        // in it would leave a reviewer's typed comments on screen looking saved,
+        // with no way out of this browser. Flushed
         // first, frozen second -- the payload is captured synchronously inside
         // submitPageRound, so the disable sweep below cannot race it.
         //
@@ -6678,74 +7800,34 @@
 
   /** Repaint every control that names a round, from currentRound and 'board'.
    * Called on every flip AND after every push that changes what the rounds are
-   * (a new one arriving, an earlier one going sent), so the pager, the body's
+   * (a new one arriving, an earlier one going sent), so the outline, the body's
    * layout classes and the send bar are always one consistent statement about
    * the same page.
    *
-   * Entries are created once and updated in place, never rebuilt wholesale:
-   * rounds are only ever appended (src/board.mjs never removes one), and a
-   * rebuild would drop keyboard focus out of the control the reviewer is
-   * tabbing through.
-   *
-   * The explicit 'disabled = false' is the pager's carve-out from the read-only
-   * hydrate pass at the top of this file, which hard-disables every button on
-   * the page: an archive's rounds are pages too, and flipping between them is
-   * navigation, not editing (the same carve-out .pull-out and #theme-toggle
-   * already have, made here rather than there because this function has to write
-   * these buttons' disabled state anyway). */
-  function refreshPager() {
-    var rounds = board.rounds || [];
-    var nav = pagerNav();
-    if (nav) {
-      rounds.forEach(function (r) {
-        var btn = nav.querySelector('.round-page[data-round="' + r.n + '"]');
-        if (!btn) {
-          btn = document.createElement('button');
-          btn.setAttribute('type', 'button');
-          btn.setAttribute('data-round', String(r.n));
-          nav.appendChild(btn);
-        }
-        btn.className = 'round-page'
-          + (r.n === currentRound ? ' round-page-current' : '')
-          + (roundOwesAnswer(r) ? ' round-page-owed' : '');
-        // Numeral on the face, full name as the accessible name and the hover
-        // title -- the same split roundPagerMarkup renders at first paint (see
-        // roundNumberLabel).
-        var full = roundPageLabel(r.n, r.title || '');
-        btn.textContent = String(r.n);
-        btn.setAttribute('title', full);
-        btn.setAttribute('aria-label', full);
-        if (r.n === currentRound) btn.setAttribute('aria-current', 'page');
-        else btn.removeAttribute('aria-current');
-        btn.disabled = false;
-      });
-    }
-    var caption = document.querySelector('div#round-pager-caption');
-    if (caption) {
-      var cur = null;
-      rounds.forEach(function (r) { if (r.n === currentRound) cur = r; });
-      caption.textContent = roundPageLabel(currentRound, (cur && cur.title) || '');
-    }
-    var rns = rounds.map(function (r) { return r.n; });
-    var first = rns.length ? rns[0] : 1;
-    var last = rns.length ? rns[rns.length - 1] : 1;
-    // Disabled at the ends, never hidden: a control that disappears at round 1
-    // is a control the reviewer has to find again at round 2.
-    qsa('button[data-step]').forEach(function (btn) {
-      btn.disabled = Number(btn.getAttribute('data-step')) < 0 ? currentRound <= first : currentRound >= last;
-    });
-    var pillCount = document.querySelector('button#round-pill-count');
-    if (pillCount) {
-      pillCount.textContent = roundCountLabel(currentRound, rounds.length);
-      pillCount.disabled = false;
-    }
-
+   * The outline's entries are the daemon's (src/outline.mjs's outlineMarkup):
+   * this marks the one on screen and what waits, and a push reads them again. */
+  function refreshPages() {
     // The layout follows the PAGE, not the board (entry 42: "a page-board round
     // is one page, filling the viewport; a question round is another"). This is
     // what lets one thread hold both -- the artifact keeps the full-viewport
     // page it was rendered as, and flipping to the question round puts the
     // ordinary column back with no reload.
-    document.body.classList.toggle('page-board', isPageRound(blocksOfRound(currentRound)));
+    document.body.classList.toggle('page-board', isPageRound(blocksOfRound(currentRound), roundEntry(currentRound)));
+
+    var name = pageName(board, roundEntry(currentRound));
+    var heading = document.querySelector('.board-head h1');
+    if (heading) heading.textContent = name || 'Untitled board';
+    document.title = name || 'board';
+
+    // What the round's section says it is, said on <body> for the rules that dress the
+    // board round it. A 'body:has(.round-current...)' rule would have the browser lay the
+    // whole page out again at each measure Mermaid takes: seconds for a page of diagrams.
+    var section = roundSectionEl(currentRound);
+    ['page', 'read'].forEach(function (what) {
+      var says = section && section.getAttribute('data-' + what);
+      if (says) document.body.setAttribute('data-round-' + what, says);
+      else document.body.removeAttribute('data-round-' + what);
+    });
 
     // ADR 98: the comment-mode toggle follows the page it's ON, not the board --
     // a thread can hold a Commentable round next to an all-question one, and
@@ -6763,7 +7845,7 @@
     // the "answers locked" Notice at them for good, which is ADR 98's own
     // Context, reached by a flip rather than a first paint. setCommentMode(false)
     // is the JS half: it turns the STATE off, not merely the control that
-    // would have. Reachable from every refreshPager caller, including the SSE
+    // would have. Reachable from every refreshPages caller, including the SSE
     // catch-up/push paths, not only goToRound.
     if (roundUncommentable && commentMode) setCommentMode(false);
 
@@ -6785,120 +7867,27 @@
     if (sentPage && commentMode) setCommentMode(false);
     if (!submitInFlight) setSendBarEnabled(currentPageSendable());
 
+    askPage.refresh();
+    var asks = askPage.asks(roundSectionEl(currentRound));
+    placeSendBar(asks);
+    // The question and its pictures take the width, asked for as the page opens alone: a
+    // reader who widens the outline beside it keeps it wide.
+    if (shrunkFor !== currentRound) outline.shrink(asks);
+    shrunkFor = currentRound;
+
     refreshAwaitDisplay();
-    fitPager();
+    show.refresh();
+    full.refresh();
   }
 
-  var pagerOpen = false;
-
-  function pagerNav() {
-    return document.querySelector('nav#round-pager');
-  }
-
-  function pagerEntry(nav, n) {
-    return nav.querySelector('.round-page[data-round="' + n + '"]');
-  }
-
-  function showPagerItems(nav, items) {
-    qsa('.round-gap', nav).forEach(function (gap) { gap.replaceWith(); });
-    qsa('.round-page', nav).forEach(function (btn) {
-      var at = items.indexOf(parseInt(btn.getAttribute('data-round'), 10));
-      if (at === -1) { btn.setAttribute('hidden', ''); return; }
-      btn.removeAttribute('hidden');
-      if (items[at - 1] !== 'gap') return;
-      var gap = document.createElement('button');
-      gap.setAttribute('type', 'button');
-      gap.className = 'round-gap';
-      gap.textContent = '…';
-      gap.setAttribute('title', PAGER_GAP_LABEL);
-      gap.setAttribute('aria-label', PAGER_GAP_LABEL);
-      nav.insertBefore(gap, btn);
-    });
-  }
-
-  /** The row wraps rather than overflows, so it fits while its last entry is on
-   * its first one's line. */
-  function pagerOnOneLine(nav) {
-    var shown = qsa('.round-page', nav).filter(function (btn) { return !btn.hasAttribute('hidden'); });
-    return shown.length < 2 || !(shown[shown.length - 1].offsetTop > shown[0].offsetTop);
-  }
-
-  /** Fold the pager to what its row can hold, measured on the page as it is now:
-   * every number while they fit, or while the reviewer has them open. */
-  function fitPager() {
-    var nav = pagerNav();
-    if (!nav) return;
-    var active = document.activeElement;
-    var focused = active && active.closest && active.closest('nav#round-pager') ? active : null;
-    var narrow = !!(narrowWindow && narrowWindow.matches);
-    var lede = nav.querySelector('.round-pager-lede');
-    if (lede && narrow) lede.setAttribute('hidden', '');
-    else if (lede) lede.removeAttribute('hidden');
-
-    var rounds = board.rounds || [];
-    var numbers = rounds.map(function (r) { return r.n; });
-    showPagerItems(nav, numbers);
-    if (narrow || pagerOnOneLine(nav)) pagerOpen = false;
-    else if (!pagerOpen) {
-      showPagerItems(nav, foldRounds({
-        rounds: numbers,
-        current: currentRound,
-        owed: rounds.filter(roundOwesAnswer).map(function (r) { return r.n; }),
-      }));
-    }
-
-    var current = pagerEntry(nav, currentRound);
-    if (focused && (!focused.parentElement || focused.hasAttribute('hidden'))) {
-      var heir = (focused.classList.contains('round-gap') && nav.querySelector('.round-gap')) || current;
-      if (heir) heir.focus({ preventScroll: true });
-    }
-    if (current) {
-      var row = nav.getBoundingClientRect();
-      var box = current.getBoundingClientRect();
-      if (box.top < row.top) nav.scrollTop -= row.top - box.top;
-      else if (box.bottom > row.bottom) nav.scrollTop += box.bottom - row.bottom;
-    }
-    liftSendBar();
-  }
-
-  function setPillListOpen(open) {
-    var dock = document.querySelector('div.round-pager-dock');
-    var count = document.querySelector('button#round-pill-count');
-    if (!dock || !count) return;
-    dock.classList.toggle('round-pager-open', open);
-    count.setAttribute('aria-expanded', open ? 'true' : 'false');
-    if (!open) return;
-    fitPager();
-    var current = pagerEntry(pagerNav(), currentRound);
-    if (current) current.focus({ preventScroll: true });
-  }
-
-  function pillListOpen() {
-    var dock = document.querySelector('div.round-pager-dock');
-    return !!dock && dock.classList.contains('round-pager-open');
-  }
-
-  function openPager() {
-    var nav = pagerNav();
-    var revealed = qsa('.round-page', nav).filter(function (btn) { return btn.hasAttribute('hidden'); })[0];
-    pagerOpen = true;
-    fitPager();
-    if (revealed) revealed.focus({ preventScroll: true });
-  }
-
-  /** Where the dock reaches across to Send or Discuss, the bar holds them above it.
-   * Sideways only, which lifting them does not change. */
-  function liftSendBar() {
-    var dock = document.querySelector('div.round-pager-dock');
-    if (readonly || !sendBar || !dock) return;
-    var reach = dock.getBoundingClientRect();
-    var lifted = qsa('.btn-discuss, .btn-send', sendBar).some(function (btn) {
-      var box = btn.getBoundingClientRect();
-      return box.width > 0 && box.left < reach.right && reach.left < box.right;
-    });
-    if (lifted === sendBar.classList.contains('lifted')) return;
-    sendBar.classList.toggle('lifted', lifted);
-    redockSendBar();
+  /** The bar stands over a round that asks and under any other, in the document as on
+   * screen, so the keyboard meets it where the eye does. */
+  function placeSendBar(over) {
+    var blocks = document.querySelector('div#blocks');
+    if (!sendBar || !blocks || sendBar.parentElement !== blocks.parentElement) return;
+    var order = Array.prototype.slice.call(sendBar.parentElement.children);
+    if ((order.indexOf(sendBar) < order.indexOf(blocks)) === over) return;
+    sendBar.parentElement.insertBefore(sendBar, over ? blocks : null);
   }
 
   /** Flip to round 'n'. The one writer of currentRound.
@@ -6928,6 +7917,9 @@
     // What the top strip's and the ⋯ menu's Download said of the round being left (sayByDownload).
     if (flipped) qsa('.head-download, .round-download.corner-item').forEach(function (btn) { sayByDownload(btn, null); });
     currentRound = n;
+    // An address naming a round follows the page, so a reload lands on what was being read.
+    if (flipped) pictures.leave();
+    if (flipped && addressRound() !== null && addressRound() !== n) writeAddress('replaceState', '#round:' + n);
     qsa('.round').forEach(function (s) { s.classList.toggle('round-current', s === section); });
     // The arriving page's diagrams are drawn now, not at load: a diagram drawn
     // while its round was the hidden page is blank (mermaidNodeOnScreen), so
@@ -6937,10 +7929,10 @@
     // The arriving page's stages, held when the page was served (ADR 164), are read now,
     // in one read with any others still held on it.
     if (flipped) fillHeldStages();
-    refreshPager();
+    refreshPages();
     // ADR.md entry 40's chrome belongs to the page that earned it, so it is
     // re-derived here from whatever the page flipped TO last reported -- after
-    // refreshPager, which is what puts (or takes) 'page-board' on <body>.
+    // refreshPages, which is what puts (or takes) 'page-board' on <body>.
     //
     // Derived, never cleared, and that is the whole fix for the return flip: an
     // arriving page whose stage was left scrolled halfway down comes back at that
@@ -6950,44 +7942,479 @@
     // happened to scroll again. Reading the record instead makes the flip in and
     // the flip out the same computation.
     //
-    // Derived here on the flip and NOT in refreshPager: that function is a
+    // Derived here on the flip and NOT in refreshPages: that function is a
     // repaint, called on hydrate and on an SSE catch-up as well as from here, and
     // an earlier version that cleared there wiped the condensed header out from
     // under a reviewer who was still scrolled into the artifact and had not
     // flipped anywhere.
     //
-    // refreshCondenseChrome, not refreshStageChrome directly: a flip can land
-    // on either board type, and refreshStageChrome
-    // alone now only ever answers for a page board -- it deliberately leaves an
-    // ordinary board's own '--stage-p' untouched (see its own comment) so a
-    // stray stage message cannot fight the document-scroll-driven value. Landing
-    // on an ordinary board therefore needs refreshDocumentScrollChrome called
-    // instead, or the header would keep whatever condense state the PREVIOUS
-    // (page-board) page had earned, floating a pill over a column that has
-    // nothing to do with it.
-    refreshCondenseChrome();
-    // The band belongs to the page just flipped TO, same reasoning as
-    // refreshCondenseChrome just above: a page board arriving here needs its
+    refreshStageChrome();
+    // The band belongs to the page just flipped TO, as the chrome above does: a page board arriving here needs its
     // stage topped up, and a round that isn't one is simply ignored by
     // reportStageBand's own page-board gate.
     reportStageBand();
     // The arriving page's end is watched from here, unseen until it reports.
-    if (flipped) { railIntersecting = false; setupSendBarDock(); }
+    if (flipped) setupSendBarDock();
     updateQuestionsLeftPill();
     refreshPins(document);
-    if (scroll !== false && section.scrollIntoView) section.scrollIntoView({ block: 'start' });
+    // On disk the read-only banner stands over the header, and is part of the page's top.
+    var top = readonly || askPage.asks(section) ? document.querySelector('div.board-shell') : section;
+    if (scroll !== false && top && top.scrollIntoView) top.scrollIntoView({ block: 'start' });
+    if (flipped && leftUnsent[n]) {
+      if (roundEntry(n).status !== 'sent') sayInSendBar(n, leftUnsent[n]);
+      delete leftUnsent[n];
+    }
+    readRecast();
   }
 
-  /** One step either way, clamped at both ends. Shared by the chevrons and the
-   * arrow keys, so a step means the same thing however it was asked for. */
-  function stepRound(delta) {
-    var rns = (board.rounds || []).map(function (r) { return r.n; });
-    var i = rns.indexOf(currentRound);
-    if (i === -1) return;
-    var target = rns[i + delta];
-    if (target == null) return;
-    goToRound(target);
+  // --- a round that asks shows one question at a time (src/question-page.mjs) ---
+
+  var shrunkFor = null;
+  var ASK_KEPT = 'cb-ask:' + boardId;
+  var askKept = null;
+  try { askKept = readonly ? null : JSON.parse(window.sessionStorage.getItem(ASK_KEPT)); } catch (e) { /* storage off */ }
+  function keepAsk(state) {
+    if (readonly) return;
+    try { window.sessionStorage.setItem(ASK_KEPT, JSON.stringify(state)); } catch (e) { /* storage off: a reload opens on the first */ }
   }
+
+  var nameOfRound = function nameOfRound(round, blocks) {
+  if (round.page === 'go' || round.page === 'landing') return { page: round.page, named: true };
+  var actions = [];
+  function visit(b) {
+    if (!b) return;
+    if (b.kind === 'question') {
+      if (b.action) actions.push(b.action);
+      (b.context || []).forEach(visit);
+      (b.options || []).forEach(function (o) { visit(o && o.block); });
+    }
+    if (b.kind === 'compare') {
+      visit(b.left && b.left.block);
+      visit(b.right && b.right.block);
+    }
+  }
+  (blocks || []).forEach(function (b) { if (b && b.round === round.n) visit(b); });
+  var title = String(round.title || '').trim();
+  var page = null;
+  if (actions.indexOf('fire') !== -1) page = 'go';
+  else if (actions.indexOf('merge') !== -1) page = 'landing';
+  else if (/: (?:ready to build|building)$/i.test(title)) page = 'go';
+  else if (/(?:^|\s)landing brief(?: \d+)?(?:, [^:]{1,60}| \([^()]{1,60}\))?$/i.test(title)) page = 'landing';
+  return { page: page, named: false };
+};
+  var asksOnPages = function asksOnPages(round, blocks) {
+  if (!round || nameOfRound(round, blocks).page) return false;
+  return (blocks || []).some(b => b && b.round === round.n && b.kind === 'question');
+};
+  var makeQuestionPage = function makeQuestionPage(opts) {
+  var nav = document.querySelector('nav.ask-steps');
+  // The step on screen of each round, `{ id, i }`: by id, else by place, since an amend that
+  // names no ids mints a question a new one.
+  var at = (opts.kept && opts.kept.at) || {};
+  var seen = (opts.kept && opts.kept.seen) || {};
+
+  function all(sel, from) { return Array.prototype.slice.call(from.querySelectorAll(sel)); }
+  function asks(section) { return !!section && section.classList.contains('round-asks'); }
+  function roundOf(section) { return section.getAttribute('data-round'); }
+  function idOf(step) { return step ? step.getAttribute('data-block-id') : 'lead'; }
+  function has(el, name) { return !!el.classList && el.classList.contains(name); }
+
+  /** The round's steps in order: null for the blocks before the questions, when it has any,
+   * then each question. */
+  function stepsOf(section) {
+    var blocks = Array.prototype.slice.call(section.children).filter(function (el) { return has(el, 'block'); });
+    var asked = blocks.filter(function (el) { return has(el, 'ask-question'); });
+    return (asked.length < blocks.length ? [null] : []).concat(asked);
+  }
+
+  function placeOf(section, steps) {
+    var kept = at[roundOf(section)];
+    if (!kept) return 0;
+    for (var i = 0; i < steps.length; i++) if (idOf(steps[i]) === kept.id) return i;
+    return Math.max(0, Math.min(kept.i, steps.length - 1));
+  }
+
+  function keep() { opts.keep({ at: at, seen: seen }); }
+
+  function pictureShown(question) {
+    var pictures = all('.ask-picture', question);
+    var want = seen[idOf(question)];
+    var kept = pictures.filter(function (p) { return p.getAttribute('data-picture-key') === want; })[0];
+    if (kept) return kept;
+    var picked = [].concat(opts.stands(idOf(question), question.getAttribute('data-widget')).choice || []);
+    return pictures.filter(function (p) { return p.hasAttribute('data-option') && picked.indexOf(p.getAttribute('data-option')) !== -1; })[0] || pictures[0];
+  }
+
+  function paintPictures(question) {
+    var shown = pictureShown(question);
+    if (!shown) return;
+    all('.ask-picture', question).forEach(function (p) { p.classList.toggle('is-shown', p === shown); });
+    all('.ask-tab', question).forEach(function (tab) {
+      if (tab.getAttribute('data-ask-picture') === shown.getAttribute('data-picture-key')) tab.setAttribute('aria-current', 'true');
+      else tab.removeAttribute('aria-current');
+    });
+  }
+
+  function said(stand, widget) {
+    if (stand.status === 'deferred') return 'Deferred';
+    if (stand.status !== 'answered') return '';
+    if (widget === 'text') return 'Written';
+    var picked = [].concat(stand.choice || []);
+    if (widget === 'multi' && picked.length > 1) return picked.length + ' picked';
+    return String(picked[0] || '');
+  }
+
+  function drawNav(steps, i) {
+    if (!nav) return;
+    var first = steps[0] ? 1 : 0;
+    opts.fillRow(nav, steps.length, i, 'step', function (btn, k) {
+      var step = steps[k];
+      if (!has(btn, 'ask-step')) {
+        btn.className = 'ask-step';
+        btn.innerHTML = '<b></b><span></span>';
+      }
+      var widget = step ? step.getAttribute('data-widget') : '';
+      var pick = step ? said(opts.stands(idOf(step), widget), widget) : '';
+      var prompt = step ? step.querySelector('.question-prompt') : null;
+      var name = step ? 'Question ' + (k + first) + (prompt ? ': ' + prompt.textContent : '') : 'What the questions are about';
+      btn.setAttribute('data-ask-step', String(k));
+      btn.classList.toggle('is-lead', !step);
+      btn.classList.toggle('is-done', !!pick);
+      btn.querySelector('b').textContent = step ? String(k + first) : 'Read first';
+      btn.querySelector('span').textContent = pick;
+      btn.setAttribute('title', name + (pick ? ' (' + pick + ')' : ''));
+      btn.setAttribute('aria-label', name + (pick ? ', ' + pick : ''));
+    });
+  }
+
+  /** Scrolls the row until the step `btn` stands whole in it; the browser leaves one that is
+   * partly in sight where it is when the Tab key lands on it. */
+  function inRow(btn) {
+    if (!btn || !btn.getBoundingClientRect) return;
+    var row = nav.getBoundingClientRect();
+    var box = btn.getBoundingClientRect();
+    if (box.left < row.left) nav.scrollLeft -= row.left - box.left;
+    else if (box.right > row.right) nav.scrollLeft += box.right - row.right;
+  }
+
+  function paint(section) {
+    var steps = stepsOf(section);
+    if (!steps.length) return;
+    var i = placeOf(section, steps);
+    var on = steps[i];
+    at[roundOf(section)] = { id: idOf(on), i: i };
+    section.classList.toggle('asks-lead', !on);
+    steps.forEach(function (step) {
+      if (!step) return;
+      step.classList.toggle('is-asked', step === on);
+      paintPictures(step);
+    });
+    all('.ask-move', on || section).forEach(function (btn) {
+      var to = i + Number(btn.getAttribute('data-ask-move'));
+      btn.disabled = to < 0 || to >= steps.length;
+    });
+    if (section !== opts.section()) return;
+    document.body.classList.toggle('asks-split', !!on && has(on, 'has-pictures'));
+    drawNav(steps, i);
+  }
+
+  function refresh() {
+    var section = opts.section();
+    var on = asks(section);
+    document.body.classList.toggle('asks-page', on);
+    if (on) paint(section);
+    else document.body.classList.remove('asks-split');
+  }
+
+  function goTo(section, i) {
+    var steps = stepsOf(section);
+    if (i < 0 || i >= steps.length) return;
+    at[roundOf(section)] = { id: idOf(steps[i]), i: i };
+    keep();
+    paint(section);
+    opts.moved(steps[i] || section);
+  }
+
+  function see(question, picture) {
+    seen[idOf(question)] = picture.getAttribute('data-picture-key');
+    keep();
+    paintPictures(question);
+  }
+
+  function reveal(el) {
+    var section = el && el.closest ? el.closest('.round') : null;
+    if (!asks(section)) return;
+    var step = el;
+    while (step && step.parentElement !== section) step = step.parentElement;
+    if (!step) return;
+    var steps = stepsOf(section);
+    var question = steps.indexOf(step) !== -1 ? step : null;
+    at[roundOf(section)] = { id: idOf(question), i: Math.max(0, steps.indexOf(question)) };
+    var picture = question && el.closest('.ask-picture');
+    if (picture) seen[idOf(question)] = picture.getAttribute('data-picture-key');
+    keep();
+    paint(section);
+  }
+
+  if (nav) nav.addEventListener('focusin', function (ev) { inRow(ev.target); });
+  document.addEventListener('click', function (ev) {
+    var hit = ev.target && ev.target.closest ? ev.target.closest('.ask-step, .ask-move, .ask-tab, .ask-full, [data-choice]') : null;
+    if (!hit || hit.disabled) return;
+    var section = has(hit, 'ask-step') ? opts.section() : hit.closest('.round');
+    if (!asks(section)) return;
+    if (has(hit, 'ask-step')) { goTo(section, Number(hit.getAttribute('data-ask-step'))); return; }
+    if (has(hit, 'ask-move')) { goTo(section, placeOf(section, stepsOf(section)) + Number(hit.getAttribute('data-ask-move'))); return; }
+    var question = hit.closest('.ask-question');
+    if (!question) return;
+    if (has(hit, 'ask-full')) { opts.full(question, hit); return; }
+    var tab = has(hit, 'ask-tab');
+    var want = hit.getAttribute(tab ? 'data-ask-picture' : 'data-choice');
+    var picture = all('.ask-picture', question).filter(function (p) { return p.getAttribute(tab ? 'data-picture-key' : 'data-option') === want; })[0];
+    if (picture) see(question, picture);
+  });
+
+  return { refresh: refresh, reveal: reveal, see: see, asks: asks, split: function () { return document.body.classList.contains('asks-split'); } };
+};
+  var askPage = makeQuestionPage({
+    section: function () { return roundSectionEl(currentRound); },
+    stands: answerStands,
+    moved: function (el) {
+      if (sendArmed) disarmSend();
+      var section = el.closest('.round');
+      if (askPage.split()) {
+        qsa('.question-head, .ask-answer', el).forEach(function (part) { part.scrollTop = 0; });
+      } else if (section.getBoundingClientRect().top < headClear() && section.scrollIntoView) {
+        section.scrollIntoView({ block: 'start', behavior: 'instant' });
+      }
+      el.setAttribute('tabindex', '-1');
+      if (el.focus) el.focus({ preventScroll: true });
+      outline.stepped();
+    },
+    full: function (question, btn) { full.open(question, btn); },
+    kept: askKept,
+    keep: keepAsk,
+    fillRow: fillRow,
+  });
+
+  // --- one picture, in its place (src/picture-link.mjs) ---
+
+  var makePictureLink = function makePictureLink(opts) {
+  var SETTLE_MS = 4000;
+  var now = null;
+
+  function heightOf(section) { return section ? section.getBoundingClientRect().height : 0; }
+  function frameOf(el) { return el.querySelector('iframe.html-stage'); }
+  /** The graph a text draws in place of its nth fence, or the text where that did not draw. */
+  function graphIn(el, nth) { return (nth && el.querySelectorAll('pre.mermaid')[nth - 1]) || el; }
+
+  function leave() {
+    if (now && now.sizes) now.sizes.disconnect();
+    now = null;
+  }
+
+  /** Where the page stands now is where it was put. */
+  function placed() {
+    if (!now) return;
+    now.offset = window.pageYOffset;
+    now.height = heightOf(opts.section());
+  }
+
+  function place() {
+    var el = now && opts.find(now.block);
+    if (!el || (now.until && Date.now() > now.until)) { leave(); return; }
+    var at = graphIn(el, now.graph);
+    var pane = el.closest('.ask-pane');
+    var told = !!now.ref && opts.tell(frameOf(el), { type: 'picture', ref: now.ref, ring: !now.until });
+    if (pane && opts.ask.split()) {
+      opts.top();
+      at.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    } else if (pane && !now.graph) opts.scrollTo(pane);
+    else if (!told) opts.scrollTo(at);
+    if (!now.until && (told || !now.ref)) {
+      now.until = Date.now() + SETTLE_MS;
+      if (!told && (now.graph || (!pane && !el.classList.contains('strip-block')))) opts.ring(at);
+    }
+    placed();
+  }
+
+  function land(block, which) {
+    leave();
+    var el = opts.find(block);
+    var section = opts.section();
+    if (!el || !section || el.closest('.round') !== section) return false;
+    opts.ask.reveal(el);
+    var strip = el.classList.contains('strip-block');
+    if (which && strip) opts.strip(el, which - 1);
+    now = { block: block, ref: which && frameOf(el) ? opts.figure(block, which) : null, graph: which && !strip && !frameOf(el) ? which : 0, until: 0 };
+    if (now.graph) opts.unfold(el);
+    place();
+    if (now && typeof ResizeObserver === 'function') {
+      now.sizes = new ResizeObserver(function () {
+        if (now && now.height !== heightOf(opts.section())) place();
+      });
+      now.sizes.observe(section);
+    }
+    return true;
+  }
+
+  function heard(frame) {
+    if (!now || !now.ref) return;
+    var el = opts.find(now.block);
+    if (el && frameOf(el) === frame) place();
+  }
+
+  function placing(frame) {
+    var el = now && now.ref ? opts.find(now.block) : null;
+    return !!el && frameOf(el) === frame;
+  }
+
+  ['wheel', 'touchmove', 'pointerdown', 'keydown'].forEach(function (type) {
+    window.addEventListener(type, leave, { capture: true, passive: true });
+  });
+  // A wheel turned over a stage reaches the board as a scroll alone.
+  window.addEventListener('scroll', function () {
+    if (!now || !now.until || now.height !== heightOf(opts.section())) return;
+    if (Math.abs(window.pageYOffset - now.offset) > 2) leave();
+  }, { passive: true });
+
+  return { land: land, leave: leave, heard: heard, placing: placing, placed: placed };
+};
+  var ringForAMoment = function ringForAMoment(el, offset) {
+  if (!el || typeof el.animate !== 'function') return;
+  var ring = { outline: '3px solid #4f7cf7', outlineOffset: offset };
+  el.animate([ring, Object.assign({ offset: 0.6 }, ring), { outline: '3px solid transparent', outlineOffset: offset }], 2400);
+};
+  var pictures = makePictureLink({
+    find: drawnBlock,
+    section: function () { return roundSectionEl(currentRound); },
+    figure: function (block, which) {
+      var marks = stageMarksOf(block);
+      var figure = marks && marks.figures[which - 1];
+      return figure ? figure.ref : null;
+    },
+    ask: askPage,
+    strip: showStripShot,
+    unfold: function (el) { if (el.classList.contains('folded')) setFoldState(el, false); },
+    tell: function (frame, message) {
+      if (!isWiredStage(frame)) return false;
+      postToStage(frame, message);
+      return true;
+    },
+    top: function () {
+      var shell = document.querySelector('div.board-shell');
+      if (shell && shell.scrollIntoView) shell.scrollIntoView({ block: 'start', behavior: 'instant' });
+    },
+    scrollTo: function (el) {
+      if (typeof window.scrollTo === 'function') scrollBoardSo(el.getBoundingClientRect().top, headClear(), 'instant');
+    },
+    ring: function (el) { ringForAMoment(el, '2px'); },
+  });
+
+  /** The round the page's address names, or null. */
+  function addressRound() {
+    var m = /^#(?:round|picture):([0-9]+)/.exec(location.hash || '');
+    return m ? Number(m[1]) : null;
+  }
+
+  function writeAddress(how, hash) {
+    if (location.hash === hash || !window.history || typeof window.history[how] !== 'function') return;
+    window.history[how](null, '', hash);
+  }
+
+  /** The entry the reader is about to leave names the round they are on, so Back finds it
+   * on a board opened at no round. */
+  function keepPlace() {
+    if (addressRound() !== currentRound) writeAddress('replaceState', '#round:' + currentRound);
+  }
+
+  // Each round whether an amend made it a page of another kind than the one drawn: a go page's
+  // Fire joined the questions, or the post named it. Its blocks alone do not redraw that.
+  var recast = {};
+  function noteRecast(round, blocks) {
+    var section = roundSectionEl(round.n);
+    recast[round.n] = !!section && (askPage.asks(section) !== asksOnPages(round, blocks)
+      || section.getAttribute('data-page') !== (round.page || null));
+  }
+
+  /** Reads the page again where that is the round on screen, which its address keeps, and what is
+   * typed and picked there too (src/drafts.mjs); not while this tab alone holds some of it, a
+   * picture is being read or a Send is out. Show and full size are not cut short: each comes here
+   * as it closes, and so does a picture once it is read and once it is kept, and a Send once it
+   * is answered. */
+  function readRecast() {
+    if (!recast[currentRound] || show.on() || full.on() || typeof location.reload !== 'function') return;
+    if (imageReads || submitInFlight || pageSubmitsOut || drafts.alone(pendingComments)) return;
+    delete recast[currentRound];
+    keepPlace();
+    location.reload();
+  }
+
+  function showPicture(n, block, which) {
+    if (n !== currentRound) goToRound(n, false);
+    if (sendArmed) disarmSend();
+    if (!pictures.land(block, which)) goToRound(n);
+  }
+
+  /** Goes to round 'n' at the reader's own press, so its Send goes back to the round they
+   * pressed it on; 'picture' is a picture there to show, as its address names it. */
+  function openRound(n, picture) {
+    if (n !== currentRound && roundSectionEl(n)) cameFrom.opened(roundAddress(n));
+    if (!picture || !roundSectionEl(n)) {
+      if (n === currentRound && addressRound() !== null) writeAddress('replaceState', '#round:' + n);
+      goToRound(n);
+      return;
+    }
+    // Back brings the scroll back, not the question, so a move inside a round that asks is no
+    // entry of its own.
+    var stays = n === currentRound && askPage.asks(roundSectionEl(n));
+    if (!stays) keepPlace();
+    writeAddress(stays ? 'replaceState' : 'pushState', '#picture:' + n + ':' + picture);
+    var at = picture.split(':');
+    showPicture(n, at[0], Number(at[1]) || 0);
+  }
+
+  function roundAddress(n) { return '/b/' + encodeURIComponent(boardId) + '#round:' + n; }
+  var cameFrom = (function keepCameFrom(key, at) {
+  var MOST = 20;
+  var trail = [];
+  var going = null;
+  function pathOf(address) { return String(address).split(/[?#]/)[0]; }
+  function last() {
+    var here = at();
+    for (var i = trail.length - 1; i >= 0; i--) {
+      if (trail[i].at !== here && (!trail[i].to || trail[i].to === here)) return i;
+    }
+    return -1;
+  }
+  function back() {
+    var i = last();
+    return i < 0 ? '/' : trail[i].at;
+  }
+  try {
+    var kept = JSON.parse(window.sessionStorage.getItem(key)) || {};
+    trail = (kept.from || []).concat(pathOf(kept.at) === pathOf(at()) ? [] : [{ at: kept.at }]).filter(function (view) {
+      return typeof view.at === 'string' && /^\/(?!\/)/.test(view.at);
+    });
+  } catch (e) { /* storage off or unreadable: the tab came from no view */ }
+  window.addEventListener('pagehide', function () {
+    var left = going || { at: at(), from: trail };
+    going = null;
+    try { window.sessionStorage.setItem(key, JSON.stringify({ at: left.at, from: left.from.slice(-MOST) })); } catch (e) { /* storage off */ }
+  });
+  return {
+    opened: function (to) {
+      trail = trail.filter(function (view) { return view.to !== to; }).concat([{ at: at(), to: to }]);
+    },
+    back: back,
+    goBack: function () {
+      var here = at();
+      var to = back();
+      trail = trail.slice(0, Math.max(last(), 0)).filter(function (view) { return view.at !== here && view.to !== here; });
+      if (pathOf(to) !== pathOf(here)) going = { at: to, from: trail };
+      return to;
+    },
+  };
+})("cb-came-from", function () { return roundAddress(currentRound); });
 
   /** The send bar drops its blur scrim and docks flush
    * the instant the page on screen's own end scrolls into view (.round-end --
@@ -7012,14 +8439,7 @@
    * elements on the page changes exactly when the set of '.round' sections
    * does -- a round arriving over SSE adds one, a round collapsing into history
    * (markRoundHistory) removes one. No '.round-end' at all (every round sent,
-   * nothing left to reach) leaves the bar in its ordinary floating state.
-   *
-   * This is also the pill's own
-   * signal now: one IntersectionObserver on the closing rail drives both, so
-   * the two can never disagree and no scroll handler is introduced. railIntersecting
-   * (above) is written ONLY here, and updateQuestionsLeftPill is called on every
-   * branch that changes what it should read -- never a second, independent
-   * observer, which is the whole point. */
+   * nothing left to reach) leaves the bar in its ordinary floating state. */
   function setupSendBarDock() {
     if (readonly) return;
     if (!sendBar) return;
@@ -7027,7 +8447,7 @@
     if (sendBarDockObserver) sendBarDockObserver.disconnect();
     var page = roundSectionEl(currentRound);
     var rail = page ? page.querySelector('.round-end') : null;
-    if (!rail) { sendBar.classList.remove('docked'); railIntersecting = false; updateQuestionsLeftPill(); return; }
+    if (!rail) { sendBar.classList.remove('docked'); return; }
     // The viewport's bottom strip is not free space: '.send-bar' is sticky at
     // 'bottom: 0' and drawn over it, so a default-margin observer flips
     // 'docked' the instant the rail's first pixel enters the viewport -- while
@@ -7040,15 +8460,12 @@
     // screen AND above the bar", and until then the bar keeps its gradient
     // scrim, which is the treatment for content still running on underneath.
     // Measured at observe time rather than hardcoded, for the same reason
-    // '--round-pager-dock-h' is measured: the bar grows a row on narrow
+    // '--doc-w' is measured: the bar grows a row on narrow
     // windows (the 560px breakpoint near the end of src/styles.mjs).
     var barHeight = sendBarDockHeight = Math.round(sendBar.getBoundingClientRect().height);
     sendBarDockObserver = new IntersectionObserver(function (entries) {
       var entry = entries[0];
-      var intersecting = !!entry && entry.isIntersecting;
-      sendBar.classList.toggle('docked', intersecting);
-      railIntersecting = intersecting;
-      updateQuestionsLeftPill();
+      sendBar.classList.toggle('docked', !!entry && entry.isIntersecting);
     }, { rootMargin: '0px 0px -' + barHeight + 'px 0px' });
     sendBarDockObserver.observe(rail);
   }
@@ -7061,83 +8478,368 @@
     if (Math.round(sendBar.getBoundingClientRect().height) !== sendBarDockHeight) setupSendBarDock();
   }
 
-  /** '.page-comments' (a page board's Tray) has to clear
-   * '.round-pager-dock', the round pager's fixed bottom-centre box. A
-   * ResizeObserver on the dock is the mechanism that survives: it measures the
-   * dock's REAL box, independent of where either element sits in the tree, and
-   * writes it to '--round-pager-dock-h' (src/styles.mjs's '.page-comments'),
-   * which recomputes its 'bottom' every time the property changes -- CSS custom
-   * properties are live, so no second call is needed to push the new value into
-   * layout. Observed rather than measured once at load, so a change to the dock's
-   * own font size, padding or row count carries with it.
-   *
-   * A number typed into the stylesheet cannot do this: the dock's height changes
-   * with its own content ('2379f12' grew it from one row to two and broke exactly
-   * that kind of number). CSS anchor positioning ('anchor()') was tried and
-   * reverted -- it requires the anchor to precede the positioned element in DOM
-   * order, which the dock does not (it renders after '.blocks', and
-   * '.page-comments' is nested inside a block within '.blocks'), and it hit a
-   * second, separate containing-block failure even after that was worked around:
-   * confirmed wrong in a real browser (computed 'bottom: auto'), a class of
-   * failure this repo's DOM stand-in cannot see at all (QUIRKS.md "The stand-in
-   * has no layout" -- no ResizeObserver either, hence the guard below). */
-  function setupPagerDockHeightTracking() {
-    var dock = document.querySelector('div.round-pager-dock');
-    if (!dock) return;
-    // Both writers report the same box. 'contentRect' is the CONTENT box and
-    // this measurement is the BORDER box; they agree only while the dock has no
-    // padding or border, which is exactly the assumption the comment below
-    // refuses to make about its own future ("a future change to the dock's own
-    // font size, padding or row count"). A zero is never written: a dock that
-    // measures 0 at hydrate (display:none on a board that has not painted it
-    // yet) would otherwise replace the stylesheet's 84px fallback with nothing,
-    // and on the no-ResizeObserver path nothing would ever correct it.
-    function write(h) {
-      if (!(h > 0)) return;
-      document.documentElement.style.setProperty('--round-pager-dock-h', h + 'px');
-    }
-    // Measured once here, and only THEN observed -- the same correction
-    // measurePillHalf's own wiring carries, for the identical reason: measured in
-    // Chrome, a ResizeObserver on an element already laid out and never resized
-    // again delivers nothing at all. Without this explicit first measure, a board
-    // whose dock loads at its final size (most of them) leaves the property unset
-    // for the whole session, and every rule that reads it -- '.page-comments''s
-    // clearance and the sent round's own bottom reservation, both in
-    // src/styles.mjs -- silently runs on its 84px fallback instead of the real
-    // 63.4px. Not a crash: a too-large fallback over-reserves rather than
-    // overlapping, so it reads as slightly loose spacing.
-    // reportStageBand reads the dock's own box again rather than this property
-    // (the stand-in's getComputedStyle cannot see a runtime
-    // .style.setProperty write, only a static stylesheet, so the bottom band is
-    // measured straight off the element every time, same as write() does here),
-    // and is called alongside write() so the two never drift apart on which dock
-    // height is current.
-    write(dock.getBoundingClientRect().height);
-    reportStageBand();
-    if (typeof ResizeObserver !== 'function') return;
-    // The entry is deliberately unread: its 'contentRect' is the content box,
-    // and write() wants the border box on both paths (see its comment). The
-    // observer here is a trigger, not a source of the measurement.
-    var ro = new ResizeObserver(function () {
-      write(dock.getBoundingClientRect().height);
-      reportStageBand();
-      liftSendBar();
-      redockSendBar();
+  /** Where the parts of the round on screen stand, in window coordinates, in page order: a
+   * block that is no stage is one part under its title, and a stage names its own, which it
+   * reports ('cb-stage-parts') once it has laid itself out. On a page that asks, a part on
+   * another step than the one on screen stands nowhere: 'show' goes to its step. */
+  function partSpots() {
+    var section = roundSectionEl(currentRound);
+    var step = section && askPage.asks(section) ? (section.classList.contains('asks-lead') ? null : section.querySelector('.ask-question.is-asked')) : undefined;
+    var spots = [];
+    blocksOfRound(currentRound).forEach(function (b) {
+      var el = section && findBlockEl(section, b.id);
+      if (!el) return;
+      if (step !== undefined && (el.classList.contains('ask-question') ? el : null) !== step) {
+        (b.kind === 'html' ? (stageMarksOf(b.id) || { parts: [] }).parts.map(function (p) { return p.name; }) : [b.title]).forEach(function (name) {
+          if (name) spots.push({ name: name, show: function () { askPage.reveal(el); } });
+        });
+        return;
+      }
+      var frame = b.kind === 'html' ? el.querySelector('iframe.html-stage') : null;
+      if (frame) {
+        var top = frame.getBoundingClientRect().top;
+        (frame.__cbStageParts ? frame.__cbStageParts.parts : []).forEach(function (p) { spots.push({ name: p.name, top: top + p.top }); });
+      } else if (b.kind !== 'html' && b.title) spots.push({ name: b.title, top: el.getBoundingClientRect().top });
     });
-    ro.observe(dock);
-    if (sendBar) qsa('.btn-discuss, .btn-send', sendBar).forEach(function (btn) { ro.observe(btn); });
+    return spots;
   }
 
+  var makeOutline = function makeOutline(opts) {
+  var aside = document.querySelector('aside.outline');
+  var shade = document.querySelector('div.outline-shade');
+  var opener = document.querySelector('button.outline-open');
+  var shrinker = aside && aside.querySelector('button.outline-shrink');
+  var root = document.documentElement;
+  var stored = opts.kept;
+  var current = null;
+  var waits = null;
+  var asked = false;
+  var kept = {};
+  // The group holding the page on screen, open whatever is kept until it is closed there.
+  var hereGroup = null;
+  var hereShut = false;
+  var wanted = null;
+  var drawn = null;
+
+  function all(sel, from) { return Array.prototype.slice.call((from || aside).querySelectorAll(sel)); }
+  function read(key) { try { return stored ? window.localStorage.getItem(key) : null; } catch (e) { return null; } }
+  // The reader's own choice alone: a page that wants the room is drawn shrunk as served.
+  var slim = read(opts.keys.slim) === 'slim';
+  function keep(key, value) {
+    try {
+      if (!stored) return;
+      if (value) window.localStorage.setItem(key, value);
+      else window.localStorage.removeItem(key);
+    } catch (e) { /* storage off: the choice lasts as long as the page */ }
+  }
+  try { kept = JSON.parse(read(opts.keys.groups) || '{}') || {}; } catch (e) { kept = {}; }
+
+  function plain(name) { return String(name).replace(/\s+/g, ' ').trim().slice(0, 120); }
+
+  function drawSlim() {
+    var on = slim || asked;
+    if (on) root.setAttribute('data-outline', 'slim');
+    else root.removeAttribute('data-outline');
+    if (!shrinker) return;
+    var says = on ? 'Widen the outline' : 'Shrink the outline';
+    shrinker.setAttribute('aria-label', says);
+    shrinker.setAttribute('title', says);
+  }
+
+  function groupOf(el) { return el ? el.closest('.outline-group') : null; }
+
+  /** Marks the round on screen, what waits and which groups stand open, in `from`: the
+   * outline, or markup about to become it. */
+  function mark(from) {
+    all('a[data-round]', from).forEach(function (a) {
+      if (a.getAttribute('data-board') !== opts.board) return;
+      var n = Number(a.getAttribute('data-round'));
+      if (a.hasAttribute('data-picture')) return;
+      var isEntry = a.classList.contains('outline-entry') || a.classList.contains('outline-entry-row');
+      if (!isEntry) return;
+      a.classList.toggle('is-current', n === current);
+      if (n === current) a.setAttribute('aria-current', 'page');
+      else a.removeAttribute('aria-current');
+      if (waits) a.classList.toggle('is-waiting', waits(n));
+    });
+    var held = groupOf(all('a.is-current', from)[0]);
+    var id = held ? held.getAttribute('data-group') : null;
+    if (id !== hereGroup) { hereGroup = id; hereShut = false; }
+    all('.outline-group', from).forEach(function (g) {
+      var key = g.getAttribute('data-group');
+      var open = key === hereGroup ? !hereShut : kept[key] === true;
+      g.classList.toggle('is-open', open);
+      g.classList.toggle('has-waiting', all('.is-waiting', g).length > 0);
+      var fold = g.querySelector('button.outline-fold');
+      if (fold) { fold.setAttribute('aria-expanded', open ? 'true' : 'false'); fold.disabled = false; }
+    });
+    all('button.outline-part', from).forEach(function (b) { b.disabled = false; });
+    if (from === aside && opener) opener.classList.toggle('has-waiting', all('.is-waiting:not(.is-current)').length > 0);
+  }
+
+  function toggleGroup(g) {
+    var key = g.getAttribute('data-group');
+    var open = !g.classList.contains('is-open');
+    if (key === hereGroup) hereShut = !open;
+    kept[key] = open;
+    keep(opts.keys.groups, JSON.stringify(kept));
+    mark(aside);
+    spy();
+  }
+
+  /** What scrolls: the rows between the head and the Shrink button, which stand still. */
+  function rows() { return aside.querySelector('.outline-list'); }
+
+  function inSight(el) {
+    var list = el && rows();
+    if (!list) return;
+    var room = list.getBoundingClientRect();
+    var at = el.getBoundingClientRect();
+    if (at.top < room.top) list.scrollTop -= room.top - at.top + 8;
+    else if (at.bottom > room.bottom) list.scrollTop += at.bottom - room.bottom + 8;
+  }
+
+  // --- the parts of the page on screen ---
+
+  function partButtons() {
+    var here = all('a.is-current')[0];
+    if (!here) return [];
+    var row = here.classList.contains('outline-entry-row');
+    var holder = row ? groupOf(here).querySelector('.outline-kids') : here.parentElement;
+    var list = holder && holder.querySelector('ul.outline-parts');
+    // A brief under this one carries a list of its own, never this page's.
+    return list && list.parentElement === holder ? all('button.outline-part', list) : [];
+  }
+
+  function spy() {
+    var buttons = partButtons();
+    if (!buttons.length) return;
+    var line = opts.clear() + 52;
+    var on = null;
+    var spots = opts.spots().filter(function (s) { return !s.show; });
+    spots.forEach(function (s) { if (s.top <= line) on = plain(s.name); });
+    // Under a page's own head the first part is the one in view, though it has yet to reach the line.
+    if (on === null && spots.length && spots[0].top < window.innerHeight) on = plain(spots[0].name);
+    var end = window.innerHeight + window.pageYOffset >= root.scrollHeight - 4;
+    if (end && window.pageYOffset > 0 && spots.length) on = plain(spots[spots.length - 1].name);
+    buttons.forEach(function (b) {
+      var is = plain(b.getAttribute('data-outline-part')) === on;
+      b.classList.toggle('is-on', is);
+      if (is) b.setAttribute('aria-current', 'true');
+      else b.removeAttribute('aria-current');
+    });
+  }
+
+  /** Goes to part `name`; a page still loading is gone to once it says where the part is. */
+  function toPart(name) {
+    function find() { return opts.spots().filter(function (s) { return plain(s.name) === name; })[0]; }
+    var spot = find();
+    if (spot && spot.show) { spot.show(); spy(); spot = find(); }
+    wanted = spot ? null : name;
+    if (spot) opts.scrollTo(spot.top);
+  }
+
+  function placed() {
+    if (wanted) toPart(wanted);
+    spy();
+  }
+
+  function stepped() {
+    wanted = null;
+    spy();
+  }
+
+  // --- the drawer ---
+
+  function drawerOpen() { return aside.classList.contains('is-drawn'); }
+
+  function draw(on) {
+    if (on === drawerOpen()) return;
+    aside.classList.toggle('is-drawn', on);
+    if (opener) opener.setAttribute('aria-expanded', on ? 'true' : 'false');
+    Array.prototype.slice.call(aside.parentElement.children).forEach(function (el) {
+      if (el === aside || el === shade) return;
+      if (on) el.setAttribute('inert', '');
+      else el.removeAttribute('inert');
+    });
+    if (on) {
+      aside.setAttribute('role', 'dialog');
+      aside.setAttribute('aria-modal', 'true');
+      var first = all('a.is-current')[0] || all('a')[0];
+      if (first) { first.focus({ preventScroll: true }); inSight(first); }
+    } else {
+      aside.removeAttribute('role');
+      aside.removeAttribute('aria-modal');
+      if (opener) opener.focus({ preventScroll: true });
+    }
+  }
+
+  function shown(el) { return !el.getClientRects || el.getClientRects().length > 0; }
+
+  // --- reading it again ---
+
+  /** Takes on `text`, the markup as the daemon draws it now, keeping where the reader is in
+   * it: the scroll, the focus and what stands open. */
+  function take(text) {
+    if (!aside || text === drawn) return;
+    drawn = text;
+    var wrap = document.createElement('div');
+    wrap.innerHTML = text;
+    var fresh = wrap.querySelector('nav.outline-nav');
+    var old = aside.querySelector('nav.outline-nav');
+    var had = document.body.classList.contains('has-outline');
+    var at = document.activeElement;
+    var focus = old && at && at.closest && at.closest('nav.outline-nav') === old ? focusKey(at) : null;
+    var scrolled = old ? rows().scrollTop : 0;
+    if (fresh) mark(fresh);
+    if (old && fresh) old.replaceWith(fresh);
+    else if (old) old.replaceWith();
+    else if (fresh) aside.insertBefore(fresh, aside.firstChild);
+    if (fresh) rows().scrollTop = scrolled;
+    document.body.classList.toggle('has-outline', !!fresh);
+    if (!fresh && drawerOpen()) draw(false);
+    if (focus) {
+      var heir = all('a, button').filter(function (el) { return focusKey(el) === focus; })[0] || all('a.is-current')[0];
+      if (heir) heir.focus({ preventScroll: true });
+    }
+    mark(aside);
+    spy();
+    if (had !== !!fresh) opts.resized();
+  }
+
+  function focusKey(el) {
+    var g = groupOf(el);
+    return [el.className.replace(/ ?(is|has)-\w+/g, ''), g ? g.getAttribute('data-group') : '', el.getAttribute('data-board'),
+      el.getAttribute('data-round'), el.getAttribute('data-picture'), el.getAttribute('data-outline-part')].join('|');
+  }
+
+  var reading = false;
+  var refresh = !aside || !opts.url ? function () {} : opts.oneAtATime(function () {
+    reading = true;
+    return fetch(opts.url).then(function (r) {
+      if (!r.ok) throw new Error('outline read failed: ' + r.status);
+      return r.text();
+    }).then(take).finally(function () { reading = false; });
+  });
+
+  function show(n, waiting) {
+    if (!aside) return;
+    var moved = n !== current;
+    current = n;
+    waits = waiting || null;
+    if (moved) wanted = null;
+    mark(aside);
+    if (moved) inSight(all('a.is-current')[0]);
+    spy();
+  }
+
+  function shrink(on) {
+    if (asked === !!on) return;
+    asked = !!on;
+    var was = root.getAttribute('data-outline');
+    drawSlim();
+    if (was !== root.getAttribute('data-outline')) opts.resized();
+  }
+
+  if (aside) {
+    drawSlim();
+    [shrinker, opener].forEach(function (b) { if (b) b.disabled = false; });
+    if (shrinker) shrinker.addEventListener('click', function () {
+      slim = !(slim || asked);
+      asked = false;
+      keep(opts.keys.slim, slim ? 'slim' : null);
+      drawSlim();
+      opts.resized();
+    });
+    aside.addEventListener('click', function (ev) {
+      var hit = ev.target && ev.target.closest ? ev.target.closest('button.outline-fold, button.outline-part, a[data-round]') : null;
+      if (!hit) return;
+      if (hit.classList.contains('outline-fold')) { toggleGroup(groupOf(hit)); return; }
+      if (hit.classList.contains('outline-part')) {
+        if (drawerOpen()) draw(false);
+        toPart(plain(hit.getAttribute('data-outline-part')));
+        return;
+      }
+      if (!opts.go || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button > 0) return;
+      if (hit.getAttribute('data-board') !== opts.board) { opts.leaving(); return; }
+      ev.preventDefault();
+      if (drawerOpen()) draw(false);
+      opts.go(Number(hit.getAttribute('data-round')), hit.getAttribute('data-picture'));
+    });
+    if (opener) opener.addEventListener('click', function () { draw(!drawerOpen()); });
+    if (shade) shade.addEventListener('click', function () { draw(false); });
+    document.addEventListener('keydown', function (ev) {
+      if (!drawerOpen()) return;
+      if (ev.key === 'Escape') { ev.preventDefault(); draw(false); return; }
+      if (ev.key !== 'Tab') return;
+      var stops = all('a, button').filter(shown);
+      var at = stops.indexOf(document.activeElement);
+      var out = ev.shiftKey ? at <= 0 : at === -1 || at === stops.length - 1;
+      if (!out || !stops.length) return;
+      ev.preventDefault();
+      stops[ev.shiftKey ? stops.length - 1 : 0].focus();
+    });
+    var beside = window.matchMedia ? window.matchMedia('(min-width: ' + opts.beside + 'px)') : null;
+    if (beside && beside.addEventListener) beside.addEventListener('change', function () { if (beside.matches) draw(false); });
+    var due = false;
+    var later = function () {
+      if (due) return;
+      due = true;
+      var run = function () { due = false; spy(); };
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
+      else run();
+    };
+    window.addEventListener('scroll', later, { passive: true });
+    window.addEventListener('resize', later);
+  }
+
+  // A read still out may bring what was drawn before this, so another follows it.
+  function hand(text) {
+    if (reading) refresh();
+    take(text);
+  }
+
+  return { show: show, refresh: refresh, take: hand, shrink: shrink, placed: placed, stepped: stepped };
+};
+  var outline = makeOutline({
+    keys: { slim: "cb-outline", groups: "cb-outline-groups" },
+    beside: 1000,
+    kept: !readonly,
+    url: readonly ? null : '/b/' + encodeURIComponent(boardId) + '?outline',
+    oneAtATime: function oneAtATime(read) {
+  var out = null;
+  var again = false;
+  return function ask() {
+    if (out) { again = true; return out; }
+    out = Promise.resolve(read()).catch(function () {}).then(function () {
+      out = null;
+      if (!again) return null;
+      again = false;
+      return ask();
+    });
+    return out;
+  };
+},
+    board: boardId,
+    go: openRound,
+    leaving: keepPlace,
+    spots: partSpots,
+    clear: headClear,
+    scrollTo: function (top) { scrollBoardSo(top, headClear()); },
+    resized: function () { refreshPins(document); reportStageBand(); },
+  });
+  window.addEventListener('cb-stage-parts', outline.placed);
+
   setupSendBarDock();
-  setupPagerDockHeightTracking();
+  if (sendBar && typeof ResizeObserver === 'function') new ResizeObserver(redockSendBar).observe(sendBar);
   // The page is already painted on the right round (renderBoardPage), so this
   // only brings the CONTROLS up to it -- no flip, no scroll. It is also what
-  // re-enables the pager in a read-only archive, after the blanket disable pass
-  // at the top of this file (see refreshPager's own comment), and (via
+  // re-enables the outline in a read-only archive, after the blanket disable pass
+  // at the top of this file, and (via
   // refreshAwaitDisplay) fills in the real countdown figure this page's own
   // first paint deliberately left for the client to compute (badge.mjs's
   // header comment on why -- no 'Date.now()' at render time).
-  refreshPager();
+  refreshPages();
   // The pill's first paint is the open round's whole question count
   // (openRoundQuestionCount, src/render.mjs): "nothing is answered yet
   // server-side while a round is open" held for every widget until a rank list
@@ -7146,6 +8848,7 @@
   // guard reads -- takes over here at hydrate, exactly as the countdown figure
   // above does, and the two can never report different totals.
   updateQuestionsLeftPill();
+  if (pendingComments.length) refreshPins(document);
   // AC 5: an awaited page round opens with comment mode ON, so the reviewer
   // never has to find the toggle first -- the hint inside the empty
   // Tray (renderPageCommentPanel, src/render.mjs) is what teaches the
@@ -7159,13 +8862,13 @@
   // deliberately turned it off keeps it off (ADR.md entry 40's own "the mode
   // is switched mid-read, not suspended by the scroll" already makes this the
   // reviewer's own control from here on).
-  if (isPageRound(blocksOfRound(currentRound)) && roundIsCurrentlyAwaited(roundEntry(currentRound), Date.now())) {
+  if (isPageRound(blocksOfRound(currentRound), roundEntry(currentRound)) && roundIsCurrentlyAwaited(roundEntry(currentRound), Date.now())) {
     setCommentMode(true);
   }
   // A round left open on screen
   // has to count down and can revert to read-only entirely on its own, with
   // nobody touching anything -- the periodic half of refreshAwaitDisplay,
-  // beside the flip-triggered call in refreshPager and the 'awaitExpired' SSE
+  // beside the flip-triggered call in refreshPages and the 'awaitExpired' SSE
   // nudge below. Skipped in a read-only archive: there is no live board for
   // any of this to change. 'unref'd, same discipline as
   // src/pomodoro.mjs's own timer and src/server.mjs's SSE heartbeat -- a
@@ -7176,44 +8879,6 @@
     var awaitTickTimer = setInterval(refreshAwaitDisplay, 20000);
     if (awaitTickTimer && typeof awaitTickTimer.unref === 'function') awaitTickTimer.unref();
   }
-
-  // The three round controls, all wired to the same two functions. The pill is
-  // delegated at the <nav> rather than per entry, so an entry created later by
-  // refreshPager (a round arriving over SSE) is live the moment it exists,
-  // with no second wiring pass and no chance of a double-registered listener.
-  qsa('button[data-step]').forEach(function (btn) {
-    btn.addEventListener('click', function () { stepRound(Number(btn.getAttribute('data-step'))); });
-  });
-  var roundPagerNav = pagerNav();
-  if (roundPagerNav) {
-    roundPagerNav.addEventListener('click', function (ev) {
-      if (!ev.target || !ev.target.closest) return;
-      if (ev.target.closest('.round-gap')) { openPager(); return; }
-      var btn = ev.target.closest('.round-page');
-      if (!btn) return;
-      pagerOpen = false;
-      var picked = pillListOpen();
-      setPillListOpen(false);
-      var n = parseInt(btn.getAttribute('data-round'), 10);
-      if (isFinite(n)) goToRound(n);
-      if (picked) roundPillCountBtn.focus({ preventScroll: true });
-    });
-  }
-  var roundPillCountBtn = document.querySelector('button#round-pill-count');
-  if (roundPillCountBtn) {
-    roundPillCountBtn.addEventListener('click', function () { setPillListOpen(!pillListOpen()); });
-    document.addEventListener('click', function (ev) {
-      if (!pillListOpen() || (ev.target && ev.target.closest && ev.target.closest('.round-pager-dock'))) return;
-      setPillListOpen(false);
-    });
-    document.addEventListener('keydown', function (ev) {
-      if (ev.key !== 'Escape' || !pillListOpen()) return;
-      setPillListOpen(false);
-      roundPillCountBtn.focus({ preventScroll: true });
-    });
-  }
-  window.addEventListener('resize', fitPager);
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitPager);
 
   /** Go to the round that still needs an answer -- now a page flip, not a
    * scroll (ADR.md entry 42). Inert exactly when that page is already the one
@@ -7227,7 +8892,7 @@
    * the reviewer saying "take me to the thing that needs an answer", just
    * naming a different "thing". One implementation per meaning, so neither can
    * drift into disagreeing with itself about where that is -- and this one
-   * routes through goToRound, so it cannot drift from the pager either.
+   * routes through goToRound, so it cannot drift from the outline either.
    *
    * ADR.md entry 42: the header's own round badge used to be a third caller,
    * deferring to this same function on click rather than navigating on its
@@ -7358,27 +9023,31 @@
   }
   onFragmentSentinel(onStrandedRound, maybeJumpToStrandedRound, true);
 
-  // '#question:<round>:<question id>': a mission card's Merge (src/indexpage.mjs, ADR
+  // '#question:<round>:<question id>': the link to a mission's Merge (src/mission-facts.mjs, ADR
   // 142) opens the landing brief at its merge question rather than answering it, and
   // '#round:<round>' opens the round waiting on the PM, which a later round of its board
-  // may sit past. A sentinel resolved here for the reason '#open-round' is: no id this
+  // may sit past. '#picture:<round>:<block>[:<which>]' shows one picture of a round
+  // (src/picture-link.mjs). A sentinel resolved here for the reason '#open-round' is: no id this
   // page emits is safe to navigate by, and no heading slug holds a colon. The round is
   // flipped to, without its own scroll for a question, whose top is then put on screen
   // and given the focus, the questions-left pill's landing. Run after load and one
   // frame, as '#open-round' is, and on 'hashchange' for a tab already on this board.
   // Inert on a round or question this page does not hold.
   function fragmentQuestion() {
-    var m = location && /^#(?:round:([0-9]+)|question:([0-9]+):([a-z]+[0-9]+))$/.exec(location.hash || '');
-    return m ? { round: Number(m[1] || m[2]), id: m[3] } : null;
+    var m = location && /^#(?:round:([0-9]+)|(question|picture):([0-9]+):([a-z]+[0-9]+)(?::([0-9]+))?)$/.exec(location.hash || '');
+    return m ? { round: Number(m[1] || m[3]), id: m[4], picture: m[2] === 'picture', which: Number(m[5]) || 0 } : null;
   }
   function jumpToFragmentQuestion() {
     var target = fragmentQuestion();
     var section = target && roundSectionEl(target.round);
     if (!section) return;
+    full.leave();
     if (!target.id) {
+      pictures.leave();
       if (target.round !== currentRound) goToRound(target.round);
       return;
     }
+    if (target.picture) { showPicture(target.round, target.id, target.which); return; }
     var block = section.querySelector('.question-block[data-block-id="' + target.id + '"]');
     if (!block) return;
     if (target.round !== currentRound) goToRound(target.round, false);
@@ -7411,11 +9080,11 @@
    *
    * Narrow on purpose: it is the PAGE that refuses, not the board. A thread
    * whose first round is an artifact and whose second asks something has one
-   * page of each (entry 42), and refreshPager calls this on every flip, so
+   * page of each (entry 42), and refreshPages calls this on every flip, so
    * flipping to the question page hands Send straight back. */
   function setSendBarEnabled(on) {
     if (readonly) return;
-    if (on && isPageRound(blocksOfRound(currentRound))) on = false;
+    if (on && isPageRound(blocksOfRound(currentRound), roundEntry(currentRound))) on = false;
     if (sendBtn) sendBtn.disabled = !on || heldWayOut === 'discuss';
     if (discussBtn) discussBtn.disabled = !on || heldWayOut === 'send';
   }
@@ -7432,21 +9101,22 @@
    * A page that asks nothing has no Send of its own, so its comments ride the newest
    * unsent page's. Every other comment stays queued for its own page, and one whose
    * screen left its strip stays queued until deleted: the daemon drops a comment naming
-   * no block, so Send holds it back and says so (heldBackText). */
+   * no block, so Send holds it back and says so (heldBackText), as it does one whose block
+   * an amend took away. */
   function commentsSentFrom(n) {
     var newest = n === openRoundNumber();
     return pendingComments.filter(function (c) {
-      if (c.lostScreen) return false;
+      if (c.lostScreen || !goesOut(c) || blockTaken(c)) return false;
       var round = roundOfBlockEl(c.blockId);
       return round === n || (newest && !roundOwesAnswer(roundEntry(round)));
     });
   }
 
   /** The round a block sits in, read off the page section holding it, so a block
-   * nested in a question's option or a comparison side answers too; null when no
-   * section on the page holds it. */
+   * nested in a question or a comparison side answers too, a card of its own or not;
+   * null when no section on the page holds it. */
   function roundOfBlockEl(id) {
-    var el = findBlockEl(document, id);
+    var el = drawnBlock(id);
     var section = el && el.closest('.round');
     var n = section ? parseInt(section.getAttribute('data-round'), 10) : NaN;
     return isFinite(n) ? n : null;
@@ -7461,19 +9131,29 @@
    * the disabled button setSendBarEnabled leaves behind: this is the only
    * function that posts, so a route that reaches it without going through the
    * button's state at all -- a forced press on a disabled control, a future
-   * caller, a push path that re-enables the bar before refreshPager corrects it
+   * caller, a push path that re-enables the bar before refreshPages corrects it
    * -- still cannot send an artifact's round. Both gates stay independently
    * checked (test/check-page-board.mjs asserts the button IS disabled as well as
    * that nothing posts), so neither can quietly carry the other. */
   function submitBoard(action) {
     if (readonly) return;
-    if (isPageRound(blocksOfRound(currentRound))) return;
+    if (isPageRound(blocksOfRound(currentRound), roundEntry(currentRound))) return;
     if (heldWayOut) return;
-    if (afterImageReads('send', function () {
+    takeFromOtherTabs();
+    function letGo() {
       heldWayOut = null;
       setSendBarEnabled(currentPageSendable());
-      submitBoard(action);
-    })) {
+    }
+    // The page on screen is the one sent, so a press is over once another is there.
+    var pressedOn = currentRound;
+    function stillThere() {
+      letGo();
+      if (currentRound === pressedOn) return true;
+      leftUnsent[pressedOn] = 'Round ' + pressedOn + ' was not sent, as you left it while its pictures were loading.';
+      sayInSendBar(currentRound, leftUnsent[pressedOn]);
+      return false;
+    }
+    if (afterImageReads('send', function () { if (stillThere()) submitBoard(action); }, stillThere)) {
       heldWayOut = action;
       var other = action === 'discuss' ? sendBtn : discussBtn;
       if (other) other.disabled = true;
@@ -7491,7 +9171,7 @@
     }
     setSendBarEnabled(false);
     // Held until the response lands, so that flipping to another page and back
-    // mid-flight cannot hand the button back (refreshPager enables the bar
+    // mid-flight cannot hand the button back (refreshPages enables the bar
     // purely from which page you are on, and would otherwise re-arm a submit
     // that is already in the air).
     submitInFlight = true;
@@ -7514,10 +9194,9 @@
       if (result && result.alreadySent) {
         // A 409 stored NOTHING (src/board.mjs refuses the submit outright), so
         // every queued comment is still unsent and is KEPT here, pins and list
-        // entries untouched, with the reviewer told they still have them:
-        // pendingComments lives only in this page's memory, so emptying it on a
-        // refusal would destroy every one of them with no undo and no copy
-        // anywhere.
+        // entries untouched, with the reviewer told they still have them: the
+        // browser drops its copy of a round once it is sent, so emptying the
+        // queue on a refusal would destroy every one of them with no undo.
         //
         // The send bar stays disabled, which is the same call the success path
         // makes and for the same reason: this round is out, and re-enabling
@@ -7538,7 +9217,7 @@
           entry.status = 'sent';
           sentElsewhere[round] = true;
         }
-        refreshPager();
+        refreshPages();
         return;
       }
       // What went out leaves the queue first, then the pin layers re-render: those
@@ -7547,13 +9226,12 @@
       // A comment that stayed behind keeps its provisional pin.
       pendingComments = pendingComments.filter(function (c) { return comments.indexOf(c) === -1; });
       sentImageKeys.forEach(function (key) { setDraftImages(key, []); });
+      var heldBack = heldBackText();
       applyOwnSend(result);
       refreshPins(document);
       clearPendingMark();
-      if (sendStatus) {
-        sendStatus.textContent = sentText(action) + heldBackText();
-      }
-      moveOnAfter(round);
+      if (sendStatus) sendStatus.textContent = sentText(action) + heldBack;
+      moveOnAfter(round, action, heldBack);
       // Deliberately NOT re-enabled here: the round is out.
     }).catch(function (err) {
       submitInFlight = false;
@@ -7561,7 +9239,7 @@
       // Nothing went out, so the page on screen gets its Send back for a retry --
       // unless a flip mid-flight left a page Send cannot answer on screen.
       setSendBarEnabled(currentPageSendable());
-    });
+    }).then(readRecast);
   }
 
   /** The tab that sent closes its round from its own Send's answer: 'stages: held' in
@@ -7581,46 +9259,56 @@
 
   var MOVE_ON_MS = 1000;
 
-  /** ADR 160: where the page goes once the PM's own Send or Discuss of round 'sent'
-   * went out. The oldest other round that waits takes the page; with none, the page
-   * goes where the Home mark goes, unless a queued comment is still only in this tab. */
-  function moveOnAfter(sent) {
+  /** Where the page goes once the PM's own Send or Discuss of round 'sent' went out: the
+   * view that round was opened from, or Flow where the tab came from no view of the board,
+   * whatever else waits here. What is unsent stays in the browser (src/drafts.mjs), so the page
+   * stays where this tab alone holds some of it, and says so. What the Send held back
+   * ('heldBack') is said on the round it goes back to as well: a second is too short to read. */
+  function moveOnAfter(sent, action, heldBack) {
     if (readonly) return;
     setTimeout(function () {
       if (currentRound !== sent) return;
-      var now = Date.now();
-      var next = null;
-      (board.rounds || []).forEach(function (r) {
-        if (next === null && r.n !== sent && roundWaits(r, now)) next = r.n;
-      });
-      if (next !== null) {
-        if (sendStatus) sendStatus.textContent = '';
-        goToRound(next);
-        sayInSendBar(next, roundNumberLabel(next) + ' still waits');
-        return;
-      }
-      if (pendingComments.length) return;
-      var home = document.querySelector('a.back-to-index');
-      location.href = (home && home.getAttribute('href')) || '/';
+      var back = cameFrom.back();
+      var round = (board.rounds || []).find(function (r) { return roundAddress(r.n) === back; });
+      var alone = round ? null : drafts.alone(pendingComments);
+      if (alone) { sayInSendBar(sent, sentText(action) + heldBack + aloneText(alone.comments)); return; }
+      cameFrom.goBack();
+      if (!round) { location.href = back; return; }
+      if (sendStatus) sendStatus.textContent = '';
+      goToRound(round.n);
+      if (heldBack) sayInSendBar(round.n, heldBack.trim());
     }, MOVE_ON_MS);
+  }
+
+  function wordsOf(comments) {
+    return comments.map(function (c) { return c.text ? '“' + c.text + '”' : 'a picture'; }).join(', ');
+  }
+
+  /** Names the comments but those heldBackText has just named. */
+  function aloneText(comments) {
+    var words = wordsOf(comments.filter(function (c) { return !blockTaken(c); }));
+    return ' This page stays, as it alone holds what you have not sent' + (words ? ': ' + words : '') + '.';
   }
 
   function sentText(action) {
     return action === 'discuss' ? 'Handed over to chat.' : 'Sent.';
   }
 
+  /** What a Send of any round leaves queued because the daemon would drop it, or because
+   * another tab alone holds its last words; '' for none. */
   function heldBackText() {
     var held = pendingComments.filter(function (c) { return c.lostScreen; }).length;
-    if (!held) return '';
-    return held === 1
+    var taken = pendingComments.filter(function (c) { return blockTaken(c) && saysSomething(c); });
+    var elsewhere = pendingComments.filter(function (c) { return c.elsewhere && !blockTaken(c); }).length;
+    return (!held ? '' : held === 1
       ? ' 1 comment was not sent, as its screen left the strip: it is still listed there.'
-      : ' ' + held + ' comments were not sent, as their screens left the strip: they are still listed there.';
-  }
-
-  /** ADR 160's waiting round, asked by move-on and the pill's dot alike. */
-  function roundWaits(r, now) {
-    if (!r || r.status === 'sent') return false;
-    return roundOwesAnswer(r) || roundIsCurrentlyAwaited(r, now) || commentsSentFrom(r.n).length > 0 || holdsUnaddedComment(r.n);
+      : ' ' + held + ' comments were not sent, as their screens left the strip: they are still listed there.')
+      + (!taken.length ? '' : (taken.length === 1
+        ? ' 1 comment was not sent, as an update took away what it was on: '
+        : ' ' + taken.length + ' comments were not sent, as an update took away what they were on: ') + wordsOf(taken) + '.')
+      + (!elsewhere ? '' : elsewhere === 1
+        ? ' 1 comment was not sent, as another tab holds its last words.'
+        : ' ' + elsewhere + ' comments were not sent, as another tab holds their last words.');
   }
 
   function holdsUnaddedComment(n) {
@@ -7636,7 +9324,6 @@
     var drafts = { forms: [], comments: 0, images: 0, loading: 0 };
     qsa('.comment-form', document).forEach(function (form) {
       var id = form.getAttribute('data-block-id');
-      if (roundOfBlockEl(id) !== n || afterReads['comment:' + id]) return;
       var input = form.querySelector('input[type=text]');
       var text = input ? String(input.value || '').trim() : '';
       var images = draftImages['comment:' + id] || [];
@@ -7644,6 +9331,7 @@
       var editingId = form.getAttribute('data-editing-id');
       var editing = editingId ? pendingComments.find(function (c) { return String(c.id) === editingId; }) : null;
       if (!text && !images.length && !reading) return;
+      if (roundOfBlockEl(id) !== n || afterReads['comment:' + id]) return;
       if (editing) {
         if (text === editing.text && sameImages(images, editing.images || []) && !reading) return;
         drafts.comments++;
@@ -7663,7 +9351,7 @@
 
   function sayInSendBar(n, text) {
     var section = roundSectionEl(n);
-    var bar = section && isPageRound(blocksOfRound(n)) ? section.querySelector('.page-send-bar') : null;
+    var bar = section && isPageRound(blocksOfRound(n), roundEntry(n)) ? section.querySelector('.page-send-bar') : null;
     if (!bar) {
       if (sendStatus) sendStatus.textContent = text;
       return;
@@ -7699,22 +9387,20 @@
    * them to the next agent that asks -- AC 12's "ride the thread's next packet",
    * now that a lapsed round stops swallowing its own comments.
    *
-   * ponytail: this needs the tab to be open at the deadline. Comments typed into
-   * a tab that is closed (or a laptop asleep) before it passes were never
-   * anywhere but that tab's memory and are gone either way -- this does not make
-   * that worse, and the upgrade path, if it ever bites, is the same flush on
-   * 'beforeunload'/'visibilitychange' rather than a durable client-side queue. */
+   * A tab closed before the deadline keeps its queue in the browser (src/drafts.mjs),
+   * and the next open of the page, finding the wait over, comes through here. */
   function flushPendingOnExpiry(roundN) {
     var blocks = blocksOfRound(roundN);
-    if (!isPageRound(blocks)) return;
+    if (!isPageRound(blocks, roundEntry(roundN))) return;
     var id = blocks[0].id;
     if (!pendingComments.some(function (c) { return c.blockId === id; })) return;
     submitPageRound(roundN, 'send');
   }
 
-  /** A page round's way out held while pasted images are still being read, by round
-   * number: submitBoard's heldWayOut for the awaited page's own two buttons. */
-  var heldPageWayOut = {};
+  function pageFrozen(roundN) {
+    var section = roundSectionEl(roundN);
+    return !!section && !!section.querySelector('.page-comments.expired');
+  }
 
   /** Turns off the button beside the page round's held 'action', or with 'held'
    * false hands it back, unless the round has closed meanwhile (sent, or frozen at
@@ -7724,7 +9410,7 @@
     var other = section && section.querySelector(action === 'discuss' ? '.page-send-btn' : '.page-discuss-btn');
     if (!other) return;
     var round = roundEntry(roundN);
-    var closed = !round || round.status === 'sent' || !!section.querySelector('.page-comments.expired');
+    var closed = !round || round.status === 'sent' || pageFrozen(roundN);
     if (held) other.disabled = true;
     else if (!closed) other.disabled = false;
   }
@@ -7745,7 +9431,7 @@
    * genuinely open at once (submitBoard filters the same way, through
    * commentsSentFrom). A page round carries exactly one block, so "this round's own
    * comments" and "this block's own comments" are the same set -- whatever is
-   * left over stays queued, exactly the AC 12 promise ("comments already left
+   * left over, one added while the Send is out included, stays queued, exactly the AC 12 promise ("comments already left
    * stay on screen and ride the thread's next packet") for a comment on some
    * OTHER round that has not gone out yet either. */
   function submitPageRound(roundN, action, pressed) {
@@ -7756,19 +9442,27 @@
     // above routes its flush straight through here.
     if (!round || round.status === 'sent') return;
     var blocks = blocksOfRound(roundN);
-    if (!isPageRound(blocks)) return;
+    if (!isPageRound(blocks, roundEntry(roundN))) return;
     if (heldPageWayOut[roundN]) return;
-    if (afterImageReads('page:' + roundN, function () {
+    takeFromOtherTabs();
+    function letGo() {
       delete heldPageWayOut[roundN];
       setPageWayOutHeld(roundN, action, false);
-      submitPageRound(roundN, action, pressed);
-    })) {
+    }
+    // Once the deadline has frozen the panel no press can follow, so what goes then goes whatever
+    // is lost: its own flush, and a press it came upon, which goes on as that flush.
+    function lost() {
+      letGo();
+      if (pageFrozen(roundN)) submitPageRound(roundN, action);
+    }
+    if (afterImageReads('page:' + roundN, function () { letGo(); submitPageRound(roundN, action, pressed); }, pressed ? lost : null)) {
       heldPageWayOut[roundN] = action;
       setPageWayOutHeld(roundN, action, true);
       return;
     }
     var blockId = blocks[0].id;
-    var mine = pendingComments.filter(function (c) { return c.blockId === blockId; });
+    var mine = pendingComments.filter(function (c) { return c.blockId === blockId && goesOut(c); });
+    if (!pressed && !mine.length) return;
     var tooMuch = sendImagesRefusal([], mine);
     if (tooMuch) {
       showImageRefusal('comment:' + blockId, tooMuch);
@@ -7783,6 +9477,7 @@
     // can never fire this twice.
     if (pageSendBtn) pageSendBtn.disabled = true;
     if (pageDiscussBtn) pageDiscussBtn.disabled = true;
+    pageSubmitsOut++;
     fetch('/api/board/' + boardId + '/submit', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -7797,13 +9492,14 @@
       return r.json();
     }).then(function (result) {
       if (result && result.alreadySent) return;
-      pendingComments = pendingComments.filter(function (c) { return c.blockId !== blockId; });
+      pendingComments = pendingComments.filter(function (c) { return mine.indexOf(c) === -1; });
+      var heldBack = heldBackText();
       applyOwnSend(result);
       refreshPins(document);
       clearPendingMark();
       if (!pressed) return;
-      sayInSendBar(roundN, sentText(action));
-      moveOnAfter(roundN);
+      sayInSendBar(roundN, sentText(action) + heldBack);
+      moveOnAfter(roundN, action, heldBack);
     }).catch(function () {
       // Nothing went out -- hand the controls back so the reviewer can retry,
       // the same recovery submitBoard's own catch performs. Except on a panel
@@ -7811,14 +9507,16 @@
       // is over, retrying is not on offer, and re-enabling would leave a control
       // that CSS has already hidden still live to a keyboard -- exactly the
       // "locked twice" rule QUIRKS.md states for every other read-only surface.
-      var frozen = section && section.querySelector('.page-comments.expired');
-      if (frozen) return;
+      if (pageFrozen(roundN)) return;
       if (pageSendBtn) pageSendBtn.disabled = false;
       if (pageDiscussBtn) pageDiscussBtn.disabled = false;
+    }).then(function () {
+      pageSubmitsOut--;
+      readRecast();
     });
   }
 
-  // Delegated at the document, the same idiom the round pager's own nav uses
+  // Delegated at the document, the same idiom the outline uses
   // (and for the same reason): a page round's send control can arrive well
   // after hydrate (a fresh awaited page round pushed over SSE), and delegation
   // means it is live the instant it exists, with no second wiring pass and no
@@ -7902,6 +9600,7 @@
       flaggedBlock = outstanding[0];
       flaggedBlock.classList.add('flagged');
     }
+    askPage.reveal(target);
     if (target.scrollIntoView) target.scrollIntoView({ block: 'center' });
     var asked = sendGuardLabel(outstanding.length, drafts) + (btn === sendBtn || btn.classList.contains('page-send-btn') ? ' — send anyway?' : ' — discuss anyway?');
     sendArmed = { btn: btn, round: n, label: btn.textContent, asked: asked };
@@ -7942,6 +9641,7 @@
   function focusNoteField(block) {
     var el = block && block.querySelector ? block.querySelector('[data-note-for]') : null;
     if (!el) return;
+    askPage.reveal(el);
     el.focus();
     if (el.scrollIntoView) el.scrollIntoView({ block: 'center' });
   }
@@ -7965,6 +9665,7 @@
    * DOM stand-in missing either method still runs this without throwing. */
   function goToQuestion(block) {
     if (!block) return;
+    askPage.reveal(block);
     block.setAttribute('tabindex', '-1');
     if (block.scrollIntoView) block.scrollIntoView({ block: 'start' });
     if (block.focus) block.focus({ preventScroll: true });
@@ -7989,38 +9690,20 @@
   }
 
   document.addEventListener('keydown', function (ev) {
-    // Flip a page with the arrow keys -- the chevrons' keyboard twin (ADR.md
-    // entry 42). Nothing else on this page handles an arrow key, so this
-    // collides with nothing; what it DOES need is the guard nothing here has
-    // needed before, since every other document-level key this file handles is
-    // either Escape or modified. An unmodified ArrowLeft in a textarea is the
-    // caret moving, not a page flip, so a key landing in a field is left alone
-    // -- read off the target's own tag rather than a selector, so no DOM
-    // stand-in's selector engine is in the path of a correctness guard.
-    // Modified arrows are the platform's (browser back/forward, word-wise
-    // motion, extend-selection) and are never intercepted.
+    if (show.key(ev) || full.key(ev)) return;
+    // The arrow keys move a strip's screens and nothing else on the page: a round is
+    // reached from the outline. A key landing in a field moves its caret, and a
+    // modified arrow is the platform's (browser back and forward, word-wise motion).
     if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') {
       if (ev.metaKey || ev.ctrlKey || ev.altKey || ev.shiftKey) return;
       var focused = ev.target;
       var tag = focused && focused.tagName ? String(focused.tagName).toUpperCase() : '';
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (focused && focused.isContentEditable) return;
-      // An open lens is a modal reading of ONE block, and a flip underneath it
-      // swaps the page that block belongs to while the reviewer is still looking
-      // at it. showModal() does not stop a key bubbling to the document -- this
-      // file already relies on that for the lens's own Escape handler ("a press
-      // with focus anywhere in the parent document counts"), and showModal puts
-      // focus on the lens's close <button>, which sails straight through the tag
-      // guard above. Refuse rather than close: the arrow key is the reviewer
-      // reading, not the reviewer leaving, and no flip path closes a lens.
-      if ((lens && lens.open) || (stageLens && stageLens.open)) return;
       var strip = stripViewerAt(focused);
-      if (strip) {
-        ev.preventDefault();
-        showStripShot(strip, stripView(strip).at + (ev.key === 'ArrowLeft' ? -1 : 1));
-        return;
-      }
-      stepRound(ev.key === 'ArrowLeft' ? -1 : 1);
+      if (!strip) return;
+      ev.preventDefault();
+      showStripShot(strip, stripView(strip).at + (ev.key === 'ArrowLeft' ? -1 : 1));
       return;
     }
     if (ev.key === 'Escape') {
@@ -8092,7 +9775,7 @@
   // report just below, so the favicon stays the tab's own silent glance.
   // The title used to carry a "(n) " prefix too; it doesn't any more -- a numeral
   // already sitting in the tab mark makes that case weaker, not stronger, so
-  // document.title is just left alone.
+  // document.title names the round on screen and no count.
   //
   // Every part degrades silently and never blocks: no canvas, a throw from it
   // leaves the round pushed and the page working, just unmarked. All of it is
@@ -8499,8 +10182,7 @@
     if (rail) rail.replaceWith();
     // The Pull-out and the fold's Show more control are exempt ('staysLive'),
     // exactly as they are in the readonly
-    // pass at the top of this file, and for the same reason ("the lens is
-    // view-only under body.readonly ... pan and zoom work"). A round collapsing
+    // pass at the top of this file. A round collapsing
     // into history makes its ANSWERS immutable; it does not make its stages and
     // diagrams unreadable or its long context unreadable, and a settled round is
     // precisely where someone re-reads one.
@@ -8516,6 +10198,12 @@
     qsa('.rank-list li[draggable]', section).forEach(function (li) { li.removeAttribute('draggable'); });
   }
 
+  /** The element block 'id' is drawn in, under 'root' where given, a question's own picture
+   * among them, which is no '.block'. */
+  function drawnBlock(id, root) {
+    return qsa('.block, .context-item', root).find(function (el) { return el.getAttribute('data-block-id') === id; }) || null;
+  }
+
   /** Find a block element by id without splicing the (potentially caller-chosen,
    * though src/board.mjs now rejects a malformed one at mint time) id into a CSS
    * attribute-selector string -- an id containing a double-quote would otherwise
@@ -8529,16 +10217,17 @@
       delete selections[id];
       delete notes[id];
       delete deferred[id];
+      delete formDrafts[id];
     });
+    // Every caller has taken the pushed board first, so this reads what it changed
+    // and which rounds it sent.
+    drafts.settle();
   }
 
-  // Close the diagram lens before any of the three
-  // paths below start replacing sections. The lens holds a CLONE of a diagram
-  // that is about to stop existing, and -- until it is closed -- the block's own
-  // comment form, moved in there and due back at a placeholder in markup this is
-  // about to throw away. Closing first returns the form while its slot is still
-  // in the document; leaving it open would strand it inside a dialog and leave
-  // two elements sharing one id the moment the replacement rendered its own.
+  // Each of the three paths below closes the diagram lens before it replaces a section:
+  // the lens holds a clone of a diagram that is about to stop existing. Full size puts it
+  // over the new one (full.refresh).
+
   // Counts the live pushes this tab has applied. Read by resync() alone, which
   // captures it before its fetch and drops the answer if it moved -- see that
   // function's own comment for the reversion this closes.
@@ -8719,7 +10408,7 @@
 
   /** True when 'frame' sits in the round on screen, or in no round: the page as served
    * holds every round's stages but that one's (src/render.mjs's holdRoundsOffScreen,
-   * ADR 164), and a round's are read when the pager shows it (goToRound). */
+   * ADR 164), and a round's are read when it is shown (goToRound). */
   function stageOnScreen(frame) {
     var round = frame.closest('.round[data-round]');
     return !round || round === roundSectionEl(currentRound);
@@ -8740,7 +10429,7 @@
    * page as served holds every other round's stages, a tab that missed a push holds a
    * stage older than the one a later push sends held, or none at all, and a catch-up
    * holds every stage it brings in. A held frame in a round off screen waits for the
-   * pager to show its round (goToRound). It reads those stages' frames alone ('?stages=' naming their shas, src/server.mjs's
+   * page to show its round (goToRound). It reads those stages' frames alone ('?stages=' naming their shas, src/server.mjs's
    * handleGetPage) and puts each stage into the held frames that name its sha, never
    * into a frame by its block: a push that made the frame over under another sha
    * while the read was out has put another stage there.
@@ -8806,16 +10495,22 @@
     return false;
   }
 
+  /** The reader is at an unsent round that holds an answer, a note or a comment not added, or at
+   * one that asks and whose agent still waits. A round arriving then takes no page. */
+  function answering() {
+    var round = roundEntry(currentRound);
+    if (!round || round.status === 'sent') return false;
+    if (askPage.asks(roundSectionEl(currentRound)) && roundIsCurrentlyAwaited(round, Date.now())) return true;
+    return holdsUnaddedComment(currentRound) || pageQuestionBlocks().some(function (qb) {
+      var qid = qb.getAttribute('data-block-id');
+      var widget = qb.getAttribute('data-widget');
+      return !!notes[qid] || (widget !== 'rank' && answerStands(qid, widget).status !== 'unanswered');
+    });
+  }
+
   function applyRoundPush(data) {
     pushGeneration++;
     lensClose();
-    // The stage lens needs the same treatment for the same reason, and was
-    // never given it: it holds a pick control bound to a card this push is
-    // about to replace, so a press on it would record a choice against markup
-    // nobody can see any more -- possibly naming an option this very amend
-    // removed. stageLensTeardown's own comment already claims a closed lens
-    // holds no such reference; this is what makes the claim true on a push.
-    stageLensClose();
     // Whatever the send guard armed against is no longer what the reviewer is
     // looking at: an amend can add the very question the count was warning
     // about. Leaving it armed lets the button keep saying "1 question
@@ -8823,6 +10518,8 @@
     // with no guard at all -- the two controls must never disagree.
     disarmSend();
     var patch = computeBoardPatch(board, data.board);
+    // First, as a comment that follows its screen is written anew, over another tab's words.
+    takeFromOtherTabs();
     pendingComments = carryPendingToStripShots(pendingComments, board, data.board);
     // Advance the closure's board to the post-push state now, BEFORE any DOM
     // work below: the pin rendering wireRoot and renderMermaidBlocks drive reads
@@ -8853,7 +10550,7 @@
     // own (ADR.md entry 42), so the artifact keeps the full-viewport page it was
     // rendered as and the arriving round is simply another page beside it. The
     // page-board class, entry 40's condensed chrome and the sent-page lock all
-    // follow whichever page is current, and refreshPager (called by goToRound
+    // follow whichever page is current, and refreshPages (called by goToRound
     // below) is the one place that writes them.
     //
     // The send bar was only ever CSS-hidden on a page board, never dropped (see
@@ -8865,8 +10562,8 @@
     // decided BEFORE the DOM changes (ADR.md entry 42). A round arriving is
     // what the reviewer at the front of the board is waiting for, so they are
     // carried to it; a reviewer who has deliberately flipped back to an earlier
-    // page is not yanked off it -- the tab mark and the pager's own dot are how
-    // they learn a new one exists. "At the front" is "on what was, until this
+    // page is not yanked off it -- the tab mark and the outline's own mark are how
+    // they learn a new one exists. Nor is one whose page is open in Show. "At the front" is "on what was, until this
     // push, the newest page", which covers the ordinary case exactly: the board
     // opened on its newest round, and the round this push is about to send is
     // that same one. Read off the DOM rather than off 'board', which was
@@ -8876,7 +10573,7 @@
     var newestBefore = pagesBefore.length
       ? parseInt(pagesBefore[pagesBefore.length - 1].getAttribute('data-round'), 10)
       : null;
-    var followTheRound = data.mode === 'new-round' && currentRound === newestBefore;
+    var followTheRound = data.mode === 'new-round' && currentRound === newestBefore && !answering() && !show.on() && !full.on();
 
     if (data.mode === 'new-round') {
       var container = document.querySelector('div#blocks');
@@ -8923,7 +10620,7 @@
         // is still in 'board', so the next resync re-renders its owner properly.
         // Before the rail, not after it: .round-end closes an open round, and a
         // block appended past it renders outside the round it belongs to.
-        var rail = roundSection.querySelector('.round-end');
+        var rail = roundSection.querySelector('.ask-lead-foot, .round-end');
         // What is in the document once each block has landed: a block that kept a
         // stage is its old element made over (swapKeepingStages), so the diagrams
         // to draw are looked for there, not in the fragment it came in.
@@ -8947,6 +10644,7 @@
           placed.push(blockEl);
         });
         placed.forEach(function (el) { renderMermaidBlocks(el); });
+        if (roundEntry(data.round)) noteRecast(roundEntry(data.round), board.blocks);
       }
     }
 
@@ -8979,10 +10677,10 @@
     updateQuestionsLeftPill();
 
     // The pages this push changed: a fresh one exists, an earlier one has gone
-    // sent, and both the pager's entries and the badge's M are stale until this
+    // sent, and the outline's entries are stale until this
     // runs. goToRound when the reviewer was at the front (see followTheRound
     // above) -- which also lands the page-board/sent-page layout classes and the
-    // send bar on the round that just arrived; refreshPager alone otherwise, so
+    // send bar on the round that just arrived; refreshPages alone otherwise, so
     // a reviewer reading an earlier page keeps it and only sees the new entry
     // appear, dotted, in the pill. Either way exactly one section is current,
     // whatever 'round-current' the pushed markup happened to carry.
@@ -9015,7 +10713,6 @@
     submittedApplied[data.round] = true;
     pushGeneration++; // see applyRoundPush above, and resync below
     lensClose(); // see applyRoundPush above
-    stageLensClose();
     disarmSend();
     var section = document.querySelector('.round[data-round="' + data.round + '"]');
     var replacedIds = section ? qsa('.block', section).map(function (el) { return el.getAttribute('data-block-id'); }) : [];
@@ -9042,6 +10739,8 @@
     // and the record must show what went out.
     var roundBlockIds = (data.board.blocks || []).filter(function (b) { return b.round === data.round; }).map(function (b) { return b.id; });
     clearFieldState(roundBlockIds.concat(replacedIds));
+    // Two tabs bring back the same queued comment, and only one of them sent it.
+    pendingComments = drafts.undelivered(pendingComments);
     if (data.html) {
       var wrap = document.createElement('div');
       wrap.innerHTML = data.html;
@@ -9051,6 +10750,7 @@
         // The round's stages are the one thing the swap keeps: a Send changes no
         // block, so each frame goes out held and the live one stays where it is
         // (swapKeepingStages), the round made over around it.
+        delete recast[data.round];
         if (section) { replacement = swapKeepingStages(section, replacement); } else {
           // This client's DOM never had the round at all (e.g. it missed an
           // earlier 'round' push while disconnected): insert it now rather than
@@ -9094,7 +10794,7 @@
     // out. goToRound above has already said exactly this (the bar is live only
     // on an unsent round's own page); this is the same call kept explicit,
     // because "a sent round is never submittable twice" is not a fact that
-    // should depend on the pager's internals.
+    // should depend on what a flip does.
     setSendBarEnabled(currentPageSendable());
     fillHeldStages();
   }
@@ -9150,7 +10850,7 @@
   }
 
   /** Take on a snapshot in which a round closed unsent, and restate the surfaces
-   * that were describing it as live. refreshPager is the whole repaint: the
+   * that were describing it as live. refreshPages is the whole repaint: the
    * countdown, the send bar and (through refreshAwaitDisplay) the page panel's
    * freeze are all written from 'board' alone, which is the only thing this
    * changed. */
@@ -9160,9 +10860,9 @@
     // which ADR 114 turned into a lie: the queue rides the Send that is still live,
     // and the pill's own hover text (ROUND_OPEN_UNAWAITED_TITLE) is where the promise
     // now lives. A page board, whose panel really does freeze, flushes its queue
-    // instead (refreshAwaitDisplay, called through refreshPager below).
+    // instead (refreshAwaitDisplay, called through refreshPages below).
     board = fresh;
-    refreshPager();
+    refreshPages();
     refreshPins(document);
   }
 
@@ -9177,7 +10877,7 @@
    * come off together, the class and the disabled sweep, and refreshPins puts the
    * Send control back to counting what is queued. A page round this tab drew
    * already closed has no composer or Send to hand back, so its panel is the
-   * snapshot's. refreshPager's repaint hands back the countdown. */
+   * snapshot's. refreshPages's repaint hands back the countdown. */
   function adoptReopenedRounds(fresh, doc) {
     var now = Date.now();
     var reopened = false;
@@ -9210,7 +10910,7 @@
       panel.replaceWith(live);
     });
     if (!reopened) return;
-    refreshPager();
+    refreshPages();
     refreshPins(document);
   }
 
@@ -9218,11 +10918,14 @@
     var patch = computeBoardPatch(board, fresh);
     // Before adoptClosedRounds takes the board to the snapshot, which would
     // leave the replays' carry comparing the board with itself.
+    takeFromOtherTabs(); // see applyRoundPush above
     pendingComments = carryPendingToStripShots(pendingComments, board, fresh);
     // A deadline moved while this tab's stream was down (ADR 145): the snapshot
     // is the only place this tab hears of it, and a patch that changes no block
     // returns below without ever taking the fresh rounds.
     (fresh.rounds || []).forEach(function (r) { applyDeadline(r.n, r.awaitDeadline); });
+    // So does an amend that only named a round's page.
+    (fresh.rounds || []).forEach(function (r) { noteRecast(r, fresh.blocks); });
     // Ahead of the patch's own early return (that return is what swallowed this)
     // and after computeBoardPatch has read the OLD board -- see the two functions
     // just above.
@@ -9231,9 +10934,8 @@
     var nowSent = patch.roundsNowSent.concat(roundsSentElsewhere(fresh));
     // Nothing to draw, but the board read is the tab's from here: one that kept its
     // own copy would differ from the daemon's version on every later connect.
-    if (!patch.addedBlockIds.length && !patch.changedBlockIds.length && !nowSent.length) { board = fresh; return; }
+    if (!patch.addedBlockIds.length && !patch.changedBlockIds.length && !nowSent.length) { board = fresh; readRecast(); return; }
     lensClose(); // see applyRoundPush above -- after the no-op early return, not before
-    stageLensClose();
 
     var roundOf = {};
     (fresh.blocks || []).forEach(function (b) { roundOf[b.id] = b.round; });
@@ -9262,6 +10964,7 @@
         if (b.left && b.left.block) walkOwners([b.left.block], top);
         if (b.right && b.right.block) walkOwners([b.right.block], top);
         if (b.options) walkOwners(b.options.map(function (o) { return o.block; }).filter(Boolean), top);
+        if (b.today) walkOwners([b.today], top);
         if (b.shots) b.shots.forEach(function (s) { if (s) walkOwners([s.after, s.before].filter(Boolean), top); });
       });
     })(fresh.blocks, null);
@@ -9284,11 +10987,11 @@
       board = fresh;
       clearFieldState(patch.changedBlockIds);
       applySentRounds(nowSent, fresh, doc);
-      // The pager states everything this branch changed -- the badge, the dot
+      // The repaint states everything this branch changed -- the mark
       // on a round that no longer owes an answer, and the send bar, which a
       // round going sent while this client was away must take away even though
       // the reviewer never left the page it was on.
-      refreshPager();
+      refreshPages();
       refreshPins(document);
       return;
     }
@@ -9334,66 +11037,11 @@
     });
   }
 
-  /** The linked work's track bar as a read of the daemon drew it, 'fresh' (null where it
-   * drew none), read when 'stamp' (trackReads) was: this page's replaced by it, added above
-   * the rounds when the work gained a track, removed when the read draws none. A read issued
-   * before the bar now shown leaves it. */
-  function applyRoundTrack(fresh, stamp) {
-    if (stamp < trackShown) return;
-    trackShown = stamp;
-    var shown = document.querySelector('div.round-track');
-    if (!fresh) {
-      if (shown) shown.replaceWith();
-      return;
-    }
-    var copy = fresh.cloneNode(true);
-    if (shown) shown.replaceWith(copy);
-    else {
-      var rounds = document.querySelector('div#blocks');
-      if (rounds) rounds.parentElement.insertBefore(copy, rounds);
-    }
-  }
-
-  // How many reads of the track bar this tab has issued, a catch-up's included, and the
-  // stamp of the one it shows: the two paths answer out of order, and a bar read earlier
-  // never replaces one read later.
-  var trackReads = 0;
-  var trackShown = 0;
-  var trackInFlight = false;
-  var trackPending = false;
-
-  /** Reads the linked work's track bar alone (src/server.mjs's handleGetPage, '?track')
-   * and draws it (applyRoundTrack): on each 'missions' event for this board's work or the
-   * session watcher, and on a connect that skips the catch-up, so a send, a step that moves
-   * and a session that starts or stops working each redraw it without a reload, missed or
-   * not. One read at a time; an event while one is out reads
-   * once more after it. */
-  function refreshRoundTrack() {
-    if (readonly) return;
-    if (trackInFlight) { trackPending = true; return; }
-    trackInFlight = true;
-    var stamp = ++trackReads;
-    fetch('/b/' + encodeURIComponent(boardId) + '?track').then(function (r) {
-      if (!r.ok) throw new Error('track read failed: ' + r.status);
-      return r.text();
-    }).then(function (text) {
-      var wrap = document.createElement('div');
-      wrap.innerHTML = text;
-      applyRoundTrack(wrap.querySelector('div.round-track'), stamp);
-    }).catch(function () {
-      // The bar stays as drawn; the next event or connect reads it again.
-    }).then(function () {
-      trackInFlight = false;
-      if (!trackPending) return;
-      trackPending = false;
-      refreshRoundTrack();
-    });
-  }
-
-  /** A 'missions' event's 'key' touches this page's bar: on a board linked to a work, that
-   * work's key or null (the session watcher or a tab card); on a board linked to none yet,
-   * any key, which a hand-started work's first track write may link. */
-  function touchesRoundTrack(data) {
+  /** A 'missions' event's 'key' touches this page's outline: on a board linked to a
+   * mission, that mission's key (any board it links changed, or its state did) or null (the
+   * session watcher or a hand-started session); on a board linked to none yet, any key, which a
+   * hand-started work's first track write may link. */
+  function touchesOutline(data) {
     var key = data && typeof data.key === 'string' ? data.key : null;
     return board.mission ? key === null || key === board.mission : key !== null;
   }
@@ -9424,7 +11072,6 @@
     // whichever happens to land second (dropping by arrival would throw away the
     // FRESHER snapshot whenever the older one answered first).
     var issued = ++resyncIssued;
-    var trackStamp = ++trackReads;
     // With every stage held (src/server.mjs's handleGetPage): this tab holds its
     // stages already, so reading them again would load the page twice. A stage the
     // catch-up brings in that this tab does not hold is filled by fillHeldStages,
@@ -9446,7 +11093,8 @@
       var node = doc.querySelector('script#board-data[type="application/json"]');
       if (!node) return;
       var fresh = JSON.parse(node.textContent);
-      applyRoundTrack(doc.querySelector('div.round-track'), trackStamp);
+      var pages = doc.querySelector('aside.outline nav.outline-nav');
+      outline.take(pages ? pages.outerHTML : '');
       if (drawnBoard) board = drawnBoard;
       applyResync(fresh, doc);
       drawnBoard = null;
@@ -9474,7 +11122,7 @@
   if (!opts.worker || typeof Shared !== 'function') return new EventSource(opts.fallback);
   var listeners = {};
   var port = null;
-  // The stream of its own a tab opens once its worker's script will not load.
+  // The stream of its own a tab opens once no worker answers it.
   var own = null;
   // Hellos and beats said on this port, and the worker's answers heard on it: the worker
   // answers each, in order, so `answered` past n means the n-th one was answered.
@@ -9515,7 +11163,8 @@
   }
   function ownStream() {
     if (own) return;
-    try { port.close(); } catch (e) { /* already gone */ }
+    // Goodbye first: a worker only slow to start would hold this tab as a second Watcher.
+    try { port.postMessage({ type: 'bye', tab: tab }); port.close(); } catch (e) { /* already gone */ }
     own = new EventSource(opts.fallback);
     for (var name in listeners) listeners[name].forEach(function (fn) { own.addEventListener(name, fn); });
   }
@@ -9532,11 +11181,14 @@
   function hello() { say('hello'); }
   // The same URL and name start a fresh worker once the old one is gone, and its hello
   // registers this tab there: the tab hears 'open' and re-reads what it missed. A worker
-  // that was only slow is the same worker again, and takes the tab back.
+  // that was only slow is the same worker again, and takes the tab back. One that answers
+  // nothing in two seconds never started.
   function reopen() {
     try { port.close(); } catch (e) { /* already gone */ }
-    if (connect()) hello();
-    else ownStream();
+    if (!connect()) { ownStream(); return; }
+    hello();
+    var asked = port;
+    setTimeout(function () { if (port === asked && !answered) ownStream(); }, 2000);
   }
   // The worker waits on this lock to learn the tab is gone, so the tab holds it before it
   // says hello: a worker asking first would be granted it and drop the tab at once.
@@ -9586,19 +11238,6 @@
       board: boardId,
       held: true,
     });
-    var boardVersion = function boardVersion(text) {
-  var h1 = 0xdeadbeef ^ text.length;
-  var h2 = 0x41c6ce57 ^ text.length;
-  for (var i = 0; i < text.length; i++) {
-    var c = text.charCodeAt(i);
-    h1 = Math.imul(h1 ^ c, 2654435761);
-    h2 = Math.imul(h2 ^ c, 1597334677);
-  }
-  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-  var hex = function (n) { return ('0000000' + (n >>> 0).toString(16)).slice(-8); };
-  return text.length.toString(36) + '-' + hex(h2) + hex(h1);
-};
     // Sent first, ahead of anything else, on the first connection AND on every
     // reconnect, through the worker or on a stream of the tab's own alike (src/
     // server.mjs's handleEvents, PROTOCOL.md "SSE events"): exactly the moments this
@@ -9610,7 +11249,7 @@
     // the same missed nothing: a load or a Back/Forward restore reads the board once,
     // not twice. One with no version, from a daemon before it, catches up, and so does
     // a tab a push threw partway on (drawnBoard), whose copy matches what it never drew.
-    // A board linked to a work still reads its track bar alone on a connect that skips the
+    // A board linked to a work still reads its outline alone on a connect that skips the
     // catch-up: the daemon replays no 'missions' event the tab missed while it was away.
     es.addEventListener('watcher', function (ev) {
       var joined = null;
@@ -9618,15 +11257,15 @@
       if (joined) { attendedWatcherId = joined.id; reportAttended(); }
       if (!drawnBoard && joined && typeof joined.version === 'string' && joined.version === boardVersion(JSON.stringify(board))) {
         fillHeldStages();
-        if (board.mission) refreshRoundTrack();
+        if (board.mission) outline.refresh();
       } else resync();
     });
     // A daemon-wide event a board tab hears (src/stream-worker.mjs's BOARD_TAB_DAEMON_EVENTS):
-    // a work changed, so the bar is read again when it may be this board's.
+    // a work changed, so the outline is read again when it may be this board's.
     es.addEventListener('missions', function (ev) {
       var data = null;
       try { data = JSON.parse(ev.data); } catch (e) { /* unreadable: no key, so a board linked to a work reads its bar again and an unlinked one does not */ }
-      if (touchesRoundTrack(data)) refreshRoundTrack();
+      if (touchesOutline(data)) outline.refresh();
     });
     // A push that cannot be read or throws partway never breaks the page: the board as
     // drawn before it is kept for the next catch-up (drawnBoard), and a 'submitted' push
@@ -9642,8 +11281,8 @@
         if (apply === applySubmittedPush && data) delete submittedApplied[data.round];
       }
     }
-    es.addEventListener('round', function (ev) { takePush(applyRoundPush, ev); });
-    es.addEventListener('submitted', function (ev) { takePush(applySubmittedPush, ev); });
+    es.addEventListener('round', function (ev) { takePush(applyRoundPush, ev); outline.refresh(); });
+    es.addEventListener('submitted', function (ev) { takePush(applySubmittedPush, ev); outline.refresh(); });
     // AC 12: "when a wait dies while the page is open, the page is told over
     // SSE". src/server.mjs's handleWait broadcasts this the instant its own
     // /wait call times out, which is genuinely earlier than the periodic tick

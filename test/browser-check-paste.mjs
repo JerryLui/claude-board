@@ -45,7 +45,7 @@ const PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8
 const PNG_URL = `data:image/png;base64,${PNG_BASE64}`;
 
 const BOARD = {
-  title: 'paste browser check',
+  title: 'paste browser check: ready to build',
   wait: true,
   blocks: [
     { kind: 'question', prompt: 'Keep the cap?', widget: 'single', options: [{ label: 'Keep' }, { label: 'Raise' }] },

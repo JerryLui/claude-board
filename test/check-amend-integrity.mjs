@@ -15,7 +15,7 @@
 //        comparison it was meant to replace.
 //   D27. a push disarms the send guard, so the armed button cannot go on naming
 //        a count the page has since moved past.
-//   D28. every push path closes the stage lens, not only the diagram lens.
+//   D28. every push path closes the diagram lens.
 //   D30. a context-nested html stage carries exactly ONE pin layer, so its
 //        comments are drawn once, where the stage itself says they are.
 //   ...and the other pushes of the same shape, further down: an amend that
@@ -177,7 +177,7 @@ check('a push disarms the send guard, so the button can never keep naming a coun
   });
   const { document, es } = loadBoardWithEventSource(renderBoardPage(board));
   const sendBtn = document.getElementById('send-btn');
-  assert.equal(sendBtn.textContent, 'Send', 'setup failure: Send must start with its ordinary label');
+  assert.equal(sendBtn.textContent, 'Send 0 of 1', 'setup failure: Send must start with its ordinary label');
 
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({}) });
@@ -193,7 +193,7 @@ check('a push disarms the send guard, so the button can never keep naming a coun
     globalThis.fetch = originalFetch;
   }
 
-  assert.equal(sendBtn.textContent, 'Send', 'the amend added a question, so the armed label is a lie: it must be back to its ordinary state');
+  assert.equal(sendBtn.textContent, 'Send 0 of 2', 'the amend added a question, so the armed label is a lie: it must be back to its ordinary state');
   assert.equal(sendBtn.classList.contains('warn'), false, 'and the warning treatment must go with it');
   assert.equal(document.querySelectorAll('.flagged').length, 0, 'and the ring on the question it flagged');
 });
@@ -242,13 +242,12 @@ check('an amend that replaces a question clears the pick, note and Defer this ta
 
 // --- D28 ---------------------------------------------------------------------
 
-check('all three push paths close the stage lens, not just the diagram lens (ablation: drop stageLensClose() from any of them and a pick control stays bound to a card the push replaced)', () => {
+check('all three push paths close the diagram lens, which holds a clone of a diagram the push may replace', () => {
   ['applyRoundPush', 'applySubmittedPush', 'applyResync'].forEach(name => {
     const start = ui.indexOf(`function ${name}(`);
     assert.notEqual(start, -1, `setup failure: ${name} not found in the client script`);
     const head = ui.slice(start, ui.indexOf('\n  }\n', start));
     assert.match(head, /lensClose\(\);/, `${name} must close the diagram lens`);
-    assert.match(head, /stageLensClose\(\);/, `${name} must close the stage lens too -- it holds a pick control bound to a card the push is about to replace`);
   });
 });
 
@@ -550,13 +549,13 @@ await checkAsync('of two catch-ups in flight, the fresher one answering after an
 // replay: a version other than the tab's re-reads the board and diffs it. Three
 // outcomes, driven in order on one tab: nothing was missed (a reconnect reads
 // nothing, and a re-read a lapsed wait's nudge makes diffs to nothing: the page, an
-// open lens included, is left exactly as it was -- a network blip must not close
+// picture at full size included, is left exactly as it was -- a network blip must not close
 // what the reviewer is reading); a Send landed while away (that round becomes the sent record a
 // 'submitted' push would have brought, the answer that went out picked rather than
 // this tab's own draft, with no block changing, the status-only branch); a whole
 // round arrived while away (it lands as the new page it would have been).
 
-await checkAsync('a reconnect that missed nothing reads nothing and leaves an open lens open, as does a re-read that finds nothing missed, one that missed a Send shows that round as the sent record, the answer sent from another tab picked over this tab\'s draft, and one that missed a round lands it (ablation: delete applyResync\'s nothing-missed return, mark its status-only rounds history in place, or delete its new-round replay)', async () => {
+await checkAsync('a reconnect that missed nothing reads nothing and leaves a picture at full size open, as does a re-read that finds nothing missed, one that missed a Send shows that round as the sent record, the answer sent from another tab picked over this tab\'s draft, and one that missed a round lands it (ablation: delete applyResync\'s nothing-missed return, mark its status-only rounds history in place, or delete its new-round replay)', async () => {
   const board = createBoard({
     title: 'Away',
     blocks: [
@@ -575,15 +574,17 @@ await checkAsync('a reconnect that missed nothing reads nothing and leaves an op
   const reconnect = async () => { connectStream(es, boardVersionOf(board)); await flush(1); };
   try {
     document.querySelector('.html-block .pull-out').dispatchEvent(new StandInEvent('click'));
-    assert.ok(document.querySelector('.stage-lens-frame'), 'setup failure: the stage lens did not open');
+    assert.ok(document.body.classList.contains('full-size'), 'setup failure: full size did not open');
     await reconnect();
     assert.deepEqual(fetched.filter(u => u.startsWith('/b/')), [], 'a reconnect reporting the version this tab holds reads nothing');
-    assert.ok(document.querySelector('.stage-lens-frame'), 'a reconnect that missed nothing must not close the lens the reviewer has open');
+    assert.ok(document.body.classList.contains('full-size'), 'a reconnect that missed nothing must not close what the reviewer has open');
     es.dispatch('awaitExpired', JSON.stringify({ round: 1 }));
     await flush(1);
     assert.equal(fetched.find(u => u.startsWith('/b/')), '/b/' + encodeURIComponent(board.id) + '?stages=held',
       'the catch-up must re-read this board\'s own page, with the stages this tab holds left out (ADR 122)');
-    assert.ok(document.querySelector('.stage-lens-frame'), 'a re-read that finds nothing missed must not close the lens the reviewer has open');
+    assert.ok(document.body.classList.contains('full-size'), 'a re-read that finds nothing missed must not close what the reviewer has open');
+
+    document.dispatchEvent(new StandInEvent('keydown', { key: 'Escape' }));
 
     // This tab's own draft, never sent: the other tab answers differently.
     const qid = board.blocks[0].id;

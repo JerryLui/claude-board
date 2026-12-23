@@ -220,6 +220,26 @@ function loadSoloStageBoard() {
   return { document, blockId: soloBlockId };
 }
 
+check('comment mode by keyboard: what a press in a stage comments on is a stop of the Tab key while the mode is on, and Enter is the press', () => {
+  const { document, blockId } = loadSoloStageBoard();
+  const frame = document.querySelector('.html-stage');
+  frame.loadSrcdoc();
+  const button = frame.contentDocument.querySelector('button');
+  const words = frame.contentDocument.createElement('p');
+  words.textContent = 'A lost atlas';
+  words.getBoundingClientRect = () => ({ width: 90, height: 20, top: 0, left: 0, right: 90, bottom: 20 });
+  button.parentElement.appendChild(words);
+  assert.equal(words.hasAttribute('tabindex'), false, 'setup: a paragraph is no stop of its own');
+  enableCommentMode(document);
+  assert.equal(words.getAttribute('tabindex'), '0');
+  globalThis.MouseEvent = StandInEvent;
+  try { words.dispatchEvent(Object.assign(new StandInEvent('keydown', { bubbles: true }), { key: 'Enter' })); } finally { delete globalThis.MouseEvent; }
+  const form = document.getElementById(`comment-form-${blockId}`);
+  assert.deepEqual([form.classList.contains('open'), form.getAttribute('data-anchor-kind')], [true, 'dom']);
+  document.querySelector('button#comment-mode-toggle').dispatchEvent(new StandInEvent('click'));
+  assert.equal(words.hasAttribute('tabindex'), false, 'and none once the mode is off');
+});
+
 // --- one content kind per acceptance-criterion example --------------------------
 
 const KIND_CASES = [
@@ -1449,12 +1469,12 @@ check('ADR 98\'s own scenario: comment mode turns off, not merely invisible, whe
 
   // The board opens on its newest round (round 2, all-question) -- step back
   // to round 1, the Commentable one, before turning comment mode on.
-  document.querySelector('button#round-prev').dispatchEvent(new StandInEvent('click'));
+  document.querySelector('.outline-nav a[data-round="1"]').dispatchEvent(new StandInEvent('click'));
   assert.equal(document.body.classList.contains('round-uncommentable'), false, 'setup: round 1 carries an html block');
   enableCommentMode(document);
   assert.equal(document.body.classList.contains('comment-mode'), true, 'setup: comment mode is genuinely on');
 
-  document.querySelector('button#round-next').dispatchEvent(new StandInEvent('click'));
+  document.querySelector('.outline-nav a[data-round="2"]').dispatchEvent(new StandInEvent('click'));
 
   assert.equal(document.body.classList.contains('round-uncommentable'), true,
     'round 2 holds only question blocks -- it must be marked round-uncommentable on arrival');
@@ -1483,7 +1503,7 @@ check('ADR 98\'s own scenario: comment mode turns off, not merely invisible, whe
 // untouched"), so an ordinary board went on showing the toggle and every
 // stage's own comment button over an exchange already submitted. Both halves
 // are driven here: the first paint (src/render.mjs puts `sent-page` on <body>
-// in the served bytes) and the flip (src/ui.mjs's refreshPager, which is also
+// in the served bytes) and the flip (src/ui.mjs's refreshPages, which is also
 // the path a reviewer's own Send arrives back through -- applySubmittedPush
 // calls goToRound). ------------------------------------------------------------
 
@@ -1508,7 +1528,7 @@ check('ADR 101: a sent ordinary round offers no comment surface at first paint -
   // First paint, not merely from hydrate onwards: the class is in the served
   // bytes, so the control is never visible for a frame and then taken away.
   assert.equal(document.body.classList.contains('sent-page'), true,
-    'a board opening on a sent round must carry sent-page at first paint, the same answer src/ui.mjs\'s refreshPager gives at hydrate');
+    'a board opening on a sent round must carry sent-page at first paint, the same answer src/ui.mjs\'s refreshPages gives at hydrate');
 
   const toggle = document.getElementById('comment-mode-toggle');
   assert.ok(toggle, 'the toggle stays IN the markup, hidden structurally -- a later round arriving open must not need a second element minted for it');
@@ -1562,7 +1582,7 @@ check('ADR 101: flipping onto a sent round turns comment mode off, and flipping 
   assert.equal(resolveComputedProperty(styles, document.querySelector('.comment-btn[data-block-id="' + openStageId + '"]'), false, 'display'),
     'inline-flex', 'setup: the open round\'s stage shows its comment button');
 
-  document.querySelector('button#round-prev').dispatchEvent(new StandInEvent('click'));
+  document.querySelector('.outline-nav a[data-round="1"]').dispatchEvent(new StandInEvent('click'));
 
   assert.equal(document.body.classList.contains('sent-page'), true, 'flipping back to round 1 must mark it sent');
   assert.equal(resolveComputedProperty(styles, toggle, false, 'display'), 'none',
@@ -1576,7 +1596,7 @@ check('ADR 101: flipping onto a sent round turns comment mode off, and flipping 
 
   // Flipping forward restores everything, so none of the above can pass
   // against a surface that is simply dead from here on.
-  document.querySelector('button#round-next').dispatchEvent(new StandInEvent('click'));
+  document.querySelector('.outline-nav a[data-round="2"]').dispatchEvent(new StandInEvent('click'));
   assert.equal(document.body.classList.contains('sent-page'), false, 'flipping back onto the open round must lift the gate');
   assert.equal(resolveComputedProperty(styles, toggle, false, 'display'), 'inline-flex',
     'the toggle must come back on the open round -- structurally hidden, never omitted');
@@ -1651,30 +1671,6 @@ check("comment mode: the Notice floats inside the round footer (the send bar) an
   assert.equal(controls.length, 1, 'the x must be the ONLY control on the Notice -- no second, "turn commenting off" action');
   assert.equal(controls[0].classList.contains('notice-x'), true, 'setup failure: the Notice\'s one control is not its dismiss x');
   assert.equal(controls[0].getAttribute('aria-label'), 'Dismiss', 'the x carries no visible text of its own, so it must be labelled for a screen reader');
-});
-
-check('comment mode: a raised Notice makes the questions-left pill YIELD instead of covering its "N questions left" text -- both float in the identical spot above the send bar', () => {
-  const timers = createFakeTimers();
-  const document = loadBoardWithTimers(timers);
-  enableCommentMode(document);
-
-  const pill = document.querySelector('.questions-left-pill');
-  assert.ok(pill, 'setup failure: no questions-left pill rendered');
-  assert.equal(pill.classList.contains('visible'), true, 'setup failure: the shared fixture (two open, unanswered questions) must start with the pill showing');
-  assert.equal(resolveComputedProperty(styles, pill, false, 'display'), 'inline-flex',
-    'setup failure: the pill must be actually showing (computed display, not just the .visible class) before any Notice is raised');
-
-  document.querySelectorAll('.choice-single').find(el => el.textContent.indexOf('Yes') !== -1)
-    .dispatchEvent(new StandInEvent('click'));
-
-  assert.equal(pill.classList.contains('visible'), true, 'the blocked click must not touch the pill\'s OWN state -- it still has unanswered questions to report');
-  assert.equal(resolveComputedProperty(styles, pill, false, 'display'), 'none',
-    'a raised Notice must make the questions-left pill yield (computed display: none) rather than sit underneath it, covered, for the Notice\'s whole 5s');
-
-  document.querySelector('.notice-x').dispatchEvent(new StandInEvent('click'));
-
-  assert.equal(resolveComputedProperty(styles, pill, false, 'display'), 'inline-flex',
-    'dismissing the Notice must let the pill reappear -- in whatever state updateQuestionsLeftPill actually left it, not a state the Notice owns');
 });
 
 check('comment mode: the Notice fades on its own 5s after the blocked click that raised it, with no interaction', () => {
@@ -1794,7 +1790,7 @@ check('comment mode: clicking a locked multi-select option and a locked variant 
   // for the variant widget -- see test/check-pure.mjs's
   // choose-between-rendered-variants checks for the same shape).
   const multiVariantBoard = createBoard({
-    title: 'Ticket 02 -- the Notice, on the other option widgets',
+    title: 'The Notice, on the other option widgets: ready to build',
     blocks: [
       { kind: 'question', prompt: 'Pick any', widget: 'multi', options: [{ label: 'Alpha' }, { label: 'Beta' }] },
       {

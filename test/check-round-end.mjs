@@ -138,13 +138,13 @@ check('the .round-end rail\'s CSS uses real design tokens (spacing/hairline), no
 // of the round is on screen, and floating over content when it is not."
 // =====================================================================================
 
-check('the .send-bar.docked rule drops the gradient scrim AND the blur, and draws no rule of its own', () => {
-  assert.match(styles, /\.send-bar\.docked \{ background: var\(--bg\); backdrop-filter: none; \}/,
-    'expected the docked rule to replace the scrim with a flat background and no blur');
+check('the .send-bar.docked rule drops the gradient scrim, and draws no rule of its own', () => {
+  assert.match(styles, /\.send-bar\.docked::before \{ background: var\(--bg\); \}/,
+    'expected the docked rule to replace the scrim with a flat ground of the bar\'s own height');
   // '.docked' means the closing rail is on screen, and the rail is already a
   // full-width line two rows up: a border here drew a second horizontal rule
   // under the first, at the one moment the first is guaranteed to be visible.
-  assert.doesNotMatch(styles, /\.send-bar\.docked \{[^}]*border[^}]*\}/,
+  assert.doesNotMatch(styles, /\.send-bar\.docked::before \{[^}]*border[^}]*\}/,
     'the docked bar must not add a hairline -- .round-end\'s own rule is the line at the foot of a fully scrolled round');
 });
 
@@ -325,7 +325,7 @@ check('.board-shell carries no bottom padding -- reverting to a trailing px valu
 });
 
 check('.send-bar is .board-shell\'s own last element child -- nothing rendered after it that would sit in the flush-bottom padding\'s place', () => {
-  const board = createBoard({ title: 'Flush bottom - last child', blocks: [Q1] });
+  const board = createBoard({ title: 'Flush bottom - last child: ready to build', blocks: [Q1] });
   const html = renderBoardPage(board);
   const document = loadBoard(html);
   const shell = document.querySelector('.board-shell');
@@ -335,51 +335,19 @@ check('.send-bar is .board-shell\'s own last element child -- nothing rendered a
     '.send-bar must be .board-shell\'s last element child for a zero bottom padding to actually land the bar\'s own lower edge on the document\'s lower edge');
 });
 
-// This check used to forbid an archive ANY bottom padding ("one rule answers
-// both endings, live and archived"). That promise predated the round pager's
-// floating dock, and outlived its own truth: body.readonly hides the send bar
-// on every archive, and renderRoundSection prints the dock on every board --
-// including a one-round one -- so what "flush" bought an archive was its last
-// block underneath a fixed box, not a clean bottom edge. The invariant is
-// rewritten rather than dropped: an archive reserves, and reserves BY THE SAME
-// EXPRESSION the comment panel clears the dock with, so the two can never
-// drift apart into a gap or an overlap.
-check('a read-only file:// archive (send bar hidden, dock still on screen) reserves the dock\'s own measured height -- by the same expression .page-comments clears it with, not a number of its own', () => {
-  const board = createBoard({ title: 'Flush bottom - archive', blocks: [Q1] });
-  const html = renderBoardPage(board);
-  const dir = mkdtempSync(path.join(tmpdir(), 'claude-board-flush-bottom-archive-'));
-  const file = path.join(dir, 'board.html');
-  writeFileSync(file, html, 'utf8');
-  const fileBytes = readFileSync(file, 'utf8');
-  const document = loadBoard(fileBytes, { protocol: 'file:' });
+check('where the send bar is hidden, on a sent round and in every archive, the last block gets air at the foot of the page', () => {
+  const board = createBoard({ title: 'Foot of the page', blocks: [Q1] });
+  const document = loadBoard(renderBoardPage(board), { protocol: 'file:' });
   assert.equal(document.body.classList.contains('readonly'), true, 'setup failure: opening from file:// must add body.readonly');
   const shell = document.querySelector('.board-shell');
-  assert.ok(shell, 'setup failure: no .board-shell in the archive\'s DOM');
-  // Setup, and the reason this reservation is unconditional: one round, no
-  // round ever sent, and the dock is on the page regardless.
-  assert.ok(document.querySelector('.round-pager-dock'),
-    'setup failure: the dock must render on a one-round archive too -- if it stopped, this reservation is dead weight and should go with it');
-
-  // The longhand, directly. The shorthand cannot see this rule: it arrives from
-  // a different selector and the resolver does not fold longhands into the
-  // shorthand -- which is exactly how the band this check once forbade got back
-  // on screen with the old assertion still green.
-  const reserved = resolveComputedProperty(styles, shell, true, 'padding-bottom');
-  assert.ok(reserved.includes('var(--round-pager-dock-h'),
-    'the archive must clear the dock by its MEASURED height, not a pixel literal sized for today\'s dock');
-
-  // The anti-drift assertion, and the point of the whole check: token for token
-  // the same expression as the panel's, read off the page board's own rendered
-  // panel rather than copied into this file as a string.
-  const pageBoard = parseHTML(renderBoardPage(createBoard({ title: 'Rendered artifact', blocks: [{ kind: 'html', html: '<p>hello</p>' }] })));
-  const panel = pageBoard.querySelector('.page-comments');
-  assert.ok(panel, 'setup failure: expected a page board to render .page-comments');
-  assert.equal(reserved, resolveComputedProperty(styles, panel, true, 'bottom'),
-    'the shell\'s reservation and the panel\'s clearance must stay the same expression -- if one grows a term the other does not, an archive gets a gap or an overlap');
-
-  document.body.classList.add('sent-page');
-  assert.equal(resolveComputedProperty(styles, shell, true, 'padding-bottom'), reserved,
-    'an archived board whose round in view is sent carries both classes, and both selectors must land the same value -- not one stacked on the other');
+  // The longhand, which the resolver never folds into the shorthand.
+  const foot = () => resolveComputedProperty(styles, shell, true, 'padding-bottom');
+  for (const state of ['readonly', 'sent-page', 'readonly sent-page']) {
+    document.body.className = state;
+    assert.equal(foot(), 'var(--space-6)', state);
+    document.body.className = `${state} page-board`;
+    assert.equal(foot(), '', `${state}: a page board's frame is the window's height and takes none`);
+  }
 });
 
 check('a live board with its round still open keeps the flush bottom -- the send bar is the floor there, so reserving on top of it would band the page', () => {
@@ -397,17 +365,14 @@ check('a live board with its round still open keeps the flush bottom -- the send
 // The questions-left pill (round-end decisions). Its own
 // agreement-with-the-guard case lives in test/check-send-guard.mjs; a
 // regression guard is already pinned above, untouched by this work. A live,
-// additive count of the open round's still-unanswered questions, floating grey
-// and centered above the send bar, on screen exactly while the round's own
-// closing rail is not: the SAME IntersectionObserver that already docks the
-// send bar, reused rather than duplicated, and it
-// never touches the send guard.
+// additive count of the open round's still-unanswered questions, grey, in the
+// send bar for as long as there are any, and it never touches the send guard.
 // =====================================================================================
 
 // === rendered while the round has unanswered questions, reading
 // "N question(s) left" ===================================================
 
-check('the open round\'s pill renders with the live count, pluralized, and starts VISIBLE -- the rail is assumed off screen until an observer says otherwise, same default as the bar\'s own undocked start', () => {
+check('the open round\'s pill renders with the live count, pluralized, and VISIBLE', () => {
   const board = createBoard({ title: 'Pill - initial count', blocks: [Q1, Q2] });
   const html = renderBoardPage(board);
   assert.match(html, /<button type="button" class="questions-left-pill visible" id="questions-left-pill">2 questions left<\/button>/,
@@ -422,11 +387,10 @@ check('a rank question is never outstanding at first paint: it is answered by th
     'the single is outstanding, the rank is not');
 });
 
-check('the pill is grey (--panel-2/--ink-2, the same chrome .mode-toggle already uses), never the send guard\'s warning amber, and floats centered above the send bar', () => {
-  assert.match(styles, /\.questions-left-pill\s*\{[^}]*background:\s*var\(--panel-2\)[^}]*color:\s*var\(--ink-2\)[^}]*\}/,
-    'expected the pill\'s base rule to use the same grey chrome tokens as .mode-toggle');
-  assert.match(styles, /\.questions-left-pill\s*\{[^}]*position:\s*absolute[^}]*left:\s*50%[^}]*bottom:\s*100%[^}]*transform:\s*translateX\(-50%\)[^}]*\}/,
-    'expected the pill centered (left: 50%, translateX(-50%)) and floating above the send bar (bottom: 100%, i.e. its OWN bottom edge sits at the bar\'s top edge)');
+check('the pill is grey, never the send guard\'s warning amber, and stands in the send bar, over none of the round', () => {
+  const rule = styles.match(/\n\.questions-left-pill \{([^}]*)\}/)[1];
+  assert.match(rule, /color: var\(--ink-2\)/);
+  assert.doesNotMatch(rule, /position:/);
 });
 
 // === "answering a question lowers it with no reload...
@@ -512,31 +476,15 @@ check('the pill is a native <button> in the ordinary tab order whose visible cou
 // consumers. Nothing in this file drives a real browser.
 // =====================================================================================
 
-check('the pill and the send bar\'s dock are driven by the SAME observer instance -- toggling it flips both, in both directions', () => {
-  const board = createBoard({ title: 'Pill - shared observer', blocks: [Q1, Q2] });
-  const html = renderBoardPage(board);
-  const { document, observers } = loadBoardWithIntersectionObserver(html);
-  const sendBar = document.querySelector('.send-bar');
-  const pill = document.getElementById('questions-left-pill');
+check('the pill stays while the round\'s end is on screen, where the keyboard reaches the bar last', () => {
+  const { document, observers } = loadBoardWithIntersectionObserver(renderBoardPage(createBoard({ title: 'Pill - at the end', blocks: [Q1, Q2] })));
   const rail = document.querySelector('.round-end');
-  assert.ok(rail, 'setup failure: no .round-end rendered for the open round');
-  const dockObserver = observerWatching(observers, rail);
-  assert.ok(dockObserver, 'setup failure: no observer is watching the rail');
-  assert.equal(observers.length, 1,
-    'expected exactly one observer on this page: setupSendBarDock\'s single shared one -- never a second, pill-only observer (the round badge\'s own band observer went with the scrolling layout it measured, ADR.md entry 42)');
-
-  assert.equal(pill.classList.contains('visible'), true, 'setup failure: the pill must start visible -- two outstanding questions, rail not yet reported on screen');
-
-  dockObserver._setIntersecting(rail, true);
-  assert.equal(sendBar.classList.contains('docked'), true, 'setup failure: the rail coming on screen must dock the bar, unchanged by this work');
-  assert.equal(pill.classList.contains('visible'), false, 'the rail coming on screen must hide the pill, in the SAME callback that docks the bar');
-
-  dockObserver._setIntersecting(rail, false);
-  assert.equal(sendBar.classList.contains('docked'), false);
-  assert.equal(pill.classList.contains('visible'), true, 'the rail leaving the screen must show the pill again, symmetrically with the bar undocking');
+  observerWatching(observers, rail)._setIntersecting(rail, true);
+  assert.equal(document.querySelector('.send-bar').classList.contains('docked'), true, 'setup: the bar docked');
+  assert.equal(document.getElementById('questions-left-pill').classList.contains('visible'), true);
 });
 
-check('never shown at a count of zero, even while the rail is reported off screen', () => {
+check('never shown at a count of zero', () => {
   const board = createBoard({ title: 'Pill - never at zero', blocks: [Q1] });
   const html = renderBoardPage(board);
   const { document, observers } = loadBoardWithIntersectionObserver(html);
@@ -553,7 +501,7 @@ check('never shown at a count of zero, even while the rail is reported off scree
   assert.equal(pill.textContent, '0 questions left');
 });
 
-check('with two pages open, the dock and the pill watch the end of the page on screen, and a flip moves them to the arriving page\'s end', () => {
+check('with two pages open, the dock watches the end of the page on screen, and a flip moves it to the arriving page\'s end', () => {
   const board = createBoard({ title: 'Pill - two open pages', blocks: [Q1] });
   addRound(board, { blocks: [Q2] });
   const originalIO = globalThis.IntersectionObserver;
@@ -569,11 +517,10 @@ check('with two pages open, the dock and the pill watch the end of the page on s
     assert.equal(watching(1).length, 0, 'the earlier, hidden page\'s end is not watched');
     assert.equal(watching(2).length, 1, 'the page on screen\'s end is');
     watching(2)[0]._setIntersecting(railOf(2), true);
-    assert.equal(pill.classList.contains('visible'), false, 'reaching the end of the page on screen hides the pill');
 
-    document.querySelector('.round-page[data-round="1"]').dispatchEvent(new StandInEvent('click'));
+    document.querySelector('.outline-nav a[data-round="1"]').dispatchEvent(new StandInEvent('click'));
     assert.deepEqual([watching(1).length, watching(2).length], [1, 0], 'a flip watches the arriving page\'s end instead');
-    assert.equal(pill.classList.contains('visible'), true, 'off the end of page 1, its blank shows the pill');
+    assert.deepEqual([pill.classList.contains('visible'), pill.textContent], [true, '1 question left'], 'and the pill counts its questions');
   } finally {
     globalThis.IntersectionObserver = originalIO;
   }

@@ -21,14 +21,24 @@ packet's `resolved`, redundant beside `lost`) is the shape of that exception.
 | `bin/launcher.c` | launchd entry point, compiled by `install.sh` into a signed app bundle that forks the daemon, so macOS TCC has an application of ours to attribute its file reads to. Also the two C functions both native click surfaces share: the board-URL scanner (`cb_is_board_url`) and the tab surfacer (`cb_surface_tab`) |
 | `bin/notify.m` | the bundle's `--notify` mode: one native notification, posted natively rather than through `osascript`. Its click serves the board through `cb_surface_tab` (`bin/launcher.c`), which does spawn `osascript` — to raise the tab the board is already open in rather than open a second one (ADR 93) |
 | `bin/menubar.m` | the bundle's `--menubar` mode: the macOS status item, forked beside the daemon as a second child of the launcher (ADR 72) |
-| `src/store.mjs` | board and mission JSON persistence: read, write, list, search, prune |
+| `src/store.mjs` | board and mission JSON persistence: read, write, list, search, prune, and the board summaries, which the daemon reads ahead, a file at a time, once it listens |
 | `src/board.mjs` | the model: id minting, block normalisation, rounds, packet assembly |
+| `src/picture-link.mjs` | one picture's address on its board's page, and the page's half that shows what it names, in its place |
+| `src/round-name.mjs` | `nameOfRound`: whether a round is a go page or a landing, by the name its post gave it or, without one, by what it asks and how its title ends. Pure and self-contained, so a page's script can carry it |
+| `src/mission-pages.mjs` | what each round holds by name (pictures, parts, how it stands) for the board summaries, and `missionPages`: a mission's go page, landings, pictures, questions and rounds over every board it links. Pure |
+| `src/outline.mjs` | the outline beside a board's page and a front page: `outlineModel` over a mission's view and its pages, `outlineMarkup`, and `makeOutline`, its half in the page, which follows the reader and reads it again |
 | `src/markdown.mjs` | markdown -> HTML + anchor extraction; runs in node and in the browser |
 | `src/anchor.mjs` | element-level (`dom`/`mermaid`) anchor path and hint logic, pure. `src/ui.mjs` carries a duplicate as plain functions, since the served page has no import graph at runtime |
 | `src/resolve.mjs` | content-by-reference resolution and sha snapshotting |
 | `src/render.mjs` | board JSON -> complete HTML page (pure function) |
-| `src/indexpage.mjs` | the three home views under one top bar: Missions at `/`, its columns and card buttons, Flow at `/flow`, and the Boards view at `/boards`, the list of Threads and its session filter |
-| `src/flow.mjs` | Flow's markup, drawn alike by the server and the page script: a line of stops a tracked work, the arrows between works on a fixed grid, the folds, "On you now" with its buttons and Done, "Moving without you" and "Nobody on it" |
+| `src/indexpage.mjs` | the two home views and a mission's front page under one top bar: Flow at `/` and `/flow`, and the Boards view at `/boards` with its search |
+| `src/one-at-a-time.mjs` | one read out at a time with one more owed, the guard of every page that reads again on a push |
+| `src/boards-list.mjs` | the Boards view's list: every mission, open or finished, then every board outside one, and what a search finds and shows of them (`src/index-rows.mjs` keeps its rows between polls) |
+| `src/topbar.mjs` | what the top bar says beside its switch: what only the PM can move (`onPm`), the missions an agent works on now, and Flow's lines under it |
+| `src/front-page.mjs` | a mission's front page, its parts drawn by the server and swapped by the page script as they move, its go page's first graph drawn by the page with the vendored engine; and the round a mission opens on |
+| `src/mission-acts.mjs` | what a page does to a mission's session: Stop, a comment, Check again |
+| `src/flow.mjs` | Flow's markup, drawn alike by the server and the page script: On you, a card for each thing only the PM can move with its button and Done; a line for every other open mission and hand-started session, its steps on a fixed grid with the arrows between missions, or its four marks; the waiting, parked and stalled ones folded; the legend |
+| `src/mission-marks.mjs` | the four marks of a mission with no steps (`missionMarks`): Questions, Go page, Build, Landing |
 | `src/missions.mjs` | the missions ledger: the writable fields and their caps, the track and its steps' readings, the derived view (`view`, `live`, `actions`, `track`), the launch check and its caps, sessions, orders, board links |
 | `src/mission-watch.mjs` | the daemon's 30-second read of every mission: publishes the derived changes no write made, and speaks one batched notification a minute (ADR 128) |
 | `src/server.mjs` | the `node:http` daemon: routes, SSE, the four gates below |
@@ -39,11 +49,23 @@ packet's `resolved`, redundant beside `lost`) is the shape of that exception.
 | `src/away.mjs` | the away setting: reading, writing and removing its file, and the one name it holds |
 | `src/signin-link.mjs` | the sign-in link: its store, the checks on what it may start, the detached start, its two pages |
 | `src/ui.mjs` | client-side script for the board page, exported as a string |
+| `src/question-page.mjs` | a round that asks, one question at a time with its pictures beside it ("A round that asks"): which rounds do, what the pictures are, the layout and its page script |
+| `src/drafts.mjs` | the browser's own copy of what is made on a round and not sent ("Unsent answers") |
+| `src/came-from.mjs` | the views that led a tab to the one on screen, which a Send goes back along ("A round that asks") |
+| `src/copy.mjs` | the copy button on a code block, a code fence and a command to run: its markup and the page's half of it |
 | `src/styles.mjs` | page CSS, exported as a string |
+| `src/kit.mjs` | the page kit: the colours, type, marks, copy buttons and graph style of a named round's stages ("The page kit"), and the keys a stage may send |
+| `src/stage-marks.mjs` | what a stage names in its own html (parts, Show steps, figures, graphs, the source of its first graph), read from the stored page, and the join of a stage's reported positions to those names |
+| `src/show.mjs` | Show: a named round one part at a time over the whole screen ("Show"): its button, what it walks, its page script and its rules |
+| `src/full-size.mjs` | full size: a question's pictures or a strip's screens over the whole window ("Full size"): its controls, its page script and its rules |
+| `src/fading-edges.mjs` | the fade at the edge of a graph or a code block that scrolls sideways, and at the foot of a tall part in Show, where more lies beyond it: its rules, and the script that keeps them true |
+| `src/over-page.mjs` | what those two and the question page share: a row of named buttons, and a place on the page held while it settles |
+| `src/comment-stops.mjs` | comment mode by keyboard: what a press would comment on, in a stage and a diagram, as stops of the Tab key |
+| `src/icon.mjs` | the stroke icon the outline, the question page, full size, Show and the front page draw theirs with |
 | `src/theme.mjs` | client-side theme selection: storage key, `THEME_CHANGE_EVENT`, the pre-paint boot script, the control's markup |
 | `src/patch.mjs` | pure board-JSON diff (added/changed block ids, rounds now sent), imported by the checks AND spliced verbatim into `src/ui.mjs` via `computeBoardPatch.toString()` |
 | `src/badge.mjs` | pure, DOM-free facts about a round: the badge's label, `isPageRound`/`questionBlocks`, and the whole *Awaited* predicate family (`roundIsAwaited`, `closeLapsedAwaitedRounds`, the countdown and pill text). Imported by the store, the server and the index AND spliced verbatim into `src/ui.mjs`, so both sides answer "is anyone listening" from one definition |
-| `src/lens.mjs` | the diagram lens's view math, pure |
+| `src/lens.mjs` | the view math of a diagram's zoom and pan at full size, pure |
 | `src/prose-check.mjs` | the prose-vs-shim checker (below). Ships from `src/` so a caller outside this repo can import it |
 | `src/cues.mjs` | the cue vocabulary: the closed set of legal cue values, enumerated live from BOTH sound directories (`/System/Library/Sounds` and `~/Library/Sounds`, ADR 20) plus `"None"`, memoised on a 5-second TTL |
 | `src/pomodoro.mjs` | the global pomodoro clock: the pure boundary rule, the pomodoro day above it (05:00 to 05:00, ADR 67), the document's shape on disk, the impure shell the daemon boots. Absolute deadlines, so a restart is invisible and a deadline slept through expires silently |
@@ -145,7 +167,7 @@ board = {
   cwd,                              // project directory of the session that owns the thread
   createdAt, updatedAt,             // ISO 8601
   state,                            // 'open' | 'submitted' | 'discuss' | 'timeout'
-  rounds: [ { n, postedAt, status, sentAt, title, action?, awaited, awaitDeadline, movingDeadline?, abandonedAt?, reopenedAt?, declined? } ],
+  rounds: [ { n, postedAt, status, sentAt, title, page?, action?, awaited, awaitDeadline, movingDeadline?, abandonedAt?, reopenedAt?, declined? } ],
                                      // status: 'open' | 'sent' | 'abandoned'
   blocks: [ Block ],                // every block of every round, in display order
   answers: { [questionBlockId]: Answer },
@@ -157,8 +179,8 @@ board = {
 ```
 
 Answers are keyed at board level rather than nested in rounds; every block carries its own
-`round`, which is what the board's pages group by (ADR 42: a round is a page, reached with
-the pager's chevrons or by name from the pill at the bottom). `status` goes `open` → `sent` on
+`round`, which is what the board's pages group by (ADR 42: a round is a page, reached from
+the outline on its left). `status` goes `open` → `sent` on
 submit and nothing else moves it, so a round that asks nothing — an artifact page, which is not
 sendable at all (ADR 35) — stays `open` for the life of the board, and more than one round can be
 `open` at a time. "The open round" always means the latest one (see `POST /api/board` below). A round's `action` (`'submitted'` |
@@ -186,8 +208,50 @@ its session closed by number, which no hand-over reopens.
 **Round `title`.** Every round carries the `title` of the post that created it — `ask` requires
 a non-empty one on every call. `createBoard` seeds round 1's from the board title, `addRound`
 takes the post's (falling back to the board title), and `amendRound` may refine the open round's
-but never blanks it. `src/render.mjs` renders it in the round heading: `Round 2 · fix/some-branch`,
-plus ` · sent` once the round is out.
+but never blanks it. The header and the browser tab show the title of the round on screen, and the
+board's own where a round stores none; `src/render.mjs` renders it in the round heading too:
+`Round 2 · fix/some-branch`, plus ` · sent` once the round is out.
+
+**Round `page`** is `'go'` (a go page: the plan the reviewer signs off before a build) or
+`'landing'` (the finished work before its merge), stored when the post named its round and absent
+otherwise. On the wire it is a field of a block (`POST /api/board`, below), and no stored block
+keeps it. An amend that names no page keeps the round's; one that names a page sets it.
+
+A round that stores none is read, whenever it was posted (`nameOfRound`, `src/round-name.mjs`): it
+is a go page when a question in it carries `action: 'fire'`, a landing when one carries `'merge'`,
+and else by its title's end: `: ready to build` or `: building` for a go page, `landing brief` for
+a landing, with a number, a short note after a comma or one in brackets behind it (`landing brief
+2, your preview`). `named` is true only for a stored `page`, so a reader can tell the two apart.
+
+`missionPages(mission, summaries)` (`src/mission-pages.mjs`) reads every round of every board a
+mission links, each once, as `{ go, landings, landingCount, pictures, questions, rounds }`. A round there has
+`board`, `n`, `href` (`/b/<board>#round:<n>`), `title`, `postedAt`, `sentAt`, `page`, `named`,
+`asks`, `open`, `answered`, `waiting`, `owed`, `awaited`, `pictures` (`[{ name, block, at? }]`) and `parts`
+(`[name]`). `waiting` is a round still open that asks; `owed` one of those whose answer is owed, its
+session's newest on the board or one a hand-over reopened (`owedRounds`, `src/badge.mjs`).
+`go` is the newest go page; `landings` run oldest first, each with `work`, what its title names (the
+text before `landing brief`, else before the first colon), `landing`, its number in the
+mission, and `brief`, its number in that landing: a brief whose title is numbered 2 or up, or one
+posted before the last landing on the same work got its yes, belongs to that landing. `landingCount`
+is how many landings those briefs are of. A part is a
+stage's `data-part` or the title of a block that is no stage. A picture is a strip's shot, a
+diagram, a `mermaid` fence in a text, a rendered option or compare side, a titled stage beside a
+question or on its own (never a go page's or a landing's own stage, nor one with a `data-part`), or,
+in a stage, a `figure` with an `aria-label`, whose name ends at the label's first full stop, and a
+`.mermaid` graph outside one. `block` is the block holding it, a strip for its screens, and `at` which
+of them, from 1: a strip's screen, a stage's figure or loose graph, or a text's fence. One nobody named
+is `Graph 2` or `Picture 2` by its place in the round. A name the round already has takes a number (`Today 2`). `missionPages`' own
+`pictures` add `board`, `n` and the picture's `href`.
+
+**A picture's address** is `/b/<board>#picture:<round>:<block>`, with `:<at>` behind it for a strip's
+screen, a stage's figure or a graph in a text (`src/picture-link.mjs`), and every name in the outline's Pictures links to
+it. The page flips to the round and shows the picture in its place: the strip at that screen, the
+question with that picture beside it, a graph or a comparison's side under the header, a figure
+brought up by its stage (`picture`, "Parent → stage"), the last two ringed for a moment. It is
+brought back for four seconds as what stands over it is drawn, until the reader moves. A block the
+round no longer holds shows the round. A press inside the board adds a step to go back through, save
+one on the question page already on screen, and the page left behind names its round in its address
+first, so Back finds it. Pictures of one name in two rounds say which round.
 
 **Round `awaited` / `awaitDeadline`** (ADR 45, 47, 157; CONTEXT.md "Awaited"). `awaited` is a
 boolean, always present on a round minted by `createBoard` or `addRound`: `true` when the
@@ -268,7 +332,7 @@ written once at post time and never re-read.
 { kind: 'html',     source: Ref|null, html, sha, error? } // path-only source: `lines`/`section` refused
 { kind: 'compare',  left: { label, block }, right: { label, block } }
 { kind: 'strip',    title, shots: [Shot] }   // top level only; 1 to 60 shots; drawn as a viewer
-{ kind: 'question', prompt, explainer?, explainerHtml?, context: [ContentBlock], widget, options: [Option], action? }
+{ kind: 'question', prompt, explainer?, explainerHtml?, context: [ContentBlock], widget, options: [Option], today?: HtmlBlock, action? }
 
 Ref    = { path, section?, lines? }               // lines is [from, to], 1-based inclusive
 Option = { label, description?, preview? }                  // every widget except the one below
@@ -286,11 +350,11 @@ and a different vocabulary from the comment `Anchor` below.
 **A `strip` draws as a viewer** (ADR 163): one shot's after stage at a time at the card's full
 width and whole, never under the 600px fold nor scrolling inside; previous and next buttons that
 wrap at both ends beside an `n of N` count; the left and right arrow keys step screens while focus
-is inside the viewer, and flip rounds everywhere else; and a jump row under the shot, one entry per
-shot in order, each its `thumb` or else a chip with its number, the current one marked, ticked once
-opened in this tab and counting the comments on its after and before. A shot's before stays folded
-under a Before click and its note folded. Under the phone breakpoint the strip is a stack of
-full-width screens with no viewer controls.
+is inside the viewer; and a jump row, one entry per shot in order, each its `thumb` or else a chip
+with its number, the current one marked, ticked once opened in this tab and counting the comments on
+its after and before. The buttons, the count and the jump row are one bar above the screen, in view
+while any of the strip is. A shot's before stays folded under a Before click and its note folded.
+Under the phone breakpoint it is the same viewer, its jump row numbers alone.
 
 **`thumb`** is optional per shot: a `data:image/png;base64,…` or `data:image/jpeg;base64,…` URL
 whose decoded bytes are at most 32768 and whose size, read from the PNG's `IHDR` or the JPEG's
@@ -346,8 +410,14 @@ prompt and ahead of the options. A caller sends `explainer`; the board stores th
 and stores the rendered markup beside it as `explainerHtml`, the same `text`/`html` pair a
 `markdown` block keeps. Both fields are absent, not empty, on a question that carries none, and
 that question renders with the prompt alone on its head row. It is a separate field from `context`
-because the two sit in different places: the explainer takes the card's full row with the prompt,
-while `context` is what the reviewer looks up, laid out beside the options.
+because the two sit in different places: the explainer stands under the prompt, while `context` is
+what the reviewer looks up, shown beside the question ("A round that asks" below).
+
+**`today`** is how the thing asked about looks now: an html block, its `kind` optional, posted as
+`{ source: { path } }` or `{ html }` and stored like an option's own block: a block id, a `sha`,
+the post's 25 MB counted with every other stage's. The page shows it with the question's other
+pictures under the name Today. It is never an option, so no answer names it, and it is commentable.
+Any other kind is a 400 naming the question, and a question that sends none stores no field.
 
 **Card fields** give any block the shared card look: a title line, a status chip at the card's
 right edge, one line of summary under the title and a details body folded closed. Each is
@@ -374,12 +444,10 @@ An amend into the open round stores them the same way.
 
 **`action`** is `'fire'` or `'merge'`, on a `single` question only, and absent on one that carries
 none: the question's yes is option 0, and while its round, its board's newest, waits on an
-answer, the card of the mission whose board it is offers that yes as a Fire or Merge button. A Fire click answers the round
-through `POST /api/board/:id/submit`, that question set to option 0's label and the body marked
-`via: 'card'`, exactly as a Send with that pick would. Merge answers nothing: it is a link to
+answer, the mission whose board it is links to that question from Flow and its front page:
 `/b/<id>#question:<round>:<question id>`, which the round page resolves by flipping to that
 round and putting that question on screen with the focus, so the merge is answered on the brief. A `fire` question answered yes, from the
-card, the page or a relay, records `fire` on the mission (the submit route below), unless its
+page or a relay, records `fire` on the mission (the submit route below), unless its
 round carries a note or a comment. Any other
 value, or an `action` on another widget, is a 400.
 
@@ -403,9 +471,12 @@ ledger a post's other blocks compete against, so it mints a real, unique block i
 inert string, and renders through the same dispatch. The answer shape does not change: `choice` is
 still the picked option's `label`, a plain string, identical to `single`.
 
-An option's `html` stage is rendered non-interactive (`pointer-events: none`), so a click over the
-visible mock reaches only the card around it, which is the sole thing that can record a pick
-(`SECURITY.md`). One consequence: an `html` option's element-level comment-anchor gesture is
+Where a round shows its questions one at a time, an option is a plain button and its block a picture
+beside the question, no part of anything a click could pick, so a mock there scrolls and takes a
+comment as one in a context does. In a go page's or a landing's flow the option is a card around its block:
+its `html` stage is rendered non-interactive (`pointer-events: none`), so a click over the
+visible mock reaches only that card, which is the sole thing that can record a pick
+(`SECURITY.md`). One consequence there: an `html` option's element-level comment-anchor gesture is
 unreachable too, the way its click is; a `mermaid` option's is not, since a diagram renders inline
 with no iframe. The whole-block comment control renders in the parent document,
 so an `html` or `mermaid`
@@ -797,23 +868,46 @@ is not a question block of the round being submitted is ignored server-side rath
 ## HTTP surface
 
 ```
-GET  /                             the Missions view, the board's home page (ADR 124);
-                                    `/?q=` is a 302 to `/boards?q=`, where that filter lives
-GET  /flow                          Flow: each open work with a track as one line of stops,
-                                    the waits between works, what waits on the PM; read
-                                    from the same missions as `/`, gated as `/` is
-GET  /boards?q=                     the Boards view: the list of Threads, filtered to sessions
-                                    matching q
+GET  /                             Flow, the board's home page: what waits on the PM, then a line
+GET  /flow                          for each other open mission with its steps or marks and the
+                                    waits between missions. `/?q=` is a 302 to `/boards?q=`, where that search
+                                    lives
+GET  /boards?q=                     the Boards view, in four groups: what waits on the PM, the
+                                    other open missions, the finished ones (each `/flow`
+                                    leaves out, save one an agent still waits on an answer
+                                    of, which waits on the PM) newest first with the day they
+                                    finished, and
+                                    every board no mission links. A mission is one line
+                                    however many boards it links, with its go page and its
+                                    latest landing. `q` keeps the lines `/api/search` finds a
+                                    board of, or whose mission title or key, folder or session
+                                    id holds it, and each shows what matched: a go page or a
+                                    landing first, then another round's title, then what is
+                                    written on a board, under the lines a name matched
+GET  /track/:key                    opens a mission: a 302 to the owed round that has waited
+                                    longest on the PM, over every board it links, while the
+                                    mission reads needs-you by a round, else to its front page
+GET  /track/:key/front              the front page: what the mission is, waits on and does
+                                    next, its steps (each `#step-<id>`) or its phase, the
+                                    first graph of its go page, its latest landing, open
+                                    question and pull requests, and what its session takes.
+                                    404 with no such mission; one with no board has a page
+GET  /track/:key/front?parts        -> { parts: [{ name, print, html }], session, outline }: what
+                                    an open front page redraws from on `missions`, `outline`
+                                    its outline's markup
 GET  /b/:boardId                    the served page
 GET  /b/:boardId?stages=held        the same page with every stage frame empty and
                                     held (ADR 122): a tab's own catch-up read, see
                                     "SSE events"
 GET  /b/:boardId?stages=<sha>,...   the frames of the stages named alone, no page
                                     around them: a tab's fill of its held frames
-GET  /b/:boardId?track              the page's track bar alone, read off the session
-                                    watcher's snapshot (ADR 168); an empty body when the
-                                    page draws none: a tab's re-read on `missions`. Reads
-                                    the board's summary, not the whole board
+GET  /b/:boardId?outline            the page's outline alone: every round of every board
+                                    its mission links, or of the board itself, and the
+                                    mission's state off the session watcher's snapshot; an
+                                    empty body when the page draws none. A tab's re-read
+                                    on `missions` and on its board's own pushes. Reads
+                                    board summaries, never a whole board. `?track`, the
+                                    read of a page script from before it, answers nothing
 GET  /b/<asset>                     the shared script or stylesheet a page names, by
                                     content-addressed filename (ADR.md entry 70); the
                                     daemon's shared-asset route. Disjoint from the line
@@ -827,6 +921,10 @@ GET  /b/:boardId/<name>             one of the board's pasted images or thumbs (
                                     the same src is this route served and the stored file
                                     beside `pages/<boardId>.html` opened from Finder
 GET  /api/health                    { ok: true, version, daemon, pid }  (open: install.sh polls it)
+                                    Answers while a daemon just started still reads its
+                                    boards, which a read drawn from every one of them
+                                    (Flow, Boards, waiting, search, missions, a mission's
+                                    front page) waits for
 GET  /api/probe/documents           { ok: true } or { ok: false, code } -- whether macOS lets
                                     the daemon open a file under ~/Documents (install.sh asks
                                     it after the health gate). A code, never a name
@@ -865,8 +963,8 @@ POST /api/stream/:id/watch          { tab, board, held? } -> { watcher, version 
 POST /api/stream/:id/unwatch        { watcher } -> { ok }: that tab went away
 POST /api/stream/:id/beat           { watchers } -> { unknown }: the worker still holds
                                     these tabs; `unknown` names the ones the daemon dropped
-POST /api/board/:id/submit          { round, action: 'send'|'discuss', via?: 'card', answers,
-                                    comments, stages?: 'held' } -> { ok: true, board, round,
+POST /api/board/:id/submit          { round, action: 'send'|'discuss', answers, comments,
+                                    stages?: 'held' } -> { ok: true, board, round,
                                     submitted? }
 POST /api/board/:id/abandon         {} -> { ok: true, rounds }; closes every round still
                                     open on a board a conversation walked away from
@@ -881,24 +979,32 @@ POST /api/board/:id/activity        { round } -> { round, awaitDeadline, moved }
                                     durable itself, but a report that the reviewer has
                                     returned withdraws the stranded banner recorded on that
                                     board and opens its return gate
-GET  /api/index/rows?q=             -> { html }: the index's thread rows, filtered by the
-                                    same q, and nothing else -- no page, no styles, no
-                                    board content. What an open index fetches on its own
-                                    fifteen-second tick, and again on a `waiting` push over
-                                    the daemon-wide stream (ADR 77, amended by 87), to
+GET  /api/index/rows?q=             -> { html }: the Boards view's lines for the same q, and
+                                    nothing else -- no page, no styles. What an open Boards
+                                    view fetches on its own fifteen-second tick, and again on
+                                    a `waiting` or `missions` push over the daemon-wide stream (ADR 77, amended by 87), to
                                     patch the list in place; the rows are rendered by the
                                     same function `GET /boards` uses, so the two cannot drift
-GET  /api/search?q=                 archive search
+GET  /api/search?q=                 archive search -> { results: [{ boardId, thread, cwd, title,
+                                    kind, text, at, round?, url }] }, newest first, `kind`
+                                    the thing that matched: `title` (the board's), `go`,
+                                    `landing` or `round` (a round's title), `question`,
+                                    `option`, `answer`, `note` or `comment`
 GET  /api/waiting                   every round in the store with an OPEN WAIT (not merely
                                     unanswered, and not "stranded") ->
                                     { waiting: [{ boardId, thread, title, round, url }],
-                                      total, now, missions?: { needsYou, working } };
+                                      total, now, missions?: { needsYou, working },
+                                      onYou?, active? };
                                     newest board first, uncapped -- a client showing only
                                     its first few owns that cap. `missions` counts the
-                                    missions and tab cards needing the PM (ADR 131) and
+                                    missions and hand-started sessions needing the PM (ADR 131) and
                                     the missions working, for the
-                                    Status item's missions row; absent when the missions
-                                    read fails, never failing the list
+                                    Status item's missions row. `onYou` counts what only the
+                                    PM can move and `active` the missions a live session
+                                    works on, for the home views' top bar (`src/topbar.mjs`);
+                                    Flow counts them off its own `GET /api/missions`.
+                                    All three are absent when the missions read fails, which
+                                    never fails the list
 GET  /api/events                    SSE: the daemon-wide stream -- timer, settings,
                                     waiting-count and mission changes, for a process or page with no
                                     single board id to subscribe under
@@ -946,8 +1052,8 @@ POST /api/mission/:key              write a mission's whitelisted fields
 POST /api/mission/:key/launch       { phase, login?, prompt? }: reserve its one live session,
                                     or queue it
 POST /api/mission/:key/session      { pid?, id?, name?, login? }: bind or heartbeat
-POST /api/mission/:key/order        { kind: 'stop'|'comment', text? }: a card's order; the
-                                    cookie may post it
+POST /api/mission/:key/order        { kind: 'stop'|'comment', text? }: an order from its front
+                                    page; the cookie may post it
 POST /api/mission/:key/order/:id/ack
                                     {}: the order was relayed
 POST /api/mission/:key/track        { steps }: set the work's track whole. Secret only
@@ -958,10 +1064,6 @@ POST /api/mission/:key/step/:id/done
 POST /api/sessions                  { intervalMs, sessions }: the session watcher's full
                                     snapshot, held in memory -> see "The session routes".
                                     Secret only
-POST /api/session/:id/order         { kind: 'stop'|'comment', text? }: a tab card's order;
-                                    the cookie may post it
-POST /api/session/:id/order/:oid/ack
-                                    {}: the order was relayed. Secret only
 ```
 
 Posting and waiting are separate routes on purpose, so splitting `ask` into post + collect stays
@@ -1107,7 +1209,6 @@ Every write it reaches, on both origins, as the closed sets in `src/server.mjs` 
 | `/api/board/:id/` | `submit`, `attended`, `activity` |
 | `/api/mission/:key/` | `order` (a `pm` order wants the secret), `recheck` |
 | `/api/mission/:key/step/:id/` | `done` |
-| `/api/session/:id/` | `order` |
 | `/api/stream/:id/` | `watch`, `unwatch`, `beat` |
 | `/api/pomodoro/` | `ensure`, `pause`, `resume`, `reset`, `settings`, `preview`, `notifyTest`, `forward`, `restart` |
 | `/api/store/` | `prune` |
@@ -1232,6 +1333,11 @@ already stamped `awaited` when it was first minted, per the paragraph above nami
 `awaited`/`awaitDeadline`). It sets `round.awaited` together with the question-block check
 already run on the same blocks: see "Round `awaited` / `awaitDeadline`" above.
 
+**`page` on a top-level block names the round** (`'go'` or `'landing'`, "Round `page`" above). It
+rides on a block, by custom the first, because every shim passes a block's fields on as it got
+them, so one started before the field posts a named page too. Any other value, or two different
+names in one post, is a **400** and nothing is written; the same name on several blocks is one name.
+
 **`mission` (a stored mission's key, either form) links the board to that mission** (ADR 123,
 169): the daemon appends `{ id, url, at }` to the mission's `boards`, `url` the one this post's
 reply carries, and stores `mission` on the board. A later round naming a mission links a board
@@ -1253,7 +1359,7 @@ whose session has moved on, now bound to another mission or the session the boar
 records as `ended` (it left, was taken over, or a launch replaced it), is a **400** before anything
 is written, `board <id> belongs to mission <key>, and the posting session is bound to mission
 <other>` (or `has left it`) `: ask with fresh for a board of its own`: its round would put the
-old mission's card in Needs you. The shim sends `mission` only when the `ask` call names one.
+old mission at needs you. The shim sends `mission` only when the `ask` call names one.
 
 **`session: { pid, procStart }` (either form) names the agent session posting** (ADR 131): the
 process id of the agent session the shim runs under, and that process's start, UTC ISO-8601 to the
@@ -1265,7 +1371,7 @@ names an id itself. The first post to name a session decides the board's: a late
 same pid and start fills an `id` still `null` or takes its new one (the session resumed in its own
 process), a post resolved to the same `id` from a new process takes its pid and start, and any other
 post moves nothing (and still lands). Starts match to the second. An open round on the
-board then puts that session's tab card in Needs you. The shim sends its parent process (the
+board then puts that session at needs you. The shim sends its parent process (the
 `claude` process that spawned it) and that process's start as `TZ=UTC ps -o lstart=` prints it,
 read once at startup; a start it cannot read sends no `session`, never a failed post.
 
@@ -1409,8 +1515,6 @@ page the reviewer sent from, which may be any unsent round (ADR 134).
   comments: [ { blockId, anchor, text } ],        // n, createdAt, round assigned server-side
   // either an answer or a comment may also carry
   //   images: [ 'data:image/<png|jpeg|gif|webp>;base64,...' ]
-  via: 'card',                                    // optional: sent by a mission card's
-                                                  // Fire or Merge, absent from the page
   stages: 'held',                                 // optional: sent by the page, asking for
                                                   // `submitted` in the answer
 }
@@ -1471,11 +1575,12 @@ The page renders both as buttons in one `.send-bar` (`#send-btn`, `#discuss-btn`
 **A Fire records itself on the mission.** When the round just sent holds a `single` question
 carrying `action: 'fire'` answered with option 0's label, and its board is linked to a mission
 (`board.mission`), the submit writes `fire: { at, by }` on that mission, `at` the daemon's time
-and `by` `'card'` for a body carrying `via: 'card'` (the mission card's click), else `'round'`. It
+and `by` `'round'`; `'card'` stands in records from when the Missions page's cards could fire,
+and a page still open from then, whose body carries `via: 'card'`, is answered as any Send. It
 is the board's own write, so a Fire reaches the mission whether or not the grill session that
 asked is still alive to copy it, and `missions` goes out on the daemon-wide stream. Any other pick,
 or a `merge` question, writes nothing, and so does a Fire whose round holds an answer with a
-note or a comment, from the card, the page or a relay alike: the grill session reads the note
+note or a comment, from the page or a relay alike: the grill session reads the note
 (`read`, or its packet), the mission's `fire` still unset and the session still holding it, and
 answers it on the board, or writes `fire` itself through the mission write. A mission record that cannot be read or written is warned
 and the submit still answers 200, the round sent. A repeat on the sent round is the 409 above, so
@@ -1922,7 +2027,8 @@ Mission = {
 ```
 
 **A view is what every read answers**: the stored record, its `prs` read through the facts, plus
-fields derived on each read and never stored. `view` is the column the mission shows in:
+fields derived on each read and never stored. `view` is where the mission stands (CONTEXT.md
+"Mission state"), which places it on Flow and Boards:
 `released` while stored released; else `waiting` while it is retired (its `retiredAt` parses,
 ADR 147), whatever its rounds, its session or its `waitingOn`; else `needs-you` when a linked
 board's newest round is open and asks a question or was minted awaited (a lapsed wait still counts; an older round left open does
@@ -1930,7 +2036,9 @@ not, ADR 134, unless a hand-over reopened it, ADR 155), or a step waits by its l
 by its `open`, "The track" below, ADR 168), whatever its session is doing (ADR 140); else `parked` while stored parked (a
 mission stopped at a spin-down, its session ended on purpose); else `stalled` when its session is gone (a
 bound `pid` that no longer exists, or a reservation no `pid` or `id` bound within 5 minutes) or it
-is stored `working` and has not been heard from for 15 minutes; else the stored `state`. A session
+is stored `working` and has not been heard from for 15 minutes; else `working` while stored `waiting`
+with agents or commands of its session's own still running (`running` in the snapshot, in the
+session's turn or after it, never on a `blocked` one); else the stored `state`. A session
 is heard from at its last heartbeat (`session.seenAt`) and at the time of the session watcher's
 latest snapshot that lists it, by its `id` or by its `pid` and `procStart` ("The session routes",
 ADR 36): a director idle while its owners work, or a session whose hooks a `/clear` dropped, never
@@ -1940,8 +2048,13 @@ lists the session's `id` in another live process is not gone: the session runs o
 no launch made). `asking` is whether `view` is `needs-you` by a session's newest round that no hand-over reopened, that session
 waiting on the PM, or by a step waiting by its link, so that work holds no working slot; it is `false` where only a reopened round holds the mission there, behind a
 later round or still its session's newest, its session working on (ADR 155). `waiting` is the
-round the card opens, `{ board, round, postedAt }` by board id, round number and posting time, the
-newest round that holds the mission at needs you, else `null`. `listedAt` is that snapshot's time while it lists the bound session, else `null`.
+newest round that holds the mission at needs you, `{ board, round, postedAt }` by board id, round
+number and posting time, else `null`; a newer one than before is a new question to the notification
+(ADR 128). Opening the mission goes to the one of those rounds that has waited longest
+(`GET /track/:key`). `listedAt` is that snapshot's time while it lists the bound session, else `null`.
+`running` is `{ agents, commands }`, what the bound session left running, while the snapshot lists it
+`idle`, else `null`: a session in its turn, blocked, gone, parked or stalled, a retired work, or
+nothing running.
 `retired` is whether its `retiredAt` parses.
 `gone` is `{ lastSeenAt }`, the session's `seenAt`, while that session is gone and the mission has
 neither recorded its end, retired nor parked, else `null`. `rejoin` is `{ reason, since, id }` while the snapshot lists the bound
@@ -1950,7 +2063,7 @@ session needing `/mission` again and no heartbeat has come from it since `since`
 skill's hooks), `'resume'` when its `id` is listed in another process (a resume or respawn no launch
 made), `since` is when a snapshot first listed it so, and `id` the id it is listed under, the
 session to message. The session's own join or heartbeat
-rebinds the new `id` or process, which clears it; the card says "Session needs /mission again", and
+rebinds the new `id` or process, which clears it; the front page says "Session needs /mission again", and
 the Master Chief asks that session to run `/mission <key>`. Each of `prs` carries `state`, `head` and `checkedAt` from the
 latest fact for its repo and number: `state` one of `'draft' | 'open' | 'green' | 'red' |
 'merged' | 'closed'`, or `'checking'` with `head` and `checkedAt` null before the first (a PR stored with a
@@ -1960,8 +2073,8 @@ holds the mission (ADR 129): bound or reserved, not gone, and the mission has no
 (stored `released`, or phase `grill` with `fire` set); silence frees only a session with no `pid`.
 `track` is `{ count, done, current }` for a work with a track, else `null`: its step count, how many
 read done, and `current`, the first step not done, as `{ n, id, label, kind, holder, reads, reason,
-pr, waitsOn }` (absent fields `null`) with its `open`, `opens` and `link` when it carries them, or
-`null` once every step is done. The stored `steps` come back only with `?steps=1` ("The track" below). `actions` lists the card's buttons (ADR 125):
+pr, waitsOn }` (absent fields `null`) with its `open`, `opens`, `link` and `running` when it carries them, or
+`null` once every step is done. The stored `steps` come back only with `?steps=1` ("The track" below). `actions` lists what its open rounds ask by an action (ADR 125):
 
 ```js
 actions: [ { kind, board, round, postedAt, question, choice } ]   // kind: 'fire' | 'merge'
@@ -1969,14 +2082,14 @@ actions: [ { kind, board, round, postedAt, question, choice } ]   // kind: 'fire
 
 one per `single` question carrying an `action`, in a linked board's newest round while it still
 wants its answer as `needs-you` reads it: `board` the board id, `round` the round's number, `postedAt` its posting time,
-whichever round the card opens, `question` the
-question block's id, and `choice` option 0's label, the one a click submits through
-`POST /api/board/:id/submit` with `action: 'send'` and `via: 'card'`.
+`question` the question block's id, which the Answer button on Flow and the front page opens a
+`merge` at (`#question:<round>:<id>`), and `choice` option 0's label.
 
 ```
 GET  /api/missions[?all=1][&steps=1]
        -> { missions: [View], tabs: [Tab], counts: { needsYou, working, waiting, stalled, released, queued, parked },
-            live: { working, alive }, slotFree, now, watcher: { up, lastAt }, spinDown: { on, at? } }
+            live: { working, alive }, slotFree, retired: [key], onYou: [Entry], now,
+            watcher: { up, lastAt }, spinDown: { on, at? } }
 ```
 
 Newest change first. A released mission is listed until 24 hours after `releasedAt`, or always with
@@ -1985,12 +2098,38 @@ latest fact is neither `merged` nor `closed` (no fact yet counts as open), or a 
 `waitingOn` is no open work. With none it is listed nowhere, `all=1` included, and
 `GET /api/mission/:key` still answers it until the prune deletes it, 30 days after `retiredAt`.
 `tabs` and `watcher` are "The session routes"' below. `counts` are per `view` over the
-missions listed, each tab added to its `state`'s count as the Missions view counts its cards; `live` counts every mission holding a
-live session, `working` those of them stored `working` and not `asking`, so one that reads stalled
+missions listed, each tab added to its `state`'s count; `live` counts every mission holding a
+live session, `working` those of them stored `working` and not `asking`, so one stored `waiting` whose
+agents still run counts as alive alone, and one that reads stalled
 or works on while a reopened round is owed counts, save one whose bound session the
 watcher lists `interactive` in its own process: a tab the PM runs holds no slot (ADR 149).
 `slotFree` is true while `live` sits under both caps, so a launch would not queue: a reader
-waiting for a slot reads it, never the numbers. Secret or cookie.
+waiting for a slot reads it, never the numbers. `retired` is the key of every retired mission, on the
+list or not. Secret or cookie.
+
+Each view here also carries where its pages are, off its boards' rounds, and with no track its marks:
+
+```
+pages = { go, landing,             // `/b/<board>#round:<n>` of its go page and latest landing, else null
+          landings,                // how many landings it has, a landing's later briefs not counted
+          opens }                  // { board, round } opening the mission goes to, the owed round that
+                                   // has waited longest on the PM; null while it waits on none
+marks = [ { name: 'Questions' | 'Go page' | 'Build' | 'Landing',
+            state: 'done' | 'lit' | 'to-come' } ]   // the last two alone when it began at its build
+```
+
+`onYou` is what only the PM can move, the entries `/api/waiting`'s `onYou` counts and Flow draws:
+
+```
+Entry = { kind: 'mission', key }          // it reads needs-you
+      | { kind: 'rejoin', key }           // its session needs /mission again
+      | { kind: 'hang', key, hang }       // a hung call left for the PM, the newest
+      | { kind: 'session', id }           // a tab stopped at what the PM clears
+      | { kind: 'question', board, round, title, asks, id? }
+                                          // a waiting round on a board of no mission, or of one that
+                                          // is released or no longer stored; `asks` its questions,
+                                          // `id` the tab that asked
+```
 
 ```
 GET  /api/mission/:key[?steps=1]    -> View; 404 { error } when absent. Secret only
@@ -2001,9 +2140,9 @@ The write sets only `title cwd phase state summary waitingOn next prs handoff fi
 retiredAt hangs`, each typed and capped as above; any other field, a wrong type or a value over its cap
 is a 400 that writes nothing. A `prs` or `hangs` write replaces the whole list: the writer reads,
 appends and writes, keeping the newest 20 `hangs` itself, and a view reads `hangs` as `[]` where
-none was written and leaves off a stored entry that is not well formed. The card shows each of
-the newest three as a line, `Hung: <agent>, 5 min ago, resumed` (`replaced by a fresh agent`,
-`left for the PM`), and counts the older ones in one line. `null` clears an optional field and is a 400 on `title`, `phase`,
+none was written and leaves off a stored entry that is not well formed. The front page shows each
+call `reported` and not moved on from, no later entry naming the same agent, as a line, `Hung:
+<agent>, 5 min ago, left for the PM`, newest first. `null` clears an optional field and is a 400 on `title`, `phase`,
 `state` or `prs`. A mission that does not exist is created (phase `grill`, state `waiting`, titled
 by its key, until the body says otherwise). A phase or state change appends to `history`, and
 turning `released` stamps `releasedAt`. `state: 'landed'`, the name before ADR 130, is still
@@ -2080,7 +2219,7 @@ is gone holds nothing, so the next join binds whatever was pending. Never two se
 mission.
 
 A leave by the bound session, with no takeover pending, stores `session: { ended, leftAt }` and
-moves a `working` mission to `waiting`; the session is a tab card again ("The session routes").
+moves a `working` mission to `waiting`; the session is one of `tabs` again ("The session routes").
 The record that takes its place, a session bound or a launch's reservation or queue, carries
 it in `left`, a list of `{ pid?, procStart?, id? }`, oldest first, and as nothing else: it is
 not `ended`, so it may join again. A 200 join hands the rounds each session in `left` left
@@ -2139,13 +2278,13 @@ POST /api/mission/:key/order/:id/seen    { id, pid?, procStart? } -> { order }
 POST /api/mission/:key/order/:id/resent  {} -> { order }
 ```
 
-An order is a card's Stop or comment for the Master Chief to carry to the session (ADR 125), or
+An order is a Stop or comment from a mission's front page for the Master Chief to carry to the session (ADR 125), or
 `pm`, the PM's own words the Master Chief carries to the bound session word for word (ADR 141),
 stored `by: 'master-chief'`. Its id is `o_` and 16 hex digits. A comment and a pm order need
-non-empty `text`, at most 4 KB. A card's order is the one mission write the browser's cookie may
+non-empty `text`, at most 4 KB. Such an order is the one mission write the browser's cookie may
 make; a pm order wants the secret. The ack, secret only, is the Master Chief's: it sets
 `relayedAt` once. `seen` is the bound session's own acknowledgement, matched by its id or its
-process as a join is: it sets `ackedAt` once, which the card shows on the PM's newest order, and
+process as a join is: it sets `ackedAt` once, which the front page shows on the PM's newest order, and
 another session is a 409. `resent` sets `resentAt` once, the Master Chief having sent an unseen
 order a second time. A repeat of any keeps the first time. An absent mission or order is a 404.
 
@@ -2160,7 +2299,7 @@ POST /api/mission/:key/recheck  {} -> View
 characters, and `checkedAt` an ISO time, now when absent. Each fact
 replaces the one held for its `repo` and `number`, a fact for a PR the mission does not list is
 dropped, and the facts leave `updatedAt` as it was. Any other field, a wrong type or over 50
-entries is a 400 that writes nothing. `recheck` is a card's Check again, by the secret or the
+entries is a 400 that writes nothing. `recheck` is the front page's Check again, by the secret or the
 cookie: it writes nothing, drops the daemon's cached missions overview so the next
 `GET /api/missions` reads afresh, and answers the view read now. An absent mission is a 404 on
 either.
@@ -2206,7 +2345,7 @@ its URL. The list holds a PR when an entry has its URL, or its number in a repo 
 differ (`acme/api#26` and `other/api#26` are two PRs). A `prs` write on the work keeps each PR a merge step names, unless
 it lists that PR under another name: then the steps naming it, and its held facts, move to the
 name the write gives, so a merge step read done stays done at its first time. `n`, `reads`,
-`link` and a `doneAt` beside a state other than done, which a full read carries, are taken and
+`link`, `opens`, `running` and a `doneAt` beside a state other than done, which a full read carries, are taken and
 dropped, so a list read writes back as read.
 
 `step` moves one step: `waiting` needs its `reason`; a move to `done` or `now` without one drops the
@@ -2214,8 +2353,8 @@ stored reason. `open` goes only with a `waiting` move, under the checks `track` 
 without it drops the stored link. `done` stamps `doneAt` once, a repeat keeping it; leaving done drops it. An unknown
 step is a 404, a bad state a 400. A merge step naming a PR is a 409 on `step`: its state is its PR's.
 
-`done` is the browser's one write to a track: the Done beside a step's link in Flow's "On you
-now", by the cookie or the secret. It ticks a step that reads `you` by its link (held by `you`,
+`done` is the browser's one write to a track: the Done beside a step's link on a card of Flow's On
+you, by the cookie or the secret. It ticks a step that reads `you` by its link (held by `you`,
 stored waiting with an https `open`, not done, its `waitsOn` naming no step not stored and no loop),
 as a move to `done` does, dropping its reason and link; any other step is a 409, an unknown one a
 404. Like every mission write it publishes `missions` on the daemon-wide stream, so every
@@ -2241,12 +2380,12 @@ no record, `track` from a listed caller starts a hand-started work: a new missio
 by its key, stored with `handStarted: true`, bound to that session as `POST /api/mission/:key/session`
 binds one, and linked to every board that session posted and no mission holds, each board then
 holding the work as a mission's board does (its `mission`), so a round it left waiting on the PM
-is the work's, its next post lands on the newest, and each page draws the work's track bar. With
+is the work's, its next post lands on the newest, and each page draws the work's outline. With
 no `session`, no snapshot (the watcher reads down) or no listed match it is a 404 naming which.
 An empty `steps` on a hand-started work, the write that would start it or a later one, is a 400
 that writes nothing: its record is pruned only once a last step is done. No write sets or
 clears `handStarted` but a launch, which clears it; `POST /api/mission/:key` cannot name it. A
-card's order (`stop`, `comment`) on a hand-started work is a 409: its session is the PM's own tab,
+Stop or comment on a hand-started work is a 409: its session is the PM's own tab,
 and the Master Chief, who carries card orders, passes a hand-started work by.
 
 A hand-started work never reads stalled and its view carries no `gone` and no `rejoin`. With a step
@@ -2276,7 +2415,8 @@ it is https, and `reads`, derived on every read and never stored, the first rule
 - `held`: a link to another work's step not done.
 - `clock`: a date not yet begun, local time; or holder `clock` and no date to wait on.
 - the current step, holder `you`, asking nothing: `preparing`
-  while a session holds the work and the session watcher's snapshot lists it `busy` (with the
+  while a session holds the work and the session watcher's snapshot lists it `busy`, or not `blocked`
+  with agents or commands of its own still running (`running`; with the
   watcher down, heard from inside the 15-minute silence limit); else `queued` while its launch is
   queued; else `idle` while a session holds it, neither parked nor stalled; else `nobody` (no
   session, ended, parked or stalled).
@@ -2291,10 +2431,14 @@ opens = [ { kind: 'link', href, label: 'GitHub' | 'Link', host },   // its `open
           { kind: 'board', href: '/b/<board>#round:<n>', label: 'Board' } ]   // while a round is owed
 ```
 
-A step reading `you` by its link puts its work at `needs-you` on Missions and in the missions
+A step reading `you` by its link puts its work at `needs-you` on Flow and in the missions
 notification, as an owed round does, and Done (`POST /api/mission/:key/step/:id/done`, above)
 ticks it, the browser's one write to a track. The PM's current step stored waiting with no `open`
 and no round owed reads as its session does, its `reason` kept for the view to show.
+
+A step reading `preparing` whose session's turn is over carries `running`, the view's own, on every
+read and track answer: what the session left running, which the views say in place of "Agent
+preparing it" (`3 agents at work`, `waits on a command it started`).
 
 A step whose `waitsOn` is a `step:` form also carries `link`, resolved by the server so no reader
 parses the wait again; one waiting on a date, on free text or on nothing carries no `link` field:
@@ -2331,24 +2475,24 @@ POST /api/spin-down  { on: true | false, by? }   -> the flag as GET answers it
 on while it is on keeps the first `at` and `by`; turning it off removes the file. Any other
 field, an `on` that is not a boolean or a `by` off its shape is a 400 that writes nothing. The
 read takes the secret or the cookie; the write the secret alone. A write publishes `missions`
-on the daemon-wide stream, so an open Missions view shows the flag at once.
+on the daemon-wide stream, so an open Flow shows the flag at once.
 
 The flag reaches every session without a message of its own: `GET /api/binding` carries it as
 `spinDown: { on, at? }` whether the session is bound or not, so a successor launched or joined
 during the spin-down reads it on its first binding read, and `GET /api/missions` carries the
-same `spinDown`, which the Missions view shows as a Spin-down chip at the end of its counts row.
+same `spinDown`, which Flow shows as a line under its top bar saying merges are paused.
 
 A mission whose session ends on purpose while its work waits (a spin-down, the PM's hold, a
 date, another PR, data still to come) writes `state: 'parked'` as its last act, with
-`waitingOn` what it waits for and `next` the line that resumes it (the card shows it as
-Resume). It reads `parked`, its card in the Parked column; while a round on its boards still waits on the PM it reads `needs-you`, its card
-under Needs you tagged Parked. A parked mission never reads `stalled` or `gone`. A launch or a
+`waitingOn` what it waits for and `next` the line that resumes it (its front page shows it as
+Resume). It reads `parked`, folded with the parked ones on Flow; while a round on its boards still
+waits on the PM it reads `needs-you`, under On you. A parked mission never reads `stalled` or `gone`. A launch or a
 join moves it on as from any other state.
 
 ## The session routes
 
 The agent sessions running on the machine that no mission launched, reported by a session watcher
-outside the daemon and shown on the Missions view as tab cards (ADR 131). The daemon finds no
+outside the daemon and shown as hand-started sessions (ADR 131, CONTEXT.md). The daemon finds no
 session itself and reads no agent's folder: a watcher posts what it found. The list is held in
 memory only. A session's `name` (its first prompt) and a blocked job's `reason` never reach the
 store, a board or mission record, a log line or a notification, and leave with the session or a
@@ -2371,6 +2515,9 @@ Session = {
                       // 'browser-sign-in' | 'question' (an ask it still holds for the
                       // person), else null or absent; only on status 'blocked'
   lastActiveAt?,      // when the session last did anything (UTC ISO-8601), or null or absent
+  running?,           // { agents: <n>, commands: <n> }, both given: what the session started that
+                      // still runs, whatever its own turn does; null or absent when nothing does or
+                      // it is not known. `status` stays the session's own turn
 }
 ```
 
@@ -2378,10 +2525,11 @@ A full snapshot, replacing the list whole; secret only, never the cookie. `inter
 600000) is how often the watcher posts. At most 100 sessions, ids unique. A malformed snapshot is
 a **400** naming the field and the entry's index, never a value, and leaves the list as it was. No
 snapshot for two intervals (counted from the last, or from the daemon's start, assuming 30 s, when
-none came) reads the watcher down and drops the list.
+none came) reads the watcher down and drops the list. A board older than a field refuses it as
+unknown, so a watcher answered 400 for `running` posts without it until it restarts.
 
 The same snapshot is what a mission's liveness reads beside its heartbeats ("The missions routes":
-`listedAt`, `rejoin`, ADR 36): its ids, pids and process starts only, and when each session in its
+`listedAt`, `rejoin`, ADR 36): its ids, pids, process starts, `kind`, `status` and `running`, never a name, and when each session in its
 process was first listed, counted from the daemon's start.
 
 `GET /api/missions` (above) carries the list as `tabs`, and the watcher as `watcher`:
@@ -2392,9 +2540,9 @@ tabs: [ { id, kind, jobId, cwd, folder, login, name, command,
           yourTurn,    // true while waiting
           reason,      // a blocked job's, else null
           blockedOn, lastActiveAt,  // the snapshot's, else null
+          running,     // the snapshot's on an idle session, else null
           leavesAt,    // an ended tab's: lastActiveAt plus 24 hours; else null
-          rounds: [ { board, round, url } ],
-          orders: [ { id, kind, text?, at, relayedAt? } ] } ]
+          rounds: [ { board, round, url } ] } ]
 watcher: { up, lastAt }  // lastAt: the last snapshot's time, or null since the daemon started
 ```
 
@@ -2408,30 +2556,25 @@ no `pid` is no tab either when its `id`, or the id its `jobId` is the first 8 ch
 mission's `session.id` or `session.ended.id`, left or not, and every mission naming it so is
 `released` or held by another `id`; a launch's bare reservation is no other `id` yet (ADR 147). `folder` is the cwd's last segment; `command` the name's leading `/word`, else null. `state` is
 `ended` for a blocked `bg` session with no `pid`, tied to no mission's `session.id` or
-`session.ended.id` as above, with no `blockedOn` and a `lastActiveAt`; it leaves `tabs` 24 hours
-after that time, read off the daemon's clock. A session listed with no `lastActiveAt` (a watcher
-older than the field) never reads ended. Else `state` is `needs-you` while a
-round that wants its answer (open and asking, as a mission's needs-you reads a round, but any
-round of the board, not only its newest) sits on a board of no mission whose
+`session.ended.id` as above, with no `blockedOn` and a `lastActiveAt`. Every blocked `bg` session
+with no `pid`, whatever its `blockedOn` and whatever it is tied to, leaves `tabs` 24 hours after its
+`lastActiveAt`, read off the daemon's clock; one listed with none (a watcher older than the field)
+never reads ended, and leaves 24 hours after a snapshot first listed it with no `pid`, counted from
+the daemon's start. A round it asked on a board of no mission stays in `onYou` until it is answered, unless the job read `ended`. Else `state` is `needs-you` while a
+round owed an answer (its session's newest on the board, or one a hand-over reopened, as a
+mission's needs-you reads a round) sits on a board of no mission whose
 `session.id` is the tab's, or whose `session.id` is null or names no listed session, with the tab's
 pid and process start (a session resumed in its own process lists under a new id), or while the
-session is `blocked`; else `working` while busy, else `waiting`. A process start matches to the
+session is `blocked`; else `working` while busy or with `running`, else `waiting`. A process start matches to the
 second. `rounds` are those rounds, `url` on the origin the request came in on. Each tab adds one to its
 `state`'s entry in `counts` (`needsYou`, `working`, `waiting`, an ended one `released`), so `/api/waiting`'s `missions`
-counts match the Missions view; the launch caps' `live` counts no tab.
+counts match `GET /api/missions`; the launch caps' `live` counts no tab.
 
-```
-POST /api/session/:id/order          { kind: 'stop' | 'comment', text? } -> { order }
-POST /api/session/:id/order/:oid/ack {} -> { order }
-```
-
-A tab card's Stop or comment for the Master Chief to carry to the session, as a mission card's
-(ADR 125): the cookie may post it, a comment needs non-empty `text` at most 4 KB, and the ack,
-secret only, sets `relayedAt` once. Orders are held with the session and leave with it. A session
-not listed, or an order not held, is a 404.
+A session no mission launched takes no Stop and no comment: it is the PM's own tab, and nothing
+carries an order to it. A mission it started refuses both too ("The track").
 
 A change to what `GET /api/missions` shows of the list (a snapshot that differs from the last, the
-watcher coming up or going down, an order or its ack) publishes `missions` with `key: null` on the
+watcher coming up or going down) publishes `missions` with `key: null` on the
 daemon-wide stream; a snapshot repeating the last publishes nothing.
 
 ## Marking an already-open tab
@@ -2475,10 +2618,12 @@ event: missions       data: { key, now }      // the daemon-wide one, relayed as
 ```
 
 `missions` is the daemon-wide stream's ("The daemon-wide stream"), relayed so a tab on a stream of
-its own hears it as one on the shared worker does: a page drawing a track bar re-reads it alone
-(`GET /b/:boardId?track`) when `key` is its board's work or null. A connect reads no bar, so a
-step that moved while the tab was away shows at the next `missions` or a reload; a saved copy
-never re-reads.
+its own hears it as one on the shared worker does: a page re-reads its outline alone
+(`GET /b/:boardId?outline`) when `key` is its board's mission or null, and on a board of no mission
+when `key` names one, which may link it. Every write to a board publishes it with its mission's key,
+so a round posted, sent or closed on one board reaches the open pages of every board that mission
+links. A page linked to a mission reads it on a connect too, since the daemon replays none it
+missed, or takes it from its catch-up, whose page carries it; a saved copy never re-reads.
 
 `watcher` is the first thing the stream sends, ahead of any of the others, on every open and
 every reconnect alike: a server-minted id naming this one connection (CONTEXT.md "Watcher"), which
@@ -2604,8 +2749,8 @@ daemon's missions watch (ADR 128), which reads every mission each 30 seconds and
 derived change no write made: a session whose process died, or one gone silent past 15 minutes.
 A needs-you mission whose `waiting` moves to a newer round is spoken again.
 A read between the watch's ticks can therefore see a stall before the event says so. With `key:
-null` it names the tab cards instead ("The session routes"): a changed snapshot, the watcher up or
-down, a tab's order, or a round on a board a session posted.
+null` it names the hand-started sessions instead ("The session routes"): a changed snapshot, the
+watcher up or down, or a round on a board a session posted.
 
 ### The shared stream
 
@@ -2678,14 +2823,16 @@ from anything else that might postMessage this window (an extension, devtools, a
 
 | type | payload | meaning |
 | --- | --- | --- |
-| `ready` | — | listeners attached. Sent once, unconditionally, at the end of the agent script |
+| `ready` | — | listeners attached. Sent at the end of the agent script, and again every 150 ms, for 12 seconds at most, until the first `mode` arrives, since the stage can run before the board's own script listens |
 | `hover` | `{ ref, tag, text }` | innermost element under the cursor, or `ref: null` on mouseout. The stage also applies its own outline locally |
 | `click` | `{ ref, tag, text, time? }` | step path plus **raw** tag/text, never a composed hint. On a `<video>`, `text` is its identity (`aria-label`, else `title`, else empty) and `time` the whole second it shows |
 | `link` | `{ url }`, `{ top }` or `{ top, scrolled: true }` | `{ url }`: "the reviewer clicked this `http`/`https` address inside me", which the board opens in a new tab. `{ top }`, no `url`: "the reviewer clicked an in-page anchor I have nothing of my own to scroll to; its target sits this far down my viewport", which the board scrolls itself to. `{ top, scrolled: true }`: "I scrolled to an in-page anchor myself; its target now sits this far down my viewport", which the board scrolls to only if that spot is hidden: under its header, or within the same clearance of the window's bottom edge or past it (ADR 113 and 119, and "Links inside a stage" below) |
 | `positions` | `{ requestId, positions }` | response to `locate`: per requested ref, `{left, top}` in the frame's viewport coordinates (the element's own client rect), or `null` if the ref no longer resolves. Numbers and null only |
-| `height` | `{ height, view }` | the height this whole document needs to show with no vertical scrollbar, and `view`, its window's height when it measured (see below) |
+| `height` | `{ height, view, loaded }` | the height this whole document needs to show with no vertical scrollbar, `view`, its window's height when it measured (see below), and `loaded`, false while its pictures are still coming in. None is sent from a frame with no width, one inside a closed fold say. One sent before the first `mode` came is sent again then, and so is an open `modal`: nobody may have been listening |
+| `parts` | `{ parts, steps, headings? }` | where this page's parts (`data-part`) and Show steps (`data-bit`) stand: each a list of `{ top, height }`, in document order and in this document's pixels. Positions alone: the names, and what sits in a `data-own` or `data-hood` element, the board reads from the page it stored. `headings` is there only where no element is a part: the same for each `h1`, `h2` and `h3` with words in it. Sent by any stage that names one or has a heading, with the height report that finds a position changed, and again after each `mode` |
+| `key` | `{ key }` | "this navigation key was pressed while I hold the focus": `ArrowLeft`, `ArrowRight`, `ArrowUp`, `ArrowDown`, `Escape` or `t`. Not sent from a field, a player or an open dialog, with a modifier, or once the page has taken the key itself |
 | `scroll` | `{ top }` | "I am at this offset". Deduplicated on the last reported value |
-| `modal` | `{ open }` | "a modal dialog of mine reaches into your top band" (`true`) or "none does any more" (`false`): a full-size view the mock opens over itself, whose own bar sits where a page board's top strip floats. Sent on each change, and only ever on a page board, since no other stage is told a band. The board marks the stage's block, and takes its top strip away while the mock on screen is marked. Known limit (ADR 152): the report is the stage's word, so a mock's script can post `open: true` with no dialog open and keep the strip hidden while its round is on screen. That costs the strip's own controls only: Send and the pager sit outside it, so the mock decides nothing by it |
+| `modal` | `{ open }` | "a modal dialog of mine reaches into your top band" (`true`) or "none does any more" (`false`): a full-size view the mock opens over itself, whose own bar sits where a page board's top strip floats. Sent on each change, and only ever on a page board, since no other stage is told a band. The board marks the stage's block, and takes its top strip away while the mock on screen is marked. Known limit (ADR 152): the report is the stage's word, so a mock's script can post `open: true` with no dialog open and keep the strip hidden while its round is on screen. That costs the strip's own controls only: Send and the outline sit outside it, so the mock decides nothing by it |
 | `mermaid` | `{ requestId, sources, config }` | "draw these diagrams for me". Sent only by the engine facade a diagram-bearing stage is given, and **repeated under the same `requestId` until answered** (see below) |
 
 `ref` is a `buildSteps`/`stepsToPath` index chain from `document.body`.
@@ -2713,9 +2860,10 @@ two matching reports.
 
 It is stage-authored like every other field, so the parent (`handleStageHeight` and
 `applyStageHeight`, `src/ui.mjs`) drops a non-finite or non-positive value and caps the rest at
-`STAGE_TRAVEL_CAP` (30,000) before applying its own rules (ADR 119). They apply to every stage
-outside a page board: top level, in a compare side, in a question's context and in a variant
-option. A page board's stage keeps its full-window box and no report is applied to it (ADR 33).
+`STAGE_TRAVEL_CAP` (30,000) before applying its own rules (ADR 119). They apply to every stage in a
+page's flow: top level, in a compare side, in a question's context and in a variant option. Two
+stages have a box no report moves: a page board's, which is the window (ADR 33), and one in a
+question's pane, which is the pane: it scrolls inside, with no fold and no bar (ADR 174).
 
 - **Placeholder.** Until its first report a stage holds 320px (`STAGE_HEIGHT_FLOOR`, the
   `.html-stage` starting height). A board opened in a background tab gets no report until the
@@ -2738,6 +2886,9 @@ option. A page board's stage keeps its full-window box and no report is applied 
 - **Pace.** At most one applied height per animation frame, however many reports arrive.
   Growth applies at once; a shrink waits until the smaller box has held for 300ms
   (`STAGE_SETTLE_MS`), and any growth in between cancels it.
+- **Named round.** A stage of a named round takes its report whole: no fold, no 600px cap, no 120px
+  floor and no border, so the page reads as one. The 30,000px bound on every report is the only limit,
+  and the viewer's rule below for a mock sized in viewport units holds here too.
 - **Viewer.** A strip's screen in the viewer never folds and fits up to 30,000. After each growth
   the board asks the stage for its height until it answers from the new box (a new `view`). That
   first answer, when it grew by exactly what `view` grew by, is a mock sized in viewport units
@@ -2750,10 +2901,12 @@ for.
 
 No stage reports a width: a frame is as wide as the box it sits in. The board's shell runs as
 wide as the window, up to 2560px (`.board-shell`, `src/styles.mjs`), and from a 1440px window
-every card under its header sits in one 1100px column centred on the window, the window either
-side plain page (ADR 138); below 1440px every card takes the shell's width. A top-level stage,
-diagram or compare spans its card less the card's padding, and so does a stage in a question's
-context, since a question carrying one lays out in one column (ADR 26). From 1440px a question's
+every card under its header sits in one 1100px column centred in the room the outline leaves, plain
+page either side of it (ADR 138); below 1440px every card takes the shell's width. A top-level stage,
+diagram or compare spans its card less the card's padding, and so does a stage in the context of a
+question in a page's flow, since a question carrying one lays out in one column (ADR 26). A question on
+a page of its own keeps none of this: its pictures fill the pane beside it ("A round that asks"
+below). From 1440px a question's
 options take the card's left half, never under 523px, with its note and Defer row under them at
 that width, and a diagram or compare in its context panel gets the right half. A compare side gets
 half; an `html` variant option takes a whole row, other variant kinds share one. Below a 1440px
@@ -2777,9 +2930,14 @@ the parent cannot observe it short of being told.
 | `band` | `{ top, bottom }` | the board's own chrome band, right now (ADR 59) |
 | `scroll` | `{ top }` | "put yourself at this offset" |
 | `scrollBy` | `{ delta }` | "move yourself this many pixels" — one forwarded wheel notch |
-| `height` | — | "report your height now". Sent by a question round's Download round to each stage of the round that has reported none: a frame the window does not show is given no animation frame, so its first report has not left. Sent too after a strip viewer's screen grows, until it answers from its new box |
+| `height` | — | "report your height now". Sent by a question round's Download round to each stage of the round that has reported none, or none since its pictures loaded, until it has or 5 seconds pass: a frame the window does not show is given no animation frame, so its first report has not left. Sent too after a strip viewer's screen grows, until it answers from its new box |
+| `picture` | `{ ref, ring }` | "bring the figure at this path under your top": opens what it is folded into, scrolls every box round it as an in-page anchor does, and answers with that anchor's `link`, by which the board scrolls the rest. `ring: true` rings it for a moment. Sent again as things above it settle, without the ring |
 | `fit` | `{ whole }` | `true` while the board draws the stage whole: a strip's screen in the viewer, or a stage whose box shows all of its latest report, fitted or opened, the phone's stacked screens among them. The stage then raises no vertical scrollbar of its own (a classic one raised while its box was short stays up after the box grows and narrows a picture scaled to the frame's width). `false` once it folds, is clipped at the cap or outgrows the box it opened to, when it puts the mock's own back. Sent each time the answer changes; a page board's stage is never sent it |
 | `diagrams` | `{ requestId, svgs }` | response to `mermaid`: one entry per requested source, in the same order — the rendered SVG as a string, or `null` for one the board could not draw |
+| `kit` | `{ faces }` | Inter, as the board's own `@font-face` rules, sent to a named round's stage when it announces itself: a sealed frame loads no font, and one message per frame is lighter than a copy in every `srcdoc` |
+| `full` | `{ on }` | "you are the picture at full size", or no longer. While it is on, and the page has two parts or more, the stage keeps up and down from scrolling it, since the board answers them with `part` |
+| `part` | `{ of, at, now? }` | "scroll to this part", at once with `now` (full size was left on the way there): the place `at` in the last report's `parts` or `headings`, `of` saying which. The stage scrolls whatever box of its own holds it, an inner pane included, and never the board |
+| `show` | `{ step, hood }` | "show this one step alone", or the whole page again at `step: null` (below) |
 
 `scroll` and `height` are the two bidirectional types on this channel: inbound, `height` asks for
 the report the stage otherwise sends unasked. Inbound `scroll` is sent only as a reset,
@@ -2787,7 +2945,7 @@ the report the stage otherwise sends unasked. Inbound `scroll` is sent only as a
 document itself. Both directions aim at whichever element most recently identified itself as the
 scroller, never at the document by assumption.
 
-`scrollBy` exists because a variant option's stage is the one surface where the reviewer's own
+`scrollBy` exists because a variant option's card is the one surface where the reviewer's own
 wheel can never reach the mock: the frame is `pointer-events: none` inside a `.choice-variant`
 card, so the gesture lands on the card in the parent document, which cannot scroll an
 opaque-origin document either. The parent forwards the notch instead — sent only while the stage
@@ -2799,8 +2957,9 @@ delta whichever unit the wheel reported, and it applies `behavior: 'auto'` — o
 already the reader's granularity.
 
 Forwarding a notch is not a hole in the rule above it: no pointer event reaches the stage, so
-this adds no path from a stage to its own selection, and the Lens, opened by the stage's
-Pull-out (ADR 120), remains the only place a variant's stage becomes genuinely live.
+this adds no path from a stage to its own selection. A card's stage becomes live at full size,
+opened by its Pull-out (ADR 120). In a question's pane an option's stage is live where it stands,
+with no card round it to pick (ADR 174).
 
 The hover stylesheet is injected lazily, the first time `commentMode` turns true. A read-only
 archive never sends `commentMode: true` (`setCommentMode` refuses to enable comment mode when
@@ -2813,8 +2972,8 @@ or `dark` leaves the attribute as it was. A template that conditions its colors 
 follows the board that way, in a read-only archive too.
 
 The stage's `color-scheme` is not the board's to set. The artboard behind a stage (`--stage-bg`)
-is a light neutral in both palettes, `#c3c6cd` dark and `#e6e8ee` light, and both frames
-(`.html-stage`, `.stage-lens-frame`) declare `color-scheme: light`, so a mock that sets no color
+is a light neutral in both palettes, `#c3c6cd` dark and `#e6e8ee` light, and its frame
+(`.html-stage`) declares `color-scheme: light`, so a mock that sets no color
 draws the browser's light-scheme defaults on it whatever the board's theme. Measured in Chrome on
 the dark artboard: black text 12.28:1, the `#0000ee` link blue 5.50:1, a text input 21:1 on its
 own white field, a button 18.26:1 on its own face. The frame's declaration and the document's
@@ -2829,13 +2988,6 @@ frame an opaque canvas of the document's scheme. So:
   wherever it paints no background.
 - `prefers-color-scheme` inside a stage follows the frame's declaration, so it reads light
   whatever the board's theme or the OS.
-
-The Lens's copy is told the theme as well, parent to frame only. It is not a wired stage: its
-`ready` is never answered and no message from it is acted on. Once its document has loaded, and
-again on every theme change while the Lens is open, the board posts it one `mode` carrying
-`commentMode: false`, an empty `sentRefs` and the resolved `theme`, whatever the board's own
-comment mode. So the copy carries the same `data-theme` as the stage in its block, a template
-draws the same side of its palette in both, and the Lens stays view-only.
 
 `band` exists because the parent's header, the dock
 and the comment rail float **over** the frame rather
@@ -2853,6 +3005,17 @@ about the board's own chrome, which a stage's scroll changes nothing about -- an
 `height` and fold toggle, two animation frames after the new box is written, at most one ask per
 frame: a mock lays out against its own frame, so a new box moves a centred or bottom-docked
 element with no scroll or resize to re-ask on.
+
+`kit` and `show` reach a stage given the kit alone (see "The page kit"); any other stage has no kit to
+hear them.
+
+`show` puts one Show step alone on the frame, centred and at Show's type size, and `step: null` puts
+the page back. `step` is an index into the `steps` list of the stage's last `parts` report, and
+`hood` whether what a `data-hood` element inside the step holds is drawn. A step in a `data-own`
+element is never shown, and `data-own` elements inside a shown one are left out. Which steps to walk,
+those `own` or `hood` marks leave out included, is the board's choice, and so is the frame's size: a
+shown step fills whatever height the frame is given and scrolls inside it when it needs more. While a
+step is shown the stage sends no `parts` and no `height`, so the board keeps those of the whole page.
 
 ### Links inside a stage
 
@@ -2909,7 +3072,8 @@ new tab. It is a trust boundary like every other handler here:
   the gesture, and Chrome's own hover bubble already names the target. That click also gives the
   ancestor document its user activation, which is what keeps the open out of the popup blocker.
   The callback token is a fixed literal, so a stage's own script can post a `link` with no
-  reviewer gesture behind it; with no activation to spend, that one meets the blocker.
+  reviewer gesture behind it: it opens nothing unless the page's focus is in that very frame. A frame
+  that takes the focus by its own script, within the seconds a press on the board lends, can open one tab.
   `SECURITY.md`, "The one outbound path a stage has", carries the risk this accepts.
 
 A `link` with no `url` goes to `handleStageAnchor` instead, which scrolls the board and opens
@@ -2956,9 +3120,9 @@ a `requestId` already in flight for that frame** — never queueing it twice (wh
 the same figure twice) and never answering it twice (a refusal racing the real reply would
 latch failure onto a figure about to be drawn). The id is released once its answer is posted.
 
-The same race exists for `ready` above, unfixed: a stage that announces itself before the
-parent listens is never wired for comment mode, pins or the chrome band. It predates stage
-mermaid and is not closed here.
+The same race exists for everything else a stage says on its own. `ready` is repeated until the
+first `mode` answers it, and that answer has the stage say its height, its parts and an open modal
+again (`test/browser-check-download.mjs`, the board's script held back).
 
 The parent side is a trust boundary, and every rule below is load-bearing:
 
@@ -2986,9 +3150,10 @@ stage that fetches it structurally holds no credential; see `src/server.mjs`'s
 ### There is no `select` message, deliberately
 
 No message on this channel selects an option: a `select`-shaped message from a live,
-correctly-addressed stage is inert because no handler is left to act on it, and an `html` option's
-frame renders `pointer-events: none` inside its `.choice-variant` card so a real click over the
-visible mock lands on the card in the parent document instead. Why the message was deleted rather
+correctly-addressed stage is inert because no handler is left to act on it. In a page's flow an `html`
+option's frame renders `pointer-events: none` inside its `.choice-variant` card, so a real click over
+the visible mock lands on the card in the parent document instead; in a question's pane and at full
+size the frame is live, and only the board's own button picks. Why the message was deleted rather
 than guarded: `ADR.md` entry 78.
 
 ### Origin validation
@@ -3023,24 +3188,450 @@ stage: a hint is composed via the same `buildHint`/`composeHint` every other cli
 `innerHTML`), and every anchor field reaches the comment form through
 `setAttribute`/`textContent`, never string-concatenated into markup.
 
-Checked by `test/check-stage-isolation.mjs` and `test/check-click.mjs`'s malformed and
+`parts` carries no text. The page's copy of the board holds what each stage names, by block id, in `marks`
+beside its `blocks`: `{ parts, steps, figures, graphs }`, a part or step
+`{ name, own, hood }`, a figure or graph `{ ref, name }`, read from the stored html by `stageMarks` (`src/stage-marks.mjs`), the reader the
+store's summaries use too. The board joins the positions to those names by place
+(`joinStageMarks`), and drops the whole message when either list is not exactly as long as the stored
+one, a number is not finite or a height is under zero. A nested stage (a question's picture, a
+strip's screen) that names no part has `headings` in its `marks` instead, a list of names, joined the
+same way; a list that does not match, as when the page's script adds a heading, is dropped alone. The joined lists, each mark
+`{ name, own, hood, top, height }`, stand on the frame as `__cbStageParts` and go out as a
+`cb-stage-parts` event on the window. `key` is taken only when it is one of the six and the frame that
+sent it is the one holding the page's focus, and goes out as `cb-stage-key`. Show, while it is open,
+moves by those keys and tells a stage that reports its parts afresh its step again; nothing else is
+done with either, so neither can pick, send, leave the page or hand over text. Full size, while it is
+open, lists those parts and moves by those keys, `Escape` closing it.
+
+Checked by `test/check-kit.mjs`, `test/check-stage-isolation.mjs` and `test/check-click.mjs`'s malformed and
 hostile-message cases. `test/dom-stand-in.mjs`'s `StandInWindow` models a stage's `window.parent`
 as an object exposing only `postMessage`, never `.document`, for the same reason.
+
+## The page kit
+
+A go page and a landing are drawn as one page: their round is **named** (`round.page` is `go` or
+`landing`), so its blocks stand on the board's own background with no card, frame or fold, and
+each of its top-level `html` blocks is given the kit, and so is each picture of its `strip` drawn
+with the kit's `shot` ("A picture", below). `src/kit.mjs` holds the kit: its colours
+(light, dark and the dark band), type, marks, copy buttons and graph style. A builder sends plain
+HTML with the class names below, **no style and no script**, so a change to `src/kit.mjs` changes
+every named page. A round only read as a go page or a landing, from its question or its title,
+gets none of this and keeps the look it was posted in.
+
+The kit reaches a stage as a leading `<style>` in its `srcdoc` and a part of the stage's own script
+(`buildStageSrcdoc`, `src/render.mjs`); Inter follows by message (`kit`, below). Beside the stages a
+named round may hold a `strip`, questions and a `markdown` block for the fold; a block that is not a
+stage is a part of the page under its own `title`, and a Show step unless it is a question or `markdown`. An `html` block's `title` is not
+drawn: it names the frame for a screen reader.
+
+What the kit adds to a page never moves a comment. It adds copy buttons and drawn graphs, each last
+inside its own `<pre>`, and a box round the lines of a code block, which a comment's path is read and
+followed as if it were not there. A click on what it adds is a comment on the element of the
+page's own that holds it. A comment anywhere on a graph is on the whole graph, and reads
+`<the graph's name>: <the text of the node that was clicked>`, or the name alone off every node, never
+the graph's source.
+
+### The four attributes
+
+| attribute | on | meaning |
+| --- | --- | --- |
+| `data-part="<name>"` | a section | a part the outline lists and scrolls to |
+| `data-bit="<name>"` | an element in a part, or the part itself | one Show step |
+| `data-own` | any element | between the agent and the person deciding: Show leaves it out, a whole part or one mark inside a step |
+| `data-hood` | any element | how it is built: Show adds it with the T key |
+
+A name is at most 120 characters, and an element with an empty one is not listed. Steps do not nest.
+
+### The classes
+
+Every sample is whole: copy it and change the words. A page is a run of `<header>` and `<section>`
+elements at the top level, each with `data-part`.
+
+**The top.** `kind` draws the page's own mark, the go page's blue flag or the landing's violet merge
+mark, whichever the round was named. `lead` is the one lead sentence. Beside them stands `turn` (a go
+page) or `verdicts` (a landing), or nothing.
+
+```html
+<header class="hero" data-part="Top" data-bit="The idea">
+  <div>
+    <p class="kind">Go page</p>
+    <h1>A lost book no longer blocks the shelf</h1>
+    <p class="lead">Today one lost book can hold a whole shelf for days.</p>
+  </div>
+  <div class="turn">
+    <div class="today"><small>Today</small><b>The shelf is locked</b><p>Two things are in the way:</p>
+      <ul class="chips"><li>a lost atlas</li><li>a torn map</li></ul></div>
+    <div class="after"><small>After this</small><b>The shelf opens</b><p>One is set aside:</p>
+      <ul class="chips"><li>a torn map</li><li class="off">a lost atlas</li></ul></div>
+  </div>
+</header>
+```
+
+`off` strikes a chip through. A landing says which brief it is in a `small`, and its verdicts are
+`mine` (only the reader can clear it, so `data-own`), `good`, `warn` and `bad`.
+
+```html
+<header class="hero" data-part="Top" data-bit="The result">
+  <div><p class="kind">Landing <small>second brief</small></p><h1>…</h1><p class="lead">…</p></div>
+  <ul class="verdicts">
+    <li class="mine" data-own><b>1 thing only you can clear</b><p>The release, right below</p></li>
+    <li class="good"><b>All 3 examples shown</b><p>On a copy of every shelf</p></li>
+    <li class="warn"><b>1 thing changed</b><p>Since you said go</p></li>
+    <li class="bad"><b>1 check is red, not because of this</b><p>Another change fails the same way.</p></li>
+  </ul>
+</header>
+```
+
+**The story.** Two columns, side by side on a wide page. `decided` numbers itself.
+
+```html
+<section class="story" data-part="What happens today">
+  <div data-bit="What happens today"><h2>What happens today</h2><p>On Monday Bo reports a lost atlas.</p></div>
+  <div data-bit="What we decided"><h2>What we decided</h2>
+    <ol class="decided"><li>A lost book is set aside.</li>
+      <li>A torn one stays. <em class="tag" data-own>Against the recommendation</em></li></ol></div>
+</section>
+```
+
+**A part** is any other section: `<section class="part" data-part="…">`, holding one or more
+`data-bit` elements that each open on an `<h2>`. `sub` is the quiet line under a heading. Parts that
+follow one another belong in one `html` block: the kit closes the space between two only inside one.
+
+**Words nobody sees** go in a `spoken` span: a screen reader says them, and a comment on the element
+is named by them, so a line can carry what it answers without drawing it. Put it first, with the
+space after it inside.
+
+```html
+<ul class="picks">
+  <li><span class="spoken">Settled B2, ask 14: </span>A set-aside book is listed under its shelf.</li>
+</ul>
+```
+
+**Examples.** `cards` numbers itself. `result` carries the verdict dot: `good`, `warn`, `bad`, or none
+of them for one not shown. `proof` is what a run printed, `<b>` for what happened and `<i>` for what
+was not seen.
+
+```html
+<ol class="cards">
+  <li><h3>Ana lends from the shelf</h3><p class="result good">It works.</p>
+    <p class="proof"><b>set aside</b> a lost atlas<br><i>not seen</i> Bo's name</p></li>
+</ol>
+```
+
+**Short lists**, three to a row: what it does not do, what was turned down, how we'll know.
+
+```html
+<ul class="picks">
+  <li>A torn book waits for someone to mend it. <em class="tag">Accepted risk</em></li>
+  <li><h3>Set aside, not delete</h3><p><em>Turned down:</em> deleting it.</p></li>
+</ul>
+```
+
+`tag` is a small label, also as `tag good`, `tag warn`, `tag bad` and `tag k` (the page's colour); an
+`<em class="tag">` in `picks` or `decided` is amber.
+
+**What only the reader can clear**, in amber. The `<em>` says whether this Merge clears it.
+
+```html
+<section class="part" data-part="Only you can clear" data-own>
+  <div class="own" data-bit="Only you can clear"><h2>What only you can clear</h2>
+    <ul><li><b>The release to every branch library</b><p>Your Merge does not start it.</p><em>Its own yes</em></li></ul></div>
+</section>
+```
+
+**Differences.** `sum` is the sentence over them all; each line opens to what was agreed and what was
+built, side by side.
+
+```html
+<p class="sum">One small thing: a rare book we can't place.</p>
+<div class="diffs">
+  <details><summary>A book with no label stays, so someone has to look at it.</summary>
+    <div class="sides"><p><small>You agreed</small>Every lost book is set aside.</p>
+      <p><small>What you got</small>One without a label stays.</p></div></details>
+</div>
+```
+
+**Under the hood** is the dark band. `head` sets its heading beside the `key`, whose marks are `new`,
+`changed`, `removed`, `stop` and, with no class, as today. `removed` is what goes away, a dashed red
+outline on a node, a part and the key alike; `stop` is where the work refuses. An `<h3>` that opens a step is the step's heading.
+
+```html
+<section class="hood" data-part="Under the hood" data-hood>
+  <div data-bit="How it works">
+    <div class="head"><div><h2>Under the hood</h2><p class="sub">One paragraph.</p></div>
+      <ul class="key"><li class="new">New</li><li class="changed">Changed</li><li class="removed">Removed</li><li>As today</li></ul></div>
+    <figure class="graph" aria-label="How a loan works. The check reads the shelf first.">
+      <pre class="mermaid">flowchart LR
+  ask[Ana asks] --> read[Read the shelf]:::changed
+  read -->|lost| aside[Set aside]:::new
+  read -->|can't tell| stop[Refuse]:::stop
+  stop --> hold[Lock the shelf]:::removed</pre></figure>
+    <ol class="points"><li><b>The check</b> runs before every loan.</li></ol>
+  </div>
+  <div data-bit="What we change"><h3>What we change</h3> … </div>
+</section>
+```
+
+**A graph** is a mermaid source in a `<pre class="mermaid">` inside `<figure class="graph">`. The
+figure **must carry an `aria-label`**: up to its first full stop that is the graph's name in the
+outline, in the list of pictures and on a comment, and a figure without one is listed in neither and
+commented on as Graph. The rest describes
+the graph to someone who cannot see it. A node takes `:::new`, `:::changed`, `:::removed` or `:::stop`; no
+`classDef` and no `style`. Escape `&` and `<` in the source as in any HTML. Whatever direction a
+`flowchart` names, it draws left to right from 720px of page width and top to bottom under it, its
+text never under 12px. One with no room across at full size is laid out again with narrower labels
+and gaps and shrunk to 12px at most, which takes 7 or 8 steps across a 1000px page; a longer one
+turns top to bottom, and only then does the picture scroll. Any other mermaid drawing keeps its own
+layout, shrinks to 12px and then scrolls. A source that cannot be drawn is shown as text, with a copy
+button.
+
+**What changes, per repo.** `new`, `changed` and `removed` carry their marks; a part the check found
+otherwise adds a tag.
+
+```html
+<div class="repos">
+  <div><h4>shelf-service</h4><p>Keeps the shelves</p>
+    <ul class="changes"><li class="new"><b>A set-aside list</b> (<code>aside.json</code>)</li>
+      <li class="changed"><b>The loan rule</b> <em class="tag warn">Built differently</em></li>
+      <li class="removed"><b>The shelf lock</b></li></ul></div>
+</div>
+```
+
+**Pull requests.** The bar is a `<progress>` whose `value` is the share that is not tests, in percent.
+The second column, a code box or a graph, may be left out.
+
+```html
+<div class="prs"><article class="pr">
+  <div><p class="from"><a href="https://…">shelf-service #12</a> Keeps the shelves</p>
+    <h4>A lost book is set aside, not deleted</h4>
+    <p class="size"><progress max="100" value="29"></progress> 364 new lines in 13 files, 71% of them tests</p>
+    <ul class="changes"><li class="new"><b>A set-aside list</b></li></ul></div>
+  <pre>shelf check
+<ins>+ set aside</ins>  <small># new</small>
+<del>- refuse</del></pre>
+</article></div>
+```
+
+**A code box or a command** is a `<pre>`, with or without a `<code>` inside; `<ins>`, `<del>` and
+`<small>` colour an added line, a removed one and a remark. Each line stays one line, so columns keep;
+the box scrolls sideways to what is longer than it is wide, fading at the edge more lies beyond as a
+graph does, and a file prints it wrapped. The kit puts a copy button in its corner,
+which copies the box's exact text inside the frame, on a served page and in a saved one: no message
+carries it.
+
+**Steps and what is left to do.** `you` marks the reader's own step; any other is an agent's.
+
+```html
+<ol class="steps"><li class="you"><small>You</small><b>Merge the service</b><p>Changes nothing yet</p></li>
+  <li><small>Agent</small><b>Watch the first one</b></li></ol>
+
+<ol class="todo"><li><div><h3>Run the check once</h3><p>As the owner.</p></div><pre>shelf check --all</pre></li>
+  <li><div><h3>Approve it</h3></div><a class="btn" href="https://…">Open the approval</a></li></ol>
+```
+
+**Folds.** Free text in a fold sits in `text`, where `<p>`, lists, headings and tables read as prose; a
+wide `<table>` goes in a `<div class="scroll">`.
+
+```html
+<div class="folds"><details class="fold"><summary>The checklist <small>14 lines</small></summary>
+  <div class="text"><ul><li>…</li></ul></div></details></div>
+```
+
+**A picture** is a strip's screen: a `<figure class="shot">` in the shot's own `html` block. It stands on
+the page with one hairline round it, its words above it and a remark under it. `box` marks a place in
+it and `pointer right` or `pointer left` points at one too small for a box, each placed in percent of
+the picture by its `style`, the one use a page has for that attribute. `shot changed` outlines the
+whole picture. Every part but the picture may be left out, a `<video>` may stand for the `<img>`, and
+several figures in one block stand under each other.
+
+```html
+<figure class="shot changed">
+  <figcaption><span class="tag k">Changed</span><b>After</b><span>The shelf, open</span></figcaption>
+  <div class="frame"><img src="data:image/png;base64,…" alt="The shelf" width="1288" height="800">
+    <span class="box" style="left:12%;top:6%;width:50%;height:33%"></span>
+    <span class="pointer right" style="left:45%;top:41%;width:3%"></span></div>
+  <p class="note">Taken on a copy of the shelf.</p>
+</figure>
+```
+
+A strip's screen without such a figure is a page with a look of its own, on its own ground, as it is in
+any other round: one posted before the kit had a picture still draws as it was posted.
+
+### Show
+
+The header over a named round has the board's title and its buttons alone: the board and thread ids, the
+round's number and title, and Download round stand in the corner menu, which such a round has at every
+width.
+
+A named round with a step to show has a **Show** button in the board's header, and in the corner menu
+on a phone; a round only read as a go page or a landing has none. Show fills the screen with one step
+at a time, the browser's full screen where it gives it and the whole window where not, on a served
+page and a saved one, sent or not.
+
+- **What it walks**, in page order over the round's blocks (`showSteps`, `src/show.mjs`): each stage's
+  `data-bit` elements, and a `strip` as one step. Left out are `data-own` elements, whole or inside a
+  step, the questions, `markdown` blocks, and every comment, fold and Pull-out control.
+- **The bar** names the steps and each name is a button; past seven, and on a phone, it names the
+  current one and draws the rest as marks.
+- **The keys.** Left and right, and the two buttons, are one walk: inside a strip they go through its
+  screens and then on, and coming back into one starts at its last screen. The strip's own arrows and
+  names move its screens alone. `T` adds the `data-hood` steps and lands on the first, and takes them out and
+  returns to where it stood. Up and down scroll a tall step. No other key reaches the page under it.
+- **The way back.** `Esc`, Leave, or leaving the full screen the browser's own way returns to the
+  exact scroll place, the strip to its screen, comment mode to what it was, and the focus to the button.
+- **A push while it is open** (an amend, a Send elsewhere, a new round) leaves it on its step, found
+  by name if it moved; a new round waits in the outline and is not shown.
+
+Checked by `test/check-show.mjs`, and in a real browser by `test/browser-check-show.mjs`.
+
+## A round that asks
+
+A round that asks a question at its top level, and is no go page or landing (`nameOfRound`,
+`src/round-name.mjs`), shows one question at a time (`src/question-page.mjs`), old rounds, sent ones
+and saved files included. Nothing on the wire says so, and every question and picture is in the
+page's markup. A go page or a landing keeps its questions in its flow.
+
+- **The order**: the round's other blocks first, together, then each question in posted order. Back
+  and Next go between them, and the bar on top goes to any: a step per question with its number and
+  its pick, `Discuss in chat`, and Send with how many are answered or deferred ("Send 2 of 5").
+- **A question** has its prompt, explainer, options, note and Defer on the left and its pictures on
+  the right, one shown at a time by name; under a 1000px window the pictures stand under it. One with
+  no picture stands alone in the middle.
+- **The pictures**, in order: each item of `context`, then each option's `block` or `preview`, then
+  `today`. A `compare` gives one per side. A context item is named by its `title`, else a text's
+  opening heading, a file's name, or its kind; an option's picture by its label. Picking an option
+  shows its picture; showing a picture picks nothing. A stage fills the pane and scrolls inside.
+- **What lands on its question**: `#question:<round>:<id>`, a picture's address, the questions left, a Send stopped by a
+  question unanswered or a comment never added, and Cmd+Enter. An amend, a reload in the same tab and
+  a round arriving while a question waits or holds an answer keep the question on screen. On any other
+  unsent round, a go page or a landing too, a round arriving takes the page only from a reader on the
+  newest round who has no pick, note or comment being typed there.
+
+After a Send or Discuss the page goes back, about a second later, to the view its round was opened
+from: another round of the board, or the address the tab came from (Flow, Boards with its search, a
+front page, another board on the round it showed). A tab that came from none of them goes to Flow at
+`/`. Whatever else waits on the board, and what is typed there, stays in the browser ("Unsent
+answers" below). The daemon's pages send no referrer, so the tab's `sessionStorage` holds the views
+that led to the one on screen, the last 20 (`src/came-from.mjs`): each page adds its own address as
+the tab leaves it, and a board adds each round opened from another. The latest view to open a round
+is the one its Send goes back to, and no later Send goes back to a round just sent. The page stays
+instead, and the send bar says why, where leaving would lose what is not sent: a comment, a pick, a
+note or a picture the browser holds no copy of. A comment a Send held back is named in the send bar,
+on the round the page goes back to as well: the daemon drops a comment on a block the board no longer
+holds, so one whose screen left its strip, or whose block an amend took away, is not sent.
+
+### Full size
+
+The Full size button over a question's pictures, whatever the picture is, or the Pull-out on a strip's
+screen, opens those pictures over the whole window (`src/full-size.mjs`), on the one in view. The
+Pull-out on a mock or a diagram anywhere else (top level, a compare side, a context item or an
+option's card in a round's flow) opens that picture alone: no names, all else the same.
+
+- **The bar** has the way back with the question's prompt or the strip's title, the name of every
+  picture where there are several, zoom for a diagram, Before for a screen that has one, Comment, Download for a mock or a
+  diagram, and Pick on an option's picture. Pick is not there on `today`, a context item, a sent round
+  or a saved file, and is locked in comment mode; it picks and goes back. For 600 ms after a mock's
+  `key` changed the picture it takes no press, since the mock's own script can send one too.
+- **The parts** of the picture in view are listed beside it, in a row under it below 1000px: a mock's
+  `data-part` elements, else its `h1` to `h3` headings; a text's headings. Under two there is no list.
+- **Keys**, wherever the focus is, a mock included: left and right change picture and go round, up and
+  down go to the part before or after, `Esc` goes back. On a diagram `+` and `-` zoom, and Shift with an
+  arrow moves it. A field keeps its arrows, and no chord sends.
+- **The way back** is the same question, strip or block, the picture then in view, and the place in it.
+- **The pictures stand where they stood in the document.** Their box goes to the browser's top layer
+  and the page round it is hidden, so no frame is moved or loaded twice: a mock keeps its state, and
+  comments are made, pinned and listed on the same elements as beside the question.
+- **A push while it is open** leaves it on its picture; a round that arrives waits, and it closes when
+  its question, strip or block is gone, or an amend left it no picture.
+- **An amend that makes the round another kind of page** (a Fire joins its questions, or a post names
+  it) has the page read again, on the round and with what was typed: at once where it is on screen,
+  when it is opened where it is not, never under Show or full size but as they close, and not while
+  this tab alone holds something unsent, a pasted picture is on its way or a Send is out.
+
+Checked by `test/check-full-size.mjs`, and
+in a real browser by `test/browser-check-full-size.mjs`.
+
+## Unsent answers (the browser's own copy)
+
+What a reviewer makes on a served board page and has not sent is kept in that browser as it is made
+(`src/drafts.mjs`), and stands there again after a reload, a closed tab or a visit to another board.
+Nothing of it reaches the daemon before Send, and no page asks before it is left. A `file://`
+archive keeps and reads none. Storage belongs to one address: the board opened over its away name
+keeps its own copy, apart from the one at `127.0.0.1`.
+
+**What is kept, one `localStorage` key per field**, `cb-draft:<board>:<round>:<kind>:<id>`, written
+when that field changes: `pick` (a choice, a list of them, a text answer or a rank order), `note` and
+`defer` by question id; `comment`, one queued comment, by its queue id; `form`, a comment box still
+open with text or a picture in it, its anchor included, by block id; `images`, by composer
+(`note:<id>`, `answer:<id>`, `comment:<id>`). The bytes of a pasted picture are a row in IndexedDB
+(`cb-drafts`, store `images`), named by id from the `images` or `comment` field holding it, and a row
+no field names is deleted at the next page load. Two tabs on one board write only the fields they
+change, so the later change to a field wins and neither erases the other's. A queued comment one tab
+rewords or deletes is reworded or gone in the others, as the browser tells them and again at a Send;
+`{ gone: true }` stands under a deleted one's key, since a key that is only missing says nothing. So
+does `{ reworded: true }` where a full browser had no room for the new words: they stand in that tab
+alone, and the others hold the comment back from their Sends and say so.
+
+**When it comes back**: text before the page is wired, through the variables a push re-renders from,
+so chips, counts, pins and the queue agree. Pictures land a moment later, and a Send or an Add
+pressed before then waits for them, three seconds at most. One the browser let go of is said in the
+send bar, and a Send or Discuss held for it does not go: the next press sends the words without it. A
+queued comment that was that picture alone stays queued. One not back within the three seconds keeps
+its place, through a rewording or another picture beside it, and the next load asks for it again. The
+deadline's own Send of a page round goes with every comment that has words, a press then held for a
+picture too. A comment on a strip's screen follows that screen by its title, as
+it does in an open tab.
+
+**When it is dropped**:
+- The round is sent, by this tab, another, or a relay. An `abandoned` round still takes a Send, so
+  it keeps what was made on it.
+- An amend changes a question or a commented block: that block's pick, note, defer and open comment
+  box go, whether a tab was open or not. Queued comments and pictures stay, as in an open tab, and so
+  does the answer to a question whose context alone changed. A comment whose own block is gone (an
+  amended question's pictures take new ids) is listed as lost on the top-level block it sat in, its
+  `under`, until it is deleted or its round is sent.
+- The browser holds over 2,000,000 characters or 200 MB of pictures across all boards when a board
+  opens: rounds of other boards go, the longest untouched first, and over the pictures alone only
+  rounds that hold one. A write the browser refuses makes room the same way.
+
+Storage that is off, full or refused never breaks the page: what cannot be kept lives in the tab
+alone, and the store's older copy of that field goes, so no reload brings back words since changed.
+A page round whose wait ended while no tab was open sends its kept comments when the page is next
+opened, as an open tab does at the deadline.
 
 ## Saved files (ADR 154)
 
 A served board page saves two kinds of file, both made in the tab (`src/ui.mjs`, the pure half
 in `src/round-export.mjs`). A `file://` archive saves neither: its controls are hidden and off.
 
-**A round's file** is what Download round saves on a question round, sent or not, and what
-Pull-out's Download saves for one board diagram. It is a copy of the round as drawn: the
-decisions table, every option with the pick marked, each diagram as the SVG the page drew, each
-image as a `data:` URL, and each mock inside the round as a still copy, its `srcdoc` with every
-script, inline handler and `javascript:` address removed, in a frame sandboxed with nothing
-allowed. The file's own policy is `default-src 'none'` with inline styles and `data:` images,
-fonts and media: no script runs in it and it fetches nothing.
+**A round's file** is what Download round saves on a question round or a named one, sent or not,
+and what Download saves for one board diagram at full size. It is a copy of the round as drawn: the
+decisions table, every question after the other with its answer, the pick marked and each picture
+under its name (`today` among them), each diagram as SVG, each image as a `data:` URL, and each
+mock inside the round as a still copy, its `srcdoc` with every script, inline handler and
+`javascript:` address removed, in a frame sandboxed with nothing allowed. A diagram whose source
+stands in that `srcdoc` (`<pre class="mermaid">`) is drawn into the copy, in the library's own
+colours. The file's own policy is `default-src 'none'` with inline styles and `data:` images,
+fonts and media, no form and no `<base>`: no script runs in it and it fetches nothing.
 
-**A mock's own file** is what Pull-out's Download saves for one mock (an `html` block, wherever
+It opens in the theme the page was read in when it was saved, whatever the machine it is opened
+on is set to, and prints light: a diagram saved from a dark page is in the file in both.
+
+**A named round's file** is its page, under one line naming the board, the round and when it was
+sent. It has no decisions table: the pick is marked on the question where it stands. Each stage is
+written into the file itself, in a declarative shadow tree (`<template shadowrootmode="open">`)
+under the kit's stylesheet, so the file holds Inter once; a browser older than that (Chrome 111,
+Safari 16.4, Firefox 123) shows the stages empty. Each graph is in the file drawn every way "The
+page kit" tries, and container queries show the one the room takes. Folds open at a press and
+print open. A copy button needs a script, so there is none, and a graph the library cannot draw
+stays as its source.
+
+**A saved board** is its `pages/<id>.html` with the sibling files it names ("Paths"). Opened from
+disk it holds every round, under the outline of its own rounds: no other board of its mission, no
+front page, no Flow. Questions step, pictures open at full size and Show runs as on the board;
+nothing can be answered, and nothing is read from the daemon or any host.
+
+**A mock's own file** is what Download saves for one mock at full size (an `html` block, wherever
 it sits in a round), and what Download round saves for a round drawn full page, which is one
 mock. It is the mock's page, not a copy of the board's:
 
@@ -3059,10 +3650,10 @@ mock. It is the mock's page, not a copy of the board's:
 3. The block's `html` as the stage holds it, scripts included: the text that was posted, with a
    line ending of CR or CRLF read as LF, as a browser reads any attribute.
 
-Nothing else of the board's rides in it: no stage script, no stylesheet, no address of the
-daemon, and no comment or answer of the round. The mock's scripts run wherever the file is
-opened, with whatever that origin allows, where the board ran them in a sandboxed frame at an
-opaque origin. An address the mock itself names (a second library by web address, an image off
+Nothing else of the board's rides in it, but the kit's stylesheet where the mock is a picture of the
+kit's own ("The page kit"): no stage script, no address of the daemon, and no comment or answer of
+the round. The mock's scripts run wherever the file is opened, with whatever that origin allows,
+where the board ran them in a sandboxed frame at an opaque origin. An address the mock itself names (a second library by web address, an image off
 another host) stays as written and needs a connection; the board fetches nothing to write in.
 
 The tab reads the mock's source back out of its stage's `srcdoc`, the one place a page holds it
@@ -3400,7 +3991,7 @@ either `CLAUDE_BOARD_HEADLESS=1 opencode run` (OpenCode does pass its environmen
 **A background session declares itself the same way** (ADR 127): `CLAUDE_BOARD_CLIENT=background`
 is a non-empty value, so it passes the allowlist, and the shim reads that one value as nobody at
 the terminal: `ask` posts and waits as ever and opens no tab, and the round reaches the PM through
-its Banner and the Missions view. The Master Chief's launcher sets it on the sessions it starts;
+its Banner and Flow. The Master Chief's launcher sets it on the sessions it starts;
 `CLAUDE_BOARD_HEADLESS=1` still refuses over it, and a `claude -p` run without it is still refused
 by its entrypoint. Setting it makes 116's promise for the session, so an unattended run never
 carries it.
@@ -3538,5 +4129,5 @@ nothing are left as they are; an open round that asked nothing is handed without
 reopened round is the taker's from then on, so one it leaves unanswered reopens again at each
 later hand-over, until it is sent or declined.
 
-**Needs you** reads, on each board, the newest round of every session that posted there, one session being one by its id, or its pid and start to the second. A round a hand-over reopened holds the card there too while it still wants its answer, whatever rounds its new session posted after it, until it is sent or declined (ADR 155); an older round never reopened does not, though its wait lapsed with it left open. The card opens the newest of these rounds, at `/b/<id>#round:<n>`, which the board page resolves by
-flipping to round `n`. The card's Fire and Merge come from each session's newest round only.
+**Needs you** reads, on each board, the newest round of every session that posted there, one session being one by its id, or its pid and start to the second. A round a hand-over reopened holds the mission there too while it still wants its answer, whatever rounds its new session posted after it, until it is sent or declined (ADR 155); an older round never reopened does not, though its wait lapsed with it left open. A mission opens at the round of these that has waited longest, `/b/<id>#round:<n>`, which the board
+page resolves by showing round `n`. `actions` come from each session's newest round only.

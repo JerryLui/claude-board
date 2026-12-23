@@ -1,15 +1,14 @@
 // Real-browser check for the round page's phone header (ADR.md entries 40, 59, 152). At
-// 560px wide and under nothing is fixed at the top but two buttons: the board's title,
-// clamped to two lines, and the round's state line (its label, then its state, the
-// deadline while it is awaited) are page text that scrolls away, the mark floats in the
-// top left corner going where it always went, and a ⋯ button in the top right opens a
+// 560px wide and under the header is one solid row that stays: the mark in the left corner,
+// going where it always went, the Outline button, the board's title on one line over the
+// round's state line (its label, then its state, the deadline while it is awaited), and a ⋯ button in the top right opens a
 // menu holding Comment, the theme control, Download round and the board's and thread's
 // ids, by keyboard as by touch. No countdown shows anywhere else, and nothing fixed lies
-// over a card save the two buttons, the round pill, the send bar, Back to top and notices;
+// over a card save that row, the send bar, Back to top and notices;
 // a read-only page has no home button; a link to an anchor inside a stage lands its target
-// just under the two buttons. A full-page round pads
+// just under the row. A full-page round pads
 // its mock under the two buttons, and they leave while the mock's own full-size view is
-// open. At 1280 the header, its condensing pill and the round caption are as before.
+// open. At 1280 the header keeps its title and its controls while the page scrolls.
 //
 // Layout, hit-testing and focus, which the DOM stand-in has none of (QUIRKS.md "The DOM
 // stand-in's ceilings").
@@ -30,8 +29,8 @@ import {
 
 guardRun('browser-check-phone-header', { deadlineMs: 180000 });
 
-const TITLE = 'Service agent doc batch: scope and the firm-wide hit list';
-const ROUND_TITLE = 'Landing brief';
+const TITLE = 'Doc batch: scope and hit list: ready to build';
+const ROUND_TITLE = 'Doc batch: the scope, the hit list and the landing brief';
 const MOCK = readFileSync(path.join(repoRoot, 'test', 'fixtures', 'lens-mock.html'), 'utf8');
 const PARA = 'A paragraph long enough to wrap over several lines of a phone, so the round runs well past one screen. ';
 const QUESTION = { kind: 'question', prompt: 'Ship it?', widget: 'single', options: [{ label: 'Yes' }, { label: 'No' }] };
@@ -121,7 +120,7 @@ const OVER_CARDS_EXPR = `(function () {
     return cards.some(function (c) { return r.left < c.right && r.right > c.left && r.top < c.bottom && r.bottom > c.top; });
   }).map(function (el) { return el.classList[0] || el.tagName.toLowerCase(); });
 })()`;
-const OVER_CARDS_ALLOWED = ['back-to-index', 'corner-more-btn', 'round-pager-dock', 'send-bar', 'back-to-top', 'notice'];
+const OVER_CARDS_ALLOWED = ['board-head', 'back-to-index', 'outline-open', 'corner-more-btn', 'send-bar', 'back-to-top', 'notice'];
 
 /** With CLAUDE_BOARD_PHONE_HEADER_KEEP set to a folder, a screenshot of the tab there. */
 async function keep(tab, name) {
@@ -177,18 +176,16 @@ async function main() {
         ['390 by 844', () => openPhone(send, onEvent, roundUrl, cookie)],
         ['320 by 640', () => openPhone(send, onEvent, roundUrl, cookie, { width: 320, height: 640 })],
       ]) {
-        await row(`at ${what} the round page has no fixed header: the title and the round's state line scroll away, home and ⋯ float in the top corners, and no countdown shows but the state line's`, async note => {
+        await row(`at ${what} the round page's header is one solid row that stays: home, the Outline button, the title over the round's state line, and ⋯, and no countdown shows but the state line's`, async note => {
           const tab = await open();
           try {
             const rest = await tab.evalPage(TOP_EXPR);
             note(`at rest: title ${rest.title.lines} line(s)${rest.title.clipped ? ', clamped' : ''}; state line "${rest.label}", "${rest.state}"; first card at ${rest.card.y}px; fixed at the top: ${rest.fixedTop.join(', ')}`);
             assert.equal(rest.scrollW, rest.innerW, 'the page scrolls nothing sideways');
-            assert.equal(rest.head.position, 'static', 'the header is page text');
-            assert.deepEqual(rest.fixedTop.sort(), ['back-to-index', 'corner-more-btn'], 'nothing else is fixed at the top');
-            assert.equal(rest.title.lines, 2, 'the title takes two lines');
-            assert.equal(rest.title.clipped, rest.innerW === 320, 'setup: the title wraps to two lines at 390, and is clamped to them at 320');
+            assert.equal(rest.head.position, 'sticky');
+            assert.deepEqual([rest.title.lines, rest.title.clipped], [1, true], 'setup: a title longer than its line');
             assert.ok(rest.title.x >= rest.home.r && rest.title.r <= rest.more.x, 'the title sits between the corner buttons');
-            assert.deepEqual([rest.label, COUNTDOWN.test(rest.state)], [`Round 2 · ${ROUND_TITLE}`, true], 'the round\'s label joins its state, the deadline');
+            assert.deepEqual([rest.label, COUNTDOWN.test(rest.state)], ['Round 2', true], 'the round\'s number joins its state, the deadline');
             await keep(tab, `round-${rest.innerW}-rest`);
             assert.equal(rest.line.shown, true);
             assert.deepEqual(rest.counting, ['head-round-state'], 'the state line is the one countdown on screen');
@@ -201,8 +198,8 @@ async function main() {
             const down = await tab.evalPage(TOP_EXPR);
             note(`scrolled to ${down.scrollY}px: title bottom ${down.title.b}px, state line bottom ${down.line.b}px`);
             assert.equal(down.scrollY, 600, 'setup: the round scrolls');
-            assert.ok(down.title.b < 0 && down.line.b < 0, 'the title and the state line scrolled away');
-            assert.deepEqual(down.counting, [], 'no countdown shows once the state line is gone');
+            assert.deepEqual([down.title.y, down.title.b, down.line.b], [rest.title.y, rest.title.b, rest.line.b], 'the title and the state line stay');
+            assert.deepEqual(down.counting, ['head-round-state']);
             assertCorners(down, note, 'scrolled');
             await keep(tab, `round-${rest.innerW}-scrolled`);
             assert.deepEqual([down.home.x, down.home.y, down.more.x, down.more.y], [rest.home.x, rest.home.y, rest.more.x, rest.more.y], 'the corner buttons stay put');
@@ -212,7 +209,7 @@ async function main() {
         });
       }
 
-      await row('at 390 by 844 nothing fixed lies over the round\'s cards save the two corner buttons, the pill, the send bar, Back to top and notices', async note => {
+      await row('at 390 by 844 nothing fixed lies over the round\'s cards save the header and its buttons, the send bar, Back to top and notices', async note => {
         const tab = await openPhone(send, onEvent, roundUrl, cookie);
         try {
           const seen = new Set();
@@ -223,7 +220,7 @@ async function main() {
             for (const name of await tab.evalPage(OVER_CARDS_EXPR)) seen.add(name);
           }
           note(`scrolled through ${height}px; over the cards: ${[...seen].join(', ')}`);
-          assert.ok(seen.has('round-pager-dock') && seen.has('back-to-index') && seen.has('corner-more-btn'), 'setup: the pill and the corner buttons lie over the cards somewhere');
+          assert.ok(seen.has('board-head') && seen.has('send-bar'), 'setup: both bars pass over the cards');
           assert.deepEqual([...seen].filter(name => !OVER_CARDS_ALLOWED.includes(name)), [], 'nothing else fixed lies over a card');
         } finally {
           await tab.close();
@@ -436,14 +433,14 @@ async function main() {
         }
       });
 
-      await row('at 1280 the header, its condensing pill and the round caption are as before', async note => {
+      await row('at 1280 the header keeps its title, its ids and its controls while the page scrolls', async note => {
         const tab = await openTab(send, onEvent, roundUrl, cookie, { width: 1280, height: 900, theme: 'dark', expr: '1' });
         try {
           const read = () => tab.evalPage(`(function () {
             function shown(sel) { var el = document.querySelector(sel); return !!el && el.checkVisibility({ checkVisibilityCSS: true }); }
             return {
               position: getComputedStyle(document.querySelector('header.board-head')).position,
-              controls: ['button#comment-mode-toggle', 'button#theme-toggle', '.board-head .meta', '.round-current .round-chips', '.round-pager-caption'].map(shown),
+              controls: ['button#comment-mode-toggle', 'button#theme-toggle', '.board-head .meta', '.round-current .round-chips'].map(shown),
               phone: ['.head-round', '.corner-more', 'div.corner-menu'].map(shown),
               home: document.querySelector('a.back-to-index').getBoundingClientRect().width,
               condensed: document.body.classList.contains('stage-scrolled'),
@@ -455,10 +452,10 @@ async function main() {
           const down = await read();
           note(`at rest ${JSON.stringify(rest)}; scrolled ${JSON.stringify(down)}`);
           assert.equal(rest.position, 'sticky', 'the header is sticky');
-          assert.deepEqual(rest.controls, [true, true, true, true, true], 'its controls, ids, the chip line and the caption show');
+          assert.deepEqual(rest.controls, [true, true, true, true], 'its controls, ids and the chip line show');
           assert.deepEqual(rest.phone, [false, false, false], 'the phone\'s state line and ⋯ do not');
-          assert.equal(rest.home, 30, 'the mark is the strip\'s own');
-          assert.deepEqual([rest.condensed, down.condensed], [false, true], 'scrolling condenses it into the pill');
+          assert.equal(rest.home, 0, 'the mark stands in the outline beside it');
+          assert.deepEqual([down.condensed, down.position, down.controls.slice(0, 3)], [false, 'sticky', [true, true, true]]);
           assert.deepEqual(down.phone, [false, false, false]);
         } finally {
           await tab.close();

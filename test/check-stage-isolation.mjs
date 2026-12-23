@@ -31,6 +31,9 @@
 // a broken version of each property looks like and that check-stage-isolation.mjs
 // actually catches it; the anchoring slice 10 log records the transcripts.
 
+// The rounds here that ask are go pages by their title: a go page keeps its questions in its
+// flow, each picture folding there and each mock an option's own card. A round that asks and
+// is no such page is test/check-question-page.mjs's.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -466,7 +469,7 @@ check('S2: renderBoardPage emits a <meta http-equiv="Content-Security-Policy"> c
 
 function variantsBoard(mocks) {
   return createBoard({
-    title: 'isolation: variants',
+    title: 'isolation: variants: ready to build',
     blocks: [{
       kind: 'question',
       prompt: 'Which mockup?',
@@ -496,7 +499,7 @@ const FRAME_EDGE = 2;
  * is not a page board. */
 function placements(html) {
   const board = createBoard({
-    title: 'stage sizing',
+    title: 'stage sizing: ready to build',
     blocks: [
       { kind: 'html', html },
       { kind: 'question', prompt: 'Which?', widget: 'single', options: [{ label: 'A' }, { label: 'B' }], context: [{ kind: 'html', html }] },
@@ -600,6 +603,11 @@ check('stage sizing: a stage outside a variant card fits the height its own docu
     clock.frame();
     assert.ok(!top.style.height && !context.style.height,
       'nothing may apply before the stage has had its own first layout');
+    top.contentWindow.innerWidth = 0;
+    clock.frames();
+    assert.ok(!top.style.height, 'nor from a frame the board does not lay out: its words would stand one to a line');
+    top.contentWindow.innerWidth = 640;
+    top.contentWindow.postMessage({ cb: 'cb-stage', type: 'height' });
     clock.frames();
   });
   assert.equal(top.style.height, `${450 + FRAME_EDGE}px`, 'a top-level stage must take its content height');
@@ -708,7 +716,7 @@ check('stage sizing: Show full height opens a folded stage in place to a one-tim
   });
 });
 
-check('stage sizing: a stage the board draws whole raises no vertical scrollbar of its own -- fitted, opened, and a strip\'s screen in the viewer or stacked on a phone -- while a folded one, one clipped at the cap and one opened short of its mock keep theirs (ablation: let tellStageFit tell only a strip\'s screen and the fitted and opened stages keep their bar)', () => {
+check('stage sizing: a stage the board draws whole raises no vertical scrollbar of its own -- fitted, opened, and a strip\'s screen, on a phone too -- while a folded one, one clipped at the cap and one opened short of its mock keep theirs (ablation: let tellStageFit tell only a strip\'s screen and the fitted and opened stages keep their bar)', () => {
   const ownBar = frame => frame.contentDocument.documentElement.style.overflowY !== 'hidden';
   const { document, top } = placements('<p>a mock</p>');
   const variants = loadBoard(renderBoardPage(variantsBoard(['<p>a mock</p>'])));
@@ -739,35 +747,18 @@ check('stage sizing: a stage the board draws whole raises no vertical scrollbar 
     report(variants, variant, 450);
     assert.equal(ownBar(variant), false, 'a variant option that fits');
 
-    assert.equal(ownBar(screen), false, 'a strip\'s screen in the viewer, from its first message');
+    assert.equal(ownBar(screen), false, 'a strip\'s screen, from its first message');
     strip.defaultView.matchMedia('(max-width: 560px)')._setMatches(true);
     clock.frames();
-    report(strip, screen, 450);
-    assert.equal(ownBar(screen), false, 'a stacked screen that fits');
     report(strip, screen, 4000);
-    assert.equal(ownBar(screen), true, 'a stacked screen folded');
+    assert.equal(ownBar(screen), false, 'a strip\'s screen past the cap, on a phone');
+    assert.equal(blockOf(screen).classList.contains('stage-folded'), false, 'which never folds it');
   });
 });
 
 /** The stage's own word for whether the board draws it whole: no vertical
  * scrollbar of its own (src/render.mjs applyWhole). */
 const keepsOwnBar = frame => frame.contentDocument.documentElement.style.overflowY !== 'hidden';
-
-check('stage sizing: a strip\'s screen told it is drawn whole in the viewer is told it no longer is when the window narrows to the phone\'s stack before its first report, since no report has come to fit its stacked box (falsify: drop the tellStageFit call from the narrow window\'s change listener)', () => {
-  const strip = loadBoard(renderBoardPage(createBoard({
-    title: 'stage sizing: strip',
-    blocks: [{ kind: 'strip', title: 'Pictures', shots: [{ title: 'One', after: { kind: 'html', html: '<p>one</p>' } }] }, { kind: 'markdown', text: 'After.' }],
-  })));
-  const screen = strip.querySelector('.strip-shot .html-stage');
-  screen.loadSrcdoc();
-  withFrameClock((clock) => {
-    assert.equal(keepsOwnBar(screen), false, 'setup failure: in the viewer the screen is told it is drawn whole at ready');
-    assert.ok(!(screen.__cbStageContentH > 0), 'setup failure: the screen has reported no height');
-    strip.defaultView.matchMedia('(max-width: 560px)')._setMatches(true);
-    clock.frames();
-    assert.equal(keepsOwnBar(screen), true, 'stacked with no report, its box is the placeholder, and the screen keeps its own scrollbar');
-  });
-});
 
 check('stage sizing: a stage opened at the 30,000px limit over a taller mock keeps its own scrollbar, since the limit hides the rest of the mock (falsify: drop STAGE_FRAME_EDGE from markStageScrolls\'s comparison)', () => {
   const { document, top } = placements('<p>a mock</p>');
@@ -817,55 +808,37 @@ check('stage sizing: a stage told it fits is told again when its frame loads a n
 const FOLDED_BAR_BOTTOM = 600 + 6 + 28;
 
 /** Where the board's bottom chrome stands in a window `innerHeight` tall: the
- * sticky send bar stuck to the window's bottom edge, the questions-left pill
- * floating over it, the round pager's dock fixed just above the edge. */
+ * sticky send bar stuck to the window's bottom edge, the pill inside it. */
 function bottomChromeTops(innerHeight) {
-  return { sendBar: innerHeight - 77, pill: innerHeight - 123, dock: innerHeight - 70 };
+  return { sendBar: innerHeight - 77 };
 }
 
 /** Declares that chrome the way a browser would measure it. One the page is
- * not `showing` has no box, as 'display: none' leaves it; the pill sits inside
- * the send bar and has a box only while it also carries 'visible', the one
- * class that turns its display on. */
+ * not `showing` has no box, as 'display: none' leaves it. */
 function declareBottomChrome(document, innerHeight, showing) {
   const tops = bottomChromeTops(innerHeight);
   const none = rectAt(0, 0);
-  const pill = document.querySelector('.questions-left-pill');
-  const pillBox = rectAt(tops.pill, 34);
   const withSendBar = showing.includes('send bar');
   document.querySelector('.send-bar').getBoundingClientRect = withSendBar ? rectAt(tops.sendBar, 77) : none;
-  document.querySelector('.round-pager-dock').getBoundingClientRect = showing.includes('dock') ? rectAt(tops.dock, 54) : none;
-  pill.getBoundingClientRect = () => (withSendBar && pill.classList.contains('visible') ? pillBox() : none());
   return tops;
 }
 
 /** Show less, pressed on an opened stage over a board 5000px down. The
  * stand-in lays nothing out, so where the frame's top stands once its box is
  * back at 600px, and where the bar and the bottom chrome stand with it, is
- * declared, the way a browser would measure it. `pill` is the questions-left
- * pill at the press: 'showing'; 'hidden by the rail', as the round's closing
- * rail on screen leaves it with a question still open; or 'none left', the
- * round's one question answered. `frameTop` may be a function of the page's
+ * declared, the way a browser would measure it. `frameTop` may be a function of the page's
  * --head-clear. Returns the board scrolls the press asked for, with that
  * clearance and the frame top it declared. */
-function pressShowLess({ innerHeight, frameTop: declared, showing = ['send bar', 'dock'], pill = 'showing' }) {
+function pressShowLess({ innerHeight, frameTop: declared, showing = ['send bar'] }) {
   const { document, top: frame } = placements('<body data-standin-scroll-height="4000"><p>a tall mock</p></body>');
   const clear = headClear(document);
   const frameTop = typeof declared === 'function' ? declared(clear) : declared;
-  const pillEl = document.querySelector('.questions-left-pill');
   let scrolls;
   withFrameClock((clock) => {
     frame.loadSrcdoc();
     clock.frames();
     toggleOf(frame).dispatchEvent(new StandInEvent('click'));
     assert.equal(blockOf(frame).classList.contains('stage-opened'), true, 'setup failure: Show full height opens a 4000px mock');
-    if (pill === 'none left') {
-      document.querySelector('.round-open .question-block .choice-single').dispatchEvent(new StandInEvent('click'));
-    }
-    assert.equal(pillEl.classList.contains('visible'), pill !== 'none left',
-      'setup failure: the pill shows exactly while the round has a question left');
-    if (pill === 'hidden by the rail') pillEl.classList.remove('visible');
-    const pillShown = pillEl.classList.contains('visible');
     frame.getBoundingClientRect = rectAt(frameTop, 600);
     toggleOf(frame).getBoundingClientRect = rectAt(frameTop + FOLDED_BAR_BOTTOM - 28, 28);
     declareBottomChrome(document, innerHeight, showing);
@@ -877,14 +850,12 @@ function pressShowLess({ innerHeight, frameTop: declared, showing = ['send bar',
     assert.equal(frame.style.height, '600px', 'setup failure: Show less folds the stage back to the cap');
     assert.equal(toggleOf(frame).scrollIntoViewCallCount, 0,
       'the bar itself is never scrolled to, which is what left it at the window\'s top edge, under the header');
-    assert.equal(pillEl.classList.contains('visible'), pillShown, 'measuring the pill leaves it shown or hidden as the page had it');
   });
   return { scrolls, clear, frameTop };
 }
 
 check('stage sizing: Show less keeps the folded stage in view: in a window that shows the folded frame and its bar together, a frame whose top the fold left above --head-clear (above the window, or under the sticky header) is brought down to it by one board scroll, rounded down, and a top already clear with its bar in sight leaves the board still (falsify: put the bar\'s scrollIntoView back in toggleStageFold; or drop the top test in keepFoldedStageInView and a clear stage moves)', () => {
-  // A 900px window, the send bar, the pill and the dock all showing: the bar
-  // under a frame standing at the clearance ends above all three.
+  // A 900px window: the bar under a frame standing at the clearance ends above the send bar.
   const rows = [
     { frameTop: -1450, board: clear => [[{ top: 5000 - 1450 - clear }]], what: 'above the window' },
     { frameTop: -606.3, board: clear => [[{ top: Math.floor(5000 - 606.3 - clear) }]], what: 'above the window, on a fraction of a pixel' },
@@ -894,35 +865,29 @@ check('stage sizing: Show less keeps the folded stage in view: in a window that 
   ];
   for (const row of rows) {
     const { scrolls, clear, frameTop } = pressShowLess({ innerHeight: 900, frameTop: row.frameTop });
-    assert.ok(Math.max(frameTop, clear) + FOLDED_BAR_BOTTOM <= bottomChromeTops(900).pill,
+    assert.ok(Math.max(frameTop, clear) + FOLDED_BAR_BOTTOM <= bottomChromeTops(900).sendBar,
       'setup failure: this window does not show the folded frame and its bar together');
     assert.deepEqual(scrolls, row.board(clear),
       `folded frame top ${frameTop}px down the window (${row.what}): the board moves only when the frame's top is above --head-clear (${clear}px), once, bringing that top down to it`);
   }
 });
 
-check('stage sizing: Show less keeps the bar the reader pressed in sight before the folded frame\'s top: in a window too short for both, one board scroll lands the bar\'s bottom on the top edge of the highest bottom chrome showing (the send bar, the questions-left pill, the pager dock; none: the window\'s bottom), rounded up, the frame\'s top left above --head-clear; the pill\'s place counts whenever the round has a question left, shown or not; a bar the chrome covers under a clear top comes up to that edge (falsify: drop the bar branch in keepFoldedStageInView and every row lands the frame\'s top at --head-clear or stays still; drop the pill\'s lift in boardFloor and the hidden-pill row lands the frame\'s top at --head-clear, its bar where the pill comes back; round the bar\'s landing down in scrollBoardSo and the fraction row leaves 0.6px of it under the dock)', () => {
+check('stage sizing: Show less keeps the bar the reader pressed in sight before the folded frame\'s top: in a window too short for both, one board scroll lands the bar\'s bottom on the top edge of the bottom chrome showing (the send bar; none: the window\'s bottom), rounded up, the frame\'s top left above --head-clear; the pill\'s place counts whenever the round has a question left, shown or not; a bar the chrome covers under a clear top comes up to that edge (falsify: drop the bar branch in keepFoldedStageInView and every row lands the frame\'s top at --head-clear or stays still; drop the pill\'s lift in boardFloor and the hidden-pill row lands the frame\'s top at --head-clear, its bar where the pill comes back; round the bar\'s landing down in scrollBoardSo and the fraction row leaves 0.6px of it under the send bar)', () => {
   const rows = [
-    { innerHeight: 813, frameTop: -1450, pill: 'showing', bar: tops => tops.pill, short: true,
-      what: 'the pill showing: the bar stops above it' },
-    { innerHeight: 813, frameTop: -1450, pill: 'hidden by the rail', bar: tops => tops.pill, short: true,
-      what: 'the pill hidden at the press, a question still open: the move can bring it back, so its place is kept clear' },
-    { innerHeight: 813, frameTop: -1450, pill: 'none left', frame: true,
-      what: 'no question left, so no pill: the window shows both and the frame\'s top lands at the clearance' },
-    { innerHeight: 700, frameTop: -1450, pill: 'none left', bar: tops => tops.sendBar, short: true,
+    { innerHeight: 813, frameTop: -1450, frame: true,
+      what: 'the window shows both, a question left or not, and the frame\'s top lands at the clearance' },
+    { innerHeight: 700, frameTop: -1450, bar: tops => tops.sendBar, short: true,
       what: 'the send bar' },
-    { innerHeight: 700, frameTop: -1450, showing: ['dock'], bar: tops => tops.dock, short: true,
-      what: 'a sent round or an archive, no send bar: the pager dock' },
-    { innerHeight: 700, frameTop: -1450.4, showing: ['dock'], bar: tops => tops.dock, short: true,
-      what: 'on a fraction of a pixel: rounded up, so no fraction of the bar lands under the dock' },
+    { innerHeight: 700, frameTop: -1450.4, bar: tops => tops.sendBar, short: true,
+      what: 'on a fraction of a pixel: rounded up, so no fraction of the bar lands under the send bar' },
     { innerHeight: 700, frameTop: -1450, showing: [], bar: () => 700, short: true,
-      what: 'no bottom chrome showing: the window\'s own bottom edge' },
-    { innerHeight: 700, frameTop: 700 - 70 - FOLDED_BAR_BOTTOM, showing: ['dock'], still: true,
-      what: 'the bar already just above the dock, the frame\'s top above the clearance: nothing to gain' },
-    { innerHeight: 700, frameTop: 200, pill: 'none left', bar: tops => tops.sendBar, short: true,
+      what: 'a sent round or an archive, no bottom chrome showing: the window\'s own bottom edge' },
+    { innerHeight: 700, frameTop: 700 - 77 - FOLDED_BAR_BOTTOM, still: true,
+      what: 'the bar already just above the send bar, the frame\'s top above the clearance: nothing to gain' },
+    { innerHeight: 700, frameTop: 200, bar: tops => tops.sendBar, short: true,
       what: 'a clear top with its bar under the send bar: the board moves up, the frame\'s top going under the header' },
-    { innerHeight: 900, frameTop: 300, pill: 'showing', bar: tops => tops.pill,
-      what: 'a clear top with its bar under the pill, in a window tall enough: the board moves up and both show' },
+    { innerHeight: 900, frameTop: 300, bar: tops => tops.sendBar,
+      what: 'a clear top with its bar under the send bar, in a window tall enough: the board moves up and both show' },
   ];
   for (const row of rows) {
     const tops = bottomChromeTops(row.innerHeight);
@@ -951,7 +916,7 @@ check('stage sizing: a stage the server rendered opened (it holds a comment) tak
   for (const [height, box, opened] of [[4000, `${4000 + FRAME_EDGE}px`, true], [450, `${450 + FRAME_EDGE}px`, false]]) {
     const html = `<body data-standin-scroll-height="${height}"><p>a mock</p></body>`;
     const board = createBoard({
-      title: 'opened by a comment',
+      title: 'opened by a comment: ready to build',
       blocks: [
         { kind: 'html', html },
         { kind: 'question', prompt: 'Which?', widget: 'single', options: [{ label: 'A' }, { label: 'B' }], context: [{ kind: 'html', html }] },
@@ -1101,7 +1066,7 @@ check('stage sizing: a variant option clips at 600px and never folds (ablation: 
  * a stored comment, so the server renders both opened. */
 function commentedPlacements(html) {
   const board = createBoard({
-    title: 'opened by a comment',
+    title: 'opened by a comment: ready to build',
     blocks: [
       { kind: 'html', html },
       { kind: 'question', prompt: 'Which?', widget: 'single', options: [{ label: 'A' }, { label: 'B' }], context: [{ kind: 'html', html }] },
@@ -1287,203 +1252,21 @@ check('The existing element-level comment-anchor gesture into an html option\'s 
 });
 
 // =================================================================================
-// 5. The lens mounts a SECOND copy of a stage, and
-//    everything above has to hold for that copy too.
+// 5. Full size's PICK BUTTON.
 //
-//    The lens exists because a variant option's stage is inert in its card by
-//    design and a reviewer still has to be able to use the mock. It gets that by
-//    mounting the same srcdoc a second time inside a <dialog>, where no
-//    'pointer-events: none' rule reaches it -- so this section asks the two
-//    questions that mount raises: is the copy sandboxed exactly like the original
-//    (a lens frame that gained 'allow-same-origin' would re-open S1 wholesale, at
-//    the click of a control that is on EVERY stage), and does the copy have any
-//    reach into the parent that the original does not.
-//
-//    The behavioural checks in test/check-stage-lens.mjs cover the rest of the
-//    lens; these are the adversarial ones.
-// =================================================================================
-
-/** Render a one-stage board, run the client script, and open the lens on it.
- * The trailing markdown block keeps this an ORDINARY board: one html block and
- * nothing else is a page board (src/render.mjs's isPageBoard, ADR.md entry 33),
- * and a page board carries no Pull-out to open the lens with. */
-function openLensOn(mockHtml) {
-  const board = createBoard({
-    title: 'isolation: the stage lens',
-    blocks: [{ kind: 'html', html: mockHtml }, { kind: 'markdown', text: 'not a page board' }],
-  });
-  const document = loadBoard(renderBoardPage(board));
-  const inline = document.querySelector('.html-stage');
-  document.querySelector('.html-block .pull-out').dispatchEvent(new StandInEvent('click'));
-  return { board, blockId: board.blocks[0].id, document, inline, lens: document.querySelector('.stage-lens-frame') };
-}
-
-check('S1: the lens frame is sandboxed identically to the inline stage -- same attribute, and still no allow-same-origin', () => {
-  const { inline, lens } = openLensOn('<div class="mock"><button>Send</button></div>');
-  assert.ok(lens, 'setup failure: the Pull-out did not mount a lens frame');
-  const sandbox = lens.getAttribute('sandbox');
-  assert.equal(sandbox, inline.getAttribute('sandbox'),
-    'the lens frame\'s sandbox must be byte-identical to the inline stage\'s -- it is copied off that frame, never re-spelled');
-  assert.ok(!String(sandbox).includes('allow-same-origin'),
-    `the lens frame must never carry allow-same-origin, got ${JSON.stringify(sandbox)}`);
-  assert.ok(String(sandbox).includes('allow-scripts'),
-    'and must still run script, or the mock in the lens is a picture rather than a stage');
-});
-
-check('S1: with no sandbox attribute to copy, the lens refuses to open at all rather than mounting an unsandboxed copy', () => {
-  // Fail closed. The attribute is copied off a live element, so this asks what
-  // happens if that element ever stops carrying one -- a future edit to
-  // renderHtmlBlock, or anything in the document that strips it. Mounting
-  // agent-authored srcdoc with no sandbox at all is same-origin script execution
-  // in the daemon's own origin, i.e. S1 with the fix removed; opening nothing is
-  // a visibly broken control, which is the direction to fail in.
-  const board = createBoard({
-    title: 'isolation: the lens fails closed',
-    // Two blocks, so this is an ordinary board with a Pull-out -- see
-    // openLensOn above.
-    blocks: [{ kind: 'html', html: '<div class="mock"><button>Send</button></div>' }, { kind: 'markdown', text: 'not a page board' }],
-  });
-  const document = loadBoard(renderBoardPage(board));
-  document.querySelector('.html-stage').removeAttribute('sandbox');
-  document.querySelector('.html-block .pull-out').dispatchEvent(new StandInEvent('click'));
-  assert.equal(document.querySelectorAll('.stage-lens').length, 0,
-    'the lens must not even be built when there is no sandbox attribute to copy onto its frame');
-});
-
-check('S1: a forged message from the LENS frame is inert -- the copy is not one of the page\'s wired stages, and never becomes one', () => {
-  // The identity check src/ui.mjs performs is "is event.source the contentWindow
-  // of a currently-mounted .html-stage" (findStageFrame). The lens frame is
-  // deliberately not one: it carries .stage-lens-frame and nothing else, so it is
-  // outside that walk by construction rather than by a guard someone has to
-  // remember. This forges the exact message a stage's own script can always send
-  // (cb: 'cb-stage' is a fixed public string -- QUIRKS.md "A stage-posted message
-  // is agent-authored input"), from a REAL, live, correctly-addressed lens frame.
-  const { document, blockId, inline, lens } = openLensOn('<div class="mock"><button>Send</button></div>');
-  enableCommentMode(document);
-  inline.loadSrcdoc();
-  lens.loadSrcdoc();
-  const form = document.getElementById('comment-form-' + blockId);
-  const payload = { cb: 'cb-stage', type: 'click', ref: '1.1', tag: 'BUTTON', text: 'Send' };
-
-  // Asserted separately from the message below, and measured rather than
-  // assumed: giving the lens frame the '.html-stage' class as well leaves the
-  // message assertion GREEN, because the listener's next step (closest
-  // '.html-block', which a frame inside the dialog does not have) drops it too.
-  // Two guards that stop the same demo -- QUIRKS.md's own warning -- so the one
-  // this check is named for gets its own assertion rather than riding on the
-  // other's coattails.
-  assert.equal(document.querySelectorAll('.html-stage').length, 1,
-    'the lens frame must not join qsa(\'.html-stage\') -- that walk\'s whole premise is that each frame it finds is one block\'s inline stage');
-
-  document.defaultView.dispatchEvent({ type: 'message', data: payload, origin: 'null', source: lens.contentWindow });
-  assert.equal(form.classList.contains('open'), false,
-    'a message from the lens frame must be dropped at the identity check, even with the opaque origin and a well-formed payload');
-
-  // The same payload from the INLINE stage does open the form -- so the check
-  // above proves the SENDER was rejected, not that the message was malformed.
-  document.defaultView.dispatchEvent({ type: 'message', data: payload, origin: 'null', source: inline.contentWindow });
-  assert.equal(form.classList.contains('open'), true,
-    'setup failure: the same payload from the block\'s own stage must still be accepted');
-});
-
-check('S1: a real click inside the lens frame\'s own document is inert too -- the copy is never told comment mode is on, so its agent has no gesture to report', () => {
-  const { document, blockId, inline, lens } = openLensOn('<div class="mock"><button>Send</button></div>');
-  enableCommentMode(document);
-  inline.loadSrcdoc();
-  lens.loadSrcdoc();
-  const form = document.getElementById('comment-form-' + blockId);
-
-  // The lens frame's agent announced 'ready' when its script ran; the parent
-  // dropped it (not a .html-stage), and the one 'mode' message the copy is sent
-  // says comment mode is off (the next check), so the agent's own
-  // `if (!commentMode) return` gate keeps it silent. Two independent reasons the
-  // same click is inert, which is the point: the mount is a viewer.
-  lens.contentDocument.querySelector('button').dispatchEvent(new StandInEvent('click'));
-  assert.equal(form.classList.contains('open'), false, 'a click inside the lens copy must not mint an anchor');
-
-  // ... while the same click in the inline stage still does.
-  inline.contentDocument.querySelector('button').dispatchEvent(new StandInEvent('click'));
-  assert.equal(form.classList.contains('open'), true, 'setup failure: the inline stage\'s own gesture must be unaffected');
-});
-
-check('S1: the lens copy is sent the board\'s theme and nothing else -- one mode message when it loads, comment mode off and no sent refs, while the block\'s own stage is told comment mode is on and which element is sent; a theme change sends the open copy the same shape again, and a closed lens\'s copy nothing (falsify: build the lens post from commentMode and sentDomRefsForBlock, as handleStageReady does)', () => {
-  // The mock keeps everything its window is sent, which is all a real mock could
-  // observe of the parent: the stand-in delivers a parent post to the stage
-  // window's own 'message' listeners.
-  const HEARS = '<script>window.__heard = []; window.addEventListener("message", function (e) { window.__heard.push(e.data); });</script>';
-  const board = createBoard({
-    title: 'isolation: what the lens copy is sent',
-    blocks: [{ kind: 'html', html: '<div class="mock"><button>Send</button></div>' + HEARS }, { kind: 'markdown', text: 'not a page board' }],
-  });
-  const blockId = board.blocks[0].id;
-
-  // A sent comment on the mock's button, so the block's own stage has a sent ref
-  // to be told: learn the ref from a real in-stage click, then send it.
-  const probeDoc = loadBoard(renderBoardPage(board));
-  enableCommentMode(probeDoc);
-  const probeFrame = probeDoc.querySelector('.html-stage');
-  probeFrame.loadSrcdoc();
-  probeFrame.contentDocument.querySelector('button').dispatchEvent(new StandInEvent('click'));
-  const ref = probeDoc.getElementById('comment-form-' + blockId).getAttribute('data-anchor-ref');
-  assert.ok(ref, 'setup failure: no ref minted by a real in-stage click');
-  applySubmit(board, {
-    action: 'send',
-    answers: [],
-    comments: [{ blockId, anchor: { kind: 'dom', ref, hint: 'Send' }, text: 'already sent' }],
-  }, 1);
-
-  const document = loadBoard(renderBoardPage(board), { theme: true, finish: true });
-  document.querySelector('.html-block .pull-out').dispatchEvent(new StandInEvent('click'));
-  enableCommentMode(document);
-  const inline = document.querySelector('.html-stage');
-  const lens = document.querySelector('.stage-lens-frame');
-  assert.ok(lens, 'setup failure: the Pull-out did not mount a lens frame');
-  inline.loadSrcdoc();
-  lens.loadSrcdoc();
-  const told = theme => ({ cb: 'cb-stage', type: 'mode', commentMode: false, sentRefs: [], theme });
-
-  // The control: the same board state reaches the block's own stage as comment
-  // mode on and one sent ref, so a lens post built the same way would carry both.
-  assert.deepEqual(inline.contentWindow.__heard.filter(m => m && m.type === 'mode'),
-    [{ cb: 'cb-stage', type: 'mode', commentMode: true, sentRefs: [ref], sentTimes: [], theme: 'dark' }],
-    'setup failure: the block\'s own stage must be told comment mode is on and which element is sent');
-  const heard = lens.contentWindow.__heard;
-  assert.deepEqual(heard, [told('dark')],
-    'the lens copy must be sent exactly one message when it loads: the theme, with comment mode off and no sent refs');
-
-  clickThemeToggle(document); // System -> Light, with the lens open
-  assert.deepEqual(heard, [told('dark'), told('light')],
-    'a theme change must send the open copy one more message of the same shape, and nothing besides');
-
-  document.dispatchEvent(new StandInEvent('keydown', { key: 'Escape' }));
-  assert.equal(document.querySelector('.stage-lens').hasAttribute('open'), false, 'setup failure: the lens did not close');
-  clickThemeToggle(document); // Light -> Dark, with the lens closed
-  assert.equal(heard.length, 2, 'a closed lens\'s copy must be sent nothing');
-});
-
-// =================================================================================
-// 5b. The lens's PICK CONTROL.
-//
-//     ADR.md 22: the recommendation was a view-only lens and the decision went the
-//     other way, so this is the one place in the product where a control that
-//     records an answer shares a screen with agent-authored content that is, in
-//     the lens, live and scriptable. The terms the overrule was accepted on include
-//     an adversarial one -- so these checks are attacks, not descriptions, and each
-//     names the MECHANISM that defeats it rather than asserting the outcome and
-//     stopping there.
-//
-//     The stage's own reach is unchanged by any of this: it is still inert inside
-//     its card (shown above), still has no message that records a pick, and
-//     in the lens it gains pointer input over its OWN document and nothing else.
+//     A stage standing alone, a variant option's included, opens at full size
+//     where it stands (src/full-size.mjs): the same frame, now live to the
+//     pointer, on one screen with a control that records an answer (ADR.md 22). So
+//     these checks are attacks, and each names the MECHANISM that defeats it.
+//     The stage's own reach is unchanged: it still has no message that records a
+//     pick, and gains pointer input over its OWN document and nothing else.
 // =================================================================================
 
 /** A variants board with two html options and a standalone stage below them, run
- * through the real client script. One document, so "a variant lens has a pick
- * control, a standalone lens has none" can be asked of the SAME reused dialog --
- * which is also what pins the teardown that empties it. */
+ * through the real client script. */
 function pickBoard(mocks = ['<div class="mock"><button>A</button></div>', '<div class="mock"><button>B</button></div>'], labels = ['Card A', 'Card B']) {
   const board = createBoard({
-    title: 'isolation: the lens pick control',
+    title: 'isolation: the pick button: ready to build',
     blocks: [
       {
         kind: 'question', prompt: 'Which mockup?', widget: 'choose-between-rendered-variants',
@@ -1502,9 +1285,9 @@ function pullOutOn(section) {
   return btn;
 }
 
-function lensPick(document) { return document.querySelector('.stage-lens .lens-pick'); }
+const fullPick = document => document.querySelector('.fs-bar [data-fs="pick"]');
 
-check('Activating the Pull-out on a variant option opens the lens and does not select that option', () => {
+check('Activating the Pull-out on a variant option opens it at full size and does not select that option', () => {
   // INHERITED, not newly built: the card's own click handler already stands
   // down for a click landing on any nested <button> ("a click landing on
   // interactive chrome nested inside this option's OWN rendered block keeps its
@@ -1518,67 +1301,39 @@ check('Activating the Pull-out on a variant option opens the lens and does not s
   const cards = document.querySelectorAll('.choice-variant');
   pullOutOn(cards[0]);
 
-  assert.equal(document.querySelector('.stage-lens').hasAttribute('open'), true, 'setup failure: the Pull-out did not open the lens');
+  assert.ok(cards[0].querySelector('.fs-on'), 'setup failure: the Pull-out did not open it');
   assert.equal(cards[0].classList.contains('selected'), false,
-    'opening a variant option in the lens must not pick it -- looking at a mock full size is not choosing it');
+    'opening a variant option must not pick it -- looking at a mock full size is not choosing it');
   assert.equal(cards[1].classList.contains('selected'), false, 'and must not pick any other option either');
 });
 
-check('A lens opened from a variant option carries a pick control naming that option; one opened from a standalone stage carries none', () => {
-  const board = pickBoard();
-  const standaloneId = board.blocks[1].id;
-  const document = loadBoard(renderBoardPage(board));
-  const cards = document.querySelectorAll('.choice-variant');
-
-  pullOutOn(cards[1]);
-  const pick = lensPick(document);
-  assert.ok(pick, 'a lens opened from a variant option must carry a pick control');
-  assert.match(pick.textContent, /Card B/, `the control must name the option it will pick, got ${JSON.stringify(pick.textContent)}`);
-  assert.ok(!pick.textContent.includes('Card A'), 'and must not name any other option');
-  assert.equal(pick.disabled, false, 'and must be live on a current round outside comment mode');
-
-  // Same dialog, reused: the standalone open must not inherit the control the
-  // variant open left behind. This is the case a lens built once and filled per
-  // open gets wrong if teardown forgets to empty the slot.
+check('A click beside the mock at full size, still inside its option\'s card, picks nothing', () => {
+  const document = loadBoard(renderBoardPage(pickBoard()));
+  const card = document.querySelector('.choice-variant');
+  pullOutOn(card);
+  card.querySelector('.html-block').dispatchEvent(new StandInEvent('click', { bubbles: true }));
+  assert.equal(card.classList.contains('selected'), false);
   document.dispatchEvent(new StandInEvent('keydown', { key: 'Escape' }));
-  const standalone = document.querySelector(`.html-block[data-block-id="${standaloneId}"]`);
-  assert.ok(standalone, 'setup failure: no standalone html block rendered');
-  pullOutOn(standalone);
-  assert.equal(document.querySelector('.stage-lens').hasAttribute('open'), true, 'setup failure: the standalone lens did not open');
-  assert.equal(lensPick(document), null,
-    'a lens opened from a standalone stage must carry no pick control -- there is no option to pick');
+  card.querySelector('.html-block').dispatchEvent(new StandInEvent('click', { bubbles: true }));
+  assert.equal(card.classList.contains('selected'), true, 'control: back on the page the card picks');
 });
 
-check('The pick control is page chrome in the PARENT document, outside the framed stage, and the stage has no way to cover it', () => {
+check('Full size names the option its Pick stands for, outside the frame and clear of it; a stage that is no option has none', () => {
   const board = pickBoard();
   const document = loadBoard(renderBoardPage(board));
-  pullOutOn(document.querySelectorAll('.choice-variant')[0]);
-  const pick = lensPick(document);
-  const frame = document.querySelector('.stage-lens-frame');
-  const body = document.querySelector('.stage-lens-body');
-
-  // Placement, structurally: in the bar, and NOT inside the element that holds
-  // the frame. A control rendered inside the frame would be inside a document
-  // the agent wrote; one inside the body could be overlapped by a taller stage.
-  assert.ok(pick.closest('.lens-bar'), 'the pick control must live in the lens bar');
-  assert.equal(pick.closest('.stage-lens-body'), null, 'never inside the element that frames the stage');
-  assert.equal(pick.closest('.stage-lens-frame'), null, 'and never inside the frame itself');
-  assert.equal(frame.closest('.lens-bar'), null, 'and the frame must not be inside the bar either');
-  assert.notEqual(document.querySelector('.stage-lens .lens-bar'), null, 'setup failure: no bar');
-
-  // Occlusion, against the REAL stylesheet (test/dom-stand-in.mjs's cascade
-  // resolver): the only way flow content could end up drawn over the bar is by
-  // leaving normal flow. Neither the body nor the frame is positioned or given
-  // a stacking context, and the stage -- a cross-origin iframe -- paints only
-  // inside its own box, so "outside the frame" is structural rather than a
-  // z-order that could be lost. Ablation: give .stage-lens-frame
-  // 'position: absolute' and this fails.
-  for (const [name, el] of [['.stage-lens-body', body], ['.stage-lens-frame', frame]]) {
-    assert.equal(resolveComputedProperty(styles, el, true, 'position'), '',
-      `${name} must stay in normal flow -- positioning it is how the stage would get a chance to cover the pick control`);
-    assert.equal(resolveComputedProperty(styles, el, true, 'z-index'), '',
-      `${name} must not open a stacking context of its own`);
+  const cards = document.querySelectorAll('.choice-variant');
+  pullOutOn(cards[1]);
+  assert.equal(fullPick(document).textContent.trim(), 'Pick Card B');
+  assert.deepEqual([fullPick(document).hidden, fullPick(document).disabled], [false, false]);
+  assert.equal(fullPick(document).closest('.fs-on'), null, 'never inside what holds the stage');
+  // A frame paints only inside its own box, and nothing takes it out of the box the bar
+  // stands over.
+  for (const prop of ['position', 'z-index']) {
+    assert.equal(resolveComputedProperty(styles, cards[1].querySelector('.html-stage'), true, prop), '', `the frame must stay in normal flow: ${prop}`);
   }
+  document.dispatchEvent(new StandInEvent('keydown', { key: 'Escape' }));
+  pullOutOn(document.querySelector(`.html-block[data-block-id="${board.blocks[1].id}"]`));
+  assert.equal(fullPick(document).hidden, true);
 });
 
 check('An option label is agent-authored content and reaches the control as TEXT -- markup in a label can never become an element in this document', () => {
@@ -1591,21 +1346,21 @@ check('An option label is agent-authored content and reaches the control as TEXT
   const board = pickBoard(['<div class="mock"><button>A</button></div>'], [label]);
   const document = loadBoard(renderBoardPage(board));
   pullOutOn(document.querySelector('.choice-variant'));
-  const pick = lensPick(document);
+  const said = fullPick(document).querySelector('span');
 
-  assert.ok(pick.textContent.includes(label), 'the label must reach the control verbatim, as its text');
-  assert.deepEqual(pick.childNodes.filter(n => n.nodeType === 1), [],
+  assert.equal(said.textContent, 'Pick ' + label.replace(/\s+/g, ' '), 'the label must reach the control verbatim, as its text');
+  assert.deepEqual(said.childNodes.filter(n => n.nodeType === 1), [],
     'and must produce no elements at all inside the control -- a parsed label is a script injection');
   assert.equal(globalThis.__pwned, undefined, 'nothing in a label may ever execute');
 });
 
-check('(adversarial): a hostile mock in the lens cannot reach, press or forge its way to the pick control -- only draw a fake one inside its own box', () => {
-  // Every attempt a mock can actually make, made for real from inside the lens
+check('(adversarial): a hostile mock at full size cannot reach, press or forge its way to the pick control -- only draw a fake one inside its own box', () => {
+  // Every attempt a mock can actually make, made for real from inside the
   // frame's live document, with what stops each named on the assertion.
   const hostile = '<div class="mock"><button id="fake">Pick Card A</button></div><script>'
     + 'window.__report = { sawParentDocument: false, clickedRealPick: false, reachedTop: false };'
     + 'try { if (typeof window.parent.document !== "undefined") window.__report.sawParentDocument = true; } catch (e) {}'
-    + 'try { window.parent.document.querySelector(".lens-pick").click(); window.__report.clickedRealPick = true; } catch (e) {}'
+    + 'try { window.parent.document.querySelector(".fs-pick").click(); window.__report.clickedRealPick = true; } catch (e) {}'
     + 'try { if (window.top && window.top.document) window.__report.reachedTop = true; } catch (e) {}'
     // The two message shapes a pick could plausibly travel on. Both are forged
     // from a real, live frame with the opaque origin the parent requires -- the
@@ -1617,8 +1372,8 @@ check('(adversarial): a hostile mock in the lens cannot reach, press or forge it
   const document = loadBoard(renderBoardPage(board));
   const cards = document.querySelectorAll('.choice-variant');
   pullOutOn(cards[0]);
-  const frame = document.querySelector('.stage-lens-frame');
-  frame.loadSrcdoc(); // runs the hostile script inside the lens copy, for real
+  const frame = cards[0].querySelector('.html-stage');
+  frame.loadSrcdoc(); // runs the hostile script, for real
 
   const report = frame.contentWindow.__report;
   assert.ok(report, 'setup failure: the hostile script never ran -- fix the fixture, not the claim');
@@ -1629,7 +1384,7 @@ check('(adversarial): a hostile mock in the lens cannot reach, press or forge it
   assert.equal(cards[0].classList.contains('selected'), false,
     'and neither forged message records a pick: there is no message type on this channel that selects an option');
 
-  // Its own live pointer input, which in the lens it genuinely has
+  // Its own live pointer input, which at full size it genuinely has
   // -- on its own fake chrome, which is all a click inside a frame can ever
   // reach. This is ADR 22's accepted residual risk: the fake button can be
   // DRAWN, and pressing it does nothing.
@@ -1640,17 +1395,14 @@ check('(adversarial): a hostile mock in the lens cannot reach, press or forge it
 
   // The real control is still exactly where it was, and still works -- the
   // attacks are refused, not answered by disabling the feature.
-  const pick = lensPick(document);
+  const pick = fullPick(document);
   assert.ok(pick, 'the real control must still be there after all of that');
   pick.dispatchEvent(new StandInEvent('click'));
   assert.equal(cards[0].classList.contains('selected'), true, 'and a real press on it must still record the pick');
 });
 
 check('(adversarial): a forged pick-shaped message from the INLINE stage records nothing either -- the channel has no handler for one, wherever it comes from', () => {
-  // The lens copy is not in the '.html-stage' walk at all (section 5 above), so
-  // the harder version of this attack is the message coming from the frame the
-  // parent DOES recognise: correct opaque origin, correct live source, a block
-  // this page really rendered.
+  // Correct opaque origin, correct live source, a block this page really rendered.
   const board = pickBoard();
   const document = loadBoard(renderBoardPage(board));
   const cards = document.querySelectorAll('.choice-variant');
@@ -1700,7 +1452,7 @@ check('Every html-stage srcdoc -- a standalone stage, each variant option\'s, a 
       selector: '.choice-variant .html-stage',
       mocks: ['<div class="mock">A</div>', '<div class="mock">B</div>'],
       board: createBoard({
-        title: 'gutter: variant option stage',
+        title: 'gutter: variant option stage: ready to build',
         blocks: [{
           kind: 'question', prompt: 'Which mockup?', widget: 'choose-between-rendered-variants',
           options: [
@@ -1715,7 +1467,7 @@ check('Every html-stage srcdoc -- a standalone stage, each variant option\'s, a 
       selector: '.compare-side .html-stage',
       mocks: ['<div class="mock">new</div>'],
       board: createBoard({
-        title: 'gutter: compare side stage',
+        title: 'gutter: compare side stage: ready to build',
         blocks: [{
           kind: 'compare',
           left: { label: 'Old', block: { kind: 'markdown', markdown: 'old copy' } },
@@ -1872,29 +1624,31 @@ check('every live message type (a real post()/postToStage() call site) has an en
   assert.deepEqual(missing, [], `undocumented live message type(s): ${missing.join(', ')}`);
 });
 
-check('the fifteen live types are exactly ready/hover/click/link/positions/height/scroll/modal/mermaid/scrollBy/mode/locate/band/diagrams/fit', () => {
+check('the eighteen live types are exactly ready/hover/click/link/positions/parts/key/height/scroll/modal/mermaid/scrollBy/mode/locate/band/diagrams/fit/kit', () => {
   // Pinned by hand once, so a type silently renamed (not just added) is also
   // caught: the check above only ever notices ADDITIONS relative to the
   // comment, never a live type and its comment entry drifting to two
   // different names in lockstep.
   //
-  // 'mermaid'/'diagrams' are the newest pair: a diagram-bearing stage asking
+  // 'mermaid'/'diagrams' are a pair: a diagram-bearing stage asking
   // this page to draw its figures, and the page answering with the SVGs. The
   // stage half is sent from the engine facade src/render.mjs prepends to such a
   // stage's srcdoc, through the same `post({ type: ... })` shape the agent
   // script uses -- which is exactly what keeps it visible to the extractor
   // above rather than being a send this drift check cannot see.
   //
-  // 'link' is the newest, and it is stage-to-parent only: a link the reviewer
+  // 'link' is stage-to-parent only: a link the reviewer
   // clicked inside the frame, handed over because the frame itself can neither
   // navigate (the page CSP refuses it) nor open a tab (no 'allow-popups').
   // There is deliberately no answer type -- what the board does with an
   // address is the board's decision, and the stage is never told (ADR 113).
   // An in-page anchor the frame cannot scroll to itself rides the same type
   // ('top' in place of 'url'), so the board scrolling to it added no type.
+  // 'parts' and 'key' are what a stage says of its own page and of the reader's keys;
+  // the board answers neither, and test/check-kit.mjs holds what it drops.
   const live = liveMessageTypes(renderSrcText, uiSrcText);
   assert.deepEqual([...live].sort(),
-    ['band', 'click', 'diagrams', 'fit', 'height', 'hover', 'link', 'locate', 'mermaid', 'modal', 'mode', 'positions', 'ready', 'scroll', 'scrollBy'].sort());
+    ['band', 'click', 'diagrams', 'fit', 'height', 'hover', 'key', 'kit', 'link', 'locate', 'mermaid', 'modal', 'mode', 'parts', 'positions', 'ready', 'scroll', 'scrollBy'].sort());
   // The deleted 'select' type (ADR.md entry 78) is absent from the live set
   // above, and PROTOCOL.md must not grow a table row for it either: the
   // "There is no `select` message" passage names it only in prose, and a row
@@ -2250,6 +2004,7 @@ const OUTBOUND_MOCK ='<a id="out" href="https://example.com/a?x=1">out</a>'
 check('criterion 2: an http/https link opens a new tab with no opener at once, and every other scheme opens and navigates nothing', () => {
   const { document, frame } = mountStage(linkBoard(OUTBOUND_MOCK, false));
   const stageDoc = frame.contentDocument;
+  frame.focus(); // as a press on a link in it leaves the page
   const opens = stubWindowOpen(document);
   const chromeBefore = document.body.children.length;
 
@@ -2293,6 +2048,7 @@ check('criterion 3: the sandbox stays allow-scripts alone, and the parent takes 
     'no sandbox attribute in src/render.mjs may name anything but allow-scripts -- \'allow-popups\' is exactly the alternative the board opening the tab itself exists so none of them needs');
 
   const { document, frame } = mountStage(linkBoard(OUTBOUND_MOCK, false));
+  frame.focus();
   const opens = stubWindowOpen(document);
   const stageWindow = frame.contentWindow;
   const good = { cb: 'cb-stage', type: 'link', url: 'https://example.com/ok' };
@@ -2345,6 +2101,21 @@ check('criterion 3: the sandbox stays allow-scripts alone, and the parent takes 
   document.defaultView.dispatchEvent({ type: 'message', data: good, origin: 'null', source: stageWindow });
   assert.equal(opens.length, 2, 'a genuine open request must still work after a batch of hostile ones');
   assert.equal(opens[1][0], 'https://example.com/ok');
+});
+
+check('a stage opens an address only while the reader is in it: one that asks after a press elsewhere on the page opens nothing', () => {
+  const { document, frame } = mountStage(linkBoard(OUTBOUND_MOCK, false));
+  const opens = stubWindowOpen(document);
+  const ask = () => document.defaultView.dispatchEvent({
+    type: 'message', data: { cb: 'cb-stage', type: 'link', url: 'https://example.com/ok' }, origin: 'null', source: frame.contentWindow,
+  });
+  ask();
+  document.querySelector('button#theme-toggle').focus();
+  ask();
+  assert.deepEqual(opens, []);
+  frame.focus();
+  ask();
+  assert.deepEqual(opens.map(([url]) => url), ['https://example.com/ok']);
 });
 
 // --- 7. A stage's own full-size view --------------------------------------------

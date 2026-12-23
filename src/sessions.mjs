@@ -1,21 +1,20 @@
 // The sessions a watcher reports, held in memory: every agent session running on this Mac
 // that no mission launched (a tab the PM started by hand, a background job), so the
-// Missions view can show it as a tab card beside the missions (ADR 131).
+// home views can count and show it beside the missions (ADR 131).
 //
 // The board never finds a session itself. A watcher outside it (for Claude Code, one that
 // reads Claude's own session list) posts a full snapshot to `POST /api/sessions` every
 // `intervalMs`, and each snapshot replaces the last whole. That keeps the board
 // agent-neutral, as the missions ledger is: nothing here reads an agent's folder or knows
 // which agent a session runs, and any agent's watcher could post the same shape. The same
-// snapshot tells the missions a bound session still runs (`listed()`, ADR 36): ids, pids
-// and process starts only, never a name.
+// snapshot tells the missions a bound session still runs (`listed()`, ADR 36), and whether it
+// works: ids, pids, process starts, kind, status and what still runs, never a name.
 //
 // Nothing here reaches disk. A session's `name` is its first prompt and may carry case
 // content, and a blocked job's `reason` may too, so both live only in this process: never
 // in the store, a board record, a missions record, a log line or a notification, and gone
 // when the session leaves a snapshot or the daemon restarts. A refusal names the field and
-// the entry's index, never a value. A tab's orders (Stop and comment from its card) are
-// held the same way and go with their session.
+// the entry's index, never a value.
 //
 // A watcher that stops posting reads down once two intervals pass with no snapshot,
 // counted from the last one or from this list's creation (the daemon's start) when none
@@ -27,10 +26,9 @@
 // listed session matches both. A pid alone never matches: a pid the OS reuses has another
 // start time, so it never inherits a round or revives a card.
 
-import { randomBytes } from 'node:crypto';
-import { CARD_ORDER_KINDS, handStartedListed, isUtcIso, roundWantsAnswer, sameStart, sessionsMovedOn } from './missions.mjs';
-import { questionBlocks } from './badge.mjs';
-import { folderName } from './indexpage.mjs';
+import { handStartedListed, isUtcIso, sameStart, sessionsMovedOn } from './missions.mjs';
+import { owedRounds, questionBlocks } from './badge.mjs';
+import { folderName } from './boards-list.mjs';
 
 /** The interval assumed before any snapshot names one: a fresh daemon reads the watcher
  * down two of these after its start when nothing has posted. */
@@ -48,17 +46,15 @@ export const MAX_NAME_CHARS = 200;
 export const MAX_REASON_CHARS = 300;
 
 const MAX_PATH_CHARS = 4096;
-const MAX_TEXT_BYTES = 4096;
-const MAX_ORDERS = 50;
 
 export const SESSION_KINDS = ['interactive', 'bg'];
 export const SESSION_STATUSES = ['busy', 'idle', 'blocked'];
 export const BLOCKED_ON = ['usage-limit', 'browser-sign-in', 'question'];
 export const ENDED_TAB_MS = 24 * 60 * 60 * 1000;
-const SESSION_FIELDS = ['id', 'pid', 'procStart', 'kind', 'jobId', 'cwd', 'login', 'name', 'status', 'reason', 'blockedOn', 'lastActiveAt'];
+const SESSION_FIELDS = ['id', 'pid', 'procStart', 'kind', 'jobId', 'cwd', 'login', 'name', 'status', 'reason', 'blockedOn', 'lastActiveAt', 'running'];
+const RUNNING_FIELDS = ['agents', 'commands'];
 
-/** A session id rides in `/api/session/:id/...`, so it is held to a path-safe pattern, as a
- * board id and a mission key are. Claude's are UUIDs. */
+/** A session id is held to a path-safe pattern, as a board id and a mission key are. Claude's are UUIDs. */
 export const SAFE_SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 const SAFE_JOB_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
@@ -88,6 +84,20 @@ function optionalString(value, what, maxChars, { cut = false } = {}) {
   if (value.length <= maxChars) return value;
   if (cut) return value.slice(0, maxChars);
   throw refuse(`${what} is over ${maxChars} characters`);
+}
+
+/** What a session started that still runs, `{ agents, commands }`, or null for a count of
+ * nothing, as for a watcher that sends none. */
+function validateRunning(value, what) {
+  if (value === undefined || value === null) return null;
+  if (!isObject(value)) throw refuse(`${what} must be an object or null`);
+  for (const k of Object.keys(value)) {
+    if (!RUNNING_FIELDS.includes(k)) throw refuse(`${what} has an unknown field`);
+  }
+  for (const k of RUNNING_FIELDS) {
+    if (!Number.isSafeInteger(value[k]) || value[k] < 0) throw refuse(`${what}.${k} must be an integer of 0 or more`);
+  }
+  return value.agents || value.commands ? { agents: value.agents, commands: value.commands } : null;
 }
 
 function validateEntry(entry, i) {
@@ -130,6 +140,7 @@ function validateEntry(entry, i) {
     reason: optionalString(entry.reason, `${what}.reason`, MAX_REASON_CHARS, { cut: true }),
     blockedOn,
     lastActiveAt,
+    running: validateRunning(entry.running, `${what}.running`),
   };
 }
 
@@ -203,7 +214,7 @@ export function bindBoardSession(board, ref, id) {
 
 /** The in-memory list, one per daemon (per request handler, as everything else there).
  * `now` is its clock. `onChange` runs when what a reader sees moved: the sessions a
- * snapshot lists, an order, or the watcher going down; never for a snapshot that repeats
+ * snapshot lists, or the watcher going down; never for a snapshot that repeats
  * the last one.
  *
  * `version` moves with every such change, for the missions cache's fingerprint. */
@@ -212,7 +223,6 @@ export function createSessionList({ now = Date.now, onChange = () => {} } = {}) 
   let lastAt = null;
   let intervalMs = DEFAULT_INTERVAL_MS;
   let sessions = [];
-  let orders = new Map(); // session id -> [order]
   let firstListed = new Map(); // `listKey` -> when a snapshot first listed it (ms)
   let version = 0;
   let timer = null;
@@ -232,7 +242,6 @@ export function createSessionList({ now = Date.now, onChange = () => {} } = {}) 
     if (isUp() || downPublished) return;
     downPublished = true;
     sessions = [];
-    orders = new Map();
     firstListed = new Map();
     lastPrint = '[]';
     changed();
@@ -253,18 +262,10 @@ export function createSessionList({ now = Date.now, onChange = () => {} } = {}) 
     return sessions;
   }
 
-  function find(id) {
-    if (typeof id !== 'string' || !SAFE_SESSION_ID.test(id)) throw refuse('no such session', 404);
-    const s = live().find(e => e.id === id);
-    if (!s) throw refuse('no such session', 404);
-    return s;
-  }
-
   return {
     get version() { return version; },
 
-    /** Replaces the list with a validated snapshot; a session still listed keeps its orders.
-     * Answers `{ sessions, watcher }`, `sessions` being the count. */
+    /** Replaces the list with a validated snapshot. Answers `{ sessions, watcher }`, `sessions` being the count. */
     replace(body) {
       const snapshot = validateSnapshot(body);
       const wasUp = isUp();
@@ -273,13 +274,9 @@ export function createSessionList({ now = Date.now, onChange = () => {} } = {}) 
       intervalMs = snapshot.intervalMs;
       sessions = snapshot.sessions;
       firstListed = new Map(sessions.map(s => [listKey(s), firstListed.get(listKey(s)) ?? lastAt]));
-      const kept = new Map();
-      for (const s of sessions) if (orders.has(s.id)) kept.set(s.id, orders.get(s.id));
-      const dropped = kept.size !== orders.size;
-      orders = kept;
       arm();
       const print = JSON.stringify(sessions);
-      if (print !== lastPrint || !wasUp || dropped) {
+      if (print !== lastPrint || !wasUp) {
         lastPrint = print;
         changed();
       }
@@ -292,22 +289,23 @@ export function createSessionList({ now = Date.now, onChange = () => {} } = {}) 
       return { up: isUp(), lastAt: lastAt === null ? null : iso(lastAt) };
     },
 
-    /** The listed sessions, each with its orders; none while the watcher reads down. */
+    /** The listed sessions, each with `listedSince`, when a snapshot first listed it in its
+     * process; none while the watcher reads down. */
     entries() {
-      return live().map(s => ({ ...s, orders: (orders.get(s.id) || []).map(o => ({ ...o })) }));
+      return live().map(s => ({ ...s, listedSince: iso(firstListed.get(listKey(s)) ?? lastAt) }));
     },
 
     /** The latest snapshot as the missions read a bound session's liveness from it
      * (src/missions.mjs `missionView`, ADR 36) and a PM's tab from a background session
      * (`liveCounts`, ADR 149) and whether it works (`sessionBusy`): `{ at, sessions: [{ id,
-     * pid, procStart, kind, status, since }] }`, `at` the snapshot's time and `since` when a snapshot first listed that
-     * session in that process, both in ms; null while the watcher reads down, or before its
+     * pid, procStart, kind, status, since, running? }] }`, `at` the snapshot's time and `since` when a snapshot first listed that
+     * session in that process, both in ms, `running` only on a session with something running; null while the watcher reads down, or before its
      * first snapshot since the daemon started. */
     listed() {
       if (!isUp() || lastAt === null) return null;
       return {
         at: lastAt,
-        sessions: sessions.map(s => ({ id: s.id, pid: s.pid, procStart: s.procStart, kind: s.kind, status: s.status, since:firstListed.get(listKey(s)) ?? lastAt })),
+        sessions: sessions.map(s => ({ id: s.id, pid: s.pid, procStart: s.procStart, kind: s.kind, status: s.status, since: firstListed.get(listKey(s)) ?? lastAt, ...(s.running ? { running: s.running } : {}) })),
       };
     },
 
@@ -315,41 +313,6 @@ export function createSessionList({ now = Date.now, onChange = () => {} } = {}) 
     matchId(pid, procStart) {
       const hits = live().filter(s => s.pid === pid && sameStart(s.procStart, procStart));
       return hits.length === 1 ? hits[0].id : null;
-    },
-
-    /** `POST /api/session/:id/order`: a stop or comment from the tab's card, as a mission's
-     * card orders (src/missions.mjs `addOrder`). A comment needs its text. Answers it. */
-    addOrder(id, body) {
-      if (!isObject(body)) throw refuse('the body must be an object');
-      for (const k of Object.keys(body)) {
-        if (k !== 'kind' && k !== 'text') throw refuse('the body has an unknown field');
-      }
-      if (!CARD_ORDER_KINDS.includes(body.kind)) throw refuse(`kind must be one of ${CARD_ORDER_KINDS.join(', ')}`);
-      let text;
-      if (body.text !== undefined) {
-        if (typeof body.text !== 'string') throw refuse('text must be a string');
-        if (Buffer.byteLength(body.text, 'utf8') > MAX_TEXT_BYTES) throw refuse(`text is over ${MAX_TEXT_BYTES} bytes`);
-        text = body.text;
-      }
-      if (body.kind === 'comment' && !(text && text.trim())) throw refuse('a comment order needs its text');
-      const s = find(id);
-      const order = { id: `o_${randomBytes(8).toString('hex')}`, kind: body.kind, ...(text !== undefined ? { text } : {}), at: iso(now()) };
-      orders.set(s.id, [...(orders.get(s.id) || []), order].slice(-MAX_ORDERS));
-      changed();
-      return { ...order };
-    },
-
-    /** `POST /api/session/:id/order/:oid/ack`: marks the order relayed, once; a repeat keeps
-     * the first `relayedAt`. Answers the order. */
-    ackOrder(id, oid) {
-      const s = find(id);
-      const order = (orders.get(s.id) || []).find(o => o.id === oid);
-      if (!order) throw refuse('no such order', 404);
-      if (!order.relayedAt) {
-        order.relayedAt = iso(now());
-        changed();
-      }
-      return { ...order };
     },
 
     close() {
@@ -383,12 +346,11 @@ function missionSessions(missions, { home, now }) {
   return { ids, pids };
 }
 
-/** What a tab card needs of one board, or null for a board no session posted: its id, the
- * session it holds (`bindBoardSession`), the mission it belongs to, and the rounds still
- * waiting on the PM (src/missions.mjs `roundWantsAnswer`), every one of them: a mission's
- * own needs-you reads that rule on each session's newest round and on a round a hand-over
- * reopened (ADR 134, 155). It reads nothing off the clock, so it holds for as long as the board's
- * file does: src/missions-cache.mjs keeps one per file and re-reads only a file that
+/** What a hand-started session's entry needs of one board, or null for a board no session posted: its id, the
+ * session it holds (`bindBoardSession`), the mission it belongs to, and the rounds owed an
+ * answer, oldest first, by the rule a mission's own needs-you reads (src/badge.mjs
+ * `owedRounds`, ADR 134, 155). It reads nothing off the clock, so it holds for as long as the
+ * board's file does: src/missions-cache.mjs keeps one per file and re-reads only a file that
  * moved. */
 export function boardLink(board) {
   const bs = board && board.session;
@@ -398,7 +360,7 @@ export function boardLink(board) {
     id: board.id,
     session: { pid: bs.pid ?? null, procStart: bs.procStart ?? null, id: bs.id ?? null },
     mission: board.mission ?? null,
-    open: (board.rounds || []).filter(r => roundWantsAnswer(r, questions)).map(r => r.n),
+    open: owedRounds({ board, questions }).map(r => r.n).reverse(),
   };
 }
 
@@ -422,7 +384,7 @@ export function commandOf(name) {
   return m ? m[1] : null;
 }
 
-/** The tab cards for `sessions` (the list's `entries()`): every listed session but a
+/** The hand-started sessions among `sessions` (the list's `entries()`): every listed session but a
  * mission's. A session is a mission's when a mission record holds or held it, by its id,
  * its pid, or its job id being a held id's first 8 characters (a background job's id is
  * its session's short form); or when it posted a board that belongs to a mission holding
@@ -431,21 +393,29 @@ export function commandOf(name) {
  * Nor is a blocked background job with no process a tab once it is tied to a mission and
  * every mission it is tied to has moved on from it (src/missions.mjs `sessionsMovedOn`:
  * released, or another session holds it), tied by its id or its job id as above, its
- * session having left that mission or not: a job left behind asks for nothing (ADR 147). `missions` are the stored
+ * session having left that mission or not: a job left behind asks for nothing (ADR 147). Nor
+ * is one still for `ENDED_TAB_MS`, whatever it is blocked on or tied to (ADR 147), counted
+ * from its `lastActiveAt`, or from its `listedSince` when its watcher sends none. `missions` are the stored
  * records, every one, retired or not; `boards` are `boardLink`s of every board in the
  * store; `home` is the store a hand-started work's rounds are read from. A card reads:
  *
- *  - needs-you: a round still waiting on the PM sits on a board this session posted that
+ *  - ended: a blocked job with no process, tied to no mission, with no `blockedOn` and a
+ *    `lastActiveAt`;
+ *  - needs-you: a round owed an answer (`owedRounds`) sits on a board this session posted that
  *    belongs to no mission (a mission's round is its own card's), or the session is a
  *    blocked job;
- *  - working: busy;
+ *  - working: busy, or idle with agents or commands of its own still running;
  *  - waiting: idle, with `yourTurn`.
+ *
+ * `running` is what an idle session left running, null on one busy or blocked.
  *
  * A board links to the listed session with the id it recorded; with no id recorded, or an
  * id no listed session has (resumed in place under a new one), to the one with its pid and
  * process start together. `rounds` are `{ board, round }`; the caller adds each one's
- * `url`, which takes the request's host. */
-export function deriveTabs({ sessions, missions = [], boards = [], now = Date.now(), home }) {
+ * `url`, which takes the request's host. `stillAsks`, an array, is given the same for each job
+ * that needed the PM until it had been still a day and so is no card: a round needs the PM
+ * until it is answered, so it stands alone on On you (src/topbar.mjs `onPm`). */
+export function deriveTabs({ sessions, missions = [], boards = [], now = Date.now(), home, stillAsks = [] }) {
   const links = boards.filter(Boolean);
   const ownerOf = bs => (bs.id != null && sessions.find(s => s.id === bs.id)) || sessions.find(s => sameProcess(s, bs)) || null;
   const held = missionSessions(missions, { home, now });
@@ -465,22 +435,22 @@ export function deriveTabs({ sessions, missions = [], boards = [], now = Date.no
     .map(s => [s, [...movedOn.keys()].map(m => [m, tiesOf(s, m)]).filter(([, ids]) => ids.length > 0)]));
   const leftBehind = s => ties.get(s)?.length > 0 && ties.get(s).every(([m, ids]) => ids.every(id => movedOn.get(m).includes(id)));
   const endedAt = s => (ties.get(s)?.length === 0 && s.blockedOn == null && s.lastActiveAt != null ? Date.parse(s.lastActiveAt) : null);
-  const gone = s => {
-    const at = endedAt(s);
-    return at !== null && now >= at + ENDED_TAB_MS;
-  };
-  const tabs = sessions.filter(s => !isMissions(s) && !leftBehind(s) && !gone(s));
-  const rounds = new Map(tabs.map(t => [t.id, []]));
+  const still = s => ties.has(s) && now - Date.parse(s.lastActiveAt ?? s.listedSince) >= ENDED_TAB_MS;
+  const own = sessions.filter(s => !isMissions(s) && !leftBehind(s));
+  const tabs = own.filter(s => !still(s));
+  const rounds = new Map(own.map(t => [t.id, []]));
   for (const link of links) {
     if (link.mission != null) continue;
     const owner = ownerOf(link.session);
     if (!owner || !rounds.has(owner.id)) continue;
     for (const n of link.open) rounds.get(owner.id).push({ board: link.id, round: n });
   }
+  stillAsks.push(...own.filter(s => still(s) && endedAt(s) === null).flatMap(s => rounds.get(s.id)));
   return tabs.map(t => {
     const linked = rounds.get(t.id);
     const ended = endedAt(t);
-    const state = ended !== null ? 'ended' : linked.length > 0 || t.status === 'blocked' ? 'needs-you' : t.status === 'busy' ? 'working' : 'waiting';
+    const running = t.status === 'idle' ? t.running ?? null : null;
+    const state = ended !== null ? 'ended' : linked.length > 0 || t.status === 'blocked' ? 'needs-you' : t.status === 'busy' || running ? 'working' : 'waiting';
     return {
       id: t.id,
       kind: t.kind,
@@ -495,9 +465,9 @@ export function deriveTabs({ sessions, missions = [], boards = [], now = Date.no
       reason: t.status === 'blocked' ? t.reason : null,
       blockedOn: t.blockedOn,
       lastActiveAt: t.lastActiveAt,
+      running,
       leavesAt: ended !== null ? iso(ended + ENDED_TAB_MS) : null,
       rounds: linked,
-      orders: t.orders || [],
     };
   });
 }

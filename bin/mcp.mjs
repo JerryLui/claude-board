@@ -36,6 +36,7 @@ import { HANDOFF_TOKEN_RE, recoveryCommand, shellQuote, DEFAULT_PORT, DEFAULT_WA
 import { MAX_DRAINED_BYTES, postTooLargeMessage } from '../src/post-limit.mjs';
 import { processStartUtc } from '../src/proc-start.mjs';
 import { STATUS_TONES } from '../src/card-status.mjs';
+import { PAGE_NAMES } from '../src/round-name.mjs';
 
 // CLAUDE_BOARD_HOME/CLAUDE_BOARD_PORT are PROTOCOL.md's; the rest are additive env
 // vars documented in PROTOCOL.md "MCP surface", never repurposing an existing name.
@@ -142,7 +143,7 @@ function postCwd() {
 }
 
 // The agent session this shim runs under, carried on every board post so the daemon links
-// the board's open round to that session's tab card (ADR 131). Claude Code spawns the shim
+// the board's open round to that session's entry on Flow (ADR 131). Claude Code spawns the shim
 // directly, so the parent process is the `claude` process itself. Its start is read once,
 // on the first post, as `TZ=UTC ps -o lstart=` prints it in the C locale, the reading the
 // session watcher matches on. A start that cannot be read sends no `session` at all, never
@@ -714,7 +715,7 @@ const ASK_TOOL = {
   inputSchema: {
     type: 'object',
     properties: {
-      title: { type: 'string', description: 'Board / round title shown in the tab and round pager.' },
+      title: { type: 'string', description: 'Board / round title shown in the tab and the outline.' },
       blocks: {
         type: 'array',
         description:
@@ -725,6 +726,14 @@ const ASK_TOOL = {
         items: {
           type: 'object',
           properties: {
+            page: {
+              type: 'string',
+              enum: [...PAGE_NAMES],
+              description:
+                'Names the whole round this post makes: "go" for a go page, the plan the reviewer signs off before a build, or ' +
+                '"landing" for a landing, the finished work before its merge. On a top-level block, the first by custom; one ' +
+                'name per post, and left out on any other round.',
+            },
             title: { type: 'string', description: 'The card\'s title line, plain text, 1 to 200 characters.' },
             status: {
               type: 'object',
@@ -736,6 +745,12 @@ const ASK_TOOL = {
               required: ['label', 'tone'],
             },
             summary: { type: 'string', description: 'A short summary under the title, markdown, 1 to 600 characters.' },
+            today: {
+              type: 'object',
+              description:
+                'On a question only: how the thing asked about looks now, an html block, { source: { path } } or { html }. The page ' +
+                'shows it beside the options\' pictures under the name Today; it is never an option, and it takes comments.',
+            },
             details: { type: 'string', description: 'Markdown folded closed under the card, opened on a click.' },
             detailsLabel: { type: 'string', description: 'The details fold\'s label, 1 to 60 characters, only with details; default "Details".' },
             shots: {
@@ -825,7 +840,7 @@ const READ_TOOL = {
 };
 
 /** The third tool: the missions ledger (src/missions.mjs), one record per piece of work.
- * Any agent writes its own work's status here and the missions page and the Master Chief
+ * Any agent writes its own work's status here and Flow and the Master Chief
  * read the same records. `relay` sits here rather than on `ask` because it is the Master
  * Chief's write onto ANOTHER session's board, answering that session's round on the PM's
  * words.
@@ -1502,7 +1517,7 @@ async function askTool(args, session, { sendProgress, cancelled }) {
   // exactly as it always has.
   //
   // A background session opens none at all: nobody is sitting at it, and the daemon's
-  // notification and the missions page are how its board reaches the PM.
+  // notification and Flow are how its board reaches the PM.
   if (isFirstBoard && !posted.suppressed && !BACKGROUND) await openAuthorizedTab(posted.boardId, url);
 
   // A round with nothing awaited on it (see `isAwaited` above) has nothing a human

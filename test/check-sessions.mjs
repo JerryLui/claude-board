@@ -5,7 +5,7 @@
 // test/check-http.mjs's.
 
 import assert from 'node:assert/strict';
-import { createBoard } from '../src/board.mjs';
+import { addRound, createBoard } from '../src/board.mjs';
 import { sessionsMovedOn } from '../src/missions.mjs';
 import { boardLink, createSessionList, deriveTabs, DEFAULT_INTERVAL_MS, ENDED_TAB_MS, MAX_SESSIONS, MAX_NAME_CHARS } from '../src/sessions.mjs';
 import { check, runMain } from './support.mjs';
@@ -75,7 +75,7 @@ async function main() {
     }
   });
 
-  await check('listed() answers the latest snapshot\'s time and each session\'s id, process, kind and status with when a snapshot first listed it so, a /clear or a resume listed afresh; null before any snapshot and while the watcher reads down', () => {
+  await check('listed() answers the latest snapshot\'s time and each session\'s id, process, kind, status and what it left running with when a snapshot first listed it so, a /clear or a resume listed afresh; null before any snapshot and while the watcher reads down', () => {
     const { clock, list } = rig();
     const first = session();
     try {
@@ -83,15 +83,16 @@ async function main() {
       list.replace({ intervalMs: 5_000, sessions: [first] });
       clock.t = T0 + 4_000;
       const cleared = session({ id: 'a1b2c3d4-0000-4000-8000-000000000002' });
-      const resumed = session({ id: 'a1b2c3d4-0000-4000-8000-000000000003', pid: 4343, kind: 'bg', status: 'busy' });
-      list.replace({ intervalMs: 5_000, sessions: [first, resumed] });
+      const resumed = session({ id: 'a1b2c3d4-0000-4000-8000-000000000003', pid: 4343, kind: 'bg', status: 'busy', running: { agents: 2, commands: 1 } });
+      list.replace({ intervalMs: 5_000, sessions: [{ ...first, running: { agents: 0, commands: 0 } }, resumed] });
+      assert.deepEqual(list.listed().sessions.map(s => s.running), [undefined, { agents: 2, commands: 1 }], 'a count of nothing is none');
       clock.t = T0 + 8_000;
       list.replace({ intervalMs: 5_000, sessions: [cleared, { ...resumed, pid: 4444, procStart: '2026-10-29T12:00:07Z' }] });
       assert.deepEqual(list.listed(), {
         at: T0 + 8_000,
         sessions: [
           { id: cleared.id, pid: 4242, procStart: first.procStart, kind: 'interactive', status: 'idle', since: T0 + 8_000 },
-          { id: resumed.id, pid: 4444, procStart: '2026-10-29T12:00:07Z', kind: 'bg', status: 'busy', since: T0 + 8_000 },
+          { id: resumed.id, pid: 4444, procStart: '2026-10-29T12:00:07Z', kind: 'bg', status: 'busy', since: T0 + 8_000, running: { agents: 2, commands: 1 } },
         ],
       });
       list.replace({ intervalMs: 5_000, sessions: [cleared] });
@@ -121,6 +122,9 @@ async function main() {
         ['an unknown blockedOn', { intervalMs: 30_000, sessions: [session({ status: 'blocked', blockedOn: CANARY })] }],
         ['a blockedOn on a session that is not blocked', { intervalMs: 30_000, sessions: [session({ blockedOn: 'usage-limit', name: CANARY })] }],
         ['a lastActiveAt with an offset, not UTC', { intervalMs: 30_000, sessions: [session({ lastActiveAt: '2026-10-29T13:10:15+02:00', name: CANARY })] }],
+        ['a running that is no object', { intervalMs: 30_000, sessions: [session({ running: CANARY })] }],
+        ['a running with an unknown field', { intervalMs: 30_000, sessions: [session({ running: { agents: 1, commands: 0, names: CANARY } })] }],
+        ['a running count that is no whole number of 0 or more', { intervalMs: 30_000, sessions: [session({ running: { agents: -1, commands: 0 }, name: CANARY })] }],
         ['a repeated id', { intervalMs: 30_000, sessions: [session({ name: CANARY }), session({ pid: 4343 })] }],
         ['an interval under a second', { intervalMs: 999, sessions: [] }],
         ['too many sessions', { intervalMs: 30_000, sessions: Array.from({ length: MAX_SESSIONS + 1 }, (_, i) => session({ id: `s${i}`, name: CANARY })) }],
@@ -176,20 +180,23 @@ async function main() {
     }
   });
 
-  await check('a tab reads working when busy, waiting with your turn when idle, needs-you with its reason when blocked, and its command is its name\'s leading /word', () => {
+  await check('a tab reads working when busy or idle with agents or commands of its own running, waiting with your turn when idle, needs-you with its reason when blocked whatever still runs, and its command is its name\'s leading /word', () => {
     const tabs = deriveTabs({
       sessions: [
         session({ id: 'busy', status: 'busy', name: 'fix the flaky test' }),
         session({ id: 'idle', status: 'idle', name: '  /house:pr open it' }),
-        session({ id: 'blocked', pid: null, procStart: null, kind: 'bg', jobId: 'bc01dc2a', status: 'blocked', reason: 'need you at browser', name: null }),
+        session({ id: 'blocked', pid: null, procStart: null, kind: 'bg', jobId: 'bc01dc2a', status: 'blocked', reason: 'need you at browser', name: null, running: { agents: 1, commands: 0 } }),
         session({ id: 'busy-reason', status: 'busy', reason: 'stale' }),
+        session({ id: 'agents', status: 'idle', running: { agents: 2, commands: 0 } }),
       ],
     });
+    assert.deepEqual(tabs.map(t => t.running), [null, null, null, null, { agents: 2, commands: 0 }]);
     assert.deepEqual(tabs.map(t => [t.id, t.state, t.yourTurn, t.reason, t.command, t.folder]), [
       ['busy', 'working', false, null, null, 'repo-a'],
       ['idle', 'waiting', true, null, '/house:pr', 'repo-a'],
       ['blocked', 'needs-you', false, 'need you at browser', null, 'repo-a'],
       ['busy-reason', 'working', false, null, '/grill', 'repo-a'],
+      ['agents', 'working', false, null, '/grill', 'repo-a'],
     ]);
   });
 
@@ -224,6 +231,21 @@ async function main() {
       ['answered', 'waiting', []],
       ['resumed-new', 'needs-you', [{ board: resumedBoard.id, round: 1 }]],
     ]);
+  });
+
+  await check('a session is on the PM by its newest round on a board and by one a hand-over reopened, never by an older question it has asked past', () => {
+    const tab = session({ id: 'asks-on', pid: 1101 });
+    for (const [what, statuses, reopened, want] of [
+      ['two older questions left open', ['open', 'open', 'open'], [], ['needs-you', [3]]],
+      ['the newest one answered', ['open', 'open', 'sent'], [], ['waiting', []]],
+      ['an older one reopened', ['open', 'open', 'open'], [1], ['needs-you', [1, 3]]],
+    ]) {
+      const board = questionBoard({ pid: 1101, procStart: tab.procStart, id: 'asks-on' });
+      for (const title of ['again', 'once more']) addRound(board, { title, blocks: [{ kind: 'question', prompt: 'Go now?', widget: 'single', options: [{ label: 'Yes' }] }] });
+      board.rounds.forEach((r, i) => Object.assign(r, { status: statuses[i], ...(reopened.includes(r.n) ? { reopenedAt: r.postedAt } : {}) }));
+      const [{ state, rounds }] = deriveTabs({ sessions: [tab], boards: [boardLink(board)] });
+      assert.deepEqual([state, rounds.map(r => r.round)], want, what);
+    }
   });
 
   await check('a session a mission holds or held is no tab: its bound id or pid, the id or pid its last launch ended, a job id that is the bound id\'s first 8 characters, or a poster of a mission\'s board; a hand-started work\'s session is its one card the same way, by its id or, listed under a new id after a /clear, by its process', () => {
@@ -322,13 +344,14 @@ async function main() {
     ]);
   });
 
-  await check('a blocked job with no process tied to no mission reads ended, never needs you, and leaves 24 hours after its last activity; blocked on a usage limit, a browser sign-in or a question it holds for the PM, tied to an open mission, with its process alive, or listed with no last-activity time it reads needs you', () => {
+  await check('a blocked job with no process is no card once it has been still 24 hours, whatever it is blocked on or tied to, its open question handed on alone; one whose watcher sends no last activity has its day from the snapshot that first listed it; within its day it reads ended, or needs you when it is blocked on what the PM clears or tied to an open mission; with its process alive it stays', () => {
     const at = ms => new Date(ms).toISOString();
     const recent = at(T0 - ENDED_TAB_MS + 60_000);
     const job = (id, fields = {}) => session({ id, pid: null, procStart: null, kind: 'bg', jobId: id.slice(0, 8), status: 'blocked', reason: 'awaiting your yes', lastActiveAt: recent, ...fields });
     const asking = questionBoard({ pid: null, procStart: null, id: 'd0000001-ended' });
-    const { list } = rig();
-    list.replace({
+    const held = questionBoard({ pid: null, procStart: null, id: 'd0000008-question' });
+    const { list, clock } = rig();
+    const snapshot = {
       intervalMs: 30_000,
       sessions: [
         job('d0000001-ended'),
@@ -336,31 +359,39 @@ async function main() {
         job('d0000003-usage-limit', { blockedOn: 'usage-limit', lastActiveAt: at(T0 - 2 * ENDED_TAB_MS) }),
         job('d0000004-sign-in', { blockedOn: 'browser-sign-in' }),
         job('d0000005-tied-open'),
-        job('d0000006-live', { pid: 5800, procStart: '2026-10-29T10:00:00Z' }),
+        job('d0000006-live', { pid: 5800, procStart: '2026-10-29T10:00:00Z', lastActiveAt: at(T0 - 2 * ENDED_TAB_MS) }),
         job('d0000007-older-watcher', { lastActiveAt: undefined }),
         job('d0000008-question', { blockedOn: 'question', lastActiveAt: at(T0 - 2 * ENDED_TAB_MS) }),
+        job('d0000009-limit-today', { blockedOn: 'usage-limit' }),
+        job('d0000010-question-today', { blockedOn: 'question' }),
+        job('e0000001-tied-still', { lastActiveAt: at(T0 - ENDED_TAB_MS) }),
       ],
-    });
-    const tabs = deriveTabs({
-      now: T0,
-      sessions: list.entries(),
-      missions: [{ key: 'OPEN', state: 'waiting', session: { ended: { id: 'd0000005-tied-open' }, leftAt: recent } }],
-      boards: [boardLink(asking)],
-    });
+    };
+    list.replace(snapshot);
+    const left = id => ({ key: `OPEN-${id}`, state: 'waiting', session: { ended: { id }, leftAt: recent } });
+    const stillAsks = [];
+    const derive = more => deriveTabs({ now: clock.t, sessions: list.entries(), missions: ['d0000005-tied-open', 'e0000001-tied-still'].map(left), boards: [asking, held].map(boardLink), ...more });
+    const tabs = derive({ stillAsks });
     assert.deepEqual(tabs.map(t => [t.id, t.state, t.leavesAt]), [
       ['d0000001-ended', 'ended', at(T0 + 60_000)],
-      ['d0000003-usage-limit', 'needs-you', null],
       ['d0000004-sign-in', 'needs-you', null],
       ['d0000005-tied-open', 'needs-you', null],
       ['d0000006-live', 'needs-you', null],
       ['d0000007-older-watcher', 'needs-you', null],
-      ['d0000008-question', 'needs-you', null],
+      ['d0000009-limit-today', 'needs-you', null],
+      ['d0000010-question-today', 'needs-you', null],
     ]);
+    assert.deepEqual(stillAsks, [{ board: held.id, round: 1 }], 'the question of a job that is no card');
     assert.deepEqual(tabs.map(t => [t.id, t.blockedOn, t.lastActiveAt]).filter(([, on]) => on), [
-      ['d0000003-usage-limit', 'usage-limit', at(T0 - 2 * ENDED_TAB_MS)],
       ['d0000004-sign-in', 'browser-sign-in', recent],
-      ['d0000008-question', 'question', at(T0 - 2 * ENDED_TAB_MS)],
+      ['d0000009-limit-today', 'usage-limit', recent],
+      ['d0000010-question-today', 'question', recent],
     ]);
+    for (const [t, want] of [[T0 + ENDED_TAB_MS - 1, ['d0000006-live', 'd0000007-older-watcher']], [T0 + ENDED_TAB_MS, ['d0000006-live']]]) {
+      clock.t = t;
+      list.replace(snapshot);
+      assert.deepEqual(derive().map(tab => tab.id), want, 'listed for a day');
+    }
     list.close();
     assert.deepEqual(tabs[0].rounds, [{ board: asking.id, round: 1 }], 'an ended job keeps its round\'s link, and still never needs you');
   });

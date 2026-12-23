@@ -21,7 +21,10 @@
 
 import { readFileSync } from 'node:fs';
 import { MERMAID_NODE_SELECTOR } from './anchor.mjs';
+import { fadingEdges } from './fading-edges.mjs';
 import { TRACK_CELL, TRACK_GAP } from './track-bar.mjs';
+import { FULL_CSS } from './full-size.mjs';
+import { SHOW_CSS } from './show.mjs';
 
 /** The Inter weights the stylesheet carries. The rules ask for 400 to 700, 550 and 650
  * among them; CSS weight matching takes 550 to the 600 face and 650 to the 700 one, so
@@ -31,7 +34,7 @@ export const INTER_WEIGHTS = [400, 500, 600, 700];
 /** One '@font-face' per weight, each face's woff2 inlined as a base64 'data:' URL so a
  * page served by the daemon and a saved copy opened from disk load it the same way:
  * from the stylesheet's own bytes, with no request. */
-const interFaces = INTER_WEIGHTS.map(weight => {
+export const interFaces = INTER_WEIGHTS.map(weight => {
   const woff2 = readFileSync(new URL(`./vendor/inter/inter-latin-${weight}-normal.woff2`, import.meta.url));
   return `@font-face {
   font-family: Inter;
@@ -67,7 +70,7 @@ const DARK = {
   '--panel-3': '#1e2839',
   '--scrollbar-hover': '#2c3852',
   '--history-bg': 'rgba(19, 26, 39, 0.55)',
-  // The html stage's artboard ('.html-stage', '.stage-lens-frame'). Neutral and
+  // The html stage's artboard ('.html-stage'). Neutral and
   // per-palette, and not a page surface: a mock owns its own background, so this
   // is only ever what shows through one that paints none. Two constraints decide
   // the value and they pull opposite ways:
@@ -89,7 +92,6 @@ const DARK = {
   // this page has to render identically in whatever browser opens a file:// copy
   // of it), so they're their own tokens, tracked by hand alongside --bg.
   '--bg-fade-0': 'rgba(10, 14, 21, 0)',
-  '--bg-fade-80': 'rgba(10, 14, 21, 0.8)',
 
   '--ink': '#eaeef6',
   '--ink-2': '#b6bfd0',
@@ -142,21 +144,24 @@ const DARK = {
   // light needs a paler fill than a diff row for --good text to clear 4.5:1.
   '--good-soft': 'rgba(86, 214, 138, 0.12)',
   '--warning': '#e5b04d',
-  // The owed-round dot's hue, theme-dependent where every other "waiting on you"
-  // surface is not (ADR.md entry 66). Dark takes the accent: amber sits too close
-  // to the pager's own panel here, while the blue separates from the current
-  // page's chip. Light takes amber, named off DARK because light's own --warning
-  // is #805300 -- the brown entry 30 keeps the tab mark away from.
-  '--owed-dot': 'var(--accent)',
+  '--shade': 'rgba(4, 7, 12, 0.55)',
   '--warning-soft': 'rgba(229, 176, 77, 0.12)',
   '--warning-ink': '#f0cd8c',
   '--warning-border': 'rgba(229, 176, 77, 0.35)',
   '--warning-border-strong': 'rgba(229, 176, 77, 0.45)',
   '--warning-ring': 'rgba(229, 176, 77, 0.5)',
   '--warning-fade': 'rgba(229, 176, 77, 0)',
-  // A retired mission's tag (ADR 147): a violet no status chip uses.
-  '--retired': '#b9a8f0',
-  '--retired-border': 'rgba(185, 168, 240, 0.35)',
+  // The two pages of a mission: a go page is blue, a landing violet. The page kit
+  // (src/kit.mjs) reads them too, so a mark and the page it names never part.
+  '--go': '#62cdf2',
+  '--go-soft': 'rgba(98, 205, 242, 0.14)',
+  '--go-glow': 'rgba(98, 205, 242, 0.17)',
+  '--land': '#bba6ff',
+  '--land-soft': 'rgba(187, 166, 255, 0.15)',
+  '--land-glow': 'rgba(160, 130, 255, 0.2)',
+  // The button that answers what waits on the person, a filled amber in both themes, and its text.
+  '--ask': '#eab856',
+  '--ask-ink': '#150f02',
   '--critical': '#f0757a',
   '--critical-soft': 'rgba(240, 117, 122, 0.08)',
   '--critical-border': 'rgba(240, 117, 122, 0.25)',
@@ -197,7 +202,6 @@ const LIGHT = {
 
   // must track --bg exactly (same rgb triple) or the two fade masks show a seam
   '--bg-fade-0': 'rgba(238, 241, 247, 0)',
-  '--bg-fade-80': 'rgba(238, 241, 247, 0.8)',
 
   '--ink': '#171c2a',
   '--ink-2': '#3c4459',
@@ -252,18 +256,21 @@ const LIGHT = {
   '--diff-add-fill': 'rgba(0, 117, 48, 0.12)',
   '--good-soft': 'rgba(0, 117, 48, 0.08)',
   '--warning': '#805300',
-  // Amber, taken from DARK rather than from this palette's own --warning (ADR.md
-  // entry 66): #805300 is the brown entry 30 already rules out for the tab mark,
-  // and it reads as disabled rather than as owed. See DARK's own comment.
-  '--owed-dot': DARK['--warning'],
+  '--shade': 'rgba(4, 7, 12, 0.55)',
   '--warning-soft': 'rgba(128, 83, 0, 0.12)',
   '--warning-ink': '#7a4a00',
   '--warning-border': 'rgba(128, 83, 0, 0.35)',
   '--warning-border-strong': 'rgba(128, 83, 0, 0.45)',
   '--warning-ring': 'rgba(128, 83, 0, 0.5)',
   '--warning-fade': 'rgba(128, 83, 0, 0)',
-  '--retired': '#6941c6',
-  '--retired-border': 'rgba(105, 65, 198, 0.35)',
+  '--go': '#0b6a90',
+  '--go-soft': 'rgba(13, 111, 150, 0.12)',
+  '--go-glow': 'rgba(13, 111, 150, 0.16)',
+  '--land': '#6539c4',
+  '--land-soft': 'rgba(105, 65, 198, 0.11)',
+  '--land-glow': 'rgba(105, 65, 198, 0.15)',
+  '--ask': '#f1bb4f',
+  '--ask-ink': '#2b1d00',
   '--critical': '#b81b1b',
   '--critical-soft': 'rgba(184, 27, 27, 0.08)',
   '--critical-border': 'rgba(184, 27, 27, 0.25)',
@@ -279,6 +286,27 @@ const LIGHT = {
 // Exported so a later ticket (mermaid's themeVariables) can look the
 // active theme's colors up instead of hand-maintaining a second copy of the palette.
 export const palettes = { dark: DARK, light: LIGHT };
+
+// The dark band a go page and a landing say how it is built on (src/kit.mjs), in both themes.
+export const hoodPalette = {
+  '--bg': '#0f2440', '--ink': '#f2f7ff', '--ink-2': '#c6d5eb', '--muted': '#9ab1d0',
+  '--accent': '#9cc4ff',
+  '--go': '#7fd8f7', '--on-go': '#062030', '--go-soft': 'rgba(127, 216, 247, 0.2)',
+  '--land': '#c5b3ff', '--on-land': '#1a0f3a', '--land-soft': 'rgba(197, 179, 255, 0.2)',
+  '--band': 'rgba(255, 255, 255, 0.07)', '--tone': 'rgba(255, 255, 255, 0.12)', '--raise': '#2b3d57',
+  '--good': '#7be8a8', '--good-soft': 'rgba(123, 232, 168, 0.18)',
+  '--warning': '#ffd078', '--warning-soft': 'rgba(255, 208, 120, 0.18)',
+  '--critical': '#ffa3a5', '--critical-soft': 'rgba(255, 163, 165, 0.18)',
+  '--line': 'rgba(160, 200, 255, 0.32)', '--dash': 'rgba(160, 200, 255, 0.4)',
+  '--node': '#24456d', '--node-stop': '#33383f', '--node-line': '#7ba3d4',
+  '--go-node': '#17395c', '--land-node': '#2c3167', '--graph-ground': '#0f2440',
+};
+
+// The front page's plan: a go page's band, its accent and its changed nodes that page's own.
+export const planPalette = {
+  ...hoodPalette, '--accent': hoodPalette['--go'], '--accent-ink': hoodPalette['--on-go'], '--node-changed': hoodPalette['--go-node'],
+  '--k-node': hoodPalette['--go-node'], '--grid-line': 'rgba(160, 200, 255, 0.06)',
+};
 
 // The tab mark: a board -- two quiet rows and one emphasised row, the open
 // question. Inline as a data URI, never an asset file, for the same reason the
@@ -301,7 +329,7 @@ export const palettes = { dark: DARK, light: LIGHT };
 // hierarchy the mark carries. rx 9 rather than 8 to match the heavier bars.
 //
 // --warning is also how the product says "waiting on you" (.live-dot,
-// .rounds-left-badge, the "Waiting on you" group dot), but the pending badge in src/ui.mjs
+// .rounds-left-badge, a mission's state on Boards), but the pending badge in src/ui.mjs
 // does not spend it a second way: the tile stays this same constant amber in
 // every state, and ink mass is the signal instead of hue -- three hairline
 // rows here already read as "some ink"; a pending round replaces them with a
@@ -338,10 +366,15 @@ export const faviconLink =
  * palette swap). This is also exactly what test/check-pure.mjs's raw-literal
  * check now means by "a token block": a rule whose declarations are all custom
  * properties (plus this one `color-scheme` line). */
-const tokenBlock = (selector, palette, scheme) => `${selector} {
+export const tokenBlock = (selector, palette, scheme) => `${selector} {
   color-scheme: ${scheme};
 ${Object.entries(palette).map(([name, value]) => `  ${name}: ${value};`).join('\n')}
 }`;
+
+// Its dots are escaped too: a check reads every dot-word in the sheet as a class.
+const iconMask = shape => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${shape}</svg>`).replace(/\./g, '%2E')}")`;
+export const COPY_MASK = iconMask('<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>');
+export const COPIED_MASK = iconMask('<path d="M20 6 9 17l-5-5"/>');
 
 export const styles = `
 ${interFaces}
@@ -377,19 +410,23 @@ ${tokenBlock(':root[data-theme="light"]', LIGHT, 'light')}
   --dur: 160ms;
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
 
-  /* How far a scroll-to-anchor has to clear the sticky .board-head. Measured in
-     Chrome: the header is 81.4px at ordinary widths, so 88px leaves a small gap.
-     At 560px and under the header scrolls away and only the 44px corner buttons
-     stay, so the phone header's block lowers it to 64px. Every scroll-margin-top
-     on the page reads it (.round, whose top the pager scrolls to on every page
-     flip, and .question-block, whose top the questions-left pill scrolls to),
-     and so do src/ui.mjs's scrolls, off the root. */
+  /* How far what is scrolled to has to clear the sticky .board-head. Measured in
+     Chrome: the header is 81.4px at ordinary widths, so 88px leaves a small gap;
+     the phone header's block lowers it. The root's scroll padding reads it, and
+     so do src/ui.mjs's own scrolls, off the root. */
   --head-clear: 88px;
+  /* The same at the foot, for a page with a send bar there. The root takes both as its
+     scroll padding, so what a script, an anchor or the Tab key brings on screen lands
+     between the two bars and never under one. */
+  --foot-clear: 16px;
 }
+:root:has(> body:not(.home-page, .readonly, .page-board, .asks-page)) { --foot-clear: 92px; }
+/* a home view's bar may take two rows there: 110px */
+@media (min-width: 561px) and (max-width: 999.98px) { :root:has(> body.home-page) { --head-clear: 118px; } }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
-html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+html { scroll-behavior: smooth; scroll-padding-block: var(--head-clear) var(--foot-clear); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body {
   min-height: 100vh;
   background: var(--bg);
@@ -420,7 +457,7 @@ button:disabled { cursor: default; }
 svg { flex: none; }
 ::selection { background: var(--accent-select); }
 ::-webkit-scrollbar { width: 11px; height: 11px; }
-::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
 ::-webkit-scrollbar-thumb { background: var(--panel-3); border: 3px solid transparent; background-clip: content-box; border-radius: var(--r-pill); }
 ::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-hover); background-clip: content-box; }
 @media (prefers-reduced-motion: reduce) {
@@ -434,11 +471,9 @@ svg { flex: none; }
    lower edge flush with the page's, not a band of bare background sized for
    nothing. That is the rule wherever the bar is on screen holding the floor.
    Where it is not -- a sent round, and every archive, since body.readonly hides
-   the bar outright -- the round pager's floating dock is what the last block
-   runs under, and the reservation near '.round-pager-dock' below carves that
-   room back out. Pinned by test/check-round-end.mjs, which fails if this
-   padding grows a bottom value here and if the reservation there ever stops
-   matching the expression the Tray clears the dock with.
+   the bar outright -- the last block gets its own air at the foot (below).
+   Pinned by test/check-round-end.mjs, which fails if this
+   padding grows a bottom value here.
 
    The shell is as wide as the window, up to 2560px, the widest common display
    in CSS px; its header runs that wide. From a 1440px window the cards under
@@ -460,13 +495,12 @@ svg { flex: none; }
      contradicts it -- a hard line where the treatment has just said there is
      none. One or the other; the fade is the one that survives the scroll. */
 }
-/* A board page's strip takes a click on its controls only. Its box spans the
-   column, or the whole window over a full-page mock, around a wash or a pill
-   drawn far smaller, so a click on the rest of it goes to the page under it.
-   Stated by container: each child box holds controls, and one added to either
+/* Over a full-page mock the strip takes a click on its controls only. Its box spans the
+   window around a pill drawn far smaller, so a click on the rest of it goes to the page
+   under it. Stated by container: each child box holds controls, and one added to either
    takes clicks with no rule of its own. */
-body:not(.home-page) .board-head { pointer-events: none; }
-body:not(.home-page) .board-head > * { pointer-events: auto; }
+body.page-board .board-head { pointer-events: none; }
+body.page-board .board-head > * { pointer-events: auto; }
 .board-head-title { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
 .board-head h1 { font-size: 20px; margin: 0; font-weight: 600; letter-spacing: -0.01em; }
 .board-head .meta { color: var(--muted); font-size: 11.5px; font-family: ui-monospace, "SF Mono", Menlo, monospace; margin-top: 2px; }
@@ -537,7 +571,7 @@ body:not(.page-board) .round-meta { display: inline; }
    board's round being unawaited in particular; 'round-uncommentable' is about
    the round's own CONTENT, awaited or not; 'sent-page' is about its STATUS,
    whatever it holds and whoever is listening (src/render.mjs sets all three at
-   first paint, src/ui.mjs's refreshAwaitDisplay/refreshPager keep them true
+   first paint, src/ui.mjs's refreshAwaitDisplay/refreshPages keep them true
    afterwards -- against the clock for the first, against every round flip for
    the other two). */
 body.readonly .mode-toggle, body.page-uncommentable .mode-toggle, body.round-uncommentable .mode-toggle,
@@ -579,7 +613,7 @@ body.readonly .round-end { display: none; }
 body.readonly input, body.readonly textarea, body.readonly button.card-choice { pointer-events: none; opacity: 0.7; }
 
 /* A page already sent is read-only (ADR.md entry 42) -- the guarantee the
-   deleted history rail carried, now carried by the pager: flipping back to a
+   deleted history rail carried: flipping back to a
    sent round puts this class on <body> (src/ui.mjs's goToRound), flipping off it
    takes it away. This is the THIRD lock on a sent round, not a replacement for
    either of the two that already exist (the server renders its widgets
@@ -599,8 +633,7 @@ body.sent-page input, body.sent-page textarea, body.sent-page button.card-choice
    and matching the toggle above, which is display:none under this same class.
    The comment LIST is untouched, here as everywhere: what was already said
    stays readable on a settled round -- that is most of why anyone flips back to
-   one. The rule keys on the block button alone, never '.comment-form', which
-   the lens still hosts a copy of (.lens-form-host) for a round that is open. */
+   one. The rule keys on the block button alone. */
 body.sent-page .comment-btn { display: none; }
 
 .blocks { display: flex; flex-direction: column; gap: var(--space-6); }
@@ -609,16 +642,13 @@ body.sent-page .comment-btn { display: none; }
    every round is rendered, exactly one carries .round-current, and only that one
    is displayed. The history rail this replaced stacked a sent round above the
    open one -- which a round that fills the viewport cannot do -- so the earlier
-   pages absorb its job and .round-pager (below) is how you reach them.
+   pages absorb its job and the outline (below) is how you reach them.
 
    display:none rather than an off-screen position: nothing here is measured
-   while it is hidden (the pins and the pager's own caption are recomputed on
+   while it is hidden (the pins are recomputed on
    every flip, src/ui.mjs's goToRound), and a hidden page must not add scroll
-   height to the page that IS showing.
-
-   scroll-margin-top clears the sticky .board-head when a flip scrolls the
-   arriving page's top back under it. */
-.round { display: none; flex-direction: column; gap: var(--space-2); scroll-margin-top: var(--head-clear); }
+   height to the page that IS showing. */
+.round { display: none; flex-direction: column; gap: var(--space-2); }
 .round.round-current { display: flex; }
 /* the round's chip line: its label, and at the right end Download round
    (src/round-export.mjs), a ghost pill beside the chip */
@@ -656,7 +686,7 @@ body.page-board .head-download { display: inline-flex; }
    note under the control that was pressed, in the chrome of the note a held
    stage's Pull-out wears ('.pull-out-note'), with its still amber dot. It hangs
    from the control's right edge, over the mock, and takes no pointer. */
-.round-download, .lens-btn[data-lens="download"] { position: relative; }
+.round-download { position: relative; }
 .download-note { position: absolute; top: calc(100% + 8px); right: 0; z-index: 30; width: max-content; max-width: min(340px, 70vw);
   display: flex; align-items: center; gap: 8px; padding: 5px 10px; text-align: left; white-space: normal;
   border: 1px solid var(--warning-border-strong); border-radius: var(--r-sm); background: var(--panel);
@@ -664,7 +694,7 @@ body.page-board .head-download { display: inline-flex; }
   letter-spacing: 0; text-transform: none; pointer-events: none; cursor: default; }
 .download-note::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--warning); }
 /* a Finder-opened archive cannot read its own stylesheet back to save it */
-body.readonly .round-download, body.readonly [data-lens="download"] { display: none; }
+body.readonly .round-download, body.readonly [data-fs="download"] { display: none; }
 .round-history .block { background: var(--history-bg); box-shadow: none; }
 .round-history .md-content, .round-history .question-prompt { opacity: 0.86; }
 /* the round's own bottom -- a divider with a tag
@@ -681,7 +711,7 @@ body.readonly .round-download, body.readonly [data-lens="download"] { display: n
 
 /* A round page's card in Linear's density, at every width: 13px text, 14px by
    16px of padding, 8px corners, 8px between cards (the '.round' gap above).
-   The home page draws no '.block', so none of it reaches Missions or Boards. */
+   The home page draws no '.block', so none of it reaches Flow or Boards. */
 .block {
   position: relative;
   font-size: 13px;
@@ -726,6 +756,37 @@ body.readonly .round-download, body.readonly [data-lens="download"] { display: n
 .compare-side .card-head, .context-item .card-head, .variant-card .card-head { margin-bottom: var(--space-2); }
 .compare-side .card-title, .context-item .card-title, .variant-card .card-title { font-size: 12.5px; font-weight: 600; }
 
+/* --- a named round: a go page or a landing as one page ---
+   A round its post named (src/render.mjs's renderNamedBlock) draws no card, no frame and
+   no fold. Its blocks follow one another on the page's own background, in one column of
+   gutters, out to the window's edges until the board's own column is narrower than the
+   window: the stages carry theirs inside (src/kit.mjs, the same three widths), every
+   other block takes them here. One soft light at the top wears the page's colour. */
+.round.round-named { gap: 0; container-type: inline-size; --page-gutter: 64px; margin-inline: calc(-1 * var(--space-5)); }
+@media (min-width: 1440px) { .round.round-named { margin-inline: 0; } }
+.round-named[data-page="go"] { --page: var(--go); --page-soft: var(--go-soft); }
+.round-named[data-page="landing"] { --page: var(--land); --page-soft: var(--land-soft); }
+.round .block.bare, .round .block.bare:hover, .round .bare .block, .round .bare .block:hover { background: none; border: 0; border-radius: 0; padding: 0; box-shadow: none; }
+.block.bare .html-stage { border: 0; }
+.round .bare .strip-shot, .round .bare .compare-side { background: none; border: 0; padding: 0; box-shadow: none; }
+.html-stage[data-kit] { border: 0; border-radius: 0; background: none; color-scheme: inherit; }
+.round-named > .bare:not(.html-block, .fs-on), .round-named .bare > .comment-form, .round-named .bare > .comment-list:not(:empty) { margin: 36px var(--page-gutter); }
+@container (max-width: 1040px) { .round-named > .bare:not(.html-block, .fs-on), .round-named .bare > .comment-form, .round-named .bare > .comment-list:not(:empty) { margin-inline: 44px; } }
+@container (max-width: 719.98px) { .round-named > .bare:not(.html-block, .fs-on), .round-named .bare > .comment-form, .round-named .bare > .comment-list:not(:empty) { margin-inline: 20px; } }
+.bare > .card-head > .card-title, .bare > .question-head .card-title { font-size: 28px; line-height: 1.2; font-weight: 700; letter-spacing: -0.022em; }
+.bare > .md-content, .bare > .card-summary { font-size: 16px; color: var(--ink-2); }
+.bare > .card-details > summary { font-size: 15px; padding: 11px 18px; border-radius: 12px; background: var(--page-soft); color: var(--ink); }
+.bare > .card-details > summary:hover { color: var(--page); }
+.bare-tools { position: absolute; z-index: 2; top: 12px; right: 12px; opacity: 0; pointer-events: none; }
+.bare-tools:focus-within, body.comment-mode .bare-tools { opacity: 1; pointer-events: auto; }
+/* it stands on whatever the page draws there, the dark band included, and in the air over its words */
+.bare-tools .comment-btn { position: relative; min-height: 28px; background: var(--panel); }
+@container (max-width: 719.98px) { .bare-tools { top: 4px; } .bare-tools .comment-btn::before { content: ""; position: absolute; inset: -8px 0; } }
+.round-named .round-end .line { visibility: hidden; }
+body[data-round-page]::before { position: absolute; height: 560px; }
+body[data-round-page="go"]::before { background: radial-gradient(900px 460px at 14% -8%, var(--go-glow), transparent 72%); }
+body[data-round-page="landing"]::before { background: radial-gradient(900px 460px at 14% -8%, var(--land-glow), transparent 72%); }
+
 .md-content h1, .md-content h2, .md-content h3, .md-content h4 { font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; margin: 1.1em 0 0.5em; }
 .md-content > :first-child { margin-top: 0; }
 /* a text card ends on its padding, not on its last paragraph's margin too */
@@ -739,9 +800,26 @@ body.readonly .round-download, body.readonly [data-lens="download"] { display: n
 .md-content li::marker { color: var(--muted); }
 .md-content strong { color: var(--ink); font-weight: 600; }
 .md-content code { background: var(--panel-3); color: var(--code-ink); padding: 0.12em 0.4em; border-radius: var(--r-sm); font-size: 12.5px; }
-.md-content pre { background: var(--panel-2); border: 1px solid var(--hairline); padding: 12px 14px;
-  border-radius: var(--r-md); overflow-x: auto; font-size: 12.5px; line-height: 1.55; }
+.md-content pre { padding: 12px 14px; overflow-x: auto; font-size: 12.5px; line-height: 1.55; }
 .md-content pre code { background: none; padding: 0; font-size: inherit; }
+
+/* Code and its copy button (src/copy.mjs). The box is this wrapper's, not the '<pre>''s,
+   and the button has a column of its own beside the scroller, so a long line scrolls past
+   under neither the button nor the box's edge. */
+.code-copy { display: flex; align-items: flex-start; margin: 1em 0; background: var(--panel-2);
+  border: 1px solid var(--hairline); border-radius: var(--r-md); }
+.code-copy pre { flex: 1 1 auto; min-width: 0; margin: 0; }
+.code-block .code-copy { margin: 0; }
+.copy-btn { flex: none; width: 28px; height: 28px; margin: 7px 7px 7px 0; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid transparent; border-radius: var(--r-sm); background: none; color: var(--muted);
+  transition: border-color var(--dur) var(--ease), color var(--dur) var(--ease); }
+.copy-btn:hover { border-color: var(--hairline-2); color: var(--ink); }
+.copy-btn[data-copied="yes"] { color: var(--good); }
+.copy-btn[data-copied="no"] { color: var(--critical); }
+.copy-btn::before { content: ""; width: 14px; height: 14px; background: currentColor;
+  -webkit-mask: ${COPY_MASK} center / contain no-repeat; mask: ${COPY_MASK} center / contain no-repeat; }
+.copy-btn[data-copied="yes"]::before { -webkit-mask-image: ${COPIED_MASK}; mask-image: ${COPIED_MASK}; }
 
 /* The markdown-fence language label -- src/render.mjs's highlightFenceHtml wraps a fence in this div
  * only when 'lang' names a grammar this build vendored, never for a lang-less or
@@ -763,7 +841,7 @@ body.readonly .round-download, body.readonly [data-lens="download"] { display: n
  * pairing test/check-contrast.mjs already asserts at 4.5:1 for every body-text
  * token against every surface token -- no new token, no new contrast check. */
 .fence-lang { position: relative; }
-.fence-lang::before { content: attr(data-lang); position: absolute; top: 8px; right: 12px;
+.fence-lang::before { content: attr(data-lang); position: absolute; top: 8px; right: 44px;
   font-size: 10px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
   color: var(--muted); user-select: none; pointer-events: none; }
 
@@ -784,12 +862,8 @@ body.readonly .round-download, body.readonly [data-lens="download"] { display: n
 .md-content tr:last-child td { border-bottom: none; }
 .md-content hr { border: none; border-top: 1px solid var(--hairline); margin: 1.4em 0; }
 
-/* scroll-margin-top clears the sticky .board-head when the questions-left pill
-   scrolls a block's own top on screen (src/ui.mjs's goToQuestion), the same
-   reason .round carries it for a page flip -- see --head-clear in :root. */
 .question-block { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
-  column-gap: var(--space-5); row-gap: var(--space-3); align-items: start;
-  scroll-margin-top: var(--head-clear); }
+  column-gap: var(--space-5); row-gap: var(--space-3); align-items: start; }
 /* The head row, the note and the footer answer FOR the question, not for either
    column, so they take their own full-width rows -- a two-column question used
    to get a note box only as wide as its options while the context card beside
@@ -822,6 +896,7 @@ body.readonly .round-download, body.readonly [data-lens="download"] { display: n
    server-rendered markup. Overrides .block's own border/box-shadow (this
    section carries that class too); every other question keeps .block's
    plain hairline. */
+.round .question-block[data-unboxed].flagged, .round .question-block.bare.flagged { outline: 3px solid var(--warning-border-strong); outline-offset: 10px; }
 .question-block.flagged { border-color: var(--warning-border-strong); box-shadow: 0 0 0 3px var(--warning-soft); }
 .question-main { min-width: 0; }
 /* ONE panel (ADR.md entry 110), not one card per item: a single surface holding
@@ -852,7 +927,7 @@ body.readonly .round-download, body.readonly [data-lens="download"] { display: n
 .context-item > .md-content > :first-child { margin-top: 0; }
 .context-item > .md-content > :last-child { margin-bottom: 0; }
 /* The controls a commentable item wears in place of the kicker the panel
-   dropped -- the comment button. The way into the lens is the Pull-out in the
+   dropped -- the comment button. The way to full size is the Pull-out in the
    frame's own corner, as at the top level, never a control here. */
 .context-tools { display: flex; gap: 6px; margin-top: 6px; }
 /* A code excerpt's source label (path and line range), demoted from the card's
@@ -891,8 +966,8 @@ body.readonly .round-download, body.readonly [data-lens="download"] { display: n
    beside '.comment-btn' further down). A class of its own, and never
    '.pull-out': that class is what the readonly and sent-round disable loops
    carve out BY NAME (src/ui.mjs) and what the page-board checks count, so a
-   second control wearing it would be counted as a lens control that is not
-   there. */
+   second control wearing it would be counted as a way to full size that is
+   not there. */
 .fold-toggle { margin-top: 6px; }
 .question-prompt { font-size: 13px; font-weight: 600; line-height: 1.4; margin: 0 0 var(--space-3); }
 /* A widget that takes several picks says so, in plain words, under the prompt. */
@@ -930,9 +1005,10 @@ body.readonly .round-download, body.readonly [data-lens="download"] { display: n
 .opt-main { display: inline-flex; flex-direction: column; flex: 1; min-width: 0; }
 
 .opt-preview { display: block; margin-top: var(--space-2); max-width: 100%; border-radius: var(--r-sm); }
-.opt-preview-img { border: 1px solid var(--hairline); }
-.opt-preview-code { background: var(--panel); border: 1px solid var(--hairline); padding: 8px 10px;
-  font-size: 12px; overflow-x: auto; white-space: pre-wrap; word-break: break-word; }
+/* an option's snippet, under the option it belongs to */
+.opt-code { min-width: 0; }
+.rank-list .opt-code { flex-basis: 100%; }
+.rank-list li:has(.opt-code) { flex-wrap: wrap; }
 
 /* choose-between-rendered-variants: each option wraps a fully
    rendered block instead of living inside a <button> -- an iframe cannot nest
@@ -1159,8 +1235,7 @@ body.readonly .paste-hint { display: none; }
  * handle sets while dragging, so a capped block would otherwise be undraggable.
  * src/ui.mjs's unlockCodeCapForDrag converts the cap to a plain height, once,
  * the moment a block is confirmed to actually be capped -- see its own comment. */
-.code-block pre { background: var(--panel-2); border: 1px solid var(--hairline); border-radius: var(--r-md);
-  padding: 12px 14px; overflow: auto; margin: 0; max-height: 480px; resize: vertical; }
+.code-block pre { padding: 12px 14px; overflow: auto; margin: 0; max-height: 480px; resize: vertical; }
 /* --code-base, not --code-ink: this is specifically a highlighted code block's
  * default/uncoloured-token text colour (see DARK's own palette comment for why
  * it is a distinct token from the one .md-content's inline code still uses). */
@@ -1315,6 +1390,9 @@ body.readonly .paste-hint { display: none; }
  * scrolls back into view. The same clip applies to a mermaid or failed-html
  * layer, where no pin ever sits off-edge, so it costs nothing there. */
 .stage-wrap { position: relative; }
+.mermaid-block > .stage-wrap { padding-top: 36px; }
+/* the lens draws the diagram again over itself: one of the two is there to be read */
+.fs-on .stage-wrap:has(> .lens-stage) > pre.mermaid { visibility: hidden; }
 .pin-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .anchor-pin { position: absolute; transform: translate(-50%, -50%); pointer-events: auto;
   min-width: 20px; height: 20px; padding: 0 5px; border-radius: var(--r-pill); background: var(--accent);
@@ -1327,7 +1405,7 @@ body.readonly .paste-hint { display: none; }
 .anchor-pin.pin-pending { background: var(--panel); color: var(--accent);
   border: 1px dashed var(--accent); line-height: 18px; }
 
-/* The Pull-out (ADR.md entry 120): the one way into the lens, in the top-right
+/* The Pull-out (ADR.md entry 120): the one way to full size (src/full-size.mjs), in the top-right
    corner of every stage's and diagram's frame -- the positioned '.stage-wrap'
    above, wherever that frame sits (top level, a compare side, a question's
    context, a variant option). Always visible, never revealed on hover: nothing
@@ -1335,7 +1413,7 @@ body.readonly .paste-hint { display: none; }
    touch. It comes after the pin layer in the same wrapper, so it paints over a
    pin that lands under the corner.
    Hidden while comment mode is on, so the artifact's own top-right corner stays
-   a comment target (the lens is view-only). One rule on the body class
+   a comment target. One rule on the body class
    setCommentMode (src/ui.mjs) toggles, so turning the mode off brings it
    straight back with nothing to restore. */
 .pull-out { position: absolute; top: 8px; right: 8px; width: 28px; height: 28px; padding: 0;
@@ -1403,7 +1481,8 @@ body.comment-mode .pull-out-note { display: none; }
    so both rules below also require body.comment-mode, the same class setCommentMode
    (src/ui.mjs) toggles for every other anchoring rule. */
 ${mermaidNodeRule('body.comment-mode:not(.readonly) .mermaid-block svg g')} { cursor: pointer; }
-${mermaidNodeRule('body.comment-mode:not(.readonly) .mermaid-block svg g', ':hover')} { outline: 2px solid var(--accent); outline-offset: 3px; }
+${mermaidNodeRule('body.comment-mode:not(.readonly) .mermaid-block svg g', ':hover')},
+${mermaidNodeRule('.mermaid-block svg g', ':focus-visible')} { outline: 2px solid var(--accent); outline-offset: 3px; }
 /* a node that already carries a SENT
    comment is no longer a comment target at all while comment mode is on --
    de-affordanced (not-allowed cursor, no hover outline) rather than marked
@@ -1415,50 +1494,17 @@ ${mermaidNodeRule('body.comment-mode:not(.readonly) .mermaid-block svg g', ':hov
 body.comment-mode:not(.readonly) .mermaid-block svg g.cb-anchor-sent { cursor: not-allowed; }
 body.comment-mode:not(.readonly) .mermaid-block svg g.cb-anchor-sent:hover { outline: none; }
 
-/* --- the diagram lens ----------
-   A full-viewport <dialog> src/ui.mjs builds once, lazily, and reuses: drag pans,
-   scroll zooms, fit and 1:1 reset the view. Modelled on /explain's lens
-   (~/.claude/skills/explain/template.html), with two differences that are the
-   whole reason this one exists -- it is opened only by the explicit .pull-out
-   (never by clicking the diagram, which keeps its comment meaning), and its
-   contents are commentable.
-
-   Every value below is a token from :root, and so, now, is the mermaid diagram
-   INSIDE the lens: this comment used to say those colours were 'hardcoded' in
-   src/ui.mjs, which was true when this shipped and stopped being true when
-   the light theme landed -- 'mermaidThemeVariables()' reads the live computed
-   value of a CSS token per mermaid variable through MERMAID_TOKEN_MAP (QUIRKS.md
-   "Two stylesheets, one palette", which records the same correction; only the
-   html stage's own injected stylesheet still carries a literal hex, and it is
-   one value for two stage surfaces because it clears 3:1 on both, not because
-   the stage is one colour). The lens clones an already-rendered SVG, so it
-   inherits whatever the ACTIVE palette produced and adds no colour of its own --
-   but that also means a clone taken before a theme switch is stale, which is what
-   src/ui.mjs's lensRetheme exists to fix. */
-.diagram-lens { width: 100vw; height: 100vh; max-width: 100vw; max-height: 100vh;
-  margin: 0; padding: 0; border: none; background: var(--bg); color: var(--ink); overflow: hidden; }
-.diagram-lens[open] { display: flex; flex-direction: column; }
-.diagram-lens::backdrop { background: var(--bg); }
-.lens-bar { display: flex; align-items: center; gap: var(--space-2); flex: none;
-  padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--hairline);
-  background: var(--panel); font-size: 11px; }
-.lens-title { letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600;
-  color: var(--accent); margin-right: auto; }
-.lens-hint { color: var(--muted); font-style: italic; }
+/* --- the diagram lens: a diagram's zoom and pan at full size ----------
+   The lens clones an already-rendered SVG, so it inherits whatever the ACTIVE
+   palette produced and adds no colour of its own -- but that also means a clone
+   taken before a theme switch is stale, which is what src/ui.mjs's lensRetheme
+   exists to fix. */
 .lens-pct { color: var(--ink-2); min-width: 46px; text-align: right; font-variant-numeric: tabular-nums; }
 .lens-btn { background: var(--panel-2); border: 1px solid var(--hairline); color: var(--ink-2);
   border-radius: var(--r-sm); padding: 4px 11px; font: inherit; font-size: 11px; font-weight: 600;
   transition: border-color var(--dur) var(--ease), color var(--dur) var(--ease); }
 .lens-btn:hover { border-color: var(--accent); color: var(--accent); }
-/* The block's OWN comment form is moved in here while the lens is open (src/ui.mjs
-   lensAdopt) rather than duplicated -- "the same comment as one
-   minted inline" is then true of the markup, not just of the anchor: one <form>,
-   one submit handler, one pendingComments queue. Collapses to nothing while the
-   form is closed, which is its state until a node is actually clicked. */
-.lens-form-host { flex: none; padding: 0 var(--space-4); background: var(--panel); }
-.lens-form-host .comment-form { margin: var(--space-2) 0; }
-.lens-form-host .comment-target { margin-top: var(--space-2); }
-.lens-stage { flex: 1; position: relative; overflow: hidden; cursor: grab;
+.lens-stage { overflow: hidden; cursor: grab;
   touch-action: none; user-select: none; }
 .lens-stage.lens-dragging { cursor: grabbing; }
 /* transform-origin at the top-left is what makes src/lens.mjs's view math mean
@@ -1475,55 +1521,6 @@ ${mermaidNodeRule('body.comment-mode:not(.readonly) .lens-canvas svg g', ':hover
    exactly the same reason and by exactly the same mechanism as it is inline */
 body.comment-mode:not(.readonly) .lens-canvas svg g.cb-anchor-sent { cursor: not-allowed; }
 body.comment-mode:not(.readonly) .lens-canvas svg g.cb-anchor-sent:hover { outline: none; }
-
-/* --- the html-stage lens --------------------
-   The second lens src/ui.mjs builds, wearing the first one's chrome ('.lens-bar',
-   '.lens-title', '.lens-btn' above are shared verbatim) and none of its view
-   maths: what it frames is a live iframe, which scrolls and lays itself out on
-   its own, not a cloned SVG on a pannable canvas. Hence no cursor: grab, no
-   touch-action and no user-select here -- every one of those would fight the
-   mock's own pointer input, which is the whole point.
-
-   Three things this layout is load-bearing for, none of them decoration:
-   - 'min-height: 0' on the body. A flex child's default min-height is auto, i.e.
-     'never smaller than my content' -- and an iframe's content is a whole
-     document, so without this the body grows past the dialog and the frame
-     scrolls the PAGE instead of scrolling itself.
-   - the body's padding is the lens's clickable surround. src/ui.mjs closes on a
-     click landing on the dialog or on this element (the backdrop
-     half); a dialog that filled the viewport edge to edge with the frame would
-     leave nothing outside the stage to aim at.
-   - the frame is sized in CSS, not by the stage. An iframe's intrinsic size is
-     300x150 regardless of what it holds, so 'a mock with its own scrollable
-     content can be scrolled here' needs a real box given from this side.
-   The frame is 'color-scheme: light' for the reason '.html-stage' is: its
-   document is never told a theme, so it is always a light one, and a frame
-   that inherited the dark page's scheme would show it on an opaque white
-   canvas in place of the artboard. */
-.stage-lens { width: 100vw; height: 100vh; max-width: 100vw; max-height: 100vh;
-  margin: 0; padding: 0; border: none; background: var(--bg); color: var(--ink); overflow: hidden; }
-.stage-lens[open] { display: flex; flex-direction: column; }
-.stage-lens::backdrop { background: var(--bg); }
-.stage-lens-body { flex: 1; min-height: 0; padding: var(--space-4); background: var(--bg); }
-.stage-lens-frame { display: block; width: 100%; height: 100%; border: 1px solid var(--hairline);
-  border-radius: var(--r-md); background: var(--stage-bg); color-scheme: light; }
-/* the pick control's slot, between the title (which
-   carries 'margin-right: auto') and close. Note what is NOT in the two rules
-   above, and is load-bearing for this one: neither the body nor the frame is
-   positioned or given a z-index, so the framed stage stays in normal flow BELOW
-   this bar and a mock has no way to paint over the one control that records an
-   answer. The stage is a cross-origin iframe -- it renders only inside its own
-   box -- so "outside the frame" is a structural guarantee here rather than a
-   stacking-order race. */
-.lens-actions { display: inline-flex; align-items: center; gap: var(--space-2); }
-/* the one control in either lens that RECORDS something, so it does not wear the
-   same quiet chrome as 'close' beside it: accent-filled, the same visual weight
-   .btn-primary gives Send. Disabled when the pick would be refused anyway (a
-   historical round, comment mode -- src/ui.mjs's stageLensPick), which has to
-   look unavailable rather than merely unresponsive. */
-.lens-pick { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); overflow-wrap: anywhere; }
-.lens-pick:hover:not(:disabled) { border-color: var(--accent); color: var(--accent-ink); filter: brightness(1.08); }
-.lens-pick:disabled { background: var(--panel-2); border-color: var(--hairline); color: var(--muted); cursor: not-allowed; }
 
 /* the generic comment-mode hover outline ("before
    committing the reviewer can see exactly which element will be anchored"). Set
@@ -1552,6 +1549,23 @@ body.comment-mode:not(.readonly) .lens-canvas svg g.cb-anchor-sent:hover { outli
 body.comment-mode .cb-anchor-sent { cursor: not-allowed; }
 body.comment-mode .blocks { cursor: crosshair; }
 
+/* One box round a picture (src/render.mjs, "one box round a picture"): a framed page's is
+   its own frame, so the card, side, option or panel round it draws none. Outranks the
+   hover lift and a sent round's wash, which would each draw one again. */
+.round .block.html-block, .round .block.strip-block, .round .block[data-unboxed],
+.round .compare-side[data-unboxed], .round .variant-card[data-unboxed], .round .question-context[data-unboxed] {
+  background: none; border: none; border-radius: 0; padding: 0; box-shadow: none; }
+.variant-card .compare-side { background: none; border: none; padding: 0; }
+/* With no card to part it from its neighbours, the block's own space does. */
+body:not(.page-board) .round:not(.round-named) > .html-block:not(.fs-on), body:not(.page-board) .round:not(.round-named) > .strip-block,
+body:not(.page-board) .round:not(.round-named) > .block[data-unboxed] { margin-block: var(--space-4); }
+/* An option drawn as a page wears its pick, and the pointer over it, on the page's own
+   frame and beside its name. */
+.variant-card[data-unboxed]:hover .html-stage { border-color: var(--hairline-2); }
+.variant-card[data-unboxed].selected .html-stage { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: -3px; }
+.variant-card[data-unboxed].selected .variant-label .opt-label { color: var(--accent); }
+.variant-card[data-unboxed].selected .variant-label .opt-label::before { content: "\\2713  "; }
+
 /* compare: the side-by-side stage inherited from /example */
 .compare-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
 .compare-side { background: var(--panel-2); border: 1px solid var(--hairline); border-radius: var(--r-md); padding: var(--space-3) var(--space-4); }
@@ -1564,37 +1578,45 @@ body.comment-mode .blocks { cursor: crosshair; }
 .compare-side .block:hover, .strip-shot .block:hover { box-shadow: none; }
 .strip-count { flex: none; margin-left: auto; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .strip-row { position: relative; display: flex; flex-direction: column; gap: var(--space-3); }
-.strip-shot { min-width: 0; background: var(--panel-2);
-  border: 1px solid var(--hairline); border-radius: var(--r-md); padding: var(--space-3); }
-.strip-nav, .strip-jumps { display: none; }
-@media (width > 560px) {
-  .strip-viewing .strip-shot:not(.strip-shot-current) { display: none; }
-  .strip-viewing.strip-measuring .strip-shot:not(.strip-shot-current) { display: block; position: absolute; top: 0; left: 0; right: 0; visibility: hidden; }
-  .strip-viewing .strip-nav { display: flex; }
-  .strip-viewing .strip-jumps { display: flex; }
-  .strip-viewing .stage-fold { display: none; }
-}
+.strip-shot { min-width: 0; }
+/* a picture in the kit has no frame to hold the Pull-out in a corner: it ends the head row */
+.strip-shot .html-stage[data-kit] ~ .pull-out { top: auto; right: 0; bottom: calc(100% + var(--space-2)); }
+/* and starts at the frame's own corner, where half of a pin on it stands outside; its frame never scrolls */
+.strip-shot .html-stage[data-kit] ~ .pin-layer { overflow: visible; }
+body:not(.full-size) .strip-shot .html-block:has(> .stage-wrap > .html-stage[data-kit]) > .card-head { min-height: 28px; padding-right: 36px; }
+.strip-viewing .strip-shot:not(.strip-shot-current) { display: none; }
+.strip-viewing.strip-measuring .strip-shot:not(.strip-shot-current) { display: block; position: absolute; top: 0; left: 0; right: 0; visibility: hidden; }
+.strip-viewing .stage-fold { display: none; }
 .strip-viewing:focus { outline: none; }
-.strip-shot .card-head > .strip-nav { flex: none; align-items: center; gap: var(--space-2); margin: 0; }
+/* The controls stay in the window while any of the strip is: they stick right under the
+   header, whose height moves with what it says ('--strip-top', src/ui.mjs), over the screen, and leave with the strip's own end. They wear the page's
+   background only while a screen passes behind them (src/ui.mjs's groundStripBars): at rest
+   it would cut a flat box out of the light at the top of the page. */
+.strip-bar { display: none; }
+.strip-viewing .strip-bar { display: flex; align-items: center; gap: var(--space-4);
+  position: sticky; top: var(--strip-top, calc(var(--head-clear) - 6px + env(safe-area-inset-top, 0px))); z-index: 5;
+  margin-bottom: var(--space-2); padding: var(--space-2) 0; }
+/* the shadow is the same ground, up under the header, which fades at its foot */
+.strip-over .strip-bar { background: var(--bg); box-shadow: 0 calc(-1 * var(--space-6)) 0 var(--bg); }
+.strip-nav { flex: none; display: flex; align-items: center; gap: var(--space-2); }
 .strip-step { width: 36px; height: 36px; padding: 0; display: inline-flex; align-items: center; justify-content: center;
   border: 1px solid var(--hairline); border-radius: var(--r-sm); background: var(--panel); color: var(--ink);
   font: inherit; font-size: 18px; font-weight: 600; line-height: 1; cursor: pointer;
   transition: border-color var(--dur) var(--ease), color var(--dur) var(--ease); }
 .strip-step:hover { border-color: var(--accent); color: var(--accent); }
 .strip-at { min-width: 4.5em; text-align: center; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.strip-jumps { flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
-.strip-jumps-pictures { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; padding-bottom: var(--space-1); }
+.strip-jumps { flex: 1 1 auto; min-width: 0; display: flex; gap: var(--space-2); padding: 4px;
+  overflow-x: auto; overscroll-behavior-x: contain; }
 .strip-jump { flex: none; display: flex; flex-direction: column; gap: 3px; min-width: 44px; padding: 4px;
   border: 2px solid var(--hairline); border-radius: var(--r-md); background: var(--panel-2); color: var(--muted);
   font: inherit; font-size: 11.5px; line-height: 1.3; text-align: left; cursor: pointer;
   transition: border-color var(--dur) var(--ease), color var(--dur) var(--ease); }
-.strip-jumps-pictures .strip-jump { width: 132px; }
-.strip-jump-chip { justify-content: center; align-items: center; height: 40px; padding: 0 10px; font-size: 13px; }
-.strip-jumps-pictures .strip-jump-chip { width: auto; height: auto; align-self: stretch; }
+.strip-jump:not(.strip-jump-chip) { width: 92px; }
+.strip-jump-chip { justify-content: center; align-items: center; min-height: 40px; padding: 0 10px; font-size: 13px; }
 .strip-jump:hover { border-color: var(--hairline-2); color: var(--ink); }
 .strip-jump[aria-current="true"] { border-color: var(--accent); color: var(--ink); }
 .strip-step:focus-visible, .strip-jump:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.strip-jump-thumb { display: block; width: 100%; height: 56px; object-fit: cover; object-position: top;
+.strip-jump-thumb { display: block; width: 100%; height: 40px; object-fit: cover; object-position: top;
   border-radius: var(--r-sm); background: var(--panel-3); }
 .strip-jump-marks { display: flex; align-items: center; gap: 4px; }
 .strip-jump-n { font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -1612,12 +1634,10 @@ body.comment-mode .blocks { cursor: crosshair; }
 .strip-before[open] > summary::before { content: "\\25BE"; }
 .strip-before > summary:hover { color: var(--accent); }
 .strip-before > summary:focus-visible, .strip-note > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.strip-before[open] > .block { margin-top: var(--space-2); padding-top: var(--space-2); border-top: 1px dashed var(--hairline); }
+.strip-before[open] > .block { margin-top: var(--space-2); }
 /* What is laid out only to be measured, a hidden screen or a closed Before opened,
    keeps its own width and adds no height to the page or its scroll extent. */
-@media (width > 560px) {
-  .strip-viewing.strip-measuring .strip-shot:not(.strip-shot-current) { height: 0; overflow: hidden; }
-}
+.strip-viewing.strip-measuring .strip-shot:not(.strip-shot-current) { height: 0; overflow: hidden; }
 .strip-before-measuring { position: relative; }
 .strip-before.strip-before-measuring > summary::before { content: "\\25B8"; }
 .strip-before.strip-before-measuring > .block { position: absolute; left: 0; right: 0; height: 0; margin: 0; padding: 0; border: none;
@@ -1625,43 +1645,23 @@ body.comment-mode .blocks { cursor: crosshair; }
 
 /* the action bar is the one thing that must never scroll away */
 .send-bar { position: sticky; bottom: 0; z-index: 20; margin-top: var(--space-6); padding: var(--space-4) 0;
-  background: linear-gradient(to top, var(--bg) 55%, var(--bg-fade-80) 85%, var(--bg-fade-0));
-  backdrop-filter: blur(10px);
   display: flex; align-items: center; justify-content: flex-end; gap: var(--space-3); }
-/* the scrim's whole job is telling the reviewer content
-   still runs on underneath the bar -- at the round's own end (.round-end on screen,
-   src/ui.mjs's setupSendBarDock) that stops being true, so the scrim goes with it and
-   the bar docks flush instead, a plain opaque panel.
-   No hairline of its own, and that is the point of the condition: '.docked' means
-   the closing rail is on screen, and that rail IS a full-width line, drawn a
-   couple of rows above. A border here put a second horizontal rule under the
-   first, so the foot of a fully scrolled round read as two dividers separating
-   nothing. Undocked there is no rail on screen and no border either -- the
-   gradient scrim above is what separates the bar from the content running on
-   underneath it. */
-.send-bar.docked { background: var(--bg); backdrop-filter: none; }
-/* the questions-left pill: a
-   live, additive count of the open round's still-unanswered questions, floating
-   centered above the send bar. Nested INSIDE .send-bar itself rather than beside
-   it -- position: absolute against the bar's own sticky positioning is exactly
-   "floating over the content, centered above the send bar" with no separate
-   fixed-position layer or z-index of its own to reason about, and it inherits
-   body.readonly .send-bar { display: none } for free (QUIRKS.md "Readonly is
-   locked twice" -- here nesting buys the second mechanism at no cost, rather than
-   needing one hand-written). Hidden by default -- no .visible class -- rather than
-   the 'hidden' attribute (QUIRKS.md "el.hidden does nothing when a class in our
-   own stylesheet sets display"): .visible is the only rule that ever turns
-   display on, so there is exactly one place deciding it, in src/ui.mjs's
-   updateQuestionsLeftPill. Grey, not the send guard's warning amber -- amber
-   stays "you got into a state", this is the ordinary unanswered-mid-round case. */
-.questions-left-pill { display: none; position: absolute; left: 50%; bottom: 100%; transform: translateX(-50%);
-  margin-bottom: var(--space-3); background: var(--panel-2); color: var(--ink-2);
-  border: 1px solid var(--hairline); border-radius: var(--r-pill); padding: 7px 16px;
-  font: inherit; font-size: 12.5px; font-weight: 600; box-shadow: var(--shadow-2);
-  cursor: pointer; white-space: nowrap;
-  transition: border-color var(--dur) var(--ease), color var(--dur) var(--ease); }
+/* its ground, as wide as the window's page (the header's rule has why) and solid under
+   what the bar holds: the fade that says the round runs on underneath stands in its top
+   padding. At the round's own end (.round-end on screen, src/ui.mjs's setupSendBarDock)
+   nothing does, and it goes. */
+.send-bar::before { top: 0; bottom: 0; background: linear-gradient(to top, var(--bg) calc(100% - 12px), var(--bg-fade-0)); }
+.send-bar.docked::before { background: var(--bg); }
+/* the questions-left pill: a live, additive count of the open round's still-unanswered
+   questions, and a press goes to the first of them. It stands in the bar, never over the
+   round. Hidden by default -- no .visible class -- rather than the 'hidden' attribute
+   (QUIRKS.md "el.hidden does nothing when a class in our own stylesheet sets display").
+   Grey, not the send guard's warning amber -- amber stays "you got into a state", this is
+   the ordinary unanswered-mid-round case. */
+.questions-left-pill { display: none; min-height: 40px; padding: 0 6px; border: 0; background: none; color: var(--ink-2);
+  font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; white-space: nowrap; }
 .questions-left-pill.visible { display: inline-flex; align-items: center; }
-.questions-left-pill:hover:not(:disabled) { border-color: var(--hairline-2); color: var(--ink); }
+.questions-left-pill:hover:not(:disabled) { color: var(--ink); }
 /* AC 11 (second half): the ordinary board's own half of the waiting signal --
    the page-board pill's '.round-meta' above is the other half of the same
    rule. A muted, always-visible figure beside the send bar's own status text,
@@ -1676,8 +1676,7 @@ body.comment-mode .blocks { cursor: crosshair; }
    raises with comment mode on -- an option card gets none of comment mode's
    own cues (no cursor, no hover outline), so the click a reviewer actually
    tries reads as a dead option with nothing on the page to say why. Floats
-   centered above the send bar, same nested-and-absolute idiom
-   '.questions-left-pill' already uses (and inherits that bar's
+   centered above the send bar, nested in it (and so inherits that bar's
    'body.readonly .send-bar { display: none }' the same free way). It wears
    the board's own card chrome -- panel surface, hairline border -- rather
    than an inverted or accent-tinted one: this is the page speaking, not the
@@ -1710,153 +1709,11 @@ body.comment-mode .blocks { cursor: crosshair; }
 .notice-bar.notice-bar-run { animation: notice-countdown 5s linear forwards; }
 @keyframes notice-countdown { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 
-/* the Notice and the questions-left pill float in the EXACT same spot above
-   the send bar (both 'position: absolute; left: 50%; bottom: 100%;
-   translateX(-50%)', by design -- the Notice wears the pill's own placement
-   idiom). A raised Notice sits above the pill in paint order (it is
-   appended after it, and layered above it via 'z-index'), so with unanswered
-   questions and the round-pager rail off screen -- exactly when the pill is
-   showing its own "N questions left" text -- a Notice would otherwise cover
-   it for the whole 5s. The pill yields instead: '.notice-open' on their
-   shared host ('.send-bar', toggled alongside '.notice.visible', src/ui.mjs)
-   hides it for exactly as long as the Notice is up, and it reappears (in
-   whatever state 'updateQuestionsLeftPill' actually left it) the moment the
-   Notice is dismissed or fades. Never a sibling combinator ('~'/'+') to
-   reach the pill from the Notice's own position in the markup -- QUIRKS.md:
-   the DOM stand-in's selector engine (and its cascade resolver, used to
-   compute effective styles in test/check-pure.mjs) support neither one, so
-   a rule built on either would be real-browser-only and unable to be pinned
-   here the way every other rule in this file is. */
-.send-bar.notice-open .questions-left-pill { display: none; }
-
-/* --- the round pager: the board's pages, always both controls (ADR.md entry 42,
-   criterion 26) ---------------------------------------------------------------
-
-   Two positions, per the spec's decision: the pill sits bottom-centre and the
-   chevrons at the two edges. Both are position: fixed and both are siblings in
-   the markup rather than dock-wraps-chevrons -- the dock's own centring
-   transform would otherwise make it the containing block for anything fixed
-   inside it, pinning the chevrons to the dock instead of the viewport.
-
-   Never hidden, on any page: the pager is how a page board's reader reaches the
-   question round and how a question round's reader gets back to the artifact, so
-   unlike the send bar it survives body.page-board, body.sent-page and
-   body.readonly (an archive's rounds are pages too). The dock is above the send
-   bar's own z-index, since on an ordinary round it sits in the bar's otherwise
-   empty left/centre, or under the buttons the bar lifts clear of it. The chevrons
-   are below it: a round shorter than the window leaves the bar at mid-height,
-   where a chevron would otherwise sit on the edge of Send. */
-/* The dock is the fixed, centred box, not the pill inside it: the caption sits
-   above the numerals and shares their centre line, and stacking both in one
-   fixed column is what holds that with no measured offset between them.
-
-   Its real rendered height also drives '--round-pager-dock-h' (see
-   '.page-comments' below, ADR.md entry 42): setupPagerDockHeightTracking
-   (src/ui.mjs) measures this box with a ResizeObserver and writes that
-   custom property, so a panel that has to clear the dock reads its actual
-   height off the browser's own layout -- whatever that ends up being, one
-   row, two rows, or a third row nobody has drawn yet -- instead of a number
-   someone typed once and nobody re-measured.
-
-   CSS anchor positioning ('anchor-name'/'anchor()') was tried here first and
-   reverted: '.page-comments' doesn't precede this dock in tree order (it's
-   nested inside the page board's own '.block.html-block', src/render.mjs),
-   and moving it earlier hit a second, separate containing-block problem --
-   confirmed in a real Chrome, not the DOM stand-in (QUIRKS.md, "The stand-in
-   has no layout"), since getComputedStyle().bottom simply came back 'auto'. */
-.round-pager-dock { position: fixed; z-index: 40; left: 50%; bottom: var(--space-4); transform: translateX(-50%);
-  display: flex; flex-direction: column; align-items: center; gap: 6px;
-  max-width: min(560px, calc(100vw - 2 * var(--space-6))); }
-/* ...and the floor the dock floats over has to end above it. On an open round
-   the send bar holds that space: it is sticky, it is the last thing in the
-   shell, and the dock sits in the bar's own empty left/centre (see the dock
-   comment above). A round that has been sent hides that bar -- so the last
-   question's own controls ran on to the very bottom of the document and the
-   dock's caption printed straight over them.
-   The reservation is the same expression '.page-comments' clears the dock with,
-   token for token, so the two can never drift: the dock's own bottom offset,
-   plus its measured height, plus a gap.
-   An archive needs it for a wider reason than a sent round does: body.readonly
-   hides the send bar on EVERY archive, open round or not, so the floor is
-   missing there whether or not the last round was ever sent -- which is why
-   'body.readonly' reserves on its own and not only in company with
-   'body.sent-page'. It reserves unconditionally because the dock renders
-   unconditionally: renderRoundPager (src/render.mjs) prints it for a
-   one-round board too, so there is no archive whose last block is not under
-   it. '.board-shell''s own comment near the top of this file used to pin an
-   archive flush ("one rule answers both endings"); that promise was written
-   before this dock existed and is rewritten with this rule, in that comment
-   and in test/check-round-end.mjs together.
-   One board stays carved out, and the carve-out is load-bearing:
-   'body.page-board' has a fixed 100vh frame that must not grow, and its
-   Tray already clears the dock by this exact formula. */
+/* A round that has been sent hides the send bar, and an archive hides it on every round, so
+   nothing holds the page's floor there: the last block gets air instead. A page board's frame
+   is the window's height and takes none. */
 body.sent-page:not(.page-board) .board-shell,
-body.readonly:not(.page-board) .board-shell {
-  padding-bottom: calc(var(--space-4) + var(--round-pager-dock-h, 84px) + var(--space-3)); }
-/* The one place the pager still spends a title: the round the reviewer is
-   actually on, named in full. Ellipsed rather than wrapped, so an agent-supplied
-   title of any length costs one line and never reflows the dock. */
-.round-pager-caption { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  font-size: 11.5px; font-weight: 600; color: var(--muted); pointer-events: none; }
-.round-pager { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; width: max-content; max-width: 100%;
-  max-height: 40vh; overflow-y: auto; background: var(--panel-2); border: 1px solid var(--hairline);
-  border-radius: 20px; padding: 4px; box-shadow: var(--shadow-2); }
-/* "Rounds" said once, over the row, instead of on every entry. */
-.round-pager-lede { flex: none; padding: 5px 10px 5px 12px; font-size: 10px; font-weight: 700;
-  letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
-.round-page, .round-gap { background: none; border: none; border-radius: var(--r-pill); padding: 5px 11px;
-  font: inherit; font-size: 12px; font-weight: 600; color: var(--muted); cursor: pointer;
-  min-width: 30px; text-align: center; white-space: nowrap;
-  transition: color var(--dur) var(--ease); }
-.round-page:hover, .round-gap:hover { color: var(--ink); }
-.round-page-current { background: var(--panel); color: var(--ink); box-shadow: var(--shadow-1); }
-/* the dot on the round that still owes an answer. Its hue is the one place
-   "waiting on you" is not one colour across both themes -- see '--owed-dot'
-   (ADR.md entry 66) for which each takes and why. */
-.round-page-owed::after { content: ''; display: inline-block; width: 6px; height: 6px; margin-left: 6px;
-  border-radius: 50%; background: var(--owed-dot); vertical-align: middle; }
-.round-flip { position: fixed; z-index: 19; top: 50%; transform: translateY(-50%);
-  width: var(--round-flip-w); height: 64px; display: flex; align-items: center; justify-content: center;
-  background: var(--panel-2); color: var(--ink-2); border: 1px solid var(--hairline);
-  font: inherit; font-size: 20px; line-height: 1; cursor: pointer; box-shadow: var(--shadow-2);
-  transition: color var(--dur) var(--ease), border-color var(--dur) var(--ease); }
-.round-flip:hover:not(:disabled) { color: var(--ink); border-color: var(--hairline-2); }
-/* the ends of the board are dead ends, shown rather than hidden: a control that
-   vanishes at the first page is one the reviewer has to find again on the next.
-   (No digit after the word "round" anywhere in this stylesheet -- the index page
-   embeds it, and test/check-pure.mjs reads the whole page when it checks that a
-   row's round segment is a count and never an ordinal.) */
-.round-flip:disabled { opacity: 0.25; cursor: default; }
-.round-flip-prev { left: 0; border-left: none; border-radius: 0 var(--r-md) var(--r-md) 0; }
-.round-flip-next { right: 0; border-right: none; border-radius: var(--r-md) 0 0 var(--r-md); }
-:root { --round-flip-w: 32px; }
-/* Where the dock reaches across to Send or Discuss (liftSendBar, src/ui.mjs),
-   the bar holds them above it, by the expression the Tray clears the dock with. */
-.send-bar.lifted { padding-bottom: calc(var(--space-4) + var(--round-pager-dock-h, 84px) + var(--space-3)); }
-/* --- the phone pill (ADR.md entry 42, amended for phones): at 560px or less the
-   dock is one row, the arrows around this round's count, and the numbers open
-   above it from the count. The edge chevrons and the caption give way to it. */
-.round-pill { display: none; }
-@media (width <= 560px) {
-  .round-flip, .round-pager-caption { display: none; }
-  .round-pager-dock { max-width: calc(100vw - 2 * var(--space-2)); }
-  .round-pager-dock:not(.round-pager-open) .round-pager { display: none; }
-  .round-pager { position: absolute; bottom: calc(100% + var(--space-2)); left: 50%; transform: translateX(-50%);
-    width: max-content; max-width: calc(100vw - 2 * var(--space-4)); justify-content: center; gap: 0; border-radius: 27px; }
-  .round-page, .round-gap { min-width: 44px; height: 44px; padding: 0 var(--space-1); }
-  .round-pill { display: flex; align-items: center; white-space: nowrap; padding: 4px; background: var(--panel-2);
-    border: 1px solid var(--hairline); border-radius: var(--r-pill); box-shadow: var(--shadow-2); }
-  .round-pill-step, .round-pill-count { flex: none; min-width: 44px; height: 44px; display: flex; align-items: center; justify-content: center;
-    background: none; border: none; border-radius: var(--r-pill); font: inherit; color: var(--ink-2); cursor: pointer;
-    touch-action: manipulation; transition: color var(--dur) var(--ease); }
-  .round-pill-step { font-size: 20px; line-height: 1; }
-  .round-pill-step:disabled { opacity: 0.25; cursor: default; }
-  .round-pill-count { position: relative; padding: 0 var(--space-3); font-size: 13px; font-weight: 600; color: var(--ink);
-    font-variant-numeric: tabular-nums; }
-  .round-pill-count-owed::after { content: ''; position: absolute; top: 7px; right: 5px; width: 7px; height: 7px;
-    border-radius: 50%; background: var(--owed-dot); }
-  .round-pager-open .round-pill-count { background: var(--panel); box-shadow: var(--shadow-1); }
-}
+body.readonly:not(.page-board) .board-shell { padding-bottom: var(--space-6); }
 .btn-send { background: var(--accent); color: var(--accent-ink); border: 1px solid transparent; border-radius: var(--r-md);
   padding: 11px 24px; font: inherit; font-size: 13.5px; font-weight: 650; box-shadow: var(--shadow-2);
   transition: filter var(--dur) var(--ease), transform var(--dur) var(--ease); }
@@ -1878,32 +1735,51 @@ body.readonly:not(.page-board) .board-shell {
 .btn-send:disabled, .btn-discuss:disabled { opacity: 0.5; box-shadow: none; }
 .send-status { color: var(--muted); font-size: 12.5px; align-self: center; margin-right: auto; }
 
-/* the home views (src/indexpage.mjs): Missions and Boards, each under the one top
+/* the home views (src/indexpage.mjs): Flow and Boards, each under the one top
    bar renderTopBar draws, which is the board page's own '.board-head' in the board
    page's own '.board-shell' -- the window's width up to 2560px, the same edges, the
    same mark and title. Nothing caps a view's column narrower than the bar: the
    boards list used to stop at 900px while a board ran to 2560px. */
 .home-view { padding-bottom: 96px; }
-/* A long boards list scrolls where an empty Missions view does not, and a scrollbar
+/* A long boards list scrolls where an empty Flow does not, and a scrollbar
    would then narrow the one view and shift the bar between tabs. Both views keep
    their scrollbar, scrolling or not. Not 'scrollbar-gutter: stable': on a Mac set to
    overlay scrollbars it reserves nothing, while the restyled bar near the top of this
    file still takes its 11px once the page scrolls. It also keeps the document's
    width fixed from the first layout, so the bar's wash measures it once. */
 :root:has(> body.home-page) { overflow-y: scroll; }
-/* The two tabs beside the title. Weight, padding and border are the same whether a
-   tab is on or off -- on only fills it -- so switching views moves nothing in the
-   bar. Links, not buttons: each view is its own route. */
-.view-tabs { display: flex; gap: 4px; margin-left: var(--space-3); flex: none; }
-.view-tab { display: inline-flex; align-items: center; min-height: 32px; padding: 5px 12px;
-  border-radius: var(--r-sm); border: 1px solid transparent; color: var(--ink-2); text-decoration: none;
-  font-size: 13.5px; font-weight: 600; white-space: nowrap;
+/* The switch between Flow and Boards, after the mark. Weight, padding and border are the same
+   whether a side is on or off -- on only fills it -- so switching moves nothing in the bar.
+   Links, not buttons: each view is its own route. The h1 names the page to a screen reader
+   and draws nowhere. */
+body.home-page .board-head h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; white-space: nowrap; clip-path: inset(50%); }
+/* The timer, Comment and theme controls drop to a line of their own where the window cannot
+   hold them beside the counts. */
+body.home-page .board-head { flex-wrap: wrap; row-gap: var(--space-2); }
+body.home-page .board-head-title { flex: none; gap: var(--space-4); }
+body.home-page .board-head-actions { margin-left: auto; }
+body.home-page .board-head-ident { display: contents; }
+.view-tabs { display: flex; gap: 4px; flex: none; padding: 4px; border-radius: var(--r-lg); background: var(--panel-2); }
+.view-tab { display: inline-flex; align-items: center; min-height: 34px; box-sizing: border-box; padding: 0 16px;
+  border-radius: var(--r-md); color: var(--ink-2); text-decoration: none;
+  font-size: 14.5px; font-weight: 600; white-space: nowrap;
   transition: color var(--dur) var(--ease), background var(--dur) var(--ease); }
 .view-tab:hover { color: var(--ink); }
-.view-tab.on { background: var(--panel); color: var(--ink); border-color: var(--hairline); box-shadow: var(--shadow-1); }
-/* the rounds waiting, on the Boards tab: the same amber the waiting rows carry */
-.view-tab-count { margin-left: 6px; font-size: 11.5px; font-weight: 700; color: var(--warning); }
-.view-tab-count[hidden] { display: none; }
+.view-tab.on { background: var(--ink); color: var(--bg); }
+.view-tab:focus-visible { outline: none; box-shadow: var(--ring); }
+/* What is on the person, in the amber every waiting surface carries, and what agents work on
+   (src/topbar.mjs barStats). */
+.bar-stats { display: flex; align-items: center; gap: var(--space-4); }
+.bar-stat { display: inline-flex; align-items: baseline; gap: 6px; font-size: 14.5px; color: var(--ink-2); white-space: nowrap;
+  font-variant-numeric: tabular-nums; }
+.bar-stat b { font-size: 20px; font-weight: 700; line-height: 1.3; letter-spacing: -0.02em; color: var(--ink); }
+.bar-stat.is-on-you { padding: 2px 14px 3px; border-radius: var(--r-pill); font-weight: 600; color: var(--warning-ink); background: var(--warning-soft); }
+.bar-stat.is-on-you b { color: inherit; }
+/* Flow's lines under the bar: merges paused, sessions unseen (barNotices). */
+.bar-notices { display: grid; gap: var(--space-2); }
+.bar-notices:not(:empty) { margin-bottom: var(--space-4); }
+.bar-notice { margin: 0; padding: 10px 16px; border-radius: var(--r-md); background: var(--panel-2); font-size: 13.5px; line-height: 1.45; color: var(--ink-2); }
+.bar-notice b { color: var(--ink); }
 /* Comment where nothing on the view is waiting on one (ADR 46, 98): kept in its
    place, so the bar holds still across the tabs, and visibly off. */
 body.home-page .mode-toggle:disabled { opacity: 0.5; cursor: default; }
@@ -2071,202 +1947,84 @@ body.home-page .mode-toggle:disabled { opacity: 0.5; cursor: default; }
    it is empty until something has happened. */
 .pomodoro-settings-status { font-size: 11px; color: var(--muted); align-self: center; }
 
-.search-form { display: flex; gap: var(--space-2); margin: 0 0 var(--space-3); }
-.search-input { flex: 1; min-width: 0; height: 32px; background: var(--panel-2); border: 1px solid var(--hairline); color: var(--ink);
-  border-radius: var(--r-sm); padding: 0 10px; font: inherit; font-size: 13px;
+.search-form { display: flex; gap: var(--space-2); margin: 0 0 22px; }
+.search-input { flex: 1; min-width: 0; height: 46px; background: var(--panel-2); border: 1px solid var(--hairline); color: var(--ink);
+  border-radius: var(--r-md); padding: 0 16px; font: inherit; font-size: 16px; appearance: none;
   transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease); }
-.search-btn { height: 32px; background: var(--accent); color: var(--accent-ink); border: none; border-radius: var(--r-sm);
-  padding: 0 14px; font: inherit; font-size: 13px; font-weight: 600; transition: filter var(--dur) var(--ease); }
+.search-btn { height: 46px; background: var(--accent); color: var(--accent-ink); border: none; border-radius: var(--r-md);
+  padding: 0 20px; font: inherit; font-size: 15px; font-weight: 600; transition: filter var(--dur) var(--ease); }
 .search-btn:hover { filter: brightness(1.08); }
-
-/* No '.search-results' / '.result-*' rules any more: the box filters the thread
-   list in place (src/indexpage.mjs filterThreads) instead of rendering a second
-   set of block-level result cards beneath it, so the rows a query produces are
-   .thread-item rows and are already styled below. */
 
 .empty-state { color: var(--muted); font-size: 13px; background: var(--panel); border: 1px dashed var(--hairline);
   border-radius: var(--r-md); padding: var(--space-5); text-align: center; }
 
-/* The Boards view at every width: one panel, a group header and then one 38px line per
-   board (src/indexpage.mjs renderThreadRows), boards with a round waiting on the reader
-   under "Waiting on you" first, the rest under "Earlier". A line is its dot, the
-   headline cut to one line, the rounds-left chip where any, then fixed columns for the
-   folder, round count, last update and thread id; the whole line is the link. */
-.thread-list { background: var(--panel); border: 1px solid var(--hairline); border-radius: var(--r-md);
-  overflow: hidden; box-shadow: var(--shadow-1); }
-.thread-list > .empty-state { border: 0; border-radius: 0; background: none; }
-.thread-group-head { display: flex; align-items: center; gap: var(--space-2); height: 32px; margin: 0; padding: 0 14px;
-  background: var(--panel-2); border-bottom: 1px solid var(--hairline); font-size: 13px; font-weight: 600; color: var(--ink); }
-.thread-group-count { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
-.thread-group-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--warning); }
-.thread-group[data-group="earlier"] .thread-group-dot { background: none; border: 1.5px solid var(--muted); opacity: 0.6; }
-.thread-item { display: flex; align-items: center; gap: var(--space-3); height: 38px; padding: 0 14px;
-  border-bottom: 1px solid var(--hairline); font-size: 13px; text-decoration: none; color: var(--ink);
+/* The Boards view (src/boards-list.mjs): one line a mission, then one a board outside any,
+   under group heads. A mission's title link covers its line, its page links above it; a
+   board's whole line is one link. */
+.thread-group-head { display: flex; align-items: baseline; gap: var(--space-2); margin: 22px 0 6px; padding: 0 14px;
+  font-size: 21px; font-weight: 700; letter-spacing: -0.02em; color: var(--ink); }
+.thread-group:first-child .thread-group-head { margin-top: 0; }
+.thread-group-count { color: var(--muted); font-size: 15px; font-weight: 500; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+.mission-line, .thread-item { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto 140px; gap: 2px 18px;
+  align-items: center; min-height: 62px; padding: 8px 14px; border-radius: var(--r-md); text-decoration: none; color: var(--ink);
   transition: background-color var(--dur) var(--ease); }
-.thread-group:last-child .thread-item:last-child { border-bottom: 0; }
-.thread-item:hover { background: color-mix(in srgb, var(--panel-2), var(--panel-3)); }
-.thread-item:focus-visible { outline: none; box-shadow: inset var(--ring); }
-/* headline: the board title (or, title-less, the project folder name), cut to one line */
-.thread-title { flex: 1; min-width: 0; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.thread-path { flex: none; width: 110px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.thread-rounds { flex: none; width: 70px; text-align: right; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-.thread-updated { flex: none; width: 104px; text-align: right; color: var(--muted); font-size: 12px; white-space: nowrap; }
-.thread-id { flex: none; width: 96px; color: var(--muted); font-size: 12px; white-space: nowrap;
-  font-family: ui-monospace, "SF Mono", Menlo, monospace; }
-.thread-status { display: flex; align-items: center; flex: none; }
-.settled-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; border: 1.5px solid var(--muted); opacity: 0.6; }
+.mission-line:hover, .thread-item:hover { background: var(--panel-2); }
+.thread-item:focus-visible, .mission-line:has(> .line-main > .mission-line-title:focus-visible) { outline: none; box-shadow: inset var(--ring); }
+.line-main { min-width: 0; }
+.mission-line-title, .thread-title { display: block; font-size: 16.5px; font-weight: 600; letter-spacing: -0.012em; line-height: 1.3;
+  color: var(--ink); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mission-line-title::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.mission-line-title:hover { color: var(--ink); }
+.mission-line-title:focus-visible { outline: none; }
+.line-sub, .line-match { display: flex; min-width: 0; gap: 10px; font-size: 14.5px; line-height: 1.4; color: var(--muted); white-space: nowrap; }
+.line-round, .line-match-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.line-day { flex: none; }
+.line-match { width: fit-content; max-width: 100%; color: var(--ink-2); text-decoration: none; }
+.line-match b { flex: none; font-weight: 600; }
+a.line-match { position: relative; z-index: 1; }
+a.line-match:hover .line-match-text { text-decoration: underline; }
+.thread-list mark { background: var(--accent-soft); color: inherit; border-radius: 3px; box-shadow: 0 0 0 2px var(--accent-soft); }
+.line-pages { display: flex; gap: var(--space-2); justify-content: flex-end; }
+.line-match:focus-visible { outline: none; box-shadow: var(--ring); }
+.line-state, .thread-updated { grid-column: 3; text-align: right; font-size: 14.5px; color: var(--muted); white-space: nowrap; }
+.mission-line[data-state="needs-you"] .line-state { color: var(--warning); font-weight: 600; }
+.mission-line[data-state="stalled"] .line-state { color: var(--critical); }
+.thread-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.thread-rounds { flex: none; font-variant-numeric: tabular-nums; }
+.thread-id { flex: none; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12px; line-height: 20px; }
+.thread-status { display: flex; align-items: center; gap: var(--space-2); }
 .live-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--warning); display: inline-block;
   box-shadow: 0 0 0 0 var(--warning-ring); animation: cb-pulse 2.4s var(--ease) infinite; }
 @keyframes cb-pulse {
   70% { box-shadow: 0 0 0 7px var(--warning-fade); }
   100% { box-shadow: 0 0 0 0 var(--warning-fade); }
 }
-/* Only ever rendered when count > 0 -- there is no zero state
-   to style, so the amber "waiting on you" treatment is the whole rule. */
 .rounds-left-badge { display: inline-flex; align-items: center; height: 20px; font-size: 11.5px; font-weight: 600;
   font-variant-numeric: tabular-nums; white-space: nowrap;
   color: var(--warning); background: var(--warning-soft); border: 1px solid var(--warning-border-strong);
   border-radius: var(--r-pill); padding: 0 8px; }
-/* a window too narrow for every column keeps the headline and drops the folder and id */
-@media (max-width: 760px) {
-  .thread-path, .thread-id { display: none; }
-}
 
-/* the Missions view (src/indexpage.mjs missionsParts): columns by derived state,
-   a card per mission. Columns share the width the bar's content has, at least 200px
-   each, so they wrap only on a narrow window. */
-.mission-counts { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: var(--space-4); }
-.mission-count { font-size: 12.5px; padding: 2px 10px; border-radius: var(--r-pill); border: 1px solid var(--hairline-2);
-  color: var(--ink-2); background: var(--panel); }
-.mission-count b { color: var(--ink); }
-.mission-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; align-items: start; }
-.mission-col { background: var(--panel-2); border: 1px solid var(--hairline); border-radius: var(--r-md); padding: 10px; min-width: 0; }
-.mission-col[data-col="needs-you"] { border-color: var(--warning-border); }
-.mission-col-head { display: flex; align-items: center; justify-content: space-between; font-size: 13px; margin: 2px 4px 10px; font-weight: 600; }
-.mission-col-count { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12px; color: var(--muted); }
-.mission-col-list { display: flex; flex-direction: column; gap: 6px; }
-.mission-col-list:empty::after { content: "None"; color: var(--muted); font-size: 12.5px; padding: 2px 4px; }
-.mission-badge { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; padding: 1px 9px;
-  border-radius: var(--r-pill); border: 1px solid var(--hairline-2); white-space: nowrap; color: var(--muted); background: var(--panel-2); }
-.mission-badge::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
-.mission-badge[data-col="needs-you"] { color: var(--warning); background: var(--warning-soft); border-color: var(--warning-border); }
-.mission-badge[data-col="working"] { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
-.mission-badge[data-col="stalled"] { color: var(--critical); background: var(--critical-soft); border-color: var(--critical-border); }
-.mission-badge[data-col="released"] { color: var(--good); background: var(--panel); }
-/* A mission card is as tall as its text, in a list's density: a grey line with its key
-   and phase and its age at the right, the title (13px medium), the folded track bar when
-   its work has a track, then one line ('.mission-line'), like the bar a link to the work's
-   track page lifted over the card's own link. The title and the line stop at
-   two lines, each ending in an ellipsis, and one fold per card ('.mission-more') shows
-   them whole; it takes no room while nothing is cut. The foot holds small chips (the
-   current step's holder and PR, queued, tab, your turn, PRs) and any Fire or Merge
-   button. The whole card opens its board, so it carries
-   no Open board button: the title is a real link ('.mission-link') whose box stretches over
-   the card, and the chips, buttons, fold and forms sit above it. Stop sits where the age
-   does and shows only on the card's hover or focus, while its question is open, right
-   after Keep or Escape hands it the focus, and always on a screen with no hover; the age
-   hides under it. */
-.mission-card { --mc-pad: 10px; --mc-title-lh: 18px; --mc-mono-lh: 16px; --mc-text-lh: 17px;
-  --mc-fact-lh: 17px; --mc-btn: 24px;
-  position: relative; background: var(--panel); border: 1px solid var(--hairline); border-radius: 8px;
-  padding: var(--mc-pad) 12px; min-width: 0; overflow-wrap: anywhere;
-  transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease); }
-.mission-card:hover { border-color: var(--hairline-2); background: color-mix(in srgb, var(--panel) 94%, var(--ink)); }
-.mission-card:focus-visible, .mission-card:has(.mission-link:focus-visible) { outline: none; border-color: var(--accent); box-shadow: var(--ring); }
-.mission-link { color: inherit; text-decoration: none; outline: none; }
-.mission-link::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
-/* lifted over the link's box: what a press must reach. The key line stays under it, its
-   facts in full on the link's tooltip. */
-.mission-foot > *, .mission-more > summary, .mission-confirm, .mission-comment { position: relative; }
-.mission-text { min-width: 0; }
-.mission-ident { display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
-  font-size: 12px; line-height: var(--mc-mono-lh); color: var(--muted); }
-.mission-key { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mission-age { flex: none; white-space: nowrap; }
-.mission-ident + .mission-title { margin-top: 3px; }
-.mission-title { font-size: 13px; line-height: var(--mc-title-lh); font-weight: 500; color: var(--ink); }
-.mission-summary { margin: 4px 0 0; color: var(--ink-2); font-size: 12px; line-height: var(--mc-text-lh); }
-.mission-fact { margin: 5px 0 0; color: var(--ink-2); font-size: 12px; line-height: var(--mc-fact-lh); }
-.mission-line { display: block; position: relative; margin: 5px 0 0; color: var(--ink); font-size: 12px; line-height: var(--mc-text-lh); text-decoration: none; border-radius: var(--r-sm); }
-.mission-title, .mission-summary, .mission-line-text { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; -webkit-line-clamp: 2; }
-.mission-text:has(> .mission-more[open]) :is(.mission-title, .mission-summary, .mission-line-text) { display: block; -webkit-line-clamp: none; overflow: visible; }
-.mission-card .track-bar { position: relative; margin-top: 7px; }
-.mission-more { margin-top: 5px; font-size: 11.5px; line-height: var(--mc-mono-lh); }
-.mission-more > summary { display: inline-block; cursor: pointer; color: var(--muted); list-style: none; border-radius: var(--r-sm); }
-.mission-more > summary::-webkit-details-marker { display: none; }
-.mission-more > summary::before { content: "\\25B8"; display: inline-block; margin-right: 5px; transition: transform var(--dur) var(--ease); }
-.mission-more[open] > summary::before { transform: rotate(90deg); }
-.mission-more > summary:hover { color: var(--ink); }
-.mission-more > summary:focus-visible { outline: none; box-shadow: var(--ring); }
-.mission-more[data-fits] { display: none; }
-.mission-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 8px; }
-.mission-tag, .mission-pr { display: inline-flex; align-items: center; gap: 4px; height: 20px; box-sizing: border-box; padding: 0 7px;
+/* The kit a work's facts are drawn with (src/mission-facts.mjs). */
+.mission-pr { display: inline-flex; align-items: center; gap: 4px; height: 20px; box-sizing: border-box; padding: 0 7px;
   border-radius: var(--r-pill); border: 1px solid var(--hairline-2); font-size: 11.5px; line-height: 1; white-space: nowrap;
-  color: var(--ink-2); text-decoration: none; }
-.mission-pr { min-width: 0; max-width: 100%; }
+  color: var(--ink-2); text-decoration: none; min-width: 0; max-width: 100%; }
 .mission-pr > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .mission-pr:hover { border-color: var(--accent); color: var(--ink); }
 .mission-pr i { font-style: normal; font-weight: 700; color: var(--muted); }
 .mission-pr[data-state="green"] i { color: var(--good); }
 .mission-pr[data-state="merged"] i { color: var(--accent); }
 .mission-pr[data-state="red"] i { color: var(--critical); }
-.mission-order { margin: 6px 0 0; font-size: 12px; line-height: 17px; color: var(--ink-2); }
 .mission-error { margin: 6px 0 0; font-size: 12px; line-height: 17px; color: var(--critical); }
-.mission-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
-.mission-btn { display: inline-flex; align-items: center; min-height: 30px; padding: 3px 12px; border-radius: var(--r-sm);
-  font: inherit; font-size: 12.5px; font-weight: 600; text-decoration: none; white-space: nowrap; cursor: pointer;
-  border: 1px solid var(--hairline-2); color: var(--ink-2); background: var(--panel);
-  transition: border-color var(--dur) var(--ease), color var(--dur) var(--ease), background var(--dur) var(--ease); }
-.mission-foot .mission-btn { min-height: var(--mc-btn); padding: 0 10px; font-size: 12px; }
-.mission-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--ink); }
-.mission-btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
-.mission-btn.primary:hover:not(:disabled) { color: var(--accent-ink); background: var(--accent-hi); }
-.mission-act { background: var(--good); color: var(--accent-ink); border-color: var(--good); }
-.mission-act:hover:not(:disabled) { color: var(--accent-ink); border-color: var(--ink); }
-.mission-btn.danger { background: var(--critical-soft); color: var(--critical); border-color: var(--critical-border); }
-.mission-btn.danger:hover:not(:disabled) { color: var(--critical); border-color: var(--critical); }
-.mission-btn:disabled { opacity: 0.6; cursor: default; }
-/* Stop: the circle-slash icon in the card's top-right corner, over the age */
-.mission-stop { position: absolute; top: 7px; right: 8px; display: inline-flex; align-items: center; justify-content: center;
-  width: 22px; height: 22px; padding: 0; border: 0; border-radius: 5px; background: var(--panel-2); color: var(--critical);
-  cursor: pointer; visibility: hidden; }
-.mission-card:is(:hover, :focus-within) > .mission-stop, .mission-stop:is([aria-expanded="true"], .mission-stop-held) { visibility: visible; }
-.mission-card:is(:hover, :focus-within):has(> .mission-stop) .mission-age,
-.mission-card:has(> .mission-stop:is([aria-expanded="true"], .mission-stop-held)) .mission-age { visibility: hidden; }
-@media (hover: none) {
-  .mission-stop { visibility: visible; }
-  .mission-card:has(> .mission-stop) .mission-age { visibility: hidden; }
-}
-.mission-stop:hover:not(:disabled), .mission-stop[aria-expanded="true"] { background: var(--critical-soft); }
-.mission-stop:focus-visible { outline: none; box-shadow: var(--ring); }
-/* a tab card has no age for Stop to sit over: its key line, or its title where it has
-   none, keeps clear of Stop */
-.mission-card:has(> .mission-stop) .mission-text > :is(.mission-ident:not(:has(.mission-age)), .mission-title:first-child) { padding-right: 24px; }
-.mission-stop:disabled { opacity: 0.4; cursor: default; }
-.mission-stop svg { display: block; width: 14px; height: 14px; }
-.mission-confirm { margin-top: 8px; padding: 8px 10px; border-radius: var(--r-sm); border: 1px solid var(--critical-border);
-  background: var(--critical-soft); cursor: default; }
-.mission-confirm-text { margin: 0; font-size: 12.5px; color: var(--ink); }
-.mission-confirm .mission-btns { flex-wrap: nowrap; }
-.mission-comment { margin-top: 8px; cursor: default; }
-.mission-comment-text { display: block; width: 100%; box-sizing: border-box; resize: vertical; min-height: 64px;
-  font: inherit; font-size: 13px; color: var(--ink); background: var(--panel-2); border: 1px solid var(--hairline-2);
-  border-radius: var(--r-sm); padding: 6px 10px; }
-.mission-comment-text:focus { border-color: var(--accent); outline: none; box-shadow: var(--ring); }
-/* a tab card: a session no mission launched (ADR 131), the mission card tagged as one */
-.tab-tag { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
-.tab-turn { color: var(--warning); background: var(--warning-soft); border-color: var(--warning-border); }
-/* a retired mission still listed, waiting on its open work (ADR 147) */
-.mission-retired { color: var(--retired); border-color: var(--retired-border); }
-.mission-badge[data-col="parked"], .mission-parked { color: var(--ink-2); background: var(--panel-3); }
-/* the spin-down flag on: the counts row's last chip */
-.mission-spin-down { color: var(--ink); background: var(--panel-3); font-weight: 600; }
-.missions-notice { margin: 0 0 var(--space-4); padding: 8px 12px; font-size: 13px; color: var(--ink-2);
-  background: var(--warning-soft); border: 1px solid var(--warning-border); border-radius: var(--r-sm); }
-.missions-notice b { color: var(--warning); }
-/* comment mode: a card is the thing a note lands on */
-body.comment-mode .mission-card:not([data-no-orders]) { cursor: pointer; }
-body.comment-mode .mission-card:not([data-no-orders]):hover { border-color: var(--accent); }
+
+/* A mission's go page and its latest landing, the same mark on Flow, Boards and a front page
+   (src/track-bar.mjs's pageLink). Its hit area is 44px. */
+.page-link { position: relative; z-index: 1; display: inline-flex; align-items: center; justify-content: center; gap: 5px; box-sizing: border-box; min-width: 34px; height: 34px;
+  padding: 0 8px; border-radius: var(--r-md); font-size: 14.5px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; text-decoration: none; }
+.page-link::before { content: ""; position: absolute; inset: -5px -4px; }
+.page-link .track-ic { width: 16px; height: 16px; stroke-width: 1.8; }
+.page-link[data-page="go"] { color: var(--go); background: linear-gradient(var(--go-soft), var(--go-soft)) var(--bg); }
+.page-link[data-page="landing"] { color: var(--land); background: linear-gradient(var(--land-soft), var(--land-soft)) var(--bg); }
+.page-link:hover { box-shadow: inset 0 0 0 1.5px currentColor; }
 
 /* The track bar (src/track-bar.mjs), one vocabulary in every view. A stop's reading is told
    without colour: done and waits-on-you are filled; an agent's, one it prepares for the PM and
@@ -2274,30 +2032,26 @@ body.comment-mode .mission-card:not([data-no-orders]):hover { border-color: var(
    dashed; an idle agent's and one nobody is on are grey with a solid edge, the last with its
    own icon; held, clock and broken have a dashed edge and their own icon; to-come, whoever
    holds it, a thin grey edge; the current stop is larger. Done steps fold to a stack of green
-   circles carrying their count, on the card and on Flow, where it is a button opening them in
-   place; a Flow line's later steps past its room fold to a "+N". The folded form drops the stops after the current one into its
-   "+N" as its width runs out: each width below shows one stop fewer and the "+N" counting
-   the rest, sized for the done stack, a 30px current stop and 22px stops 4px apart.
-   Everywhere else a stop is 24px and the current one a cell wide. The full form puts every stop in a --track-cell column with a --track-gap column after it
-   (src/track-bar.mjs's one pitch, which the Flow tab's arrows read too), packed from the
+   circles carrying their count, on Flow a button opening them in place; a Flow line's later
+   steps past its room fold to a "+N". A stop is 24px and the current one a cell wide. The bar
+   puts every stop in a --track-cell column with a --track-gap column after it
+   (src/track-bar.mjs's one pitch, which Flow's arrows read too), packed from the
    left and wrapping onto rows a cell tall and the gap apart, the pitch down as across, so a step sits at the same offset on a round's
-   page, the track page and a Flow line, and a connector is never stretched. On a phone the
+   page and a Flow line, and a connector is never stretched. On a phone the
    bars outside Flow close the gap to 10px, fitting seven stops to a round's row; Flow keeps
    22px, its arrows drawn from it and its map scrolling in its own box. */
-.track-bar[data-form="full"], .flow-grid { --track-cell: ${TRACK_CELL}px; --track-gap: ${TRACK_GAP}px; }
+.track-bar, .flow-grid { --track-cell: ${TRACK_CELL}px; --track-gap: ${TRACK_GAP}px; }
 @media (width <= 560px) {
-  .track-bar[data-form="full"]:not(.flow-stops > *) { --track-gap: 10px; }
+  .track-bar:not(.flow-stops > *) { --track-gap: 10px; }
 }
 .track-bar { display: block; color: inherit; text-decoration: none; border-radius: var(--r-sm); }
-a.track-bar:focus-visible, a.mission-line:focus-visible, .track-bar[data-form="full"] a.track-stop:focus-visible, button.track-done:focus-visible, .flow-item-link:focus-visible,
-.flow-map:focus-visible, a.flow-title:focus-visible, a.flow-sub:focus-visible, .flow-open:focus-visible, .flow-done:focus-visible, .round-track-open:focus-visible, .track-back:focus-visible { outline: none; box-shadow: var(--ring); }
-.track-bar[data-form="folded"] { container: track-fold / inline-size; }
-.track-row { display: flex; align-items: center; min-height: 30px; }
-.track-bar[data-form="full"] .track-row { display: grid; grid-template-columns: repeat(auto-fill, var(--track-cell) var(--track-gap));
+.track-bar a.track-stop:focus-visible, button.track-done:focus-visible, .track-later:focus-visible,
+a.flow-title:focus-visible, .page-link:focus-visible, .flow-open:focus-visible, .flow-done:focus-visible, .flow-legend > summary:focus-visible, .flow-fold > summary:focus-visible { outline: none; box-shadow: var(--ring); }
+.track-bar .track-row { display: grid; grid-template-columns: repeat(auto-fill, var(--track-cell) var(--track-gap));
   grid-auto-rows: var(--track-cell); justify-content: start; align-items: center; justify-items: center; row-gap: var(--track-gap); min-height: 0; }
 .track-ic { flex: none; width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .track-gap { flex: 1 1 0; min-width: 4px; height: 2px; background: var(--hairline-2); }
-.track-bar[data-form="full"] .track-gap { justify-self: stretch; min-width: 0; margin-inline: calc((24px - var(--track-cell)) / 2); }
+.track-bar .track-gap { justify-self: stretch; min-width: 0; margin-inline: calc((24px - var(--track-cell)) / 2); }
 .track-gap.is-done { background: var(--good); }
 .track-done { position: relative; flex: none; display: inline-block; box-sizing: border-box; width: 24px; height: 24px; margin: 0 8px 0 0; padding: 0;
   border: 0; border-radius: 50%; background: none; color: var(--good); font: inherit; }
@@ -2311,19 +2065,17 @@ button.track-done { cursor: pointer; }
 button.track-done::before { content: ""; position: absolute; inset: -10px; }
 button.track-done:hover b { box-shadow: 0 0 0 3px var(--good-soft); }
 button.track-done[aria-expanded="true"] b { background: var(--panel); color: var(--good); box-shadow: inset 0 0 0 2px var(--good); }
-.track-bar[data-form="full"] .track-done { z-index: 1; margin: 0; }
+.track-bar .track-done { z-index: 1; margin: 0; }
 .track-later { position: relative; z-index: 1; display: inline-grid; place-items: center; box-sizing: border-box; min-width: 24px; height: 24px; padding: 0 5px;
   border: 1px solid var(--hairline-2); border-radius: var(--r-pill); background: var(--panel); color: var(--muted); font-size: 11.5px; font-weight: 600; line-height: 1; }
+.track-later[tabindex]::before { content: ""; position: absolute; inset: -11px; }
 .track-stop { flex: none; display: inline-grid; place-items: center; box-sizing: border-box; width: 24px; height: 24px; border-radius: 50%;
   border: 1px solid var(--hairline-2); color: var(--muted); background: var(--panel); }
 .track-stop.track-current { width: ${TRACK_CELL}px; height: ${TRACK_CELL}px; border-width: 2px; }
 .track-stop.track-current .track-ic { width: 17px; height: 17px; }
-.track-bar[data-form="folded"] .track-stop { width: 22px; height: 22px; }
-.track-bar[data-form="folded"] .track-stop.track-current { width: 30px; height: 30px; }
-.track-bar[data-form="folded"] .track-stop.track-current .track-ic { width: 15px; height: 15px; }
-.track-bar[data-form="full"] .track-stop { position: relative; z-index: 1; }
-.track-bar[data-form="full"] a.track-stop { text-decoration: none; }
-.track-bar[data-form="full"] a.track-stop::before { content: ""; position: absolute; inset: -10px; }
+.track-bar .track-stop { position: relative; z-index: 1; }
+.track-bar a.track-stop { text-decoration: none; }
+.track-bar a.track-stop::before { content: ""; position: absolute; inset: -10px; }
 .track-stop.reads-done { border-color: var(--good); background: var(--good); color: var(--panel); }
 .track-stop.reads-you { border-color: var(--warning); background: var(--warning); color: var(--panel); }
 .track-stop:is(.reads-agent, .reads-preparing, .reads-queued) { border: 1.5px solid var(--accent); background: var(--accent-soft); color: var(--accent); }
@@ -2336,116 +2088,140 @@ button.track-done[aria-expanded="true"] b { background: var(--panel); color: var
   .track-stop:is(.reads-agent, .reads-preparing) { animation: track-pulse 2.4s ease-in-out infinite; }
 }
 @keyframes track-pulse { 50% { opacity: 0.55; } }
-.track-more { display: none; flex: none; margin-left: 6px; color: var(--muted); font-size: 11.5px; font-weight: 600; }
-.track-more.track-rest { display: inline; }
-@container track-fold (max-width: 291.9px) { .track-row > [data-i="7"], .track-more[data-cut="7"] { display: none; } .track-more[data-cut="6"] { display: inline; } }
-@container track-fold (max-width: 265.9px) { .track-row > [data-i="6"], .track-more[data-cut="6"] { display: none; } .track-more[data-cut="5"] { display: inline; } }
-@container track-fold (max-width: 239.9px) { .track-row > [data-i="5"], .track-more[data-cut="5"] { display: none; } .track-more[data-cut="4"] { display: inline; } }
-@container track-fold (max-width: 213.9px) { .track-row > [data-i="4"], .track-more[data-cut="4"] { display: none; } .track-more[data-cut="3"] { display: inline; } }
-@container track-fold (max-width: 187.9px) { .track-row > [data-i="3"], .track-more[data-cut="3"] { display: none; } .track-more[data-cut="2"] { display: inline; } }
-@container track-fold (max-width: 161.9px) { .track-row > [data-i="2"], .track-more[data-cut="2"] { display: none; } .track-more[data-cut="1"] { display: inline; } }
-@container track-fold (max-width: 135.9px) { .track-row > [data-i="1"], .track-more[data-cut="1"] { display: none; } .track-more[data-cut="0"] { display: inline; } }
 .track-count { font-weight: 600; }
 .track-reason { color: var(--muted); }
-.track-chip { display: inline-flex; align-items: center; gap: 4px; height: 20px; box-sizing: border-box; padding: 0 7px; border-radius: var(--r-pill);
-  border: 1px solid transparent; font-size: 11.5px; font-weight: 600; line-height: 1; white-space: nowrap; color: var(--ink-2); background: var(--panel-3); }
-.track-chip.reads-done { color: var(--good); background: var(--good-soft); }
-.track-chip.reads-you { color: var(--warning); background: var(--warning-soft); }
-.track-chip:is(.reads-agent, .reads-preparing, .reads-queued) { color: var(--accent); background: var(--accent-soft); }
-.track-chip:is(.reads-held, .reads-broken) { border: 1px dashed var(--muted); background: none; }
-.track-chip.reads-broken { border-color: var(--critical); color: var(--critical); background: var(--critical-soft); }
-.track-chip.reads-to-come { border-color: var(--hairline-2); background: none; }
 
-/* flow: the Flow tab (src/flow.mjs). Two list boxes in the Missions columns' own head
-   style over the map; one line a work, its stops on the fixed pitch src/flow.mjs draws its
-   arrows from, the names held at the map's left edge while the map scrolls sideways in its
-   own box. */
-.flow-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; align-items: stretch; margin-bottom: var(--space-4); }
+/* flow: Flow (src/flow.mjs), on the page's own background with nothing drawn round it but
+   the amber cards of On you and the folds. A line is a name, its stops on the fixed pitch
+   src/flow.mjs draws its arrows from, and its page links; under 900px of room the name and
+   the links go on a line of their own above the stops, which scroll sideways in their box
+   when they do not fit, the name held at its left edge. The arrows are drawn once for each
+   layout, and the one that is not on hides. */
 @media (min-width: 1600px) {
   section#flow { max-width: 1480px; margin-inline: auto; }
 }
-.flow-items { display: grid; gap: 10px; margin: 0; padding: 0 4px; list-style: none; }
-.flow-item { min-width: 0; font-size: 12px; line-height: 17px; }
-.flow-item-link { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 1px 8px; min-width: 0; color: var(--ink); text-decoration: none; border-radius: var(--r-sm); }
-.flow-item-link:hover .flow-item-work { text-decoration: underline; }
-.flow-item-work { grid-column: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; line-height: 20px; }
-.flow-item-link > .track-chip, .flow-item-opens { grid-column: 2; grid-row: 1; }
-.flow-item-link[data-href] { cursor: pointer; }
-.flow-item-opens { display: inline-flex; gap: 6px; }
-.flow-refusal { margin: 4px 0 0; color: var(--critical); font-size: 12px; line-height: 17px; overflow-wrap: anywhere; }
-.flow-item-line { grid-column: 1 / -1; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
-.flow-none { margin: 0; padding: 2px 4px; color: var(--muted); font-size: 12.5px; }
-.flow-map { overflow-x: auto; padding: 8px 0; background: var(--panel); border: 1px solid var(--hairline); border-radius: var(--r-md); }
-.flow-grid { --flow-name: clamp(150px, 34vw, 260px); position: relative; width: max-content; min-width: 100%; }
-.flow-line { display: flex; height: var(--flow-row); }
-.flow-line[data-href] { cursor: pointer; }
-.flow-line.flow-on-you { background: var(--warning-soft); }
-.flow-line.flow-on-you .flow-name { box-shadow: inset 3px 0 0 var(--warning), inset 0 0 0 999px var(--warning-soft); }
-.flow-line.flow-on-you .track-stop:is(.reads-agent, .reads-preparing, .reads-queued) { background: linear-gradient(var(--accent-soft), var(--accent-soft)) var(--panel); }
-.flow-name { position: sticky; left: 0; z-index: 3; flex: none; display: flex; flex-direction: column; box-sizing: border-box;
-  width: var(--flow-name); padding: var(--flow-top) 12px 0; background: var(--panel); }
-.flow-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; line-height: 18px; color: var(--ink); text-decoration: none; border-radius: var(--r-sm); }
-a.flow-title:hover { text-decoration: underline; }
-.flow-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 16px; color: var(--muted); }
-a.flow-sub { align-self: flex-start; max-width: 100%; border-radius: var(--r-sm); text-decoration: underline dotted; text-underline-offset: 3px; }
-a.flow-sub:hover { color: var(--ink-2); }
-.flow-wait-name { font-style: italic; font-weight: 500; color: var(--muted); }
-.flow-stops { position: relative; flex: none; width: var(--flow-width); padding: var(--flow-top) 16px 0 0; }
-.flow-stops .track-bar[data-form="full"] .track-row { grid-template-columns: none; grid-auto-flow: column;
-  grid-auto-columns: var(--track-cell) var(--track-gap); height: var(--track-cell); }
-.flow-label { position: absolute; z-index: 2; top: calc(var(--flow-top) + var(--track-cell) + 3px); left: var(--flow-at);
-  transform: translateX(max(-50%, calc(-1 * var(--flow-at)))); box-sizing: border-box;
-  max-width: calc(5 * (var(--track-cell) + var(--track-gap))); padding: 0 4px; border-radius: var(--r-sm); background: var(--panel);
-  white-space: nowrap; font-size: 11.5px; font-weight: 600; line-height: 20px; color: var(--ink); }
-.flow-label-text { display: block; overflow: hidden; text-overflow: ellipsis; }
-.flow-opens { position: absolute; z-index: 2; top: calc(var(--flow-top) + var(--track-cell) + 3px); left: var(--flow-at);
-  transform: translateX(max(-50%, calc(-1 * var(--flow-at)))); display: flex; gap: 6px; }
-.flow-open, .flow-done { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 5px; box-sizing: border-box; height: 21px; padding: 0 9px;
-  border: 1.5px solid var(--warning); border-radius: var(--r-pill); background: none; color: var(--warning); font: inherit; font-size: 11.5px; font-weight: 600;
-  line-height: 1; white-space: nowrap; text-decoration: none; cursor: pointer; transition: background var(--dur) var(--ease); }
-@media (pointer: coarse) {
-  .flow-open::before, .flow-done::before { content: ""; position: absolute; inset: -12px -3px; }
-}
-.flow-open:hover { background: var(--warning-soft); }
-.flow-open-ic { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-.flow-done { border-color: var(--hairline-2); color: var(--ink-2); }
-.flow-done:hover:not(:disabled) { border-color: var(--ink-2); color: var(--ink); }
+section#flow h2 { margin: 0; font-size: 21px; line-height: 1.3; font-weight: 600; letter-spacing: -0.016em; }
+.flow-none { margin: var(--space-3) 0 0; color: var(--muted); font-size: 14.5px; }
+.flow-asks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 12px 14px; margin: 14px 0 0; padding: 0; list-style: none; }
+.flow-ask { display: flex; flex-direction: column; justify-content: center; gap: 6px; min-width: 0; box-sizing: border-box; padding: 20px 24px; border-radius: 20px; background: var(--warning-soft); }
+.flow-ask[data-href], .flow-ask-row[data-href] { cursor: pointer; }
+.flow-ask-title { margin: 0; font-size: 18.5px; line-height: 1.35; font-weight: 700; letter-spacing: -0.02em; }
+.flow-ask-title, .flow-ask-line { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
+.flow-ask-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 18px; }
+.flow-ask-line { margin: 0; font-size: 15px; line-height: 1.45; color: var(--ink-2); }
+.flow-ask-line .track-reason, .flow-ask-line .track-count { color: inherit; }
+.flow-ask-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.flow-ask-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; margin-top: 8px; }
+.flow-ask-foot .track-bar { --track-gap: 10px; }
+.flow-open, .flow-done { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-height: 40px; padding: 0 18px;
+  border: 0; border-radius: 12px; font: inherit; font-size: 15px; font-weight: 600; line-height: 1; white-space: nowrap; text-decoration: none; cursor: pointer; }
+.flow-open { background: var(--ask); color: var(--ask-ink); }
+.flow-open:hover { filter: brightness(1.06); }
+.flow-done { background: var(--panel); color: var(--ink); }
+.flow-done:hover:not(:disabled) { background: var(--panel-3); }
 .flow-done:disabled { opacity: 0.6; cursor: default; }
 .flow-done[aria-busy="true"] { cursor: progress; }
-.flow-label > .track-chip { position: absolute; top: 0; left: calc(100% + 6px); }
-.flow-arrows { position: absolute; top: 0; left: var(--flow-name); z-index: 1; overflow: visible; pointer-events: none; }
+.flow-refusal { margin: 0; color: var(--critical); font-size: 13.5px; line-height: 1.4; overflow-wrap: anywhere; }
+.flow-moving { margin-top: 30px; }
+/* The legend's button shares the heading's line, and its marks open under both. */
+.flow-moving-head { display: grid; align-items: start; margin-bottom: var(--space-2); }
+.flow-moving-head > * { grid-area: 1 / 1; }
+.flow-moving-head > h2 { justify-self: start; padding-top: 4px; }
+.flow-legend > summary { display: flex; align-items: center; gap: 7px; width: max-content; min-height: 36px; margin-left: auto; padding: 0 13px; border-radius: var(--r-md);
+  color: var(--muted); font-size: 14.5px; font-weight: 500; cursor: pointer; list-style: none; position: relative; }
+.flow-legend > summary::-webkit-details-marker, .flow-fold > summary::-webkit-details-marker { display: none; }
+.flow-legend > summary::before, .flow-fold > summary::after { content: ""; flex: none; width: 7px; height: 7px; border: solid currentColor; border-width: 0 2px 2px 0;
+  transform: rotate(-45deg); transition: transform var(--dur) var(--ease); }
+.flow-legend > summary:hover { background: var(--panel-3); color: var(--ink); }
+.flow-legend[open] > summary::before { transform: rotate(45deg); }
+.flow-keys { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px 24px; margin: 8px 0 12px; padding: 16px 20px; border-radius: 16px;
+  background: var(--panel-3); color: var(--ink-2); font-size: 14.5px; list-style: none; }
+.flow-key, .flow-key > span { display: flex; align-items: center; gap: 9px; }
+.flow-key > span { gap: 2px; }
+.flow-key-line { width: 28px; height: 10px; overflow: visible; }
+.flow-lines { container: flow / inline-size; }
+.flow-map:focus-visible { outline: none; box-shadow: var(--ring); border-radius: var(--r-md); }
+.flow-grid { position: relative; --flow-row: var(--wide-row); --flow-top: var(--wide-top); }
+.flow-line { --flow-name: min(318px, 100cqw - 538px - 126px); display: grid; grid-template-columns: var(--flow-name) minmax(0, 1fr) 104px; column-gap: 22px;
+  box-sizing: border-box; height: var(--flow-row, 70px); border-radius: 16px; }
+.flow-line[data-href] { cursor: pointer; }
+.flow-line:hover .flow-title { text-decoration: underline; }
+.flow-head { display: contents; }
+.flow-name { grid-area: 1 / 1; align-self: center; min-width: 0; }
+.flow-title > span, .flow-sub { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flow-title { position: relative; display: block; font-size: 16px; font-weight: 600; line-height: 21px; letter-spacing: -0.012em; color: var(--ink); text-decoration: none; border-radius: var(--r-sm); }
+.flow-sub { font-size: 14px; line-height: 20px; color: var(--muted); }
+.flow-pages { grid-area: 1 / 3; align-self: center; display: flex; justify-content: flex-end; gap: 8px; }
+.flow-stops { grid-area: 1 / 2; position: relative; min-width: 0; padding-top: var(--flow-top, 18px); }
+.flow-stops .track-bar .track-row, .flow-ask .track-bar .track-row { grid-template-columns: none; grid-auto-flow: column;
+  grid-auto-columns: var(--track-cell) var(--track-gap); height: var(--track-cell); }
+:is(.flow-ask, .flow-fold, .flow-keys) .track-stop:is(.reads-agent, .reads-preparing, .reads-queued) { background: linear-gradient(var(--accent-soft), var(--accent-soft)) var(--panel); }
+.flow-after { position: absolute; z-index: 2; top: calc(var(--flow-top) + var(--track-cell) + 2px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 12.5px; line-height: 18px; color: var(--muted); }
+.flow-hand { display: inline-flex; align-items: center; gap: 8px; min-height: 34px; font-size: 14.5px; font-weight: 600; color: var(--ink-2); }
+.flow-hand .track-ic { width: 16px; height: 16px; }
+.flow-marks { display: flex; align-items: center; margin: 0; padding: 0; list-style: none; }
+.flow-mark { position: relative; display: inline-flex; align-items: center; gap: 6px; box-sizing: border-box; height: 32px; padding: 0 13px; border: 1.5px solid var(--hairline-2);
+  border-radius: var(--r-pill); color: var(--muted); font-size: 14px; font-weight: 600; line-height: 1; white-space: nowrap; }
+.flow-mark + .flow-mark { margin-left: 16px; }
+.flow-mark + .flow-mark::before { content: ""; position: absolute; right: calc(100% + 1.5px); width: 16px; height: 2px; background: var(--hairline-2); }
+.flow-mark .track-ic { width: 14px; height: 14px; stroke-width: 1.8; }
+.flow-mark[data-state="done"] { border-color: transparent; background: var(--good-soft); color: var(--good); }
+:is(.flow-ask, .flow-fold) .flow-mark[data-state="done"] { background: var(--panel); }
+.flow-mark[data-state="lit"] { border-color: transparent; background: var(--accent); color: var(--accent-ink); box-shadow: 0 0 0 4px var(--accent-soft); }
+.flow-wait .flow-title { font-style: italic; font-weight: 500; color: var(--muted); }
+.flow-arrows { position: absolute; top: 0; left: calc(min(318px, 100cqw - 538px - 126px) + 22px); overflow: visible; pointer-events: none; }
+.flow-arrows-narrow { display: none; }
 .flow-arrow path { fill: none; stroke: var(--accent); stroke-width: 1.6; stroke-dasharray: 5 4; }
 .flow-arrow.is-done path { stroke: var(--good); stroke-dasharray: none; }
-.flow-head path { fill: none; stroke: var(--accent); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
-.flow-head.is-done path { stroke: var(--good); }
+.flow-arrowhead path { fill: none; stroke: var(--accent); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.flow-arrowhead.is-done path { stroke: var(--good); }
 .flow-wait-line { stroke: var(--muted); stroke-width: 2; stroke-dasharray: 4 4; }
-.flow-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 10px; font-size: 12px; color: var(--muted); }
-.flow-key { display: inline-flex; align-items: center; gap: 6px; }
-.flow-key-line { width: 28px; height: 10px; overflow: visible; }
-.flow-trackless { margin: 12px 0 0; font-size: 12.5px; }
-.flow-trackless a { font-weight: 600; color: var(--accent); text-decoration: none; }
-.flow-trackless a:hover { text-decoration: underline; }
-
-/* --- round track bar ----------------------------------------------------------
-   The linked work's track under a board page's header (src/render.mjs's
-   roundTrackMarkup): a card holding the full bar, then a row of the current
-   step's holder, the one line and the link to the track page, which wraps. It
-   sits in the page's flow and scrolls away with the rounds, outside the sticky
-   header and its condense. A round drawn full page has no flow to sit in, its
-   header floating over a stage the size of the window, so the bar leaves it
-   there and comes back on a flip to an ordinary round. */
-.round-track { margin: 0 0 var(--space-5); padding: 14px var(--space-4); background: var(--panel);
-  border: 1px solid var(--hairline); border-radius: var(--r-card); box-shadow: var(--shadow-1); }
-.round-track-row { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--space-2); row-gap: 6px; margin-top: 6px; font-size: 12px; }
-.round-track-line { flex: 1 1 12em; min-width: 0; overflow-wrap: anywhere; }
-.round-track-open { margin-left: auto; border-radius: var(--r-sm); color: var(--accent); font-weight: 600; text-decoration: none; white-space: nowrap; }
-.round-track-open:hover { text-decoration: underline; }
-body.page-board .round-track { display: none; }
-@media (min-width: 1440px) {
-  body:not(.page-board) .round-track { max-width: var(--round-column); margin-inline: auto; }
+.flow-folds { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 14px; margin-top: 22px; }
+.flow-fold { --flow-ground: var(--panel-3); min-width: 0; border-radius: 16px; background: var(--panel-3); }
+.flow-fold[open] { grid-column: 1 / -1; }
+.flow-fold > summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 3px 12px; padding: 16px 20px; border-radius: 16px; cursor: pointer; list-style: none; }
+.flow-fold > summary > b { font-size: 16.5px; font-weight: 600; line-height: 1.4; }
+.flow-fold > summary::after { grid-area: 1 / 2; margin-right: 3px; transform: translateY(-2px) rotate(45deg); }
+.flow-fold[open] > summary::after { transform: translateY(2px) rotate(-135deg); }
+.flow-fold-names { grid-column: 1 / -1; font-size: 14.5px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
+.flow-fold[open] .flow-fold-names { display: none; }
+.flow-fold > .flow-lines { margin: 0 20px; padding-bottom: 12px; }
+.flow-tip { position: fixed; z-index: 60; max-width: min(340px, calc(100vw - 16px)); box-sizing: border-box; padding: 7px 12px; border-radius: 9px; background: var(--ink); color: var(--bg);
+  font-size: 13.5px; font-weight: 600; line-height: 1.35; white-space: pre-line; overflow-wrap: anywhere; pointer-events: none; }
+.flow-tip[hidden] { display: none; }
+@container flow (width < 900px) {
+  .flow-map { overflow-x: auto; }
+  /* the names and page links stand still over the row, 44px at the top of each line */
+  ${fadingEdges('.flow-map', 'repeating-linear-gradient(black 0 44px,transparent 44px var(--narrow-row))')}
+  /* a mask cuts off the ring round the box */
+  .flow-map[data-more]:focus-visible { -webkit-mask-image: none; mask-image: none; }
+  .flow-grid { --flow-row: var(--narrow-row); --flow-top: var(--narrow-top); width: max-content; min-width: 100%; }
+  .flow-line { display: block; position: relative; height: var(--flow-row, auto); padding-block: 0; }
+  .flow-lines > .flow-line { padding-block: 5px 12px; }
+  .flow-head { position: sticky; left: 0; z-index: 3; display: flex; align-items: center; gap: 14px; width: 100cqw; height: 44px; }
+  .flow-name { flex: 1 1 auto; }
+  .flow-name > * { width: fit-content; max-width: 100%; background: var(--flow-ground, var(--bg)); }
+  .flow-pages { flex: none; padding-right: 4px; }
+  a.flow-title::before { content: ""; position: absolute; inset: -2px 0 -21px; min-width: 44px; }
+  .flow-stops { width: calc(var(--flow-width) + 12px); padding-top: 8px; }
+  .flow-grid .flow-stops { padding-top: calc(var(--flow-top) - 44px); }
+  .flow-after { top: calc(var(--flow-top) - 44px + var(--track-cell) + 2px); }
+  .flow-arrows { left: 0; }
+  .flow-arrows-wide { display: none; }
+  .flow-arrows-narrow { display: block; }
 }
-@media (width <= 560px) {
-  .round-track-open { display: inline-flex; align-items: center; min-height: 44px; }
+@media (max-width: 560px) {
+  .flow-ask { padding: 18px 16px; }
+  .flow-moving-head > .flow-legend { grid-row: 2; }
+  .flow-legend > summary { min-height: 44px; margin-left: -13px; }
+  .flow-keys { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 14px; }
+  .flow-marks { flex-wrap: wrap; row-gap: 6px; }
+  .flow-mark { gap: 3px; padding: 0 6px; font-size: 11.5px; }
+  .flow-mark .track-ic { width: 12px; height: 12px; }
+  .flow-mark + .flow-mark { margin-left: 4px; }
+  .flow-mark + .flow-mark::before { width: 4px; }
+  .flow-open, .flow-done { min-height: 44px; }
 }
 
 /* --- the page board: one rendered artifact, filling the viewport -------------
@@ -2488,7 +2264,7 @@ body.page-board { overflow: hidden; }
    the pill needs is air ABOVE the pill (its margin-top, further down), not a
    strip taken out of somebody's rendered page. */
 body.page-board .board-shell { max-width: none; padding: 0; }
-body.page-board .board-head { position: fixed; top: 0; left: 0; right: 0;
+body.page-board .board-head { position: fixed; top: 0; left: var(--outline-w); right: 0;
   margin-bottom: 0; padding: var(--space-3) var(--space-5); }
 body.page-board .blocks { gap: 0; }
 body.page-board .round { gap: 0; }
@@ -2513,37 +2289,8 @@ body.page-board .send-bar { display: none; }
 /* the archive's banner is in flow above the header, which would push the frame
    off the bottom of a viewport that cannot scroll -- floated into the corner the
    Tray and the header both leave free. */
-body.page-board .readonly-banner { position: fixed; left: var(--space-5); bottom: var(--space-5);
+body.page-board .readonly-banner { position: fixed; left: calc(var(--outline-w) + var(--space-5)); bottom: var(--space-5);
   z-index: 30; margin-bottom: 0; max-width: 320px; }
-/* Raised clear of the round pager, which owns the bottom-centre strip on every
-   page (ADR.md entry 42). A send control now sits inside this panel at every
-   comment count (ADR.md entry 45), so it can no longer be sized by
-   a number picked to fit today's content -- '2379f12' already broke exactly
-   that once, when the pager grew a caption row above its pill and this
-   panel's hardcoded '44px' (sized for the old single-row pill) started
-   sitting under it instead of above it.
-
-   '--round-pager-dock-h' is not a second copy of a number: it is written by
-   setupPagerDockHeightTracking (src/ui.mjs), a ResizeObserver on the real
-   '.round-pager-dock' element, so this 'bottom' tracks whatever that box's
-   ACTUAL rendered height is -- at any viewport height, at every comment
-   count, and through any future change to the dock's own shape -- with no
-   value here to fall out of step. The var()'s own fallback (84px) is a
-   deliberately generous floor for the window before that observer's first
-   callback lands (a real Chrome does not guarantee that callback is
-   synchronous with layout -- see setupPagerDockHeightTracking's own comment)
-   and for a browser without ResizeObserver at all -- wrong by construction
-   (it cannot know the dock's real height either) but wrong on the safe
-   side, clear of even a three-line dock.
-
-   Verified against a real Chrome, which this repo's own DOM stand-in cannot
-   substitute for (QUIRKS.md, "The stand-in has no layout"): 'bottom' resolves
-   to exactly var(--space-4) + the dock's measured height + var(--space-3),
-   not the fallback, and with the Tray given real content (growing content,
-   overflowing off the TOP of the viewport) its measured rect bottom stayed
-   exactly var(--space-3) above the dock's measured rect top in every case,
-   because the Tray grows upward, away from the dock -- the clearance is a
-   property of the DOCK's height alone, not the Tray's. */
 /* The Tray (variant A, CONTEXT.md) used to grow upward with NO ceiling --
    fine while it only ever held the compose form and a short list, wrong the
    moment a send control landed inside it (ADR.md entry 45, AC 4) that has to
@@ -2559,9 +2306,7 @@ body.page-board .readonly-banner { position: fixed; left: var(--space-5); bottom
    enough to wrap is taller and shows fewer whole entries, and the partial
    entry at the fold is itself the cue that there is more to scroll.
    'max-height' on the Tray itself stays as the backstop, not the mechanism:
-   'min()' keeps the older, dock-relative ceiling alongside the 40vh one --
-   tied to the SAME '--round-pager-dock-h' the 'bottom' value already reads (no
-   second number to keep in sync) -- for a viewport short enough
+   'min()' keeps an older ceiling alongside the 40vh one, for a viewport short enough
    that even a three-item Tray's top edge would climb into the
    condensed header pill's own headroom (ADR.md entry 40): "the rest of the
    viewport, minus the Tray's own bottom offset, minus 72px of headroom for
@@ -2584,9 +2329,10 @@ body.page-board .readonly-banner { position: fixed; left: var(--space-5); bottom
    every case, this
    only guards against a measurement this comment did not anticipate. */
 .page-comments { position: fixed; z-index: 30; left: 50%;
-  bottom: calc(var(--space-4) + var(--round-pager-dock-h, 84px) + var(--space-3));
-  max-height: min(40vh, calc(100vh - (var(--space-4) + var(--round-pager-dock-h, 84px) + var(--space-3)) - 72px));
-  transform: translateX(-50%); width: min(640px, calc(100vw - 2 * var(--space-6)));
+  margin-left: calc(var(--outline-w) / 2);
+  bottom: calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
+  max-height: min(40vh, calc(100vh - var(--space-4) - 72px));
+  transform: translateX(-50%); width: min(640px, calc(100vw - var(--outline-w) - 2 * var(--space-6)));
   display: flex; flex-direction: column; overflow: hidden; }
 .page-comments:has(.comment-form.open), .page-comments:has(.comment-item), .page-comments:has(.page-send-bar) {
   background: var(--panel); border: 1px solid var(--hairline); border-radius: var(--r-lg);
@@ -2706,8 +2452,8 @@ body.page-board .readonly-banner { position: fixed; left: var(--space-5); bottom
    (the read-only slot, ADR.md entry 46) changes width at runtime -- appearing,
    going, and swapping between a countdown and 'read-only'.
 
-   --head-clear (see :root) is untouched on purpose. It is a scroll-margin for
-   anchor jumps down a scrolling DOCUMENT, and a page board's document does not
+   --head-clear (see :root) is untouched on purpose. It is the clearance of
+   jumps down a scrolling DOCUMENT, and a page board's document does not
    scroll at all ('body.page-board { overflow: hidden }' above) -- the artifact
    scrolls inside the frame. Nothing on a page board reads the token, so the
    header's height changing here cannot make it wrong. */
@@ -2776,7 +2522,7 @@ body.page-board .board-head::before {
    it was busy saying the page runs on. */
 body.page-board .board-head::after {
   inset: 0;
-  background: linear-gradient(to bottom, var(--bg) 62%, var(--bg-fade-0));
+  background: linear-gradient(to bottom, var(--bg) calc(100% - 8px), var(--bg-fade-0));
   backdrop-filter: blur(10px);
   opacity: calc(1 - var(--stage-p));
 }
@@ -2849,144 +2595,25 @@ body.page-board .round-meta { border-left: 1px solid var(--hairline); padding-le
    and 24px of air holding the space. */
 body.page-board .round-meta:empty { display: none; }
 
-/* --- ADR.md entry 40: an ordinary board condenses
-   too, into the same pill above -- the two board types stop reading as two
-   designs. Every rule below reads the identical '--stage-p'/'--pill-half' the
-   page-board rules above do (written here by refreshDocumentScrollChrome,
-   src/ui.mjs, off this document's own scroll instead of a stage's postMessage
-   -- an ordinary board scrolls itself rather than a fixed-height stage frame,
-   so only the PROGRESS SOURCE differs), and keeps the expanded header's own
-   control order and colour tokens (mark, comment toggle, theme, state label --
-   ADR.md entry 42 already left that the order everywhere else).
+/* --- every other page's header: one bar with a solid ground, which what scrolls passes
+   under, so nothing of the bar ever stands over text (ADR 40). It never condenses: over a
+   ground as wide as the window a pill would give back nothing. ---
 
-   AC 8 is why the MECHANISM differs from the page board's, not just the
-   source: '.board-head' here is 'position: sticky', still IN normal flow --
-   an ordinary board has no fixed 100vh frame to float over, it is the
-   document itself that scrolls. A sticky element's own box stays part of flow
-   at every scroll offset (only its rendering position changes once stuck), so
-   letting the ramp touch anything that changes THAT box's height --
-   'padding-block', 'margin-top', or the '.board-head-ident' 'max-height' the
-   page-board rules collapse -- would push the column underneath it up or down
-   on every scroll frame, exactly what AC 8 forbids. None of those three
-   properties appear anywhere below: '.board-head-ident' still narrows to
-   nothing and fades out (AC 7's "same contents"), but keeps its own height,
-   so '.board-head' itself measures the same at every progress by
-   construction -- nothing to reserve because nothing was ever going to move.
-   test/check-header-condense.mjs pins that as a fact about the stylesheet
-   (no rule in this block sets a height-affecting property off '--stage-p'),
-   the only way to prove it without a layout engine -- QUIRKS.md, "the
-   stand-in has no layout".
-
-   That leaves the pill's own chrome (::before) unable to reuse 'inset-block:
-   0' the way the page board's does -- spanning a box that never shrinks would
-   draw a tall rounded panel, not a pill. Its height is a plain constant
-   instead, and hardcoding it here is harmless in a way hardcoding
-   '.board-head''s OWN height would not have been: a ::before is
-   'position: absolute', out of flow inside a positioned ancestor (sticky
-   qualifies), so it contributes nothing to the box whose constancy AC 8
-   actually depends on. */
-body:not(.page-board) { --stage-p: 0; --pill-half: 120px; }
-/* '+ var(--space-3)', where the page-board rule below has none: that rule's
-   OWN padding-inline eases between two edge tokens ('--space-5' at rest,
-   '--space-3' condensed) BEFORE adding the '(50% - --pill-half)' inset term,
-   and it is that easing, not the inset term, which supplies the pill's inner
-   air on a page board -- '--pill-half' is measured as half the CONTENT plus
-   '--space-3' (src/ui.mjs's measurePillHalf: 'half = (brand + gap +
-   actions) / 2 + pad'), and the page board's own '::before' (inset-inline:
-   50% - pill-half alone, no added term) is exactly '2 * pill-half' wide, i.e.
-   content-width plus that same '--space-3' on both edges.
-   An ordinary board has no edge-token easing to borrow that air from -- rest
-   state here is a flush '0' inline padding, not '--space-5' -- so without
-   this term 'padding-inline' at full condense pulls the CONTENT in to
-   exactly '2 * pill-half' too, matching the panel's own width bolt for bolt,
-   and 'justify-content: space-between' (unchanged, above) has nowhere to put
-   the pill-half's baked-in slack except the one gap it controls: between the
-   mark and the actions row -- without this term that slack shows up as a gap
-   dead centre in the pill instead of air on both edges. Adding '--space-3'
-   here shrinks the padding by that same amount, which shrinks the CONTENT'S
-   width to exactly
-   'brand + gap + actions' (pill-half's own '- pad' term, undone) -- tight
-   against itself, with the panel's unchanged extra width now free to sit as
-   symmetric air on both edges instead of a gap in the middle. */
-body:not(.page-board) .board-head {
-  padding-inline: calc(var(--stage-p) * (50% - var(--pill-half) + var(--space-3)));
-  /* the wash moves to its own layer below so it can fade against the pill,
-     same split the page-board rules above use and for the same reason. */
-  background: none; border-bottom: none; backdrop-filter: none;
-}
-body:not(.page-board) .board-head::before,
-body:not(.page-board) .board-head::after {
-  content: ""; position: absolute; z-index: -1; pointer-events: none;
-}
-/* the pill itself: a fixed-height band (mark's own 30px plus 6px of air each
-   side, the same 6px the page-board pill's own padding-block ramp ends at),
-   centred on the CONTROL ROW -- not on '.board-head''s own box, which is a
-   different centre. The header's own padding is NOT symmetric ('padding:
-   var(--space-4) 0 var(--space-3)', 16px over 12px), and 'align-items: center'
-   centres each flex child on the CONTENT box (the padding box minus that
-   padding), not on the border box -- so the true centreline sits
-   '(--space-4 - --space-3) / 2' below the border box's own 50%, which a plain
-   'top: 50%' would miss. 'top'/'bottom' set together (no 'height', no
-   'transform') fixes both at once: their SUM is fixed at 42px regardless of
-   the box's own height (so the panel is still exactly 42px tall), and
-   shifting both by the same '(--space-4 - --space-3) / 2' moves the
-   centreline to match the content box's, using the identical tokens
-   '.board-head''s own padding already declares -- so a future change to
-   either token keeps this in step without a second number to maintain. A
-   'transform: translateY()' can't do this instead: a computed-style read
-   (what 'resolveComputedProperty' does -- it never runs layout) reports 'top'
-   and 'bottom' from before any transform paints, so nothing here could assert
-   the corrected position without dropping the transform entirely. */
-body:not(.page-board) .board-head::before {
-  top: calc(50% + (var(--space-4) - var(--space-3)) / 2 - 21px);
-  bottom: calc(50% - (var(--space-4) - var(--space-3)) / 2 - 21px);
-  inset-inline: calc(var(--stage-p) * (50% - var(--pill-half)));
-  background: var(--panel); border: 1px solid var(--hairline);
-  border-radius: var(--r-lg); box-shadow: var(--shadow-2);
-  opacity: var(--stage-p);
-}
-/* Full-bleed, not 'inset: 0' -- the page-board rule above uses 'inset: 0'
-   safely because THAT header is itself full-bleed (position: fixed over a
-   100vh frame with no document scrollbar at all, body.page-board sets
-   overflow: hidden). This one is 'position: sticky' inside the board's
-   centred column, so 'inset: 0' would size the wash to the COLUMN, not the
-   viewport -- a column-wide rounded blur-plus-gradient rectangle sitting on the
-   page's own plain background outside it, with a visible seam at both edges
-   against the page background beyond the column.
-   'width: 100vw' (the usual full-bleed escape) is unsafe here specifically:
-   'vw' units include the scrollbar's own width, and an ordinary board is
-   exactly the one surface that always has a real document scrollbar (a page
-   board never does, which is why its own full-bleed geometry never had to
-   consider this) -- '100vw' overflows the actual visible width by the
-   scrollbar's, trading the seam for a horizontal scrollbar instead. Measured
-   instead: '--doc-w' is 'document.documentElement.clientWidth'
-   (measureDocWidth, src/ui.mjs), which excludes the scrollbar by
-   definition, the same 'measure it, don't guess it' idiom '--pill-half' and
-   '--round-pager-dock-h' already use in this file. 'left: 50%; transform:
-   translateX(-50%)' centres a box of that measured width on '.board-head''s
-   OWN horizontal centre, which is also the viewport's -- '.board-shell'
-   ('margin: 0 auto') centres the column at every width, including one
-   narrower than its 2560px cap, where the column simply fills 100% and the centring
-   is a no-op -- so this lands flush with both real edges at any viewport,
-   with no vw-based overflow risk. */
-body:not(.page-board) .board-head::after {
-  top: 0; bottom: 0;
-  left: 50%; transform: translateX(-50%);
-  width: var(--doc-w, 100%);
-  background: linear-gradient(to bottom, var(--bg) 62%, var(--bg-fade-0));
-  backdrop-filter: blur(10px);
-  opacity: calc(1 - var(--stage-p));
-}
-/* collapses by width and fades by opacity, same as the page-board rules
-   above -- deliberately NOT by 'max-height' (see this block's own comment). */
-body:not(.page-board) .board-head-ident {
-  min-width: 0; overflow: hidden;
-  max-width: calc((1 - var(--stage-p)) * 60vw);
-  opacity: calc(1 - var(--stage-p) * 1.8);
-}
-body:not(.page-board) .board-head-title { gap: calc((1 - var(--stage-p)) * var(--space-3)); }
+   The ground is a layer of its own because the bar is only as wide as the column. '--doc-w'
+   is the window less its scrollbar (measureDocWidth, src/ui.mjs), never '100vw', which counts
+   the scrollbar and would scroll the page sideways; the column is centred in what the outline
+   leaves, so a layer centred on it meets both edges. It fades out only in the bar's own bottom
+   padding: under the bar's words it is solid. */
+body:not(.page-board) .board-head { background: none; border-bottom: none; backdrop-filter: none; }
+body:not(.page-board) .board-head::after, .send-bar::before {
+  content: ""; position: absolute; z-index: -1;
+  left: 50%; transform: translateX(-50%); width: calc(var(--doc-w, 100%) - var(--outline-w)); }
+body:not(.page-board) .board-head::after { top: 0; bottom: 0;
+  background: linear-gradient(to bottom, var(--bg) calc(100% - 8px), var(--bg-fade-0)); }
+body:not(.page-board) .board-head-ident { min-width: 0; overflow: hidden; max-width: 60vw; }
 body:not(.page-board) .board-head h1,
 body:not(.page-board) .board-head .meta { white-space: nowrap; }
+@media (max-width: 1439.98px) { body:not(.page-board) .board-head :is(h1, .meta) { overflow: hidden; text-overflow: ellipsis; } }
 /* the same divider the page-board rules draw between the theme control and
    the state label, once the state label is showing here too (see the base
    '.round-meta' rule above). */
@@ -2998,9 +2625,8 @@ body:not(.page-board) .round-meta:empty { display: none; }
    deliberately not a second treatment. Two differences it has to have: it is
    'position: fixed' rather than absolute inside .send-bar (the bar is
    display:none on a page board AND in an archive, and this control has to
-   outlive both), and it sits bottom-RIGHT, because bottom-CENTRE belongs to the
-   round pager and two controls stacked on one point is a collision, not a
-   layout.
+   outlive both), and it sits bottom-RIGHT, because bottom-CENTRE belongs to a
+   page board's Tray.
 
    Hidden by default and turned on by '.visible' alone, the same single-decider
    idiom as .questions-left-pill -- and for the same reason (QUIRKS.md: the
@@ -3025,6 +2651,137 @@ body.page-board .back-to-top.visible {
   opacity: clamp(0, (var(--stage-p) - 0.6) * 2.5, 1);
   transform: translateY(calc((1 - var(--stage-p)) * var(--space-2))); }
 .back-to-top:hover:not(:disabled) { border-color: var(--hairline-2); color: var(--ink); }
+
+/* --- the outline (src/outline.mjs): every page of a mission, or of a board, left of the
+   page being read. '--outline-w' is the room it takes beside the page, 0 where it is a
+   drawer (under 1000px, OUTLINE_BESIDE_PX) or there is none; whatever is fixed to the
+   window's left edge or centre reads it. It stands beside the shell, never in it, so the
+   header, the send bar and the 1100px column keep their places in what is left. --- */
+:root { --outline-w: 0px; }
+.outline, .outline-open, .outline-shade { display: none; }
+body.has-outline .outline { display: flex; flex-direction: column; padding: 14px 12px; background: var(--panel);
+  border-right: 1px solid var(--hairline); overflow: hidden; }
+.outline a { color: inherit; text-decoration: none; }
+.outline button { font: inherit; color: inherit; background: none; border: 0; text-align: left; cursor: pointer; }
+.outline ul { margin: 0; padding: 0; list-style: none; }
+/* a label wraps between its words alone: a word longer than its line ends in an ellipsis */
+.outline-label, .outline-head b { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.outline-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.outline small { flex: none; font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+.outline-nav { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+/* what scrolls, between a head and a Shrink button that stand still; out to the edges, so its
+   bar stands at the outline's own and a focus ring is whole */
+.outline-list { display: flex; flex: 1; flex-direction: column; gap: 2px; min-height: 0; margin: 0 -12px; padding: 4px 12px; overflow-y: auto; overscroll-behavior: contain; }
+.outline-list > * { flex: none; }
+.outline-home { display: flex; flex: none; align-items: center; gap: 11px; min-height: 44px; padding: 0 8px; border-radius: 11px;
+  font-size: 14.5px; font-weight: 600; }
+.outline a.outline-home { color: var(--ink-2); }
+.outline-head { flex: none; padding: 8px 10px; }
+.outline-head b { display: block; font-size: 17px; line-height: 1.3; font-weight: 700; letter-spacing: -0.018em; }
+.outline-state { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 13.5px; color: var(--ink-2); }
+.outline-state::before { content: ""; flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+.outline-state[data-state="working"]::before { background: var(--accent); }
+.outline-state[data-state="needs-you"]::before { background: var(--ask); }
+.outline-state[data-state="released"]::before { background: var(--good); }
+.outline-state[data-state="stalled"]::before { background: var(--critical); }
+.outline-state em { font-style: normal; color: var(--muted); }
+.outline-state em::before { content: "\\00b7"; margin-right: 8px; }
+.outline-row { display: grid; grid-template-columns: minmax(0, 1fr) 38px; align-items: center; border-radius: 11px; }
+/* the label keeps its longest word whole, and the note beside it wraps first */
+.outline-item { display: grid; grid-template-columns: 28px minmax(min-content, 1fr) auto; align-items: center; gap: 10px;
+  min-height: 44px; padding: 4px 0 4px 8px; border-radius: 11px; font-size: 15px; font-weight: 500; }
+.outline .outline-item small { white-space: normal; text-align: right; }
+.outline-row:has(> .is-current) { background: var(--panel-3); }
+.outline-item.is-current { font-weight: 600; }
+.outline-row:hover, .outline-home:hover, .outline-entry:hover, .outline-part:hover, .outline-shrink:hover { background: var(--panel-3); }
+.outline-icon { position: relative; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px;
+  background: var(--panel-3); color: var(--ink-2); }
+.outline-icon .track-ic, .page-mark-icon .track-ic { width: 16px; height: 16px; stroke-width: 1.8; }
+[data-group="go"] > .outline-row .outline-icon { background: var(--go); color: var(--bg); }
+[data-group="landing"] > .outline-row .outline-icon { background: var(--land); color: var(--bg); }
+.has-waiting:is([data-group="questions"], [data-group="others"]) > .outline-row .outline-icon { background: var(--ask); color: var(--ask-ink); }
+.has-waiting:is([data-group="go"], [data-group="landing"]) > .outline-row .outline-icon::after,
+.outline-open.has-waiting::after, .outline-entries .outline-entry.is-waiting > .outline-label::after {
+  content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--ask); }
+.has-waiting:is([data-group="go"], [data-group="landing"]) > .outline-row .outline-icon::after {
+  position: absolute; top: -3px; right: -3px; box-shadow: 0 0 0 2px var(--panel); }
+.outline-entries .outline-entry.is-waiting > .outline-label::after { margin-left: 7px; }
+.outline button.outline-fold { display: grid; place-items: center; width: 34px; height: 34px; margin-right: 4px; padding: 0; border-radius: 9px; color: var(--muted); }
+.outline-fold:hover { color: var(--ink); }
+.outline-fold svg { transition: transform var(--dur) var(--ease); }
+.is-open > .outline-row .outline-fold svg { transform: rotate(90deg); }
+.only-parts:not(:has(> .outline-row > .is-current)) .outline-fold { display: none; }
+.outline-kids { display: none; padding: 2px 0 8px 38px; }
+.is-open > .outline-kids { display: block; }
+.outline .outline-waiting { padding: 2px 0 4px 38px; }
+.outline-entry, .outline button.outline-part { display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
+  box-sizing: border-box; width: 100%; min-height: 34px; padding: 6px 10px; border-radius: 9px;
+  font-size: 14px; line-height: 1.4; }
+.outline a.outline-entry, .outline button.outline-part { color: var(--ink-2); }
+.outline a.outline-entry:hover, .outline button.outline-part:hover { color: var(--ink); }
+.outline .outline-entry.is-current { color: var(--ink); font-weight: 600; background: var(--panel-3); }
+.outline-waiting .outline-entry.is-waiting { margin-top: 2px; background: var(--warning-soft); box-shadow: inset 3px 0 0 var(--ask); font-weight: 600; }
+.outline .outline-waiting .outline-entry.is-waiting, .outline-waiting .is-waiting small { color: var(--warning-ink); }
+.outline .outline-waiting .outline-entry.is-waiting.is-current { box-shadow: inset 0 0 0 2px var(--ask); }
+.outline .outline-later { padding-left: 14px; }
+.outline-parts { display: none; }
+.outline-row:has(> .is-current) ~ .outline-kids > .outline-parts, .outline-entry.is-current + .outline-parts { display: block; }
+.outline .outline-entry.is-current + .outline-parts { padding-left: 10px; }
+.outline button.outline-part.is-on { color: var(--ink); font-weight: 600; background: var(--panel-3); }
+.outline [data-group="go"] button.outline-part.is-on { background: var(--go-soft); }
+.outline [data-group="landing"] button.outline-part.is-on { background: var(--land-soft); }
+.outline button.outline-shrink { display: flex; align-items: center; gap: 9px; flex: none; min-height: 44px; margin: 4px 0 -6px; padding: 0 12px;
+  border-radius: 11px; font-size: 14px; color: var(--muted); }
+.outline button.outline-shrink:hover { color: var(--ink); }
+body.readonly .outline-home { display: none; }
+@media (min-width: 1000px) {
+  body.has-outline { --outline-w: 282px; }
+  :root[data-outline="slim"] body.has-outline { --outline-w: 66px; }
+  body.has-outline .page-frame { display: grid; grid-template-columns: var(--outline-w) minmax(0, 1fr); }
+  .page-frame > .board-shell { width: 100%; min-width: 0; }
+  .outline { position: sticky; top: 0; align-self: start; box-sizing: border-box; height: 100vh; }
+  :root[data-outline="slim"] .outline { padding-inline: 10px; }
+  :root[data-outline="slim"] .outline-list { margin-inline: -10px; padding-inline: 10px; scrollbar-width: none; }
+  :root[data-outline="slim"] .outline :is(.outline-label, small, .outline-head, .outline-fold, .outline-kids, .outline-waiting) { display: none; }
+  :root[data-outline="slim"] .outline .outline-row, :root[data-outline="slim"] .outline .outline-item { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+  :root[data-outline="slim"] .outline .outline-item { padding-inline: 0; }
+  :root[data-outline="slim"] .outline :is(.outline-home, .outline-shrink) { justify-content: center; padding-inline: 0; }
+  :root[data-outline="slim"] .outline-shrink svg { transform: rotate(180deg); }
+  /* The outline's Back to Flow stands right beside the header's mark. */
+  body.has-outline .back-to-index { display: none; }
+}
+/* The two-column cards measure the window, and the outline has taken a part of it. */
+@media (min-width: 1000px) and (max-width: 1142px) {
+  :root:not([data-outline="slim"]) body.has-outline .question-block, :root:not([data-outline="slim"]) body.has-outline .compare-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 999.98px) {
+  body.has-outline .outline { position: fixed; z-index: 50; top: 0; bottom: 0; left: 0; box-sizing: border-box; width: min(300px, 86vw);
+    padding-top: calc(14px + env(safe-area-inset-top, 0px)); padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px)); padding-left: calc(12px + env(safe-area-inset-left, 0px));
+    box-shadow: var(--shadow-2); visibility: hidden; transform: translateX(-102%);
+    transition: transform var(--dur) var(--ease), visibility 0s linear var(--dur); }
+  body.has-outline .outline.is-drawn { visibility: visible; transform: none; transition: transform var(--dur) var(--ease); }
+  .outline.is-drawn ~ .outline-shade { display: block; position: fixed; z-index: 49; inset: 0; background: var(--shade); }
+  .outline .outline-shrink { display: none !important; }
+  .outline-entry, .outline button.outline-part { min-height: 44px; align-items: center; }
+  .outline-row { grid-template-columns: minmax(0, 1fr) 44px; }
+  .outline button.outline-fold { width: 44px; height: 44px; margin-right: 0; }
+  body.has-outline .outline-open { position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 13px; cursor: pointer;
+    background: var(--panel-2); border: 1px solid var(--hairline); border-radius: var(--r-pill); color: var(--ink-2);
+    font: inherit; font-size: 12.5px; font-weight: 600; }
+  .outline-open:hover { border-color: var(--hairline-2); color: var(--ink); }
+  .outline-open.has-waiting::after { position: absolute; top: -2px; right: -2px; }
+}
+
+/* A page's own mark, the blue flag of a go page and the violet merge of a landing. A named
+   round draws its own; the header shows it for a round only read as one (src/render.mjs). */
+.page-mark { display: none; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 600; white-space: nowrap; }
+.page-mark[data-page="go"] { color: var(--go); }
+.page-mark[data-page="landing"] { color: var(--land); }
+.page-mark-icon { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; background: currentColor; }
+.page-mark-icon svg { color: var(--bg); }
+.board-head-ident .page-mark { float: left; min-height: 32px; margin-right: 12px; }
+body[data-round-read="go"] .board-head-ident .page-mark[data-page="go"],
+body[data-round-read="landing"] .board-head-ident .page-mark[data-page="landing"] { display: inline-flex; }
 
 /* --- width: one centred column for a round's cards, its title and meta line ---
    '.board-shell' runs as wide as the window (up to 2560px). Under 1440px the
@@ -3075,23 +2832,20 @@ body:not(.page-board) .blocks .comment-list, body:not(.page-board) .blocks .comm
      filling the window and keeps no column. */
   body:not(.page-board) .blocks, body:not(.page-board) .send-bar { max-width: var(--round-column); margin-inline: auto; }
   /* The board's title and meta line sit in the same column. The header stays
-     the shell's width, so its mark, its controls, its wash and its condensed
-     pill keep their places; the title's block alone moves, by a margin that
+     the shell's width, so its mark, its controls and its ground keep their places; the title's block alone moves, by a margin that
      carries it from the mark to the column's left edge. '100cqw' is the
      header's width, so the margin needs no measuring script; the 30px is the
-     mark's own width (.back-to-index), and an archive, which hides the mark
-     and so the gap after it, takes the margin without either. Both the
-     margin and the width ride '--stage-p' down to nothing as the header
-     condenses, so the pill holds the mark and the controls alone. Neither is a
-     height, so the header's box never moves (test/check-header-condense.mjs).
+     mark's own width (.back-to-index), and an archive or a page with the outline
+     beside it, which hide the mark and so the gap after it, take the margin
+     without either.
      The home page's top bar shares the header's classes and holds no round,
      so its title stays beside the mark with the view tabs after it. */
   body:not(.page-board):not(.home-page) .board-head { container-type: inline-size; }
   body:not(.page-board):not(.home-page) .board-head-ident {
-    width: var(--round-column); max-width: calc((1 - var(--stage-p)) * var(--round-column));
-    margin-left: calc((1 - var(--stage-p)) * ((100cqw - var(--round-column)) / 2 - 30px - var(--space-3))); }
-  body.readonly:not(.page-board) .board-head-ident {
-    margin-left: calc((1 - var(--stage-p)) * (100cqw - var(--round-column)) / 2); }
+    width: var(--round-column); max-width: var(--round-column);
+    margin-left: max(0px, (100cqw - var(--round-column)) / 2 - 30px - var(--space-3)); }
+  body:is(.readonly, .has-outline):not(.page-board):not(.home-page) .board-head-ident {
+    margin-left: max(0px, (100cqw - var(--round-column)) / 2); }
   /* A question's options take the card's left half, never under 523px (the
      options column the old 1120px column gave a question beside a panel: the
      1100px card's half, with this 20px gap), its note and the Defer row on the
@@ -3135,21 +2889,18 @@ body:not(.page-board) .blocks .comment-list, body:not(.page-board) .blocks .comm
 /* --- responsive: the board is a laptop surface first, but it has to survive a
    phone-width window without a horizontal scrollbar or a two-column squeeze --- */
 /* Clear of a phone's notch and home indicator ('viewport-fit=cover'); every
-   inset is 0 elsewhere. The dock's is padding, so its measured height carries
-   it to the bars and the Tray that clear the dock. */
+   inset is 0 elsewhere. */
 body { padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }
 body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margin-right: env(safe-area-inset-right, 0px); }
-.round-flip-prev { margin-left: env(safe-area-inset-left, 0px); }
-.round-flip-next { margin-right: env(safe-area-inset-right, 0px); }
-.round-pager-dock { padding-bottom: env(safe-area-inset-bottom, 0px); }
-.send-bar:not(.lifted) { padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom, 0px)); }
+.send-bar { padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom, 0px)); }
 .back-to-top { margin-right: env(safe-area-inset-right, 0px); margin-bottom: env(safe-area-inset-bottom, 0px); }
 @media (max-width: 860px) {
   .question-block { grid-template-columns: minmax(0, 1fr); }
-  .compare-grid { grid-template-columns: 1fr; }
+  .compare-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 560px) {
   .board-shell { padding-left: var(--space-4); padding-right: var(--space-4); }
+  .round.round-named { margin-inline: calc(-1 * var(--space-4)); }
   .round-label { border-radius: var(--r-md); }
 
   .send-bar { flex-wrap: wrap; padding-top: var(--space-2); }
@@ -3171,15 +2922,28 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
   .md-content th, .md-content td { overflow-wrap: normal; }
   .comment-btn, .stage-fold-toggle, .fold-toggle, .card-details > summary, .btn-defer { min-height: 44px; }
   .strip-before > summary { min-height: 44px; }
+  .copy-btn { width: 44px; height: 44px; margin: 0; }
+  .fence-lang::before { left: 14px; right: auto; }
+  .fence-lang pre { padding-top: 28px; }
+  /* one row, the numbers alone: a phone keeps its height for the screen */
+  .strip-viewing .strip-bar { gap: var(--space-2); }
+  .strip-nav { gap: 0; }
+  .strip-step { width: 44px; height: 44px; }
+  .strip-at { min-width: 4em; }
+  .strip-jump, .strip-jump:not(.strip-jump-chip) { width: auto; min-width: 44px; min-height: 44px; padding: 0 8px;
+    justify-content: center; align-items: center; font-size: 13px; }
+  .strip-jump-thumb { display: none; }
   .fold-toggle { margin-top: 0; }
   .card-details { margin-top: var(--space-1); }
   .card-details > summary { min-width: 44px; }
   .btn-defer { min-width: 44px; padding: 0 14px; }
   .pull-out { width: 44px; height: 44px; }
+  body:not(.full-size) .strip-shot .html-block:has(> .stage-wrap > .html-stage[data-kit]) > .card-head { min-height: 44px; padding-right: 52px; }
+  .mermaid-block > .stage-wrap { padding-top: 56px; }
   .pull-out-note { right: 60px; max-width: calc(100% - 76px); min-height: 44px; }
   .stage-scrolls .pull-out-note { right: calc(60px + var(--stage-scrollbar-w, 0px)); }
   .answer-textarea, .note-field textarea, .comment-form input[type=text], .search-input,
-  .mission-comment-text, .pomodoro-field input[type="number"], .pomodoro-field select { font-size: 16px; }
+  .pomodoro-field input[type="number"], .pomodoro-field select { font-size: 16px; }
   .comment-form input[type=text], .comment-form button { min-height: 44px; min-width: 44px; }
   .comment-delete { top: 0; right: 0; width: 44px; height: 44px; }
   .comment-item.comment-pending { min-height: 44px; padding-right: 48px; }
@@ -3190,12 +2954,8 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
   .page-comments { width: calc(100vw - 2 * var(--space-2)); }
   .page-send-bar { gap: var(--space-2); }
   .page-comment-hint { flex-basis: 100%; }
-  .diagram-lens, .stage-lens, body.page-board .html-stage { height: 100dvh; max-height: 100dvh; }
-  .lens-bar { flex-wrap: wrap; padding: var(--space-1) var(--space-2); padding-top: max(var(--space-1), env(safe-area-inset-top)); }
-  .diagram-lens .lens-title, body:not(.comment-mode) .lens-hint { display: none; }
-  .lens-pct { margin-right: auto; }
+  body.page-board .html-stage { height: 100dvh; max-height: 100dvh; }
   .lens-btn { min-width: 44px; min-height: 44px; }
-  .stage-lens-body { padding: var(--space-2); padding-bottom: max(var(--space-2), env(safe-area-inset-bottom)); }
 
   .pomodoro-widget, .pomodoro-settings { position: static; }
   .pomodoro-widget { margin-right: auto; }
@@ -3216,120 +2976,198 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
   .pomodoro-field input[type="number"] { width: 96px; height: 44px; }
   .pomodoro-field select { max-width: 60%; height: 44px; }
 
-  .search-form { flex-wrap: nowrap; }
-  .search-input, .search-btn { height: 44px; }
-  .thread-item { position: relative; height: auto; min-height: 44px; flex-wrap: wrap; row-gap: 2px; padding: 9px 14px 9px 34px; }
-  .thread-item > :first-child { position: absolute; left: 14px; top: 17px; }
-  .thread-title { flex: 1 0 100%; }
-  .thread-rounds { width: auto; }
-  .thread-updated { width: auto; margin-left: auto; }
-  .mission-card { --mc-btn: 44px; padding-top: 5px; }
-  .mission-text > .mission-title:first-child { margin-top: 8px; }
-  .mission-ident { min-height: 34px; align-items: center; }
-  .mission-ident + .mission-title { margin-top: 0; }
-  .mission-stop { top: 0; right: 0; width: 44px; height: 44px; border-radius: 8px; background: none; }
-  .mission-card:has(> .mission-stop) .mission-text > :is(.mission-ident, .mission-title:first-child) { padding-right: 34px; }
-  .mission-more { margin-top: 0; }
-  .mission-more > summary { display: inline-flex; align-items: center; min-height: 44px; }
-  .mission-foot { gap: var(--space-2); }
-  .mission-foot:has(> .mission-pr) { row-gap: 24px; }
-  .mission-btn { min-height: 44px; min-width: 44px; padding-left: 14px; padding-right: 14px; justify-content: center; }
+  .mission-line, .thread-item { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; padding: 10px 14px; }
+  .line-main { grid-column: 1 / -1; }
+  .mission-line-title, .thread-title { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .mission-line .line-pages { grid-column: 1; justify-content: flex-start; }
+  .mission-line .line-state { grid-column: 2; }
+  .thread-item .thread-updated { position: absolute; right: 14px; bottom: 10px; }
+  .thread-item .line-sub { padding-right: 120px; }
+  .line-match-text { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+  a.line-match { min-height: 44px; padding: 9px 0; align-items: baseline; }
+  .thread-id { display: none; }
   .mission-pr { position: relative; }
   .mission-pr::before { content: ""; position: absolute; z-index: 1; inset: -12px 0; }
-  .mission-foot .mission-btn { padding: 0 16px; }
-  .mission-card .track-row { min-height: 44px; }
-  .mission-line::before { content: ""; position: absolute; inset: 0 0 -27px; }
-  .mission-confirm .mission-btns { flex-wrap: wrap; }
   /* The condense is suppressed below this breakpoint: '--pill-half' is measured
-     as one single-row header (src/ui.mjs's measurePillHalf), and here the header
-     scrolls away instead. '!important' is load-bearing: refreshDocumentScrollChrome
+     as one single-row header (src/ui.mjs's measurePillHalf), and here an artifact's
+     header slides away instead. '!important' is load-bearing: applyStageProgress
      (src/ui.mjs) writes '--stage-p' as an INLINE style on <body>, which outranks
      a plain stylesheet rule, and every condense rule reads '--stage-p', so
-     pinning the one variable switches all of them off. 'body', not
-     'body:not(.page-board)': a page board's pill is the same arithmetic. */
+     pinning the one variable switches all of them off. */
   body { --stage-p: 0 !important; }
 }
 
-/* --- the track page (src/trackpage.mjs): a page of the Missions view, in the round page's
-   column from 1440px. Its stops, chips and PRs are the kit's and the card's; these rules lay
-   out the head, the timeline's rows and the fields the card left. --- */
-#track-view { max-width: var(--round-column, none); margin-inline: auto; }
-.track-back { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; color: var(--ink-2);
-  font-size: 13px; font-weight: 600; text-decoration: none; border-radius: var(--r-sm); }
-.track-back::before { content: "\\2039"; font-size: 18px; line-height: 1; }
-.track-back:hover { color: var(--ink); }
-.track-head { margin: var(--space-2) 0 var(--space-4); min-width: 0; }
-.track-title { margin: 0; font-size: 20px; font-weight: 600; line-height: 1.3; color: var(--ink); overflow-wrap: anywhere; }
-.track-ident { margin: 4px 0 0; font: 12px/16px ui-monospace, "SF Mono", Menlo, monospace; color: var(--muted); overflow-wrap: anywhere; }
-.track-counts { margin: 6px 0 0; font-size: 13px; line-height: 18px; color: var(--ink-2); }
-.track-counts b { font-weight: 600; color: var(--ink); }
-.track-page .track-bar { margin-bottom: var(--space-4); }
-.track-steps { margin: 0; padding: 6px 14px; list-style: none; background: var(--panel); border: 1px solid var(--hairline); border-radius: var(--r-card); }
-.track-step { --track-pad: 0px; position: relative; display: grid; grid-template-columns: 22px 34px minmax(0, 1fr) fit-content(40%);
-  column-gap: 10px; align-items: center; padding: 7px var(--track-pad); scroll-margin-top: var(--head-clear); }
-.track-step::before { content: ""; position: absolute; top: 0; bottom: 0; left: calc(var(--track-pad) + 48px); width: 2px; background: var(--hairline-2); }
-.track-step:first-child::before { top: 50%; }
-.track-step:last-child::before { bottom: 50%; }
-.track-step:only-child::before { display: none; }
-.track-step.is-done::before { background: var(--good); }
-.track-step > .track-stop { position: relative; z-index: 1; justify-self: center; }
-.track-step.is-current { --track-pad: 8px; margin-inline: -8px; padding-block: 10px; border-radius: var(--r-sm);
-  background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--hairline-2); }
-.track-step.is-current[data-reads="you"] { background: var(--warning-soft); box-shadow: inset 0 0 0 1px var(--warning-border); }
-.track-step.is-current[data-reads="agent"] { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-underline); }
-.track-step-n { font-size: 11.5px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
-.track-step-what { min-width: 0; padding-left: 18px; font-size: 13px; line-height: 18px; color: var(--ink); overflow-wrap: anywhere; }
-.track-step-line { position: relative; display: block; }
-.track-step.is-done .track-step-what { color: var(--muted); }
-.track-here { display: block; font-size: 10.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-2); }
-.track-step[data-reads="you"] .track-here { color: var(--warning); }
-.track-step[data-reads="agent"] .track-here { color: var(--accent); }
-.track-step-kind { position: absolute; top: 3px; left: -18px; display: flex; color: var(--muted); }
-.track-step-label { font-weight: 600; }
-.track-step-wait { margin: 2px 0 0; font-size: 12px; line-height: 17px; }
-.track-step-wait:not(.mission-error) { color: var(--ink-2); }
-.track-step-wait .track-ic { margin-right: 5px; vertical-align: -2px; }
-.track-step-side { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; }
-.track-step.is-done .track-step-side { flex-wrap: nowrap; }
-.track-step-date { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
-.track-facts { display: grid; gap: var(--space-3); margin: var(--space-5) 0 0; }
-.track-fact { display: grid; grid-template-columns: 120px minmax(0, 1fr); column-gap: var(--space-4); }
-.track-fact dt { font-size: 12px; font-weight: 600; line-height: 18px; color: var(--muted); }
-.track-fact dd { margin: 0; min-width: 0; font-size: 13px; line-height: 18px; color: var(--ink); overflow-wrap: anywhere; }
-.track-fact-prs { display: flex; flex-wrap: wrap; gap: 6px; }
-.track-hangs { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
-@media (max-width: 560px) {
-  .track-back { min-height: 44px; }
-  .track-step { grid-template-columns: 22px 34px minmax(0, 1fr); align-items: start; }
-  .track-step > .track-stop { margin-top: -3px; }
-  .track-step:first-child::before { top: 18px; }
-  .track-step:last-child::before { bottom: calc(100% - 18px); }
-  .track-step-n { line-height: 18px; }
-  .track-step-side { grid-column: 3; justify-content: flex-start; margin-top: 6px; padding-left: 18px; }
-  .track-step.is-done { grid-template-columns: 22px 34px minmax(0, 1fr) fit-content(40%); }
-  .track-step.is-done .track-step-text { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  .track-step.is-done .track-step-side { grid-column: 4; min-height: 18px; margin-top: 0; padding-left: 0; }
-  .track-fact { grid-template-columns: minmax(0, 1fr); row-gap: 2px; }
+/* --- a mission's front page (src/front-page.mjs): one column, no boxes round its parts. The
+   widths are the page's own, not the window's, so the outline beside it may take its share.
+   The plan wears one dark ground in both themes (planPalette). --- */
+#front-view { max-width: 1100px; margin-inline: auto; }
+.front-page { container-type: inline-size; padding-top: var(--space-5); }
+.front-part:empty { display: none; }
+.front-part + .front-part, .front-session { margin-top: var(--space-6); }
+.front-title { margin: 0; max-width: 24ch; font-size: 38px; font-weight: 700; line-height: 1.12; letter-spacing: -0.026em; color: var(--ink); text-wrap: balance; overflow-wrap: anywhere; }
+.front-ident { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 14px 0 0; font-size: 14px; line-height: 20px; color: var(--muted); overflow-wrap: anywhere; }
+.front-state { padding: 3px 12px; border-radius: var(--r-pill); font-weight: 600; color: var(--ink-2); background: var(--panel-3); }
+.front-state[data-state="needs-you"] { color: var(--warning-ink); background: var(--warning-soft); }
+.front-state[data-state="working"] { color: var(--accent); background: var(--accent-soft); }
+.front-state[data-state="stalled"] { color: var(--critical); background: var(--critical-soft); }
+.front-lead { margin: 14px 0 0; max-width: 62ch; font-size: 18px; line-height: 1.5; color: var(--ink-2); overflow-wrap: anywhere; }
+.front-hd { margin: 0 0 14px; font-size: 21px; font-weight: 700; line-height: 1.25; letter-spacing: -0.018em; color: var(--ink); }
+.front-hd small { margin-left: 8px; font-size: 14px; font-weight: 500; letter-spacing: 0; color: var(--muted); }
+.front-alerts { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.front-alerts li { padding: 12px 16px; border-radius: var(--r-lg); font-size: 15px; font-weight: 600; line-height: 1.45; color: var(--warning-ink); background: var(--warning-soft); overflow-wrap: anywhere; }
+.front-alerts li:has(.front-btn) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.front-now { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 18px 40px; margin: 0; }
+.front-now dt { font-size: 14px; font-weight: 600; line-height: 20px; color: var(--muted); }
+.front-now dd { margin: 2px 0 0; font-size: 16px; line-height: 1.5; color: var(--ink); overflow-wrap: anywhere; }
+
+.front-steps { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 26px 16px; margin: 0; padding: 0; list-style: none; }
+.front-steps li { position: relative; min-width: 0; }
+.front-steps li:not(:last-child)::before { content: ""; position: absolute; top: 21px; left: 52px; right: 0; height: 2px; background: var(--hairline-2); }
+.front-steps li[data-reads="done"]:not(:last-child)::before { background: var(--good); }
+.front-steps .track-stop, .front-steps .track-stop.track-current { width: 44px; height: 44px; }
+.front-steps .track-stop .track-ic { width: 18px; height: 18px; }
+.front-steps [aria-current] .track-stop { box-shadow: 0 0 0 4px var(--accent-soft); }
+.front-steps [aria-current][data-reads="you"] .track-stop { box-shadow: 0 0 0 4px var(--warning-soft); }
+.front-step-what { margin-top: 10px; font-size: 14px; line-height: 1.45; color: var(--ink-2); overflow-wrap: anywhere; }
+.front-step-what > small, .front-step-what > b, .front-step-reason, .front-step-wait { display: block; }
+.front-step-what > small { font-size: 13px; font-weight: 600; color: var(--muted); }
+.front-steps li[data-reads="you"] small { color: var(--warning); }
+.front-step-what > b { font-size: 15.5px; font-weight: 600; line-height: 1.35; color: var(--ink); }
+.front-steps li[data-reads="done"] b { font-weight: 500; color: var(--ink-2); }
+.front-step-wait.is-broken { color: var(--critical); }
+.front-step-wait a, .front-step-open { color: var(--accent); }
+.front-step-open { display: inline-block; padding: 4px 0; font-weight: 600; }
+.front-step-what .mission-pr { margin-top: 6px; }
+.front-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.front-phase { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 16px; margin: 0; padding: 0; list-style: none; }
+.front-phase i { display: block; height: 8px; margin-bottom: 10px; border-radius: var(--r-pill); background: var(--panel-3); }
+.front-phase [data-mark="done"] i { background: var(--good); }
+.front-phase [data-mark="lit"] i { background: var(--accent); }
+.front-phase b, .front-phase small { display: block; font-size: 15.5px; font-weight: 600; line-height: 1.35; color: var(--ink); }
+.front-phase small { margin-top: 2px; font-size: 13px; font-weight: 500; color: var(--muted); }
+.front-phase [data-mark="to-come"] b { font-weight: 500; color: var(--muted); }
+
+.front-plan { ${Object.entries(planPalette).map(([name, value]) => `${name}: ${value};`).join(' ')} }
+.front-plan { padding: 26px 30px 30px; border-radius: 20px; color: var(--ink); background-color: var(--bg);
+  background-image: linear-gradient(var(--grid-line) 1px, transparent 1px), linear-gradient(90deg, var(--grid-line) 1px, transparent 1px); background-size: 28px 28px; }
+.front-plan-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 24px; }
+.front-plan h3 { margin: 0; font-size: 23px; font-weight: 700; line-height: 1.25; letter-spacing: -0.02em; }
+.front-plan p { margin: 4px 0 0; font-size: 14.5px; line-height: 1.45; color: var(--muted); }
+.front-open { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: 12px; font-size: 15px; font-weight: 600; text-decoration: none; color: var(--ink); background: var(--node); }
+.front-open:hover { background: var(--node-changed); }
+.front-open svg { flex: none; width: 16px; height: 16px; }
+.front-graph { margin-top: 18px; overflow-x: auto; }
+${fadingEdges('.front-graph')}
+.front-graph pre { margin: 0; font: 13.5px/1.65 ui-monospace, "SF Mono", Menlo, monospace; color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.front-graph[data-drawn] pre { display: none; }
+.front-graph svg { display: block; height: auto; margin: 0 auto; font-family: Inter, system-ui, sans-serif; }
+.front-graph foreignObject { overflow: visible; }
+/* measured outside its place, in the engine's own holder: a node widens for a long word */
+:is(.front-graph, [id^="dfront-graph"], [id^="dcb-kit-diagram"], [id^="dcb-stage-diagram"]) foreignObject div[style*="break-spaces"] { max-width: none !important; }
+.front-graph foreignObject p { margin: 0; font-size: inherit; line-height: inherit; color: inherit; }
+.front-graph .node rect { rx: 13px; ry: 13px; }
+.front-graph .node :is(rect, polygon, path, circle) { stroke: var(--node) !important; }
+.front-graph .node.new :is(rect, polygon, path, circle) { fill: var(--accent) !important; stroke: var(--accent) !important; }
+.front-graph .node.new :is(.nodeLabel, .nodeLabel p) { color: var(--accent-ink) !important; }
+.front-graph .node.changed :is(rect, polygon, path, circle) { fill: var(--node-changed) !important; stroke: var(--accent) !important; }
+.front-graph .node.removed :is(rect, polygon, path, circle) { fill: var(--bg) !important; stroke: var(--critical) !important; stroke-width: 2px !important; stroke-dasharray: 7 5 !important; }
+.front-graph .node.stop :is(rect, polygon, path, circle) { fill: var(--node-stop) !important; stroke: var(--warning) !important; }
+.front-graph :is(.flowchart-link, .edgePaths path) { stroke-width: 2px !important; }
+
+.front-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 14px; }
+.front-card { display: grid; grid-template-columns: 38px minmax(0, 1fr) 18px; gap: 14px; align-items: center; padding: 18px 20px; border-radius: 18px; text-decoration: none; color: var(--ink); background: var(--panel-3); }
+.front-card:hover { background: var(--accent-soft); }
+.front-card svg { width: 18px; height: 18px; }
+.front-card-icon { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; color: var(--panel); background: var(--accent); }
+.front-card[data-card="go"] .front-card-icon { background: var(--go); }
+.front-card[data-card="landing"] .front-card-icon { background: var(--land); }
+.front-card[data-card="question"] .front-card-icon { background: var(--warning); }
+.front-card b { display: block; font-size: 16.5px; font-weight: 600; line-height: 1.35; }
+.front-card small { display: block; margin-top: 2px; font-size: 14.5px; line-height: 1.4; color: var(--ink-2); overflow-wrap: anywhere; }
+.front-prs { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.front-prs li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 15px; line-height: 1.4; color: var(--ink-2); }
+.front-prs li[data-state="red"] > span:last-child { font-weight: 600; color: var(--critical); }
+.front-prs .mission-pr { height: 28px; padding: 0 12px; font-size: 14px; line-height: 20px; }
+
+.front-act { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.front-act + *, .front-order + * { margin-top: 12px; }
+.front-act p, .front-order { margin: 0; font-size: 15px; line-height: 1.5; color: var(--ink-2); }
+.front-btn { min-height: 44px; padding: 0 18px; border: 0; border-radius: 12px; font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; color: var(--ink); background: var(--panel-3); }
+.front-btn:hover:not(:disabled) { background: var(--accent-soft); }
+.front-btn:disabled { opacity: 0.5; cursor: default; }
+.front-btn.is-primary { color: var(--accent-ink); background: var(--accent); }
+.front-btn.is-primary:hover:not(:disabled) { background: var(--accent-hi); }
+.front-btn.is-danger { color: var(--critical); background: var(--critical-soft); }
+.front-comment { display: grid; justify-items: start; gap: 8px; margin-top: 18px; }
+.front-comment[hidden], .front-session[hidden] { display: none; }
+.front-comment label { font-size: 14px; font-weight: 600; color: var(--muted); }
+.front-comment textarea { box-sizing: border-box; width: 100%; max-width: 640px; padding: 12px 14px; border: 1px solid var(--hairline-2); border-radius: 12px; font: inherit; font-size: 16px; line-height: 1.5; color: var(--ink); background: var(--panel); resize: vertical; }
+:is(.front-page a, .front-btn, .front-comment textarea):focus-visible { outline: none; box-shadow: var(--ring); }
+.front-plan .front-open:focus-visible, .front-graph:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@container (max-width: 620px) {
+  .front-title { font-size: 30px; }
+  .front-lead { font-size: 17px; }
+  .front-steps { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  .front-steps li { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 14px; }
+  .front-steps li:not(:last-child)::before { top: 48px; bottom: -14px; left: 21px; right: auto; width: 2px; height: auto; }
+  .front-step-what { margin-top: 0; }
+  .front-phase { gap: 10px; }
+  .front-phase b { font-size: 14px; }
+  .front-plan { padding: 18px 16px 22px; }
+  .front-prs .mission-pr { min-height: 32px; }
 }
 
-/* --- the phone header (ADR.md entries 40, 59, 124, 152): at 560px and under
-   a round page's title and state line, and a home page's Missions and Boards
-   switch, are page text that scrolls away, the mark and ⋯ float in the top
-   corners, and ⋯ holds the bar's controls. The state line and ⋯ draw nowhere
-   wider. --- */
+/* --- the phone header (ADR.md entries 40, 59, 152, 176): at 560px and under
+   the bar is one row, solid over what scrolls under it: the mark, the
+   Outline button, a round page's title and state line or a home view's Flow
+   and Boards switch with its counts, and ⋯, which holds the bar's other
+   controls. Over an artifact that fills the window the title slides away as it
+   scrolls and the buttons float. Wider, the state line draws nowhere, and ⋯ on
+   a named page alone. --- */
 .head-round, .corner-more { display: none; }
+.head-round-state::before { content: "·"; padding: 0 5px; }
+.head-round-state:empty { display: none; }
+.corner-menu { z-index: 41; display: flex; flex-direction: column; padding: 4px; pointer-events: auto;
+  background: var(--panel); border: 1px solid var(--hairline); border-radius: var(--r-lg); box-shadow: var(--shadow-2); }
+.corner-menu[hidden], .corner-menu .corner-item[hidden] { display: none; }
+.corner-menu .corner-item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; margin: 0;
+  padding: 0 12px; font: inherit; font-size: 14px; font-weight: 500; line-height: 1.3; letter-spacing: 0;
+  text-align: left; color: var(--ink); background: none; border: 0; border-radius: var(--r-md); cursor: pointer; }
+.corner-menu .corner-item:hover, .corner-menu .corner-item:focus-visible { background: var(--panel-2); }
+.corner-menu .corner-item:disabled { opacity: 0.5; cursor: default; background: none; }
+.corner-menu .corner-item svg { flex: none; width: 16px; height: 16px; color: var(--ink-2); }
+.corner-menu .corner-item[aria-checked="true"], .corner-menu .corner-item[aria-checked="true"] svg { color: var(--accent); }
+.corner-menu .corner-item[aria-checked="true"]::after { content: "On"; margin-left: auto; font-size: 12px; font-weight: 600; }
+.corner-item-label { flex: none; }
+.corner-id-value { min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--muted); font: 12px ui-monospace, "SF Mono", Menlo, monospace; }
+.corner-sep { height: 1px; margin: 4px 8px; background: var(--hairline); }
+.corner-round { display: none; padding: 9px 12px; font-size: 13px; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
+
+/* a named page's header has the board's title and its buttons: what tells one round or
+   session from another stands in ⋯, at every width */
+body[data-round-page] .board-head .meta, body[data-round-page] .board-head .head-round { display: none; }
+body[data-round-page] .corner-more, body[data-round-page] .corner-round { display: block; }
+@media (width > 560px) {
+  body[data-round-page] .board-head-actions { margin-left: auto; }
+  .corner-more { position: relative; flex: none; }
+  .corner-more-btn { display: inline-flex; padding: 5px; color: var(--ink-2); background: var(--panel-2); border: 1px solid var(--hairline); border-radius: var(--r-pill); }
+  .corner-more-btn:hover, .corner-more-btn[aria-expanded="true"] { color: var(--ink); border-color: var(--hairline-2); }
+  .corner-menu { position: absolute; top: calc(100% + 8px); right: 0; width: 320px; }
+  /* the buttons these press stand beside it */
+  .corner-menu .corner-item[data-proxy] { display: none; }
+}
 @media (max-width: 560px) {
   :root { --head-clear: 64px; }
+  :root:has(> body.home-page) { --head-clear: 100px; }
   /* a flip lands on the page's top, its title and state line in view */
   body:not(.home-page) .round { scroll-margin-top: 100vh; }
-  body:not(.page-board) .board-head { position: static; }
   body:not(.home-page) .board-head {
     display: block; min-height: calc(60px + env(safe-area-inset-top, 0px)); margin-bottom: var(--space-3);
     padding: calc(var(--space-3) + env(safe-area-inset-top, 0px)) 44px var(--space-2);
     background: none; backdrop-filter: none; }
   body.page-board .board-head { padding-left: 60px; padding-right: 60px; }
-  body:not(.page-board) .board-head::before,
-  body:not(.page-board) .board-head::after { content: none; }
   body.page-board .board-head::after { transition: opacity var(--dur) var(--ease); }
   body.page-board.stage-scrolled .board-head::after { opacity: 0; }
   body:not(.home-page) .board-head-title { display: block; pointer-events: none; }
@@ -3339,16 +3177,17 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
   body:not(.home-page) .board-head h1 {
     display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
     white-space: normal; overflow-wrap: anywhere; font-size: 17px; line-height: 1.3; }
+  body:not(.page-board):not(.home-page) .board-head h1 { -webkit-line-clamp: 1; }
+  .send-bar .questions-left-pill.visible { display: none; }
   body:not(.home-page) .board-head .meta { display: none; }
   body:not(.home-page) .head-round { display: flex; min-width: 0; margin-top: 2px;
     color: var(--muted); font-size: 12px; line-height: 18px; white-space: nowrap; }
   .head-round-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .head-round-state { flex: none; }
-  .head-round-state::before { content: "·"; padding: 0 5px; }
-  .head-round-state:empty { display: none; }
   .board-head-actions { position: absolute; top: 0; right: 0; width: 1px; height: 1px; overflow: hidden; visibility: hidden; }
   body:not(.home-page) .round-chips { display: none; }
   body:not(.home-page):not(.page-board) .readonly-banner { margin-top: var(--space-2); margin-right: 44px; }
+  body.has-outline:not(.page-board) .readonly-banner { margin-left: 44px; }
 
   body:not(.readonly) .back-to-index, .corner-more-btn {
     position: fixed; z-index: 40; top: 8px; width: 44px; height: 44px; margin-top: env(safe-area-inset-top, 0px);
@@ -3357,37 +3196,186 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
     box-shadow: var(--shadow-1); }
   .back-to-index { left: 8px; margin-left: env(safe-area-inset-left, 0px); }
   .back-to-index svg, body.page-board .back-to-index svg { width: 26px; height: 26px; }
+  body.has-outline .outline-open { visibility: visible; position: fixed; z-index: 40; top: 8px; left: 60px; width: 44px; height: 44px;
+    margin-top: env(safe-area-inset-top, 0px); margin-left: env(safe-area-inset-left, 0px); justify-content: center; padding: 0;
+    pointer-events: auto; background: var(--panel); box-shadow: var(--shadow-1); }
+  body.has-outline.readonly .outline-open { left: 8px; }
+  .outline-open-word { display: none; }
+  .board-head-ident .page-mark { font-size: 0; gap: 0; margin-right: 10px; }
+  body.has-outline:not(.readonly):not(.home-page) .board-head { padding-left: 96px; }
+  body.has-outline.page-board:not(.readonly) .board-head { padding-left: 112px; }
+  body.home-page.has-outline .board-head { padding-left: 96px; }
   .corner-more { display: block; }
   .corner-more-btn { right: 8px; margin-right: env(safe-area-inset-right, 0px); cursor: pointer; }
   .corner-more-btn[aria-expanded="true"] { color: var(--ink); border-color: var(--hairline-2); }
-  .corner-menu { position: fixed; z-index: 41; top: 60px; right: 8px; display: flex; flex-direction: column;
-    margin-top: env(safe-area-inset-top, 0px); margin-right: env(safe-area-inset-right, 0px);
-    width: 248px; max-width: calc(100vw - 16px); padding: 4px; pointer-events: auto;
-    background: var(--panel); border: 1px solid var(--hairline); border-radius: var(--r-lg); box-shadow: var(--shadow-2); }
-  .corner-menu[hidden], .corner-menu .corner-item[hidden] { display: none; }
-  .corner-menu .corner-item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; margin: 0;
-    padding: 0 12px; font: inherit; font-size: 14px; font-weight: 500; line-height: 1.3; letter-spacing: 0;
-    text-align: left; color: var(--ink); background: none; border: 0; border-radius: var(--r-md); cursor: pointer; }
-  .corner-menu .corner-item:hover, .corner-menu .corner-item:focus-visible { background: var(--panel-2); }
-  .corner-menu .corner-item:disabled { opacity: 0.5; cursor: default; background: none; }
-  .corner-menu .corner-item svg { flex: none; width: 16px; height: 16px; color: var(--ink-2); }
-  .corner-menu .corner-item[aria-checked="true"], .corner-menu .corner-item[aria-checked="true"] svg { color: var(--accent); }
-  .corner-menu .corner-item[aria-checked="true"]::after { content: "On"; margin-left: auto; font-size: 12px; font-weight: 600; }
-  .corner-item-label { flex: none; }
-  .corner-id-value { min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    color: var(--muted); font: 12px ui-monospace, "SF Mono", Menlo, monospace; }
-  .corner-sep { height: 1px; margin: 4px 8px; background: var(--hairline); }
+  .corner-menu { position: fixed; top: 60px; right: 8px; width: 248px; max-width: calc(100vw - 16px);
+    margin-top: env(safe-area-inset-top, 0px); margin-right: env(safe-area-inset-right, 0px); }
 
   body.home-page .board-head { display: block; margin-bottom: var(--space-3);
     padding: calc(8px + env(safe-area-inset-top, 0px)) 44px var(--space-2); }
-  body.home-page .board-head-title { gap: 0; }
-  body.home-page .board-head h1 { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
-  body.home-page .board-head-ident { flex: none; }
-  .view-tabs { flex: 1; margin-left: 0; }
+  body.home-page .board-head-title { flex-wrap: wrap; gap: var(--space-2) 0; }
+  body.home-page .board-head-actions { margin-left: 0; }
+  .view-tabs { flex: 1 0 100%; box-sizing: border-box; padding: 0; }
+  .bar-stats { flex: 1 0 100%; justify-content: center; }
+  .bar-stat { font-size: 13px; }
+  .bar-stat b { font-size: 16px; }
+  .bar-stat.is-on-you { padding: 1px 12px 2px; }
   .view-tab { flex: 1; justify-content: center; min-height: 44px; padding-inline: 8px; }
   body.home-page .pomodoro-settings[open] .pomodoro-settings-form {
     position: fixed; z-index: 41; top: 60px; left: 8px; right: 8px; margin: env(safe-area-inset-top, 0px) 0 0;
     max-height: calc(100dvh - 68px - env(safe-area-inset-top, 0px)); overflow-y: auto; overscroll-behavior: contain;
     visibility: visible; box-shadow: var(--shadow-2); }
 }
-`;
+
+/* --- a round that asks (src/question-page.mjs): one question on screen, its pictures beside
+   it, or on a narrow window between what is asked and the answer. Every question and picture is in the page and laid out at its real size, so a stage or
+   a diagram off screen is drawn like one on it; what is not shown is out of the flow and
+   'visibility: hidden'. All of that sits under 'body.asks-page', which a downloaded round
+   does not carry: there the questions stack, each picture under its name. --- */
+.ask-steps { display: none; }
+.ask-question { display: block; }
+.ask-answer { display: flex; flex-direction: column; min-width: 0; margin-top: var(--space-4); }
+.ask-answer > .question-main { min-width: 0; }
+.ask-foot { display: flex; gap: 10px; margin-top: auto; padding-top: 18px; }
+.ask-move { display: inline-flex; flex: 1; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px;
+  border: 0; border-radius: 12px; font: inherit; font-size: 15px; font-weight: 600; color: var(--ink); background: var(--panel-3); }
+.ask-move[data-ask-move="1"] { color: var(--accent-ink); background: var(--accent); }
+.ask-move:hover:not(:disabled) { filter: brightness(1.08); }
+.ask-move:disabled { opacity: 0.45; }
+.ask-lead-foot { display: none; margin-top: 0; }
+.ask-lead-foot .ask-move { flex: none; }
+.ask-picture { margin-top: var(--space-4); }
+.ask-picture-name { margin: 0 0 var(--space-2); font-size: 14.5px; font-weight: 600; color: var(--ink-2); overflow-wrap: anywhere; }
+.ask-image { display: block; max-width: 100%; margin: 0 auto; }
+.ask-tabs { display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 44px; }
+.ask-names { display: flex; gap: 4px; min-width: 0; padding: 4px; border-radius: 13px; overflow-x: auto; scrollbar-width: none; background: var(--panel-2); }
+.ask-tab { flex: 0 0 auto; min-height: 36px; max-width: 26ch; padding: 0 14px; border: 0; border-radius: 10px; font: inherit; font-size: 14.5px;
+  color: var(--ink-2); background: none; }
+.ask-tab > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ask-tab:hover { color: var(--ink); }
+.ask-tab[aria-current] { font-weight: 600; color: var(--ink); background: var(--panel-3); }
+.ask-full { display: inline-flex; flex: none; align-items: center; gap: 8px; min-height: 44px; margin-left: auto; padding: 0 16px; border: 0;
+  border-radius: 12px; font: inherit; font-size: 15px; font-weight: 600; color: var(--ink); background: var(--panel-3); }
+.ask-full:hover { background: var(--accent-soft); }
+
+/* the bar's height where it stands, in one row or two */
+:root:has(> body.asks-page) { --head-clear: 62px; }
+body.asks-page::before { content: none; }
+body.asks-page:not(.page-board) .board-shell { display: flex; flex-direction: column; box-sizing: border-box; min-height: 100vh; min-height: 100dvh; }
+body.asks-page:not(.page-board) .board-head { position: static; margin-bottom: 0; background: none; backdrop-filter: none; }
+body.asks-page:not(.page-board) .board-head::before, body.asks-page:not(.page-board) .board-head::after { content: none; }
+body.asks-page:not(.page-board):not(.home-page) .board-head-ident { width: auto; max-width: none; margin-left: 0; }
+body.asks-page .board-head .meta { display: none; }
+body.asks-page .head-round { display: flex; min-width: 0; margin-top: 2px; font-size: 12.5px; line-height: 18px; white-space: nowrap; color: var(--muted); }
+body.asks-page .head-round-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+@media (min-width: 561px) { body.asks-page .head-round-state { display: none; } }
+body.asks-page:not(.readonly) .head-download { display: inline-flex; }
+body.asks-page .round-chips, body.asks-page .round-end, body.asks-page .ask-question .answer-status { display: none; }
+
+body.asks-page:not(.page-board) .send-bar { display: flex; top: 0; bottom: auto; width: 100%; max-width: none; margin: 0; padding: 4px 0 20px; background: linear-gradient(to bottom, var(--bg) calc(100% - 14px), var(--bg-fade-0)); }
+body.asks-page .send-bar::before { content: none; }
+/* on a sent round and in an archive the bar holds the way between the questions alone */
+body.asks-page.sent-page .send-bar .btn-send, body.asks-page.sent-page .send-bar .btn-discuss, body.asks-page.sent-page .send-bar .questions-left-pill,
+body.asks-page.readonly .send-bar .btn-send, body.asks-page.readonly .send-bar .btn-discuss, body.asks-page.readonly .send-bar .questions-left-pill,
+body.asks-page.readonly .send-bar .send-status, body.asks-page .send-bar .round-countdown { display: none; }
+body.asks-page .ask-steps { display: flex; flex: 1 1 0; gap: 7px; min-width: 0; padding: 3px; overflow-x: auto; scrollbar-width: none; }
+.ask-step { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 7px; min-width: 44px; height: 40px; padding: 0 12px;
+  border: 0; border-radius: 11px; font: inherit; font-size: 15px; font-weight: 700; color: var(--muted); background: var(--panel-3); }
+.ask-step > b { font-weight: inherit; white-space: nowrap; }
+.ask-step > span { max-width: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.ask-step > span:empty { display: none; }
+.ask-step.is-lead { font-weight: 600; }
+.ask-step.is-done { color: var(--good); background: var(--good-soft); }
+.ask-step.is-done > b::before { content: "\\2713  "; }
+.ask-step[aria-current] { color: var(--bg); background: var(--ink); }
+body.asks-page .send-bar :is(.btn-send, .btn-discuss) { min-height: 40px; padding: 0 18px; border-radius: 11px; font-size: 15px; box-shadow: none; white-space: nowrap; }
+body.asks-page .btn-send:not(.warn, .all-answered) { color: var(--ink); background: var(--panel-3); }
+body.asks-page .send-bar .notice { top: 100%; bottom: auto; margin: 6px 0 0; }
+
+body.asks-page:not(.page-board) .blocks { flex: 1; box-sizing: border-box; width: 100%; max-width: none; min-height: 0; }
+body.asks-page .round-asks { position: relative; flex: 1; min-height: 0; margin-inline: 0; padding-bottom: var(--space-6); }
+body.asks-page .round-asks > .block:not(.ask-question) { width: 100%; max-width: 1100px; margin-inline: auto; }
+body.asks-page .round-asks.asks-lead > .ask-lead-foot { display: flex; justify-content: flex-end; width: 100%; max-width: 1100px; margin-inline: auto; }
+body.asks-page .round .ask-question { width: 100%; max-width: 620px; margin: 0 auto; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+body.asks-page .round .ask-question.has-pictures { max-width: none; }
+body.asks-page .round-asks > .ask-question:not(.is-asked), body.asks-page .round-asks.asks-lead > .ask-question,
+body.asks-page .round-asks:not(.asks-lead) > .block:not(.ask-question) { position: absolute; top: 0; left: 0; right: 0; height: 0; margin-block: 0; overflow: hidden; visibility: hidden; }
+:is(.ask-question, .round-asks):focus { outline: none; }
+
+.asks-page .ask-question > .question-head { margin: 0; }
+.asks-page .ask-answer { gap: 16px; margin-top: 18px; }
+.asks-page .ask-answer > *, .asks-page .ask-answer > .question-main > * { margin-bottom: 0; }
+.asks-page .ask-question .question-prompt { margin: 0; font-size: 27px; font-weight: 700; line-height: 1.2; letter-spacing: -0.022em; text-wrap: balance; overflow-wrap: anywhere; }
+.asks-page .round .ask-question.is-long .question-prompt { font-size: 19px; line-height: 1.35; letter-spacing: -0.01em; text-wrap: wrap; }
+.asks-page .ask-question .question-explainer { margin-top: 8px; font-size: 16px; line-height: 1.5; color: var(--ink-2); }
+.asks-page .ask-question .question-picks { margin: 6px 0 0; font-size: 14.5px; }
+.asks-page .ask-question .options { gap: 10px; }
+.asks-page .ask-question .card-choice { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 12px; padding: 14px 17px; border-color: transparent; border-radius: 16px; background: var(--panel); }
+.asks-page .ask-question .card-choice:hover:not(:disabled) { background: var(--panel-3); }
+.asks-page .ask-question .choice-single::before { content: ""; box-sizing: border-box; width: 22px; height: 22px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--muted); }
+.asks-page .ask-question .choice-single.selected::before { box-shadow: inset 0 0 0 7px var(--accent); }
+.asks-page .ask-question .choice-multi .opt-check { width: 22px; height: 22px; margin: 0; border: 2px solid var(--muted); border-radius: 7px; }
+.asks-page .ask-question .choice-multi.selected .opt-check { border-color: var(--accent); }
+.asks-page .ask-question .opt-check::after { left: 6px; top: 2px; width: 5px; height: 10px; }
+.asks-page .ask-question .card-choice.selected { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
+.asks-page .ask-question :is(.card-choice, .rank-list) .opt-label { font-size: 16px; line-height: 1.35; overflow-wrap: anywhere; }
+.asks-page .ask-question :is(.card-choice, .rank-list) .opt-desc { margin-top: 3px; font-size: 14.5px; line-height: 1.45; color: var(--ink-2); }
+.asks-page .ask-question .rank-list li { border-radius: 14px; background: var(--panel); }
+.asks-page .ask-question :is(.answer-textarea, .note-field textarea) { font-size: 15px; background: var(--panel); }
+.asks-page .round .ask-question.flagged { outline: none; box-shadow: none; }
+.asks-page .ask-question.flagged .question-main { border-radius: 16px; outline: 3px solid var(--warning-border-strong); outline-offset: 5px; }
+
+.asks-page .ask-pane { display: grid; grid-template-rows: auto max(240px, 45vh); gap: 10px; min-width: 0; margin-top: 12px; }
+.asks-page .ask-pictures { position: relative; min-height: 0; }
+.asks-page .ask-picture { position: absolute; inset: 0; box-sizing: border-box; margin: 0; padding: 20px 24px; border-radius: 18px; overflow: auto; overscroll-behavior: contain;
+  background: var(--panel); box-shadow: inset 0 0 0 1px var(--hairline-2); }
+.asks-page .ask-picture:not(.is-shown) { visibility: hidden; }
+.asks-page .ask-picture[data-framed] { padding: 0; border-radius: 0; background: none; box-shadow: none; }
+.asks-page .ask-picture-name, .asks-page .ask-pane .pull-out { display: none; }
+.asks-page .ask-pane .stage-wrap { padding-top: 0; }
+.asks-page .ask-pane .context-item .md-content { max-width: 74ch; font-size: 15.5px; line-height: 1.6; }
+.asks-page .ask-pane .md-content img { display: block; max-width: 100%; height: auto; }
+.asks-page .ask-pane .context-item .card-title { font-size: 19px; }
+.asks-page .ask-pane .code-block pre { max-height: none; resize: none; }
+.asks-page .ask-pane .code-block pre code { font-size: 13.5px; }
+.asks-page .ask-pane .block { padding: 0; border: 0; background: none; box-shadow: none; }
+.asks-page .ask-pane .html-stage { border-color: var(--hairline-2); border-radius: 18px; }
+.asks-page .ask-picture > .html-block { display: flex; flex-direction: column; box-sizing: border-box; height: 100%; }
+.asks-page .ask-picture > .html-block > .stage-wrap { flex: 1; min-height: 0; }
+.asks-page .ask-picture > .html-block > .stage-wrap > .html-stage { height: 100%; }
+.asks-page .ask-picture > .html-block > .comment-list { flex: 0 1 auto; max-height: 34%; margin: 8px 0 0; overflow-y: auto; }
+.asks-page .ask-picture > .html-block > .context-tools { margin: 8px 0 0; }
+
+@media (min-width: 1000px) {
+  /* both, so the body clips what a library leaves under the page and the window has none to scroll */
+  :root:has(> body.asks-split), body.asks-split { overflow: hidden; }
+  body.asks-split { position: relative; height: 100vh; height: 100dvh; min-height: 0; }
+  body.asks-split:not(.page-board) .board-shell { height: 100vh; height: 100dvh; padding-bottom: 0; overflow: hidden; }
+  body.asks-page .round-asks > .ask-question.has-pictures { display: grid; grid-template-columns: clamp(340px, 26vw, 440px) minmax(0, 1fr); grid-template-rows: fit-content(50%) minmax(0, 1fr); align-items: stretch; gap: 8px 28px; }
+  body.asks-page .round-asks > .has-pictures > .question-head { grid-area: 1 / 1; }
+  body.asks-page .round-asks > .has-pictures > .ask-answer { grid-area: 2 / 1; margin-top: 0; }
+  body.asks-page .round-asks > .ask-question.has-pictures .ask-pane { grid-area: 1 / 2 / -1; grid-template-rows: auto minmax(0, 1fr); height: calc(100vh - 150px); margin: 0; }
+  body.asks-split .round-asks { padding-bottom: 0; }
+  body.asks-split .round-asks > .ask-question.has-pictures { position: absolute; inset: 0; height: auto; }
+  body.asks-split .round-asks > .ask-question.has-pictures .ask-pane { height: auto; min-height: 0; padding-bottom: 22px; }
+  body.asks-split .round-asks > .has-pictures > :is(.question-head, .ask-answer) { padding: 4px 8px 0; margin-inline: -8px; overflow-y: auto; overscroll-behavior: contain; }
+  body.asks-split .round-asks > .has-pictures > .ask-answer { padding-block: 8px 22px; }
+  .asks-page .has-pictures .question-prompt { font-size: 24px; }
+}
+@media (max-width: 999px) {
+  body.asks-page:not(.page-board) .send-bar { flex-wrap: wrap; gap: 8px; }
+  body.asks-page .ask-steps { flex: 1 0 100%; }
+  body.asks-page .send-bar .questions-left-pill { margin-right: auto; }
+  :root:has(> body.asks-page) { --head-clear: 110px; }
+}
+@media (max-width: 560px) {
+  body.asks-page:not(.page-board) .send-bar { top: calc(60px + env(safe-area-inset-top, 0px)); padding-bottom: 16px; }
+  body.asks-page:not(.page-board) .board-head { position: sticky; top: 0; z-index: 21; box-sizing: border-box; height: calc(60px + env(safe-area-inset-top, 0px)); background: var(--bg); }
+  body.asks-page .send-bar :is(.btn-send, .btn-discuss), .ask-step, .ask-tab { min-height: 44px; }
+  body.asks-page .send-bar .send-status { margin: 0; }
+  :root:has(> body.asks-page) { --head-clear: 174px; }
+  .asks-page .ask-question .question-prompt { font-size: 23px; }
+  .ask-full { width: 44px; padding: 0; justify-content: center; }
+  .ask-full > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+${SHOW_CSS}${FULL_CSS}`;

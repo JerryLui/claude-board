@@ -56,7 +56,7 @@ const MESSAGES = {
   // rule the header states still holds: no entry, no notification, and never a template.
   test: { title: 'Pomodoro', message: 'Notifications are working' },
   // The daemon's own banner for a round nobody is watching. The name
-  // is whatever src/indexpage.mjs's `folderName` derived for the session -- see
+  // is whatever src/boards-list.mjs's `folderName` derived for the session -- see
   // notifyRound below for why filtering it is this file's job, not the caller's. No cue
   // of its own (Out of Scope: "a choosable sound for the board banner" -- the cue
   // pickers stay the pomodoro clock's); fire() below gives it the system default sound
@@ -276,7 +276,7 @@ export function notifyBoundary(phase, settings) {
 }
 
 /** Fire the daemon's own banner for a round nobody is watching (CONTEXT.md's
- * Stranded/Banner). `folder` is whatever src/indexpage.mjs's `folderName`
+ * Stranded/Banner). `folder` is whatever src/boards-list.mjs's `folderName`
  * derived for the board's session, passed straight through unfiltered -- filtering it is
  * this function's job (isSafeFolderName above), the same division of labour cueFor
  * already has for a cue: the caller hands over what it has, this file decides what is

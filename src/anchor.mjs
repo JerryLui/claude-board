@@ -412,7 +412,7 @@ function isAttrSpace(c) {
  * stage's own getAttribute sees it. The first of a repeated name wins, as in a browser.
  * One pass: every index is visited once and a quoted value ends at an indexOf, so
  * nothing backtracks over attacker-supplied markup. */
-function attrValue(attrs, name) {
+export function attrValue(attrs, name) {
   if (!attrs) return null;
   const s = String(attrs);
   const n = s.length;
@@ -530,7 +530,9 @@ export function parseHtmlTree(html, { maxNodes = Infinity } = {}) {
     // already-captured tag's attribute substring, never a second scan over the
     // whole document.
     nodes++;
-    const node = { tag, children: [], content: [], cls: parseClassAttr(attrs) };
+    // `attrs` is the tag's own text, kept unread for the few readers of a named attribute
+    // (figureName below, src/stage-marks.mjs).
+    const node = { tag, children: [], content: [], cls: parseClassAttr(attrs), attrs };
     // `label`: a video's identity (videoIdentity), read from its own two
     // attributes because its text is fallback content the stage never names it by.
     if (tag === 'video') node.label = videoIdentity(attrValue(attrs, 'aria-label'), attrValue(attrs, 'title'));
@@ -856,7 +858,7 @@ function bodyRootChildren(root) {
 const CHROME_CLASSES = new Set([
   'block-kicker', 'context-tools', 'fold-toggle', 'comment-btn', 'comment-form', 'comment-target',
   'comment-list', 'pin-layer', 'anchor-pin', 'mode-toggle', 'compare-label',
-  'round-label', 'html-stage', 'card-head', 'card-summary', 'card-details',
+  'round-label', 'html-stage', 'card-head', 'card-summary', 'card-details', 'copy-btn',
 ]);
 
 /** Ancestor-or-self chrome test, mirroring src/ui.mjs's `isAnchorChrome`
@@ -914,9 +916,42 @@ export function resolveAtRoot(root, ref, hint, time, titled = false) {
   return !!legacy && resolveAtRootAsIs(legacy, ref, hint, time);
 }
 
+/** The name of a parsed `<figure>`: its `aria-label` up to the end of its first sentence,
+ * the rest describing it, or '' for one with none. */
+export function figureName(figure) {
+  const label = (attrValue(figure.attrs, 'aria-label') || '').replace(/\s+/g, ' ').trim();
+  return label.split(/\.(?:\s|$)/)[0].slice(0, 120);
+}
+
+/** The words of a comment on a graph in a kit page: the graph's name, and the node that was
+ * clicked when one was. Spliced into the page's script by `.toString()`. */
+export function graphLabel(name, nodeText) {
+  return nodeText ? name + ': ' + nodeText : name;
+}
+
+/** Whether `steps` lead, in a stage's body, to a graph `hint` is a graphLabel of. Its anchor
+ * names the whole graph, whose own text is the source nobody reads on the page, so its name
+ * is its identity. Asked of a stage's body alone, the one root with no tag: a diagram
+ * block's own `pre.mermaid` in the page is chrome to this kind of anchor (isChromeNode). */
+function graphHintMatches(root, steps, hint) {
+  if (root.tag || !resolveStepsRejectingChrome(root, steps.slice(0, -1))) return false;
+  const node = resolveSteps(root, steps);
+  if (!node || node.tag !== 'pre' || !hasClass(node, 'mermaid')) return false;
+  let name = '';
+  let at = root;
+  for (const i of steps) {
+    at = at.children[i - 1];
+    if (at.tag === 'figure') name = figureName(at);
+  }
+  const said = String(hint ?? '').replace(/\s+/g, ' ').trim();
+  const label = name || 'Graph';
+  return said === label || said.startsWith(label + ': ');
+}
+
 function resolveAtRootAsIs(root, ref, hint, time) {
   const steps = pathToSteps(ref);
   if (!steps.length) return false;
+  if (time == null && graphHintMatches(root, steps, hint)) return true;
   const node = resolveStepsRejectingChrome(root, steps);
   if (!node) return false;
   if (time == null && node.tag === 'video' && domIdentityHintMatches(node, hint, elementHint(node))) return true;

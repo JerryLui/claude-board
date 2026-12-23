@@ -1,14 +1,13 @@
-// One store for the four track views (the Missions card, a round's page, the track page and the
-// Flow tab), seeded through the daemon's own routes: every stop reading on every view, a wait on
+// One store for the track views (a mission's front page and Flow), seeded through the daemon's own routes: every stop reading on every view, a wait on
 // another work's step, a done step that waited on one, a wait on a released work's step, a
-// broken link, a free-text wait two works share, a work all done, a trackless work in Needs
-// you, PR chips naming repos too long for a card or a done step's row, a hand-started work parked with
-// a wait and no reason on its current step, a 14-step track long enough that the card's
-// folded bar and its Flow line drop stops into their "+N", with a wait into that fold and one
+// broken link, a free-text wait works share, a work all done, a trackless work in Needs
+// you, PR chips naming repos too long for a done step's row, a hand-started work parked with
+// a wait and no reason on its current step, a 14-step track long enough that its
+// Flow line drops stops into a "+N", with a wait into that fold and one
 // out of it, a step waiting by its GitHub link while its round is owed, a later step waiting by a
 // link elsewhere, an agent's step on a work owing a round, the PM's next step under a busy
 // session, an idle one and a launch queued, and the timer on. Test support for
-// test/browser-check-missions.mjs, not a check.
+// test/browser-check-missions.mjs and test/browser-check-front-page.mjs, not a check.
 
 import { deadPid } from './support.mjs';
 
@@ -31,11 +30,11 @@ export const TRACK_KEYS = {
 // The links the PM's waiting steps give, one on GitHub and one elsewhere.
 const STEP_LINKS = { github: 'https://github.com/o/service/pull/90', other: 'https://console.example.com/billing' };
 
-// The free text two works wait on, spelled differently by each.
+// The free text several works wait on, not spelled alike by all.
 export const SHARED_WAIT = 'The database move';
 
-// Repo names of 30 characters and more, whose PR chips are wider than a card.
-export const LONG_REPO = 'sample-region-move-infrastructure';
+// Repo names of 30 characters and more, whose PR chips are wider than a done step's row lets them be.
+const LONG_REPO = 'sample-region-move-infrastructure';
 const LONG_TRACKLESS_REPO = 'sample-mail-template-rendering-kit';
 
 const K = TRACK_KEYS;
@@ -160,7 +159,7 @@ export async function seedTrackFixture(post) {
   ] });
 
   // The PM's next step under a session the watcher lists busy, one it lists idle, and a launch queued.
-  const mine = (id, label) => [st(id, label, 'click', 'you', { reason: 'nothing asked yet' }), st(`${id}-after`, 'Ship it', 'deploy', 'agent')];
+  const mine = (id, label) => [st(id, label, 'click', 'you', { reason: 'nothing asked yet' }), st(`${id}-after`, 'Ship it', 'deploy', 'agent', { waitsOn: SHARED_WAIT })];
   const sessions = [];
   for (const [key, title, status] of [[K.preparing, 'Search tuning', 'busy'], [K.idle, 'PDF export', 'idle']]) {
     await post(`/api/mission/${key}`, { title, state: 'working', phase: 'direct' });

@@ -27,6 +27,7 @@ import { STATUS_TONES } from './card-status.mjs';
 import { DEFAULT_WAIT_TIMEOUT_MS } from './handoff.mjs';
 import { sessionMatches } from './missions.mjs';
 import { storedImages, decodeThumb } from './images.mjs';
+import { PAGE_NAMES } from './round-name.mjs';
 export { questionBlocks };
 
 // Kind letter for block id minting (`q1`, `d3`, `m2`, ...): kind letter + ordinal
@@ -48,6 +49,17 @@ export const WIDGETS = ['single', 'multi', 'text', 'rank', 'choose-between-rende
 /** What a `single` question's yes does when its mission's card offers it as a button
  * (Fire or Merge): the yes is option 0, and a card click answers the round with it. */
 export const QUESTION_ACTIONS = ['fire', 'merge'];
+
+/** `{ page }` when `blocks` name the round they are posted in, else nothing. The name rides
+ * on a block because a shim passes a block's fields on as it got them, one from before the
+ * name included; it is the round's, so no stored block keeps it. */
+function pageNamedBy(blocks) {
+  const names = [...new Set((blocks || []).map(b => b?.page).filter(page => page != null))];
+  const unknown = names.find(name => !PAGE_NAMES.includes(name));
+  if (unknown !== undefined) throw new Error(`unknown page: ${JSON.stringify(unknown)} (expected one of ${PAGE_NAMES.join(', ')})`);
+  if (names.length > 1) throw new Error(`one post names its round once: its blocks carry page ${names.map(n => `'${n}'`).join(' and ')}`);
+  return names.length ? { page: names[0] } : {};
+}
 
 function hex(n) {
   return randomBytes(n).toString('hex');
@@ -227,6 +239,7 @@ const REFERENCED_FENCE_HELP = 'fix the file, or post the section by value with t
 function diagramPositionSuffix(position) {
   if (!position) return '';
   if (position.kind === 'question') {
+    if (position.slot === 'today') return ` in \`today\` of question ${position.questionId}`;
     return ` in ${position.slot} ${position.index} of question ${position.questionId}`;
   }
   if (position.kind === 'compare') {
@@ -657,6 +670,7 @@ function normalizeBlockContent(raw, round, counters, cwd, ids, { topLevel = true
       if (widget !== 'text' && options.length === 0) {
         throw new Error(`question widget '${widget}' requires at least one option`);
       }
+      const today = raw.today === undefined || raw.today === null ? null : htmlBlockOf(raw.today, `question ${id}: \`today\``, round, counters, cwd, ids, { kind: 'question', questionId: id, slot: 'today' });
       // ADR.md entry 111: the one or two sentences a caller writes ahead of the
       // options had no home but `context`, which lays out BESIDE the options
       // rather than ahead of them. `explainer` is that home -- markdown by
@@ -683,6 +697,7 @@ function normalizeBlockContent(raw, round, counters, cwd, ids, { topLevel = true
         context,
         widget,
         options,
+        ...(today ? { today } : {}),
         ...(raw.action != null ? { action: raw.action } : {}),
       };
     }
@@ -782,6 +797,15 @@ function refuseBlankOptionLabel(options, questionPlace) {
 
 const MAX_STRIP_SHOTS = 60;
 
+/** The html block a field takes that holds no other kind: a strip's screens, a question's
+ * `today`. Its `kind` may be left out. `field` names it in a refusal. */
+function htmlBlockOf(raw, field, round, counters, cwd, ids, position) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || (raw.kind !== undefined && raw.kind !== 'html')) {
+    throw new Error(`${field} must be an html block { kind: 'html', source | html }, not ${raw && typeof raw === 'object' && !Array.isArray(raw) ? `a ${JSON.stringify(raw.kind)} block` : typeName(raw)}`);
+  }
+  return normalizeBlock({ ...raw, kind: 'html' }, round, counters, cwd, ids, { topLevel: false, position });
+}
+
 function normalizeStripShot(shot, n, stripId, round, counters, cwd, ids) {
   const where = `shot ${n} of strip block ${stripId}`;
   if (!shot || typeof shot !== 'object' || Array.isArray(shot)) {
@@ -800,13 +824,7 @@ function normalizeStripShot(shot, n, stripId, round, counters, cwd, ids) {
   }
   if (shot.after === undefined || shot.after === null) throw new Error(`${where}: needs \`after\`, an html block`);
   const side = (raw, name) => {
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw) || (raw.kind !== undefined && raw.kind !== 'html')) {
-      throw new Error(`${where}: \`${name}\` must be an html block { kind: 'html', source | html }, not ${raw && typeof raw === 'object' && !Array.isArray(raw) ? `a ${JSON.stringify(raw.kind)} block` : typeName(raw)}`);
-    }
-    return normalizeBlock({ ...raw, kind: 'html' }, round, counters, cwd, ids, {
-      topLevel: false,
-      position: { kind: 'strip', stripId, shot: n, side: name },
-    });
+    return htmlBlockOf(raw, `${where}: \`${name}\``, round, counters, cwd, ids, { kind: 'strip', stripId, shot: n, side: name });
   };
   out.after = side(shot.after, 'after');
   out.before = shot.before === undefined || shot.before === null ? null : side(shot.before, 'before');
@@ -848,6 +866,7 @@ function countersFromBoard(board) {
       // it as a context block or a compare side's block already does -- see
       // this widget's own comment in normalizeBlock above.
       (blk.options || []).forEach(o => { if (o.block) visit(o.block); });
+      if (blk.today) visit(blk.today);
     }
     if (blk.kind === 'compare') {
       if (blk.left?.block) visit(blk.left.block);
@@ -881,6 +900,7 @@ function idLedgerFromBoard(board, replaceRound = null) {
       // silent-id-collision failure mode resolveBlockId's own comment warns
       // about, just reached through a path this function used to miss.
       (blk.options || []).forEach(o => visit(o.block));
+      visit(blk.today);
     }
     if (blk.kind === 'compare') {
       visit(blk.left?.block);
@@ -1050,6 +1070,7 @@ export function createBoard({ title, blocks, cwd = null, thread = null, threadCw
   const counters = {};
   const ids = { ...emptyIdLedger(), images };
   const normalized = normalizePost(blocks, 1, counters, boundCwd, ids);
+  const page = pageNamedBy(blocks);
   const awaitFields = mintAwait(normalized, 1, wait, now, awaitTimeoutMs, movingDeadline);
   return {
     id: mintBoardId(),
@@ -1061,8 +1082,8 @@ export function createBoard({ title, blocks, cwd = null, thread = null, threadCw
     state: 'open',
     // `title` is stored on the round as well as on the board: every later round
     // carries its own (see addRound), and round 1's would otherwise be the only one
-    // the page label and the round pager could not name.
-    rounds: [{ n: 1, postedAt: now, status: 'open', sentAt: null, title: title || '', ...awaitFields, ...roundStamp(session, boundCwd) }],
+    // the page label and the outline could not name.
+    rounds: [{ n: 1, postedAt: now, status: 'open', sentAt: null, title: title || '', ...page, ...awaitFields, ...roundStamp(session, boundCwd) }],
     blocks: normalized,
     answers: {},
     comments: [],
@@ -1090,6 +1111,7 @@ export function addRound(board, { blocks, cwd, title, wait = false, awaitTimeout
   ids.openRound = n;
   ids.images = images;
   const normalized = normalizePost(blocks, n, counters, folder, ids);
+  const page = pageNamedBy(blocks);
   const awaitFields = mintAwait(normalized, n, wait, now, awaitTimeoutMs, movingDeadline);
   // Per-round title, stored rather than dropped. `ask` requires a non-empty title on
   // every call and commands/grill.md tells the agent to make it the branch name, so a
@@ -1097,7 +1119,7 @@ export function addRound(board, { blocks, cwd, title, wait = false, awaitTimeout
   // "Round N" headings with the FIRST round's title as the only label on the page.
   // Falls back to the board title so a caller that omits it still gets a labelled
   // round rather than a bare number.
-  board.rounds.push({ n, postedAt: now, status: 'open', sentAt: null, title: title || board.title || '', ...awaitFields, ...roundStamp(session, folder, board.cwd) });
+  board.rounds.push({ n, postedAt: now, status: 'open', sentAt: null, title: title || board.title || '', ...page, ...awaitFields, ...roundStamp(session, folder, board.cwd) });
   board.blocks.push(...normalized);
   board.state = 'open';
   board.updatedAt = now;
@@ -1141,6 +1163,7 @@ export function amendRound(board, { blocks, cwd, title, ownFolder = false, image
   const ids = idLedgerFromBoard(board, openRound.n);
   ids.images = images;
   const normalized = normalizePost(blocks, openRound.n, counters, folder, ids);
+  const page = pageNamedBy(blocks);
   const blockIds = [];
   for (const nb of normalized) {
     const idx = board.blocks.findIndex(b => b.id === nb.id);
@@ -1151,8 +1174,9 @@ export function amendRound(board, { blocks, cwd, title, ownFolder = false, image
   // belonging to an already-sent round), and this function's contract is that a
   // rejected amend leaves the board exactly as it was. An amend that names no title
   // leaves the existing one alone rather than blanking a label the reviewer is
-  // already looking at.
+  // already looking at, and one that names no page keeps the round's.
   if (title) openRound.title = title;
+  Object.assign(openRound, page);
   board.updatedAt = new Date().toISOString();
   return { round: openRound.n, blockIds };
 }
@@ -1279,6 +1303,7 @@ function roundBlocks(board, n) {
     if (b.kind === 'question') {
       for (const c of b.context || []) visit(c);
       for (const o of b.options || []) visit(o.block);
+      visit(b.today);
     }
     if (b.kind === 'compare') {
       visit(b.left?.block);
@@ -1352,6 +1377,8 @@ export function findBlock(board, blockId) {
         const hit = search(o.block);
         if (hit) return hit;
       }
+      const today = search(b.today);
+      if (today) return today;
     }
     if (b.kind === 'compare') {
       const hit = search(b.left?.block) || search(b.right?.block);
@@ -1635,7 +1662,9 @@ function sectionRootForBlock(blockCache, block, board) {
     // `srcdoc`, one attribute value the tree never looks into, so the section's tree is
     // the same whatever the stage carries. Rendering it from an empty stage spares the
     // escape of up to 25 MB of markup, 0.6 s a pass on dense markup (ADR 121).
-    const shell = block.kind === 'html' ? { ...block, html: '' } : block;
+    // A comment on a question's own element is from before questions took none, and its ref
+    // was counted in the question as a round's flow draws it, which a block of no round is.
+    const shell = block.kind === 'html' ? { ...block, html: '' } : block.kind === 'question' ? { ...block, round: undefined } : block;
     entry.sectionRoot = sectionRootFrom(renderBlock(shell, board, NO_COMMENTS, false));
   }
   return entry.sectionRoot;

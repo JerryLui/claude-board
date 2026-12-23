@@ -134,9 +134,9 @@ check('a block amended into the still-open round over SSE (mode: amend) is genui
 // pin. The pin itself is drawn by the page-level stage 'ready' listener, which
 // needs no per-push wiring; what wireRoot(replacement) alone provides is the
 // swapped-in section's own controls, so the stage's Pull-out -- kept live
-// on a sent round -- is pressed last and must open the lens.
+// on a sent round -- is pressed last and must open it at full size.
 
-check('a round that just went sent, pushed over SSE (\'submitted\'), still shows an existing comment\'s pin on its (now historical) html stage, and its Pull-out still opens the lens (ablation: deleting applySubmittedPush\'s wireRoot(replacement) call)', () => {
+check('a round that just went sent, pushed over SSE (\'submitted\'), still shows an existing comment\'s pin on its (now historical) html stage, and its Pull-out still opens it at full size (ablation: deleting applySubmittedPush\'s wireRoot(replacement) call)', () => {
   const board = freshBoard();
   // A trailing markdown block, same reasoning as this file's other two
   // fixtures above: round 2 stays an ORDINARY round, not a page round whose
@@ -212,8 +212,8 @@ check('a round that just went sent, pushed over SSE (\'submitted\'), still shows
   assert.ok(pullOut, 'setup failure: the swapped-in stage has no Pull-out');
   assert.equal(pullOut.disabled, false, 'the Pull-out stays live on a sent round');
   pullOut.dispatchEvent(new StandInEvent('click'));
-  assert.ok(document.querySelector('.stage-lens-frame'),
-    'pressing the swapped-in stage\'s Pull-out must open the lens -- if it does nothing, the replacement section was never wired');
+  assert.ok(document.body.classList.contains('full-size'),
+    'pressing the swapped-in stage\'s Pull-out must open it at full size -- if it does nothing, the replacement section was never wired');
 });
 
 // --- the html-stage case above self-corrects  ----

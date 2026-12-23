@@ -72,13 +72,13 @@ await check('the flip that shows a round draws it, and a second flip draws nothi
   const mermaid = mockMermaid();
   const document = loadBoard(renderBoardPage(twoDiagramRounds()), { mermaid, theme: true, finish: true });
   await flush();
-  click(document.querySelector('.round-page[data-round="1"]'));
+  click(document.querySelector('.outline-nav a[data-round="1"]'));
   await flush();
   assert.deepEqual(mermaid.drawn, ['2', '1'], 'the flip hands the arriving round to mermaid');
   assert.ok(preOfRound(document, 1).querySelector('svg'), 'round 1 is drawn once shown');
-  click(document.querySelector('.round-page[data-round="2"]'));
+  click(document.querySelector('.outline-nav a[data-round="2"]'));
   await flush();
-  click(document.querySelector('.round-page[data-round="1"]'));
+  click(document.querySelector('.outline-nav a[data-round="1"]'));
   await flush();
   assert.deepEqual(mermaid.drawn, ['2', '1'], 'flipping back and forth redraws nothing');
 });
@@ -87,7 +87,7 @@ await check('a theme switch redraws the page on screen and puts the hidden page 
   const mermaid = mockMermaid();
   const document = loadBoard(renderBoardPage(twoDiagramRounds()), { mermaid, theme: true, finish: true });
   await flush();
-  click(document.querySelector('.round-page[data-round="1"]'));
+  click(document.querySelector('.outline-nav a[data-round="1"]'));
   await flush();
   click(document.getElementById('theme-toggle'));
   await flush();
@@ -95,7 +95,7 @@ await check('a theme switch redraws the page on screen and puts the hidden page 
   const hidden = preOfRound(document, 2);
   assert.equal(hidden.querySelector('svg'), null, 'the hidden round is back to source, not redrawn blind');
   assert.equal(hidden.textContent, DIAGRAM_SOURCE, 'its source is intact');
-  click(document.querySelector('.round-page[data-round="2"]'));
+  click(document.querySelector('.outline-nav a[data-round="2"]'));
   await flush();
   assert.deepEqual(mermaid.drawn, ['2', '1', '1', '2'], 'the flip back draws it in the live theme');
   assert.ok(preOfRound(document, 2).querySelector('svg'), 'round 2 is drawn again');

@@ -27,10 +27,10 @@ import { randomBytes } from 'node:crypto';
 import { abandonOpenRounds, addRound, applySubmit, createBoard } from '../src/board.mjs';
 import { SECRET_HEADER, SESSION_COOKIE } from '../src/secret.mjs';
 import { assetsNamedBy } from '../src/assets.mjs';
+import { chromePath } from './chrome-path.mjs';
 import { check, freePort, repoRoot, sleep, withTimeout } from './support.mjs';
 
-export const CHROME = process.env.CLAUDE_BOARD_CHROME_BIN
-  || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+export const CHROME = chromePath();
 
 /** Exits 1 with a pointer at the override when there is no Chrome to drive. */
 export function requireChrome(label) {
@@ -95,13 +95,14 @@ export async function row(name, fn) {
 // bare argument as a page and refuses two, so `Always` replaces `about:blank` as the one
 // it opens, and runs from the profile dir, where an empty file of that name makes the
 // page a local file, not a lookup of the host `always`.
-function launchChrome({ tag, proxyPort = null, hideScrollbars = false, classicScrollbars = false }) {
+function launchChrome({ tag, proxyPort = null, hideScrollbars = false, classicScrollbars = false, manyWindows = false }) {
   if (hideScrollbars && classicScrollbars) throw new Error('withChrome: hideScrollbars and classicScrollbars contradict');
   const profile = scratchDir(`${tag}-profile-`);
   if (classicScrollbars) writeFileSync(path.join(profile, 'Always'), '');
   const chrome = spawn(CHROME, [
-    '--headless=new', '--disable-gpu',
+    '--headless=new', '--disable-gpu', '--use-mock-keychain',
     ...(hideScrollbars ? ['--hide-scrollbars'] : []),
+    ...(manyWindows ? ['--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'] : []),
     '--remote-debugging-port=0',
     `--user-data-dir=${profile}`, '--window-size=1280,900',
     ...(proxyPort == null ? [] : [`--proxy-server=127.0.0.1:${proxyPort}`]),
@@ -179,9 +180,10 @@ function connectDevtools(ws) {
 /** Runs `fn({ send, onEvent })` against one Chrome process started for it, torn
  * down afterward however `fn` ends. `send(method, params, sessionId)` answers a
  * DevTools command (15s, then it rejects); `onEvent(listener)` hears every event
- * and hands back its own unsubscribe. `tag` names the profile's temp dir. */
-export async function withChrome({ tag, proxyPort = null, hideScrollbars = false, classicScrollbars = false }, fn) {
-  const chrome = launchChrome({ tag, proxyPort, hideScrollbars, classicScrollbars });
+ * and hands back its own unsubscribe. `tag` names the profile's temp dir; `manyWindows` keeps
+ * windows under one another (`openTab`'s `apart`) drawing at full speed. */
+export async function withChrome({ tag, proxyPort = null, hideScrollbars = false, classicScrollbars = false, manyWindows = false }, fn) {
+  const chrome = launchChrome({ tag, proxyPort, hideScrollbars, classicScrollbars, manyWindows });
   let ws;
   try {
     ws = new WebSocket(await chrome.endpoint());
@@ -227,19 +229,20 @@ export async function setSessionCookie(sp, cookie) {
 // osascript stub first on PATH (QUIRKS.md "Any check that boots a daemon will raise
 // real banners"). test/support.mjs's `freePort` picks the port: QUIRKS.md
 // "`CLAUDE_BOARD_PORT=0` silently becomes 7391". `env` adds to the daemon's environment
-// (a short `CLAUDE_BOARD_TIMEOUT_MS`, say).
-export async function startScratchDaemon(tag, { env = {} } = {}) {
-  const home = scratchDir(`${tag}-home-`);
+// (a short `CLAUDE_BOARD_TIMEOUT_MS`, say). `root` is the code it runs, this branch's unless
+// named; a `home` handed in is a store the caller keeps, so `stop` leaves it.
+export async function startScratchDaemon(tag, { env = {}, root = repoRoot, home: kept = null } = {}) {
+  const home = kept || scratchDir(`${tag}-home-`);
   const secretFile = path.join(home, 'secret');
   const secret = randomBytes(32).toString('hex');
   writeFileSync(secretFile, `${secret}\n`, { mode: 0o600 });
   const stubDir = path.join(home, 'stub-bin');
-  mkdirSync(stubDir);
+  mkdirSync(stubDir, { recursive: true });
   writeFileSync(path.join(stubDir, 'osascript'), '#!/bin/sh\nexit 0\n');
   chmodSync(path.join(stubDir, 'osascript'), 0o755);
   const wantPort = await freePort();
 
-  const child = spawn(process.execPath, [path.join(repoRoot, 'bin', 'daemon.mjs')], {
+  const child = spawn(process.execPath, [path.join(root, 'bin', 'daemon.mjs')], {
     env: {
       ...process.env,
       PATH: `${stubDir}:${process.env.PATH}`,
@@ -274,6 +277,7 @@ export async function startScratchDaemon(tag, { env = {} } = {}) {
       if (child.exitCode === null) child.kill('SIGKILL');
     }
     children.delete(child);
+    if (kept) return;
     rmSync(home, { recursive: true, force: true });
     scratchDirs.delete(home);
   }
@@ -324,7 +328,9 @@ export function getJson(urlStr, secret) {
 // flight, and its finite animations done. A home view's timer and counts land one fetch
 // after load, and an EventSource 'open' starts another round of them; a body read starts
 // in the microtask after its fetch settles, so a check made a task later sees one or the
-// other in flight until the page has painted what came back. `window.__cbQuiet()` answers
+// other in flight until the page has painted what came back. Everything `quiet()` reads pokes
+// when it ends: a weight first drawn after load starts another load of fonts, which a promise
+// taken before it does not wait for. `window.__cbQuiet()` answers
 // a promise for the next quiet moment; `window.__cbNet.requests` lists `METHOD path` for
 // every fetch the page made.
 const QUIET_SCRIPT = `(function () {
@@ -380,6 +386,7 @@ const QUIET_SCRIPT = `(function () {
   }
   window.addEventListener('load', poke);
   document.fonts.ready.then(poke);
+  document.fonts.addEventListener('loadingdone', poke);
   window.__cbQuiet = function () { return new Promise(function (r) { t.waiters.push(r); settle(); }); };
 })();`;
 
@@ -388,31 +395,35 @@ const QUIET_SCRIPT = `(function () {
  * request interception the tab must load under), waits for load and then for the tab to go quiet (see
  * QUIET_SCRIPT), and reads `expr`. Answers the tab's own `sp(method, params)`,
  * `evalPage(expr)`, `quiet()` (the next quiet moment), `until(expr, what)` (the first truthy
- * value of `expr`, re-read on every DOM change) and `close()`, `targetId` (for
- * `Target.activateTarget`: every tab opens in the one window, the newest in front), and
+ * value of `expr`, re-read on every DOM change and every 100 ms) and `close()`, `targetId` (for
+ * `Target.activateTarget`: every tab opens in the one window, the newest in front, unless
+ * `apart` gives it a window of its own, so that several draw at once), `sessionId`, and
  * `measured`, what `expr` read once quiet. The tab is closed if it never loads or never goes quiet. */
-export async function openTab(send, onEvent, url, cookie, { width, height, theme, expr, prepare = null }) {
-  const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
+export async function openTab(send, onEvent, url, cookie, { width, height, theme, expr, prepare = null, apart = false }) {
+  const { targetId } = await send('Target.createTarget', { url: 'about:blank', ...(apart ? { newWindow: true } : {}) });
   const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
   const sp = (method, params) => send(method, params, sessionId);
   const evalPage = e => sp('Runtime.evaluate', { expression: e, returnByValue: true }).then(r => {
     if (r.exceptionDetails) throw new Error(`page eval threw: ${r.exceptionDetails.exception?.description || r.exceptionDetails.text}`);
     return r.result.value;
   });
+  // A promise the page never keeps ends as a command never answered, so it says what was waited for.
   const evalAwait = (e, what) => sp('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true }).then(r => {
     if (r.exceptionDetails) throw new Error(`${what}: ${r.exceptionDetails.exception?.description || r.exceptionDetails.text}`);
     return r.result.value;
-  });
+  }, err => { throw new Error(`${what}: ${err.message}`); });
   const quiet = () => evalAwait('window.__cbQuiet()', `the tab never went quiet: ${url}`);
-  // Re-read on every DOM change until truthy; the 15s a devtools command may take bounds it.
+  // Re-read until truthy: on every DOM change, and on a timer for what changes no DOM (a flag a
+  // load event sets). The 15s a devtools command may take bounds it.
   const until = (e, what) => evalAwait(`new Promise(function (resolve) {
     function read() { return (${e}); }
     var first = read();
     if (first) return resolve(first);
-    var obs = new MutationObserver(function () {
+    function again() {
       var v = read();
-      if (v) { obs.disconnect(); resolve(v); }
-    });
+      if (v) { obs.disconnect(); clearInterval(timer); resolve(v); }
+    }
+    var obs = new MutationObserver(again), timer = setInterval(again, 100);
     obs.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
   })`, `${what} never happened`);
   const close = () => send('Target.closeTarget', { targetId });
@@ -432,7 +443,7 @@ export async function openTab(send, onEvent, url, cookie, { width, height, theme
     await sp('Page.navigate', { url });
     await withTimeout(loadFired, 20000, `page never fired load: ${url}`);
     await quiet();
-    return { sp, evalPage, quiet, until, close, targetId, measured: await evalPage(expr) };
+    return { sp, evalPage, quiet, until, close, targetId, sessionId, measured: await evalPage(expr) };
   } catch (err) {
     await close();
     throw err;
@@ -448,12 +459,13 @@ export async function measureTab(send, onEvent, url, cookie, opts) {
 
 /** `openTab` on a touch screen taking `touchPoints` fingers, 390x844 unless `width` and
  * `height` say otherwise: the phone every board page and home view answers on. */
-export function openPhone(send, onEvent, url, cookie, { theme = 'dark', expr = '1', width = 390, height = 844, touchPoints = 1 } = {}) {
+export function openPhone(send, onEvent, url, cookie, { theme = 'dark', expr = '1', width = 390, height = 844, touchPoints = 1, apart = false, prepare = null } = {}) {
   return openTab(send, onEvent, url, cookie, {
-    width, height, theme, expr,
-    prepare: async sp => {
+    width, height, theme, expr, apart,
+    prepare: async (sp, sessionId) => {
       await sp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: true });
       await sp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: touchPoints });
+      if (prepare) await prepare(sp, sessionId);
     },
   });
 }
@@ -467,24 +479,26 @@ export const FIXED_TOP_EXPR = `[].slice.call(document.querySelectorAll('body *')
     return r.top < 60 && r.height > 0 && r.width > 0 && el.checkVisibility({ checkVisibilityCSS: true });
   }).map(function (el) { return el.className; })`;
 
-// Each key as a Mac keyboard sends it: its DOM key code, then for a key with a character
-// the Mac's own key code and that character. A key code with no character, on a key the
-// page leaves to the browser as it does Escape, opens chrome://help in front of the tab,
-// so a key with none (an arrow, Home, End) sends no Mac key code either (QUIRKS.md "A
+// Each key by its DOM key code, then the character it types. None carries the Mac's own key
+// code: macOS sounds its alert, headless or not, for a key with one that no page takes
+// (Escape, Enter), and one with a code and no character opens chrome://help (QUIRKS.md "A
 // synthetic key with no character opens chrome://help").
 const KEYS = {
-  Enter: [13, 36, '\r'], Tab: [9, 48, '\t'], Escape: [27, 53, '\u001b'],
+  Enter: [13, '\r'], Tab: [9, '\t'], Escape: [27],
   ArrowDown: [40], ArrowUp: [38], ArrowLeft: [37], ArrowRight: [39], Home: [36], End: [35],
+  t: [84],
 };
 
 /** Presses `key` (a name in KEYS) on whatever has the tab `tab`'s focus, as a keyboard
- * does. Enter is its key-down alone: the page may already be navigating away by its key-up. */
-export async function pressKey(tab, key) {
-  const [code, mac, text] = KEYS[key];
-  const down = { key, code: key, windowsVirtualKeyCode: code, ...(text ? { nativeVirtualKeyCode: mac, text, unmodifiedText: text } : {}) };
+ * does. Enter is its key-down alone: the page may already be navigating away by its key-up.
+ * `quick` sends the key-up without waiting for the key-down's answer. */
+export async function pressKey(tab, key, quick = false) {
+  const [code, text] = KEYS[key];
+  const down = { key, code: key, windowsVirtualKeyCode: code, ...(text ? { text, unmodifiedText: text } : {}) };
   if (key === 'Enter') { await tab.sp('Input.dispatchKeyEvent', { type: 'keyDown', ...down }); return; }
-  await tab.sp('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...down });
-  await tab.sp('Input.dispatchKeyEvent', { type: 'keyUp', ...down });
+  const pressed = tab.sp('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...down });
+  if (!quick) await pressed;
+  await Promise.all([pressed, tab.sp('Input.dispatchKeyEvent', { type: 'keyUp', ...down })]);
 }
 
 /** A board of `count` question rounds titled `title`, each sent but those in `waiting`,
@@ -498,6 +512,20 @@ export function manyRounds(count, { title, waiting = [], roundTitle, blocks }) {
   }
   return board;
 }
+
+/** The boxes of the graph drawn in the first `sel` whose words, as they are drawn, stand wider
+ * or taller or lower than the room the engine measured for them, `null` until it is drawn. */
+export const unfitBoxes = sel => `(function () {
+  var svg = document.querySelector(${JSON.stringify(sel)} + ' svg');
+  if (!svg) return null;
+  var scale = svg.getBoundingClientRect().width / svg.viewBox.baseVal.width;
+  var nodes = [].slice.call(svg.querySelectorAll('.node'));
+  return { nodes: nodes.length, unfit: nodes.map(function (n) {
+    var room = n.querySelector('foreignObject').getBoundingClientRect(), words = n.querySelector('foreignObject div').getBoundingClientRect();
+    var size = function (r) { return Math.round(r.width / scale) + 'x' + Math.round(r.height / scale); };
+    return Math.abs(words.height - room.height) > 1.5 * scale || words.width > room.width + 1.5 * scale ? n.textContent.trim() + ': ' + size(words) + ' in ' + size(room) : null;
+  }).filter(Boolean) };
+})()`;
 
 /** The box a press on `el` lands in, run in the page: its own, grown by an absolutely placed
  * `::before` that is drawn and takes the pointer (QUIRKS.md, "An invisible hit area is no part
@@ -570,7 +598,7 @@ export async function phoneFaults(tab, expected = []) {
       var chrome = null;
       for (var i = 0; i <= 4 && !chrome; i++) for (var j = 0; j <= 4 && !chrome; j++) {
         var hit = document.elementFromPoint(r.left + 1 + (r.width - 2) * i / 4, r.top + 1 + (r.height - 2) * j / 4);
-        chrome = hit && !hit.closest('.round-current') && hit.closest('.send-bar, .board-head, .round-pager-dock');
+        chrome = hit && !hit.closest('.round-current') && hit.closest('.send-bar, .board-head');
       }
       if (chrome) out.covered.push(name(el) + ' under ' + chrome.className);
     });

@@ -1,5 +1,5 @@
 // Real-browser check that a round answered in one tab reads answered in every open tab of
-// its board: no owed dot on its pager pill, no countdown, its page the sent record rather
+// its board: no waiting mark on its outline entry, no countdown, its page the sent record rather
 // than the open form. Four ways a tab can be away when the answer lands, each driven in
 // one headless Chrome against the branch's own daemon:
 //
@@ -12,11 +12,12 @@
 // - on a stream worker that ended (closed over DevTools, as a crash ends it) before the
 //   round is sent, which leaves every tab of that browser on a dead port;
 // - on a stream worker that ended after a daemon update took its script away, so Chrome
-//   fails to load a fresh one and the tab opens a stream of its own;
+//   fails to load a fresh one, telling the tab or not, and the tab opens a stream of its own;
 // - an older round, its wait already lapsed, sent after a newer round exists.
 //
 // Each away tab, once it reads answered, shows the round as the tab that sent it does: the
-// option picked there marked, the note typed there in its note field.
+// option picked there marked, the note typed there in its note field. The tab that sent goes
+// home a second later (ADR 175), so what it shows is read at once.
 //
 // Every tab of one browser shares one stream through a SharedWorker, and a frozen page's
 // message queue, a Web Lock and a dropped connection are browser behaviour the DOM
@@ -69,19 +70,20 @@ const question = (prompt, requestId) => ({
   blocks: [{ kind: 'question', prompt, widget: 'single', options: [{ label: 'Yes' }, { label: 'No' }] }],
 });
 
-/** What a tab shows of round `n`: its page's status, the owed dot on its pager pill, the
+/** What a tab shows of round `n`: its page's status, the waiting mark on its outline entry, the
  * countdown's text while it shows on round `n`'s own page (it counts down the page on
  * screen), the page on screen, and whether Send is live. */
 const LOOK = n => `(function () {
   var section = document.querySelector('.round[data-round="${n}"]');
-  var pill = document.querySelector('nav#round-pager .round-page[data-round="${n}"]');
+  var entry = document.querySelector('.outline-nav .outline-entry[data-round="${n}"]');
   var countdown = document.querySelector('span#round-countdown');
   var current = document.querySelector('.round.round-current');
   var onScreen = current ? Number(current.getAttribute('data-round')) : null;
   var send = document.querySelector('button#send-btn');
   return {
     status: section ? section.getAttribute('data-round-status') : null,
-    owed: !!pill && pill.classList.contains('round-page-owed'),
+    // A board of one round has no outline to mark it in.
+    owed: entry ? entry.classList.contains('is-waiting') : !!section && section.getAttribute('data-round-status') === 'open',
     countdown: onScreen === ${n} && countdown && countdown.classList.contains('visible') ? countdown.textContent : '',
     current: onScreen,
     sendLive: !!send && !send.disabled,
@@ -275,6 +277,7 @@ async function awayTabs() {
         await away.sp('Page.setWebLifecycleState', { state: 'frozen' });
         await sendRound(sender, 1);
         note(`sending tab: answered in ${await answeredWithin(sender, 1, AT_ONCE_MS, 'the sending tab')} ms`);
+        await showsSentAnswer(sender, 1, 'the sending tab');
         await sleep(AWAY_MS);
         // DevTools still evaluates in a frozen page; the page's own tasks wait.
         const held = await withTimeout(away.evalPage(LOOK(1)), 3000, 'setup: the frozen tab answered no evaluation');
@@ -282,7 +285,6 @@ async function awayTabs() {
         await away.sp('Page.setWebLifecycleState', { state: 'active' });
         await show(send, away);
         note(`frozen tab: answered ${await answeredWithin(away, 1, SHOWN_MS, 'the frozen tab')} ms after showing`);
-        await showsSentAnswer(sender, 1, 'the sending tab');
         await showsSentAnswer(away, 1, 'the frozen tab');
         await shoot(away, 'hidden-tab-shown.png', note);
         await away.close();
@@ -371,7 +373,8 @@ async function awayTabs() {
           await shoot(away, 'worker-script-gone-tab.png', note);
         }
         assert.ok(updated.asked() > 0, 'setup: the tab never asked for the script that is gone, so its worker never ended');
-        assert.equal(await waitFor(async () => (await watchers()) === 2, { timeoutMs: 3000, intervalMs: 100 }), true,
+        assert.equal(await sender.evalPage('location.pathname'), '/', 'setup: the tab that sent has not gone home, so it is still a Watcher');
+        assert.equal(await waitFor(async () => (await watchers()) === 1, { timeoutMs: 3000, intervalMs: 100 }), true,
           'the tab on a stream of its own does not count as its board\'s Watcher');
         await away.close();
         await sender.close();
@@ -393,7 +396,7 @@ async function lapsedOlderRound() {
     const cookie = sessionToken(daemon.secret);
 
     await withChrome({ tag: 'cb-answered-lapsed' }, async ({ send, onEvent }) => {
-      await row('an older round sent after its wait lapsed, a newer round open, closes at once in every tab, its pager pill included', async note => {
+      await row('an older round sent after its wait lapsed, a newer round open, closes at once in every tab, its outline entry included', async note => {
         const board = await post({ title: 'Lapsed older round', ...question('Round one?') });
         const pathname = new URL(board.url).pathname;
         const onTwo = await openTab(send, onEvent, `${origin}${pathname}`, cookie, TAB);
@@ -409,7 +412,7 @@ async function lapsedOlderRound() {
           assert.ok(one.status === 'open' && one.owed, `setup: ${who} did not show the lapsed round 1 open and dotted: ${JSON.stringify(one)}`);
         }
         for (const [who, tab] of [tabs[1], tabs[2]]) {
-          await tab.evalPage(`document.querySelector('nav#round-pager .round-page[data-round="1"]').click()`);
+          await tab.evalPage(`document.querySelector('.outline-nav a[data-round="1"]').click()`);
           await tab.until(`document.querySelector('.round.round-current[data-round="1"]')`, `${who} flipping to round 1`);
         }
         await sendRound(sender, 1);
@@ -421,7 +424,7 @@ async function lapsedOlderRound() {
         assert.ok(two.current === 2 && two.status === 'open' && two.owed,
           `the tab left on round 2 lost it, or round 2 stopped reading unsent and dotted: ${JSON.stringify(two)}`);
         await show(send, onTwo);
-        await shoot(onTwo, 'older-round-pager.png', note);
+        await shoot(onTwo, 'older-round-outline.png', note);
         for (const [, tab] of tabs) await tab.close();
       });
     });

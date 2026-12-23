@@ -3,18 +3,17 @@
 [![check](https://github.com/JerryLui/claude-board/actions/workflows/check.yml/badge.svg)](https://github.com/JerryLui/claude-board/actions/workflows/check.yml)
 
 A local review surface for Claude Code, Codex and OpenCode. Instead of answering
-questions one at a time in a terminal, the agent hands you a **board**: a browser page carrying every question
-at once, with its real context beside it. Rendered markdown, a diagram, a code
+questions one at a time in a terminal, the agent hands you a **board**: a browser page carrying every
+open question, each with its real context beside it. Rendered markdown, a diagram, a code
 reference, a side-by-side comparison. You answer in any order, click any rendered
 artifact to comment on it, and submit once. The tool call returns the whole packet as
 structured data.
 
 Beside the decisions, the board keeps the status of the work around them. Each piece of
-work is a **mission**, written by whichever agent works on it, and the board's home page
-shows every mission in a column by state: needs you, working, waiting, parked, stalled,
-released. A mission whose session ended on purpose while its work waits shows under parked
-with what it waits for and how it resumes, or under needs you, tagged Parked, while its
-question waits. Stalled means its session died or went silent.
+work is a **mission**, written by whichever agent works on it, and the board's home page,
+**Flow**, shows what is on you first, then what moves without you and what waits on what. A
+mission whose session ended on purpose while its work waits is parked, with what it waits for and
+how it resumes. Stalled means its session died or went silent.
 
 **macOS only, by construction**: launchd supervision, `plutil` linting, `open` for the
 tab. No Linux or Windows path exists or is planned.
@@ -25,11 +24,11 @@ tab. No Linux or Windows path exists or is planned.
 
 ## What it looks like
 
-![A reviewer working through round 2 of the sample board: they turn comment mode on and leave a comment on the mermaid flowchart, then answer all five widgets in turn - picking a single choice and typing a note, ticking two of four checkboxes, writing a free-text answer, dragging a rank row up so the list renumbers, and choosing between two rendered mocks - before scrolling to the send bar and stopping on Send.](examples/sample-board-session.gif)
+![A reviewer working through round 2 of the sample board: they turn comment mode on and leave a comment on the mermaid flowchart, then go through the five questions one page at a time, the bar on top filling in - picking a single choice and typing a note, ticking two of five checkboxes, writing a free-text answer, dragging a rank row up so the list renumbers, and choosing between two rendered mocks, the picked one shown beside its question - before stopping on Send.](examples/sample-board-session.gif)
 
-![Round 2 of the sample board, the block gallery it opens on: a markdown block with a comparison table, a mermaid flowchart carrying two comments, one on the whole block and one pinned to a node, a highlighted javascript block and a diff block, a before/after compare of two rendered mocks, and an answered single-choice question with its own context panel.](examples/sample-board.png)
+![Round 2 of the sample board, the page it opens on, the outline shrunk to icons at its left: a bar with the five answered questions, then the round's other blocks: a markdown block, a mermaid flowchart carrying two comments, one on the whole block and one pinned to a node, a highlighted javascript block and a diff block, a before/after compare of two rendered mocks, a strip of screens, and a button on to the questions.](examples/sample-board.png)
 
-![Round 1 of the same board, one pager flip back: a full-viewport kitchen-display mock with no card or column around it, a numbered pin on its "Confirm" button, the comment it anchors floating over the artifact, and the round pager at the bottom naming both rounds.](examples/sample-board-comments.png)
+![Round 1 of the same board, one round back: a full-viewport kitchen-display mock with no card or column around it, a numbered pin on its "Confirm" button, the comment it anchors floating over the artifact, and the outline at the left listing the board's pictures, questions and rounds.](examples/sample-board-comments.png)
 
 All three show one fictional review:
 [`examples/sample-board.json`](examples/sample-board.json), every block kind and answer
@@ -39,7 +38,7 @@ are the same review once it was sent. **See it rendered, no clone required:**
 [jerrylui.github.io/claude-board/sample-board.html](https://jerrylui.github.io/claude-board/sample-board.html).
 
 A board grows in **rounds**: each post lands as a new page in the same tab, and the
-pager at the bottom flips between them. Earlier rounds stay readable; one already sent
+outline on the left lists them, by what each one is. Earlier rounds stay readable; one already sent
 is read-only, and one still unsent keeps what you typed and sends from its own page.
 
 After installing, `npm run demo` posts that same sample board to your own daemon and
@@ -234,12 +233,14 @@ starts a new board instead of adding a round to the one this conversation alread
 open; [`SKILL.md`](skills/claude-board/SKILL.md) has the exact rule for when to pass
 it. [PROTOCOL.md](PROTOCOL.md) is the wire format underneath.
 
-A tab opens on the first call. Answer what you want; unanswered comes back explicitly
+A tab opens on the first call. A round shows one question at a time, its pictures and context
+beside it. Answer what you want; unanswered comes back explicitly
 marked, never defaulted. Add a note beside any answer, or click **comment mode** and
 click any element of a rendered diagram or artifact to attach a comment to it. A ranking
 is put in order by dragging or with each row's up and down buttons. Then
-**Send**, which sends the page on screen. Follow-up rounds push into the same tab as new
-pages.
+**Send**, which sends the round on screen and takes you back to where you opened it from. What you
+have not sent stays in that browser through a reload, a closed tab or a visit to another board.
+Follow-up rounds push into the same tab as new pages.
 
 Two other ways out: **Discuss in chat** returns immediately with whatever is filled in,
 and a wall-clock cap (default 50 minutes) returns an explicit no-response. In Claude Code
@@ -253,9 +254,9 @@ control, and its comments come back in that same call. If the cap runs out first
 anything typed and not yet sent is filed to the board and reaches whichever agent asks
 next.
 
-`http://127.0.0.1:7391/boards` lists every thread with its rounds-left count, filtered
-by title, project folder or thread id. Searching *inside* archived boards is
-`GET /api/search?q=`.
+`http://127.0.0.1:7391/boards` lists every mission, open or finished, and every board outside
+one. Its search finds a mission, a go page or a landing by name, and what was asked, answered
+or commented on any board. `GET /api/search?q=` answers the same as JSON, board by board.
 
 Content blocks reference a file rather than quoting it, and the daemon snapshots the
 file at post time. A reference that does not resolve refuses the post; so does a diagram that
@@ -263,39 +264,45 @@ does not parse, including a `mermaid` fence in markdown. The 400 names each brok
 the source and post again, or post an unfixable fence by value with its language changed to code
 (ADR 117).
 
-### Missions
+### Flow and Boards
 
-`http://127.0.0.1:7391/` is the **Missions** view, the board's home page: one card per
-piece of work, in its state's column, live. A mission is one record across all of a
+`http://127.0.0.1:7391/` is **Flow**, the board's home page, live. It opens on what only you can
+move, each with the button that moves it; then comes a line for every other open mission, with its
+steps as stops, or how far it is through its questions, go page, build and landing, and links to its
+go page and its latest landing; then the waiting, parked and stalled ones, folded. A mission is one record across all of a
 work's sessions (a design interview, the build, the landing), keyed by a short name, and
 any agent writes it through the same server's `mission` tool, or a hook over HTTP
 ([PROTOCOL.md](PROTOCOL.md), "The missions routes"). It holds work names, phases, links
-and summaries, never the content of the work. A card reads stalled when its session's
-process is gone, or it has been working and silent for fifteen minutes. Missions and
-Boards share one top bar, the board page's own header, with a tab each; the Boards tab
-counts the rounds waiting.
+and summaries, never the content of the work. A mission reads stalled when its session's
+process is gone, or it has been working and silent for fifteen minutes. Opening a mission
+(`/track/<key>`) goes to the question that has waited longest on you, or to its **front page**
+(`/track/<key>/front`): what it is, what it waits on and what comes next, its steps, the plan's
+graph, its latest landing, its open question and its pull requests, with Stop and a comment for
+the session working on it. A session you started yourself has neither. **Boards** lists every
+mission, finished ones too, and every board outside one, and finds any of their pages by name.
 
-A card's **Fire** and **Merge** buttons show only while the newest round on that
-mission's own board asks for that answer, and a click is that round's answer, exactly a
-Send. Stop (the circle-slash icon) and a comment on a card are orders for an agent
-fronting the sessions to carry to the mission's session; the board itself stops
-nothing. That agent can also answer a round on your typed words, and the round then
-says it was relayed and quotes them.
+Every page of a mission has the same **outline** at its left: its front page, its go page (the plan
+you sign off), its landings (the finished work before a merge), its pictures and its questions, over
+all its boards. A go page and a landing have a **Show** button, which puts one part at a time on the
+whole screen for a colleague, without what is between you and the agent.
 
-A session no mission launched, a tab you started by hand or a background job, shows as a
-**tab card** in the same columns once a session watcher reports it: tagged "tab", with its
-login and folder, in Needs you while a round it posted waits on you (an **Open round**
-link each) or its job is blocked (with the reason), in Working while it is busy, and in
-Waiting, tagged "your turn", when its turn has ended. A background job blocked with no
-process and tied to no mission has ended: its card sits in Released saying so, never in
-Needs you, and leaves 24 hours after its last activity; one waiting on a usage limit, a
-browser sign-in or a question it still holds for you still needs you. Stop and a comment on a tab card
-are orders like a mission's, carried by the same fronting agent. The watcher is not part
+Both sit under one top bar: a switch between the two, how many things need you, and how many
+missions an agent is working on now. What needs you is a mission waiting on your answer or your
+step, a question on a board outside any open mission, a session you started that stopped at a sign-in,
+a usage limit or a question, a session that needs `/mission` again, and an agent left hanging for
+you. On Flow a line under the bar says when merges are paused, and when the board cannot see which
+sessions run.
+
+A session no mission launched, a tab you started by hand or a background job, is known to the board
+once a session watcher reports it. It needs you while a round it posted waits on you or its job is
+blocked. A background job blocked with no process and tied to no mission has ended, and leaves 24
+hours after its last activity; one waiting on a usage limit, a browser sign-in or a question it
+still holds for you still needs you. The watcher is not part
 of the board: it lives in your own agent config and posts a full list of its sessions to
 `POST /api/sessions` every interval ([PROTOCOL.md](PROTOCOL.md), "The session routes"),
 so any agent can have one. The board holds that list in memory only, a session's name
 included, and never writes it to disk. Once a watcher has posted, two intervals with no
-post and the page says "Session watcher down" until the next one; a board with no
+post and Flow says the board cannot see which sessions run, until the next one; a board with no
 watcher says nothing.
 
 A session started in the background, with nobody at its terminal, declares it with
@@ -304,8 +311,8 @@ the round reaches you through its notification and the home page. `claude -p` an
 scripted runs are still refused.
 
 Every board post names the session it came from, the shim's parent process id and that
-process's start time, so a round left open by a session with no mission shows on that
-session's card too ([PROTOCOL.md](PROTOCOL.md), "`session: { pid, procStart }`").
+process's start time, so a round left open by a session with no mission shows on Flow
+with that session's name ([PROTOCOL.md](PROTOCOL.md), "`session: { pid, procStart }`").
 
 ### An example skill
 

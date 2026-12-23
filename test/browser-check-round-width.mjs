@@ -10,12 +10,12 @@
 // stacked at the card's full width with its context over its options, a compare's
 // two sides each half, a diagram centred in its panel, and a picture carrying a
 // corner control that opens it full size. At every width a card has 13px text,
-// 14px by 16px of padding, 8px corners and 8px to the next card, a 13px semibold
+// 14px by 16px of padding, 8px corners and 8px to the next card (one that holds a
+// picture draws no card, so no padding or corners, and has 16px more on each side), a 13px semibold
 // title, under a 20px board title. Under 1440px the column and the halves do not
 // apply: the 1280px rows hold the board to the layout it had. A page board, one html block and
-// nothing else, still fills the window. The round switcher along the bottom folds to
-// its window: whole in it and never over Send or Discuss, open or folded (on a
-// phone it is the pill test/browser-check-round-pill.mjs holds). On a 390px touch screen a round, its comment forms, its lenses and a
+// nothing else, still fills the window. The outline beside a round's page is
+// test/browser-check-outline.mjs's. On a 390px touch screen a round, its comment forms, a picture at full size and a
 // page board scroll nothing sideways, with every control at least 44px. All of that is
 // layout, and the DOM stand-in the suite runs on has none (QUIRKS.md "The DOM
 // stand-in's ceilings"): test/check-pure.mjs holds the rules on declared values
@@ -48,7 +48,7 @@ import { sessionToken } from '../src/secret.mjs';
 import { writeBoard } from '../src/store.mjs';
 import { runMain, sleep, withTimeout } from './support.mjs';
 import {
-  assertPhone, clickAt, guardRun, manyRounds, openPhone, openTab, phoneFaults, postJson, requireChrome, row, setSessionCookie, startScratchDaemon, withChrome,
+  assertPhone, guardRun, manyRounds, openPhone, openTab, phoneFaults, postJson, requireChrome, row, setSessionCookie, startScratchDaemon, withChrome,
 } from './browser-support.mjs';
 
 // The numbers this check holds the layout to, written out here rather than read
@@ -58,7 +58,7 @@ const OLD_COLUMN = 1120; // the column a round was capped at before it widened
 const COLUMN = 1100; // every card's width, centred, from a 1440px window up
 const OPTIONS_MIN = 523; // the narrowest a question's options column gets, from 1440px up
 // A round-page card's type and spacing, at every width.
-const CARD = { text: 13, padY: 14, padX: 16, radius: 8, between: 8, title: 13, titleWeight: 600, boardTitle: 20 };
+const CARD = { text: 13, padY: 14, padX: 16, radius: 8, between: 8, bare: 16, title: 13, titleWeight: 600, boardTitle: 20 };
 const WIDE = [1920, 2560];
 const NARROW = 1280;
 const HEIGHT = 1200;
@@ -109,7 +109,7 @@ const TABLE_MD = '| Step | Undone by |\n| --- | --- |\n| app deploy | a redeploy
 function roundBody(origin) {
   const previewImage = `${origin}${PREVIEW_IMAGE_PATH}`;
   return {
-    title: 'round width browser check',
+    title: 'round width browser check: ready to build',
     blocks: [
       { kind: 'markdown', text: `${LONG}\n\n- ${LONG}\n- A short item.\n\n##### ${LONG}\n\n###### ${LONG}` },
       { kind: 'markdown', title: SHORT_TITLE, text: 'Two short lines of prose.\n\nThat is all there is.' },
@@ -180,7 +180,7 @@ const pageBody = () => ({ title: 'page board width', blocks: [{ kind: 'html', ht
  * of two screenshots with its verdict chip, summary and folded details, and the
  * Not shown card. */
 const evidenceBody = () => ({
-  title: 'evidence width',
+  title: 'evidence width: ready to build',
   blocks: [
     { kind: 'markdown', title: 'Cited rows tint and scroll into view', text: 'client #2151, service #2691: 1 met, 3 not shown.' },
     {
@@ -231,6 +231,7 @@ const LAYOUT_FN = `function (chOf) {
     var cs = getComputedStyle(b), title = b.querySelector(':scope > .card-head > .card-title, :scope > .question-head > .card-head > .card-title');
     var tcs = title && getComputedStyle(title);
     return { name: name, box: box(b), inner: inner(b),
+      bare: b.matches('.html-block, .strip-block, [data-unboxed]'),
       look: { text: parseFloat(cs.fontSize), padT: parseFloat(cs.paddingTop), padB: parseFloat(cs.paddingBottom),
         padL: parseFloat(cs.paddingLeft), padR: parseFloat(cs.paddingRight), radius: parseFloat(cs.borderTopLeftRadius),
         title: tcs ? parseFloat(tcs.fontSize) : null, titleWeight: tcs ? Number(tcs.fontWeight) : null } };
@@ -342,7 +343,10 @@ const PROSE = [
 // Read in the board page. Every rendered block by what it carries, every prose
 // element by kind, each with its own font's `ch`, and every option preview by
 // the option it belongs to.
+// Measured with no outline beside it, which takes a share of its own of every width
+// (test/browser-check-outline.mjs).
 const MEASURE_EXPR = `(function () {
+  document.body.classList.remove('has-outline');
   function w(el) { return el ? el.getBoundingClientRect().width : null; }
   function frameBy(name) {
     return [].slice.call(document.querySelectorAll('.round-current iframe.html-stage'))
@@ -402,13 +406,14 @@ const MEASURE_EXPR = `(function () {
     });
   });
   var previews = {};
-  [].slice.call(document.querySelectorAll('.round-current .opt-preview')).forEach(function (p) {
-    var option = p.closest('.card-choice').getAttribute('data-choice').split(':')[0];
+  [].slice.call(document.querySelectorAll('.round-current .opt-preview, .round-current .opt-code')).forEach(function (p) {
     var image = p.tagName === 'IMG';
-    var card = p.closest('.card-choice'), cardCs = getComputedStyle(card);
+    // An image sits in its option's card, a snippet under it.
+    var card = p.closest('.card-choice') || p.previousElementSibling, cardCs = getComputedStyle(card);
+    var option = card.getAttribute('data-choice').split(':')[0];
     previews[(image ? 'preview image' : 'preview code') + ' of option "' + option + '"'] =
       { w: w(p), loaded: !image || (p.complete && p.naturalWidth > 0),
-        room: card.clientWidth - parseFloat(cardCs.paddingLeft) - parseFloat(cardCs.paddingRight) };
+        room: image ? card.clientWidth - parseFloat(cardCs.paddingLeft) - parseFloat(cardCs.paddingRight) : card.offsetWidth };
   });
   var root = document.documentElement;
   return { blocks: blocks, shared: shared, prose: prose, previews: previews, docW: root.clientWidth,
@@ -511,7 +516,6 @@ async function main() {
       for (const width of [NARROW, ...WIDE]) {
         evidence[width] = await measureAt(viewport => openAt(send, onEvent, evidenceUrl, cookie, viewport), { width, height: HEIGHT });
       }
-      await switcherRows({ send, onEvent, cookie, home: daemon.home, origin: `http://127.0.0.1:${daemonPort}` });
       await phoneRows({ send, onEvent, cookie, home: daemon.home, origin: `http://127.0.0.1:${daemonPort}`, boardUrl });
       await runRows({
         column, at, evidence, scrollbar,
@@ -525,119 +529,12 @@ async function main() {
 }
 
 // ---------------------------------------------------------------------------
-// The round switcher. Round 15 of 19 is long and was closed unanswered, so it keeps
-// its dot, and Send on its page; round 19 is open and short, so its send bar stands
-// at mid-window.
-const SWITCHER_WINDOWS = [
-  { width: 844, height: 390, theme: 'dark' },
-  ...[561, 760, 1000, 1200, 1440].map(width => ({ width, height: 800, theme: 'light' })),
-];
-const SWITCHER_TITLE = 'A round title long enough to be cut short in the caption of a narrow window';
-
-const SWITCHER_QUESTION = { kind: 'question', prompt: 'Ship it?', widget: 'single', options: [{ label: 'Yes' }, { label: 'No' }] };
-const switcherBoard = count => manyRounds(count, {
-  title: 'Many rounds', waiting: [15], roundTitle: () => SWITCHER_TITLE,
-  blocks: n => (n === 15 ? [{ kind: 'markdown', text: LONG_READ }, ...Array(8).fill(SWITCHER_QUESTION)] : [SWITCHER_QUESTION]),
+// Round 15 of 19 is long and was closed unanswered, so it keeps Send and Discuss too.
+const MANY_QUESTION = { kind: 'question', prompt: 'Ship it?', widget: 'single', options: [{ label: 'Yes' }, { label: 'No' }] };
+const manyBoard = count => manyRounds(count, {
+  title: 'Many rounds', waiting: [15], roundTitle: () => 'A round title long enough to be cut short in a narrow window: ready to build',
+  blocks: n => (n === 15 ? [{ kind: 'markdown', text: LONG_READ }, ...Array(8).fill(MANY_QUESTION)] : [MANY_QUESTION]),
 });
-
-const SWITCHER_EXPR = `(function () {
-  function box(el) { var r = el.getBoundingClientRect(); return { x: r.left, y: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height, text: el.textContent }; }
-  function shown(sel) { return [].slice.call(document.querySelectorAll(sel)).filter(function (el) { return el.getClientRects().length > 0; }); }
-  // Where a press on each of a grid of points across a control lands on the switcher instead.
-  function strays(el) {
-    var r = el.getBoundingClientRect(), out = [];
-    for (var i = 0; i <= 8; i++) for (var j = 0; j <= 4; j++) {
-      var x = r.left + 1 + (r.width - 2) * i / 8, y = r.top + 1 + (r.height - 2) * j / 4;
-      var hit = document.elementFromPoint(x, y);
-      var over = hit && hit.closest('.round-pager-dock, .round-flip');
-      if (over) out.push(over.className + ' at ' + Math.round(x) + ',' + Math.round(y));
-    }
-    return out;
-  }
-  var nav = document.querySelector('nav#round-pager');
-  var sends = shown('#send-btn, #discuss-btn');
-  return {
-    round: document.querySelector('.round-current').getAttribute('data-round'),
-    face: [].slice.call(nav.children).filter(function (el) { return el.tagName === 'BUTTON' && el.getClientRects().length; }).map(function (el) { return el.textContent; }).join(' '),
-    entries: shown('.round-page, .round-gap').map(box), flips: shown('.round-flip').map(box), nav: box(nav),
-    navClipped: nav.scrollWidth > nav.clientWidth || nav.scrollHeight > nav.clientHeight,
-    sends: sends.map(box), covered: [].concat.apply([], sends.map(function (el) { return strays(el).map(function (s) { return el.id + ' under ' + s; }); })),
-    lifted: document.querySelector('.send-bar').classList.contains('lifted'),
-    docW: document.documentElement.clientWidth, scrollW: document.documentElement.scrollWidth,
-  };
-})()`;
-
-/** Nothing of the switcher runs past the window or its own pill. */
-function cutOff(m) {
-  return [...m.entries, ...m.flips].filter(c => c.x < -0.5 || c.r > m.docW + 0.5).map(c => `${c.text} at ${px(c.x)} to ${px(c.r)} of ${m.docW}px`)
-    .concat(m.navClipped ? ['the pill scrolls its entries'] : [], m.scrollW > m.docW ? ['the page scrolls sideways'] : []);
-}
-
-async function switcherRows({ send, onEvent, cookie, home, origin }) {
-  const boards = Object.fromEntries([5, 13, 19].map(count => [count, switcherBoard(count)]));
-  for (const board of Object.values(boards)) writeBoard(board, home);
-  const open = (url, viewport) => openTab(send, onEvent, url, cookie, { ...viewport, expr: '1' });
-  const openBoard = (count, viewport) => open(`${origin}/b/${boards[count].id}`, viewport);
-  const look = async tab => { await tab.quiet(); await sleep(300); return tab.evalPage(SWITCHER_EXPR); };
-  const pressAt = async (tab, selector) => {
-    const at = await tab.evalPage(`(function () { var r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
-      return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-    await clickAt(tab, at);
-    return look(tab);
-  };
-  const toRound = (tab, n) => tab.evalPage(`document.documentElement.style.scrollBehavior = 'auto'; document.querySelector('.round-page[data-round="${n}"]').click()`);
-  const ALL = Array.from({ length: 19 }, (_, i) => i + 1).join(' ');
-
-  for (const viewport of SWITCHER_WINDOWS) {
-    await row(`at ${viewport.width}x${viewport.height} the switcher of a 19-round board is whole in the window and never over Send or Discuss, folded or open, on a short round and a long one`, async note => {
-      const tab = await openBoard(19, viewport);
-      try {
-        for (const n of [19, 15]) {
-          await toRound(tab, n);
-          for (const state of ['folded', 'open']) {
-            if (state === 'open') await pressAt(tab, '.round-gap');
-            for (const end of ['top', 'bottom']) {
-              await tab.evalPage(`window.scrollTo(0, ${end === 'top' ? 0 : 'document.documentElement.scrollHeight'})`);
-              const m = await look(tab);
-              note(`round ${m.round} ${state}, ${end}: ${m.face}; pill ${px(m.nav.w)} x ${px(m.nav.h)}, ${m.lifted ? 'bar lifted' : 'bar as it stands'}`);
-              assert.equal(m.round, String(n));
-              assert.equal(m.sends.length, 2, 'setup: Send and Discuss are both on this page');
-              assert.equal(m.face === ALL, state === 'open', `the ${state} face`);
-              assert.deepEqual(m.covered, [], `round ${n} ${state}, ${end}`);
-              assert.deepEqual(cutOff(m), [], `round ${n} ${state}, ${end}`);
-              assert.deepEqual(m.sends.filter(b => b.y < 0 || b.b > viewport.height || b.x < 0 || b.r > m.docW), [], `round ${n} ${state}, ${end}`);
-            }
-          }
-        }
-      } finally { await tab.close(); }
-    });
-  }
-
-  await row('a board whose rounds fit its window shows every number on one line with the send bar where it stands, and folds when the window narrows past them', async note => {
-    const five = await openBoard(5, { width: 1440, height: 800, theme: 'light' });
-    try {
-      const m = await look(five);
-      note(`5 rounds: ${m.face}; pill ${px(m.nav.w)} x ${px(m.nav.h)}`);
-      assert.equal(m.face, '1 2 3 4 5');
-      assert.equal(m.lifted, false);
-    } finally { await five.close(); }
-    const tab = await openBoard(13, { width: 1440, height: 800, theme: 'light' });
-    try {
-      const wide = await look(tab);
-      note(`13 rounds at 1440px: ${wide.face}`);
-      assert.equal(wide.face, '1 2 3 4 5 6 7 8 9 10 11 12 13');
-      assert.equal(new Set(wide.entries.map(e => e.y)).size, 1, 'one line');
-      await tab.sp('Emulation.setDeviceMetricsOverride', { width: 561, height: 800, deviceScaleFactor: 1, mobile: false });
-      const narrow = await look(tab);
-      note(`13 rounds at 561px: ${narrow.face}`);
-      assert.equal(narrow.face, '1 … 11 12 13');
-      assert.equal(new Set(narrow.entries.map(e => e.y)).size, 1, 'one line');
-      await tab.sp('Emulation.setDeviceMetricsOverride', { width: 1440, height: 800, deviceScaleFactor: 1, mobile: false });
-      assert.equal((await look(tab)).face, wide.face, 'and unfolds when it widens again');
-    } finally { await tab.close(); }
-  });
-
-}
 
 // ---------------------------------------------------------------------------
 // The phone: every kind of block and answer widget, each with something too long for a
@@ -651,7 +548,7 @@ const WIDE_TABLE = [
 const CODE_LINE = `const line = '${'a long line of code '.repeat(12)}';`;
 
 const phoneBody = () => ({
-  title: 'A board title too long to stand on one line of a phone', wait: true,
+  title: 'A board title too long to stand on one line of a phone: ready to build', wait: true,
   blocks: [
     { kind: 'markdown', title: `Card ${UNBROKEN}`, status: { tone: 'good', label: 'Met' }, summary: LONG,
       text: `See [a link](https://example.com), https://example.com/${UNBROKEN} and \`${UNBROKEN}\`.`, details: LONG },
@@ -673,15 +570,15 @@ const phoneBody = () => ({
     { kind: 'question', prompt: 'In order', widget: 'rank', options: [{ label: LONG }, { label: UNBROKEN }, { label: 'Last' }] },
   ],
 });
-const CHROME_CONTROLS = ['.back-to-index', '.corner-more-btn', '.round-pill-step', '.round-pill-count', '#send-btn', '#discuss-btn'];
+const CHROME_CONTROLS = ['.back-to-index', '.corner-more-btn', '#send-btn', '#discuss-btn'];
 const AT_REST = [...CHROME_CONTROLS, '.fold-toggle', 'summary', '.card-choice', '.choice-multi',
-  '.variant-card', '.rank-move', '.answer-textarea', '.note-field textarea', '.btn-defer', '.comment-btn', '.pull-out', '.stage-fold-toggle', '.questions-left-pill'];
+  '.variant-card', '.rank-move', '.answer-textarea', '.note-field textarea', '.btn-defer', '.comment-btn', '.pull-out', '.stage-fold-toggle'];
 const PRESS_ALL = sel => `[].slice.call(document.querySelectorAll(${JSON.stringify(sel)})).forEach(function (el) { el.click(); })`;
 
 async function phoneRows({ send, onEvent, cookie, home, origin, boardUrl }) {
   const roundUrl = await boardUrl(phoneBody());
   const pageUrl = await boardUrl({ ...pageBody(), wait: true });
-  const many = switcherBoard(19);
+  const many = manyBoard(19);
   writeBoard(many, home);
   const onPhone = (url, theme, fn) => async note => {
     const tab = await openPhone(send, onEvent, url, cookie, { theme });
@@ -737,34 +634,30 @@ async function phoneRows({ send, onEvent, cookie, home, origin, boardUrl }) {
   }));
 
   for (const [what, opener, controls] of [
-    ['a diagram', '.mermaid-block .pull-out', ['.lens-btn[data-lens="fit"]', '.lens-btn[data-lens="close"]']],
-    ['a variant', '.variant-card .pull-out', ['.lens-pick', '.lens-btn[data-lens="close"]']],
+    ['a diagram', '.mermaid-block .pull-out', ['.lens-btn[data-lens="fit"]', '.fs-back', '.fs-tool[data-fs="comment"]']],
+    ['a variant', '.variant-card .pull-out', ['.fs-pick', '.fs-back', '.comment-btn']],
   ]) {
     await row(`on a phone ${what} pulled out full size keeps each of its controls at least 44px and on the screen`, onPhone(roundUrl, 'dark', async (tab, note) => {
       await tab.until(`document.querySelector(${JSON.stringify(opener)})`, 'its Pull-out');
       await tab.evalPage(`document.querySelector(${JSON.stringify(opener)}).click()`);
-      await tab.until(`document.querySelector('dialog[open]')`, 'the lens');
+      await tab.until(`document.querySelector('.fs-on')`, 'full size');
       await hold(tab, note, what, controls);
     }));
   }
 
   await row('on a phone a page board keeps each of its controls at least 44px and on the screen, its comment panel open', onPhone(pageUrl, 'dark', async (tab, note) => {
     await tab.evalPage(`document.querySelector('.page-comments .comment-form').classList.add('open'); document.querySelector('button.corner-more-btn').click()`);
-    await hold(tab, note, 'page board', ['.back-to-index', '.corner-more-btn', '.corner-item[data-proxy="button#comment-mode-toggle"]', '.corner-menu .round-download', '.corner-id', '.round-pill-step', '.round-pill-count', '.page-send-btn', '.page-discuss-btn', '.comment-form input']);
+    await hold(tab, note, 'page board', ['.back-to-index', '.corner-more-btn', '.corner-item[data-proxy="button#comment-mode-toggle"]', '.corner-menu .round-download', '.corner-id', '.page-send-btn', '.page-discuss-btn', '.comment-form input']);
   }));
 
-  await row('on a phone a round of a 19-round board keeps each control at least 44px, the round numbers shut and open, and Send and Discuss uncovered while they are shut', onPhone(`${origin}/b/${many.id}`, 'dark', async (tab, note) => {
-    for (const n of [19, 15]) {
-      await tab.evalPage(`document.querySelector('.round-page[data-round="${n}"]').click()`);
-      for (const state of ['shut', 'open']) {
-        if (state === 'open') await tab.evalPage(`document.querySelector('#round-pill-count').click()`);
-        await hold(tab, note, `round ${n} ${state}`, [...CHROME_CONTROLS, '.card-choice', '.btn-defer', ...(state === 'open' ? ['.round-page'] : [])]);
-        const m = await tab.evalPage(SWITCHER_EXPR);
-        if (state === 'shut') assert.deepEqual(m.covered, [], `round ${n} ${state}`);
-      }
+  await row('on a phone a round of a 19-round board keeps each control at least 44px, the outline shut and open', onPhone(`${origin}/b/${many.id}`, 'dark', async (tab, note) => {
+    for (const n of [19, 15, 3]) {
+      await tab.evalPage(`document.querySelector('.outline-nav a[data-round="${n}"]').click()`);
+      await hold(tab, note, `round ${n}`, n === 3 ? ['.outline-open', '.card-choice', '.corner-more-btn'] : [...CHROME_CONTROLS, '.outline-open', '.card-choice', '.btn-defer']);
     }
-    await tab.evalPage(`document.querySelector('.round-page[data-round="3"]').click()`);
-    await hold(tab, note, 'a sent round', ['.round-pill-step', '.round-pill-count', '.card-choice', '.corner-more-btn']);
+    await tab.evalPage(`document.querySelector('.outline-open').click()`);
+    await tab.quiet();
+    await hold(tab, note, 'the outline', ['.outline-home', '.outline-item', '.outline-fold', '.outline-entry']);
   }));
 }
 
@@ -832,7 +725,7 @@ async function runRows({ column, at, evidence, scrollbar, pageBoard, round }) {
 
   // --- a card's type and spacing ----------------------------------------------
   for (const width of [NARROW, ...WIDE]) {
-    await row(`at a ${width}px window, every card has ${CARD.text}px text, ${CARD.padY}px by ${CARD.padX}px of padding, ${CARD.radius}px corners and ${CARD.between}px to the next, a ${CARD.title}px semibold title, under a ${CARD.boardTitle}px board title`, note => {
+    await row(`at a ${width}px window, every card has ${CARD.text}px text, ${CARD.padY}px by ${CARD.padX}px of padding, ${CARD.radius}px corners and ${CARD.between}px to the next, one holding a picture no card and more room, a ${CARD.title}px semibold title, under a ${CARD.boardTitle}px board title`, note => {
       const wrong = [];
       for (const [board, m] of [['round board', at[width]], ['evidence board', evidence[width]]]) {
         const l = m.layout;
@@ -841,10 +734,12 @@ async function runRows({ column, at, evidence, scrollbar, pageBoard, round }) {
         l.cards.forEach((c, i) => {
           const k = c.look;
           const got = [k.text, k.padT, k.padB, k.padL, k.padR, k.radius];
-          if (JSON.stringify(got) !== JSON.stringify([CARD.text, CARD.padY, CARD.padY, CARD.padX, CARD.padX, CARD.radius])) wrong.push(`${board} ${c.name}: text, padding and corner ${got.join(', ')}`);
+          const want = c.bare ? [CARD.text, 0, 0, 0, 0, 0] : [CARD.text, CARD.padY, CARD.padY, CARD.padX, CARD.padX, CARD.radius];
+          if (JSON.stringify(got) !== JSON.stringify(want)) wrong.push(`${board} ${c.name}: text, padding and corner ${got.join(', ')}`);
           if (k.title !== null && (k.title !== CARD.title || k.titleWeight !== CARD.titleWeight)) wrong.push(`${board} ${c.name}: title ${k.title}px at ${k.titleWeight}`);
           const next = l.cards[i + 1];
-          if (next && !near(next.box.top - c.box.bottom, CARD.between)) wrong.push(`${board} ${c.name}: ${Math.round(next.box.top - c.box.bottom)}px to the next card`);
+          const between = next && CARD.between + (c.bare ? CARD.bare : 0) + (next.bare ? CARD.bare : 0);
+          if (next && !near(next.box.top - c.box.bottom, between)) wrong.push(`${board} ${c.name}: ${Math.round(next.box.top - c.box.bottom)}px to the next card`);
         });
         assert.ok(l.cards.filter(c => c.look.title !== null).length >= 3, `setup: titled cards found on the ${board}`);
       }
@@ -970,21 +865,15 @@ async function runRows({ column, at, evidence, scrollbar, pageBoard, round }) {
     }
     const page = await round({ width: WIDE[1], height: HEIGHT });
     try {
+      const was = await page.evalPage(`document.querySelector('.round-current > .html-block .html-stage').getBoundingClientRect().width`);
       await page.evalPage(`document.querySelector('.round-current > .html-block > .stage-wrap > .pull-out').click()`);
-      let lens = null;
-      const deadline = Date.now() + 5000;
-      while (!lens && Date.now() < deadline) {
-        lens = await page.evalPage(`(function () {
-          var f = document.querySelector('.stage-lens[open] .stage-lens-frame');
-          if (!f) return null;
-          var r = f.getBoundingClientRect(), s = document.querySelector('.round-current > .html-block .html-stage').getBoundingClientRect();
-          return { w: r.width, h: r.height, stageW: s.width, innerW: innerWidth, innerH: innerHeight };
-        })()`);
-        if (!lens) await sleep(100);
-      }
-      assert.ok(lens, 'pressing the control opens the lens');
-      note(`lens frame ${px(lens.w)} x ${px(lens.h)} in a ${lens.innerW} x ${lens.innerH} window; the picture on the card ${px(lens.stageW)}`);
-      if (!(lens.w > lens.stageW && lens.w >= lens.innerW - 64 && lens.h >= lens.innerH - 160)) wrong.push(`lens frame ${px(lens.w)} x ${px(lens.h)}`);
+      await sleep(300);
+      const full = await page.evalPage(`(function () {
+        var r = document.querySelector('.fs-on .html-stage').getBoundingClientRect();
+        return { w: r.width, h: r.height, innerW: innerWidth, innerH: innerHeight };
+      })()`);
+      note(`at full size ${px(full.w)} x ${px(full.h)} in a ${full.innerW} x ${full.innerH} window; the picture on the card ${px(was)}`);
+      if (!(full.w > was && full.w >= full.innerW - 260 && full.h >= full.innerH - 160)) wrong.push(`at full size ${px(full.w)} x ${px(full.h)}`);
     } finally { await page.close(); }
     assert.deepEqual(wrong, []);
   });

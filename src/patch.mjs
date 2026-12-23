@@ -54,6 +54,7 @@ export function computeBoardPatch(prevBoard, nextBoard) {
       // option's block would report nothing changed and the reviewer's stale
       // field state against the OLD option content would ride along.
       if (b.options) flattenBlocks(b.options.map(function (o) { return o.block; }).filter(Boolean), out);
+      if (b.today) flattenBlocks([b.today], out);
       if (b.shots) b.shots.forEach(function (s) { if (s) flattenBlocks([s.after, s.before].filter(Boolean), out); });
     });
     return out;
@@ -74,7 +75,7 @@ export function computeBoardPatch(prevBoard, nextBoard) {
   function ownContent(block) {
     var copy = {};
     Object.keys(block).forEach(function (k) {
-      if (k === 'context' || k === 'left' || k === 'right' || k === 'options' || k === 'shots') return;
+      if (k === 'context' || k === 'left' || k === 'right' || k === 'options' || k === 'today' || k === 'shots') return;
       copy[k] = block[k];
     });
     if (block.shots) {
@@ -82,6 +83,7 @@ export function computeBoardPatch(prevBoard, nextBoard) {
         return { title: s.title, summary: s.summary, afterId: s.after ? s.after.id : null, beforeId: s.before ? s.before.id : null };
       });
     }
+    if (block.today) copy.todayId = block.today.id;
     if (block.left) copy.leftLabel = block.left.label;
     if (block.right) copy.rightLabel = block.right.label;
     if (block.options) {

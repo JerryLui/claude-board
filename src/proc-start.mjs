@@ -44,3 +44,20 @@ export function runningUnder() {
   }
   return under;
 }
+
+/** Two process starts name one second (`...:15Z`, `...:15.000Z` and `...:15.400Z` alike):
+ * a watcher's reading and a shim's may differ in their milliseconds. Anything but two
+ * strings is no match. */
+export function sameStart(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string') return false;
+  return Math.floor(Date.parse(a) / 1000) === Math.floor(Date.parse(b) / 1000);
+}
+
+/** `ref` names the session `s`: by its id, or by its process, the same pid with the same
+ * process start. A pid alone names no one: the OS reuses a dead session's pid, and only the
+ * start tells the two apart. */
+export function sessionMatches(s, ref) {
+  if (!s || !ref) return false;
+  if (s.id != null && ref.id != null && s.id === ref.id) return true;
+  return s.pid != null && s.pid === ref.pid && sameStart(s.procStart, ref.procStart);
+}

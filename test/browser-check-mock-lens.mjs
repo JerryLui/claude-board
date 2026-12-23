@@ -2,8 +2,7 @@
 // dialog a rendered page opens over itself, inside its stage frame, with a bar of
 // buttons along its top edge (zoom out, zoom in, fit, 1:1, close). Every button takes a
 // real click wherever the mock sits: filling the page under the board's top strip, sent
-// or not, in a board opened from disk, and in a question's context, there also with the
-// board scrolled so the bar lies under the strip. Over a full-page mock the strip leaves
+// or not, in a board opened from disk, and in a question's context. Over a full-page mock the strip leaves
 // while the view is open and is back, taking clicks, once it closes; and with no view
 // open, a click on the strip's empty part lands in the mock under it. A small dialog the
 // mock opens clear of the strip leaves the strip where it is.
@@ -72,19 +71,26 @@ const onTop = (tab, at) => tab.evalPage(`(function () {
 /** Opens `url`, flips to `round` when given, and finds the mock's own frame target.
  * Answers the tab plus `inStage(expr)`, `origin()` (where the stage's own coordinates
  * start in the board's window, once the stage holds still) and `spot(selector)` (the
- * centre of one stage element, in the board's window). */
-async function openSurface(send, onEvent, url, cookie, { round = null } = {}) {
+ * centre of one stage element, in the board's window). `lateScript` holds the board's own
+ * script back until the mock has run for a second, as a slow load does. */
+async function openSurface(send, onEvent, url, cookie, { round = null, lateScript = false } = {}) {
   const frames = [];
   const tab = await openTab(send, onEvent, url, cookie, { width: WIDTH, height: HEIGHT, theme: 'light', expr: 'true',
     prepare: async (sp, sessionId) => {
       onEvent(msg => {
         if (msg.method === 'Target.attachedToTarget' && msg.sessionId === sessionId && msg.params.targetInfo.type === 'iframe') frames.push(msg.params.sessionId);
       });
+      if (lateScript) {
+        onEvent(msg => {
+          if (msg.method === 'Fetch.requestPaused' && msg.sessionId === sessionId) setTimeout(() => sp('Fetch.continueRequest', { requestId: msg.params.requestId }).catch(() => {}), 1000);
+        });
+        await sp('Fetch.enable', { patterns: [{ urlPattern: '*/b/ui-*.js' }] });
+      }
       await sp('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
     } });
   try {
     if (round != null) {
-      await tab.evalPage(`document.querySelector('.round-page[data-round="${round}"]').click()`);
+      await tab.evalPage(`document.querySelector('.outline-nav a[data-round="${round}"]').click()`);
       await tab.until(`document.querySelector('.round[data-round="${round}"]').classList.contains('round-current')`, `the flip to round ${round}`);
       await tab.quiet();
     }
@@ -153,23 +159,13 @@ const lensState = surface => surface.inStage(`(function () {
 
 /** Opens the mock's full-size view with a click on its diagram, presses every button of
  * its bar and answers the buttons that did nothing, each with what the board had on top
- * of it. `underStrip` first scrolls the board until the bar lies under the top strip. */
-async function pressEveryButton(surface, note, { underStrip = false } = {}) {
+ * of it. */
+async function pressEveryButton(surface, note) {
   const { tab } = surface;
   await clickAt(tab, await surface.spot('#diagram'));
   const opened = await settle(() => lensState(surface), Boolean);
   assert.ok(opened, 'setup: a click on the diagram opens the full-size view');
   note(`opened at ${opened}`);
-  if (underStrip) {
-    const strip = await tab.evalPage(`(function () { var r = document.querySelector('header.board-head').getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; })()`);
-    const bar = await surface.spot('[data-lens="close"]');
-    await tab.evalPage(`(function () { document.documentElement.style.scrollBehavior = 'auto'; window.scrollBy(0, ${bar.y - (strip.top + strip.bottom) / 2}); })()`);
-    await tab.quiet();
-    const now = await tab.evalPage(`(function () { var r = document.querySelector('header.board-head').getBoundingClientRect(); return { top: r.top, bottom: r.bottom, scrollY: window.scrollY }; })()`);
-    const at = await surface.spot('[data-lens="close"]');
-    note(`board scrolled to ${now.scrollY}px: strip ${now.top} to ${now.bottom}px, the bar's buttons at ${Math.round(at.y)}px`);
-    assert.ok(at.y > now.top && at.y < now.bottom, 'setup: the bar lies under the top strip');
-  }
   const dead = [];
   let before = opened;
   for (const [act, name, want] of PRESSES) {
@@ -198,30 +194,29 @@ async function main() {
     const sentPage = await post({ title: 'A full-page mock, sent', blocks: [{ id: 'h1', kind: 'html', html: MOCK }] });
     await submit(sentPage.boardId, []);
     await post({ boardId: sentPage.boardId, title: 'A full-page mock, sent', blocks: NEXT });
-    const asked = await post({ title: 'A mock in a question', blocks: QUESTION });
-    const sentAsked = await post({ title: 'A mock in a question, sent', blocks: QUESTION });
+    const asked = await post({ title: 'A mock in a question: ready to build', blocks: QUESTION });
+    const sentAsked = await post({ title: 'A mock in a question, sent: ready to build', blocks: QUESTION });
     await submit(sentAsked.boardId, [{ id: 'q1', status: 'answered', choice: 'A', note: '' }]);
-    await post({ boardId: sentAsked.boardId, title: 'A mock in a question, sent', blocks: NEXT });
+    await post({ boardId: sentAsked.boardId, title: 'A mock in a question, sent: ready to build', blocks: NEXT });
 
     await withChrome({ tag: 'cb-mock-lens' }, async ({ send, onEvent }) => {
       const cookie = sessionToken(daemon.secret);
       const archive = copyArchive(path.join(daemon.home, 'pages'), sentPage.boardId, 'cb-mock-lens');
       const surfaces = [
         ['a full-page round', urlOf(page), {}],
+        ['a full-page round whose mock runs before the board\'s own script', urlOf(page), { lateScript: true }],
         ['a full-page round already sent, read-only', urlOf(sentPage), { round: 1 }],
         ['a full-page round in a board opened from disk, read-only', archive.pageUrl, { round: 1 }],
         ['a question\'s context', urlOf(asked), {}],
-        ['a question\'s context, the board scrolled so the bar lies under the top strip', urlOf(asked), { underStrip: true }],
         ['a question\'s context in a round already sent, read-only', urlOf(sentAsked), { round: 1 }],
-        ['a question\'s context in a round already sent, the bar under the top strip', urlOf(sentAsked), { round: 1, underStrip: true }],
       ];
-      for (const [label, url, { round = null, underStrip = false }] of surfaces) {
+      for (const [label, url, { round = null, lateScript = false }] of surfaces) {
         await row(`${label}: every button of the mock's full-size view takes its click (1:1, zoom out, zoom in, fit, close)`, async note => {
-          const surface = await openSurface(send, onEvent, url, cookie, { round });
+          const surface = await openSurface(send, onEvent, url, cookie, { round, lateScript });
           try {
             const state = await surface.tab.evalPage(`document.body.className`);
             note(`body: ${state}`);
-            assert.deepEqual(await pressEveryButton(surface, note, { underStrip }), []);
+            assert.deepEqual(await pressEveryButton(surface, note), []);
             if (!state.split(' ').includes('page-board')) return;
             // The strip left for the view and is back with it closed: its theme control works.
             const read = `(document.documentElement.getAttribute('data-theme') || 'none')`;

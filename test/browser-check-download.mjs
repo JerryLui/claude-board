@@ -18,6 +18,10 @@
 // diagram drawn and its own script's work, having reached for no address. A Download
 // that cannot save (the board not handing over the diagram library, a full-page mock the
 // tab does not hold) saves no file and says so under the control, which is live again.
+// A go page and a landing are saved as their page, in the theme they were read in: each stage
+// in a tree the browser builds itself, every graph drawn to the room the window gives, the
+// board's one copy of Inter reaching them; a round that asks is saved with its questions one
+// after another, each picture under its name; both read at 390 and 1288px, and print light.
 // A round holding a strip saves every screen and each Before, opened or not, at the
 // board's width, while the page keeps showing one screen and each Before as the reader
 // left it, and nothing the reader sees moves.
@@ -54,16 +58,17 @@ import { pathToFileURL } from 'node:url';
 import { sessionToken } from '../src/secret.mjs';
 import { STAGE_MARGIN_RESET } from '../src/round-export.mjs';
 import { MERMAID_SOURCE } from '../src/vendor/mermaid/index.mjs';
-import { runMain, skipFile, withTimeout } from './support.mjs';
+import { runMain, skipFile, sleep, waitFor, withTimeout } from './support.mjs';
+import { goBlocks, landingBlocks } from './fixtures/kit-pages.mjs';
 import {
   CHROME, clickAt, copyArchive, evalIn, guardRun, measureTab, openPhone, openTab, postJson, row, scratchDir, startScratchDaemon, withChrome,
 } from './browser-support.mjs';
 
 if (!existsSync(CHROME)) skipFile('browser-check-download', `browser-check-download: no Chrome at ${CHROME} (set CLAUDE_BOARD_CHROME_BIN to override)`);
 
-guardRun('browser-check-download', { deadlineMs: 180000 });
+guardRun('browser-check-download', { deadlineMs: 300000 });
 
-const TITLE = 'Download fixture';
+const TITLE = 'Download fixture: ready to build';
 const STAGE_PX = 760; // past the board's 600px stage cap, so the page folds it and the file must not
 const PRINT_W = 739; // Letter less Chrome's default 0.4in margins, at 96px an inch
 const PRINT_H = 979;
@@ -96,7 +101,7 @@ const ROUND_1 = [
   { id: 'q5', kind: 'question', prompt: 'Park this?', widget: 'single', options: [{ label: 'Park' }, { label: 'Keep' }] },
 ];
 // The second board: everything here is taller than a printed page.
-const TALL_TITLE = 'Tall fixture';
+const TALL_TITLE = 'Tall fixture: ready to build';
 const TALL_MOCK_PX = 2400;
 const TALL_ROUND_1 = [
   { id: 'h2', kind: 'html', html: `<div style="height:${TALL_MOCK_PX}px;box-sizing:border-box;border:4px solid #3251c9;background:linear-gradient(#eef,#fee)">Tall mock</div>` },
@@ -117,7 +122,7 @@ const TALL_ROUND_2 = [
   { id: 'm2', kind: 'mermaid', text: 'flowchart TD\n' + Array.from({ length: 24 }, (_, i) => `  n${i}[Step ${i}] --> n${i + 1}[Step ${i + 1}]`).join('\n') },
   { id: 'q7', kind: 'question', prompt: 'Which of the many?', widget: 'single',
     // An option's label and description are one box no page can part, so each carries a
-    // snippet under them, which one can.
+    // snippet under them, which one can and which is measured here.
     options: Array.from({ length: 14 }, (_, i) => ({ label: `Option ${i}`, description: SENTENCE.repeat(2 + i % 3).trim(),
       preview: Array.from({ length: 6 + (i * 3) % 5 }, (_, k) => `option${i}.step(${k});`).join('\n') })) },
   { id: 'q9', kind: 'question', prompt: 'Why this one?', widget: 'text',
@@ -132,7 +137,7 @@ const TALL_ROUND_3 = [
   { id: 'h4', kind: 'html', html: `<style>html, body { height: 100%; margin: 0; }</style><div style="height:${PINNED_PX}px;box-sizing:border-box;border:4px solid #3251c9;background:linear-gradient(#efe,#eef)">Pinned body, spilling content</div>` },
 ];
 // The third board: one artifact, shown and never sent, since it asks nothing.
-const STRIP_TITLE = 'Strip fixture';
+const STRIP_TITLE = 'Strip fixture: ready to build';
 const STRIP_SHOT_W = 1280;
 const STRIP_SHOT_H = 2400;
 // Each screen has a Before. The reader opens only the second (STRIP_OPENED), so the
@@ -147,7 +152,7 @@ const STRIP_ROUND_1 = [
 // HOLD_DECODE holds the round's measure on that picture (inlineImage decodes a picture
 // that did not load) until the check lets it go, so the reader can act, and a push land,
 // while the strip is measured.
-const HELD_TITLE = 'Held strip fixture';
+const HELD_TITLE = 'Held strip fixture: ready to build';
 const HELD_STRIP = { id: 's1', kind: 'strip', title: 'Pictures', shots: [1, 2, 3].map(n => ({ title: `Screen ${n}`,
   after: { kind: 'html', html: `<div style="aspect-ratio:${STRIP_SHOT_W}/${STRIP_SHOT_H};background:#dbe3f1">Screen ${n}</div>` },
   before: { kind: 'html', html: `<div style="aspect-ratio:${STRIP_SHOT_W}/${STRIP_SHOT_H};background:#f1e3db">Before ${n}</div>` } })) };
@@ -172,7 +177,7 @@ const HELD_BEFORES = `[].slice.call(document.querySelectorAll('.strip-block deta
   return { open: d.open, shown: d.querySelector('.block').checkVisibility({ visibilityProperty: true }) };
 })`;
 const HELD_MEASURING = `document.querySelectorAll('.strip-measuring, .strip-before-measuring').length`;
-const SHOWN_TITLE = 'Shown fixture';
+const SHOWN_TITLE = 'Shown fixture: ready to build';
 const SHOWN_ROUND_1 = [
   { id: 'h5', kind: 'html', html: '<div style="height:1800px;box-sizing:border-box;border:4px solid #3251c9;background:linear-gradient(#eef,#efe)">Shown mock</div>' },
 ];
@@ -185,7 +190,7 @@ const ICON_ROUND_1 = [
 // the diagram library the way one of the two render templates does, and notes in
 // 'reached' every address it asks for one at. The first, in a question round, uses a
 // library already on the window, else loads a file beside the page, else one off a CDN.
-const DRAWN_TITLE = 'Drawn fixture';
+const DRAWN_TITLE = 'Drawn fixture: ready to build';
 const CDN = 'https://cdn.jsdelivr.net/npm/mermaid@11.16.1/dist';
 const LOADER_MOCK = `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>Loader page</title>
@@ -318,6 +323,59 @@ const SAVED_HEAD = '<!DOCTYPE html>\n<meta charset="utf-8">\n'
   + '<meta http-equiv="Content-Security-Policy" content="default-src \'unsafe-inline\' https: data: blob:">\n'
   + STAGE_MARGIN_RESET + '\n';
 const SAVED_LIBRARY = '<script>' + MERMAID_SOURCE + '</script>\n';
+// The board of a named work: its go page, a round that asks, its landing.
+const SHELF_TITLE = 'Shelves: ready to build';
+const named = (page, blocks) => blocks.map(({ id, ...b }, i) => (i ? b : { ...b, page }));
+const shelfMock = name => ({ kind: 'html', html: `<div style="height:500px;background:#e8f0ff"><h1>${name}</h1></div>` });
+const SHELF_ASKS = [
+  { kind: 'question', prompt: 'Which page?', widget: 'choose-between-rendered-variants', options: [{ label: 'Rows', block: shelfMock('Rows') },
+    { label: 'Graph', block: { kind: 'html', html: '<pre class="mermaid">flowchart LR\n  a[Search] --> b[Shelf]</pre>' } }], today: shelfMock('As it is') },
+  { kind: 'question', prompt: 'When is it lost?', widget: 'single', options: [{ label: 'After 30 days' }, { label: 'After 60 days' }],
+    context: [{ kind: 'code', lang: 'js', text: CODE_TEXT }] },
+];
+// A saved round of that board as opened, its stages' own trees read through: every graph as
+// the way drawn of it in the room there is, with its size and its smallest text; the first
+// closed fold pressed; and what a reader could not make out: text under 4.5:1, a part cut.
+const SHELF_EXPR = `(function () {
+  var trees = [document].concat([].slice.call(document.querySelectorAll('.kit-page')).map(function (h) { return h.shadowRoot; }));
+  function all(sel) { return [].concat.apply([], trees.map(function (t) { return t ? [].slice.call(t.querySelectorAll(sel)) : []; })); }
+  function seen(el) { return el.checkVisibility(); }
+  function up(n) { return n.parentElement || (n.getRootNode() instanceof ShadowRoot ? n.getRootNode().host : null); }
+  var probe = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  function over(base, css) { probe.fillStyle = 'rgb(' + base.join(',') + ')'; probe.fillRect(0, 0, 1, 1); probe.fillStyle = css; probe.fillRect(0, 0, 1, 1); return [].slice.call(probe.getImageData(0, 0, 1, 1).data, 0, 3); }
+  function under(el) { var line = []; for (var n = el; n; n = up(n)) line.unshift(getComputedStyle(n).backgroundColor); return line.reduce(over, [255, 255, 255]); }
+  function lum(c) { var v = c.map(function (x) { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; }
+  function ratio(el) { var bg = under(el), a = lum(over(bg, getComputedStyle(el).color)), b = lum(bg); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); }
+  var fold = all('details:not([open]) > summary').filter(seen)[0];
+  if (fold) fold.click();
+  return {
+    theme: getComputedStyle(document.documentElement).colorScheme,
+    bg: getComputedStyle(document.body).backgroundColor,
+    sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    trees: trees.length - 1, unbuilt: document.querySelectorAll('template').length,
+    heads: all('h1').filter(seen).map(function (h) { return h.textContent; }),
+    font: all('h1').filter(seen).map(function (h) { return getComputedStyle(h).fontFamily.split(',')[0]; })[0],
+    faces: Array.from(document.fonts).filter(function (f) { return f.status === 'loaded'; }).length,
+    graphs: all('pre.mermaid').map(function (pre) {
+      return [].slice.call(pre.querySelectorAll('svg')).filter(seen).map(function (svg) {
+        var r = svg.getBoundingClientRect(), scale = r.width / svg.viewBox.baseVal.width;
+        var label = svg.querySelector('.nodeLabel');
+        return { across: r.width > r.height, room: r.width - pre.clientWidth, text: Math.round(10 * scale * parseFloat(getComputedStyle(label).fontSize)) / 10 };
+      });
+    }),
+    sources: all('pre.mermaid').filter(function (pre) { return !pre.querySelector('svg'); }).length,
+    folded: fold ? fold.parentElement.open && seen(fold.nextElementSibling) : null,
+    pictures: all('.ask-question').map(function (q) { return [q.querySelector('.question-prompt').textContent.trim()].concat([].slice.call(q.querySelectorAll('.ask-picture')).filter(seen).map(function (p) { return p.querySelector('.ask-picture-name').textContent; })); }),
+    code: all('.ask-question pre:not(.mermaid)').map(function (pre) { return pre.scrollHeight - pre.clientHeight; }),
+    picked: all('.card-choice.selected .opt-label').map(function (l) { return l.textContent.trim(); }),
+    notes: all('.export-note-box').map(function (n) { return n.lastChild.textContent; }),
+    low: all('p, li, h1, h2, h3, h4, small, b, em, summary, span.opt-label').filter(function (el) { return seen(el) && !el.closest('svg') && el.childNodes[0] && el.childNodes[0].nodeType === 3 && el.childNodes[0].data.trim() && ratio(el) < 4.5; })
+      .map(function (el) { return el.textContent.trim().slice(0, 40) + ' ' + ratio(el).toFixed(2); }),
+    scripts: document.scripts.length,
+    controls: all('button, textarea, input, form').length,
+    fetched: performance.getEntriesByType('resource').map(function (e) { return e.name; }).filter(function (n) { return !/^data:/.test(n); }),
+  };
+})()`;
 // The first board's open round: one question picked on the page and one left alone.
 const OPEN_ROUND = [
   { id: 'q6', kind: 'question', prompt: 'Next?', widget: 'single', options: [{ label: 'Go' }, { label: 'Wait' }] },
@@ -363,10 +421,12 @@ const EXPORT_EXPR = `(function () {
   var round = document.querySelector('section.export-round');
   var pre = block('m1').querySelector('pre.mermaid');
   var svg = pre && pre.querySelector('svg');
+  var theme = document.documentElement.getAttribute('data-theme');
   var frame = block('h1').querySelector('iframe');
   var imgs = [].slice.call(document.images);
   return {
     title: document.querySelector('h1').textContent,
+    theme: theme,
     meta: texts('.export-meta > span'),
     sections: texts('h2.export-section'),
     decisionsFirst: !!(table && round && (table.compareDocumentPosition(round) & Node.DOCUMENT_POSITION_FOLLOWING)),
@@ -465,7 +525,7 @@ const ONE_EXPR = `(function () {
   return {
     meta: texts('.export-meta > span'),
     frames: document.querySelectorAll('iframe').length,
-    svgs: document.querySelectorAll('svg').length,
+    svgs: [].slice.call(document.querySelectorAll('svg')).filter(function (s) { return s.checkVisibility(); }).length,
     svg: svg ? { width: svg.getBoundingClientRect().width, height: svg.getBoundingClientRect().height, nodes: svg.querySelectorAll('.node').length } : null,
     rest: document.querySelectorAll('table, h2, .export-empty, .export-unsent-note, .question-block, .comment-item, .md-content, .card-head').length,
     scripts: document.scripts.length,
@@ -566,11 +626,12 @@ const pagesExpr = width => `(function () {
         block: el.closest('[data-block-id]').getAttribute('data-block-id') };
     };
   }
-  function all(sel, what) { return [].slice.call(document.querySelectorAll(sel)).map(piece(what)); }
+  // A diagram of a file saved dark is in it twice, and paper shows the light one.
+  function all(sel, what) { return [].slice.call(document.querySelectorAll(sel)).filter(function (el) { return el.checkVisibility(); }).map(piece(what)); }
   return {
     pieces: [].concat(all('section.export-round pre.mermaid svg', 'diagram'), all('section.export-round iframe', 'mock'),
       all('section.export-round .export-frame', 'frame'),
-      all('section.export-round .card-choice', 'option'), all('section.export-round .comment-item', 'comment'),
+      all('section.export-round .opt-code', 'option'), all('section.export-round .comment-item', 'comment'),
       all('section.export-round .md-content > p', 'paragraph'), all('section.export-round .md-content li', 'list item'),
       all('section.export-round .export-text', 'answer'), all('section.export-round .export-note-box', 'note')),
     cardPages: [].slice.call(document.querySelectorAll('section.export-round .block')).map(function (b) {
@@ -726,17 +787,24 @@ const noteGone = (tab, control) => tab.evalPage(`!document.querySelector(${JSON.
 /** Blocks, on `tab`, every request whose address matches one of `urls`; none with []. */
 const blockRequests = (tab, urls) => tab.sp('Network.setBlockedURLs', { urls });
 
-const LENS_DOWNLOAD = 'dialog.stage-lens [data-lens="download"]';
+const FULL_DOWNLOAD = '.fs-bar [data-fs="download"]';
 const STRIP_DOWNLOAD = 'header.board-head .board-head-actions .head-download';
 
+/** The files in `dir` once the next download to begin has completed and stands there under its
+ * own name: an earlier download can complete after this one was asked for, and a completed one
+ * is for a moment still under a name of Chrome's own. */
 async function waitForDownload(onEvent, dir) {
-  return withTimeout(new Promise((resolve, reject) => {
+  const begun = new Map();
+  const name = await withTimeout(new Promise((resolve, reject) => {
     const off = onEvent(msg => {
-      if (msg.method !== 'Browser.downloadProgress') return;
-      if (msg.params.state === 'completed') { off(); resolve(readdirSync(dir).filter(f => !f.endsWith('.crdownload'))); }
-      if (msg.params.state === 'canceled') { off(); reject(new Error('the download was canceled')); }
+      const { guid, suggestedFilename, state } = msg.params || {};
+      if (msg.method === 'Browser.downloadWillBegin') begun.set(guid, suggestedFilename);
+      if (msg.method !== 'Browser.downloadProgress' || !begun.has(guid)) return;
+      if (state === 'completed') { off(); resolve(begun.get(guid)); }
+      if (state === 'canceled') { off(); reject(new Error('the download was canceled')); }
     });
   }), 30000, 'the download never completed');
+  return waitFor(() => { const files = readdirSync(dir); return files.length === 1 && files[0] === name && files; }, { what: `${name} alone in its folder` });
 }
 
 async function main() {
@@ -783,6 +851,18 @@ async function main() {
     const drawnPageUrl = `${origin}${new URL(drawnPage.url).pathname}`;
     const strip = await postJson(`${origin}/api/board`, { title: STRIP_TITLE, blocks: STRIP_ROUND_1 }, daemon.secret);
     const stripUrl = `${origin}${new URL(strip.url).pathname}`;
+    const shelf = await postJson(`${origin}/api/board`, { title: SHELF_TITLE, blocks: named('go', goBlocks()) }, daemon.secret);
+    const shelfUrl = `${origin}${new URL(shelf.url).pathname}`;
+    const shelfAnswers = async (round, answers) => {
+      const { blocks } = JSON.parse(readFileSync(path.join(daemon.home, 'boards', `${shelf.boardId}.json`), 'utf8'));
+      const ids = blocks.filter(b => b.round === round && b.kind === 'question').map(b => b.id);
+      await postJson(`${origin}/api/board/${shelf.boardId}/submit`, { round, action: 'send', comments: [],
+        answers: answers.map(([choice, note], i) => ({ id: ids[i], status: 'answered', choice, note })) }, daemon.secret);
+    };
+    await shelfAnswers(1, [['Fire', 'Go on']]);
+    await postJson(`${origin}/api/board`, { boardId: shelf.boardId, title: 'Shelves: two questions', blocks: SHELF_ASKS }, daemon.secret);
+    await shelfAnswers(2, [['Rows', ''], ['After 30 days', 'As the city does']]);
+    await postJson(`${origin}/api/board`, { boardId: shelf.boardId, title: 'Shelves: landing brief', blocks: named('landing', landingBlocks()) }, daemon.secret);
     const held = await postJson(`${origin}/api/board`, { title: HELD_TITLE, blocks: HELD_ROUND_1 }, daemon.secret);
     const heldUrl = `${origin}${new URL(held.url).pathname}`;
 
@@ -790,7 +870,18 @@ async function main() {
       const cookie = sessionToken(daemon.secret);
       let boardSession = null;
       const board = await openTab(send, onEvent, boardUrl, cookie, { width: 1280, height: 900, theme: 'dark',
-        expr: `document.querySelector('.round-current').getAttribute('data-round')`, prepare: (sp, sessionId) => { boardSession = sessionId; } });
+        expr: `document.querySelector('.round-current').getAttribute('data-round')`, prepare: async (sp, sessionId) => {
+          boardSession = sessionId;
+          // An unseen frame reports its height or never does as Chrome throttles it, so the wide
+          // mock's reports are held back until Download asks it for one: heard ahead of the page.
+          await sp('Page.addScriptToEvaluateOnNewDocument', { source: `if (window === top) {
+            window.__cbHeld = true;
+            window.addEventListener('message', function (ev) {
+              var frame = document.querySelector('[data-block-id="h3"] iframe');
+              if (window.__cbHeld && frame && ev.source === frame.contentWindow && ev.data && ev.data.type === 'height') ev.stopImmediatePropagation();
+            });
+          }` });
+        } });
 
       const offline = async sp => { await sp('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 }); };
       // The type of each blob the page hands the browser to save, in order.
@@ -807,7 +898,7 @@ async function main() {
         { width: 1280, height: 900, theme: 'dark', expr: UNSENT_EXPR, prepare: offline });
       await row('an unsent round\'s file opens offline on a Not sent line, above its head, and names the round unsent', note => {
         note(`${unsentDownload.files.join(', ')}: ${unsent.note} | ${unsent.meta} | ${unsent.sections.join(' > ')}`);
-        assert.deepEqual(unsentDownload.files, ['download-fixture-round-2.html']);
+        assert.deepEqual(unsentDownload.files, ['download-fixture-ready-to-build-round-2.html']);
         assert.equal(unsent.first, 'export-unsent-note', 'the first thing in the file');
         assert.equal(unsent.note, 'Not sent: these picks are a draft, not a decision.');
         assert.equal(unsent.noteAboveHead, true, 'drawn, above the board\'s title');
@@ -831,20 +922,20 @@ async function main() {
         });
       });
       await board.sp('Fetch.enable', { patterns: [{ urlPattern: '*?stages=*' }] });
-      await board.evalPage(`document.querySelector('.round-page[data-round="1"]').click()`);
+      await board.evalPage(`document.querySelector('.outline-nav a[data-round="1"]').click()`);
       const fill = await withTimeout(fillPaused, 15000, 'round 1\'s stage fill never asked');
-      await board.evalPage(`document.querySelector('.round-page[data-round="2"]').click()`);
+      await board.evalPage(`document.querySelector('.outline-nav a[data-round="2"]').click()`);
       await board.until(`document.querySelector('.round[data-round="2"]').classList.contains('round-current')`, 'the flip back to round 2');
-      await board.evalPage(`document.querySelector('[data-block-id="h3"] iframe').addEventListener('load', function () { window.__wideLoaded = true; })`);
+      await board.evalPage(`document.querySelector('[data-block-id="h3"] iframe').addEventListener('load', function () { document.documentElement.setAttribute('data-wide-loaded', ''); })`);
       await board.sp('Fetch.continueRequest', { requestId: fill });
-      await board.until(`window.__wideLoaded`, 'the wide mock loaded while its round was off screen');
+      await board.until(`document.documentElement.hasAttribute('data-wide-loaded')`, 'the wide mock loaded while its round was off screen');
       await board.sp('Fetch.disable');
       await board.sp('Emulation.setDeviceMetricsOverride', { width: 1280, height: SHORT_WINDOW_PX, deviceScaleFactor: 1, mobile: false });
       const shownAgain = await board.evalPage(`(function () {
-        document.querySelector('.round-page[data-round="1"]').click();
+        document.querySelector('.outline-nav a[data-round="1"]').click();
         return { top: document.querySelector('[data-block-id="h3"] iframe').getBoundingClientRect().top, windowBottom: window.innerHeight };
       })()`);
-      await board.until(`document.querySelector('.round[data-round="1"]').classList.contains('round-current') && document.querySelector('[data-block-id="m1"] pre.mermaid svg') && document.querySelector('[data-block-id="h1"] iframe').__cbStageContentH`, 'round 1 drawn in the short window');
+      await board.until(`document.querySelector('.round[data-round="1"]').classList.contains('round-current') && document.querySelector('[data-block-id="m1"] pre.mermaid svg')`, 'round 1 drawn in the short window');
       await board.quiet();
       await board.sp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
       await board.quiet();
@@ -865,32 +956,31 @@ async function main() {
         assert.ok(Math.abs(line.btn.mid - line.label.mid) <= 1, 'on the label\'s line');
       });
 
-      // The stage reports its own height a frame or two after it lays out.
+      // The stage reports its own height a frame or two after it lays out, which it need not do
+      // before the window was tall enough to hold its top.
       const stageH = await board.until(`document.querySelector('[data-block-id="h1"] iframe').__cbStageContentH`, 'the stage reporting its height');
 
       // Pull-out, the full-window view of one mock or one diagram, and its own Download.
-      const barOf = lens => `[].slice.call(document.querySelectorAll('dialog.${lens} .lens-bar .lens-btn')).map(function (b) { return b.textContent.trim(); })`;
+      const back = async what => {
+        await board.evalPage(`document.querySelector('.fs-back').click()`);
+        await board.until(`!document.body.classList.contains('full-size')`, `${what} back on the page`);
+      };
       await board.evalPage(`document.querySelector('[data-block-id="h1"] .pull-out').click()`);
-      await board.until(`document.querySelector('dialog.stage-lens[open] iframe')`, 'the mock pulled out');
-      const mockBar = await board.evalPage(barOf('stage-lens'));
-      const mockDownload = await downloadFrom(send, onEvent, board, `document.querySelector('dialog.stage-lens [data-lens="download"]').click()`);
-      await board.evalPage(`document.querySelector('dialog.stage-lens [data-lens="close"]').click()`);
-      await board.until(`!document.querySelector('dialog.stage-lens[open]')`, 'the mock\'s Pull-out closed');
+      await board.until(`document.querySelector('[data-block-id="h1"].fs-on')`, 'the mock pulled out');
+      const mockDownload = await downloadFrom(send, onEvent, board, `document.querySelector('${FULL_DOWNLOAD}').click()`);
+      await back('the mock');
       await board.until(`document.querySelector('[data-block-id="m1"] pre.mermaid svg')`, 'the diagram drawn');
       await board.evalPage(`document.querySelector('[data-block-id="m1"] .pull-out').click()`);
-      await board.until(`document.querySelector('dialog.diagram-lens[open] svg')`, 'the diagram pulled out');
-      const diagramBar = await board.evalPage(barOf('diagram-lens'));
-      const diagramDownload = await downloadFrom(send, onEvent, board, `document.querySelector('dialog.diagram-lens [data-lens="download"]').click()`);
-      await board.evalPage(`document.querySelector('dialog.diagram-lens [data-lens="close"]').click()`);
-      await board.until(`!document.querySelector('dialog.diagram-lens[open]')`, 'the diagram\'s Pull-out closed');
+      await board.until(`document.querySelector('[data-block-id="m1"].fs-on .lens-canvas svg')`, 'the diagram pulled out');
+      const diagramDownload = await downloadFrom(send, onEvent, board, `document.querySelector('${FULL_DOWNLOAD}').click()`);
+      await back('the diagram');
       const oneMock = await openSaved(send, onEvent, mockDownload.file, cookie, offline);
       const oneDiagram = await measureTab(send, onEvent, pathToFileURL(diagramDownload.file).href, cookie,
         { width: 1280, height: 900, theme: 'dark', expr: ONE_EXPR, prepare: offline });
-      await row('Pull-out on a mock has a Download beside close, which saves the mock alone as its own page: its source under a head of its own, its script run when opened offline', note => {
+      await row('Pull-out on a mock has a Download, which saves the mock alone as its own page: its source under a head of its own, its script run when opened offline', note => {
         const bytes = readFileSync(mockDownload.file, 'utf8');
-        note(`${mockBar.join(' | ')}; ${mockDownload.files.join(', ')}, ${bytes.length} bytes; its script wrote "${oneMock.late}"`);
-        assert.deepEqual(mockBar.slice(-2), ['download', 'close']);
-        assert.deepEqual(mockDownload.files, ['download-fixture-round-1-mock-h1.html']);
+        note(`${mockDownload.files.join(', ')}, ${bytes.length} bytes; its script wrote "${oneMock.late}"`);
+        assert.deepEqual(mockDownload.files, ['download-fixture-ready-to-build-round-1-mock-h1.html']);
         assert.ok(bytes === SAVED_HEAD + ROUND_1.find(b => b.id === 'h1').html, 'the mock\'s source as posted: no diagram, so no library, and nothing of the board\'s');
         assert.equal(oneMock.late, 'ran', 'its own script ran');
         assert.deepEqual({ frames: oneMock.frames, mode: oneMock.mode, fetched: oneMock.fetched }, { frames: 0, mode: 'CSS1Compat', fetched: [] },
@@ -898,9 +988,8 @@ async function main() {
       });
       await row('Pull-out on a diagram has the same Download, which saves that diagram alone, drawn, as one file that opens offline', note => {
         const bytes = readFileSync(diagramDownload.file, 'utf8');
-        note(`${diagramBar.join(' | ')}; ${diagramDownload.files.join(', ')}, ${bytes.length} bytes, the diagram ${oneDiagram.svg && Math.round(oneDiagram.svg.width)}x${oneDiagram.svg && Math.round(oneDiagram.svg.height)}`);
-        assert.deepEqual(diagramBar.slice(-4), ['fit', '1:1', 'download', 'close']);
-        assert.deepEqual(diagramDownload.files, ['download-fixture-round-1-diagram-m1.html']);
+        note(`${diagramDownload.files.join(', ')}, ${bytes.length} bytes, the diagram ${oneDiagram.svg && Math.round(oneDiagram.svg.width)}x${oneDiagram.svg && Math.round(oneDiagram.svg.height)}`);
+        assert.deepEqual(diagramDownload.files, ['download-fixture-ready-to-build-round-1-diagram-m1.html']);
         assert.doesNotMatch(bytes, /<script/i);
         assert.deepEqual(oneDiagram.meta, ['Round 1', 'One diagram']);
         assert.deepEqual({ frames: oneDiagram.frames, svgs: oneDiagram.svgs }, { frames: 0, svgs: 1 }, 'the diagram and no mock');
@@ -916,7 +1005,7 @@ async function main() {
         return { top: frame.getBoundingClientRect().top, windowBottom: window.innerHeight, reported: frame.__cbStageContentH || 0 };
       })()`);
       const done = waitForDownload(onEvent, downloads);
-      await board.evalPage(`document.querySelector('.round[data-round="1"] .round-download').click()`);
+      await board.evalPage(`window.__cbHeld = false; document.querySelector('.round[data-round="1"] .round-download').click()`);
       const files = await done;
       const savedTypes = await board.evalPage('window.__savedTypes');
       await board.close();
@@ -924,13 +1013,13 @@ async function main() {
         note(savedTypes.join(' | '));
         assert.deepEqual(savedTypes, ['text/html;charset=utf-8', 'application/octet-stream', 'text/html;charset=utf-8', 'text/html;charset=utf-8'],
           'the unsent round, the mock, the diagram, the sent round');
-        assert.deepEqual(mockDownload.files, ['download-fixture-round-1-mock-h1.html']);
+        assert.deepEqual(mockDownload.files, ['download-fixture-ready-to-build-round-1-mock-h1.html']);
         assert.deepEqual({ late: oneMock.late, mode: oneMock.mode }, { late: 'ran', mode: 'CSS1Compat' }, 'opened from disk it is a page, its script run');
       });
 
       await row('Download round saves one HTML file named for the board and the round', note => {
         note(files.join(', '));
-        assert.deepEqual(files, ['download-fixture-round-1.html']);
+        assert.deepEqual(files, ['download-fixture-ready-to-build-round-1.html']);
       });
       const file = path.join(downloads, files[0]);
       if (process.env.CLAUDE_BOARD_DOWNLOAD_KEEP) copyFileSync(file, path.join(process.env.CLAUDE_BOARD_DOWNLOAD_KEEP, files[0]));
@@ -978,7 +1067,7 @@ async function main() {
         { width: 1280, height: 900, theme: 'dark', expr: EXPORT_EXPR, prepare: offline });
       await row('at 390 by 844 ⋯ › Download round saves the round in view, its head and decisions as a wide window saves them', note => {
         note(`${menuDownload.files.join(', ')}: ${fromMenu.meta.join(' | ')}`);
-        assert.deepEqual(menuDownload.files, ['download-fixture-round-1.html']);
+        assert.deepEqual(menuDownload.files, ['download-fixture-ready-to-build-round-1.html']);
         assert.deepEqual([fromMenu.title, fromMenu.meta, fromMenu.rows], [m.title, m.meta, m.rows]);
       });
 
@@ -995,11 +1084,12 @@ async function main() {
         assert.equal(m.controls, 0, 'no control is left in the file');
       });
 
-      await row('the diagram is SVG, whole, in the light palette', note => {
+      await row('the diagram is SVG, whole, in the palette of the page it was saved from', note => {
         note(`svg ${m.svg && m.svg.height}px tall, node fill ${m.svg && m.svg.fill}`);
         assert.ok(m.svg && m.svg.height > 100, 'drawn, not raw source');
         assert.equal(m.preClipped, false, 'not cut by its box');
-        assert.equal(m.svg.fill, 'rgb(245, 246, 251)', 'the light palette\'s --panel-2, though the board was dark');
+        assert.equal(m.svg.fill, 'rgb(24, 32, 47)', 'the dark palette\'s --panel-2');
+        assert.equal(m.theme, 'dark');
       });
 
       await row('the mock is drawn at its full height with none of its scripts run', note => {
@@ -1072,7 +1162,7 @@ async function main() {
 
       const tallTab = await openTab(send, onEvent, tallUrl, cookie, { width: 1280, height: 800, theme: 'dark',
         expr: `document.querySelector('.round-current').getAttribute('data-round')` });
-      await tallTab.evalPage(`document.querySelector('.round-page[data-round="1"]').click()`);
+      await tallTab.evalPage(`document.querySelector('.outline-nav a[data-round="1"]').click()`);
       await tallTab.until(`document.body.classList.contains('page-board') && document.querySelector('.round[data-round="1"]').classList.contains('round-current')`, 'the flip to the artifact round');
       await reportedHeight(tallTab, 'h2');
       await tallTab.quiet();
@@ -1115,7 +1205,7 @@ async function main() {
       await row('once the artifact has scrolled under the header, the strip\'s Download round is still drawn and its click still saves the mock as its own page', note => {
         note(scrolledDownload.files.join(', '));
         assert.deepEqual(stripScrolled, { hit: true, drawn: true, inWindow: true, scrolled: true });
-        assert.deepEqual(scrolledDownload.files, ['tall-fixture-round-1.html']);
+        assert.deepEqual(scrolledDownload.files, ['tall-fixture-ready-to-build-round-1.html']);
       });
 
       const mockBand = await evalIn(send, tallFrame, BAND_EXPR);
@@ -1124,19 +1214,19 @@ async function main() {
       await row('a sent full-page mock round\'s Download saves the mock as its own page, as tall as the mock, with none of the room the board pads it by and none of the comments made on it', note => {
         const bytes = readFileSync(pageDownload.file, 'utf8');
         note(`${pageDownload.files.join(', ')}, ${bytes.length} bytes; the artifact is ${TALL_MOCK_PX}px tall, padded ${mockBand}px on the board under ${railComments} comments; the file's page is ${pageFile.height}px tall, padded ${pageFile.pad}px`);
-        assert.deepEqual(pageDownload.files, ['tall-fixture-round-1.html']);
+        assert.deepEqual(pageDownload.files, ['tall-fixture-ready-to-build-round-1.html']);
         assert.ok(mockBand > 0, 'setup: the board pads the artifact for its own chrome');
         assert.equal(railComments, TALL_PAGE_COMMENTS.length, 'setup: the board lists the comments made on the mock');
         assert.ok(bytes === SAVED_HEAD + TALL_ROUND_1[0].html, 'the mock\'s source as posted, and nothing of the board\'s: no comment, no stage script');
         assert.deepEqual({ height: pageFile.height, pad: pageFile.pad, frames: pageFile.frames }, { height: TALL_MOCK_PX, pad: 0, frames: 0 });
       });
 
-      await tallTab.evalPage(`document.querySelector('.round-page[data-round="2"]').click()`);
+      await tallTab.evalPage(`document.querySelector('.outline-nav a[data-round="2"]').click()`);
       await tallTab.until(`document.querySelector('.round[data-round="2"]').classList.contains('round-current')`, 'the flip to round 2');
       await tallTab.until(`document.querySelector('[data-block-id="m2"] pre.mermaid svg')`, 'the tall diagram drawn');
       const tallDownload = await downloadFrom(send, onEvent, tallTab, ROUND_CLICK(2));
 
-      await tallTab.evalPage(`document.querySelector('.round-page[data-round="3"]').click()`);
+      await tallTab.evalPage(`document.querySelector('.outline-nav a[data-round="3"]').click()`);
       await tallTab.until(`document.body.classList.contains('page-board') && document.querySelector('.round[data-round="3"]').classList.contains('round-current')`, 'the flip to the pinned artifact round');
       await reportedHeight(tallTab, 'h4');
       await tallTab.quiet();
@@ -1162,7 +1252,7 @@ async function main() {
       });
 
       // Back on the artifact round, in a phone-wide window, where Download round is in the ⋯ menu.
-      await tallTab.evalPage(`document.querySelector('.round-page[data-round="1"]').click()`);
+      await tallTab.evalPage(`document.querySelector('.outline-nav a[data-round="1"]').click()`);
       await tallTab.until(`document.body.classList.contains('page-board') && document.querySelector('.round[data-round="1"]').classList.contains('round-current')`, 'the flip back to the artifact round');
       await tallTab.sp('Emulation.setDeviceMetricsOverride', { width: 560, height: 800, deviceScaleFactor: 1, mobile: false });
       await tallTab.quiet();
@@ -1212,7 +1302,7 @@ async function main() {
         assert.equal(shownTab.measured, 'open', 'setup: drawn full page, and not sent');
         assert.deepEqual(shownAtRest, { hit: true, drawn: true, inWindow: true, scrolled: false });
         assert.deepEqual(shownScrolled, { hit: true, drawn: true, inWindow: true, scrolled: true });
-        assert.deepEqual(shownDownload.files, ['shown-fixture-round-1.html']);
+        assert.deepEqual(shownDownload.files, ['shown-fixture-ready-to-build-round-1.html']);
         assert.deepEqual({ text: shownFile.text, frames: shownFile.frames }, { text: 'Shown mock', frames: 0 }, 'the mock as its own page');
       });
 
@@ -1225,7 +1315,7 @@ async function main() {
       });
       await row('pressed again with the read allowed, Download round reads the held mock in, saves it as its own page and says nothing more', note => {
         note(heldDownload.files.join(', '));
-        assert.deepEqual(heldDownload.files, ['shown-fixture-round-1.html']);
+        assert.deepEqual(heldDownload.files, ['shown-fixture-ready-to-build-round-1.html']);
         assert.ok(readFileSync(heldDownload.file, 'utf8') === SAVED_HEAD + SHOWN_ROUND_1[0].html, 'the mock\'s source as posted');
         assert.deepEqual(heldAfter, { held: false, noteGone: true, label: null, text: 'Download round', name: 'Download round' });
       });
@@ -1276,23 +1366,17 @@ async function main() {
       const drawnTab = await openTab(send, onEvent, drawnUrl, cookie, { width: 1280, height: 900, theme: 'dark',
         expr: `document.querySelector('.round-current').getAttribute('data-round')` });
       await drawnTab.evalPage(`document.querySelector('[data-block-id="h6"] .pull-out').click()`);
-      await drawnTab.until(`document.querySelector('dialog.stage-lens[open] iframe')`, 'the diagram-drawing mock pulled out');
+      await drawnTab.until(`document.querySelector('[data-block-id="h6"].fs-on')`, 'the diagram-drawing mock pulled out');
       // First with the board not handing over its diagram library, then with it.
       await blockRequests(drawnTab, ['*/mermaid-*.js']);
-      const libraryRefused = await failedDownload(send, drawnTab, LENS_DOWNLOAD);
+      const libraryRefused = await failedDownload(send, drawnTab, FULL_DOWNLOAD);
       await blockRequests(drawnTab, []);
-      const loaderDownload = await downloadFrom(send, onEvent, drawnTab, `document.querySelector('${LENS_DOWNLOAD}').click()`);
-      const libraryNoteGone = await noteGone(drawnTab, LENS_DOWNLOAD);
+      const loaderDownload = await downloadFrom(send, onEvent, drawnTab, `document.querySelector('${FULL_DOWNLOAD}').click()`);
+      const libraryNoteGone = await noteGone(drawnTab, FULL_DOWNLOAD);
       const pullOutAndSave = async (id, what) => {
-        // Until the dialog's own 'close' has been heard: it lands a task after the press, and
-        // the page tears the lens down on it, a lens opened again meanwhile included.
-        await drawnTab.sp('Runtime.evaluate', { awaitPromise: true, expression: `new Promise(function (resolve) {
-          document.querySelector('dialog.stage-lens').addEventListener('close', function () { setTimeout(resolve, 0); }, { once: true });
-          document.querySelector('dialog.stage-lens [data-lens="close"]').click();
-        })` });
-        await drawnTab.evalPage(`document.querySelector('[data-block-id="${id}"] .pull-out').click()`);
-        await drawnTab.until(`document.querySelector('dialog.stage-lens[open] iframe')`, `${what} pulled out`);
-        return downloadFrom(send, onEvent, drawnTab, `document.querySelector('${LENS_DOWNLOAD}').click()`);
+        await drawnTab.evalPage(`document.querySelector('.fs-back').click(); document.querySelector('[data-block-id="${id}"] .pull-out').click()`);
+        await drawnTab.until(`document.querySelector('[data-block-id="${id}"].fs-on')`, `${what} pulled out`);
+        return downloadFrom(send, onEvent, drawnTab, `document.querySelector('${FULL_DOWNLOAD}').click()`);
       };
       const bareDownload = await pullOutAndSave('h8', 'the bare diagram');
       const reachDownload = await pullOutAndSave('h9', 'the reaching mock');
@@ -1305,7 +1389,7 @@ async function main() {
         assert.match(String(libraryRefused.note), /diagram library, so nothing was saved/);
         assert.equal(libraryRefused.label, libraryRefused.note, 'the control\'s own label says the same');
         assert.deepEqual({ live: libraryRefused.live, drawn: libraryRefused.drawn, under: libraryRefused.under }, { live: true, drawn: true, under: true });
-        assert.deepEqual(loaderDownload.files, ['drawn-fixture-round-1-mock-h6.html']);
+        assert.deepEqual(loaderDownload.files, ['drawn-fixture-ready-to-build-round-1-mock-h6.html']);
         assert.equal(libraryNoteGone, true);
       });
       await row('a saved mock\'s script that asks for a script and an image by file: address loads neither, while its own inline script ran and its diagram is drawn, nothing else asked for', note => {
@@ -1320,7 +1404,7 @@ async function main() {
       });
       await row('a mock that is a diagram\'s source and no script, saved from its Pull-out and opened offline, is drawn by the written-in library\'s own start, nothing fetched', note => {
         note(`${bareDownload.files.join(', ')}; diagrams: ${bareFile.diagrams.join(', ') || 'none'}`);
-        assert.deepEqual(bareDownload.files, ['drawn-fixture-round-1-mock-h8.html']);
+        assert.deepEqual(bareDownload.files, ['drawn-fixture-ready-to-build-round-1-mock-h8.html']);
         assert.ok(readFileSync(bareDownload.file, 'utf8') === SAVED_HEAD + SAVED_LIBRARY + BARE_MOCK, 'the head, the library, the diagram\'s source: no script of the board\'s');
         assert.deepEqual({ diagrams: bareFile.diagrams, fetched: bareFile.fetched, frames: bareFile.frames }, { diagrams: ['3 nodes'], fetched: [], frames: 0 });
       });
@@ -1328,7 +1412,7 @@ async function main() {
       const savedLine = (download, file) => `${download.files.join(', ')}, ${readFileSync(download.file, 'utf8').length} bytes; diagrams: ${file.diagrams.join(', ') || 'none'}; contents: ${file.contents.join(', ') || 'none'}; reached for: ${(file.reached || []).join(', ') || 'nothing'}`;
       await row('a mock that draws a diagram, saved from its Pull-out and opened offline, shows the diagram drawn, its contents list filled and its control live, having asked no address for the library', note => {
         note(savedLine(loaderDownload, loaderFile));
-        assert.deepEqual(loaderDownload.files, ['drawn-fixture-round-1-mock-h6.html']);
+        assert.deepEqual(loaderDownload.files, ['drawn-fixture-ready-to-build-round-1-mock-h6.html']);
         assert.deepEqual(loaderFile.diagrams, ['3 nodes'], 'drawn by the mock\'s own script');
         assert.deepEqual(loaderFile.contents, ['The flow', 'The quiz']);
         assert.equal(loaderFile.revealed, true, 'its Reveal control answers a click');
@@ -1360,7 +1444,7 @@ async function main() {
       const archive = copyArchive(path.join(daemon.home, 'pages'), tall.boardId, 'cb-download');
       const archived = await openTab(send, onEvent, archive.pageUrl, cookie, { width: 1280, height: 800, theme: 'dark',
         expr: `document.body.classList.contains('readonly')` });
-      await archived.evalPage(`document.querySelector('.round-page[data-round="1"]').click()`);
+      await archived.evalPage(`document.querySelector('.outline-nav a[data-round="1"]').click()`);
       await archived.until(`document.body.classList.contains('page-board') && document.querySelector('.round[data-round="1"]').classList.contains('round-current')`, 'the archive\'s flip to the artifact round');
       await archived.quiet();
       const strip = await archived.evalPage(`(function () {
@@ -1393,6 +1477,56 @@ async function main() {
         assert.deepEqual(contested, ['answer', 'comment', 'list item', 'note', 'option', 'paragraph'],
           'a page\'s edge fell inside an item of every kind: each was kept whole by its own rule, none by where the edges happened to fall');
       });
+
+      for (const theme of ['light', 'dark']) {
+        const tab = await openTab(send, onEvent, shelfUrl, cookie, { width: 1280, height: 900, theme, expr: '1' });
+        const files = [];
+        for (const n of [1, 2, 3]) {
+          await tab.evalPage(`document.querySelector('.outline-nav a[data-round="${n}"]:not([data-picture])').click()`);
+          await tab.until(`document.querySelector('.round[data-round="${n}"]').classList.contains('round-current') && !document.querySelector('.round-current iframe[data-held]')`, `round ${n} in view, its stages in`);
+          files.push((await downloadFrom(send, onEvent, tab, `document.querySelector('.corner-menu .round-download').click()`)).file);
+        }
+        await tab.close();
+        for (const width of [390, 1288]) {
+          // The reader's own system set the other way: the file keeps the theme it was saved in.
+          const read = file => measureTab(send, onEvent, pathToFileURL(file).href, cookie, { width, height: 900, theme: theme === 'light' ? 'dark' : 'light', expr: SHELF_EXPR, prepare: offline });
+          const [go, asks, landing] = [await read(files[0]), await read(files[1]), await read(files[2])];
+          await row(`saved ${theme}, opened offline at ${width}: a go page and a landing read as their page, every graph drawn to the room there is with text of 12px or more, in Inter, a fold open at a press`, note => {
+            for (const [what, m, title] of [['go page', go, 1], ['landing', landing, 1]]) {
+              note(`${what}: ${m.trees} stages; ${m.graphs.map(g => g.map(v => `${v.across ? 'across' : 'down'} at ${v.text}px`)).join(', ')}`);
+              assert.equal(m.theme, theme, what);
+              assert.deepEqual([m.trees, m.unbuilt, m.heads.length], [3, 0, title], `${what}: every stage built by the browser itself`);
+              assert.deepEqual([m.font, m.faces >= 3], ['Inter', true], `${what}: the one stylesheet's font reaches the stages`);
+              assert.deepEqual([m.sources, m.graphs.map(g => g.length)], [0, m.graphs.map(() => 1)], `${what}: each graph drawn, one way at a time`);
+              assert.ok(m.graphs.flat().every(v => v.text >= 12 && v.room <= 1), `${what}: ${JSON.stringify(m.graphs)}`);
+              assert.equal(m.graphs[0][0].across, width >= 720, `${what}: the flow runs across a wide window and down a narrow one`);
+              assert.equal(m.folded, true, `${what}: a fold opens`);
+              assert.deepEqual(m.low, [], `${what}: text under 4.5:1`);
+            }
+          });
+          await row(`saved ${theme}, opened offline at ${width}: every question stands after the other with each picture under its name, today among them, its code whole and a mock's diagram drawn; no file scrolls sideways, holds a script or asks for anything`, () => {
+            assert.deepEqual(asks.pictures, [['Which page?', 'Rows', 'Graph', 'Today'], ['When is it lost?', 'Code']]);
+            assert.deepEqual([asks.picked, asks.notes, go.picked, go.notes], [['Rows', 'After 30 days'], ['As the city does'], ['Fire'], ['Go on']]);
+            assert.ok(asks.code.every(cut => cut <= 1), `code cut: ${asks.code}`);
+            assert.match(readFileSync(files[1], 'utf8'), /srcdoc="[^"]*&lt;svg id=|srcdoc="[^"]*<svg id=/);
+            for (const m of [go, asks, landing]) assert.deepEqual([m.sideways, m.scripts, m.controls, m.fetched], [0, 0, 0, []]);
+          });
+        }
+        for (const [i, file] of files.entries()) {
+          const html = readFileSync(file, 'utf8');
+          await row(`round ${i + 1} saved ${theme} holds each weight of Inter once`, note => {
+            note(`${Math.round(html.length / 1000)} kB`);
+            assert.equal(html.split('font/woff2;base64,').length - 1, 4);
+          });
+        }
+        const paper = await openTab(send, onEvent, pathToFileURL(files[0]).href, cookie, { width: PRINT_W, height: PRINT_H, theme, expr: '1', prepare: offline });
+        await paper.sp('Emulation.setEmulatedMedia', { media: 'print', features: [] });
+        const printed = await paper.evalPage(SHELF_EXPR);
+        await paper.close();
+        await row(`saved ${theme}, a go page prints on white, its text readable and its folds open`, () => {
+          assert.deepEqual([printed.bg, printed.low, printed.sources], ['rgb(255, 255, 255)', [], 0]);
+        });
+      }
 
       const stripTab = await openTab(send, onEvent, stripUrl, cookie, { width: 1280, height: 900, theme: 'light', expr: 'true' });
       await stripTab.until(`(function () {
@@ -1433,6 +1567,20 @@ async function main() {
         var r = document.querySelector('.strip-shot-current iframe.html-stage').getBoundingClientRect();
         return Math.abs(r.height - 2 - (r.width - 2) * ${STRIP_SHOT_H / STRIP_SHOT_W}) <= 2;
       })()`;
+      // The board's own script held back until the stage has long said its height.
+      const lateTab = await openTab(send, onEvent, heldUrl, cookie, { width: 1280, height: 900, theme: 'light', expr: 'true', prepare: async (sp, sessionId) => {
+        await sp('Fetch.enable', { patterns: [{ urlPattern: '*/ui-*.js' }] });
+        const off = onEvent(msg => {
+          if (msg.method !== 'Fetch.requestPaused' || msg.sessionId !== sessionId) return;
+          off();
+          sleep(1500).then(() => sp('Fetch.continueRequest', { requestId: msg.params.requestId }));
+        });
+      } });
+      await row('a mock drawn before the board\'s script listens is given its own height once it does, not the 320px it starts at', async () => {
+        await lateTab.until(heldDrawn, 'the shown screen drawn at its own height, the script late');
+      });
+      await lateTab.close();
+
       const clickTab = await openTab(send, onEvent, heldUrl, cookie, { width: 1280, height: 900, theme: 'light', expr: 'true' });
       await clickTab.until(heldDrawn, 'the shown screen drawn at its own height');
       await clickTab.evalPage(HOLD_DECODE);

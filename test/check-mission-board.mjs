@@ -411,7 +411,7 @@ async function main() {
     const r = readBoard(boardId, home).rounds[n - 1];
     return [r.status, r.awaited, r.session.pid];
   };
-  /** Mission `key`'s card as the Missions view reads it: its column and its buttons. */
+  /** Mission `key` as Flow reads it: its state and its Fire and Merge. */
   const card = async key => {
     const { view, actions } = (await (await fetch(`${base}/api/missions`)).json()).missions.find(m => m.key === key);
     return [view, actions];
@@ -483,20 +483,21 @@ async function main() {
     lapse(board.id, 3);
     await kill(gone);
     const waitingRows = async () => (await (await fetch(`${base}/api/waiting`)).json()).waiting.filter(r => r.boardId === board.id).map(r => r.round);
-    const row = async () => (await (await fetch(`${base}/api/index/rows`)).json()).html.split('<a ').find(a => a.includes(`data-thread-id="${board.thread}"`));
+    const line = async () => (await (await fetch(`${base}/api/index/rows`)).json()).html.split('<div class="mission-line" ').find(l => l.includes('>WAITING</a>'));
     assert.deepEqual(await waitingRows(), []);
-    assert.match(await row(), /data-live="false"/);
 
     const joined = await join('WAITING', 'waiting-next', next);
     assert.equal(joined.status, 200, JSON.stringify(joined.body));
     assert.deepEqual(joined.body.reopened.map(r => r.round), [3]);
     assert.deepEqual(readBoard(board.id, home).rounds.map(r => [r.status, r.session.pid]), [['abandoned', earlier.ref.pid], ['sent', gone.ref.pid], ['open', next.ref.pid]]);
     assert.deepEqual(await waitingRows(), [3]);
-    assert.match(await row(), /data-rounds-left="1" data-live="true"/);
+    assert.match(await line(), /data-state="needs-you"/);
+    assert.ok((await line()).includes(`href="/b/${board.id}#round:3"`), 'its line opens the reopened round');
 
     assert.equal((await send(board.id, 2, 'No')).status, 409, 'a sent round takes no second Send');
     assert.equal((await send(board.id, 3, 'Yes')).status, 200);
     assert.deepEqual(await waitingRows(), []);
+    assert.doesNotMatch(await line(), /data-state="needs-you"/);
     assert.equal((await leave('WAITING', 'waiting-next', next)).status, 200);
   });
 

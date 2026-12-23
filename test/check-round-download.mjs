@@ -9,7 +9,9 @@
 // as the stage holds it, under a head of its own whose policy admits no file on the reader's
 // disk, with the diagram library written in where it draws a diagram; the page's own script
 // saves that text from a mock's Pull-out and from a round drawn full page, and saves nothing
-// in an archive. The saved file itself, opened, its layout and its print are
+// in an archive. A named round's file is its page: each stage's own markup under the kit's
+// rules, every graph in it drawn each way its page would try, Inter in the file once. A round
+// that asks has every question in its file with each of its pictures under its name. The saved file itself, opened, its layout and its print are
 // test/browser-check-download.mjs's, run by hand.
 
 import assert from 'node:assert/strict';
@@ -19,6 +21,9 @@ import { buildRoundPushPayload } from '../src/server.mjs';
 import { decisionRows, exportDocument, exportFileName, printScale, stageOwnSource, mockDocument, STAGE_MARGIN_RESET } from '../src/round-export.mjs';
 import { MERMAID_ASSET, MERMAID_SOURCE } from '../src/vendor/mermaid/index.mjs';
 import { parseHTML, StandInEvent } from './dom-stand-in.mjs';
+import { goBlocks, landingBlocks, pictureStrip } from './fixtures/kit-pages.mjs';
+import { kitFile, kitFileStyle, kitPalettes, kitStyle } from '../src/kit.mjs';
+import { interFaces } from '../src/styles.mjs';
 import { check, finish, flush, pageHarness, waitFor } from './support.mjs';
 
 const { loadBoard, loadBoardWithEventSource } = await pageHarness();
@@ -258,8 +263,8 @@ await check('Pull-out\'s Download on a mock saves the mock\'s own page: its sour
     const document = loadSaving(renderBoardPage(board), stubs);
     const id = document.querySelector('.html-block').getAttribute('data-block-id');
     press(document.querySelector('.html-block .pull-out'));
-    assert.ok(document.querySelector('.stage-lens').hasAttribute('open'), 'setup: the mock is pulled out');
-    press(document.querySelector('.stage-lens [data-lens="download"]'));
+    assert.ok(document.body.classList.contains('full-size'), 'setup: the mock is pulled out');
+    press(document.querySelector('.fs-bar [data-fs="download"]'));
     await waitFor(() => stubs.saved.length && stubs.saved[0].name, { what: 'the mock\'s file' });
     assert.equal(stubs.saved.length, 1);
     assert.deepEqual(stubs.asked, [MERMAID_ASSET], 'one read: the library, by the name the stage carries');
@@ -267,7 +272,7 @@ await check('Pull-out\'s Download on a mock saves the mock\'s own page: its sour
     assert.equal(stubs.saved[0].name, `saved-mock-round-1-mock-${id}.html`);
     assert.equal(stubs.saved[0].blob.type, 'application/octet-stream', 'plain bytes: its address saves, and draws no page at the board\'s origin');
     assert.ok(stubs.saved[0].life >= 1000 && stubs.saved[0].life <= 5000, `dropped after a few seconds, not ${stubs.saved[0].life}ms`);
-    assert.equal(document.querySelector('.stage-lens [data-lens="download"]').disabled, false, 'the control is live again');
+    assert.equal(document.querySelector('.fs-bar [data-fs="download"]').disabled, false, 'the control is live again');
   } finally {
     stubs.restore();
   }
@@ -288,6 +293,145 @@ await check('Download round on a round drawn full page saves its one mock\'s own
     assert.equal(stubs.saved[0].blob.type, 'application/octet-stream');
   } finally {
     stubs.restore();
+  }
+});
+
+// A diagram library that draws each source as a picture naming what it was asked: its first
+// words, the direction and the ink, as wide as the source is long. What it was set to goes in `configs`.
+function drawingStub(configs) {
+  let ink = '';
+  return {
+    run() {},
+    initialize(config) { configs.push(config); ink = config.themeVariables?.primaryTextColor || 'its own'; },
+    async render(id, source) {
+      if (source.includes('broken')) throw new Error('no such diagram');
+      const way = /(?:flowchart|graph) (LR|TB)/.exec(source)?.[1] || 'as sent';
+      return { svg: `<svg id="${id}" viewBox="0 0 ${source.length} 40"><text>${way}, ink ${ink}</text></svg>` };
+    },
+  };
+}
+
+/** The file Download round saves for the last round of `board`, parsed, with its text. */
+async function savedRound(board, theme, configs = []) {
+  const stubs = savingStubs('');
+  const parser = globalThis.DOMParser;
+  globalThis.DOMParser = class { parseFromString(html) { return parseHTML(html); } };
+  try {
+    const page = renderBoardPage(board).replace('<html ', `<html data-theme="${theme}" `);
+    const document = loadSaving(page, stubs, { mermaid: drawingStub(configs) });
+    document.styleSheets = [{ cssRules: [{ cssText: interFaces }] }];
+    press(document.querySelector('.corner-menu .round-download'));
+    await waitFor(() => stubs.saved.length && stubs.saved[0].name, { what: 'the round\'s file' });
+    const html = await stubs.saved[0].blob.text();
+    return { html, file: parseHTML(html) };
+  } finally {
+    globalThis.DOMParser = parser;
+    stubs.restore();
+  }
+}
+
+const namedBoard = (page, blocks) => createBoard({ title: 'Shelves', blocks: blocks.map(({ id, ...b }, i) => (i ? b : { ...b, page })) });
+
+await check('a saved go page is its page: the board and the round on one line, no decisions table, each stage\'s own markup under the kit\'s rules, every graph drawn each way its page tries by an engine handed no securityLevel, Inter once and no script', async () => {
+  const configs = [];
+  const { html, file } = await savedRound(namedBoard('go', goBlocks()), 'dark', configs);
+  assert.equal(html.split('@font-face').length - 1, 4, 'one face a weight, in the file once');
+  assert.doesNotMatch(html, /<script/i);
+  assert.equal(file.documentElement.getAttribute('data-theme'), 'dark', 'the theme it was read in');
+  assert.equal(file.querySelector('section.export-round').getAttribute('data-page'), 'go');
+  assert.equal(file.querySelectorAll('.export-decisions, h2.export-section, iframe').length, 0);
+  assert.deepEqual(texts(file, '.export-meta span'), ['Round 1', 'Not sent']);
+
+  const stages = file.querySelectorAll('.kit-page template[shadowrootmode="open"]');
+  assert.equal(stages.length, 3, 'one for each stage');
+  assert.deepEqual(stages.map(t => t.querySelector('style').textContent), stages.map(() => kitFileStyle(kitFile, 'go', 'dark')));
+  assert.equal(stages[0].querySelector('h1').textContent, 'A lost book no longer blocks the shelf');
+
+  const graphs = stages[1].querySelectorAll('pre.mermaid');
+  const ink = `ink ${kitPalettes.hood['--ink']}`; // one in both themes, and on paper
+  assert.deepEqual(graphs.map(g => g.querySelectorAll('svg').map(svg => svg.textContent)),
+    [[`LR, ${ink}`, `LR, ${ink}`, `TB, ${ink}`], [`LR, ${ink}`, `LR, ${ink}`, `TB, ${ink}`], [`as sent, ${ink}`]], 'drawn, none left as its source');
+  assert.deepEqual([...new Set(html.match(/id="cb-kit-diagram-\d+"/g))].length, 7, 'each under an id of its own');
+  assert.deepEqual([configs.length, configs.filter(config => 'securityLevel' in config)], [7, []], 'the engine\'s own strict one holds in the board\'s origin');
+});
+
+await check('a landing\'s pictures drawn with the kit are in its file as its stages are, a screen that draws itself in a frame; one saved alone keeps the kit\'s rules', async () => {
+  const board = namedBoard('landing', [landingBlocks()[0], pictureStrip()]);
+  const { file } = await savedRound(board, 'dark');
+  const shots = file.querySelectorAll('.strip-shot');
+  assert.deepEqual(shots.map(s => [s.querySelectorAll('.kit-page figure.shot img').length, s.querySelectorAll('iframe').length]), [[2, 0], [0, 1]]);
+  const marked = shots[0].querySelector('template');
+  assert.equal(marked.querySelector('style').textContent, kitFileStyle(kitFile, 'landing', 'dark'));
+  assert.equal(marked.querySelectorAll('.box, .pointer').length, 2, 'its marks with it');
+
+  const stubs = savingStubs('');
+  try {
+    const document = loadSaving(renderBoardPage(board), stubs);
+    press(document.querySelector('.strip-shot-current .pull-out'));
+    press(document.querySelector('.fs-bar [data-fs="download"]'));
+    await waitFor(() => stubs.saved.length && stubs.saved[0].name, { what: 'the picture\'s file' });
+    assert.equal(await stubs.saved[0].blob.text(), HEAD + kitStyle('landing') + pictureStrip().shots[0].after.html);
+  } finally {
+    stubs.restore();
+  }
+});
+
+await check('a graph on the page\'s own ground is in a dark file twice, in the page\'s ink for the screen and in the light one for paper, and in a light file once; one the library cannot draw stays as its source', async () => {
+  const graph = source => `<figure class="graph"><pre class="mermaid">${source}</pre></figure>`;
+  const read = async theme => {
+    const { file } = await savedRound(namedBoard('landing', [{ kind: 'html', html: graph('flowchart LR\n  a --> b') + graph('broken') }]), theme);
+    const raw = file.querySelectorAll('pre.mermaid')[1];
+    assert.deepEqual([raw.textContent, raw.hasAttribute('data-raw')], ['broken', true]);
+    return file.querySelectorAll('.kit-room').map(room => [room.className, [...new Set(room.querySelectorAll('svg').map(svg => svg.textContent.split(', ')[1]))].join()]);
+  };
+  assert.deepEqual(await read('dark'), [['kit-drawn kit-room kit-graph-0-0 kit-screen', `ink ${kitPalettes.dark['--ink']}`], ['kit-drawn kit-room kit-graph-0-1 kit-paper', `ink ${kitPalettes.light['--ink']}`]]);
+  assert.deepEqual(await read('light'), [['kit-drawn kit-room kit-graph-0-0', `ink ${kitPalettes.light['--ink']}`]]);
+});
+
+await check('a round that asks is saved with every question, each of its pictures under its name, today among them, and a diagram in a mock drawn', async () => {
+  const mock = name => ({ kind: 'html', html: `<h1>${name}</h1>` });
+  const { file } = await savedRound(createBoard({ title: 'Shelves', blocks: [
+    { kind: 'question', prompt: 'Which page?', widget: 'choose-between-rendered-variants', options: [{ label: 'Rows', block: mock('Rows') }, { label: 'Covers', block: { kind: 'html', html: DIAGRAM } }], today: mock('As it is') },
+    { ...Q1, context: [{ kind: 'markdown', text: '# The cases\n\nLate, then lost.' }] },
+    Q2,
+  ] }), 'light');
+  assert.deepEqual(file.querySelectorAll('.ask-question').map(q => [q.querySelector('.question-prompt').textContent.trim(), q.querySelectorAll('.ask-picture-name').map(n => n.textContent)]),
+    [['Which page?', ['Rows', 'Covers', 'Today']], ['Q1: pick one', ['The cases']], ['Q2: pick another', []]]);
+  const mocks = file.querySelectorAll('.ask-picture iframe').map(f => parseHTML(f.getAttribute('srcdoc')).body);
+  assert.deepEqual(mocks.map(body => body.textContent.trim()), ['Rows', 'LR, ink its own', 'As it is']);
+});
+
+await check('a mock is saved at its height with its pictures in, though it had told one before they came: the save asks until the mock has loaded', async () => {
+  const stubs = savingStubs('');
+  const parser = globalThis.DOMParser;
+  globalThis.DOMParser = class { parseFromString(html) { return parseHTML(html); } };
+  try {
+    const document = loadSaving(renderBoardPage(createBoard({ title: 'Shelves', blocks: [{ kind: 'html', html: '<img src="data:image/png;base64,AA==">' }, Q1] })), stubs);
+    const frame = document.querySelector('iframe.html-stage');
+    const tell = (height, loaded) => document.defaultView.dispatchEvent({
+      type: 'message', data: { cb: 'cb-stage', type: 'height', height, view: 320, loaded }, origin: 'null', source: frame.contentWindow });
+    let asked = 0;
+    frame.contentWindow.postMessage = message => {
+      if (message.type !== 'height') return;
+      asked += 1;
+      tell(asked < 3 ? 36 : 900, asked >= 3);
+    };
+    const make = document.createElement, copies = [];
+    document.createElement = tag => { const el = make(tag); if (tag === 'iframe') copies.push(el); return el; };
+    tell(36, false);
+    press(document.querySelector('.round-current .round-chips .round-download'));
+    await waitFor(() => stubs.saved.length && stubs.saved[0].name, { what: 'the round\'s file' });
+    assert.deepEqual(copies.map(copy => copy.style.height), ['902px'], 'the copy the file holds');
+    assert.equal(asked, 3, 'asked until it had loaded, and no more');
+  } finally {
+    globalThis.DOMParser = parser;
+    stubs.restore();
+  }
+});
+
+check('the kit\'s rules in a file name no page, window or Show of their own: each would match nothing where a stage stands in the file', () => {
+  for (const page of ['go', 'landing']) {
+    assert.deepEqual(kitFileStyle(kitFile, page, 'dark').match(/(?<=^|[\s,{}])(html|body|:root)\b.*|data-kit-show|@media \((min|max)-width.*|\d(vw|vh)/gm), null);
   }
 });
 
@@ -319,12 +463,12 @@ await check('the ⋯ menu\'s Download round drops its note on a flip to another 
   const stubs = savingStubs(LIBRARY);
   try {
     const document = loadSaving(renderBoardPage(board), stubs);
-    press(document.querySelector('.round-page[data-round="1"]'));
+    press(document.querySelector('.outline-nav a[data-round="1"]'));
     document.querySelector('.round-current iframe.html-stage').setAttribute('srcdoc', rewordedStage(DRAWS));
     const btn = document.querySelector('.corner-menu .round-download');
     press(btn);
     await waitFor(() => btn.querySelector('.download-note'), { what: 'the note under the menu item' });
-    press(document.querySelector('.round-page[data-round="2"]'));
+    press(document.querySelector('.outline-nav a[data-round="2"]'));
     assert.deepEqual({ note: btn.querySelector('.download-note'), label: btn.getAttribute('aria-label'), title: btn.getAttribute('title') },
       { note: null, label: null, title: 'Download round' });
   } finally {
@@ -341,8 +485,8 @@ await check('a read-only archive saves nothing and reads nothing, from the top s
     press(paged.querySelector('header.board-head .head-download'));
     const document = loadSaving(renderBoardPage(mixed), stubs, { protocol: 'file:' });
     press(document.querySelector('.html-block .pull-out'));
-    assert.ok(document.querySelector('.stage-lens').hasAttribute('open'), 'setup: an archive still pulls a mock out');
-    press(document.querySelector('.stage-lens [data-lens="download"]'));
+    assert.ok(document.body.classList.contains('full-size'), 'setup: an archive still pulls a mock out');
+    press(document.querySelector('.fs-bar [data-fs="download"]'));
     await flush();
     assert.deepEqual({ saved: stubs.saved.length, asked: stubs.asked }, { saved: 0, asked: [] });
   } finally {

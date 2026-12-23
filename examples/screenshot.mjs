@@ -4,15 +4,13 @@
 // Zero dependencies: Node 22+'s global WebSocket/fetch drive headless Chrome over the
 // DevTools Protocol directly. Run with `node examples/screenshot.mjs`.
 //
-// The board has two rounds one pager flip apart (commit 82fee7c): round 1 is a page
-// board -- one html block filling the viewport, no card -- and round 2 is the block
-// gallery, and is what the page opens on. Neither shot can show the other's shape, so
-// this script takes two: the gallery on load (sample-board.png), and round 1 reached
-// by driving the pager, with its pinned comment visible (sample-board-comments.png).
-// The third artifact is neither, and is not a still at all: the gallery is taller
-// than any readable image, so the hero crops after the first question and four of
-// the five question widgets go unpictured -- and no still of any round can show the
-// one thing the product IS, which is a reviewer answering it. sample-board-session.gif
+// The board has two rounds: round 1 is a page board -- one html block filling the
+// viewport, no card -- and round 2 asks, and is what the page opens on, its other blocks
+// first and then one question at a time (ADR 174). Neither shot can show the other's
+// shape, so this script takes two: round 2's blocks on load (sample-board.png), and round
+// 1 reached through the outline, with its pinned comment visible
+// (sample-board-comments.png). The third artifact is not a still at all: no still can show
+// the one thing the product IS, which is a reviewer answering. sample-board-session.gif
 // is a driven session: a drawn cursor comments on the diagram, answers all five
 // widgets (including a live rank drag) and parks on Send. It is shot against an
 // open round built at capture time (openRoundPage), never the committed sent page,
@@ -57,6 +55,7 @@
 // which is a pure function of JSON): a screenshot is a function of the installed
 // Chrome build and its fonts, so it will never be byte-stable across machines. This script is the regeneration guarantee instead.
 
+import { chromePath } from '../test/chrome-path.mjs';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -65,7 +64,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { renderBoardPage } from '../src/render.mjs';
 
-const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const CHROME = chromePath();
 const examplesDir = path.dirname(fileURLToPath(import.meta.url));
 const heroOut = path.join(examplesDir, 'sample-board.png');
 const pageOut = path.join(examplesDir, 'sample-board-comments.png');
@@ -89,11 +88,14 @@ const server = createServer((req, res) => {
   if (!type) { res.writeHead(404).end(); return; }
   const scratchPath = path.join(scratch, name);
   const file = existsSync(scratchPath) ? scratchPath : path.join(examplesDir, name);
+  let body;
   try {
-    res.writeHead(200, { 'content-type': type }).end(readFileSync(file));
+    body = readFileSync(file);
   } catch {
     res.writeHead(404).end();
+    return;
   }
+  res.writeHead(200, { 'content-type': type }).end(body);
 });
 await new Promise(res => server.listen(0, '127.0.0.1', res));
 const origin = `http://127.0.0.1:${server.address().port}`;
@@ -135,13 +137,13 @@ function openRoundPage() {
   writeFileSync(path.join(scratch, 'sample-board-open.html'), renderBoardPage(board), 'utf8');
 }
 
-// Comfortably taller than round 2, the block gallery (~4,600 CSS px), so no mermaid
+// Comfortably taller than round 2's blocks (~2,300 CSS px), so no mermaid
 // diagram is ever off-screen at first paint, however the page's content settles.
 const GALLERY_VIEWPORT_HEIGHT = 20000;
 
 // Round 1, the page board, is a different shape: one html block at 100vh plus a
 // handful of position:fixed chrome pinned to the viewport's own edges (the header,
-// the pinned comment's floating panel, the round pager). Those sit N px from the
+// the pinned comment's floating panel, the outline). Those sit N px from the
 // viewport's bottom by construction, so a TALL viewport pushes them further down the
 // image and opens a growing dead-space gap above them instead of tucking them under
 // the artifact -- the opposite of what GALLERY_VIEWPORT_HEIGHT is for. A viewport
@@ -153,7 +155,7 @@ const PAGE_VIEWPORT_HEIGHT = 1000;
 // actually have, because the whole point of it is what a reviewer's own pass
 // looks like: the sticky header condensing, a widget answering under the
 // cursor. That is also why it is NOT one tall capture panned in post -- a
-// 20,000px viewport has nothing sticky to show and never condenses anything.
+// 20,000px viewport has nothing sticky to show, and a question's page is the window's height.
 const SESSION_VIEWPORT_HEIGHT = 900;
 const SESSION_FPS = 16;
 const SESSION_SCROLL_FRAMES = 12;  // one eased glide between two blocks
@@ -173,7 +175,7 @@ const chrome = spawn(CHROME, [
   // that (screenshot bytes we commit, the page URL we send) crosses to a
   // browser we do not own. Reading the port back out of our OWN profile
   // directory binds the channel to the process we actually started.
-  '--headless=new', '--disable-gpu', '--hide-scrollbars', '--force-color-profile=srgb',
+  '--headless=new', '--disable-gpu', '--use-mock-keychain', '--hide-scrollbars', '--force-color-profile=srgb',
   '--remote-debugging-port=0', `--user-data-dir=${profile}`,
   '--window-size=1440,900', 'about:blank',
 ], { stdio: 'ignore' });
@@ -241,9 +243,7 @@ function connect(ws) {
  * `display: none` (src/styles.mjs), so everything inside it is PRESENT and
  * measures 0x0 rather than being absent. Without this, a flip that silently did
  * not happen reads as pin 0,0,0,0 / panel 0,0,0,0 and the fit check below still
- * passes, because the only other box it measures -- the pager -- is fixed to the
- * viewport and identical on both rounds. The script then writes round 2's
- * gallery into the page-board shot and exits 0. */
+ * passes. The script then writes round 2's blocks into the page-board shot and exits 0. */
 async function rectOf(s, selector) {
   const { result } = await s('Runtime.evaluate', {
     expression: `(() => { const e = document.querySelector(${JSON.stringify(selector)});
@@ -469,6 +469,7 @@ function makeDriver(s, capture) {
     const list = '.rank-list li';
     const grip = await box(list, from);
     const target = await box(list, to);
+    const before = await evaluate(`document.querySelectorAll('.rank-list li')[${to}].textContent`);
     await moveTo(grip.x + 26, grip.y + grip.height / 2);
     await evaluate(`(() => {
       const li = document.querySelectorAll('.rank-list li')[${from}];
@@ -477,7 +478,8 @@ function makeDriver(s, capture) {
     await evaluate('__press(11)');
     await capture(BEAT.click);
     const startY = grip.y + grip.height / 2;
-    const endY = target.y + target.height / 2;
+    // Above the row's middle: a row moves up only once the pointer passes it.
+    const endY = target.y + target.height / 4;
     for (let f = 1; f <= SESSION_MOVE_FRAMES; f++) {
       const y = startY + (endY - startY) * ease(f / SESSION_MOVE_FRAMES);
       await evaluate(`(() => {
@@ -491,6 +493,8 @@ function makeDriver(s, capture) {
       document.querySelector('.rank-list .dragging').dispatchEvent(new DragEvent('dragend', { bubbles: true }));
     })()`);
     await evaluate('__press(0)');
+    const { result } = await evaluate(`document.querySelectorAll('.rank-list li')[${to}].textContent`);
+    if (result.value === before.result.value) throw new Error('the drag moved no rank row');
     await capture(BEAT.read);
   }
 
@@ -515,16 +519,7 @@ function makeDriver(s, capture) {
     }
   }
 
-  async function scrollToBottom() {
-    const { result } = await evaluate('({ from: scrollY, to: document.documentElement.scrollHeight - innerHeight })');
-    const { from, to } = result.value;
-    for (let f = 1; f <= SESSION_SCROLL_FRAMES; f++) {
-      await evaluate(`scrollTo(0, ${Math.round(from + (to - from) * ease(f / SESSION_SCROLL_FRAMES))})`);
-      await capture(BEAT.frame);
-    }
-  }
-
-  return { box, place, moveTo, moveToSelector, click, clickOn, type, dragRank, scrollTo, scrollToBottom };
+  return { box, place, moveTo, moveToSelector, click, clickOn, type, dragRank, scrollTo };
 }
 
 /** Frames -> GIF, via ffmpeg's concat demuxer so a held stop costs one frame
@@ -569,22 +564,13 @@ async function main() {
     features: [{ name: 'prefers-color-scheme', value: 'light' }],
   });
 
-  // --- hero shot: the block gallery (round 2), what the board opens on -------------
-  // Crops through the first answered question (q1), which is a clean lower edge --
-  // a whole block, not a torn one -- and carries markdown, mermaid, code, compare
-  // and one answered widget into a single image without dragging in all five
-  // questions, which would make the hero as tall as the whole round.
+  // --- hero shot: round 2's blocks, what the board opens on --------------------------
+  // The whole window's width, so the outline is in it, down to the button that goes on to
+  // the questions: markdown, mermaid, code and compare in one image.
   await loadFresh(s, 1, GALLERY_VIEWPORT_HEIGHT);
   await assertMermaidRendered(s);
-  const shell = await rectOf(s, '.board-shell');
-  const firstQuestion = await rectOf(s, '[data-block-id="q1"]');
-  const heroClip = {
-    x: Math.max(0, shell.x - 16),
-    y: 0,
-    width: shell.width + 32,
-    height: firstQuestion.y + firstQuestion.height + 16,
-    scale: 1,
-  };
+  const toQuestions = await rectOf(s, '.ask-lead-foot');
+  const heroClip = { x: 0, y: 0, width: 1440, height: Math.ceil(toQuestions.y + toQuestions.height + 24), scale: 1 };
   const hero = await s('Page.captureScreenshot', { format: 'png', clip: heroClip });
   writeFileSync(heroOut, Buffer.from(hero.data, 'base64'));
   console.log(`wrote ${heroOut}`);
@@ -600,15 +586,15 @@ async function main() {
   // tight crop of a single pin; it is a full-viewport capture now, and the pair
   // reading at two different densities makes the PRIMARY README image the soft one.
   await loadFresh(s, 1, PAGE_VIEWPORT_HEIGHT);
-  await click(s, 'nav#round-pager .round-page[data-round="1"]');
+  await click(s, '.outline a[href="#round:1"]');
   // Settles the round's 160ms CSS transitions (the header's fixed/pill states, the
-  // pager's current-entry state). The pin over this round's html stage is NOT covered
+  // outline's current entry). The pin over this round's html stage is NOT covered
   // by this sleep -- goToRound (src/ui.mjs) re-asks the sandboxed iframe for the
   // anchor's box and builds the pin when the answer comes back -- so waitFor below
   // waits on the pin itself rather than trusting a duration.
   await new Promise(r => setTimeout(r, 1000));
   // The flip is asserted, not assumed. `click()` proves only that the selector
-  // matched -- a disabled button or an unwired nav swallows the click and returns
+  // matched -- an unwired outline swallows the click and returns
   // true either way -- and `body.page-board` is what the layout itself keys on
   // (src/ui.mjs toggles it per current round), so it is the honest post-condition.
   const onPageBoard = await s('Runtime.evaluate', {
@@ -623,10 +609,7 @@ async function main() {
   // pin out of frame instead.
   const pin = await waitFor(s, '.pin-layer[data-block-id="h1"] .anchor-pin');
   const commentPanel = await rectOf(s, '.page-comments');
-  const pager = await rectOf(s, 'nav#round-pager');
-  const pageBottom = Math.max(
-    pin.y + pin.height, commentPanel.y + commentPanel.height, pager.y + pager.height,
-  );
+  const pageBottom = Math.max(pin.y + pin.height, commentPanel.y + commentPanel.height);
   // Guard the CLIP, not the content. The old form admitted `pageBottom <= H - 8`
   // and then asked for `pageBottom + 16` rows -- up to 8px past the emulated
   // viewport, a region Chrome paints as a blank band because the page is
@@ -645,11 +628,8 @@ async function main() {
   console.log(`wrote ${pageOut}`);
 
   // --- session: a reviewer answering round 2, cursor and all ------------------------
-  // What the hero PNG cannot be. The hero crops after the first question on
-  // purpose (an image tall enough for all five is unreadable at README width),
-  // which leaves multi, text, rank and the rendered-variant compare with no
-  // picture at all -- and no still of any kind can show the part that matters
-  // most, which is that the page answers back.
+  // What the hero PNG cannot be: the five questions, one page each, and the page
+  // answering back.
   //
   // Driven against the OPEN round (openRoundPage above), never the committed
   // sent one, and driven with the browser's own input events, so every state
@@ -699,35 +679,41 @@ async function main() {
   await d.clickOn('#comment-mode-toggle');
   await capture(BEAT.read);
 
-  // Then the five widgets, in the order the round posts them.
-  await d.scrollTo('.question-block', 0);
+  // Then the five questions, each on its own page, reached by the button at its foot.
+  const next = from => d.clickOn(`${from} [data-ask-move="1"]`);
+  await d.scrollTo('.ask-lead-foot');
+  await next('.ask-lead-foot');
+  await capture(BEAT.read);
   await d.clickOn('[data-question-id="q1"].choice-single', 1);
   await capture(BEAT.read);
   await d.clickOn('textarea[data-note-for="q1"]', 0, 0.5, 0.35);
   await d.type('Add a Recall step from Ready back to Prepping for remakes.');
   await capture(BEAT.read);
 
-  await d.scrollTo('.question-block', 1);
+  await next('[data-block-id="q1"]');
+  await capture(BEAT.read);
   await d.clickOn('[data-question-id="q2"].choice-multi', 0);
   await d.clickOn('[data-question-id="q2"].choice-multi', 2);
   await capture(BEAT.read);
 
-  await d.scrollTo('.question-block', 2);
+  await next('[data-block-id="q2"]');
   await d.clickOn('textarea[data-answer-for="q3"]', 0, 0.5, 0.25);
   await d.type('Make sure Recall resets the rush-bonus timer.');
   await capture(BEAT.read);
 
-  await d.scrollTo('.question-block', 3);
+  await next('[data-block-id="q3"]');
+  await capture(BEAT.read);
   await d.dragRank(2, 1); // Monochrome up over Pastel: the numbers renumber live
   await capture(BEAT.read);
 
-  await d.scrollTo('.question-block', 4);
-  await d.clickOn('[data-question-id="q5"].choice-variant', 0);
+  // Picking an option shows its picture.
+  await next('[data-block-id="q4"]');
+  await capture(BEAT.read);
+  await d.clickOn('[data-question-id="q5"][data-choice="Layout B"]');
   await capture(BEAT.settle);
 
   // Parked on Send, not pressing it: this page is a static fixture with no
   // daemon behind it, and a Send that errors is the one frame this must not end on.
-  await d.scrollToBottom();
   await d.moveToSelector('button#send-btn');
   await capture(BEAT.settle);
 

@@ -841,16 +841,19 @@ async function buildPageHarness() {
    * client's own `typeof` guard skips the stream), `theme` (run src/theme.mjs's
    * `themeBootScript` first, as the page does), `finish` (call `document.finishParsing()` after,
    * which wires anything waiting for the document to finish loading), `mermaid` (set as
-   * `window.mermaid`), `storage` (set as `window.localStorage`), `script` (run instead of
-   * `ui`). */
+   * `window.mermaid`), `storage` (set as `window.localStorage`), `session` (set as
+   * `window.sessionStorage`), `indexedDB` (set as
+   * `window.indexedDB`), `script` (run instead of `ui`). */
   function loadBoard(html, opts = {}) {
     // A positional protocol ('file:') would destructure to nothing and load the LIVE page.
     assert.ok(opts && typeof opts === 'object', 'loadBoard takes an options object, as in loadBoard(html, { protocol: \'file:\' })');
-    const { protocol = 'http:', location, EventSource, theme = false, finish = false, mermaid, storage, script = ui } = opts;
+    const { protocol = 'http:', location, EventSource, theme = false, finish = false, mermaid, storage, session, indexedDB, script = ui } = opts;
     const document = parseHTML(html);
     const window = document.defaultView;
     if (mermaid) window.mermaid = mermaid;
     if (storage) window.localStorage = storage;
+    if (session) window.sessionStorage = session;
+    if (indexedDB) window.indexedDB = indexedDB;
     const loc = location || { protocol };
     if (theme) new Function('document', 'window', 'location', 'EventSource', themeBootScript)(document, window, loc, undefined);
     new Function('document', 'window', 'location', 'EventSource', script)(document, window, loc, EventSource);
@@ -985,7 +988,7 @@ async function buildPageHarness() {
   /** `loadIndexAgainstDaemon(port, opts)` renders the real index page and runs `indexScript`
    * against a daemon on 127.0.0.1:`port`: `globalThis.fetch` is pointed at it, carrying the
    * session cookie for `opts.secret`, and every request is tracked by a `fetchSettler`.
-   * opts: `secret` (required), `page` (renderIndexPage's argument, `{ threads: [] }`), `html`
+   * opts: `secret` (required), `page` (renderIndexPage's argument, `{}`), `html`
    * (a page as the daemon served it, loaded in place of rendering `page`), `hash`
    * (location.hash, ''), `noCookieFor` (urls sent without the cookie, to fail a write), `stream`
    * (pass a capturing EventSource stand-in; off, the declared name stays undefined), `settler`
@@ -993,7 +996,7 @@ async function buildPageHarness() {
    * settle, restoreFetch }`: `intervals` records each setInterval and fires none, `location`
    * counts `reload()` calls, `history` records each `replaceState` url and applies its hash,
    * `settle()` drains every request in flight. Call `restoreFetch()` when done. */
-  function loadIndexAgainstDaemon(port, { secret, page = { threads: [] }, html = null, hash = '', noCookieFor = [], stream = false, settler = fetchSettler() } = {}) {
+  function loadIndexAgainstDaemon(port, { secret, page = {}, html = null, hash = '', noCookieFor = [], stream = false, settler = fetchSettler() } = {}) {
     assert.ok(secret, 'setup failure: loadIndexAgainstDaemon needs the daemon secret for its session cookie');
     const document = parseHTML(html ?? renderIndexPage(page));
     const cookie = sessionCookieHeader(secret);

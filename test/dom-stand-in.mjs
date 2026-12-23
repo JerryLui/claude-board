@@ -470,7 +470,7 @@ export class StandInEvent {
     if (props) for (const k of Object.keys(props)) this[k] = props[k];
   }
   preventDefault() { this.defaultPrevented = true; }
-  stopPropagation() { /* not used on any path this check exercises */ }
+  stopPropagation() { this.propagationStopped = true; }
 }
 
 class EventTarget {
@@ -508,6 +508,7 @@ class EventTarget {
     while (cur) {
       const handlers = cur.listeners && cur.listeners.get(event.type);
       if (handlers) for (const fn of handlers.slice()) fn.call(cur, event);
+      if (event.propagationStopped) break;
       cur = cur.parentElement || null;
     }
     return !event.defaultPrevented;
@@ -1769,9 +1770,9 @@ export class StandInEventSource {
 
 // --- localStorage stand-in (src/theme.mjs) ---------------------------
 //
-// A plain Map-backed getItem/setItem/removeItem, string keys and values only --
-// the one thing src/theme.mjs's `themeBootScript` needs, and all it needs (it
-// never reads `.length`, iterates keys, or reacts to a 'storage' event). Belongs
+// A plain Map-backed getItem/setItem/removeItem, string keys and values only, which is
+// all src/theme.mjs's `themeBootScript` needs, with the `key`/`length` walk
+// src/drafts.mjs finds a board's drafts by. No 'storage' event. Belongs
 // here rather than inside one check file: another check needs the exact same
 // stand-in to prove a `file:` archive never touches it at all, and duplicating
 // it per check would risk the two copies drifting apart the way QUIRKS.md warns
@@ -1792,6 +1793,8 @@ export class StandInLocalStorage {
   getItem(key) { return this.map.has(key) ? this.map.get(key) : null; }
   setItem(key, value) { this.map.set(key, String(value)); }
   removeItem(key) { this.map.delete(key); }
+  key(i) { return [...this.map.keys()][i] ?? null; }
+  get length() { return this.map.size; }
   get size() { return this.map.size; }
 }
 
@@ -1805,7 +1808,7 @@ export class StandInLocalStorage {
 // returned, which the stand-in's total absence of the constructor was always
 // enough to exercise. That observer is gone now (ADR.md entry 42: rounds are
 // pages, decided by explicit state instead of measured scroll position, which is
-// precisely what this DOM CAN see -- test/check-round-pager.mjs).
+// precisely what this DOM CAN see -- test/check-round-pages.mjs).
 //
 // setupSendBarDock (src/ui.mjs) is the first thing in
 // this codebase that needs to DRIVE an IntersectionObserver's callback in both
@@ -1936,7 +1939,7 @@ export function withFrameClock(fn) {
 //
 // The hop in `settle` is what closes the page's own reaction chain: a request's
 // `.then` work (json -> patch -> in-flight flag cleared -> maybe ANOTHER fetch,
-// src/indexpage.mjs patchRows' rowsPending replay) is all microtasks against a
+// src/one-at-a-time.mjs's replay) is all microtasks against a
 // buffered body, and a macrotask fires after every pending microtask -- so by the
 // time the hop lands, a chained fetch is already in `inFlight` and the loop goes
 // around again. Exit means quiescent, not "probably done by now".

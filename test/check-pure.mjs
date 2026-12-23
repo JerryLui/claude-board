@@ -36,7 +36,8 @@ import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { ui } from '../src/ui.mjs';
 import { styles, palettes, faviconLink } from '../src/styles.mjs';
-import { indexScript, buildThreadIndex, renderIndexPage, folderName } from '../src/indexpage.mjs';
+import { indexScript, renderIndexPage } from '../src/indexpage.mjs';
+import { boardsLines, folderName, renderBoardsList } from '../src/boards-list.mjs';
 import { TOMATO_ICON, REST_ICON } from '../src/pomodoro-widget.mjs';
 import { cueNames, NO_CUE } from '../src/cues.mjs';
 import { computeBoardPatch } from '../src/patch.mjs';
@@ -782,7 +783,7 @@ check('the comment-mode toggle wears the exact same glyph as the whole-block com
     'the toggle and the whole-block comment button must share the exact same glyph -- one source (COMMENT_ICON), not two spellings of "comment"');
 });
 
-check('ADR.md entry 42: no #round-badge/.round-badge element renders anywhere, on an ordinary board or a page board, the pager dock names the round instead, and the header only in its phone state line', () => {
+check('ADR.md entry 42: no #round-badge/.round-badge element renders anywhere, on an ordinary board or a page board, and the header names the round only in its phone state line and in the corner menu of a page its post named', () => {
   const ordinary = createBoard({ title: 'AC 12 ordinary', blocks: [{ kind: 'markdown', text: '# hi' }] });
   addRound(ordinary, { blocks: [{ kind: 'markdown', text: '# second round' }] });
   const ordinaryHtml = renderBoardPage(ordinary);
@@ -800,24 +801,22 @@ check('ADR.md entry 42: no #round-badge/.round-badge element renders anywhere, o
   // condensed state. The live scroll-driven transition itself, on a page
   // board, is exercised in test/check-page-board.mjs.
 
-  // AC 12's second half: the pager dock, not the header, is where a round is
-  // still named -- confirmed here rather than assumed, so this check would
-  // fail if that naming vanished too rather than just moving.
-  // The one exception is the phone header's state line (ADR.md entry 40), drawn
-  // at 560px and under only, where the header scrolls away with the page.
+  // The header names no round: the outline does. The two exceptions are the phone header's state line (ADR.md entry 40), drawn
+  // at 560px and under only, where the header scrolls away with the page, and the line in the corner menu,
+  // drawn on a named page only, which has no label over its blocks (test/check-kit.mjs).
   const headerMatch = ordinaryHtml.match(/<header class="board-head">[\s\S]*?<\/header>/);
   assert.ok(headerMatch, 'setup failure: no <header class="board-head"> found');
   const phoneLine = /<div class="head-round">[\s\S]*?<\/div>/;
   assert.match(headerMatch[0], phoneLine, 'setup failure: no phone state line found');
-  assert.doesNotMatch(headerMatch[0].replace(phoneLine, ''), /round\s*\d/i,
+  const menuLine = /<div class="corner-round"[\s\S]*?<\/div>/;
+  assert.match(headerMatch[0], menuLine, 'setup failure: no line in the corner menu found');
+  assert.doesNotMatch(headerMatch[0].replace(phoneLine, '').replace(menuLine, ''), /round\s*\d/i,
     'the header itself must name no round by number, at rest (AC 12)');
   const doc = parseHTML(ordinaryHtml);
   assert.equal(resolveComputedProperty(styles, doc.querySelector('.head-round'), true, 'display'), 'none',
     'and the state line that does is drawn on a phone only');
-  const captionMatch = ordinaryHtml.match(/<div class="round-pager-caption"[^>]*>([^<]*)<\/div>/);
-  assert.ok(captionMatch, 'setup failure: no .round-pager-caption rendered');
-  assert.match(captionMatch[1], /round\s*\d/i,
-    'the pager dock\'s own caption must still name the round -- proving the naming moved to the dock rather than disappearing entirely');
+  assert.equal(resolveComputedProperty(styles, doc.querySelector('.corner-round'), true, 'display'), 'none',
+    'and the menu\'s line not at all on a round that says it over its blocks');
 });
 
 // The waiting signal, src/badge.mjs's own two-
@@ -1849,7 +1848,7 @@ check('resolveComment: a dom anchor rooted at an html block\'s own SECTION (a cl
 
 check('a comment anchored on a question\'s answer state is reported lost, before and after the Send that answers it: the chip sits in the card head, which is chrome', () => {
   const board = createBoard({
-    title: 'U1',
+    title: 'U1: ready to build',
     blocks: [{ kind: 'question', prompt: 'Ship it?', widget: 'single', options: [{ label: 'Yes' }, { label: 'No' }] }],
   });
   const qid = board.blocks[0].id;
@@ -1878,7 +1877,7 @@ check('a comment anchored on a question\'s answer state is reported lost, before
 
 check('a rank re-order that moves a prefix-colliding option under a pinned ref reports the pin lost, never resolved onto the wrong option', () => {
   const board = createBoard({
-    title: 'U2',
+    title: 'U2: ready to build',
     blocks: [{ kind: 'question', prompt: 'Rank', widget: 'rank', options: [{ label: 'Ship it' }, { label: 'Ship it later' }, { label: 'Drop it' }] }],
   });
   const rid = board.blocks[0].id;
@@ -2326,11 +2325,11 @@ check('a page board neither strips nor rewrites the artifact -- same srcdoc byte
 
 check('a post carrying a question, or any second block, renders exactly as a board does today -- column, card, card head, lens control and send bar', () => {
   const withQuestion = createBoard({
-    title: 'artifact + question',
+    title: 'artifact + question: ready to build',
     blocks: [{ kind: 'html', html: PAGE_ARTIFACT }, { kind: 'question', prompt: 'Ship it?', widget: 'single', options: [{ label: 'Yes' }] }],
   });
   const { document, body, shell, head, frame, sendBar } = renderedPage(withQuestion);
-  assert.equal(body.className, '', 'an ordinary board carries no page-board class');
+  assert.equal(body.className, 'has-outline', 'an ordinary board carries no page-board class');
   assert.equal(resolveComputedProperty(styles, shell, true, 'max-width'), '2560px', 'the artifact is back in the column, which runs as wide as the window up to 2560px');
   assert.equal(resolveComputedProperty(styles, head, true, 'position'), 'sticky');
   assert.equal(resolveComputedProperty(styles, frame, true, 'height'), '320px', 'and the stage is back at its ordinary placeholder, to fit its content from its first report (ADR.md entry 119)');
@@ -2395,7 +2394,7 @@ function resolvedAtWindow(sheet, el, prop) {
 // rendered block, whose width is the whole point, is capped at either width.
 check("from a 1440px window a round's cards sit in one centred 1100px column and its prose fills them; under it prose keeps the old column's line -- a page board's Tray keeps its own width", () => {
   const board = createBoard({
-    title: 'measure',
+    title: 'measure: ready to build',
     blocks: [
       { kind: 'markdown', text: 'Prose.\n\n- an item\n\n1. a step\n\n> a quote\n\n## A heading\n\n##### A small heading\n\n###### A smaller heading\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\n```js\nconst x = 1;\n```\n\n---' },
       { kind: 'html', html: PAGE_ARTIFACT },
@@ -2882,7 +2881,7 @@ check('a sent round renders as history with its prompt, choice and note still re
   addRound(board, { blocks: [{ kind: 'question', prompt: 'Round 2 question', widget: 'single', options: [{ label: 'A' }, { label: 'B' }] }] });
 
   const markup = renderedMarkup(renderBoardPage(board));
-  assert.ok(/<section class="round round-history" data-round="1" data-round-status="sent">/.test(markup));
+  assert.ok(/<section class="round round-history round-asks" data-round="1" data-round-status="sent">/.test(markup));
   assert.ok(markup.includes('Round 1 question'), 'the sent round\'s prompt must still be readable');
   assert.ok(markup.includes('first round note'), 'the sent round\'s note must still be readable');
   // the answer is "still readable" specifically as the selected choice, not just
@@ -2892,7 +2891,7 @@ check('a sent round renders as history with its prompt, choice and note still re
 
   // The newest round also carries 'round-current': it is the page the board
   // opens on (ADR.md entry 42), and the stylesheet displays only that one.
-  assert.ok(/<section class="round round-open round-current" data-round="2" data-round-status="open">/.test(markup));
+  assert.ok(/<section class="round round-open round-current round-asks" data-round="2" data-round-status="open">/.test(markup));
   assert.ok(markup.includes('Round 2 question'), 'the still-open round must render live on the page the board opens on');
 });
 
@@ -2906,7 +2905,7 @@ check('interactive controls inside a history round are rendered disabled, so a l
   addRound(board, { blocks: [{ kind: 'markdown', text: '# more' }] });
 
   const html = renderBoardPage(board);
-  const historySection = /<section class="round round-history"[\s\S]*?<section class="round round-open/.exec(html)[0];
+  const historySection = /<section class="round round-history round-asks"[\s\S]*?<section class="round round-open/.exec(html)[0];
   // Ablation: rendering the round-1 widgets without `historical` (i.e. always
   // passing `false`) leaves this identical to the open-round markup and fails here.
   assert.ok(historySection.includes('disabled'), 'a sent round\'s answer controls must be disabled in the markup');
@@ -3319,7 +3318,7 @@ check('a mermaid-anchored comment renders its node id and number in the block\'s
 // counterpart, which still gets the old .question-context card unchanged.
 check('a question carrying non-markdown context kinds normalises and renders them inline, as prose once one of them is a rendered stage', () => {
   const board = createBoard({
-    title: 'Question with mixed context',
+    title: 'Question with mixed context: ready to build',
     blocks: [{
       kind: 'question',
       prompt: 'Which diagram is right?',
@@ -3355,7 +3354,7 @@ check('a question carrying non-markdown context kinds normalises and renders the
 
 check('a question whose OPTIONS carry a rendered stage (choose-between-rendered-variants) ALSO renders full width when it has unrelated context too', () => {
   const board = createBoard({
-    title: 'Stage in options, plain context',
+    title: 'Stage in options, plain context: ready to build',
     blocks: [{
       kind: 'question',
       prompt: 'Which mock is right?',
@@ -3374,7 +3373,7 @@ check('a question whose OPTIONS carry a rendered stage (choose-between-rendered-
 
 check('a question with no rendered stage in its options or context keeps the .question-context panel and its two columns', () => {
   const board = createBoard({
-    title: 'No stage anywhere',
+    title: 'No stage anywhere: ready to build',
     blocks: [{
       kind: 'question',
       prompt: 'Ship it?',
@@ -3396,7 +3395,7 @@ check('a question with no rendered stage in its options or context keeps the .qu
 
 check('a stage nested inside a compare side, inside a question\'s context, also counts as a rendered stage (blockCarriesStage recurses into compare)', () => {
   const board = createBoard({
-    title: 'Stage inside compare inside context',
+    title: 'Stage inside compare inside context: ready to build',
     blocks: [{
       kind: 'question',
       prompt: 'Before or after?',
@@ -3418,7 +3417,7 @@ check('a stage nested inside a compare side, inside a question\'s context, also 
 
 check('a stage-carrying question\'s context renders no card, no border-carrying wrapper and no kicker -- only prose, between the prompt and the options', () => {
   const board = createBoard({
-    title: 'No card, no kicker',
+    title: 'No card, no kicker: ready to build',
     blocks: [{
       kind: 'question',
       prompt: 'Read this note, then pick.',
@@ -3462,7 +3461,7 @@ check('a code block in a stage-carrying question\'s context renders through the 
   // "renderCodeLines is not defined" -- unreachable from every other fixture in
   // the suite, because a code context item only reaches it alongside a stage.
   const board = createBoard({
-    title: 'Code beside a stage',
+    title: 'Code beside a stage: ready to build',
     blocks: [{
       kind: 'question',
       prompt: 'Does the mock match the snippet?',
@@ -3516,7 +3515,7 @@ const questionSection = markup => {
 
 check('several markdown context items render as ONE panel -- no per-item card, no kind label, in posted order', () => {
   const board = createBoard({
-    title: 'Three notes',
+    title: 'Three notes: ready to build',
     blocks: [{
       kind: 'question',
       prompt: 'Ship it?',
@@ -3546,7 +3545,7 @@ check('several markdown context items render as ONE panel -- no per-item card, n
 
 check('AC 2: markdown and a mermaid diagram render in that same one panel, and the diagram keeps its comment control', () => {
   const board = createBoard({
-    title: 'Note and diagram',
+    title: 'Note and diagram: ready to build',
     blocks: [{
       kind: 'question',
       prompt: 'Does the flow match the note?',
@@ -3586,11 +3585,11 @@ check('a mock-carrying question renders its context THE SAME WAY, full width und
     { kind: 'mermaid', text: 'flowchart LR\n  A --> B' },
   ]);
   const ordinary = createBoard({
-    title: 'Ordinary',
+    title: 'Ordinary: ready to build',
     blocks: [{ kind: 'question', prompt: 'Ship it?', widget: 'single', options: [{ label: 'Yes' }, { label: 'No' }], context: context() }],
   });
   const mockCarrying = createBoard({
-    title: 'Mock-carrying',
+    title: 'Mock-carrying: ready to build',
     blocks: [{
       kind: 'question',
       prompt: 'Ship it?',
@@ -3629,7 +3628,7 @@ check('a mock-carrying question renders its context THE SAME WAY, full width und
 
 check('a question may carry an explainer -- prompt and explainer take the card\'s full head row, options and context panel sit under them', () => {
   const board = createBoard({
-    title: 'With an explainer',
+    title: 'With an explainer: ready to build',
     blocks: [{
       kind: 'question',
       prompt: 'Which wave carries these?',
@@ -3773,7 +3772,7 @@ function foldMarks(item) {
 }
 
 const questionWith = (context, extra = {}) => createBoard({
-  title: 'Fold',
+  title: 'Fold: ready to build',
   blocks: [{ kind: 'question', prompt: 'Ship it?', widget: 'single', options: [{ label: 'Yes' }, { label: 'No' }], context, ...extra }],
 });
 
@@ -3834,7 +3833,7 @@ check('the fold\'s trigger is a SOURCE count, and both halves fire on their own 
 
 check('prose folds the same way in the stage-carrying shape -- the fold rides on the item, so it does not care which wrapper the panel took', () => {
   const board = createBoard({
-    title: 'Fold beside a mock',
+    title: 'Fold beside a mock: ready to build',
     blocks: [{
       kind: 'question',
       prompt: 'Which one?',
@@ -4067,15 +4066,16 @@ check('mode detection is synchronous, from the document\'s own protocol -- never
   // downloadMock's read of the board's own diagram library beside the page,
   // under the name the mock's stage carries (src/round-export.mjs's
   // stageOwnSource takes no name of any other shape), written into a saved
-  // mock that draws a diagram, and refreshRoundTrack's read of the linked work's
-  // track bar alone, on each missions event. Any ninth is a
+  // mock that draws a diagram, and makeOutline's read of the outline alone
+  // (src/outline.mjs), on each change to a board it lists. Any ninth is a
   // network call nobody has justified -- in particular, mode detection must
   // never become a probe to the daemon.
   const fetchCalls = [...ui.matchAll(/fetch\(([^)]*)/g)].map(m => m[1]);
   assert.equal(fetchCalls.length, 8, `expected exactly the two submit fetches, the three reads of the board, the attended report, the activity report and the diagram library's read, found ${fetchCalls.length}`);
   const submitCalls = fetchCalls.filter(c => c.includes('/submit'));
   assert.equal(submitCalls.length, 2, 'both submitBoard and submitPageRound must post to /submit');
-  assert.equal(fetchCalls.filter(c => c.includes("'/b/'")).length, 3, 'three fetches must read the board page: the resync, the held-stage fill and the track bar');
+  assert.equal(fetchCalls.filter(c => c.includes("'/b/'")).length, 2, 'two fetches must read the board page: the resync and the held-stage fill');
+  assert.ok(fetchCalls.some(c => c === 'opts.url'), 'one fetch must read the outline');
   assert.ok(fetchCalls.some(c => c.includes('/attended')), 'one fetch must be the attended report');
   assert.ok(fetchCalls.some(c => c.includes('/activity')), 'one fetch must be the activity report');
   assert.ok(fetchCalls.some(c => c === 'own.engine'), 'one fetch must read the diagram library, by the name the mock\'s stage carries');
@@ -4087,7 +4087,7 @@ check('mode detection is synchronous, from the document\'s own protocol -- never
   assert.match(namedFunctionBody(ui, 'reportAttended'), /if \(readonly \|\| !attendedWatcherId\) return;/);
   assert.match(namedFunctionBody(ui, 'reportActivity'), /^\s*if \(readonly\) return;/);
   assert.match(namedFunctionBody(ui, 'downloadMock'), /^\s*if \(readonly\) return;/);
-  assert.match(namedFunctionBody(ui, 'refreshRoundTrack'), /^\s*if \(readonly\) return;/);
+  assert.match(ui, /url: readonly \? null : /, 'and the outline is given no address to read in an archive');
 });
 
 check('every ui.mjs listener that mutates answer/comment state or submits guards on readonly', () => {
@@ -4098,10 +4098,13 @@ check('every ui.mjs listener that mutates answer/comment state or submits guards
   // the listeners that reach it must still be as inert in readonly as the ones
   // that write selections/notes/deferred directly.
   const mutators = bodies.filter(b => /selections\[|notes\[|deferred\[|pendingComments\.push|fetch\(|submitBoard\(|pressWayOut\(|settleRank\(|moveRankRow\(/.test(b));
-  assert.ok(mutators.length >= 10, `expected at least 10 mutating/submitting listeners, found ${mutators.length}`);
+  assert.ok(mutators.length >= 9, `expected at least 9 mutating/submitting listeners, found ${mutators.length}`);
   for (const b of mutators) {
     assert.ok(/\breadonly\b/.test(b), `listener mutates state without checking readonly:\n${b}`);
   }
+  // A pick is made by an option's own press and by full size's, so it guards in the one
+  // function both call.
+  for (const pick of ['selectSingle', 'toggleMulti', 'selectVariant']) assert.match(namedFunctionBody(ui, pick), /^\s*if \(readonly \|\| commentMode/);
   // ...and the shared submit path guards on its own account too, so a future
   // caller that forgets can't post from a read-only page.
   const submitBody = namedFunctionBody(ui, 'submitBoard');
@@ -6023,7 +6026,7 @@ check('choose-between-rendered-variants: a duplicate id across two options\' blo
 
 check('choose-between-rendered-variants: renders each option\'s nested block through the real renderBlock dispatch, inside a selectable div (not a button)', () => {
   const board = createBoard({
-    title: 'variants',
+    title: 'variants: ready to build',
     blocks: [{
       kind: 'question',
       prompt: 'Which mockup?',
@@ -6059,7 +6062,7 @@ check('choose-between-rendered-variants: renders each option\'s nested block thr
 
 check('choose-between-rendered-variants: an html-kind option carries the full-width modifier class, a non-html option does not (ablation: delete the stageModifier line in renderVariantOption and the first assertion fails)', () => {
   const board = createBoard({
-    title: 'variants',
+    title: 'variants: ready to build',
     blocks: [{
       kind: 'question',
       prompt: 'Which mockup?',
@@ -6139,7 +6142,7 @@ check('choose-between-rendered-variants: a mock the cap CLIPS scrolls under the 
   // reach is the whole decision path -- clipped or not, which end the reader is
   // at, the shape of the message, and that the real stage script acts on it.
   const board = createBoard({
-    title: 'variants',
+    title: 'variants: ready to build',
     blocks: [{
       kind: 'question', prompt: 'Which?', widget: 'choose-between-rendered-variants',
       options: [
@@ -6221,7 +6224,7 @@ check('choose-between-rendered-variants: a stage cannot hold the wheel hostage -
   // here reaches the whole decision path; that the release is visible on
   // screen is the demo board's half (QUIRKS.md "The DOM stand-in's ceilings").
   const board = createBoard({
-    title: 'hostile',
+    title: 'hostile: ready to build',
     blocks: [{
       kind: 'question', prompt: 'Which?', widget: 'choose-between-rendered-variants',
       options: [
@@ -6281,7 +6284,7 @@ check('choose-between-rendered-variants: a stage cannot hold the wheel hostage -
 
 check('choose-between-rendered-variants: an option with no block falls back to "no content", the same fallback a contentless compare side shows', () => {
   const board = createBoard({
-    title: 'variants',
+    title: 'variants: ready to build',
     blocks: [{ kind: 'question', prompt: 'Which?', widget: 'choose-between-rendered-variants', options: [{ label: 'Empty' }] }],
   });
   const markup = renderedMarkup(renderBoardPage(board));
@@ -6393,7 +6396,7 @@ function loadVariantBoard(board, protocol = 'http:') {
 
 check('choose-between-rendered-variants: clicking a card selects it and deselects its sibling (ablation: this must fail if selectVariant is never wired to \'.choice-variant\')', () => {
   const board = createBoard({
-    title: 'variants',
+    title: 'variants: ready to build',
     blocks: [{
       kind: 'question', prompt: 'Which?', widget: 'choose-between-rendered-variants',
       options: [
@@ -6415,7 +6418,7 @@ check('choose-between-rendered-variants: clicking a card selects it and deselect
 
 check('choose-between-rendered-variants: an open round\'s card is a role=button tab stop, Tab passes over it, and Enter or Space selects it -- the keyboard-operable half of a container that cannot be a real <button>', () => {
   const board = createBoard({
-    title: 'variants',
+    title: 'variants: ready to build',
     blocks: [{
       kind: 'question', prompt: 'Which?', widget: 'choose-between-rendered-variants',
       options: [
@@ -6439,7 +6442,7 @@ check('choose-between-rendered-variants: an open round\'s card is a role=button 
 
 check('choose-between-rendered-variants: a click on the option\'s own comment button opens the comment form and does NOT select the card', () => {
   const board = createBoard({
-    title: 'variants',
+    title: 'variants: ready to build',
     blocks: [{
       kind: 'question', prompt: 'Which?', widget: 'choose-between-rendered-variants',
       // An html option, not a markdown one: ADR.md entry 28 leaves a markdown
@@ -6460,7 +6463,7 @@ check('choose-between-rendered-variants: a click on the option\'s own comment bu
 
 check('choose-between-rendered-variants: a click on an option\'s Details fold selects nothing', () => {
   const board = createBoard({
-    title: 'variants',
+    title: 'variants: ready to build',
     blocks: [{
       kind: 'question', prompt: 'Which?', widget: 'choose-between-rendered-variants',
       options: [
@@ -6479,7 +6482,7 @@ check('choose-between-rendered-variants: a click on an option\'s Details fold se
 
 check('choose-between-rendered-variants: a historical (sent) round\'s card is served selected with its own content, stays selected, and ignores a click', () => {
   const board = createBoard({
-    title: 'variants',
+    title: 'variants: ready to build',
     blocks: [{
       kind: 'question', prompt: 'Which?', widget: 'choose-between-rendered-variants',
       options: [
@@ -7161,12 +7164,12 @@ check('removePendingComment with an id that matches nothing queued is a no-op', 
 // now feeds through the attended report (below) instead of raising its own.
 // The title used to carry a "(n) " prefix; it lost it for good -- a numeral
 // already sitting in the tab mark makes that case weaker, not stronger, so
-// document.title stays untouched even though the mark itself counts again.
+// document.title names the round on screen (test/check-outline.mjs) and nothing else.
 
-check('the client script never assigns document.title, so the tab title carries no pending count', () => {
+check('the client script assigns document.title the page\'s name alone, so the tab title carries no pending count', () => {
   // The count lives in the tab mark alone (the favicon checks below); a title
-  // prefix would need this assignment, on any path.
-  assert.ok(!/document\.title\s*=/.test(ui), 'nothing may assign document.title any more -- the tab stops counting');
+  // prefix would need another assignment, on any path.
+  assert.deepEqual(ui.match(/document\.title\s*=.*/g), ["document.title = name || 'board';"]);
 });
 
 check('markPendingRound: an awaited round marks the tab; a non-awaited one (including a legacy-shaped round with no awaited key) does not', () => {
@@ -7367,7 +7370,7 @@ check('every page carries the same inline mark, and unbadging has something to r
 
   const board = renderBoardPage(createBoard({ title: 'Fav', blocks: [{ kind: 'markdown', text: '# A' }] }));
   assert.ok(board.includes(faviconLink), 'the board page must carry the mark');
-  assert.ok(renderIndexPage({ threads: [] }).includes(faviconLink), 'the index must carry the mark');
+  assert.ok(renderIndexPage().includes(faviconLink), 'the index must carry the mark');
   assert.ok(renderRefusalPage().includes(faviconLink), 'the refusal page must carry the mark');
 });
 
@@ -7389,7 +7392,7 @@ check('the tab mark and the in-page mark are one drawing', () => {
     'the mark replaced a labelled arrow -- losing the label would leave a screen reader an unnamed link');
 
   // The home views' top bar holds the board head's own home control, at its size.
-  const index = renderIndexPage({ threads: [] });
+  const index = renderIndexPage();
   const barHome = index.match(/<a class="back-to-index" href="\/"[^>]*>(.*?)<\/a>/s);
   assert.ok(barHome && barHome[1].includes(shapes), 'the top bar mark must be the same drawing');
   assert.match(barHome[1], /width="30" height="30"/, 'the top bar mark is the board head mark, at the same 30px');
@@ -7566,18 +7569,23 @@ function stripJsComments(src) {
 }
 
 check('every class the stylesheet rules on is a class something actually emits', () => {
-  const emitters = ['src/render.mjs', 'src/ui.mjs', 'src/indexpage.mjs', 'src/markdown.mjs', 'src/theme.mjs', 'src/pomodoro-widget.mjs', 'src/track-bar.mjs', 'src/mission-facts.mjs', 'src/trackpage.mjs', 'src/flow.mjs']
+  const emitters = ['src/render.mjs', 'src/copy.mjs', 'src/ui.mjs', 'src/indexpage.mjs', 'src/boards-list.mjs', 'src/topbar.mjs', 'src/markdown.mjs', 'src/theme.mjs', 'src/pomodoro-widget.mjs', 'src/track-bar.mjs', 'src/mission-facts.mjs', 'src/front-page.mjs', 'src/flow.mjs', 'src/outline.mjs', 'src/show.mjs', 'src/full-size.mjs', 'src/question-page.mjs']
     .map(f => stripJsComments(readFileSync(path.join(repoRoot, f), 'utf8'))).join('\n');
   const ruled = new Set();
   for (const m of styles.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/\.([a-zA-Z][\w-]*)/g)) ruled.add(m[1]);
-  const orphans = [...ruled].filter(c => !emitters.includes(c));
+  // The diagram engine's own, on the graphs it draws.
+  const engine = ['nodeLabel', 'flowchart-link', 'edgePaths'];
+  const drawn = readFileSync(path.join(repoRoot, 'src/vendor/mermaid/mermaid.min.js'), 'utf8');
+  assert.deepEqual(engine.filter(c => !drawn.includes(c)), [], 'classes the engine no longer draws');
+  const orphans = [...ruled].filter(c => !emitters.includes(c) && !engine.includes(c));
   assert.deepEqual(orphans, [], `src/styles.mjs rules on classes nothing emits: ${orphans.join(', ')}`);
 });
 
-// --- indexpage.mjs: the thread index's own render path ----------------
-// buildThreadIndex, renderIndexPage and folderName, plus roundCount and threadRow
-// (neither exported -- exercised only through renderIndexPage's output, same as every
-// other unexported render helper in this file).
+// --- boards-list.mjs: the line of a board outside any mission ----------------
+// A mission's line and the search are test/check-boards-list.mjs's.
+
+const boardLines = boards => boardsLines({ summaries: boards });
+const listHtml = lines => renderBoardsList({ lines });
 
 function extractThreadItem(html, boardId) {
   // The href tolerates a trailing fragment: a live row links to
@@ -7614,43 +7622,23 @@ check('folderName: the last path segment only, and null for no cwd', () => {
 });
 
 check('the rounds-left badge counts open rounds that still ask something, not question blocks -- correctly singular at one, plural at two', () => {
-  // Two board docs in one thread, the ordinary shape for a session that starts a
-  // second board without closing the first. boardA's single open round carries
-  // TWO question blocks; boardB's carries one. The count must read 2 -- one round
-  // apiece -- never 3, which is what a question-block count (the predecessor this
-  // replaces) would have read.
-  const dir = path.join(fixturesDir, 'indexpage-fixtures', 'rounds-left');
-  mkdirSync(dir, { recursive: true });
-  const boardA = createBoard({
+  const board = createBoard({
     title: 'first',
-    cwd: dir,
+    cwd: fixturesDir,
     blocks: [
       { kind: 'question', prompt: 'q1', widget: 'text' },
       { kind: 'question', prompt: 'q2', widget: 'text' },
     ],
   });
-  const boardB = createBoard({
-    title: 'second',
-    cwd: dir,
-    thread: boardA.thread,
-    blocks: [{ kind: 'question', prompt: 'q3', widget: 'text' }],
-  });
-  const [thread] = buildThreadIndex([boardA, boardB]);
-  assert.equal(thread.roundsLeft, 2, 'two open rounds that each ask something, regardless of how many question blocks either carries');
-  assert.notEqual(thread.roundsLeft, 3, 'setup sanity: must not be counting the three question BLOCKS');
+  addRound(board, { blocks: [{ kind: 'question', prompt: 'q3', widget: 'text' }] });
+  const [line] = boardLines([board]);
+  assert.equal(line.roundsLeft, 2, 'two open rounds, three questions');
+  assert.match(extractThreadItem(listHtml([line]), board.id), /2 rounds left/);
 
-  const item = extractThreadItem(renderIndexPage({ threads: [thread] }), thread.boardId);
-  assert.match(item, /2 rounds left/, 'plural at two');
-
-  // Settle boardB's round, leaving exactly one open round on the thread.
-  const qidB = boardB.blocks.find(b => b.kind === 'question').id;
-  boardB.answers = { [qidB]: { status: 'answered', choice: 'x', note: '' } };
-  boardB.rounds[0].status = 'sent';
-  const [oneLeft] = buildThreadIndex([boardA, boardB]);
+  board.rounds[1].status = 'sent';
+  const [oneLeft] = boardLines([board]);
   assert.equal(oneLeft.roundsLeft, 1);
-  const item2 = extractThreadItem(renderIndexPage({ threads: [oneLeft] }), oneLeft.boardId);
-  assert.match(item2, /1 round left/, 'correctly singular at one');
-  assert.doesNotMatch(item2, /1 rounds left/, 'never "1 rounds left"');
+  assert.match(extractThreadItem(listHtml([oneLeft]), board.id), /1 round left/);
 });
 
 check('an index row whose only round was sent -- its question answered, or left deferred -- counts zero and renders no badge element at all, not a zero-reading one', () => {
@@ -7664,9 +7652,9 @@ check('an index row whose only round was sent -- its question answered, or left 
     const qid = board.blocks[0].id;
     board.answers = { [qid]: { status, choice: status === 'answered' ? 'x' : null, note: '' } };
     board.rounds[0].status = 'sent';
-    const [thread] = buildThreadIndex([board]);
+    const [thread] = boardLines([board]);
     assert.equal(thread.roundsLeft, 0, `${status}: a question inside a SENT round is not an open round`);
-    const item = extractThreadItem(renderIndexPage({ threads: [thread] }), board.id);
+    const item = extractThreadItem(listHtml([thread]), board.id);
     assert.doesNotMatch(item, /rounds-left-badge/, `${status}: no badge element at all, zero-reading or otherwise`);
     assert.doesNotMatch(item, /\brounds? left\b/, `${status}: no leftover badge text either`);
     assert.doesNotMatch(item, /class="thread-status"/, `${status}: no empty status wrapper left in its place`);
@@ -7687,10 +7675,10 @@ check('a round that asks nothing contributes nothing to the count, and the badge
     blocks: [{ kind: 'markdown', text: 'see ~/Documents/renders/doc.html' }],
   });
   assert.equal(pointer.rounds[0].status, 'open', 'the round really is open -- nothing submitted it');
-  const [pointerThread] = buildThreadIndex([pointer]);
+  const [pointerThread] = boardLines([pointer]);
   assert.equal(pointerThread.live, false, 'but nobody owes it anything, so it is not live');
   assert.equal(pointerThread.roundsLeft, 0);
-  const pointerItem = extractThreadItem(renderIndexPage({ threads: [pointerThread] }), pointer.id);
+  const pointerItem = extractThreadItem(listHtml([pointerThread]), pointer.id);
   assert.doesNotMatch(pointerItem, /live-dot/);
   assert.doesNotMatch(pointerItem, /rounds-left-badge/, 'badge and live dot must agree: neither renders here');
 
@@ -7700,10 +7688,10 @@ check('a round that asks nothing contributes nothing to the count, and the badge
     cwd: dir,
     blocks: [{ kind: 'question', prompt: 'which one?', widget: 'text' }],
   });
-  const [askingThread] = buildThreadIndex([asking]);
+  const [askingThread] = boardLines([asking]);
   assert.equal(askingThread.live, true, 'an unanswered question is exactly what the dot is for');
   assert.equal(askingThread.roundsLeft, 1);
-  const askingItem = extractThreadItem(renderIndexPage({ threads: [askingThread] }), asking.id);
+  const askingItem = extractThreadItem(listHtml([askingThread]), asking.id);
   assert.match(askingItem, /live-dot/);
   assert.match(askingItem, /1 round left/, 'badge and live dot must agree: both render here');
 
@@ -7718,7 +7706,7 @@ check('a round that asks nothing contributes nothing to the count, and the badge
   closed.answers = { [qid]: { status: 'answered', choice: 'yes', note: '' } };
   closed.rounds[0].status = 'sent';
   addRound(closed, { title: 'wrap-up', blocks: [{ kind: 'markdown', text: 'here is the summary' }] });
-  const [closedThread] = buildThreadIndex([closed]);
+  const [closedThread] = boardLines([closed]);
   assert.equal(closedThread.live, false, 'a closing summary must not re-arm the dot on a finished thread');
   assert.equal(closedThread.roundsLeft, 0, 'the wrap-up round asks nothing, so it must not re-arm the badge either');
 });
@@ -7730,19 +7718,19 @@ check('an awaited page board (posted with wait: true) counts toward the badge an
 
   const awaitedPage = createBoard({ title: 'awaited page', cwd: dir, blocks: [{ kind: 'html', html }], wait: true });
   assert.equal(awaitedPage.rounds[0].awaited, true, 'setup sanity: wait: true must mint awaited: true');
-  const [awaitedThread] = buildThreadIndex([awaitedPage]);
+  const [awaitedThread] = boardLines([awaitedPage]);
   assert.equal(awaitedThread.live, true, 'an open awaited page round is a trip the reviewer still owes -- ADR.md entry 45');
   assert.equal(awaitedThread.roundsLeft, 1);
-  const awaitedItem = extractThreadItem(renderIndexPage({ threads: [awaitedThread] }), awaitedPage.id);
+  const awaitedItem = extractThreadItem(listHtml([awaitedThread]), awaitedPage.id);
   assert.match(awaitedItem, /live-dot/);
   assert.match(awaitedItem, /1 round left/);
 
   const plainPage = createBoard({ title: 'plain page', cwd: dir, blocks: [{ kind: 'html', html }] });
   assert.equal(plainPage.rounds[0].awaited, false, 'setup sanity: no wait must mint awaited: false');
-  const [plainThread] = buildThreadIndex([plainPage]);
+  const [plainThread] = boardLines([plainPage]);
   assert.equal(plainThread.live, false, 'a fire-and-forget page board (no wait) asks nothing and hears nothing back');
   assert.equal(plainThread.roundsLeft, 0);
-  const plainItem = extractThreadItem(renderIndexPage({ threads: [plainThread] }), plainPage.id);
+  const plainItem = extractThreadItem(listHtml([plainThread]), plainPage.id);
   assert.doesNotMatch(plainItem, /live-dot/);
   assert.doesNotMatch(plainItem, /rounds-left-badge/);
 });
@@ -7750,7 +7738,7 @@ check('an awaited page board (posted with wait: true) counts toward the badge an
 check('AC 9: a legacy round with no `awaited` key at all still counts when it carries a question (the pre-ticket-01 shape), and still does not when it carries neither a question nor an explicit wait', () => {
   // The trap this ticket names explicitly: a board persisted before ADR.md entry
   // 45 landed carries NEITHER `awaited` NOR `awaitDeadline` on any of its round
-  // records -- `undefined`, not `false`. openAwaitedRounds (src/indexpage.mjs)
+  // records -- `undefined`, not `false`. boardLine (src/boards-list.mjs)
   // must read such a board through roundIsAwaited's (src/badge.mjs) legacy
   // fallback -- the OLD shape-based inference -- rather than a bare `r.awaited`
   // read, or every one of a legacy board's open question rounds would silently
@@ -7763,14 +7751,14 @@ check('AC 9: a legacy round with no `awaited` key at all still counts when it ca
   delete legacyAsking.rounds[0].awaited;
   delete legacyAsking.rounds[0].awaitDeadline;
   assert.ok(!('awaited' in legacyAsking.rounds[0]), 'setup sanity: the key must be genuinely absent, not merely undefined-valued');
-  const [legacyAskingThread] = buildThreadIndex([legacyAsking]);
+  const [legacyAskingThread] = boardLines([legacyAsking]);
   assert.equal(legacyAskingThread.live, true, 'a legacy round carrying a question block must still count -- the regression this ticket must not introduce');
   assert.equal(legacyAskingThread.roundsLeft, 1);
 
   const legacyPage = createBoard({ title: 'legacy page', cwd: dir, blocks: [{ kind: 'html', html: '<div class="mock"><button>Send</button></div>' }] });
   delete legacyPage.rounds[0].awaited;
   delete legacyPage.rounds[0].awaitDeadline;
-  const [legacyPageThread] = buildThreadIndex([legacyPage]);
+  const [legacyPageThread] = boardLines([legacyPage]);
   assert.equal(legacyPageThread.live, false, 'a legacy page round with no question block reads not-awaited under the same old inference, so it must not count either');
   assert.equal(legacyPageThread.roundsLeft, 0);
 });
@@ -7779,8 +7767,8 @@ check('an index row headlines the board title; the project is shown as a folder 
   const sub = path.join(fixturesDir, 'indexpage-fixtures', 'sub', 'dir');
   mkdirSync(sub, { recursive: true });
   const board = createBoard({ title: 'Ship the new lens', cwd: sub });
-  const threads = buildThreadIndex([board]);
-  const html = renderIndexPage({ threads });
+  const threads = boardLines([board]);
+  const html = listHtml(threads);
   const item = extractThreadItem(html, board.id);
   assert.match(item, headlineRe('Ship the new lens'), 'the headline is the title');
   assert.doesNotMatch(item, /thread-title[^>]*>[^<]*\/[^<]*</, 'the headline element must not carry the full path');
@@ -7792,8 +7780,8 @@ check('a board with no title falls back to the folder name as the headline, and 
   const dir = path.join(fixturesDir, 'indexpage-fixtures', 'widgets');
   mkdirSync(dir, { recursive: true });
   const board = createBoard({ title: '', cwd: dir });
-  const threads = buildThreadIndex([board]);
-  const html = renderIndexPage({ threads });
+  const threads = boardLines([board]);
+  const html = listHtml(threads);
   const item = extractThreadItem(html, board.id);
   assert.match(item, headlineRe('widgets'), 'headline falls back to the folder basename');
   assert.doesNotMatch(item, /<div class="thread-path"/, 'no second line repeating what the headline already says');
@@ -7801,8 +7789,8 @@ check('a board with no title falls back to the folder name as the headline, and 
 
 check('a board with neither a title nor a cwd still produces exactly one headline', () => {
   const board = createBoard({ title: '', cwd: null });
-  const threads = buildThreadIndex([board]);
-  const html = renderIndexPage({ threads });
+  const threads = boardLines([board]);
+  const html = listHtml(threads);
   const item = extractThreadItem(html, board.id);
   const headlineCount = (item.match(/<div class="thread-title"/g) || []).length;
   assert.equal(headlineCount, 1, 'exactly one headline element, never zero or two');
@@ -7816,9 +7804,9 @@ check('three threads sharing one cwd render as three visibly distinct rows -- ti
   mkdirSync(titledDir, { recursive: true });
   const titles = ['Pick a database', 'Pick a queue', 'Pick a cache'];
   const titled = titles.map(title => createBoard({ title, cwd: titledDir }));
-  const titledThreads = buildThreadIndex(titled);
+  const titledThreads = boardLines(titled);
   assert.equal(titledThreads.length, 3, 'three distinct titled threads, not collapsed by the shared cwd');
-  const titledHtml = renderIndexPage({ threads: titledThreads });
+  const titledHtml = listHtml(titledThreads);
   const titledItems = titled.map(b => extractThreadItem(titledHtml, b.id));
   // On VISIBLE text, not raw markup: href and data-thread-id differ by board id
   // on every row regardless of anything a reviewer can see, so comparing raw
@@ -7834,9 +7822,9 @@ check('three threads sharing one cwd render as three visibly distinct rows -- ti
   const dir = path.join(fixturesDir, 'indexpage-fixtures', 'shared-untitled');
   mkdirSync(dir, { recursive: true });
   const boards = [0, 1, 2].map(() => createBoard({ title: '', cwd: dir }));
-  const threads = buildThreadIndex(boards);
+  const threads = boardLines(boards);
   assert.equal(threads.length, 3, 'three distinct threads, not collapsed by the shared cwd');
-  const html = renderIndexPage({ threads });
+  const html = listHtml(threads);
   const items = boards.map(b => extractThreadItem(html, b.id));
   items.forEach(item => assert.match(item, headlineRe('shared-untitled'), 'headline collides on the folder name, as expected'));
   items.forEach(item => assert.doesNotMatch(item, /<div class="thread-path"/, 'and the path line is suppressed, as expected -- neither is left to distinguish them'));
@@ -7847,38 +7835,10 @@ check('three threads sharing one cwd render as three visibly distinct rows -- ti
 
 check('every row shows its thread id, unconditionally, not just when a collision makes it necessary', () => {
   const board = createBoard({ title: 'Has a title, has a cwd', cwd: fixturesDir });
-  const threads = buildThreadIndex([board]);
-  const html = renderIndexPage({ threads });
+  const threads = boardLines([board]);
+  const html = listHtml(threads);
   const item = extractThreadItem(html, board.id);
   assert.ok(visibleText(item).includes(board.thread), 'the thread id must be visible text on every row, unconditionally -- not only in an attribute nobody reads');
-});
-
-check('buildThreadIndex uses the PRIMARY board\'s own round count for a multi-doc thread, never a cross-board sum', () => {
-  // A thread's row links to primary.id, one specific board doc -- so its round
-  // count has to describe THAT board, or it contradicts the page the row opens.
-  // A prior version summed roundCount across the whole group, which could show a
-  // round number that exists on neither board behind the thread.
-  const dir = path.join(fixturesDir, 'indexpage-fixtures', 'multiboard');
-  mkdirSync(dir, { recursive: true });
-  const b1 = createBoard({ title: 'first doc', cwd: dir, thread: 'th_indexpage_shared' });
-  addRound(b1, {});
-  addRound(b1, {}); // b1: 3 rounds
-  const b2 = createBoard({ title: 'second doc', cwd: dir, thread: 'th_indexpage_shared' });
-  addRound(b2, {}); // b2: 2 rounds
-  // Neither board is live, so the primary is the most recently updated one. Stamped
-  // explicitly: two boards minted in the same millisecond tie, and the primary would
-  // then be whichever the sort happened to keep first.
-  b1.updatedAt = '2026-08-02T00:00:00.000Z';
-  b2.updatedAt = '2026-08-01T00:00:00.000Z';
-  const threads = buildThreadIndex([b1, b2]);
-  assert.equal(threads.length, 1, 'one thread, even with two board docs behind it');
-  assert.equal(threads[0].boardCount, 2);
-  assert.equal(threads[0].boardId, b1.id, 'setup sanity: the newer board is the one the row links to');
-  assert.equal(threads[0].rounds, 3, 'the row must describe the board it actually links to (3 rounds), not the group');
-  const html = renderIndexPage({ threads });
-  const item = extractThreadItem(html, threads[0].boardId);
-  assert.match(item, /\b3 rounds\b/, 'worded as a count ("N rounds"), matching the linked board');
-  assert.doesNotMatch(item, /\b5 rounds?\b/, 'never the cross-board sum -- 5 is a round count that exists on neither board');
 });
 
 check('the round segment reads as a count, not an ordinal, is pluralized correctly, and is suppressed entirely for a board with no rounds key at all', () => {
@@ -7893,8 +7853,8 @@ check('the round segment reads as a count, not an ordinal, is pluralized correct
   // No `rounds` key at all, not an empty array: the round count and the open-round
   // count both fall back through `board.rounds || []`, and must read zero, not throw.
   delete noRounds.rounds;
-  const threads = buildThreadIndex([oneRound, twoRounds, noRounds]);
-  const html = renderIndexPage({ threads });
+  const threads = boardLines([oneRound, twoRounds, noRounds]);
+  const html = listHtml(threads);
   const oneItem = extractThreadItem(html, oneRound.id);
   const twoItem = extractThreadItem(html, twoRounds.id);
   const zeroItem = extractThreadItem(html, noRounds.id);
@@ -7905,37 +7865,10 @@ check('the round segment reads as a count, not an ordinal, is pluralized correct
   assert.doesNotMatch(zeroItem, /\b0 rounds?\b/, 'the segment is suppressed, not shown as "0 rounds", for a board with no rounds at all');
 });
 
-check('the Boards list groups its rows: Waiting on you first, then Earlier, each header with its count, an empty group left out, the filter applied inside both', () => {
-  const dir = path.join(fixturesDir, 'indexpage-fixtures', 'groups');
-  mkdirSync(dir, { recursive: true });
-  const asking = ['Pick a vendor', 'Pick a region'].map(title => createBoard({ title, cwd: dir, blocks: [{ kind: 'question', prompt: 'which?', widget: 'text' }] }));
-  const settled = ['Vendor notes', 'Release notes', 'Region notes'].map(title => createBoard({ title, cwd: dir, blocks: [{ kind: 'markdown', text: 'fyi' }] }));
-  const threads = buildThreadIndex([...settled, ...asking]);
-  const groups = html => parseHTML(html).querySelectorAll('div.thread-group').map(g => {
-    const head = g.querySelector('h2.thread-group-head');
-    const count = head.querySelector('.thread-group-count').textContent;
-    return {
-      head: head.textContent.slice(0, -count.length).trim() + ' ' + count,
-      rows: g.querySelectorAll('div.thread-title').map(t => t.textContent),
-    };
-  });
-  const sorted = list => [...list].sort();
-
-  const all = groups(renderIndexPage({ threads }));
-  assert.deepEqual(all.map(g => g.head), ['Waiting on you 2', 'Earlier 3']);
-  assert.deepEqual(sorted(all[0].rows), ['Pick a region', 'Pick a vendor']);
-  assert.deepEqual(sorted(all[1].rows), ['Region notes', 'Release notes', 'Vendor notes']);
-
-  const both = groups(renderIndexPage({ threads, query: 'vendor' }));
-  assert.deepEqual(both, [{ head: 'Waiting on you 1', rows: ['Pick a vendor'] }, { head: 'Earlier 1', rows: ['Vendor notes'] }]);
-  assert.deepEqual(groups(renderIndexPage({ threads, query: 'notes' })).map(g => g.head), ['Earlier 3'], 'nothing waiting: no Waiting on you header');
-  assert.deepEqual(groups(renderIndexPage({ threads, query: 'pick' })).map(g => g.head), ['Waiting on you 2'], 'nothing earlier: no Earlier header');
-});
-
 check('the row\'s time element carries both a machine-readable datetime and the exact formatted value for hover', () => {
   const board = createBoard({ title: 'Time check', cwd: fixturesDir });
-  const threads = buildThreadIndex([board]);
-  const html = renderIndexPage({ threads });
+  const threads = boardLines([board]);
+  const html = listHtml(threads);
   const item = extractThreadItem(html, board.id);
   const m = item.match(/<time class="rel-time" datetime="([^"]*)" title="([^"]*)">([^<]*)<\/time>/);
   assert.ok(m, 'the row must render a .rel-time element carrying both datetime and title');
@@ -7960,8 +7893,8 @@ check('a live row opens the board AT the round still owed an answer; a settled r
   const settled = createBoard({ title: 'everything sent', cwd: fixturesDir });
   applySubmit(settled, { action: 'send', answers: [], comments: [] }, 1);
 
-  const threads = buildThreadIndex([live, settled]);
-  const html = renderIndexPage({ threads });
+  const threads = boardLines([live, settled]);
+  const html = listHtml(threads);
   assert.match(html, new RegExp(`href="/b/${live.id}#open-round"`), 'the live row must carry the fragment that takes the reviewer to the open round');
   assert.match(html, new RegExp(`href="/b/${settled.id}"`), 'a settled row keeps the bare href -- nothing is open, so there is nowhere to jump to');
 
@@ -7995,7 +7928,7 @@ check('renderIndexPage actually places indexScript on the page, inside a live <s
   // every other check in this file green: the relative-time feature could ship
   // entirely disconnected from the page that is supposed to carry it, and
   // nothing would say so. See QUIRKS.md.
-  const html = renderIndexPage({ threads: [] });
+  const html = renderIndexPage();
   const m = html.match(/<script type="module">([\s\S]*?)<\/script>/);
   assert.ok(m, 'the page must carry a <script type="module"> at all');
   assert.equal(m[1], indexScript, 'and its contents must be indexScript itself, not a stale or partial copy');
@@ -8429,13 +8362,14 @@ check('the refusal page names the recovery command and reveals nothing about the
   assert.ok(html.includes(recoveryCommand()), 'the one command that restores access must be on the page verbatim');
   assert.match(html, /not authorized/i);
   assert.match(html, /<meta http-equiv="Content-Security-Policy"/, 'it renders under the same locked-down policy as a board');
-  assert.doesNotMatch(html, /<script/i, 'and needs no script to say what it says');
+  const unscripted = html.replace(/<script>[\s\S]*?<\/script>/g, '');
+  assert.ok(unscripted.includes(`<pre><code>${recoveryCommand()}</code></pre>`), 'and needs no script to say what it says');
   // It is served for a missing board and an existing one alike, so it must say nothing
   // about either: a "board not found" here would leak existence to an id enumerator.
   assert.doesNotMatch(html, /board-data|boardId|b_[0-9a-f]/);
 
   assert.match(html, /@media \(prefers-color-scheme: light\)/,
-    'the refusal page must carry a light variant -- it has no stylesheet link and no script, so this media query is the only theme signal it can act on');
+    'the refusal page must carry a light variant -- it has no stylesheet link and no theme script, so this media query is the only theme signal it can act on');
   assert.match(html, /color-scheme: light/,
     'and must set color-scheme, or the scrollbar and any form chrome stay dark against a light page');
 });
@@ -8453,8 +8387,8 @@ check('the refusal page follows the theme, from the palettes rather than a hand-
   //
   // So the requirement asserted here is not "these values are right" but "no
   // value is written down here at all": src/render.mjs reads `palettes` at
-  // render time. Self-containment (no stylesheet link, no script, no network,
-  // so it renders under the same locked-down CSP a board does) rules out
+  // render time. Self-containment (no stylesheet link, no request its policy
+  // would allow) rules out
   // LINKING src/styles.mjs; it never ruled out reading the same data.
   //
   // Contrast the stage stylesheet, which keeps its literal for a reason that
@@ -8589,7 +8523,7 @@ const POMODORO_SETTINGS = { workMin: 25, breakMin: 5, longBreakMin: 15, longEver
 function loadIndexWithPomodoro({ hash = '' } = {}) {
   assert.ok(globalThis.fetch && globalThis.fetch.pomodoroStub,
     'setup failure: loadIndexWithPomodoro must run inside withPomodoroFetch -- initPomodoroWidget fetches while loading, so an unstubbed load sends a real request out of a pure check');
-  const document = parseHTML(renderIndexPage({ threads: [] }));
+  const document = parseHTML(renderIndexPage());
   const intervals = [];
   const fakeSetInterval = (fn, ms) => { intervals.push({ fn, ms }); return intervals.length; };
   const location = { hash, pathname: '/', search: '' };
@@ -8619,7 +8553,7 @@ function fetchPomodoroFn(intervals) {
 }
 
 check('pomodoro widget: the markup renders before themeToggle()\'s button, as an off role="switch" never hidden, with all eleven settings fields present and no retired sound field', () => {
-  const html = renderIndexPage({ threads: [] });
+  const html = renderIndexPage();
   assert.match(html, /<div class="pomodoro-widget" id="pomodoro-widget">/);
   assert.match(html, /<span class="pomodoro-status" id="pomodoro-status">/);
   // A switch with a readable state, never the old hidden Pause/Resume pill: it
@@ -8660,7 +8594,7 @@ check('pomodoro widget: the markup renders before themeToggle()\'s button, as an
 });
 
 check('pomodoro widget: Restart/Forward render as one segmented pill between the countdown and the switch -- real buttons, keyboard-reachable, named for a screen reader, always present', () => {
-  const html = renderIndexPage({ threads: [] });
+  const html = renderIndexPage();
   assert.match(html, /<span class="pomodoro-ctl-group">/, 'the pair must be one pill, not two independent controls');
   // Real <button>s, not a div/span wearing a click handler -- that is the whole
   // of what makes them keyboard-reachable with no extra tabindex plumbing (a
@@ -8685,7 +8619,7 @@ check('pomodoro widget: Restart/Forward render as one segmented pill between the
 });
 
 check('pomodoro widget: the three cue rows read Work / Short break / Long break under a hairline and a "Cues" caption, and the duration row beside them is relabeled to match', () => {
-  const html = renderIndexPage({ threads: [] });
+  const html = renderIndexPage();
   assert.match(html, /<hr class="pomodoro-settings-divider">/, 'the Cues section needs its own hairline -- no fold, no tab');
   assert.match(html, /<div class="pomodoro-settings-caption">Cues<\/div>/);
   // `<select name="x"` with no closing `>`, so an attribute added to the tag later
@@ -8714,7 +8648,7 @@ check('pomodoro widget: the three cue rows read Work / Short break / Long break 
 });
 
 check('pomodoro widget: each cue picker offers exactly cueNames() -- None plus the sounds this machine actually has -- and nothing else', () => {
-  const html = renderIndexPage({ threads: [] });
+  const html = renderIndexPage();
   const names = cueNames();
   for (const field of ['cueWork', 'cueBreak', 'cueLongBreak']) {
     const m = html.match(new RegExp(`<select name="${field}"[^>]*>([\\s\\S]*?)</select>`));
@@ -8729,7 +8663,7 @@ check('pomodoro widget: each cue picker offers exactly cueNames() -- None plus t
 });
 
 check('pomodoro widget: the settings control is an icon, and the icon carries a name', () => {
-  const html = renderIndexPage({ threads: [] });
+  const html = renderIndexPage();
   const summary = html.match(/<summary class="pomodoro-settings-summary"[^>]*>([\s\S]*?)<\/summary>/);
   assert.ok(summary, 'setup failure: no settings <summary> rendered');
   // "Settings", not "Pomodoro settings": the panel behind this cogwheel is the
@@ -9558,7 +9492,7 @@ await checkAsync('pomodoro widget: closing the panel by clicking away disarms a 
 // =================================================================================
 
 check('the settings panel carries its own captioned group for the menu bar, in the same hairline + caption idiom every other section uses', () => {
-  const html = renderIndexPage({ threads: [] });
+  const html = renderIndexPage();
   // One hairline per section boundary. The absolute count belongs to the panel's own
   // shape check below, which is what fails if a section is added or dropped; what
   // this line is about is that the menu bar
@@ -9723,7 +9657,7 @@ await checkAsync('pomodoro widget: a hashchange to any OTHER fragment leaves the
 // these two are about the surface that fires it.
 
 check('settings panel: reads as general settings -- five captioned sections in order, and the store control sits in its own', () => {
-  const html = renderIndexPage({ threads: [] });
+  const html = renderIndexPage();
   const captions = [...html.matchAll(/<div class="pomodoro-settings-caption">([^<]*)<\/div>/g)].map(m => m[1]);
   assert.deepEqual(captions, ['Pomodoro', 'Cues', 'Banners', 'Menu bar', 'Store'],
     'the panel must name every section it holds -- a panel where only Cues is captioned reads as the pomodoro\'s with an unlabelled top half');
@@ -10831,7 +10765,7 @@ check('ADR.md entry 117: diagram and reference failures are returned together', 
  * wherever a block sits. */
 function everyKindBoard() {
   const board = createBoard({
-    title: 'every kind',
+    title: 'every kind: ready to build',
     blocks: [
       { kind: 'markdown', text: '## Where the grill stands\n\nSettled: release steps run at merge.' },
       { kind: 'code', text: 'const x = 1;', lang: 'javascript' },
@@ -11019,6 +10953,11 @@ check('roundPostedBy refuses a round with no recorded poster for a post naming a
   assert.equal(roundOwnedBy(unposted, unposted.rounds[0], ref), true);
   const posted = createBoard({ title: 'Poster', blocks: [{ kind: 'markdown', text: 'x' }], session: ref });
   assert.equal(roundPostedBy(posted, posted.rounds[0], ref), true);
+});
+
+check('no rule asks the page itself what stands anywhere inside it, which has a browser style and lay the page out again at every label Mermaid measures', () => {
+  const asks = styles.match(/(?::root|\bhtml|\bbody)(?:\[[^\]]*\])*:has\((?!\s*>)[^{]*/g) || [];
+  assert.deepEqual(asks, [], 'say it on <body> (a class, an attribute) or ask its children alone (:has(> ...))');
 });
 
 await finish('pure');

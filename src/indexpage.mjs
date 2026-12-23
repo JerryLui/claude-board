@@ -1,28 +1,23 @@
-// The daemon root: a thread index plus archive search, as a view over the store.
-// See PROTOCOL.md "HTTP surface" for the routes, and DESIGN.md Decisions -> "A thread per
-// session, addressable from an index" and "Archived boards are searchable" for the why.
-//
-// A thread is `board.thread` (one MCP shim process, one Claude session). In the
-// common case a thread has exactly one board doc that accumulates rounds in place
-// (see DESIGN.md Decisions -> "A board is a session-scoped thread with rounds"); grouping by
-// `thread` rather than assuming a 1:1 board:thread mapping keeps this correct even
-// in the edge case where a caller reuses a thread id across board docs. Two threads
-// with the same `cwd` are still two separate rows here, each with its own rounds-left
-// count — the exact failure
-// of keying by project directory instead.
+// The home views' pages, Flow and Boards, and a mission's front page, under one top bar, with
+// their one client script. The Boards list itself is src/boards-list.mjs's. See PROTOCOL.md
+// "HTTP surface" for the routes.
 
-import path from 'node:path';
 import { faviconLink, markSvg } from './styles.mjs';
 import { STYLE_ASSET } from './assets.mjs';
 import { themeBootScript, themeToggle } from './theme.mjs';
+import { cameFromScript } from './came-from.mjs';
 import { BLANK_ICON, commentAndThemeItems, commentModeToggle, cornerMenu, cornerItem } from './render.mjs';
 import { trackDocWidth, wireCornerMenu, HOME_STORAGE_KEY } from './ui.mjs';
-import { roundIsAwaited } from './badge.mjs';
+import { copyText } from './copy.mjs';
 import { HANG_OUTCOMES } from './missions.mjs';
-import { makeTrackStops, trackStopsScript } from './track-bar.mjs';
+import { esc, trackStopsScript } from './track-bar.mjs';
 import { flowParts, flowScript } from './flow.mjs';
-import { makeMissionFacts, missionFactsScript } from './mission-facts.mjs';
-import { trackPageParts, trackPageScript } from './trackpage.mjs';
+import { oneAtATime } from './one-at-a-time.mjs';
+import { renderBoardsList } from './boards-list.mjs';
+import { missionFactsScript } from './mission-facts.mjs';
+import { activeCount, barNotices, barStats } from './topbar.mjs';
+import { frontPageBody, frontPageScript } from './front-page.mjs';
+import { OUTLINE_BUTTON, outlineBootScript, outlineShell } from './outline.mjs';
 // formatCountdown only -- src/pomodoro.mjs's document shape, HTTP surface and
 // clock are owned by other tickets and stay untouched here (this file consumes
 // the API, it does not extend it). Reused rather than reimplemented in
@@ -33,515 +28,13 @@ import { formatCountdown } from './pomodoro.mjs';
 import { pomodoroWidget, TOMATO_ICON, REST_ICON } from './pomodoro-widget.mjs';
 import { openSharedStream, STREAM_WORKER_URL } from './stream-worker.mjs';
 
-function escHtml(s) {
-  return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
-
-function escAttr(s) {
-  return escHtml(s).replace(/"/g, '&quot;');
-}
-
-/** The folder name a `cwd` shows as in the index: the last path segment only,
- * never the full path (that stays available on `title` hover). `null` when
- * the board has no project directory at all. */
-export function folderName(cwd) {
-  if (!cwd) return null;
-  return path.basename(cwd) || cwd;
-}
-
-/** A board's `updatedAt` as a sortable string, with anything non-string treated as
- * absent (i.e. oldest) rather than stringified. `String(undefined)` is "undefined",
- * which sorts above every ISO timestamp. */
-const stamp = b => (typeof b?.updatedAt === 'string' ? b.updatedAt : '');
-
-/** A board's rounds that are still open **and still awaited** — a trip back to the
- * board the reviewer genuinely owes (CONTEXT.md
- * "Awaited"/"Rounds left"). This is the one predicate both the index badge's count
- * and `isLiveBoard` below read, so the two can never disagree: a round nobody is
- * listening on has no gesture that could ever clear it (`POST
- * /api/board/:id/submit` is the only thing that marks a round `sent`, and a
- * reviewer submits by answering or, on an awaited page board, by sending
- * comments), so a skill that renders a document and posts a pointer to it —
- * `/explain`, `/visualize`, `/gamify` — without `wait` asks nothing and hears
- * nothing back by design, and must count as settled, not as a permanent false
- * alarm. A page board posted WITH `wait: true` (ADR.md entry 45) is exactly the
- * opposite of that: the call is genuinely blocked on it, so it counts too.
- *
- * `roundIsAwaited` (src/badge.mjs), not a bare `r.awaited` read: a round minted
- * before ADR.md entry 45 landed carries neither `awaited` nor `awaitDeadline` at
- * all (`undefined`, not `false`), and that helper is what falls back to the OLD
- * shape-based inference (a question block anywhere in the round, nested included
- * — a compare side, another question's `context`, an option's block) for exactly
- * those legacy rounds, so a board already on disk keeps counting toward the badge
- * and the tab mark exactly as it always did rather than silently dropping out the
- * moment this shipped. Shared with src/server.mjs's drainUndeliveredComments and
- * src/ui.mjs's markPendingRound (the tab mark and the arrival notification) —
- * one definition of "awaited", not three that could drift. */
-function openAwaitedRounds(board) {
-  return (board.rounds || []).filter(r => r.status === 'open' && roundIsAwaited(board, r));
-}
-
-/** A board is "live and waiting" while `openAwaitedRounds` finds at least one round —
- * derived from that same predicate, never a second test of its own, so this and the
- * index badge's count are structurally incapable of disagreeing.
- *
- * Deliberately NOT a "visited" flag. Tracking whether someone had opened the page needs
- * per-reader state the store does not have, and a GET that writes; nothing is owed here
- * regardless of whether anyone looked, so the honest signal is the question, not the
- * visit. */
-function isLiveBoard(board) {
-  return openAwaitedRounds(board).length > 0;
-}
-
-/** How many rounds one board doc has reached. */
-function roundCount(board) {
-  return (board.rounds || []).length;
-}
-
-/** Group every board in the store by `board.thread` into one index row per thread.
- * Each session's board(s) stay isolated from every other session's, including one
- * with the exact same `cwd` — no cross-thread aggregation of rounds-left counts or
- * "which board is live" happens across threads, only within one. */
-export function buildThreadIndex(boards) {
-  const byThread = new Map();
-  for (const board of boards) {
-    if (!byThread.has(board.thread)) byThread.set(board.thread, []);
-    byThread.get(board.thread).push(board);
-  }
-
-  const threads = [];
-  for (const [thread, group] of byThread) {
-    // `stamp` rather than String(...) throughout: a board whose `updatedAt`
-    // is missing stringified to "undefined", which collates ABOVE every ISO date --
-    // it sorted first, hijacked `primary`, and seeded the reduce below with a value
-    // no real timestamp could ever beat, freezing the whole thread's date. Absent
-    // now collates last, as oldest. Only reachable from a hand-edited or
-    // foreign-version store file; createBoard always sets the field.
-    group.sort((a, b) => stamp(b).localeCompare(stamp(a)));
-    const liveBoards = group.filter(isLiveBoard);
-    const primary = liveBoards[0] || group[0];
-    // Summed across every board doc in the thread (unlike `rounds` below): a
-    // reader's trip count is a fact about the whole thread, not about whichever
-    // board doc the row happens to link to.
-    const roundsLeft = group.reduce((sum, b) => sum + openAwaitedRounds(b).length, 0);
-    const cwd = (group.find(b => b.cwd) || {}).cwd || null;
-    const updatedAt = group.reduce((max, b) => (stamp(b) > max ? stamp(b) : max), '');
-    // NOT summed across the group, unlike `roundsLeft` above: the row links to
-    // `primary.id`, one specific board doc, so its round count has to describe
-    // THAT board, or it contradicts the page the row opens. A two-board thread
-    // (2 rounds each) summed to "4" and linked to a board whose own header read
-    // "round 1 of 2" -- 4 is a round number that exists on neither board.
-    // src/badge.mjs's doc comment records the board-page twin of this same bug
-    // ("round ${rounds.length}" read as a position when it was only ever a
-    // total); this was that mistake shipping again, on the index.
-    const rounds = roundCount(primary);
-    threads.push({
-      thread,
-      boardId: primary.id,
-      cwd,
-      title: primary.title || '',
-      roundsLeft,
-      live: liveBoards.length > 0,
-      updatedAt,
-      boardCount: group.length,
-      rounds,
-    });
-  }
-
-  threads.sort((a, b) => {
-    if (a.live !== b.live) return a.live ? -1 : 1;
-    return stamp(b).localeCompare(stamp(a));
-  });
-  return threads;
-}
-
-function formatDate(iso) {
-  if (!iso) return '';
-  try {
-    return new Date(iso).toISOString().replace('T', ' ').replace(/\.\d+Z$/, 'Z');
-  } catch {
-    return iso;
-  }
-}
-
-/** One board's line in the Boards list: a 38px row of cells, its dot, the headline (one
- * line, cut with an ellipsis), the rounds-left chip where any, then the folder, round
- * count, last update and thread id as fixed columns at the line's end. The whole line is
- * the link.
- *
- * The headline is the board title; a title-less board falls back to the project's folder
- * name, and a board with neither falls back to a plain label, never the literal word this
- * codebase used to headline ("untitled"), since that would now read as if it WERE the
- * title. The folder column carries only the basename, the full `cwd` on its `title`
- * attribute; it is left out when the headline already is the folder, or there is none. */
-function threadRow(t) {
-  const liveCls = t.live ? ' live' : '';
-  // Absent entirely at zero, never a zero-reading badge: `roundsLeft` and
-  // `live` are both derived from `openAwaitedRounds` (src/indexpage.mjs), so this
-  // chip and the pulsing `.live-dot` beside it can never disagree about whether
-  // the row owes the reader anything.
-  const badge = t.roundsLeft > 0
-    ? `<div class="thread-status"><span class="rounds-left-badge">${t.roundsLeft} round${t.roundsLeft === 1 ? '' : 's'} left</span></div>`
-    : '';
-  const folder = folderName(t.cwd);
-  const headline = t.title || folder || '(untitled)';
-  const headlineIsFolder = !t.title && !!folder;
-  const dot = t.live
-    ? '<span class="live-dot" aria-hidden="true"></span>'
-    : '<span class="settled-dot" aria-hidden="true"></span>';
-  const pathCell = t.title && folder
-    ? `<div class="thread-path" title="${escAttr(t.cwd)}">${escHtml(folder)}</div>`
-    : '';
-  const updatedIso = escAttr(t.updatedAt);
-  // escAttr, not escHtml: this value lands in BOTH the `title` attribute and the
-  // element's text content below, and escHtml alone does not escape `"` -- a
-  // board whose updatedAt fails to parse (formatDate then returns it verbatim)
-  // would otherwise close the attribute early. escAttr is safe in text content
-  // too (an extra &quot; still decodes to a literal quote).
-  const updatedAbs = escAttr(formatDate(t.updatedAt));
-  // A count, not an ordinal: "round N" reads as a position (which round you're
-  // ON), and `rounds` here is a total, not a position -- the exact confusion
-  // src/badge.mjs's own doc comment names as a real bug rather than a wording
-  // nitpick. Empty at zero (a board-shaped object with no rounds at all) rather
-  // than reading "0 rounds", which nothing on a live board ever is: `rounds` is
-  // always >= 1 once a board exists. The cell stays, so the columns line up.
-  const roundsText = t.rounds > 0 ? `${t.rounds} round${t.rounds === 1 ? '' : 's'}` : '';
-  // Two threads can headline identically -- the same title, or both title-less
-  // with the same folder, the ordinary shape for a repo run without ever setting
-  // a title -- and in the title-less case the folder column is also left out,
-  // leaving nothing else on the row to vary. The thread id is always emitted
-  // for exactly that: a discriminator that survives however the headline
-  // and folder happen to collide, and, since the search box became a filter over
-  // these rows, the only thing on the row a reader can type to isolate one of
-  // two identically-headlined sessions (filterThreads matches it).
-  // A live row opens the board AT the round that still needs an answer, not at
-  // round 1: a thread several rounds deep otherwise lands the reviewer on
-  // history they already sent and makes them scroll past it to reach the
-  // question. `#open-round` is a sentinel the board page resolves in JS
-  // (src/ui.mjs) through the same jumpToOpenRound the round badge uses -- NOT a
-  // per-round element id, which board content can mint itself: a markdown block
-  // is snapshotted from an arbitrary file and its headings slugify into ids on
-  // the same page (src/markdown.mjs, test/check-archive-ids.mjs), so a heading
-  // reading "Round 3" would hijack a native `#round-3` jump. A settled row keeps
-  // the bare href: with nothing open there is nowhere to jump to, and a hash
-  // that resolves to nothing is worse than no hash.
-  const href = `/b/${escAttr(t.boardId)}${t.live ? '#open-round' : ''}`;
-  return `
-<a class="thread-item${liveCls}" href="${href}" data-thread-id="${escAttr(t.thread)}" data-rounds-left="${t.roundsLeft}" data-live="${t.live}">
-  ${dot}
-  <div class="thread-title"${headlineIsFolder ? ` title="${escAttr(t.cwd)}"` : ''}>${escHtml(headline)}</div>
-  ${badge}
-  ${pathCell}
-  <span class="thread-rounds">${roundsText}</span>
-  <span class="thread-updated"><time class="rel-time" datetime="${updatedIso}" title="${updatedAbs}">${updatedAbs}</time></span>
-  <span class="thread-id">${escHtml(t.thread)}</span>
-</a>`;
-}
-
-/** The Boards list's two groups, in this order: boards with a round waiting on the PM
- * (`live`, the same `openAwaitedRounds` fact the dot, the chip and the bar's waiting
- * count read), then every other board. */
-const THREAD_GROUPS = [
-  { key: 'waiting', label: 'Waiting on you', has: t => t.live },
-  { key: 'earlier', label: 'Earlier', has: t => !t.live },
-];
-
-/** The contents of `.thread-list`: the filtered rows split into THREAD_GROUPS, each under
- * a header with its count, an empty group left out; or whichever empty state applies.
- * The ONE renderer for that markup, called both by `renderIndexPage` below
- * (server-rendered first paint) and by `GET /api/index/rows` (the poll the page runs on
- * its own fifteen-second tick and on every stream push, ADR 77), so what a repaint
- * patches in can never drift from what the page was served with, and a board whose
- * round is answered or posted moves group on the next repaint.
- *
- * Two different empty states, because they mean two different things: an empty
- * STORE is "nothing has happened yet, here is what would put something here",
- * while an empty FILTER is "your query excluded everything, the list itself is
- * fine". Reporting the first when the second is true would read as if the
- * sessions had gone missing. */
-export function renderThreadRows({ threads = [], query = '' } = {}) {
-  const filtering = query.trim().length > 0;
-  const shown = filterThreads(threads, query);
-  if (shown.length) {
-    return THREAD_GROUPS.map(g => {
-      const rows = shown.filter(g.has);
-      if (!rows.length) return '';
-      return `<div class="thread-group" data-group="${g.key}">
-<h2 class="thread-group-head"><span class="thread-group-dot" aria-hidden="true"></span>${g.label}<span class="thread-group-count">${rows.length}</span></h2>${rows.map(threadRow).join('')}
-</div>`;
-    }).join('\n');
-  }
-  return filtering
-    ? `<p class="empty-state">No sessions match “${escHtml(query.trim())}”.</p>`
-    : '<p class="empty-state">No threads yet. Boards posted by a session will show up here.</p>';
-}
-
-// A tab card's key: this prefix and the session id, which no mission key can be, since a
-// mission key holds no colon. missionsParts reads it on the server, and indexScript emits it
-// as a var ahead of missionsParts' source for the browser.
-const TAB_KEY_PREFIX = 'tab:';
-const trackStops = makeTrackStops();
-const missionFacts = makeMissionFacts(HANG_OUTCOMES, trackStops.esc);
-
-// The Missions view's client, spliced into indexScript below after missionsParts' source.
-const missionsScript = `
-/** The Missions view's client (renderMissionsPage): the columns stay live and the card
- * buttons act. Appended to indexScript after missionsParts' own source, so the cards it
- * repaints are drawn by the same function the server drew the first paint with. Every
- * part is guarded on the mount 'section#missions', so on the Boards view all of this
- * stays still.
- *
- * Live: paintMissionsData repaints from each read patchMissionViews makes, on the
- * daemon-wide stream's 'missions' and 'waiting' events, on connect, and on the
- * fifteen-second tick (a stalled session raises no event of its own). A repaint patches
- * card by card: a card whose markup is unchanged is left alone, and a card holding an
- * open comment is never replaced under the reader's typing: only its buttons' disabled
- * state and its error line are written onto it in place.
- *
- * Fire and Merge answer the round their button names, through the board's own submit:
- * the question set to option 0, the round number, nothing else. Stop asks once, inline,
- * then posts a stop order; a Cmd-click posts it at once, with no question. The card says
- * the order is on its way from the post until the Master Chief acks it, and a second
- * Stop on the card posts nothing until the daemon's missions show the first. With Comment on in the bar, a click on a card opens a note that posts a
- * comment order. Same quoting rules as the rest of this script: no backticks and no
- * dollar-brace below. */
-var missionsUi = { confirming: {}, sending: {}, errors: {}, commenting: {}, drafts: {}, stopSent: {}, expanded: {} };
-var missionsData = null;
-var missionsCardHtml = {};
-
-function missionsMount() {
-  return document.querySelector('section#missions');
-}
-
-function missionsFind(key) {
-  var cards = document.querySelectorAll('article.mission-card');
-  for (var i = 0; i < cards.length; i++) if (cards[i].getAttribute('data-mission-key') === key) return cards[i];
-  return null;
-}
-
-function missionsNode(html) {
-  var holder = document.createElement('div');
-  holder.innerHTML = html;
-  return holder.firstElementChild;
-}
-
-// Comment is on offer while any card is shown, and off again when the last one goes.
-function setMissionsCommentable(on) {
-  var toggle = document.querySelector('button#comment-mode-toggle');
-  if (!toggle) return;
-  if (on) {
-    toggle.removeAttribute('disabled');
-    toggle.removeAttribute('title');
-    return;
-  }
-  toggle.setAttribute('disabled', '');
-  toggle.setAttribute('title', 'Nothing here is waiting on a comment');
-  setMissionsCommentMode(false);
-}
-
-function setMissionsCommentMode(on) {
-  var toggle = document.querySelector('button#comment-mode-toggle');
-  if (toggle) {
-    toggle.setAttribute('aria-pressed', on ? 'true' : 'false');
-    if (on) toggle.classList.add('active'); else toggle.classList.remove('active');
-  }
-  if (document.body) {
-    if (on) document.body.classList.add('comment-mode'); else document.body.classList.remove('comment-mode');
-  }
-}
-
-function missionsCommentModeOn() {
-  return !!(document.body && document.body.classList.contains('comment-mode'));
-}
-
-// A card is held while its comment box is open on screen: replacing it would drop the
-// caret and whatever the reader is in the middle of typing.
-function missionsCardHeld(node, key) {
-  return !!(missionsUi.commenting[key] && node.querySelector('textarea.mission-comment-text'));
-}
-
-// What a repaint would change on a held card, written onto it in place: its buttons
-// disabled while a request is out, its Stop question open or shut, and its error line,
-// taken from the card's fresh markup 'html' so it reads as a repainted card's would.
-function missionsSyncHeld(node, key, html) {
-  var busy = !!missionsUi.sending[key];
-  var btns = node.querySelectorAll('button.mission-act, button.mission-stop, button.mission-stop-confirm, button.mission-comment-send, button[data-recheck]');
-  for (var i = 0; i < btns.length; i++) {
-    if (busy) btns[i].setAttribute('disabled', ''); else btns[i].removeAttribute('disabled');
-  }
-  var fresh = missionsNode(html);
-  var stop = node.querySelector('button.mission-stop');
-  var freshStop = fresh.querySelector('button.mission-stop');
-  if (stop && freshStop) stop.setAttribute('aria-expanded', freshStop.getAttribute('aria-expanded'));
-  else if (stop) stop.replaceWith();
-  var asking = node.querySelector('div.mission-confirm');
-  var freshAsking = fresh.querySelector('div.mission-confirm');
-  if (asking && freshAsking) asking.replaceWith(freshAsking);
-  else if (asking) asking.replaceWith();
-  else if (freshAsking) node.insertBefore(freshAsking, node.querySelector('div.mission-comment'));
-  var was = node.querySelector('p.mission-error');
-  var now = fresh.querySelector('p.mission-error');
-  if (was && now) { was.replaceWith(now); return; }
-  if (was) { was.replaceWith(); return; }
-  if (!now) return;
-  // In the fresh markup the error sits just above the card's foot and controls.
-  var before = null;
-  for (var j = 0; j < node.children.length && !before; j++) {
-    var cl = node.children[j].classList;
-    if (cl.contains('mission-foot') || cl.contains('mission-confirm') || cl.contains('mission-comment')) before = node.children[j];
-  }
-  node.insertBefore(now, before);
-}
-
-// The watcher-down notice over the columns, put up or taken down in place.
-function missionsSyncNotice(mount, html) {
-  var was = mount.querySelector('p.missions-notice');
-  if (!html) { if (was) was.replaceWith(); return; }
-  var now = missionsNode(html);
-  if (was) was.replaceWith(now); else mount.insertBefore(now, mount.firstElementChild);
-}
-
-function paintMissions() {
-  paintMissionsCards();
-  missionsMarkFits();
-}
-
-// A card's fold shows only while one of its fields is cut short; a shut fold over text
-// that already fits takes no room, so the card is as tall as its text.
-function missionsMarkFits() {
-  var folds = document.querySelectorAll('details.mission-more');
-  for (var i = 0; i < folds.length; i++) {
-    var fold = folds[i];
-    var cardEl = fold.closest('article.mission-card');
-    if (fold.open || !cardEl) { fold.removeAttribute('data-fits'); continue; }
-    var fields = cardEl.querySelectorAll('.mission-title, .mission-summary, .mission-line-text');
-    var fits = fields.length > 0;
-    for (var j = 0; j < fields.length && fits; j++) {
-      if (!(fields[j].clientHeight > 0) || fields[j].scrollHeight > fields[j].clientHeight + 1) fits = false;
-    }
-    if (fits) fold.setAttribute('data-fits', ''); else fold.removeAttribute('data-fits');
-  }
-}
-
-// The fold is the reader's: it stays open across every repaint until shut again.
-function onMissionsToggle(ev) {
-  var t = ev.target;
-  if (!t || !t.classList || !t.classList.contains('mission-more')) return;
-  var cardEl = t.closest('article.mission-card');
-  if (!cardEl) return;
-  var key = cardEl.getAttribute('data-mission-key');
-  if (t.open) missionsUi.expanded[key] = true; else delete missionsUi.expanded[key];
-  missionsMarkFits();
-}
-
-// A repaint replaces a card whose markup changed (its age moves every minute), and the
-// focus inside it would fall to the page: the card's link, its one line, its Stop or the card itself
-// takes it back on the fresh card.
-function missionsFocusMark() {
-  var el = document.activeElement;
-  var cardEl = el && el.closest && el.closest('article.mission-card');
-  if (!cardEl) return null;
-  var cl = el.classList;
-  var sel = el === cardEl ? '' : cl.contains('mission-link') ? 'a.mission-link' : cl.contains('mission-line') ? 'a.mission-line'
-    : cl.contains('mission-stop') ? 'button.mission-stop' : null;
-  return sel === null ? null : { key: cardEl.getAttribute('data-mission-key'), sel: sel };
-}
-
-function missionsFocusRestore(mark) {
-  if (!mark) return;
-  var el = document.activeElement;
-  if (el && el !== document.body && el.isConnected !== false) return;
-  if (mark.sel === 'button.mission-stop') { focusStop(mark.key); return; }
-  var node = missionsFind(mark.key);
-  var target = node && (mark.sel ? node.querySelector(mark.sel) : node);
-  if (target && target.focus) target.focus();
-}
-
-function paintMissionsCards() {
-  var mark = missionsFocusMark();
-  paintMissionsCardsIn();
-  missionsFocusRestore(mark);
-}
-
-function paintMissionsCardsIn() {
-  var mount = missionsMount();
-  if (!mount || !missionsData) return;
-  var parts = missionsParts(missionsData, missionsUi);
-  setMissionsCommentable(parts.columns.length > 0);
-  var cols = mount.querySelector('div.mission-cols');
-  if (!parts.columns.length || !cols) {
-    missionsCardHtml = {};
-    mount.innerHTML = parts.html;
-    parts.columns.forEach(function (c) { c.cards.forEach(function (k) { missionsCardHtml[k.key] = k.html; }); });
-    return;
-  }
-  var held = {};
-  parts.columns.forEach(function (c) {
-    c.cards.forEach(function (k) {
-      var node = missionsFind(k.key);
-      if (!node || !missionsCardHeld(node, k.key)) return;
-      held[k.key] = node;
-      missionsSyncHeld(node, k.key, k.html);
-    });
-  });
-  missionsSyncNotice(mount, parts.noticeHtml);
-  var counts = mount.querySelector('div.mission-counts');
-  if (counts) counts.innerHTML = parts.countsHtml;
-  var seen = {};
-  parts.columns.forEach(function (c) {
-    var section = null;
-    var sections = mount.querySelectorAll('section.mission-col');
-    for (var i = 0; i < sections.length; i++) if (sections[i].getAttribute('data-col') === c.col) section = sections[i];
-    if (!section) return;
-    var count = section.querySelector('span.mission-col-count');
-    if (count) count.textContent = String(c.count);
-    var list = section.querySelector('div.mission-col-list');
-    var have = list.querySelectorAll('article.mission-card');
-    var sameKeys = have.length === c.cards.length && c.cards.every(function (k, idx) {
-      return have[idx].getAttribute('data-mission-key') === k.key;
-    });
-    if (sameKeys) {
-      c.cards.forEach(function (k, idx) {
-        seen[k.key] = true;
-        if (held[k.key] || missionsCardHtml[k.key] === k.html) return;
-        have[idx].replaceWith(missionsNode(k.html));
-        missionsCardHtml[k.key] = k.html;
-      });
-      return;
-    }
-    list.innerHTML = c.cards.map(function (k) { return k.html; }).join('');
-    c.cards.forEach(function (k) {
-      seen[k.key] = true;
-      missionsCardHtml[k.key] = k.html;
-      if (!held[k.key]) return;
-      var fresh = null;
-      var cards = list.querySelectorAll('article.mission-card');
-      for (var j = 0; j < cards.length; j++) if (cards[j].getAttribute('data-mission-key') === k.key) fresh = cards[j];
-      if (fresh) fresh.replaceWith(held[k.key]);
-    });
-  });
-  Object.keys(missionsCardHtml).forEach(function (key) { if (!seen[key]) delete missionsCardHtml[key]; });
-}
-
-function paintMissionsData(data) {
-  missionsData = data;
-  missionsSettleStops(data);
-  paintMissions();
-}
-
-// A stop this page sent stays on its card until the daemon's missions show it, or show
-// the session gone: only then does the card read the order from the daemon alone. A tab
-// is live while it is listed at all.
-function missionsSettleStops(data) {
-  var tabs = Array.isArray(data.tabs) ? data.tabs : [];
-  Object.keys(missionsUi.stopSent).forEach(function (key) {
-    var m = key.indexOf(TAB_KEY_PREFIX) === 0
-      ? tabs.filter(function (t) { return TAB_KEY_PREFIX + t.id === key; }).map(function (t) { return { live: true, orders: t.orders }; })[0]
-      : data.missions.filter(function (x) { return x.key === key; })[0];
-    var orders = m && Array.isArray(m.orders) ? m.orders : [];
-    if (!m || !m.live || orders.some(function (o) { return o.kind === 'stop'; })) delete missionsUi.stopSent[key];
-  });
-}
+// The one read of the missions behind every view of them, spliced into indexScript after the
+// Flow and front page clients: each wake fetches once for the mount the page holds, Flow's
+// from the missions and a front page's from its own address (readFront). Each read counts itself
+// (missionViewsAsked), so Flow can tell a read asked after its Done from one already out.
+const missionViewsScript = `
+var missionViewsAsked = 0;
+var barNoticesHtml = null;
 
 function postMissionJson(url, body) {
   return fetch(url, {
@@ -552,277 +45,14 @@ function postMissionJson(url, body) {
   });
 }
 
-// One request per card at a time; the card's buttons are disabled while it is out, and
-// the card is re-read once it lands, whatever the answer. Answers a promise of whether
-// it went through, false at once for a click while one is still out.
-function missionsSend(key, request, failure) {
-  if (missionsUi.sending[key]) return Promise.resolve(false);
-  missionsUi.sending[key] = true;
-  delete missionsUi.errors[key];
-  paintMissions();
-  return request()
-    .then(function (r) {
-      // 409 on a submit: the round was answered already, here or elsewhere. The re-read
-      // below takes the button away, which is the whole of the right response.
-      if (!r.ok && r.status !== 409) throw new Error(failure + ' (' + r.status + ')');
-      return true;
-    })
-    .catch(function (err) {
-      missionsUi.errors[key] = (err && err.message) || failure;
-      return false;
-    })
-    .then(function (ok) {
-      delete missionsUi.sending[key];
-      paintMissions();
-      return Promise.resolve(patchMissionViews()).then(function () { return ok; });
-    });
+function paintBarNotices(data) {
+  var mount = document.querySelector('div#bar-notices');
+  var html = barNotices(data);
+  if (mount && html !== barNoticesHtml) mount.innerHTML = html;
+  barNoticesHtml = html;
 }
 
-// The round's own answer: the question the button stands for, set to option 0.
-function missionsAnswer(key, btn) {
-  var board = btn.getAttribute('data-board');
-  var round = Number(btn.getAttribute('data-round'));
-  var question = btn.getAttribute('data-question');
-  var choice = btn.getAttribute('data-choice');
-  return missionsSend(key, function () {
-    return postMissionJson('/api/board/' + encodeURIComponent(board) + '/submit', {
-      action: 'send',
-      via: 'card',
-      round: round,
-      answers: [{ id: question, status: 'answered', choice: choice, note: '' }],
-      comments: [],
-    });
-  }, 'Could not send the answer');
-}
-
-// A tab card's key is TAB_KEY_PREFIX and its session id (missionsParts); its orders go to
-// the session route, a mission's to its own.
-function missionsOrderUrl(key) {
-  if (key.indexOf(TAB_KEY_PREFIX) === 0) return '/api/session/' + encodeURIComponent(key.slice(TAB_KEY_PREFIX.length)) + '/order';
-  return '/api/mission/' + encodeURIComponent(key) + '/order';
-}
-
-function missionsOrder(key, body, failure) {
-  return missionsSend(key, function () {
-    return postMissionJson(missionsOrderUrl(key), body);
-  }, failure);
-}
-
-function missionsStop(key) {
-  delete missionsUi.confirming[key];
-  if (missionsUi.stopSent[key] || missionsUi.sending[key]) { paintMissions(); return; }
-  missionsUi.stopSent[key] = true;
-  missionsOrder(key, { kind: 'stop' }, 'Could not send the stop').then(function (ok) {
-    if (ok) return;
-    delete missionsUi.stopSent[key];
-    paintMissions();
-  });
-}
-
-function focusIn(key, selector) {
-  var node = missionsFind(key);
-  var el = node && node.querySelector(selector);
-  if (el && el.focus) el.focus();
-}
-
-// Stop shows only on its card's hover or focus, and a repainted card has neither, so a
-// hidden Stop could not take the focus Keep and Escape hand back to it: it is held in
-// view until that focus leaves.
-function focusStop(key) {
-  var node = missionsFind(key);
-  var stop = node && node.querySelector('button.mission-stop');
-  if (!stop || !stop.focus) return;
-  stop.classList.add('mission-stop-held');
-  stop.addEventListener('blur', function () { stop.classList.remove('mission-stop-held'); }, { once: true });
-  stop.focus();
-}
-
-function missionsSendComment(key, cardEl) {
-  var box = cardEl.querySelector('textarea.mission-comment-text');
-  var text = box ? String(box.value || '') : '';
-  if (!text.trim()) { if (box && box.focus) box.focus(); return; }
-  missionsUi.drafts[key] = text;
-  missionsOrder(key, { kind: 'comment', text: text }, 'Could not send the comment').then(function (ok) {
-    if (!ok) return;
-    delete missionsUi.commenting[key];
-    delete missionsUi.drafts[key];
-    paintMissions();
-  });
-}
-
-function onMissionsClick(ev) {
-  var t = ev.target;
-  if (!t || !t.closest) return;
-  var cardEl = t.closest('article.mission-card');
-  if (!cardEl) return;
-  var key = cardEl.getAttribute('data-mission-key');
-  var act = t.closest('button.mission-act');
-  if (act) { if (!act.disabled) missionsAnswer(key, act); return; }
-  var recheck = t.closest('button[data-recheck]');
-  if (recheck) {
-    if (!recheck.disabled) {
-      missionsSend(key, function () {
-        return postMissionJson('/api/mission/' + encodeURIComponent(key) + '/recheck', {});
-      }, 'Could not check again');
-    }
-    return;
-  }
-  var stop = t.closest('button.mission-stop');
-  if (stop) {
-    if (stop.disabled) return;
-    // Cmd-click stops at once. A Mac Ctrl press comes in as contextmenu and still asks.
-    if (ev.type === 'click' && ev.metaKey) { missionsStop(key); return; }
-    missionsUi.confirming[key] = !missionsUi.confirming[key];
-    paintMissions();
-    if (missionsUi.confirming[key]) focusIn(key, 'button.mission-stop-confirm');
-    return;
-  }
-  if (t.closest('button.mission-stop-cancel')) {
-    delete missionsUi.confirming[key];
-    paintMissions();
-    focusStop(key);
-    return;
-  }
-  if (t.closest('button.mission-stop-confirm')) {
-    missionsStop(key);
-    return;
-  }
-  if (t.closest('button.mission-comment-cancel')) {
-    delete missionsUi.commenting[key];
-    delete missionsUi.drafts[key];
-    paintMissions();
-    return;
-  }
-  if (t.closest('button.mission-comment-send')) {
-    missionsSendComment(key, cardEl);
-    return;
-  }
-  // The card opens its board through its title's link, whose box covers the card under
-  // its chips, controls, fold and forms: the browser follows it, a Cmd or middle press
-  // into a new tab. Comment mode turns that press, a click or Enter, into a note.
-  var link = t.closest('a.mission-link');
-  if (missionsCommentModeOn() && missionsTakesNotes(cardEl)) {
-    if (link) ev.preventDefault();
-    if (!link && (t.closest('a') || t.closest('button') || t.closest('textarea') || t.closest('summary'))) return;
-    missionsOpenNote(key);
-    return;
-  }
-  // A double-press's second click is not a click on the card: on Stop, the first one
-  // took Stop off the card, and the link under it would take the second.
-  if (link && ev.detail > 1) ev.preventDefault();
-}
-
-// A hand-started work's card takes no order: in Comment mode its link stays its board's.
-function missionsTakesNotes(cardEl) {
-  return cardEl.getAttribute('data-no-orders') === null;
-}
-
-function missionsOpenNote(key) {
-  if (missionsUi.commenting[key]) return;
-  missionsUi.commenting[key] = true;
-  paintMissions();
-  focusIn(key, 'textarea.mission-comment-text');
-}
-
-// A middle press fires auxclick, never click: with Comment on, a middle press on a card's
-// link opens its note rather than its board in a new tab.
-function onMissionsAuxclick(ev) {
-  var t = ev.target;
-  if (ev.button !== 1 || !t || !t.closest || !missionsCommentModeOn()) return;
-  var link = t.closest('a.mission-link');
-  var cardEl = link && link.closest('article.mission-card');
-  if (!cardEl || !missionsTakesNotes(cardEl)) return;
-  ev.preventDefault();
-  missionsOpenNote(cardEl.getAttribute('data-mission-key'));
-}
-
-// On a Mac, Ctrl with the primary button is the secondary click: the browser fires
-// contextmenu and no click at all. On the Stop icon it asks, as a plain click does.
-function onMissionsContextmenu(ev) {
-  var t = ev.target;
-  if (!ev.ctrlKey || ev.button !== 0 || !t || !t.closest) return;
-  var stop = t.closest('button.mission-stop');
-  if (!stop || stop.disabled) return;
-  ev.preventDefault();
-  onMissionsClick(ev);
-}
-
-function onMissionsInput(ev) {
-  var t = ev.target;
-  if (!t || !t.closest || !t.classList || !t.classList.contains('mission-comment-text')) return;
-  var cardEl = t.closest('article.mission-card');
-  if (cardEl) missionsUi.drafts[cardEl.getAttribute('data-mission-key')] = t.value;
-}
-
-function onMissionsKeydown(ev) {
-  var t = ev.target;
-  if (!ev || !t || !t.closest) return;
-  var cardEl = t.closest('article.mission-card');
-  if (!cardEl) return;
-  var key = cardEl.getAttribute('data-mission-key');
-  if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey) && t.closest('textarea.mission-comment-text')) {
-    ev.preventDefault();
-    missionsSendComment(key, cardEl);
-    return;
-  }
-  if (ev.key !== 'Escape') return;
-  if (missionsUi.commenting[key] && t.closest('div.mission-comment')) {
-    delete missionsUi.commenting[key];
-    delete missionsUi.drafts[key];
-  } else if (missionsUi.confirming[key]) {
-    delete missionsUi.confirming[key];
-  } else {
-    return;
-  }
-  paintMissions();
-  focusStop(key);
-}
-
-function initMissions() {
-  var mount = missionsMount();
-  if (!mount) return;
-  mount.addEventListener('click', onMissionsClick);
-  mount.addEventListener('auxclick', onMissionsAuxclick);
-  mount.addEventListener('contextmenu', onMissionsContextmenu);
-  mount.addEventListener('input', onMissionsInput);
-  mount.addEventListener('keydown', onMissionsKeydown);
-  // 'toggle' does not bubble: the mount hears a fold's only on the way down.
-  mount.addEventListener('toggle', onMissionsToggle, true);
-  var refit = false;
-  window.addEventListener('resize', function () {
-    if (refit) return;
-    refit = true;
-    requestAnimationFrame(function () { refit = false; missionsMarkFits(); });
-  });
-  missionsMarkFits();
-  var toggle = document.querySelector('button#comment-mode-toggle');
-  if (toggle) {
-    toggle.addEventListener('click', function () {
-      if (toggle.disabled) return;
-      setMissionsCommentMode(!missionsCommentModeOn());
-    });
-  }
-}
-initMissions();
-`;
-
-// The one read of the missions behind every view of them, spliced into indexScript after the
-// Missions, Flow and track page clients: each wake fetches once and hands the answer to
-// whichever mount the page holds. One fetch at a time, one more owed for any wake while it
-// is out, as patchRows; a failed read leaves every view as drawn. Each read counts itself
-// (missionViewsAsked), so Flow can tell a read asked after its Done from one already out.
-const missionViewsScript = `
-var missionViewsInFlight = false;
-var missionViewsPending = false;
-var missionViewsAsked = 0;
-
-function patchMissionViews() {
-  var missions = missionsMount();
-  var flow = flowMount();
-  var track = trackPageMount();
-  if (!missions && !flow && !track) return;
-  if (missionViewsInFlight) { missionViewsPending = true; return; }
-  missionViewsInFlight = true;
+var readMissionViews = oneAtATime(function () {
   var asked = ++missionViewsAsked;
   return fetch('/api/missions?steps=1', { credentials: 'same-origin' })
     .then(function (r) {
@@ -831,18 +61,14 @@ function patchMissionViews() {
     })
     .then(function (data) {
       if (!data || !Array.isArray(data.missions)) return;
-      if (missions) paintMissionsData(data);
-      if (flow) paintFlow(data, asked);
-      if (track) paintTrackPage(track, data);
-    })
-    .catch(function () {})
-    .then(function () {
-      missionViewsInFlight = false;
-      if (missionViewsPending) {
-        missionViewsPending = false;
-        return patchMissionViews();
-      }
+      paintBarNotices(data);
+      if (Array.isArray(data.onYou)) paintBarCounts({ onYou: data.onYou.length, active: activeCount(data) });
+      paintFlow(data, asked);
     });
+});
+
+function patchMissionViews() {
+  return frontMount() ? readFront() : flowMount() ? readMissionViews() : null;
 }
 patchMissionViews();
 `;
@@ -966,31 +192,6 @@ function refresh() {
 // served with it, and reading innerHTML back to fingerprint it would be a parse
 // per tick for one saved write on one tick).
 var lastRowsHtml = null;
-// One fetch at a time, and exactly one more owed if anything asked while that one
-// was out. A daemon answering slower than its callers would otherwise accumulate an
-// outstanding request per call, and responses can land out of order -- a slow first
-// answer arriving after a fast second one differs from lastRowsHtml and patches the
-// OLDER rows in over the newer ones.
-//
-// Dropping the overlapping call outright was right while the tick was the only
-// caller: the next tick was fifteen seconds away and asked the same question, so the
-// cost was one interval of a list that was at most one interval stale anyway. A push
-// is a different caller making a different promise -- within a second -- and a store
-// change landing during the round trip of the one before it is precisely what a drop
-// loses: the answer already on the wire was rendered before that change existed, and
-// nothing else was going to ask. Two boards posted two milliseconds apart is the
-// whole window, and it is enough. So an overlapping call is REMEMBERED here and
-// re-run once the outstanding fetch settles.
-//
-// Coalesced, not queued: however many calls arrive during one round trip, they owe
-// exactly one more fetch between them, which keeps both properties this guard exists
-// for -- never more than one request outstanding, and never two answers in flight
-// that could cross, since the re-run only starts after the previous one has landed.
-// Re-run on BOTH settle paths, for the same reason rowsInFlight is cleared after the
-// catch rather than beside it: a failed fetch that swallowed the push it was hiding
-// would strand the list for the life of the tab.
-var rowsInFlight = false;
-var rowsPending = false;
 
 // The index fetches its rows and patches the LIST, never the page (ADR 77). Not a
 // reload, and that is the load-bearing half -- replacing only the list's contents
@@ -1022,12 +223,10 @@ var rowsPending = false;
 // so a row can never hold client-side state of its own (nothing on it does today
 // -- a row is a link). Upgrade path: key the rows by data-thread-id and patch
 // per row.
-function patchRows() {
+var patchRows = oneAtATime(function () {
   var list = document.querySelector('div.thread-list');
-  if (!list) return;
-  if (rowsInFlight) { rowsPending = true; return; }
+  if (!list) return null;
   var q = list.getAttribute('data-query') || '';
-  rowsInFlight = true;
   return fetch('/api/index/rows?q=' + encodeURIComponent(q), { credentials: 'same-origin' })
     .then(function (r) {
       if (!r.ok) throw new Error('index rows fetch failed: ' + r.status);
@@ -1041,48 +240,32 @@ function patchRows() {
       // The rows arrive carrying absolute stamps, exactly as the server-rendered
       // ones did; this is what turns them relative again.
       refresh();
-    })
-    .catch(function () { /* leave the list as it is: see this function's comment */ })
-    // Cleared on BOTH paths, and after the catch rather than beside it: a failed
-    // poll that left this set would stop the list updating for the life of the
-    // tab, which is a worse outcome than the pile-up it guards against. The
-    // remembered call is paid off here, in the same place and for the same reason
-    // -- and the flag is cleared BEFORE the re-run, so a push arriving during THAT
-    // fetch is remembered again rather than lost to the one already being served.
-    .then(function () {
-      rowsInFlight = false;
-      if (rowsPending) {
-        rowsPending = false;
-        patchRows();
-      }
     });
-}
+});
 
-// The Boards tab's count of rounds waiting (renderTopBar), the same total GET
-// /api/waiting serves and the stream's 'waiting' event carries. Hidden at zero, so
-// the tab reads 'Boards' alone when nothing waits. Both home views carry the tab,
-// so both keep it live, off the stream alone (initIndexStream below): every change
-// to the total is broadcast, and a reconnect asks again. Not on the tick, which
-// owns one request at a time for the rows.
-function setWaitingCount(total) {
-  var el = document.querySelector('span#waiting-count');
-  if (!el || typeof total !== 'number') return;
-  el.textContent = total > 0 ? total + ' waiting' : '';
-  if (total > 0) el.removeAttribute('hidden'); else el.setAttribute('hidden', '');
+// The bar's two counts (renderTopBar): what is on the PM and the missions an agent works on
+// now, as GET /api/waiting answers them; Flow, whose own read holds both, draws them from that
+// (readMissionViews). Asked on every stream event that can move either and
+// on the tick, since a wait that lapses or a session that dies sends no event of its own. A
+// failed read, or an answer without the counts, leaves them as drawn.
+var barStatsHtml = null;
+function paintBarCounts(counts) {
+  var html = barStats(counts);
+  if (html !== barStatsHtml) document.querySelector('div.bar-stats').innerHTML = html;
+  barStatsHtml = html;
 }
-
-// Failures swallowed, as patchRows swallows its own: a daemon mid-restart leaves the
-// count as it was.
-function fetchWaitingCount() {
-  if (!document.querySelector('span#waiting-count')) return;
+var patchBarCounts = oneAtATime(function () {
+  if (flowMount() || !document.querySelector('div.bar-stats')) return null;
   return fetch('/api/waiting', { credentials: 'same-origin' })
     .then(function (r) {
       if (!r.ok) throw new Error('waiting fetch failed: ' + r.status);
       return r.json();
     })
-    .then(function (data) { if (data) setWaitingCount(data.total); })
-    .catch(function () { /* see this function's own comment */ });
-}
+    .then(function (data) {
+      if (!data || typeof data.onYou !== 'number' || typeof data.active !== 'number') return;
+      paintBarCounts(data);
+    });
+});
 
 // The top bar's wash runs the window's full width: '--doc-w', kept by trackDocWidth
 // (src/ui.mjs), spliced in after this script's own text and started there, the same
@@ -1092,6 +275,7 @@ function tick() {
   refresh();
   patchRows();
   patchMissionViews();
+  patchBarCounts();
 }
 
 refresh();
@@ -1907,17 +1091,16 @@ function wakePomodoro() {
 // that was current at the instant it was sent -- while patchRows above is the one
 // place that knows how to patch the list without disturbing the page, and
 // fetchPomodoro is the one place that recomputes the clock offset the countdown is
-// rendered from. The one thing taken off a push is that count itself, for the Boards
-// tab, since it is exactly the number the tab shows.
+// rendered from.
 //
 // 'open' fires on the first connection AND on every automatic reconnect, which is
 // exactly the set of moments this tab may have missed something: nothing backfills
 // events sent while it was disconnected, so coming back live means asking what the
 // state is NOW. That is what makes an index left open through a daemon restart go
 // live again on its own. The first 'open' repeats two fetches the page already made
-// at load, the timer's and, on Missions, the columns', which is the price of not
+// at load, the timer's and, on Flow, the missions', which is the price of not
 // keeping a 'have I connected before' flag to tell a connect from a reconnect; its
-// rows and waiting-count fetches are the first of their kind, ahead of the first
+// rows and bar-count fetches are the first of their kind, ahead of the first
 // tick. src/ui.mjs's board stream resyncs on 'open' for the same reason.
 //
 // No reconnect and no backoff written here: EventSource does it natively, which is
@@ -1929,9 +1112,9 @@ function wakePomodoro() {
 // here needs a secret of its own.
 //
 // Only the events the daemon already broadcasts (broadcastWaiting, broadcastPomodoro
-// and broadcastMissions, src/server.mjs) are listened for. 'waiting' wakes the
-// missions columns too, though a write to a mission's own board sends 'missions'
-// beside it (broadcastWaiting), so a submit there re-reads the columns twice: the
+// and broadcastMissions, src/server.mjs) are listened for. 'missions' wakes the
+// rows too, a mission's line among them. 'waiting' wakes the missions read too, though a write to a mission's own board sends 'missions'
+// beside it (broadcastWaiting), so a submit there reads the missions twice: the
 // second wake lands while the first fetch is out and runs once it is back
 // (patchMissionViews). A row change with no broadcast behind it -- a prune, a
 // last-activity stamp drifting -- keeps arriving on the tick; teaching the daemon a
@@ -1942,400 +1125,58 @@ function initIndexStream() {
   if (typeof EventSource === 'undefined') return;
   // Through the browser's one shared stream (ADR 144), else a stream of its own.
   var es = openSharedStream({ worker: STREAM_WORKER_URL, fallback: '/api/events', board: null, held: false });
-  es.addEventListener('open', function () { patchRows(); patchMissionViews(); wakePomodoro(); fetchWaitingCount(); });
-  // The one listener that reads what a push carried: the event's total IS the
-  // count the Boards tab shows, so asking again would only fetch the same number.
-  es.addEventListener('waiting', function (ev) {
-    patchRows();
-    patchMissionViews();
-    var data = null;
-    try { data = JSON.parse(ev && ev.data); } catch (e) { data = null; }
-    if (data) setWaitingCount(data.total);
-  });
+  es.addEventListener('open', function () { patchRows(); patchMissionViews(); wakePomodoro(); patchBarCounts(); });
+  es.addEventListener('waiting', function () { patchRows(); patchMissionViews(); patchBarCounts(); });
   es.addEventListener('pomodoro', function () { wakePomodoro(); });
-  // A mission changed (src/server.mjs's broadcastMissions): re-read the columns, Flow, or the track page.
-  es.addEventListener('missions', function () { patchMissionViews(); });
+  // A mission or a session changed (src/server.mjs's broadcastMissions).
+  es.addEventListener('missions', function () { patchRows(); patchMissionViews(); patchBarCounts(); });
 }
 initIndexStream();
-` + '\nvar TAB_KEY_PREFIX = ' + JSON.stringify(TAB_KEY_PREFIX) + ';\nvar HANG_OUTCOMES = ' + JSON.stringify(HANG_OUTCOMES) + ';\n' + trackStopsScript + '\n' + missionFactsScript + '\n' + missionsParts.toString() + '\n' + missionsScript
-  + '\n' + flowParts.toString() + '\n' + flowScript
-  + '\n' + trackPageParts.toString() + '\n' + trackPageScript + missionViewsScript
+` + '\n' + activeCount.toString() + '\n' + barStats.toString() + '\n' + barNotices.toString() + '\nvar HANG_OUTCOMES = ' + JSON.stringify(HANG_OUTCOMES) + ';\n' + trackStopsScript + '\n' + missionFactsScript
+  + '\n' + oneAtATime.toString() + '\n' + flowParts.toString() + '\n' + flowScript
+  + '\n' + frontPageScript + missionViewsScript
   + '\n' + trackDocWidth.toString() + '\ntrackDocWidth();\n'
+  + '\nvar copyText = ' + copyText.toString() + ';'
   + '\nvar wireCornerMenu = ' + wireCornerMenu.toString() + ';\nwireCornerMenu(onCornerMenuOpen);\n'
   + '\nvar HOME_STORAGE_KEY = ' + JSON.stringify(HOME_STORAGE_KEY) + ';\n' + rememberHomeView.toString() + '\nrememberHomeView();\n';
 
-/** Remembers the overview this page is, Missions, Flow or Boards, under HOME_STORAGE_KEY
- * (src/ui.mjs), for a board page's Home mark. Runs in the browser, from indexScript. */
+/** Remembers which side of the bar's switch was last open, Flow or Boards, under
+ * HOME_STORAGE_KEY (src/ui.mjs), for a board page's Home mark. A front page is Flow's. Runs in
+ * the browser, from indexScript. */
 function rememberHomeView() {
   var view = document.querySelector('main.home-view');
   if (!view) return;
   try {
-    window.localStorage.setItem(HOME_STORAGE_KEY, view.id === 'boards-view' ? '/boards' : view.id === 'flow-view' ? '/flow' : '/');
-  } catch (e) { /* storage off: a board page's Home stays Missions */ }
+    window.localStorage.setItem(HOME_STORAGE_KEY, view.id === 'boards-view' ? '/boards' : '/');
+  } catch (e) { /* storage off: a board page's Home stays Flow */ }
 }
 
-/** Filter the thread index down to the sessions a query names. Matches on what
- * IDENTIFIES a session and nothing else — its title, its project folder, the
- * full `cwd` behind that folder, and the thread id — never on what was asked or
- * answered inside it. That is a deliberate narrowing of what this box used to
- * do (a full-text walk of every board file, rendering block-level result cards
- * below the list): the unit of an answer here is the session, so the box is a
- * filter over the list already on screen rather than a second, differently
- * shaped set of results underneath it. `GET /` no longer reads a single board
- * body to serve a query — `GET /api/search` is unchanged and is still the
- * full-text route.
+/** The one top bar of Flow, Boards and a front page, in the board page's own header shell
+ * (`.board-head` in src/render.mjs's renderBoardPage): the mark, the switch between Flow and
+ * Boards, how many things are on the PM, how many missions an agent works on now, then the
+ * timer, Comment and theme controls. Views differ in nothing but which side of the switch is
+ * on, and both sides weigh the same, so switching moves nothing in the bar.
  *
- * Case-insensitive substring, not word- or token-matching: the values matched
- * here are names and paths, where a partial prefix ("clau", "-board") is the
- * ordinary way anyone types at a filter. Exported for the check. */
-export function filterThreads(threads, query) {
-  const q = (query || '').trim().toLowerCase();
-  if (!q) return threads;
-  return threads.filter(t => [t.title, folderName(t.cwd), t.cwd, t.thread]
-    .some(v => typeof v === 'string' && v.toLowerCase().includes(q)));
-}
-
-/** The Missions view's markup, from `GET /api/missions`'s answer (src/missions.mjs's
- * `missionsOverview`) and the tab's own per-card state `ui` (a Stop being confirmed, a
- * click in flight, an error, a comment being written). Pure and self-contained: the
- * server renders the first paint with it and indexScript carries its source to repaint
- * from every later fetch, so the two can never draw a card differently.
- *
- * Columns by derived state (`view`); a retired mission's card is tagged Retired, under waiting unless released (ADR 147). A card is
- * its name line, its title, then for a work with a track (`track`, its `steps` read with
- * `?steps=1`) the folded track bar (src/track-bar.mjs) and one line, its current step, each
- * a link to its track page; a work with none gets the one line alone, what it waits on else
- * what is next else "Open the track ›", the same link. Its summary, next, waiting on and recovered hangs are the track
- * page's. A card's Fire or
- * Merge button exists only while `actions` holds that kind, which the daemon fills only
- * from a round still waiting on the PM. Fire carries what a click submits; Merge is a
- * link to the brief at its merge question. Stop
- * is offered while a session is live and no stop is already on its way. The whole card
- * opens its board, the round waiting on the PM where there is one. Each of the newest few
- * `hangs` left for the PM is a line naming the hung agent and how long ago; older ones are
- * counted in one line.
- *
- * A tab (`tabs`, a session the watcher reports that no mission launched; ADR 131) is a
- * card of its own in its state's column, after the missions: tagged "tab", its login and
- * folder, "your turn" while it waits, a click opening the first round it has waiting, a
- * blocked job's reason, and the mission card's Stop and comment. Its key is TAB_KEY_PREFIX
- * and its session id, which no mission key can be. A watcher that posted in this daemon's life
- * and then went quiet (`watcher.up` false, `lastAt` set) puts a notice over the columns;
- * a board that never had a watcher shows none. Columns count their cards, so a needs-you tab counts once there.
- * While the spin-down flag is on (`spinDown.on`) the counts row ends on a Spin-down chip,
- * shown over the empty state too.
- *
- * Answers `{ html, countsHtml, noticeHtml, columns: [{ col, label, count, cards: [{ key, html }] }] }`,
- * `html` being the mount's whole contents: the empty state when there is no card. */
-function missionsParts(overview, ui) {
-  var state = ui || {};
-  var pick = function (name, key) { return !!(state[name] && state[name][key]); };
-  var esc = function (s) {
-    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  };
-  var COLUMNS = [['needs-you', 'Needs you'], ['working', 'Working'], ['waiting', 'Waiting'], ['parked', 'Parked'], ['stalled', 'Stalled'], ['released', 'Released']];
-  var ACTION_LABELS = { fire: 'Fire', merge: 'Merge' };
-  // A card's title past this many characters may be cut at its clamp, so the card
-  // carries the fold that shows it whole.
-  var FOLD_TITLE_CHARS = 30;
-  // A card lists this many of its newest hangs and counts the rest.
-  var SHOWN_HANGS = 3;
-  var STOP_ICON = '<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.5" fill="none" stroke="currentColor" stroke-width="1.8"/><line x1="4.7" y1="4.7" x2="15.3" y2="15.3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
-  var data = overview || {};
-  var missions = Array.isArray(data.missions) ? data.missions : [];
-  var tabs = Array.isArray(data.tabs) ? data.tabs : [];
-  var nowMs = Date.parse(data.now);
-  if (!isFinite(nowMs)) nowMs = Date.now();
-
-  function age(iso) {
-    return missionFacts.age(iso, nowMs);
-  }
-
-  function hangLine(hang) {
-    return missionFacts.hangLine(hang, nowMs);
-  }
-
-  function columnOf(m) {
-    return m.view === 'queued' ? 'waiting' : m.view;
-  }
-
-  function orderLines(list, live, sent) {
-    var orders = Array.isArray(list) ? list : [];
-    var lines = [];
-    var stop = null;
-    var comments = 0;
-    var pm = null;
-    for (var i = 0; i < orders.length; i++) {
-      if (orders[i].kind === 'stop') stop = orders[i];
-      else if (orders[i].kind === 'comment' && !orders[i].relayedAt) comments += 1;
-      else if (orders[i].kind === 'pm') pm = orders[i];
-    }
-    if (!stop && sent) stop = {};
-    if (stop && live) {
-      lines.push(stop.relayedAt
-        ? 'Stop relayed: the session finishes its step, writes its Handoff and ends'
-        : 'Stop asked: waiting for the Master Chief to relay it');
-    }
-    if (comments) lines.push(comments === 1 ? 'Comment waiting for the Master Chief' : comments + ' comments waiting for the Master Chief');
-    // The PM's newest order, and whether the session has marked it seen (ADR 141).
-    if (pm && live) lines.push(pm.ackedAt ? 'PM’s order seen' : 'PM’s order sent, not seen yet');
-    return { lines: lines, stopPending: !!(stop && live) };
-  }
-
-  // The frame a mission's card and a tab's share: the article, `inner` (the text, its
-  // title the link to the card's board), Stop in its top-right corner while the session
-  // is live and no stop is on its way (shown on the card's hover or focus, styles.mjs),
-  // the order lines, the error, the foot of chips and buttons, and the Stop question and
-  // comment note. Stop follows the text so the Tab after the title's link reaches it. A
-  // card with Stop and no board takes the focus itself, so Stop is reachable by Tab.
-  function cardShell(o) {
-    var key = o.key;
-    var busy = pick('sending', key);
-    var orders = orderLines(o.orders, o.live, pick('stopSent', key));
-    // A hand-started work's session is the PM's own tab: nothing relays an order to it.
-    var stoppable = !o.noOrders && o.live && !orders.stopPending;
-    var reach = !o.href && stoppable ? ' role="group" tabindex="0" aria-label="' + esc(o.label) + '"' : '';
-    // A card with no board has no link to carry its tooltip (cardTitle), so it carries it.
-    var tip = o.href ? '' : ' title="' + esc(o.tip) + '"';
-    var out = '<article class="' + o.className + '" data-mission-key="' + esc(key) + '" data-view="' + esc(o.view) + '"'
-      + (o.noOrders ? ' data-no-orders' : '') + reach + tip + '>';
-    out += o.inner;
-    if (stoppable) {
-      out += '<button type="button" class="mission-stop" aria-label="Stop session" title="Stop: finish the step, hand off, end. Cmd-click stops at once" aria-expanded="'
-        + (pick('confirming', key) ? 'true' : 'false') + '"' + (busy ? ' disabled' : '') + '>' + STOP_ICON + '</button>';
-    }
-    for (var l = 0; l < orders.lines.length; l++) out += '<p class="mission-order" role="status">' + esc(orders.lines[l]) + '</p>';
-    if (state.errors && state.errors[key]) out += '<p class="mission-error" role="alert">' + esc(state.errors[key]) + '</p>';
-    if (o.foot) out += '<div class="mission-foot">' + o.foot + '</div>';
-    if (stoppable && pick('confirming', key)) {
-      out += '<div class="mission-confirm" role="group" aria-label="Stop this session">'
-        + '<p class="mission-confirm-text">Stop this session? It finishes its step, writes its Handoff and ends.</p>'
-        + '<div class="mission-btns"><button type="button" class="mission-btn danger mission-stop-confirm" aria-label="Stop this session"' + (busy ? ' disabled' : '') + '>Stop</button>'
-        + '<button type="button" class="mission-btn mission-stop-cancel" aria-label="Keep it working">Keep</button></div></div>';
-    }
-    if (!o.noOrders && pick('commenting', key)) {
-      var draft = state.drafts && state.drafts[key] ? state.drafts[key] : '';
-      out += '<div class="mission-comment">'
-        + '<textarea class="mission-comment-text" rows="3" aria-label="' + esc('Comment for ' + o.label) + '" placeholder="' + esc(o.placeholder) + '">' + esc(draft) + '</textarea>'
-        + '<div class="mission-btns"><button type="button" class="mission-btn primary mission-comment-send"' + (busy ? ' disabled' : '') + '>Send to session</button>'
-        + '<button type="button" class="mission-btn mission-comment-cancel">Cancel</button></div></div>';
-    }
-    return out + '</article>';
-  }
-
-  // The one 'Show the rest' fold a mission or tab card carries when any field of it may
-  // be cut, open while the card is expanded; '' when nothing can be.
-  function moreFold(key, show) {
-    return show ? '<details class="mission-more"' + (pick('expanded', key) ? ' open' : '') + '><summary>Show the rest</summary></details>' : '';
-  }
-
-  // A card's title, and the link to its board where it has one. The link's box covers the
-  // card, its key line included, so the link carries the card's tooltip: the whole title
-  // and what the key line cuts short (cardTip).
-  function cardTitle(title, href, tip) {
-    var text = esc(title);
-    return '<b class="mission-title">' + (href ? '<a class="mission-link" href="' + esc(href) + '" title="' + esc(tip) + '">' + text + '</a>' : text) + '</b>';
-  }
-
-  // The card's tooltip, one fact a line: its whole title, then each key-line fact in full.
-  function cardTip(title, facts) {
-    return [title].concat(facts.filter(Boolean)).join('\n');
-  }
-
-  var prChip = missionFacts.prChip;
-
-  function card(m) {
-    var key = m.key;
-    var actions = Array.isArray(m.actions) ? m.actions : [];
-    var boards = Array.isArray(m.boards) ? m.boards : [];
-    var latest = boards.length ? boards[boards.length - 1] : null;
-    // The card opens the round waiting on the PM where there is one, else its latest board.
-    var href = m.waiting ? '/b/' + m.waiting.board + '#round:' + m.waiting.round : latest ? '/b/' + latest.id : '';
-    var busy = pick('sending', key);
-    var title = m.title || key;
-    // A card whose title is its key names it once, in the title.
-    var ident = title === key ? m.phase : key + ' / ' + m.phase;
-    var tip = cardTip(title, ['Updated ' + m.updatedAt]);
-    var out = '<div class="mission-text"><div class="mission-ident"><span class="mission-key">' + esc(ident) + '</span>'
-      + '<span class="mission-age">' + esc(age(m.updatedAt)) + '</span></div>'
-      + cardTitle(title, href, tip);
-    var track = m.track || null;
-    var steps = Array.isArray(m.steps) ? m.steps : [];
-    if (track && steps.length) out += trackStops.bar(steps, { form: 'folded', href: trackStops.href(key) });
-    var line = track ? trackStops.line(track, key, nowMs) : esc(m.waitingOn || m.next || '');
-    out += '<a class="mission-line" href="' + esc(trackStops.href(key)) + '"><span class="mission-line-text">' + (line || 'Open the track ›') + '</span></a>';
-    var parked = m.state === 'parked';
-    // A gone session says so with its last heartbeat, the whole time in its tooltip.
-    if (m.gone) {
-      var seen = age(m.gone.lastSeenAt);
-      out += '<p class="mission-fact" data-gone title="' + esc('Last seen ' + (m.gone.lastSeenAt || 'never')) + '">Session gone, last seen '
-        + esc(seen === 'now' ? 'just now' : seen ? seen + ' ago' : 'never') + '</p>';
-    }
-    // A session Claude Code lists after a /clear or a resume no launch made has lost its
-    // mission hooks: it says so with how long, the whole time in its tooltip.
-    if (m.rejoin) {
-      var since = age(m.rejoin.since);
-      out += '<p class="mission-fact" data-rejoin title="' + esc('Since ' + m.rejoin.since) + '">Session needs /mission again, '
-        + esc(since === 'now' || !since ? 'just now' : 'for ' + since) + '</p>';
-    }
-    // The newest hung calls left for the PM, each with its age and the whole time in its
-    // tooltip; the older ones are one count, their lines its tooltip. A recovered hang is
-    // the track page's.
-    var hangs = m.hangs.filter(function (hang) { return hang.outcome === 'reported'; });
-    var older = hangs.slice(0, Math.max(0, hangs.length - SHOWN_HANGS)).map(hangLine);
-    if (older.length) {
-      out += '<p class="mission-fact" data-hang-older title="' + esc(older.join('\n')) + '">'
-        + older.length + (older.length === 1 ? ' earlier hang' : ' earlier hangs') + '</p>';
-    }
-    hangs.slice(older.length).forEach(function (hang) {
-      out += '<p class="mission-fact" data-hang title="' + esc('Hung at ' + hang.at) + '">' + esc(hangLine(hang)) + '</p>';
-    });
-    // The title and the one line each stop at two lines, and this one fold shows them
-    // whole. It is hidden on screen while nothing is cut (missionsMarkFits).
-    out += moreFold(key, line || String(title).length > FOLD_TITLE_CHARS);
-    out += '</div>';
-
-    var prs = Array.isArray(m.prs) ? m.prs : [];
-    var current = track && track.current;
-    var foot = current ? trackStops.chip(current) : '';
-    if (current && current.pr) foot += missionFacts.stepPrChip(current.pr, prs);
-    // A retired mission is listed only while it has open work (ADR 147).
-    foot += m.retired ? '<span class="mission-tag mission-retired" title="' + esc('Retired ' + m.retiredAt) + '">Retired</span>'
-      : m.view === 'queued' && !(current && current.reads === 'queued') ? '<span class="mission-tag">Queued</span>' : '';
-    if (parked && m.view !== 'parked') foot += '<span class="mission-tag mission-parked">Parked</span>';
-    if (!track) for (var p = 0; p < prs.length; p++) foot += prChip(prs[p]);
-    // Check again re-derives the card now: its session's process and its PR facts.
-    if (m.gone) foot += '<button type="button" class="mission-btn" data-recheck' + (busy ? ' disabled' : '') + '>Check again</button>';
-    var shown = {};
-    for (var a = 0; a < actions.length; a++) {
-      var act = actions[a];
-      if (!ACTION_LABELS[act.kind] || shown[act.kind]) continue;
-      shown[act.kind] = true;
-      // Merge opens the brief at its merge question and answers nothing (ADR 142): the
-      // round page resolves '#question:<round>:<question id>' to that question.
-      if (act.kind === 'merge') {
-        foot += '<a class="mission-btn mission-act" data-action="merge" href="' + esc('/b/' + act.board + '#question:' + act.round + ':' + act.question)
-          + '">' + ACTION_LABELS[act.kind] + '</a>';
-        continue;
-      }
-      foot += '<button type="button" class="mission-btn mission-act" data-action="' + esc(act.kind) + '" data-board="' + esc(act.board)
-        + '" data-round="' + esc(act.round) + '" data-question="' + esc(act.question) + '" data-choice="' + esc(act.choice) + '"'
-        + (busy ? ' disabled' : '') + '>' + ACTION_LABELS[act.kind] + '</button>';
-    }
-    return cardShell({
-      key: key, view: m.view, className: 'mission-card', inner: out, orders: m.orders, live: m.live, foot: foot, href: href,
-      label: title, tip: tip, placeholder: 'A note for this mission’s session', noOrders: m.handStarted === true,
-    });
-  }
-
-  // A login folder as a card names it: '~/.claude' reads 'claude', '~/.claude-jerrylui'
-  // reads 'jerrylui'.
-  function loginLabel(login) {
-    var base = String(login).replace(/\/+$/, '').split('/').pop().replace(/^\./, '');
-    return base.replace(/^claude-(?=.)/, '') || base;
-  }
-
-  // A session the watcher reports that no mission launched (src/sessions.mjs deriveTabs):
-  // its own card, keyed apart from every mission key by the colon no mission key can hold.
-  // A tab card is a mission card: the same clamped fields, the same one fold, and a click
-  // opens its first waiting round.
-  function tabCard(t) {
-    var title = t.name || t.command || (t.kind === 'bg' && t.jobId ? 'Background job ' + t.jobId : 'Session ' + String(t.id).slice(0, 8));
-    var key = TAB_KEY_PREFIX + t.id;
-    var rounds = Array.isArray(t.rounds) ? t.rounds : [];
-    var href = '';
-    if (rounds.length) href = /^https?:\/\//i.test(String(rounds[0].url)) ? rounds[0].url : '/b/' + encodeURIComponent(rounds[0].board);
-    var where = [];
-    if (t.login) where.push('<span class="tab-login">' + esc(loginLabel(t.login)) + '</span>');
-    if (t.folder) where.push('<span class="tab-folder">' + esc(t.folder) + '</span>');
-    var tip = cardTip(title, [t.login && 'Login ' + t.login, t.folder && 'Folder ' + t.cwd]);
-    var out = '<div class="mission-text">';
-    if (where.length) out += '<div class="mission-ident"><span class="mission-key">' + where.join(', ') + '</span></div>';
-    out += cardTitle(title, href, tip);
-    var ended = t.state === 'ended';
-    if (t.reason) out += '<p class="mission-summary tab-reason">' + esc((ended ? 'Last blocked: ' : 'Blocked: ') + t.reason) + '</p>';
-    if (ended) {
-      var quiet = age(t.lastActiveAt);
-      var leaves = Math.max(1, Math.ceil((Date.parse(t.leavesAt) - nowMs) / 3600000));
-      out += '<p class="mission-fact" data-ended title="' + esc('Last active ' + t.lastActiveAt + '\nLeaves ' + t.leavesAt) + '">'
-        + esc('Ended ' + (quiet === 'now' ? 'just now' : quiet + ' ago') + ' · leaves in ' + leaves + ' h') + '</p>';
-    }
-    out += moreFold(key, t.reason || title.length > FOLD_TITLE_CHARS);
-    out += '</div>';
-    var foot = '<span class="mission-tag tab-tag">tab</span>' + (t.yourTurn ? '<span class="mission-tag tab-turn">your turn</span>' : '');
-    return cardShell({
-      key: key, view: t.state, className: 'mission-card tab-card', inner: out, orders: t.orders, live: !ended, foot: foot, href: href,
-      label: title, tip: tip, placeholder: 'A note for this tab’s session',
-    });
-  }
-
-  var watcherDown = !!(data.watcher && data.watcher.up === false && data.watcher.lastAt);
-  var noticeHtml = watcherDown
-    ? '<p class="missions-notice" role="status"><b>Session watcher down.</b> Tabs started by hand show again once it reports.</p>'
-    : '';
-  var spinDown = data.spinDown && data.spinDown.on
-    ? '<span class="mission-count mission-spin-down" title="' + esc('Spin-down since ' + (data.spinDown.at || 'unknown')
-      + ': no merge, deploy or release step runs') + '">Spin-down on</span>'
-    : '';
-  if (!missions.length && !tabs.length) {
-    return { html: noticeHtml + (spinDown ? '<div class="mission-counts">' + spinDown + '</div>' : '') + '<p class="empty-state">No missions yet. Work a session records as a mission shows up here.</p>', countsHtml: '', noticeHtml: noticeHtml, columns: [] };
-  }
-  var columns = COLUMNS.map(function (c) { return { col: c[0], label: c[1], count: 0, cards: [] }; });
-  var byCol = {};
-  columns.forEach(function (c) { byCol[c.col] = c; });
-  missions.forEach(function (m) {
-    var c = byCol[columnOf(m)];
-    if (!c) return;
-    c.count += 1;
-    c.cards.push({ key: m.key, html: card(m) });
-  });
-  tabs.forEach(function (t) {
-    var c = byCol[t.state === 'ended' ? 'released' : t.state];
-    if (!c) return;
-    c.count += 1;
-    c.cards.push({ key: TAB_KEY_PREFIX + t.id, html: tabCard(t) });
-  });
-  var countsHtml = columns.map(function (c) {
-    return '<span class="mission-count"><b>' + c.count + '</b> ' + esc(c.label.toLowerCase()) + '</span>';
-  }).join('') + spinDown;
-  var html = noticeHtml + '<div class="mission-counts">' + countsHtml + '</div><div class="mission-cols">' + columns.map(function (c) {
-    return '<section class="mission-col" data-col="' + c.col + '" aria-label="' + esc(c.label) + '">'
-      + '<h2 class="mission-col-head"><span class="mission-badge" data-col="' + c.col + '">' + esc(c.label) + '</span>'
-      + '<span class="mission-col-count">' + c.count + '</span></h2>'
-      + '<div class="mission-col-list">' + c.cards.map(function (k) { return k.html; }).join('') + '</div></section>';
-  }).join('') + '</div>';
-  return { html: html, countsHtml: countsHtml, noticeHtml: noticeHtml, columns: columns };
-}
-
-/** The one top bar the three home views share: the board page's own header
- * (`.board-head` in src/render.mjs's renderBoardPage: the mark at 30px, the 20px
- * title, the actions row), holding the Missions, Flow and Boards tabs beside the title
- * and the timer, Comment and theme controls on the right. Every view calls this
- * with nothing different but `active`, so switching tabs moves nothing in the bar:
- * every tab carries the same weight and border whichever is on, and the Boards tab's
- * count is the daemon's one waiting total (src/server.mjs's `/api/waiting`), the
- * same number on every view at the same moment.
- *
- * `active` is 'missions', 'flow' or 'boards'. `waitingCount` is the rounds waiting when the
- * page was served; indexScript keeps it live off the stream. `commentable` is false
- * until a view holds something a comment can reach (ADR 46, 98): the Comment control
- * then renders disabled, in its place. */
-export function renderTopBar({ active, waitingCount = 0, pomodoroEnabled = true, commentable = false } = {}) {
-  const tab = (view, href, label, extra = '') => {
+ * `active` is 'flow' or 'boards'. `counts` is `{ onYou, active }` when the page was served
+ * (src/server.mjs's barCounts), null when the missions could not be read; indexScript keeps
+ * them live. Nothing on these views waits on a comment, so Comment is drawn disabled, in its
+ * place (ADR 46, 98). */
+export function renderTopBar({ active, counts = null, pomodoroEnabled = true, outline = false } = {}) {
+  const tab = (view, href, label) => {
     const on = view === active;
-    return `<a class="view-tab${on ? ' on' : ''}" href="${href}"${on ? ' aria-current="page"' : ''}>${label}${extra}</a>`;
+    return `<a class="view-tab${on ? ' on' : ''}" href="${href}"${on ? ' aria-current="page"' : ''}>${label}</a>`;
   };
-  const n = Number(waitingCount) || 0;
-  const count = `<span class="view-tab-count" id="waiting-count"${n ? '' : ' hidden'}>${n ? `${n} waiting` : ''}</span>`;
   return `<header class="board-head">
     <div class="board-head-title">
-      <a class="back-to-index" href="/" aria-label="Missions" title="Missions">${markSvg(30)}</a>
+      <a class="back-to-index" href="/" aria-label="Home" title="Home">${markSvg(30)}</a>
       <div class="board-head-ident"><h1>claude-board</h1></div>
-      <nav class="view-tabs" aria-label="Views">${tab('missions', '/', 'Missions')}${tab('flow', '/flow', 'Flow')}${tab('boards', '/boards', 'Boards', count)}</nav>
+      <nav class="view-tabs" aria-label="Views">${tab('flow', '/', 'Flow')}${tab('boards', '/boards', 'Boards')}</nav>
+      <div class="bar-stats">${barStats(counts)}</div>
     </div>
     <div class="board-head-actions">
-      ${pomodoroWidget({ enabled: pomodoroEnabled })}
-      ${commentModeToggle({ inert: !commentable })}
+      ${outline ? `${OUTLINE_BUTTON}
+      ` : ''}${pomodoroWidget({ enabled: pomodoroEnabled })}
+      ${commentModeToggle({ inert: true })}
       ${themeToggle()}
     </div>
     ${cornerMenu([
@@ -2358,94 +1199,67 @@ export const BOARD_PREFETCH_RULES = JSON.stringify({
 
 /** A home view's page: the top bar over `body`, in the board page's own shell
  * (`.board-shell`, the window's width up to 2560px), so the bar sits on the same
- * edges a board page's header does. */
-function renderHomePage({ active, view = active, title, body, waitingCount, pomodoroEnabled, commentable = false }) {
+ * edges a board page's header does. `underBar` is markup between the two, `outline` the
+ * outline's own (src/outline.mjs), which only a front page has. */
+function renderHomePage({ active, view = active, title, body, counts, pomodoroEnabled, underBar = '', outline = '' }) {
+  const shell = `<div class="board-shell">
+  ${renderTopBar({ active, counts, pomodoroEnabled, outline: Boolean(outline) })}${underBar}
+  <main class="home-view" id="${view}-view">
+${body}
+  </main>
+</div>`;
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>${escHtml(title)}</title>
+<title>${esc(title)}</title>
 ${faviconLink}
 <script>${themeBootScript}</script>
+<script>${cameFromScript}</script>${outline ? `\n<script>${outlineBootScript}</script>` : ''}
 <script type="speculationrules">${BOARD_PREFETCH_RULES}</script>
 <link rel="stylesheet" href="/b/${STYLE_ASSET}">
 </head>
-<body class="home-page">
-<div class="board-shell">
-  ${renderTopBar({ active, waitingCount, pomodoroEnabled, commentable })}
-  <main class="home-view" id="${view}-view">
-${body}
-  </main>
-</div>
+<body class="home-page${outline ? ' has-outline' : ''}">
+${outline ? `<div class="page-frame">\n${outlineShell(outline)}\n${shell}\n</div>` : shell}
 <script type="module">${indexScript}</script>
 </body>
 </html>
 `;
 }
 
-/** The Missions view, the board's home page (`GET /`): the mount point
- * `section#missions` holding the columns drawn from `overview` (`GET /api/missions`'s
- * answer, `missionsOverview` in src/missions.mjs), or the empty state when it holds no
- * mission. indexScript keeps it live from there. Comment is on offer in the bar while a
- * card is shown, since a note on a card reaches its session (ADR 46, 98). */
-export function renderMissionsPage({ waitingCount = 0, pomodoroEnabled = true, overview = null } = {}) {
-  const parts = missionsParts(overview, null);
-  const body = `    <section class="missions" id="missions" aria-label="Missions">${parts.html}</section>`;
-  return renderHomePage({
-    active: 'missions', title: 'claude-board', body, waitingCount, pomodoroEnabled,
-    commentable: parts.columns.length > 0,
-  });
-}
-
-export function renderFlowPage({ waitingCount = 0, pomodoroEnabled = true, overview = null } = {}) {
+/** Flow, the board's home page (`GET /` and `GET /flow`), drawn from `overview` (`GET
+ * /api/missions`'s answer, `missionsOverview` in src/missions.mjs). Its bar alone carries the
+ * lines saying that merges are paused or that the board cannot see which sessions run. */
+export function renderFlowPage({ counts = null, pomodoroEnabled = true, overview = null } = {}) {
   const body = `    <section class="flow" id="flow" aria-label="Flow">${flowParts(overview).html}</section>`;
-  return renderHomePage({ active: 'flow', title: 'Flow - claude-board', body, waitingCount, pomodoroEnabled });
+  const underBar = `\n  <div class="bar-notices" id="bar-notices">${barNotices(overview)}</div>`;
+  return renderHomePage({ active: 'flow', title: 'Flow - claude-board', body, counts, pomodoroEnabled, underBar });
 }
 
-/** A work's track page (`GET /track/<key>`), a page of the Missions view: its tab on, a link
- * back to it, and the mount `section#track-page` holding trackPageParts' drawing of `view`,
- * which indexScript keeps live. */
-export function renderTrackPage({ view, overview = null, waitingCount = 0, pomodoroEnabled = true } = {}) {
-  const body = `    <a class="track-back" href="/">Missions</a>
-    <section class="track-page" id="track-page" data-key="${escAttr(view.key)}" aria-label="Track">${trackPageParts(view, overview)}</section>`;
+/** A mission's front page (`GET /track/<key>/front`), a page of Flow, its side of the switch
+ * on: src/front-page.mjs's body for `view`, `pages` and `graph` beside the mission's `outline`,
+ * both of which indexScript keeps live. */
+export function renderFrontPage({ view, pages, graph = null, outline = '', counts = null, pomodoroEnabled = true } = {}) {
+  const body = frontPageBody({ view, pages, graph });
   return renderHomePage({
-    active: 'missions', view: 'track', title: `${view.title || view.key} - claude-board`, body, waitingCount, pomodoroEnabled,
+    active: 'flow', view: 'front', title: `${view.title || view.key} - claude-board`, body, counts, pomodoroEnabled, outline,
   });
 }
 
-/** Render the Boards view (`GET /boards`): the thread list, one panel at every width,
- * grouped into "Waiting on you" and "Earlier" (renderThreadRows), filtered to `query` when one
- * is given -- a plain GET-form round trip needing no client JS of its own. The
- * page's one script (`indexScript` above) only ever touches `.rel-time` text
- * content, the contents of `.thread-list`, the waiting count and the pomodoro
- * widget; nothing here depends on it running, and the served list is correct as of
- * the moment it was served whether or not it ever does.
- *
- * `pomodoroEnabled` (ADR 103, default true -- "a settings document without the new
- * key reads as on") is the one piece of pomodoro state this function ever takes: a
- * plain boolean, decided by the CALLER (src/server.mjs's own route reads
- * `settings.enabled` off pomodoro.json for it) rather than read here, so this
- * function stays a pure render over its arguments, no fs access of its own. It does
- * nothing but pick which of pomodoroWidget()'s two shapes renders into the bar;
- * every other pomodoro field still reaches the page the way
- * src/pomodoro-widget.mjs's own header comment describes, one fetch after load.
- *
- * `rowsHtml`, when given, is the list's rows as src/index-rows.mjs already holds them for
- * `query`, so the page builds no rows of its own. */
-export function renderIndexPage({ threads = [], query = '', pomodoroEnabled = true, waitingCount = 0, rowsHtml = renderThreadRows({ threads, query }) } = {}) {
-  const body = `  <form class="search-form" action="/boards" method="get">
-    <input class="search-input" type="text" name="q" placeholder="Filter sessions by title, project folder or thread id…" aria-label="Filter sessions" value="${escAttr(query)}">
-    <button class="search-btn" type="submit">Filter</button>
+/** The Boards view (`GET /boards`): `rowsHtml`, the list as src/index-rows.mjs holds it for
+ * `query`, under its search, a plain GET form that needs no script. indexScript keeps the list
+ * live, asking for the rows of the `data-query` it was drawn under. `pomodoroEnabled` (ADR
+ * 103) picks the timer's shape in the bar. */
+export function renderIndexPage({ rowsHtml = renderBoardsList(), query = '', pomodoroEnabled = true, counts = null } = {}) {
+  const find = 'Find a mission, a go page or a landing by name';
+  const body = `  <form class="search-form" action="/boards" method="get" role="search">
+    <input class="search-input" type="search" name="q" placeholder="${find}" aria-label="${find}" value="${esc(query)}">
+    <button class="search-btn" type="submit">Find</button>
   </form>
 
-  <!-- data-query carries the filter this list was rendered under, so patchRows can ask
-       for the SAME rows without reading location: this is the filter the rows on screen
-       were actually rendered under, and the check harnesses that run indexScript against
-       this markup (test/check-pomodoro-page.mjs, test/check-index-live.mjs) inject a
-       location carrying a hash and nothing else. -->
-  <div class="thread-list" data-query="${escAttr(query)}">
+  <div class="thread-list" data-query="${esc(query)}">
     ${rowsHtml}
   </div>`;
-  return renderHomePage({ active: 'boards', title: 'Boards - claude-board', body, waitingCount, pomodoroEnabled });
+  return renderHomePage({ active: 'boards', title: 'Boards - claude-board', body, counts, pomodoroEnabled });
 }

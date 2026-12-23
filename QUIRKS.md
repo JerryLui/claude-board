@@ -25,7 +25,7 @@ Tooling traps in this repo. Read before fighting something; append when somethin
 - [A backtick inside a template-literal payload ends the whole file](#a-backtick-inside-a-template-literal-payload-ends-the-whole-file)
 - [Readonly is locked twice — CSS and JS — and reusing chrome inherits both](#readonly-is-locked-twice--css-and-js--and-reusing-chrome-inherits-both)
 - [`100vw` is wider than the page whenever the page actually scrolls](#100vw-is-wider-than-the-page-whenever-the-page-actually-scrolls)
-- [`button[data-step]` belongs to the round pager, page-wide](#buttondata-step-belongs-to-the-round-pager-page-wide)
+- [A `:has()` on `body` or `:root` that looks all the way down costs seconds](#a-has-on-body-or-root-that-looks-all-the-way-down-costs-seconds)
 
 ### The stylesheet and the markup are checked against each other
 
@@ -116,8 +116,8 @@ class name kept in step by convention and nothing else.
 The hex tracks `--accent`'s **light** value in both themes, because the requirement
 is not "matches the token" but "has contrast on the surface it renders on": a
 per-palette neutral artboard (`--stage-bg`: `#c3c6cd` dark, `#e6e8ee` light), which
-must stay light in both. Both stage frames (`.html-stage`, `.stage-lens-frame`)
-declare `color-scheme: light`, so a srcdoc painting no background renders the UA's
+must stay light in both. The stage frame (`.html-stage`)
+declares `color-scheme: light`, so a srcdoc painting no background renders the UA's
 light-scheme ink on it whatever the board's theme: black text and the `#0000ee` link
 blue. `test/check-pure.mjs` asserts each part separately (the two `--stage-bg` values
 differ; outline >= 3:1 against **each** surface; black text and the link blue >= 4.5:1
@@ -138,15 +138,10 @@ screenshot). Measured in Chrome on a dark board, artboard `#c3c6cd`:
 | `light` | unset or stamped light (what ships) | artboard | `#000000`, 12.28:1 | `#0000ee`, 5.50:1 |
 | `light` | the mock's own `color-scheme: dark` | opaque `#121212` | `#ffffff`, 18.73:1 | `#9e9eff`, 7.84:1 |
 
-So `applyTheme` sets `data-theme` and never `color-scheme`, and the two frame rules
-carry the declaration: take either half away and a row above is what a dark board
+So `applyTheme` sets `data-theme` and never `color-scheme`, and the frame's rule
+carries the declaration: take either half away and a row above is what a dark board
 shows. `prefers-color-scheme` inside the frame follows the frame element's scheme, so
-it reads light in every stage. The Lens's copy is not a wired stage and answers to no
-handshake, so the board tells it the theme itself (`tellStageLensTheme`, `src/ui.mjs`:
-one `mode` with comment mode off when the copy loads, and again on every theme change).
-Left untold it has no `data-theme`, and a template that falls back to
-`prefers-color-scheme` draws its light side in the Lens of a dark board (measured:
-`#f4f1ea` where its stage drew `#14161a`).
+it reads light in every stage.
 
 The stage is the only thing that has ever needed this. The self-contained 401
 refusal page is a separate case — "cannot link the stylesheet" is not "cannot read
@@ -160,8 +155,8 @@ through `var()` instead.
 "downstream of the tokens" only holds at the moment a clone is taken. A theme change
 runs `runMermaidRedrawPass`, which REPLACES each inline `<svg>`, and an already-open
 lens goes on holding a clone of the replaced one (measured: dark diagram inside light
-chrome). Only reachable through `src/theme.mjs`'s `matchMedia` listener, since a modal
-`<dialog>` makes the theme control itself inert — i.e. the reader who leaves a diagram
+chrome). Only reachable through `src/theme.mjs`'s `matchMedia` listener, since the theme
+control is off the screen at full size — i.e. the reader who leaves a diagram
 open while macOS switches at sunset. `lensRetheme` re-clones from the fresh svg and
 `test/check-mermaid-theme.mjs` fails when the call is removed.
 
@@ -254,16 +249,38 @@ cosmetic-gap tradeoff are commented at the call site). Verify anything using thi
 trick in a real browser, on a page long enough to actually need a scrollbar — the
 one case that matters is also the one no automated check here can produce.
 
-### `button[data-step]` belongs to the round pager, page-wide
-
-`src/ui.mjs` wires every `button[data-step]` in the document as a round flip
-(`stepRound`) and re-disables each one by the round's position on every pager
-refresh. A new control that names its own direction `data-step` flips rounds on
-click and goes dead at the first or last round, with no error. The strip's
-viewer hit it (2026-12-03); its buttons carry `data-strip-step`. Name a step
-attribute after its control.
-
 ---
+
+### A `:has()` on `body` or `:root` that looks all the way down costs seconds
+
+`body:has(.round-current[data-page="go"])::before { ... }` paints a page's light, and any
+element added anywhere under `<body>` may now match it, so each insertion has the browser
+style the page again. Mermaid adds a label, measures it and adds the next, hundreds of
+times a diagram: with three such rules each measure took 13 ms on a board of 14,000
+elements against 0.02 ms without, and going to a round of diagrams took 11 s against 0.5 s
+(2026-12-22, headless). `:root:has(body.asks-page)` does it too, at 0.3 ms a
+rule: it looks for a `body` at any depth. So the page says what it is on `<body>` (a class,
+`data-round-page`), or the rule asks its children alone, `:root:has(> body.asks-page)`.
+`test/check-pure.mjs` refuses the rest; `test/browser-check-speed.mjs` measures it.
+
+### A scroll timeline on a box of the board's own page hangs it
+
+`animation-timeline: scroll(self inline)` on `.front-graph`, to fade the edge more lies beyond,
+left the front page never answering again: every `Runtime.evaluate` timed out, at 390, 820 and
+1288px, whether the graph scrolled or not and with `mask-size` and `mask-position` out of the
+keyframes too (Chrome 155 headless, 2026-12-22). The same rules in a kit stage's frame ran fine.
+The cause was not found. `src/fading-edges.mjs` reads the scroll by script instead.
+
+It first looked harmless: this Mac asks for less motion, headless Chrome takes that over, and the
+page's own `* { animation: none !important }` had switched the fade off unseen.
+
+### `reading-flow` on a grid of controls can lose the Tab key
+
+`reading-flow: grid-columns` on the question page's grid, to have the Tab key go down the left
+column before the pictures, made Tab from the top of the page skip every control of the question,
+open or sent, at 1288 and 1600px (Chrome 155 headless, 2026-12-22). A walk that began with the
+focus already inside the question went through all of them, so a check that starts there stays
+green. The keyboard follows the markup instead, and a Tab row starts at the page's top.
 
 ## The DOM stand-in's ceilings, and what needs a real browser
 
@@ -271,6 +288,7 @@ attribute after its control.
 - [Real mermaid node ids are prefixed, and `^=` will not see them](#real-mermaid-node-ids-are-prefixed-and--will-not-see-them)
 - [`setPointerCapture` on pointerdown steals the click from what you clicked](#setpointercapture-on-pointerdown-steals-the-click-from-what-you-clicked)
 - [The stand-in has no layout: no `IntersectionObserver`](#the-stand-in-has-no-layout-no-intersectionobserver)
+- [The stand-in's `appendChild` copies a node it should move](#the-stand-ins-appendchild-copies-a-node-it-should-move)
 - [The stand-in's `querySelector` refuses the `>` child combinator](#the-stand-ins-queryselector-refuses-the--child-combinator)
 - [`.code-row` is an inline box, and `display: block` double-spaces the copy](#code-row-is-an-inline-box-and-display-block-double-spaces-the-copy)
 - [CSS `anchor()` needs its anchor earlier in the DOM, and failure computes `bottom: auto`](#css-anchor-needs-its-anchor-earlier-in-the-dom-and-failure-computes-bottom-auto)
@@ -363,9 +381,15 @@ anything decided *inside* the callback is untested by default.
 
 Prefer explicit state over measured position for anything that has to be checkable
 here — rounds are pages now (ADR 42), decided by one class and one variable rather
-than an observed scroll position, which is what lets `test/check-round-pager.mjs`
+than an observed scroll position, which is what lets `test/check-round-pages.mjs`
 assert directly. When an observer is unavoidable, install `StandInIntersectionObserver`
 and fire its callback yourself, in both directions.
+
+### The stand-in's `appendChild` copies a node it should move
+
+A browser's `appendChild` takes a node out of the place it had. `test/dom-stand-in.mjs`'s pushes it
+and leaves the old place holding it too, so reordering a list's own rows with it lists some twice in
+a check and draws right in Chrome. `insertBefore(node, null)` moves in both.
 
 ### The stand-in's `querySelector` refuses the `>` child combinator
 
@@ -398,17 +422,16 @@ is written above the `.code-row` rules in `src/styles.mjs`.
 ### CSS `anchor()` needs its anchor earlier in the DOM, and failure computes `bottom: auto`
 
 `anchor()` positioning requires the anchor to precede the positioned element in
-DOM order. The round pager's dock renders after `.blocks`, and the floating
-comment panel is nested inside a block within `.blocks`, so the panel can never
-anchor to the dock -- and with that worked around it still failed on a separate
+DOM order. The round pager's dock, since deleted, rendered after `.blocks`, and the
+floating comment panel is nested inside a block within `.blocks`, so the panel could
+never anchor to the dock -- and with that worked around it still failed on a separate
 containing-block requirement, the computed value quietly falling back to
 `bottom: auto`. Confirmed in a real browser; the stand-in has no layout, so
 every check stays green while the panel sits in the wrong place.
 
 The shape that survives is the `ResizeObserver` entry above, applied: measure
-the dock's real box yourself, write it to `--round-pager-dock-h`, and let the
-live custom property recompute `bottom` (`setupPagerDockHeightTracking`,
-`src/ui.mjs`).
+the anchor's real box yourself, write it to a custom property, and let the live
+property recompute `bottom` (`--doc-w`, `measureDocWidth`, `src/ui.mjs`).
 
 ### The cascade resolver cannot see an interaction pseudo-class
 
@@ -424,8 +447,7 @@ computes a different value, because the rule never applies in the stand-in.
 
 Assert the invariant structurally instead of by computed value: parse every rule
 whose selector mentions the control at all, whatever state it's gated on, and assert
-none sets `display: none` / `visibility: hidden` / `opacity: 0`
-(`test/check-round-pager.mjs`, "DISABLED is not hidden") — the inverse of asserting a
+none sets `display: none` / `visibility: hidden` / `opacity: 0` — the inverse of asserting a
 rule exists by its spelling, which can match a rule that selects nothing (see the
 mermaid-selector entry above): asserting a class of rule does NOT exist can't be
 fooled the same way. Keep computing the property too for states that DO have a class
@@ -524,7 +546,7 @@ unchanged `top` even if one did. So anything the parent derived from a scroll re
 (`src/ui.mjs`'s `stage-scrolled`, the back-to-top control) has to be **derived from a
 remembered value on the way back in**, never cleared on the way out and waited on:
 the stage will not speak again. `refreshStageChrome` is that derivation, and
-`test/check-round-pager.mjs` drives a flip away and back to pin it.
+`test/check-round-pages.mjs` drives a flip away and back to pin it.
 
 Gecko/WebKit untested, though Gecko has explicit scroll save/restore across frame
 reconstruction. A `visibility`-based hide would not have the problem at all; the code
@@ -540,9 +562,7 @@ from. `document.createElement('iframe')` does give you a real `IframeElement`
 (`StandInDocument.createElement` special-cases the tag), so page code that mints a frame
 at runtime should build it with `createElement` plus explicit `setAttribute` rather than
 `cloneNode(false)`. Not a correctness difference in a browser — but it decides whether
-the result is testable here: the html-stage lens (`stageLensOpen`, `src/ui.mjs`) mounts
-its copy that way, which is what lets `test/check-stage-isolation.mjs` prove a forged
-message *from the lens frame* is inert.
+the result is testable here.
 
 ### `readyState`'s default is not one fact, it's three, and only one of them should change
 
@@ -853,8 +873,9 @@ Shown again, the hidden-loaded frame must be below the bottom in its very first 
 window that layout put the wide mock's top at 955px in some runs and at 894px, 6px inside the
 window, in others (read in the click's own task, 2026-12-08). Those runs reported 1100, 2 of 10 at
 the verifier and 2 of 10 here, each after a `positions` message the mock sent from 894px. So the
-check flips back in a 600px window, waits for the diagram and the first mock's report, then
-restores 900: 10 of 10 read 0. A check that needs the report without a download calls
+check flips back in a 600px window, waits for the diagram, then restores 900: 10 of 10 read 0. It
+waited for the first mock's report there too, until 2026-12-22: that mock stands at 800px, under
+the 600, so its report ran the same race and about 1 run in 11 waited for good. A check that needs the report without a download calls
 `scrollIntoView()` on the block first.
 
 A stage that was `display: none` (a strip screen the viewer hides) reports nothing at all, and
@@ -866,6 +887,23 @@ A new box does not mean a new report. A mock sized by its content has nothing to
 frame grows, so it reports nothing, and the confirm repeat of its last report can land before or
 after the box moved. Two reports alone cannot say which box one was measured at: that is why a
 report carries `view` and the viewer asks after each growth (`holdStageEcho`, 2026-12-03).
+
+### `Runtime.evaluate never answered` is as often a wait as a frozen page
+
+`until` and `quiet` (test/browser-support.mjs) evaluate a promise, so one the page never keeps ends
+as a DevTools command that got no answer, the words a hung renderer would give. Tell them apart
+from outside: ask the same session for `1`, and read the renderers' CPU (`ps`, `sample`). In
+`browser-check-download.mjs`, 18 of 144 runs stood so for 9 s or more, four side by side on a loaded Mac
+(2026-12-22), each with every renderer asleep at 0% and the page answering at once: 13 waited for
+the height of a stage under the window's bottom (the entry above), which came 13 to 24 ms after it
+was scrolled to, and 5 for a quiet moment read while a weight of Inter was loading, the one state
+whose end told nobody. Such a wait now names what it waited for.
+
+It can also be a fault of the page that looks like a hang: once in the 144 runs after those two were
+mended, and in 2 of 1,440 loads of the same board, a strip's screen stood at 320px for good. Its
+stage had said its height before the board's script listened, and nothing had it say so again.
+Holding `ui-*.js` back 1.5 s (`Fetch.enable`) showed it 3 times of 3, where a loop would have needed
+hundreds of runs.
 
 ### The stand-in has no `contains()`
 
@@ -903,24 +941,23 @@ next page. Set `enabled` over `POST /api/pomodoro/settings` and open a new tab.
 - [A fixed flush sleep is a bet on node's loopback latency, and node 26 lost it](#a-fixed-flush-sleep-is-a-bet-on-nodes-loopback-latency-and-node-26-lost-it)
 - [A copied homebrew node binary dies before main](#a-copied-homebrew-node-binary-dies-before-main)
 - [The header checks read stylesheet text, so phone rules and safe-area insets have one shape](#the-header-checks-read-stylesheet-text-so-phone-rules-and-safe-area-insets-have-one-shape)
-- [A Missions card asserted on a live tab can be the server's](#a-missions-card-asserted-on-a-live-tab-can-be-the-servers)
+- [A Flow line asserted on a live tab can be the server's](#a-flow-line-asserted-on-a-live-tab-can-be-the-servers)
 
-### A Missions card asserted on a live tab can be the server's
+### A Flow line asserted on a live tab can be the server's
 
-`openMissionsTab` (test/check-missions-view.mjs) runs the real `indexScript` over the served
-page, and its first repaint throwing leaves every card as the server drew it: `patchMissionViews`
-swallows the error to keep the columns. So a helper `missionsParts` calls that never reached
+`openFlowTab` (test/check-missions-view.mjs) runs the real `indexScript` over the served
+page, and its first repaint throwing leaves every line as the server drew it: `patchMissionViews`
+swallows the error to keep the page. So a helper `flowParts` calls that never reached
 the page script (src/track-bar.mjs's `trackStopsScript`, spliced before it) passes every
-assertion on that tab. A check that the page script draws a card asserts a change only a
-repaint can show: write, push the stream's `missions` event, then read the card.
+assertion on that tab. A check that the page script draws a line asserts a change only a
+repaint can show: write, push the stream's `missions` event, then read the line.
 
 ### The header checks read stylesheet text, so phone rules and safe-area insets have one shape
 
 `check-header-condense` takes everything from the sheet's first `@media (max-width: 560px)` to its
 end as the narrow block, so phone rules go in it or in a later 560px block after it (the phone header's own sits last). The pinned fixed chrome is
 matched by the text of its `left`, `right` and `bottom`, so a `env(safe-area-inset-*)` goes in as
-margin or padding, never into those. `check-round-pager` refuses a rule that hides a round-page
-class: hide an entry with the `hidden` attribute. And a `flex-wrap` row in a `left: 50%` fixed box
+margin or padding, never into those. A `flex-wrap` row in a `left: 50%` fixed box
 wraps at half the window unless it has `width: max-content`.
 
 ### A client script that parses is not a client script that is on the page
@@ -1014,10 +1051,10 @@ board's shape, so the most natural "a board with a stage on it" fixture —
 a column. It renders the artifact at viewport size with no kicker (so no `.comment-btn`), no
 `.pull-out` (nothing to open: the stage already fills the window), and the send bar hidden.
 
-This presents as a null-dereference in the *setup* of checks about the lens
+This presents as a null-dereference in the *setup* of checks about full size
 (`document.querySelector('.html-block .pull-out')` returning null), pointing nowhere
 near the layout rule that actually causes it. Any check about a stage's kicker, its
-lens, or the send bar beside it needs a SECOND block in the fixture (a one-line
+Pull-out, or the send bar beside it needs a SECOND block in the fixture (a one-line
 `markdown` block is enough) to stay an ordinary board. Same class of trap as the
 `check-mcp.mjs` entry below: a fixture's *shape*, not its content, decides which code
 path it exercises.
@@ -1306,8 +1343,8 @@ The fix is `fetchSettler` (test/dom-stand-in.mjs): the fetch wrapper that
 to last body byte (it buffers the body and hands the page a pre-read `Response`, so
 `r.json()` costs a microtask instead of untracked I/O), and each file's `settle()`
 (`const settle = () => settler.settle()`) drains every in-flight request, then hops one
-macrotask so the page's own `.then` chain (including a chained re-fetch, `patchRows`'
-`rowsPending` replay) is either finished or back in the tracked set. No duration appears
+macrotask so the page's own `.then` chain (including a chained re-fetch,
+`oneAtATime`'s replay) is either finished or back in the tracked set. No duration appears
 anywhere, so there is no margin to lose.
 
 `settle` is not `test/support.mjs`'s `flush`. `flush` hops a fixed count of macrotasks so
@@ -2446,23 +2483,40 @@ Traps that have bitten once. A second bite moves the entry up into the section i
   beats the `check` script in `package.json`: "success Folder in sync.", exit 0, in 0.02 seconds.
   `node test/run.mjs` (or `yarn run check`) is the suite.
 
+- **`check-mcp`'s `refusal must be immediate` is a 2000 ms wall-clock assert on a CI runner.** PR #10 (2026-11-06):
+  Node 24 alone failed at 2192 ms, on a change that touches no MCP code, with Node 22 and 26 green. Rerun the job
+  (`gh run rerun <id> --failed -R JerryLui/claude-board`) before reading it as a regression.
+
+- **CI's macOS arm64 jobs can be cancelled with no runner ever assigned.** PR #9 (2026-11-04): all three
+  `check` jobs read `cancelled` after 15 min with `runnerName` null; the annotation said "The job was not
+  acquired by Runner of type hosted even after multiple attempts" and "Due to capacity constraints, jobs
+  targeting macOS arm64 runners may experience longer queue times". Nothing ran, so it says nothing about
+  the change: rerun (`gh run rerun <id> --failed`), and run `npm run check` locally meanwhile.
+
 - **A SharedWorker that ends tells its tabs nothing.** Chrome 155 headless: `Target.closeTarget`
   on the stream worker fired no `error` on the tab's `SharedWorker` and no `close` on its port
   (`'onclose' in port` is false), and the tab went on posting into the dead port, deaf to every
   push. A tab learns its worker is gone only from an answer that stops coming (the `ack` in
   `src/stream-worker.mjs`); `new SharedWorker` with the same URL and name then starts a fresh one.
-  One whose script fails to load (a 404) does say so: Chrome 155 fires a plain `error` Event at
-  the `SharedWorker` a few ms on.
+  One whose script fails to load (a 404) mostly says so: Chrome 155 fires a plain `error` Event at
+  the `SharedWorker` a few ms on, and now and then loses it (2026-12-22), so a tab gives a fresh
+  worker two seconds to answer and then opens a stream of its own.
 - **Every `Target.createTarget` tab opens in the one headless window, the newest in front.** The
   others read `visibilityState` 'hidden' and `Target.activateTarget` brings one forward, which is
   how a check hides a tab and shows it again (`show` in `test/browser-check-answered-tabs.mjs`).
   `Page.setWebLifecycleState { state: 'frozen' }` on a hidden tab holds its own tasks, a port
   message included, until 'active', while `Runtime.evaluate` still answers in it.
+- **The lingering osascript stub logs its spawn before it can hear SIGTERM.**
+  `STUB_OSASCRIPT_LINGERING` (`test/support.mjs`) appends its `spawn` row, then installs its
+  SIGTERM handler, so a check that waits for the spawn row and stops the daemon at once can
+  kill it in between: the default action, no `SIGTERM` row. Bit `check-stranded.mjs`'s
+  install.sh-shaped stop and start once on CI Node 22 (run 41040274972; 5 local runs green).
+  Fixed: `STUB_OSASCRIPT_LINGERING` now installs the handlers before `say('spawn')`.
 
 - **Chrome's media emulation ignores a 'hover' feature.** Chrome 154 headless:
   `Emulation.setEmulatedMedia` with `{ name: 'hover', value: 'none' }` returns no error and
   `matchMedia('(hover: none)')` stays false. `Emulation.setTouchEmulationEnabled` with
-  `maxTouchPoints: 1` turns it true (`test/browser-check-missions.mjs`'s no-hover Stop row).
+  `maxTouchPoints: 1` turns it true.
   Assert the `matchMedia` answer as setup before believing a no-hover row.
 
 - **Deleting the last rule that reads a palette token fails the contrast suite, not the pure one.**
@@ -2478,12 +2532,16 @@ Traps that have bitten once. A second bite moves the entry up into the section i
   continuing the daemon's own origin and failing the rest (`networkWitness` in
   `test/browser-check-font.mjs`); a `file://` copy loads under the real offline emulation.
 
+- **check-mcp and check-boundary fail 7 and 6 checks when run from inside a mission or background Claude session.**
+  `spawnShim` inherits `process.env`, and such a session exports `CLAUDE_BOARD_CLIENT=background`,
+  `CLAUDE_BOARD_OPEN_CMD` and `CLAUDE_MISSION`: no tab opens and the sdk-cli refusal passes. Run
+  `env -u CLAUDE_BOARD_CLIENT -u CLAUDE_BOARD_OPEN_CMD -u CLAUDE_MISSION node test/check-mcp.mjs`
+  (2026-10-29, tab-capture B2: all green that way).
 - **A Ctrl press in headless Chrome on a Mac is a right-click: `contextmenu`, and no `click`.**
   `Input.dispatchMouseEvent` with `button: 'left', modifiers: 2` fires `pointerdown`,
   `mousedown`, `contextmenu`, `mouseup` and never `click`, as a real Ctrl-click does on macOS;
   Cmd (4), Shift (8) and Alt (1) still fire `click`. A control that must answer a Ctrl press
-  listens for `contextmenu` with `ctrlKey` and `button === 0` (`onMissionsContextmenu`,
-  `src/indexpage.mjs`).
+  listens for `contextmenu` with `ctrlKey` and `button === 0`.
 
 - **A synthetic key with no character opens chrome://help.** Chrome 155 headless on a Mac: an
   `Input.dispatchKeyEvent` `rawKeyDown` Escape carrying a `nativeVirtualKeyCode` (27 or the Mac's
@@ -2492,9 +2550,10 @@ Traps that have bitten once. A second bite moves the entry up into the section i
   page calling `preventDefault`, it opens nothing. The tab in front blurs the driven one and
   hides it: a control shown only on `:focus-within` hides with the focus on it, and Chrome's
   focus fixup can move the focus to `body` before the window takes it back, so a focus read
-  after the press flakes (`test/browser-check-missions.mjs`'s Escape row, 2026-11-04). Send a key
-  as a Mac keyboard does, its own key code and character (`KEYS` there), and count the page
-  targets after a press when a row reads focus.
+  after the press flakes (2026-11-04). A native
+  key code also sounds the Mac's alert, headless or not, for a key no page takes (Escape, Enter;
+  2026-12-22). Send a key by its DOM key code and its character and no native code (`pressKey` in
+  `test/browser-support.mjs`), and count the page targets after a press when a row reads focus.
 
 - **A stage loaded inside `withFrameClock` reports its own fixture height on every turn of the
   clock.** `loadSrcdoc()` under the clock books the real `stageAgentScript`'s first report, so the
@@ -2573,7 +2632,7 @@ Traps that have bitten once. A second bite moves the entry up into the section i
   straight after it (`node test/x.mjs > .x.log 2>&1; echo "exit $?"`), then grep the log and
   delete it before committing.
 - **The stand-in's default `getBoundingClientRect` is an 18px box, never a zero one.** A row
-  that measures page chrome (`.send-bar`, `.round-pager-dock`) declares every box the code
+  that measures page chrome (`.send-bar`, `.questions-left-pill`) declares every box the code
   reads, a zero one for what the page hides, or an undeclared element counts as showing.
 - **A text swap over `test/` also rewrites child programs held in template literals**
   (2026-10-12). Several checks write a child script or stub to disk from a string
@@ -2602,10 +2661,9 @@ Traps that have bitten once. A second bite moves the entry up into the section i
   computed at runtime"), though the same loop over `node --check $f` runs. Run several files
   from a node script in the worktree that `spawnSync`s each one and prints its exit code, or
   one plain command per file.
-- **A falsified row can be red for a reason beside the one being proved** (2026-10-12). With the
-  Lens's load post removed, the self-themed Lens rows in `test/browser-check-stage-fold.mjs`
-  go red in the light pass too, on "told null" alone, so a red row does not say what the copy
-  drew. Read the failing row's own lines (the runner prints them to stderr) before reporting
+- **A falsified row can be red for a reason beside the one being proved** (2026-10-12). A row that
+  asserts two facts goes red on the first alone, so a red row does not say which one the mutation
+  broke. Read the failing row's own lines (the runner prints them to stderr) before reporting
   what a mutation showed.
 - **A row of zeros measures `ch` short of the unit Chrome lays out** (2026-10-19). Headless
   Chrome, the board's 14px body font: `max-width: 72ch` laid out a 635px box (8.82px a ch), while
@@ -2695,11 +2753,16 @@ Traps that have bitten once. A second bite moves the entry up into the section i
   `{"code":-32000,"message":"Not attached to an active page"}` because the page is already
   leaving, and so may a `Page.getNavigationHistory` read in the gap. Send Enter as its key-down
   alone, and tolerate that one error on the press and on the read
-  (`test/browser-check-missions.mjs`'s `landedAt`, `pressKey` and its card-click row).
+  (`test/browser-check-missions.mjs`'s `landedAt`, `test/browser-support.mjs`'s `pressKey`).
 
-- **A full-page shot of a scrolling board paints the send bar and the pager over its foot.**
+- **Every worktree shares one record of resolved conflicts** (2026-12-22). With `rerere` on, a
+  merge in one worktree replays how another worktree resolved the same hunk, with no marker left and
+  only a "Recorded resolution" line: here it brought in a check file another branch had yet to
+  commit. After a merge, diff each file git names as conflicted against both parents
+  (`git diff HEAD^1 -- <file>`), marked or not.
+- **A full-page shot of a scrolling board paints the send bar over its foot.**
   `Page.captureScreenshot` with `captureBeyondViewport` and a clip taller than the window lays the
-  page out at the window's height, so the fixed send bar and round pager land over whatever sits at
+  page out at the window's height, so the sticky send bar lands over whatever sits at
   the window's foot, here the last compare card's pictures. Open the tab taller than the board and
   clip to the last card's bottom (`test/browser-check-compare-head.mjs`'s `--shot`).
 
@@ -2744,6 +2807,11 @@ Traps that have bitten once. A second bite moves the entry up into the section i
   artifact's own `scroll-behavior`, so a smooth-scrolling one animates back, and an artifact
   scrolling in an inner pane is not reached at all. So the stage reports its height with the
   band's padding in place (`reportHeight`).
+- **A download Chrome calls completed can still stand under another name.** On a loaded machine
+  `Browser.downloadProgress` said `completed` while the folder held `downloads.html`, or the event
+  was the download before, and the check read the wrong file (2026-12-22). Match the event's `guid`
+  to `Browser.downloadWillBegin` and wait for its `suggestedFilename`
+  (`test/browser-check-download.mjs`, `waitForDownload`).
 - **A whole script tag in a string of the client script reads as a file the page names.**
   `test/check-assets.mjs` ("a page already on disk still opens correctly from Finder") lists every
   file a page names, the text of `src/ui.mjs`'s `ui` included, and so of every function it embeds
@@ -2756,12 +2824,12 @@ Traps that have bitten once. A second bite moves the entry up into the section i
   `if (readonly) return;` (2026-11-16, the saved mock's read of the diagram library). A new read,
   or a renamed argument, fails it until the count, the comment and the guard row there say what
   it is.
-- **A lens closed and opened again in one breath is torn down by its own late `close`.** A
-  dialog's `close` event lands a task after `close()`, and the stage lens tears down on it
-  (`wireStageLensChrome`), whatever is open by then. A check that presses close and at once pulls
-  another mock out found the new lens emptied, its Download saving nothing, one run in three
-  (2026-11-16, `test/browser-check-download.mjs`). Wait for the dialog's `close` event, not for
-  the `open` attribute to go.
+- **An inner pane loses its place when its frame changes size, and a hidden frame hears of it
+  late.** Chrome keeps what stands at a page's top through a reflow (scroll anchoring), but not in a
+  pane whose own height is in viewport units: a mock with a `100vh` pane came back from full size
+  109px off (Chrome, 1288px). The stage script keeps the place itself (`holdPlace`, `src/render.mjs`).
+  And a sandboxed frame under `visibility: hidden` takes its new size only once it is shown, so a
+  check waits for `innerWidth` inside it before it reads a place.
 - **Chrome lists an address a policy refused among the page's requests, and not a `file:` one it
   loaded.** `performance.getEntriesByType('resource')` on a page opened from disk held the two
   `file:` addresses its policy refused, and neither once the policy was gone and both loaded
@@ -2782,3 +2850,41 @@ Traps that have bitten once. A second bite moves the entry up into the section i
 - **A WKWebView probe sees the login page and hides.** A window never ordered in runs no animation
   frames (`orderBack` at x:-20000 does), and the cookie only lands in
   `WKWebsiteDataStore.nonPersistent()`; `-AppleShowScrollBars` on its command line sets the bars.
+- **`check-install.mjs` can outrun `test/run.mjs`'s 180 s per-file timeout on a loaded Mac.**
+  2026-11-09: 151 s in one full run, then `FAIL check-install.mjs — timed out after 180s` in
+  the next, on a change touching no install code; alone it passed in 165 s. Rerun it alone
+  (`node test/check-install.mjs`) before reading the timeout as a regression. First bite 2026-11-09.
+- **Headless Chrome drops a devtools click inside a full-page mock's frame shortly after load.**
+  Press and release alone opened the comment form in 2 of 10 fresh tabs; with a `mouseMoved`
+  first, 11 of 14. In every miss the stage had reported ready and sent no hover or click. Send
+  the move first (`clickAt` in `test/browser-support.mjs` does). First bite 2026-11-15.
+- **`test/dom-stand-in.mjs` resolves neither `>` nor `:has()`.** A selector with either matches
+  nothing (`parseCascadeCompound` returns null), so a rule behind one has no suite row: write a
+  descendant selector in a check, and hold a `:has()` rule in a browser check. First bite 2026-11-15.
+- **A stage fixture holding `pre.mermaid` loses its inline SVG on a live board**, not in an
+  archive (the board's diagram engine seems to claim the node; not confirmed). Use another element
+  (`figure.diagram`) in a mock fixture. First bite 2026-11-15.
+- **`examples/` after a `src/` change:** `node examples/sample-board.mjs` deletes the old hashed
+  `ui-*.js` and `styles-*.css` on disk; stage `examples` whole so the index drops them, and settle
+  a merge conflict there by regenerating. First bite 2026-11-15.
+- **The main checkout's uncommitted `QUIRKS.md` blocks the fast-forward after a merge that touched it.**
+  `git merge --ff-only origin/main` aborts, and `./install.sh` then installs the old build. Stash the
+  file, fast-forward, pop, keep both sides of any overlap, and check every added line survived.
+  First bite 2026-11-16.
+- **An install after a merge needs a person at the screen, and the session must say so first.**
+  Any change to the bundle's bytes re-signs it and costs the Documents grant (see "Where the clone
+  lives silently sets the installer's health budget"); `install.sh` waits two minutes for the click,
+  then exits 1 with the daemon blocked and the board down for every session. After #15 nobody was
+  told and it stayed down about twenty minutes. Before `./install.sh`: tell the person macOS will
+  ask to allow claude-board access to Documents, and run it only once they are there. First bite
+  2026-11-16.
+
+- **A headless copy of the installed Chrome takes the front from the reader's own.** macOS registers
+  `/Applications/Google Chrome.app --headless=new` as "Google Chrome", windowless and in front, so
+  the reader's Chrome looks frozen until the copy ends. `test/chrome-path.mjs` picks a Chrome for
+  Testing from Puppeteer's or Playwright's cache first, an app of its own. That one needs
+  `--use-mock-keychain`: without it the first `Network.setCookie` waits on the login keychain.
+  2026-12-22.
+- **A synthetic Escape or Enter with the Mac's own key code sounds the system alert**, headless too,
+  when no page takes the key: 13 beeps in one run. `pressKey` in `test/browser-support.mjs` sends no
+  `nativeVirtualKeyCode`. 2026-12-22.

@@ -1,0 +1,426 @@
+// Real-browser check for the outline left of the page (src/outline.mjs), at 390, 820, 1288
+// and 1600px in the light and the dark theme: from 1000px it stands beside the page, 282px
+// wide or 66px shrunk, over nothing, the header, the cards and the send bar whole in what is
+// left; under that it is a drawer over an inert page, opened by a button that covers no text,
+// keeping the focus inside and closing on Esc. Nothing scrolls sideways, every text in it
+// clears 4.5:1 on the background drawn under it, and a phone's targets are 44px. A press on a
+// part brings that part under the header and marks it while scrolling, the marks follow a
+// round answered on another board, a picture's address brings that picture under the header, a kept shrunk outline is drawn shrunk from the first
+// paint, and a page opened from disk moves between its rounds. Layout and a real press are
+// what the DOM stand-in has none of (QUIRKS.md "The DOM stand-in's ceilings"):
+// test/check-outline.mjs holds what it lists and how it answers.
+//
+// NOT wired into test/run.mjs's `checks` array, on purpose: that suite has to pass on a
+// machine with no Chrome installed. Run this one by hand, with CLAUDE_BOARD_OUTLINE_KEEP set
+// to a folder to keep a screenshot of every view:
+//
+//   node test/browser-check-outline.mjs
+
+import assert from 'node:assert/strict';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { sessionToken } from '../src/secret.mjs';
+import { readBoard } from '../src/store.mjs';
+import { runMain, waitFor } from './support.mjs';
+import { copyArchive, guardRun, openPhone, openTab, postJson, pressKey, requireChrome, row, startScratchDaemon, withChrome } from './browser-support.mjs';
+
+guardRun('browser-check-outline', { deadlineMs: 300000 });
+
+const VIEWS = [390, 820, 1288, 1600].flatMap(width => ['light', 'dark'].map(theme => ({ width, height: width === 390 ? 844 : 900, theme })));
+const BESIDE = 1000;
+const WIDE = 282;
+const SLIM = 66;
+
+const ask = (labels, action) => ({ kind: 'question', prompt: 'Which shelf?', widget: 'single', options: labels.map(label => ({ label })), ...(action ? { action } : {}) });
+const part = (name, height) => `<section class="part" data-part="${name}" style="min-height:${height}px"><h2>${name}</h2><p>On Monday Bo reports a lost atlas.</p></section>`;
+const PARTS = ['Top', 'What happens today', 'Under the hood', 'The steps to done'];
+const GO = [
+  { kind: 'html', page: 'go', html: PARTS.map((name, i) => part(name, 500 + i * 200)).join('') },
+  { kind: 'markdown', title: 'The checklist', text: 'One line.' },
+];
+const ARTIFACT = '<div style="height:2000px">A shelf plan</div>';
+const LONG = 'Lost books: a question whose title is far too long to stand on one line of an outline';
+
+async function seed(origin, secret, home) {
+  const post = (route, body) => postJson(`${origin}${route}`, body, secret);
+  await post('/api/mission/SHELF', { title: 'A lost book no longer blocks the shelf', state: 'working' });
+  const round = (title, blocks, boardId) => post('/api/board', { title, blocks, mission: 'SHELF', ...(boardId ? { boardId } : { fresh: true }) });
+  const send = (boardId, n) => post(`/api/board/${boardId}/submit`, { action: 'send', round: n, answers: [], comments: [] });
+  const a = (await round('Lost books: two questions', [ask(['One', 'Two'])])).boardId;
+  await send(a, 1);
+  await round('Lost books: ready to build', [...GO, ask(['Fire', 'Hold'], 'fire')], a);
+  await send(a, 2);
+  await round('Lost books: the plan drawn', [{ kind: 'html', html: ARTIFACT }], a);
+  await send(a, 3);
+  await round(LONG, [{ kind: 'markdown', text: 'Read this first. '.repeat(200) }, ask(['One', 'Two']), ask(['Left', 'Right'])], a);
+  const b = (await round('Lost books: landing brief', [ask(['Merge', 'Hold'], 'merge')])).boardId;
+  await send(b, 1);
+  await round('Lost books: landing brief 2', [ask(['Merge', 'Hold'], 'merge')], b);
+  assert.deepEqual([a, b].map(id => readBoard(id, home).rounds.length), [4, 2], 'setup: four rounds and two');
+  return { a, b, send };
+}
+
+/** Two boards of one mission: one whose sent first round holds a stage twice
+ * the window's height, a figure 700px down the next, a graph and a strip; and one to
+ * reach them from. */
+async function seedPictures(origin, secret) {
+  const post = (route, body) => postJson(`${origin}${route}`, body, secret);
+  await post('/api/mission/PICTURES', { title: 'A shelf drawn', state: 'working' });
+  const round = async (title, blocks, boardId) => (await post('/api/board', { title, blocks, mission: 'PICTURES', ...(boardId ? { boardId } : { fresh: true }) })).boardId;
+  const tall = height => ({ kind: 'html', html: `<div style="height:${height}px">A shelf</div>` });
+  const board = await round('Shelf: the plan', [
+    { ...tall(1800), page: 'go' },
+    { kind: 'html', html: `<style>body { margin: 0 }</style><div style="height:700px">Over it</div><figure aria-label="The deep shelf. Four deep." style="margin:0;height:300px"></figure><div style="height:900px"></div>` },
+    { kind: 'markdown', text: 'Between them. '.repeat(200) },
+    { kind: 'mermaid', title: 'Order of work', text: 'flowchart TB\n  a[Read] --> b[Check]\n  b --> c[Lend]' },
+    { kind: 'strip', title: 'Screens', shots: ['The shelf', 'The desk', 'The door'].map((title, i) => ({ title, after: tall(700 + i * 300) })) },
+    tall(1500),
+  ]);
+  await post(`/api/board/${board}/submit`, { action: 'send', round: 1, answers: [], comments: [] });
+  await round('Shelf: a last word', [{ kind: 'markdown', text: 'Built. '.repeat(900) }], board);
+  return { board, other: await round('Shelf: elsewhere', [{ kind: 'markdown', text: 'Here.' }]) };
+}
+
+const LONG_WORD = 'Shelf_list_of_everything_that_was_ever_lent';
+/** A mission named by one long word, a part and a round too, with 25 answered questions. */
+async function seedWords(origin, secret) {
+  const post = (route, body) => postJson(`${origin}${route}`, body, secret);
+  await post('/api/mission/WORDS', { title: `${LONG_WORD.toUpperCase()} and by whom`, state: 'working' });
+  const go = (await post('/api/board', { title: 'Shelves: ready to build', mission: 'WORDS', blocks: [{ kind: 'html', page: 'go', html: part(LONG_WORD, 300) + part('Under the hood', 300) }] })).boardId;
+  let boardId;
+  for (let n = 1; n <= 26; n++) {
+    ({ boardId } = await post('/api/board', { title: n === 3 ? LONG_WORD : `Which shelf comes next, asked ${n}`, mission: 'WORDS', blocks: [ask(['One', 'Two'])], ...(boardId ? { boardId } : { fresh: true }) }));
+    if (n < 26) await post(`/api/board/${boardId}/submit`, { action: 'send', round: n, answers: [], comments: [] });
+  }
+  return go;
+}
+
+/** The words drawn on more than one line, what runs out of its own box with no ellipsis, what
+ * ends in one, and what is said beside each group. */
+const WORDS = `(function () {
+  var broken = [], runsOut = [], cut = [];
+  [].filter.call(document.querySelectorAll('aside.outline .outline-label, aside.outline .outline-head b, aside.outline small, aside.outline button.outline-part'), function (el) { return el.getClientRects().length && !el.closest('.outline-said'); }).forEach(function (el) {
+    var walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), text;
+    while ((text = walk.nextNode())) {
+      if (text.parentElement.closest('.outline-said')) continue;
+      var words = /[^\\s-]+/g, word;
+      while ((word = words.exec(text.data))) {
+        var range = document.createRange(), lines = [];
+        range.setStart(text, word.index);
+        range.setEnd(text, word.index + word[0].length);
+        [].forEach.call(range.getClientRects(), function (r) { if (r.width > 0 && !lines.some(function (y) { return Math.abs(y - r.top) < 2; })) lines.push(r.top); });
+        if (lines.length > 1) broken.push(word[0]);
+      }
+    }
+    if (el.scrollWidth <= el.clientWidth) return;
+    var cs = getComputedStyle(el);
+    (cs.overflowX === 'hidden' && cs.textOverflow === 'ellipsis' ? cut : runsOut).push(el.textContent);
+  });
+  return { broken: broken, runsOut: runsOut, cut: cut, notes: [].map.call(document.querySelectorAll('.outline-item small'), function (s) { return s.textContent; }) };
+})()`;
+
+const READ = `(function () {
+  function box(el) { var r = el.getBoundingClientRect(); return { x: r.left, y: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; }
+  function shown(el) { return !!el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden'; }
+  function all(sel) { return [].slice.call(document.querySelectorAll(sel)).filter(shown); }
+  var probe = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  // A CSS colour painted over an opaque base, as [r, g, b].
+  function over(base, css) { probe.fillStyle = 'rgb(' + base.join(',') + ')'; probe.fillRect(0, 0, 1, 1); probe.fillStyle = css; probe.fillRect(0, 0, 1, 1); return [].slice.call(probe.getImageData(0, 0, 1, 1).data, 0, 3); }
+  function under(el) { var up = []; for (var n = el; n; n = n.parentElement) up.unshift(getComputedStyle(n).backgroundColor); return up.reduce(over, [255, 255, 255]); }
+  function lum(c) { var v = c.map(function (x) { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; }
+  function ratio(el) { var bg = under(el), fg = over(bg, getComputedStyle(el).color), a = lum(fg), b = lum(bg); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); }
+  var aside = document.querySelector('aside.outline');
+  var texts = all('aside.outline .outline-label, aside.outline small, aside.outline .outline-head b, aside.outline .outline-state, aside.outline .outline-state em, aside.outline .outline-part, .outline-open, .page-mark')
+    .filter(function (el) { return el.textContent.trim(); });
+  var opener = document.querySelector('.outline-open');
+  var textsUnder = shown(opener) ? all('.board-head h1, .board-head .meta, .head-round, .page-mark, .view-tab, .bar-stat').filter(function (el) {
+    var a = box(el), b = box(opener);
+    return a.x < b.r - 0.5 && a.r > b.x + 0.5 && a.y < b.b - 0.5 && a.b > b.y + 0.5;
+  }).map(function (el) { return el.className || el.tagName; }) : [];
+  return {
+    scrollW: document.documentElement.scrollWidth, clientW: document.documentElement.clientWidth,
+    aside: shown(aside) ? box(aside) : null, asideSideways: [aside].concat([].slice.call(aside.querySelectorAll('.outline-list'))).some(function (el) { return el.scrollWidth > el.clientWidth; }),
+    shell: box(document.querySelector('.board-shell')), head: box(document.querySelector('.board-head')),
+    cards: all('.round-current .block').map(box), send: all('.send-bar').map(box),
+    opener: shown(opener) ? box(opener) : null, textsUnder: textsUnder,
+    low: texts.filter(function (el) { return ratio(el) < 4.5; }).map(function (el) { return el.textContent.trim() + ' ' + ratio(el).toFixed(2); }), texts: texts.length,
+    small: all('aside.outline a, aside.outline button').map(function (el) { var r = box(el); return { t: el.className + ' ' + el.textContent.trim(), w: r.w, h: r.h }; }).filter(function (t) { return t.w < 44 || t.h < 44; }),
+    round: (document.querySelector('.round-current') || document.body).getAttribute('data-round'),
+    current: (all('aside.outline a.is-current .outline-label')[0] || {}).textContent,
+    slim: document.documentElement.getAttribute('data-outline') === 'slim',
+    focusIn: aside.contains(document.activeElement), focus: document.activeElement.className,
+    on: all('.outline-part.is-on').map(function (el) { return el.textContent; }),
+    waiting: all('aside.outline .outline-waiting .outline-label').map(function (el) { return el.firstChild.data; }),
+  };
+})()`;
+
+async function main() {
+  requireChrome('browser-check-outline');
+  const daemon = await startScratchDaemon('cb-outline');
+  try {
+    const origin = `http://127.0.0.1:${await daemon.port()}`;
+    const { a, b, send: sendRound } = await seed(origin, daemon.secret, daemon.home);
+    const cookie = sessionToken(daemon.secret);
+    await withChrome({ tag: 'cb-outline', classicScrollbars: true }, async ({ send, onEvent }) => {
+      const open = async (url, view) => {
+        const tab = view.width === 390
+          ? await openPhone(send, onEvent, url, cookie, { theme: view.theme })
+          : await openTab(send, onEvent, url, cookie, { ...view, expr: '1' });
+        await tab.evalPage(`document.documentElement.style.scrollBehavior = 'auto'`);
+        return tab;
+      };
+      const read = async tab => { await tab.quiet(); return tab.evalPage(READ); };
+      const press = async (tab, sel) => { await tab.evalPage(`document.querySelector(${JSON.stringify(sel)}).click()`); return read(tab); };
+      const keep = async (tab, name) => {
+        const dir = process.env.CLAUDE_BOARD_OUTLINE_KEEP;
+        if (!dir) return;
+        mkdirSync(dir, { recursive: true });
+        const { data } = await tab.sp('Page.captureScreenshot', { format: 'png' });
+        writeFileSync(path.join(dir, `${name}.png`), Buffer.from(data, 'base64'));
+      };
+      const flip = (tab, n) => press(tab, `.outline-nav a[data-round="${n}"][data-board="${a}"]`);
+
+      for (const view of VIEWS) {
+        const at = `at ${view.width} ${view.theme}`;
+        const clean = m => {
+          assert.ok(m.scrollW <= m.clientW, `the page scrolls sideways: ${m.scrollW}px in ${m.clientW}px`);
+          assert.equal(m.asideSideways, false, 'the outline scrolls sideways');
+          assert.deepEqual(m.low, [], 'text under 4.5:1');
+          assert.deepEqual(m.textsUnder, [], 'the Outline button covers text');
+        };
+        if (view.width >= BESIDE) {
+          await row(`${at}: the outline stands beside the page, wide and shrunk, on a question, a go page and a page the width of the window, over none of it`, async note => {
+            const tab = await open(`${origin}/b/${a}`, view);
+            try {
+              for (const n of [4, 2, 3, 1]) {
+                // A round that asks opens with it shrunk, any other as the reader keeps it.
+                const asks = [4, 1].includes(n);
+                const opened = await flip(tab, n);
+                assert.equal(opened.round, String(n), 'setup: the round flipped to');
+                await keep(tab, `round-${n}-${view.width}-${view.theme}${asks ? '-slim' : ''}`);
+                const pressed = await press(tab, '.outline-shrink');
+                await keep(tab, `round-${n}-${view.width}-${view.theme}${asks ? '' : '-slim'}`);
+                const back = asks ? null : await press(tab, '.outline-shrink');
+                const [wide, slim] = asks ? [pressed, opened] : [opened, pressed];
+                note(`round ${n}: page from ${wide.shell.x} wide, ${slim.shell.x} shrunk; ${wide.texts} texts`);
+                for (const [m, width] of [[wide, WIDE], [slim, SLIM], ...(back ? [[back, WIDE]] : [])]) {
+                  clean(m);
+                  assert.deepEqual([m.aside.x, m.aside.y, m.aside.w, m.aside.h], [0, 0, width, view.height]);
+                  assert.equal(m.opener, null, 'no Outline button beside it');
+                  const under = [m.shell, m.head, ...m.cards, ...m.send].filter(box => box.w > 0 && (box.x < width - 0.5 || box.r > m.clientW + 0.5));
+                  assert.deepEqual(under, [], `round ${n}: under the outline, or past the window`);
+                }
+              }
+            } finally { await tab.close(); }
+          });
+        } else {
+          await row(`${at}: the outline is a drawer behind its button, the focus inside it, Tab never leaving it, and Esc closing it back to the button`, async note => {
+            const tab = await open(`${origin}/b/${a}`, view);
+            try {
+              const shut = await read(tab);
+              await keep(tab, `round-4-${view.width}-${view.theme}`);
+              clean(shut);
+              assert.equal(shut.aside, null, 'shut, nothing of it shows');
+              assert.equal(shut.shell.x, 0, 'and it takes no room');
+              assert.ok(shut.opener, 'its button shows');
+              if (view.width === 390) assert.deepEqual([shut.opener.w, shut.opener.h], [44, 44]);
+              const drawn = await press(tab, '.outline-open');
+              await keep(tab, `round-4-${view.width}-${view.theme}-drawer`);
+              clean(drawn);
+              note(`the drawer ${drawn.aside.w}px of ${view.width}px, ${drawn.texts} texts`);
+              assert.deepEqual([drawn.aside.x, drawn.focusIn], [0, true]);
+              assert.ok(drawn.aside.r < view.width, 'the page shows beside it');
+              if (view.width === 390) assert.deepEqual(drawn.small, [], 'targets under 44px');
+              const seen = [];
+              for (let i = 0; i < 25; i++) {
+                await pressKey(tab, 'Tab');
+                seen.push((await tab.evalPage(READ)).focusIn);
+              }
+              assert.deepEqual(seen.filter(inside => !inside), [], 'Tab left the drawer');
+              await pressKey(tab, 'Escape');
+              const closed = await read(tab);
+              assert.deepEqual([closed.aside, closed.focus.includes('outline-open')], [null, true]);
+              await press(tab, '.outline-open');
+              const picked = await flip(tab, 1);
+              assert.deepEqual([picked.round, picked.aside], ['1', null], 'a pick shows its round and closes it');
+            } finally { await tab.close(); }
+          });
+        }
+      }
+
+      const words = await seedWords(origin, daemon.secret);
+      for (const [width, theme] of [[1288, 'light'], [820, 'light'], [390, 'dark']]) {
+        await row(`at ${width} no label of the outline breaks inside a word, 25 answered questions beside theirs; a word longer than its line ends in an ellipsis`, async () => {
+          const tab = await open(`${origin}/b/${words}`, { width, height: 900, theme });
+          try {
+            if (width < BESIDE) await press(tab, '.outline-open');
+            // What a page before it left open is open here too.
+            if (!(await tab.evalPage(`document.querySelector('[data-group="questions"]').classList.contains('is-open')`))) await press(tab, '[data-group="questions"] .outline-fold');
+            await keep(tab, `words-${width}-${theme}`);
+            const m = await tab.evalPage(WORDS);
+            assert.ok(m.notes.includes('25 answered'), `setup: ${m.notes.join(', ')}`);
+            assert.deepEqual([m.broken, m.runsOut], [[], []]);
+            assert.deepEqual([...new Set(m.cut)], [`${LONG_WORD.toUpperCase()} and by whom`, LONG_WORD]);
+          } finally { await tab.close(); }
+        });
+      }
+
+      for (const view of VIEWS) {
+        await row(`at ${view.width} ${view.theme}: the front page has the outline too, its own entry the current one, over none of the page`, async () => {
+          const tab = await open(`${origin}/track/SHELF/front`, view);
+          try {
+            const shut = await read(tab);
+            await keep(tab, `front-${view.width}-${view.theme}`);
+            const m = view.width >= BESIDE ? shut : await press(tab, '.outline-open');
+            for (const seen of [shut, m]) {
+              assert.ok(seen.scrollW <= seen.clientW, `the page scrolls sideways: ${seen.scrollW}px in ${seen.clientW}px`);
+              assert.deepEqual([seen.low, seen.textsUnder], [[], []]);
+            }
+            assert.equal(m.current, 'Front page');
+            assert.equal(shut.shell.x, view.width >= BESIDE ? WIDE : 0);
+          } finally { await tab.close(); }
+        });
+      }
+
+      await row('a press on a part brings it under the header, the part in view is marked while scrolling, and the last one at the page\'s end', async note => {
+        const tab = await open(`${origin}/b/${a}#round:2`, { width: 1288, height: 900, theme: 'light' });
+        try {
+          await tab.until(`document.querySelector('.round-current[data-round="2"]') && document.querySelector('.outline-part.is-on')`, 'the go page marking its first part');
+          assert.deepEqual((await read(tab)).on, ['Top']);
+          const topOf = name => tab.evalPage(`(function () { var f = document.querySelector('.round-current iframe.html-stage'); var p = f.__cbStageParts.parts.filter(function (p) { return p.name === ${JSON.stringify(name)}; })[0]; return f.getBoundingClientRect().top + p.top; })()`);
+          for (const name of ['Under the hood', 'What happens today']) {
+            const m = await press(tab, `.outline-part[data-outline-part="${name}"]`);
+            const top = await topOf(name);
+            note(`${name} at ${Math.round(top)}px`);
+            assert.ok(top >= m.head.b - 1 && top < 140, `${name} lands at ${top}px, the header ends at ${m.head.b}px`);
+            await tab.until(`(document.querySelector('.outline-part.is-on') || {}).textContent === ${JSON.stringify(name)}`, `${name} marked`);
+          }
+          await tab.evalPage(`window.scrollTo(0, document.documentElement.scrollHeight)`);
+          await tab.until(`(document.querySelector('.outline-part.is-on') || {}).textContent === 'The checklist'`, 'the last part marked');
+        } finally { await tab.close(); }
+      });
+
+      const pics = await seedPictures(origin, daemon.secret);
+      for (const view of [{ width: 1288, height: 900, theme: 'light' }, { width: 390, height: 844, theme: 'dark' }]) {
+        await row(`at ${view.width} an address naming a picture brings it under the header, whatever was still to be drawn over it, and Back finds the picture before it; a reader who scrolls is left alone`, async note => {
+          const under = (tab, sel, frame) => tab.evalPage(`(function () { var r = document.querySelector('.round-current'); var el = ${frame ? `r.querySelectorAll('iframe.html-stage')[${frame}]` : `r.querySelector(${JSON.stringify(sel)})`}; var b = el.getBoundingClientRect();
+            return { top: Math.round(b.top), bottom: Math.round(b.bottom), y: Math.round(window.pageYOffset), round: r.getAttribute('data-round'), at: (r.querySelector('.strip-at') || {}).textContent, head: Math.round(parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--head-clear'))) }; })()`);
+          const links = await (async () => {
+            const tab = await open(`${origin}/b/${pics.other}`, view);
+            try { return Object.fromEntries(await tab.evalPage(`[].map.call(document.querySelectorAll('.outline-picture'), function (a) { return [a.querySelector('.outline-label').textContent, a.getAttribute('href')]; })`)); } finally { await tab.close(); }
+          })();
+          const figureTop = 700;
+          // A stage outside the window reports no height, so its box waits until it is near.
+          const settled = async tab => {
+            await waitFor(() => tab.evalPage(`[].every.call(document.querySelectorAll('.round-current .html-stage'), function (f) { var b = f.getBoundingClientRect(); return !b.height || b.bottom < 0 || b.top > window.innerHeight || f.__cbStageBox > 320; })`), { what: 'the stages in the window at their height' });
+            await tab.quiet();
+          };
+          for (const [name, sel, frame] of [['The deep shelf', null, 1], ['Order of work', '.mermaid-block', 0], ['The door', '.strip-block', 0]]) {
+            const tab = await open(origin + links[name], view);
+            try {
+              await settled(tab);
+              const m = await under(tab, sel, frame);
+              const top = m.top + (frame ? figureTop : 0);
+              note(`${name} at ${top}px, the header clears ${m.head}px`);
+              assert.ok(Math.abs(top - m.head) <= 2, `${name} stands at ${top}px, not ${m.head}px`);
+              if (name === 'The door') assert.equal(m.at, '3 of 3');
+              await keep(tab, `picture-${name.replace(/ /g, '-')}-${view.width}`);
+            } finally { await tab.close(); }
+          }
+          const tab = await open(`${origin}/b/${pics.board}`, view);
+          try {
+            await settled(tab);
+            const go = async name => { await tab.evalPage(`document.querySelector('.outline-picture[href="${links[name].slice(links[name].indexOf('#'))}"]').click()`); await settled(tab); };
+            await go('Order of work');
+            await go('The door');
+            await tab.evalPage('history.back()');
+            await tab.until(`location.hash.indexOf(':m') > 0`, 'the address before it');
+            await tab.quiet();
+            const back = await under(tab, '.mermaid-block', 0);
+            assert.ok(Math.abs(back.top - back.head) <= 2, `back at ${back.top}px`);
+            await tab.evalPage('history.back()');
+            await tab.until(`document.querySelector('.round-current').getAttribute('data-round') === '2'`, 'the round the first press was made on');
+            await go('Order of work');
+            await tab.evalPage(`window.scrollBy(0, 300)`);
+            await tab.quiet();
+            const moved = await under(tab, '.mermaid-block', 0);
+            await tab.evalPage(`document.querySelector('.round-current .markdown-block').style.minHeight = '900px'`);
+            await tab.quiet();
+            const after = await under(tab, '.mermaid-block', 0);
+            assert.ok(after.top < after.head - 100 || after.top > after.head + 100, `${moved.top}px, then brought back to ${after.top}px`);
+          } finally { await tab.close(); }
+        });
+      }
+
+      await row('in a window too short for it the outline\'s rows scroll by themselves between a head and a Shrink button that stand still, over none of them, and the round flipped to is brought in sight', async note => {
+        const tab = await open(`${origin}/b/${a}`, { width: 1288, height: 420, theme: 'light' });
+        try {
+          await flip(tab, 1);
+          await press(tab, '.outline-shrink');
+          const stands = () => tab.evalPage(`(function () { function b(s) { var r = document.querySelector(s).getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom)]; }
+            var list = document.querySelector('.outline-list');
+            return { scrolled: list.scrollTop, still: [b('.outline-home'), b('.outline-head'), b('.outline-shrink')], list: b('.outline-list'), entry: b('aside.outline a.is-current'), page: window.pageYOffset }; })()`);
+          await tab.evalPage(`document.querySelector('.outline-list').scrollTop = 0`);
+          const rest = await stands();
+          await flip(tab, 3);
+          await keep(tab, 'short-window');
+          const m = await stands();
+          note(JSON.stringify(m));
+          assert.ok(m.scrolled > 0, 'setup: the outline is taller than the window');
+          assert.deepEqual(m.still, rest.still, 'Back to Flow, the name and Shrink stand still');
+          const [home, head, shrink] = m.still;
+          assert.ok(home[0] >= 0 && head[1] <= m.list[0] && m.list[1] <= shrink[0] && shrink[1] <= 420, 'what scrolls is under neither');
+          assert.ok(m.entry[0] >= m.list[0] && m.entry[1] <= m.list[1], 'the entry is in sight');
+          assert.equal(m.page, 0);
+        } finally { await tab.close(); }
+      });
+
+      await row('a kept shrunk outline is drawn shrunk on the next page, before its script runs', async () => {
+        const view = { width: 1288, height: 900, theme: 'dark' };
+        const first = await open(`${origin}/b/${b}`, view);
+        assert.equal((await press(first, '.outline-shrink')).slim, true);
+        await first.close();
+        const next = await openTab(send, onEvent, `${origin}/b/${b}`, cookie, { ...view, expr: '1',
+          prepare: sp => sp('Page.addScriptToEvaluateOnNewDocument', { source: `new MutationObserver(function (_, o) { if (!document.querySelector('aside.outline')) return; o.disconnect(); window.__first = document.documentElement.getAttribute('data-outline'); }).observe(document, { childList: true, subtree: true });` }) });
+        assert.equal(await next.evalPage('window.__first'), 'slim');
+        assert.equal((await read(next)).aside.w, SLIM);
+        await press(next, '.outline-shrink');
+        await next.close();
+      });
+
+      await row('a round answered on one board leaves the amber of a page open on the other', async note => {
+        const tab = await open(`${origin}/b/${b}`, { width: 1288, height: 900, theme: 'light' });
+        try {
+          const before = await read(tab);
+          assert.equal(before.waiting.length, 1);
+          await sendRound(a, 4);
+          await tab.until(`!document.querySelector('.outline-waiting')`, 'the answered question leaving the amber');
+          note(`"${before.waiting[0].slice(0, 30)}…" folded`);
+          assert.equal((await read(tab)).round, '2', 'the page stays');
+        } finally { await tab.close(); }
+      });
+
+      const saved = copyArchive(path.join(daemon.home, 'pages'), a, 'cb-outline-saved');
+      for (const width of [1288, 390]) {
+        await row(`at ${width} a saved board moves between its own rounds from its outline, with no daemon`, async () => {
+          const tab = await open(saved.pageUrl, { width, height: width === 390 ? 844 : 900, theme: 'light' });
+          try {
+            if (width === 390) await press(tab, '.outline-open');
+            await keep(tab, `saved-${width}`);
+            assert.equal(await tab.evalPage(`document.querySelectorAll('.outline-nav a:not([href^="#round:"])').length`), 1, 'no address but Flow\'s');
+            assert.equal(await tab.evalPage(`document.querySelector('.outline-home').getClientRects().length`), 0, 'which is not drawn');
+            const m = await flip(tab, 1);
+            assert.equal(m.round, '1');
+            assert.ok(m.scrollW <= m.clientW);
+          } finally { await tab.close(); }
+        });
+      }
+      rmSync(saved.dest, { recursive: true, force: true });
+    });
+  } finally {
+    await daemon.stop();
+  }
+}
+
+await runMain(null, main, { failText: n => `${n} row(s) FAILED` });
+console.log('\nall rows ok');

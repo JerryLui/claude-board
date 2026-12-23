@@ -19,13 +19,11 @@ import {
 import { createMissionsCache, MISSIONS_CACHE_MS } from '../src/missions-cache.mjs';
 import { createBindingIndex } from '../src/bindings.mjs';
 import { processStartUtc } from '../src/proc-start.mjs';
-import { check, deadPid, freePort, McpClient, mcpBin, openSseClient, pageHarness, rawRequest, repoRoot, runMain, secretFetch, secretHome, sessionCookieHeader, waitFor, writeHeaders } from './support.mjs';
-import { StandInEvent } from './dom-stand-in.mjs';
+import { check, deadPid, freePort, McpClient, mcpBin, openSseClient, rawRequest, repoRoot, runMain, secretFetch, secretHome, sessionCookieHeader, waitFor, writeHeaders } from './support.mjs';
 
 const { home, secret: SECRET } = secretHome('claude-board-missions-');
 const fetch = secretFetch(SECRET);
 process.env.CLAUDE_BOARD_STRANDED_GRACE_MS ??= String(24 * 60 * 60 * 1000);
-const { loadIndexAgainstDaemon } = await pageHarness();
 
 let server, port, base;
 const trackBin = path.join(repoRoot, 'bin', 'track.mjs');
@@ -124,31 +122,6 @@ const iso = ms => new Date(ms).toISOString();
 async function liveMission(key, fields = {}) {
   assert.equal((await post(`/api/mission/${key}`, { title: key, phase: 'direct', state: 'working', ...fields })).status, 200);
   assert.equal((await post(`/api/mission/${key}/session`, { pid: process.pid, id: `sess-${key}` })).status, 200);
-}
-
-async function openMissionsTab() {
-  const page = await rawRequest(port, 'GET', '/', { headers: { [SECRET_HEADER]: SECRET } });
-  assert.equal(page.status, 200);
-  const tab = loadIndexAgainstDaemon(port, { secret: SECRET, html: page.body });
-  await tab.settle();
-  return tab;
-}
-
-async function tabClick(tab, el) {
-  el.dispatchEvent(new StandInEvent('click'));
-  await tab.settle();
-}
-
-const cardFor = (doc, key) => doc.querySelectorAll('article.mission-card').find(c => c.getAttribute('data-mission-key') === key) || null;
-
-async function openNote(key, text) {
-  const tab = await openMissionsTab();
-  await tabClick(tab, tab.document.querySelector('button#comment-mode-toggle'));
-  await tabClick(tab, cardFor(tab.document, key).querySelector('b.mission-title'));
-  const box = cardFor(tab.document, key).querySelector('textarea.mission-comment-text');
-  box.value = text;
-  box.dispatchEvent(new StandInEvent('input'));
-  return { tab, box };
 }
 
 async function main() {
@@ -1942,8 +1915,9 @@ async function main() {
     assert.deepEqual(read.map(s => [s.id, s.open]), [['click', pr], ['cap', atCap], ['later', undefined], ['handed', pr]], 'a full read returns open as stored');
     assert.deepEqual(read[0].opens, [{ kind: 'link', href: pr, label: 'GitHub', host: 'github.com' }], 'setup: the read carries what the step opens');
     const stored = readMission('TRACK_OPEN', home).steps;
-    assert.equal((await setSteps('TRACK_OPEN', read)).status, 200, 'a full read writes back as read');
-    assert.deepEqual(readMission('TRACK_OPEN', home).steps, stored, 'its opens taken and dropped, the steps stored unchanged');
+    const preparing = read.map(s => (s.id === 'later' ? { ...s, running: { agents: 1, commands: 0 } } : s));
+    assert.equal((await setSteps('TRACK_OPEN', preparing)).status, 200, 'a full read writes back as read');
+    assert.deepEqual(readMission('TRACK_OPEN', home).steps, stored, 'its opens and what runs taken and dropped, the steps stored unchanged');
     const other = 'https://deploy.example.se/run/7';
     assert.equal((await setSteps('TRACK_OPEN', [
       step('click', { kind: 'click', holder: 'you', label: 'Renamed' }),
@@ -2152,14 +2126,16 @@ async function main() {
     const linked = (open = github) => step('go', { holder: 'you', state: 'waiting', reason: 'approve it', open });
     const plain = step('go', { holder: 'you' });
     const bound = (seenAgo = minutes(1)) => ({ pid, id: 's-read', startedAt: iso(now - minutes(60)), seenAt: iso(now - seenAgo) });
-    const listedAs = status => ({ at: now, sessions: [{ id: 's-read', pid, procStart: null, kind: 'bg', status, since: now }] });
+    const listedAs = (status, running) => ({ at: now, sessions: [{ id: 's-read', pid, procStart: null, kind: 'bg', status, since: now, ...(running ? { running } : {}) }] });
+    const AGENTS = { agents: 3, commands: 0 };
+    const COMMAND = { agents: 0, commands: 1 };
     const later = [step('after'), step('you-later', { holder: 'you' }), step('waits-later', { holder: 'you', state: 'waiting', reason: 'a yes' }), step('other-later', { holder: 'other' })];
     seed(dir, 'READ_UP', { steps: [step('up')] });
     const viewOf = (fields, { current = plain, steps = null, isAlive = () => true, listed = null } = {}) => missionView(
       { key: 'READ', title: 'Read', phase: 'direct', state: 'working', prs: [], boards: [], session: null, ...fields, steps: steps ?? [step('built', { state: 'done' }), current, ...later] },
       { home: dir, now, isAlive, listed, steps: true });
 
-    await check('the PM\'s current step reads you while a round of its work is owed or by its own https link, else what its session does: preparing while busy, or heard from inside the stall limit with the watcher down; queued; idle while open; nobody once ended, parked, silent, with no session or retired; every later step reads to come', () => {
+    await check('the PM\'s current step reads you while a round of its work is owed or by its own https link, else what its session does: preparing while busy, while agents or commands of its own still run, or heard from inside the stall limit with the watcher down; queued; idle while open; nobody once ended, parked, silent, with no session or retired; every later step reads to come', () => {
       const rows = [
         ['a round owed, no session', { boards: [owed] }, {}, 'you'],
         ['its round sent', { boards: [sent] }, {}, 'nobody'],
@@ -2172,6 +2148,12 @@ async function main() {
         ['stored waiting with its link in capitals and a space before it, as a record written before links were stored as URLs', {}, { current: linked(' HTTPS://GitHub.com/o/service/pull/7') }, 'you'],
         ['its session listed busy', { session: bound() }, { listed: listedAs('busy') }, 'preparing'],
         ['its session listed idle', { session: bound() }, { listed: listedAs('idle') }, 'idle'],
+        ['its session idle with agents at work', { session: bound() }, { listed: listedAs('idle', AGENTS) }, 'preparing'],
+        ['its session idle on a command it started', { session: bound() }, { listed: listedAs('idle', COMMAND) }, 'preparing'],
+        ['its session blocked, agents still listed', { session: bound() }, { listed: listedAs('blocked', AGENTS) }, 'idle'],
+        ['a round owed, its session\'s agents at work', { boards: [owed], session: bound() }, { listed: listedAs('idle', AGENTS) }, 'you'],
+        ['its session ended, agents still listed', { session: bound() }, { isAlive: () => false, listed: listedAs('idle', AGENTS) }, 'nobody'],
+        ['parked, agents still listed', { state: 'parked', session: bound() }, { listed: listedAs('idle', AGENTS) }, 'nobody'],
         ['stored waiting with no link and no round, its session open', { session: bound() }, { current: step('go',{ holder: 'you', state: 'waiting', reason: 'a yes' }), listed: listedAs('idle') }, 'idle'],
         ['the watcher down, heard from inside the stall limit', { session: bound(STALL_SILENCE_MS - minutes(1)) }, {}, 'preparing'],
         ['the watcher down, silent past the stall limit', { session: bound(STALL_SILENCE_MS + minutes(1)) }, {}, 'nobody'],
@@ -2191,6 +2173,33 @@ async function main() {
       assert.deepEqual(['open' in unlinked.steps[1], 'open' in unlinked.track.current], [false, false], 'an http link comes back on no step');
       const reasoned = viewOf({}, { current: step('go', { holder: 'you', state: 'waiting', reason: 'a yes' }) }).track.current;
       assert.deepEqual([reasoned.reads, reasoned.reason], ['nobody', 'a yes'], 'a step waiting with no link and no round keeps its reason');
+    });
+
+    await check('a work whose session has agents or commands of its own running reads working, stored waiting or started by hand too, and says what runs once the session\'s turn is over; a round owed, a parked, blocked, gone or retired one read as without them, and the caps count by the stored state', () => {
+      const rows = [
+        ['stored working, agents at work', {}, ['idle', AGENTS], 'working', AGENTS],
+        ['stored waiting, agents at work', { state: 'waiting' }, ['idle', AGENTS], 'working', AGENTS],
+        ['stored waiting on a command it started', { state: 'waiting' }, ['idle', COMMAND], 'working', COMMAND],
+        ['stored waiting, its session in a turn while its agents work', { state: 'waiting' }, ['busy', AGENTS], 'working', null],
+        ['stored waiting, nothing running', { state: 'waiting' }, ['idle'], 'waiting', null],
+        ['started by hand, agents at work', { state: 'waiting', handStarted: true }, ['idle', AGENTS], 'working', AGENTS],
+        ['a round owed', { state: 'waiting', boards: [owed] }, ['idle', AGENTS], 'needs-you', AGENTS],
+        ['parked', { state: 'parked' }, ['idle', AGENTS], 'parked', null],
+        ['its session blocked', { state: 'waiting' }, ['blocked', AGENTS], 'waiting', null],
+        ['its session gone', { state: 'waiting' }, ['idle', AGENTS], 'stalled', null, () => false],
+        ['started by hand, its session gone', { state: 'waiting', handStarted: true }, ['idle', AGENTS], 'parked', null, () => false],
+        ['retired', { state: 'working', retiredAt: iso(now - minutes(5)) }, ['idle', AGENTS], 'waiting', null],
+      ];
+      for (const [what, fields, listing, view, running, isAlive = () => true] of rows) {
+        const v = viewOf({ session: bound(), ...fields }, { listed: listedAs(...listing), isAlive });
+        assert.deepEqual([v.view, v.running], [view, running], what);
+        const said = v.track.current.reads === 'preparing' ? running ?? undefined : undefined;
+        assert.deepEqual([v.steps[1].running, v.track.current.running], [said, said], `${what}: its step`);
+      }
+      const caps = scratchHome('running-caps');
+      seed(caps, 'STORED_WAITING', { state: 'waiting', session: bound() });
+      const overview = missionsOverview({ home: caps, now, isAlive: () => true, listed: listedAs('idle', AGENTS) });
+      assert.deepEqual([overview.counts.working, overview.live], [1, { working: 0, alive: 1 }]);
     });
 
     await check('a step the PM holds stored waiting with its https link reads you wherever it sits, an agent\'s earlier step keeping its own reading, and a round owed yellows only the current step; on a retired work nothing reads you and the agent\'s current step reads nobody', () => {
@@ -2895,14 +2904,11 @@ async function main() {
   for (const [key, action, pick, route, fired, held] of [
     ['FIRE_SENT', 'fire', 0, 'submit', 'round'],
     ['FIRE_RELAYED', 'fire', 0, 'relay', 'round'],
-    ['FIRE_CARD', 'fire', 0, 'card', 'card'],
     ['FIRE_NOT_YET', 'fire', 1, 'submit', null],
     ['MERGE_SENT', 'merge', 0, 'submit', null],
     ['FIRE_NOTED', 'fire', 0, 'submit', null, { note: 'only after the freeze lifts' }],
-    ['FIRE_CARD_NOTED', 'fire', 0, 'card', null, { note: 'does this touch billing?' }],
     ['FIRE_RELAYED_NOTED', 'fire', 0, 'relay', null, { note: 'keep it behind the flag' }],
     ['FIRE_COMMENTED', 'fire', 0, 'submit', null, { comment: 'what about the old rows?' }],
-    ['FIRE_CARD_COMMENTED', 'fire', 0, 'card', null, { comment: 'what about the old rows?' }],
     ['FIRE_BLANK_NOTE', 'fire', 0, 'submit', 'round', { note: '  ' }],
   ]) {
     const how = held ? ` with ${held.note !== undefined ? `the note ${JSON.stringify(held.note)}` : 'a comment in its round'}` : '';
@@ -2917,7 +2923,7 @@ async function main() {
         const comments = held?.comment ? [{ blockId: qid, text: held.comment }] : [];
         const body = route === 'relay'
           ? { round: 1, answers, words: 'fire it' }
-          : { round: 1, action: 'send', answers, comments, ...(route === 'card' ? { via: 'card' } : {}) };
+          : { round: 1, action: 'send', answers, comments };
         const sent = await post(`/api/board/${boardId}/${route === 'relay' ? 'relay' : 'submit'}`, body);
         assert.equal(sent.status, 200, JSON.stringify(sent.body));
         await waitFor(() => stream.saw(key), { what: `a missions event for ${key}` });
@@ -2938,7 +2944,7 @@ async function main() {
     const body = { round: 1, action: 'send', answers: [{ id: qid, status: 'answered', choice: 'Fire /direct', note: '' }], comments: [] };
     assert.equal((await post(`/api/board/${boardId}/submit`, body)).status, 200);
     const first = readMission('FIRE_TWICE', home).fire;
-    assert.equal((await post(`/api/board/${boardId}/submit`, { ...body, via: 'card' })).status, 409);
+    assert.equal((await post(`/api/board/${boardId}/submit`, body)).status, 409);
     assert.deepEqual(readMission('FIRE_TWICE', home).fire, first);
   });
 
@@ -3124,76 +3130,16 @@ async function main() {
     }
   });
 
-  await check('GET /api/missions answers missions, tab cards, counts, live, slotFree, now, the session watcher and the spin-down flag', async () => {
+  await check('GET /api/missions answers missions, tab cards, what is on the PM, counts, live, slotFree, the retired keys, now, the session watcher and the spin-down flag', async () => {
     const r = await getJson('/api/missions');
     assert.equal(r.status, 200);
-    assert.deepEqual(Object.keys(r.body).sort(), ['counts', 'live', 'missions', 'now', 'slotFree', 'spinDown', 'tabs', 'watcher']);
+    assert.deepEqual(Object.keys(r.body).sort(), ['counts', 'live', 'missions', 'now', 'onYou', 'retired', 'slotFree', 'spinDown', 'tabs', 'watcher']);
     assert.deepEqual(Object.keys(r.body.watcher).sort(), ['lastAt', 'up']);
     assert.deepEqual(Object.keys(r.body.counts).sort(), ['needsYou', 'parked', 'queued', 'released', 'stalled', 'waiting', 'working']);
     assert.deepEqual(Object.keys(r.body.live).sort(), ['alive', 'working']);
     const total = Object.values(r.body.counts).reduce((a, b) => a + b, 0);
     const tabsNeedingYou = r.body.tabs.filter(t => t.state === 'needs-you').length;
     assert.equal(total, r.body.missions.length + tabsNeedingYou, 'every listed mission is counted in one column, and a tab only in Needs you');
-  });
-
-  for (const [chord, mod, key] of [['Cmd+Enter', 'metaKey', 'KEY_CMD_ENTER'], ['Ctrl+Enter', 'ctrlKey', 'KEY_CTRL_ENTER']]) {
-    await check(`${chord} in a mission card's comment box sends the comment, as Send to session does, and adds no newline`, async () => {
-      await liveMission(key);
-      const { tab, box } = await openNote(key, 'Ship it');
-      try {
-        const ev = new StandInEvent('keydown', { key: 'Enter', [mod]: true });
-        box.dispatchEvent(ev);
-        await tab.settle();
-        assert.equal(ev.defaultPrevented, true, 'the chord adds no newline');
-        assert.deepEqual(readMission(key, home).orders.map(o => [o.kind, o.text]), [['comment', 'Ship it']]);
-        assert.equal(cardFor(tab.document, key).querySelector('textarea'), null, 'the note closes once sent');
-      } finally {
-        tab.restoreFetch();
-      }
-    });
-  }
-
-  await check('plain Enter in the comment box sends nothing and is left to the browser\'s own newline', async () => {
-    await liveMission('KEY_PLAIN_ENTER');
-    const { tab, box } = await openNote('KEY_PLAIN_ENTER', 'Half a thought');
-    try {
-      const ev = new StandInEvent('keydown', { key: 'Enter' });
-      box.dispatchEvent(ev);
-      await tab.settle();
-      assert.equal(ev.defaultPrevented, false);
-      assert.deepEqual(readMission('KEY_PLAIN_ENTER', home).orders, []);
-      assert.equal(cardFor(tab.document, 'KEY_PLAIN_ENTER').querySelector('textarea.mission-comment-text').value, 'Half a thought');
-    } finally {
-      tab.restoreFetch();
-    }
-  });
-
-  await check('Cmd+Enter in an empty comment box sends nothing', async () => {
-    await liveMission('KEY_EMPTY_ENTER');
-    const { tab, box } = await openNote('KEY_EMPTY_ENTER', '');
-    try {
-      box.dispatchEvent(new StandInEvent('keydown', { key: 'Enter', metaKey: true }));
-      await tab.settle();
-      assert.deepEqual(readMission('KEY_EMPTY_ENTER', home).orders, []);
-      assert.ok(cardFor(tab.document, 'KEY_EMPTY_ENTER').querySelector('textarea.mission-comment-text'), 'the note stays open');
-    } finally {
-      tab.restoreFetch();
-    }
-  });
-
-  await check('Cmd+Enter on a busy comment box (its own send in flight) sends nothing more', async () => {
-    await liveMission('KEY_BUSY_ENTER');
-    const { tab, box } = await openNote('KEY_BUSY_ENTER', 'Once only');
-    try {
-      cardFor(tab.document, 'KEY_BUSY_ENTER').querySelector('button.mission-comment-send').dispatchEvent(new StandInEvent('click'));
-      assert.equal(cardFor(tab.document, 'KEY_BUSY_ENTER').querySelector('button.mission-comment-send').getAttribute('disabled'), '', 'Send is disabled while its request is out');
-      box.dispatchEvent(new StandInEvent('keydown', { key: 'Enter', metaKey: true }));
-      await tab.settle();
-      assert.deepEqual(readMission('KEY_BUSY_ENTER', home).orders.map(o => [o.kind, o.text]), [['comment', 'Once only']]);
-      assert.equal(cardFor(tab.document, 'KEY_BUSY_ENTER').querySelector('textarea'), null, 'the note closes once the one send lands');
-    } finally {
-      tab.restoreFetch();
-    }
   });
 }
 
