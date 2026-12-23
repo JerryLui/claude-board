@@ -3006,7 +3006,7 @@ export function stageAgentScript(page = null) {
       if (kit) kit.take(data);
       return;
     }
-    if (kit && (data.type === 'kit' || data.type === 'show' || data.type === 'rows')) { kit.take(data); keepScrollStop(); return; }
+    if (kit && (data.type === 'kit' || data.type === 'show')) { kit.take(data); keepScrollStop(); return; }
     if (data.type === 'full') { setFullSize(data.on === true); return; }
     if (data.type === 'part') {
       if (Number.isInteger(data.at)) goToPart(data.of, data.at, data.now === true);

@@ -67,7 +67,7 @@ import { copyText, wireCopyButtons, withCopyButtons } from './copy.mjs';
 import { openSharedStream, boardVersion, STREAM_WORKER_URL } from './stream-worker.mjs';
 import { activityMinMs } from './activity.mjs';
 import { graphDrawing, graphInFile, GRAPH_SPACING, kitFaces, kitFile, kitFileStyle, kitPalettes, STAGE_KEYS } from './kit.mjs';
-import { joinStageMarks, openRowNames, openRowPlaces } from './stage-marks.mjs';
+import { joinStageMarks } from './stage-marks.mjs';
 import { watchEdges } from './fading-edges.mjs';
 import { showSteps, showClient, SHOW_BARS } from './show.mjs';
 import { commentStops } from './comment-stops.mjs';
@@ -1412,7 +1412,6 @@ export const ui = `
     frame.__cbStageWhole = false;
     tellStageFit(frame);
     if (frame.hasAttribute('data-kit')) postToStage(frame, { type: 'kit', faces: KIT_FACES });
-    if (openRows[blockId] && stageMarksOf(blockId)) postToStage(frame, openRowPlaces(stageMarksOf(blockId), openRows[blockId]));
     pictures.heard(frame);
     if (layer) requestStagePositions(frame, blockId, layer);
   }
@@ -1434,18 +1433,6 @@ export const ui = `
     if (!joined) return;
     frame.__cbStageParts = joined;
     window.dispatchEvent(new CustomEvent('cb-stage-parts', { detail: { frame: frame, parts: joined.parts, steps: joined.steps } }));
-  }
-
-  // The closed rows and tabs the reader opened in each stage, by its block's id and by their
-  // names, for the document a push puts there instead. A comment in one moves with it.
-  var openRows = {};
-  var openRowNames = ${openRowNames.toString()};
-  var openRowPlaces = ${openRowPlaces.toString()};
-  function handleStageRows(data, frame, blockId) {
-    var names = openRowNames(stageMarksOf(blockId), data);
-    if (!names) return;
-    openRows[blockId] = names;
-    relocateStagePins(frame);
   }
 
   // Only the frame the reader's focus is in can be the one a key was pressed in.
@@ -2597,7 +2584,7 @@ export const ui = `
     }
     if (data.type === 'height') { handleStageHeight(data, frame); return; }
     if (data.type === 'parts') { handleStageParts(data, frame, blockId); return; }
-    if (data.type === 'rows') { handleStageRows(data, frame, blockId); return; }
+    if (data.type === 'opened') { relocateStagePins(frame); return; }
     if (data.type === 'key') { handleStageKey(data, frame); return; }
     if (data.type === 'mermaid') {
       // A stage asking this page to draw its diagrams -- the archive half of

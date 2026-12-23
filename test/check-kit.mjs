@@ -171,8 +171,6 @@ check('a comment\'s path and words are the same with the kit and without it, and
 
 const HOOD = '<details class="row hood" data-part="Under the hood"><summary>Under the hood</summary><div class="tabs"><section data-tab="How it flows"><p>One</p></section><section data-tab="What changes"><p>Two</p></section><section data-tab="The way back"><p>Three</p></section></div></details>';
 const EXAMPLES = '<details class="row" data-part="Examples"><summary>Examples</summary><p>Four</p></details>';
-/** What stands open in a stage's page: its rows by part, then its picked tabs. */
-const standsOpen = body => [body.querySelectorAll('details.row').filter(d => d.open).map(d => d.getAttribute('data-part')), body.querySelectorAll('.kit-tab').filter(b => b.getAttribute('aria-selected') === 'true').map(b => b.textContent)];
 
 check('the kit draws a tab per data-tab over one panel at a time, tied by role, turned by a press and by the arrow keys, which then reach nothing else', () => {
   const { document, frame } = mount(boardOf([{ kind: 'html', html: HOOD }, { kind: 'markdown', text: 'x' }], 'landing'));
@@ -196,8 +194,10 @@ check('the kit draws a tab per data-tab over one panel at a time, tied by role, 
   assert.deepEqual(keys, [], 'the board hears none of them');
 });
 
-check('a comment in a closed row stands on the row, one in a tab not picked on that tab, and each where it is once it shows', () => {
-  const { document, frame } = mount(boardOf([{ kind: 'html', html: HOOD + EXAMPLES }, { kind: 'markdown', text: 'x' }], 'landing'));
+check('a comment in a closed row stands on the row, one in a tab not picked on that tab, and each where it is once it shows, its pin moved as a tab turns', () => {
+  const board = boardOf([{ kind: 'html', html: HOOD + EXAMPLES }, { kind: 'markdown', text: 'x' }], 'landing');
+  applySubmit(board, { action: 'send', answers: [], comments: [{ blockId: board.blocks[0].id, anchor: { kind: 'dom', ref: '1.2.2.1' }, text: 'why?' }] }, 1);
+  const { document, frame } = mount(board);
   const body = frame.contentDocument.body;
   const [hood, examples] = body.querySelectorAll('details');
   body.querySelectorAll('summary, .kit-tab, p').forEach((el, i) => { el.getBoundingClientRect = () => ({ left: i, top: 0 }); });
@@ -208,31 +208,9 @@ check('a comment in a closed row stands on the row, one in a tab not picked on t
   assert.deepEqual([standsOn('1.2.2.1'), standsOn('2.2')], ['Under the hood', 'Examples']);
   hood.open = examples.open = true;
   assert.deepEqual([standsOn('1.2.2.1'), standsOn('2.2')], ['What changes', 'Four']);
+  said = null;
   click(body.querySelectorAll('.kit-tab')[1]);
-  assert.equal(standsOn('1.2.2.1'), 'Two');
-});
-
-check('the rows and the tab a reader opened stand open in the page a push puts there, found by name; a message naming a row that is not there opens none', () => {
-  const board = boardOf([{ kind: 'html', html: HOOD + EXAMPLES }, { kind: 'markdown', text: 'x' }], 'landing');
-  const { document, es } = loadBoardWithEventSource(renderBoardPage(board));
-  const stage = () => document.querySelector('.html-stage');
-  stage().loadSrcdoc();
-  const body = () => stage().contentDocument.body;
-  const say = data => document.defaultView.dispatchEvent({ type: 'message', data: { cb: 'cb-stage', ...data }, origin: 'null', source: stage().contentWindow });
-  const amend = html => {
-    const { blockIds } = amendRound(board, { blocks: [{ id: board.blocks[0].id, kind: 'html', html }] });
-    es.dispatch('round', JSON.stringify(buildRoundPushPayload(board, 1, 'amend', blockIds)));
-    stage().loadSrcdoc();
-    say({ type: 'ready' });
-  };
-  assert.deepEqual(standsOpen(body()), [[], ['How it flows']]);
-  body().querySelector('details').open = true;
-  body().querySelector('details').dispatchEvent(new StandInEvent('toggle'));
-  click(body().querySelectorAll('.kit-tab')[1]);
-  for (const bad of [{ open: [9], tabs: [] }, { open: [1], tabs: [-1] }, { open: ['1'], tabs: [] }, { open: [1] }, { open: [0, 1, 0], tabs: [] }]) say({ type: 'rows', ...bad });
-  amend(EXAMPLES + HOOD.replace('>One<', '>Uno<'));
-  assert.equal(body().textContent.includes('Uno'), true, 'setup: another page');
-  assert.deepEqual(standsOpen(body()), [['Under the hood'], ['What changes']]);
+  assert.equal(names[said['1.2.2.1'].left], 'Two');
 });
 
 const MERGE = { kind: 'question', widget: 'single', action: 'merge', prompt: 'Merge?', options: [{ label: 'Merge' }, { label: 'Hold' }] };

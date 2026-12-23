@@ -270,24 +270,22 @@ async function main() {
         });
       }
 
-      await row('the rows a reader opened, a strip\'s too, stand open after a push that puts another page in their place', async () => {
+      await row('the row and the tab a reader opened, and a strip\'s row, stand open through an amend beside them and the round\'s Send', async () => {
         const tab = await openTab(send, onEvent, urlOf('rows'), cookie, { width: 1288, height: 3000, theme: 'light', expr: '1' });
         try {
-          const find = await stagesOf(send, onEvent, tab);
-          await (await find('.row.hood'))(`document.querySelector('.row.hood').open = true, document.querySelectorAll('.kit-tab')[2].click(), 1`);
+          const stage = await (await stagesOf(send, onEvent, tab))('.row.hood');
+          await stage(`document.querySelector('.row.hood').open = true, document.querySelectorAll('.kit-tab')[2].click(), 1`);
           await tab.evalPage(`document.querySelector('.strip-fold > summary').click()`);
-          await sleep(400);
-          const frames = [];
-          const off = onEvent(msg => { if (msg.method === 'Target.attachedToTarget' && msg.params.targetInfo.type === 'iframe') frames.push(msg.params.sessionId); });
-          const hood = boards.rows.blocks.at(-1), strip = boards.rows.blocks.find(b => b.kind === 'strip');
-          const again = { ...rowsLanding().at(-1), id: hood.id, html: hood.html.replace('We undo the merge.', 'We take the merge back.') };
+          const standOpen = async () => [await stage(`document.querySelector('.row.hood').open && document.querySelector('#undo').getClientRects().length > 0`), await tab.evalPage(`document.querySelector('.strip-fold').open`)];
+          assert.deepEqual(await standOpen(), [true, true], 'setup: both open');
+          const { id, blocks } = boards.rows;
           const { id: _id, ...pictures } = rowsLanding().find(b => b.kind === 'strip');
-          await postJson(`http://127.0.0.1:${port}/api/board`, { boardId: boards.rows.id, amend: true, blocks: [again, { ...pictures, id: strip.id, title: 'The pictures' }] }, daemon.secret);
-          await tab.until(`(document.querySelector('.strip-fold-title') || {}).textContent === 'The pictures'`, 'the push');
-          assert.equal(await tab.evalPage(`document.querySelector('.strip-fold').open`), true);
-          const OPEN = `document.querySelector('.row.hood').open && document.querySelector('#undo').textContent === 'We take the merge back.' && document.querySelector('#undo').getClientRects().length > 0`;
-          await settled(async () => (await Promise.all(frames.map(id => evalIn(send, id, OPEN).catch(() => false)))).includes(true), 'the row open on its tab');
-          off();
+          await postJson(`http://127.0.0.1:${port}/api/board`, { boardId: id, amend: true, blocks: [{ ...pictures, id: blocks.find(b => b.kind === 'strip').id, title: 'The pictures' }] }, daemon.secret);
+          await tab.until(`(document.querySelector('.strip-fold-title') || {}).textContent === 'The pictures'`, 'the amend');
+          assert.deepEqual(await standOpen(), [true, true], 'after the amend');
+          await postJson(`http://127.0.0.1:${port}/api/board/${id}/submit`, { action: 'send', round: 1, answers: [{ id: blocks.find(b => b.kind === 'question').id, status: 'answered', choice: 'Hold', note: '' }], comments: [] }, daemon.secret);
+          await tab.until(`document.querySelector('.round-current.round-history')`, 'the Send');
+          assert.deepEqual(await standOpen(), [true, true], 'after the Send');
         } finally { await tab.close(); }
       });
 
