@@ -21,9 +21,9 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { sessionToken } from '../src/secret.mjs';
 import { readBoard } from '../src/store.mjs';
-import { runMain, waitFor } from './support.mjs';
+import { runMain, sleep, waitFor } from './support.mjs';
 import { rowsLanding } from './fixtures/kit-pages.mjs';
-import { copyArchive, guardRun, openPhone, openTab, postJson, pressKey, requireChrome, row, startScratchDaemon, withChrome } from './browser-support.mjs';
+import { clickAt, copyArchive, guardRun, openPhone, openTab, postJson, pressKey, requireChrome, row, startScratchDaemon, withChrome } from './browser-support.mjs';
 
 guardRun('browser-check-outline', { deadlineMs: 300000 });
 
@@ -330,6 +330,33 @@ async function main() {
           } finally { await tab.close(); }
         });
       }
+
+      await row('a row or a tab the outline has just opened answers the reader\'s own press: closed by its heading it stays closed, and another tab picked stays picked', async note => {
+        const tab = await open(`${origin}/b/${rows}`, { width: 1288, height: 900, theme: 'light' });
+        try {
+          const HOOD = `document.querySelectorAll('.bare.html-block iframe[data-kit]')[2]`;
+          const tall = () => tab.evalPage(`${HOOD}.__cbStageParts.parts[0].height`);
+          const from = async name => { await clickAt(tab, await tab.evalPage(`(function () { var a = [].find.call(document.querySelectorAll('.outline-part, .outline-picture'), function (el) { return el.textContent.indexOf(${JSON.stringify(name)}) === 0; }); a.scrollIntoView({ block: 'center' }); var r = a.getBoundingClientRect(); return { x: r.left + 40, y: r.top + r.height / 2 }; })()`)); };
+          const inRow = async (x, y) => { await clickAt(tab, await tab.evalPage(`(function () { var r = ${HOOD}.getBoundingClientRect(); return { x: r.left + ${x}, y: r.top + ${HOOD}.__cbStageParts.parts[0].top + ${y} }; })()`)); };
+          const settled = async () => { let was = null, now = await tall(); while (was !== now) { await sleep(400); was = now; now = await tall(); } return now; };
+          await tab.until(`${HOOD}.__cbStageParts`, 'the stage');
+          await press(tab, '[data-group="pictures"] .outline-fold');
+          const shut = await tall();
+          await from('Under the hood');
+          await tab.until(`${HOOD}.__cbStageParts.parts[0].height > ${shut + 200}`, 'the row opened');
+          const first = await settled();
+          await inRow(300, 26);
+          const closed = await settled();
+          await from('A refusal');
+          await tab.until(`${HOOD}.__cbStageParts.parts[0].height > ${shut + 200}`, 'the picture\'s tab');
+          const second = await settled();
+          await inRow(180, 90);
+          const back = await settled();
+          note(`${shut}px shut, ${first}px open, ${closed}px after its heading, ${second}px on the second tab, ${back}px after the first`);
+          assert.ok(Math.abs(first - second) > 50, 'setup: the two tabs differ in height');
+          assert.deepEqual([closed, back], [shut, first]);
+        } finally { await tab.close(); }
+      });
 
       const pics = await seedPictures(origin, daemon.secret);
       for (const view of [{ width: 1288, height: 900, theme: 'light' }, { width: 390, height: 844, theme: 'dark' }]) {
