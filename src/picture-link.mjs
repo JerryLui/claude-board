@@ -41,14 +41,14 @@ export function ringForAMoment(el, offset) {
  * move, until the reader scrolls or presses something.
  *
  * Answers `land(block, which)`, false where the round holds no such block; `reach(block, ref, ring)`,
- * the same for what stands at path `ref` of a stage, which opens the closed row and the tab it is in,
+ * the same for what stands at path `ref` of a stage, or for the block itself where that is null, which opens the closed row and the tab it is in,
  * ringed where `ring` asks; `leave()`, the
  * page goes elsewhere; `heard(frame)`, a stage said it is ready or how tall it is;
- * `placing(frame)`, whether a scroll that stage asks for is this picture's; and `placed()`,
- * that scroll is made. */
+ * `placing(frame, id)`, whether a scroll that stage asks for answers this landing, whose `id` its
+ * message carried; and `placed()`, that scroll is made. */
 export function makePictureLink(opts) {
   var SETTLE_MS = 4000;
-  var now = null;
+  var now = null, landings = 0;
 
   function heightOf(section) { return section ? section.getBoundingClientRect().height : 0; }
   function frameOf(el) { return el.querySelector('iframe.html-stage'); }
@@ -72,7 +72,7 @@ export function makePictureLink(opts) {
     if (!el || (now.until && Date.now() > now.until)) { leave(); return; }
     var at = graphIn(el, now.graph);
     var pane = el.closest('.ask-pane');
-    var told = !!now.ref && opts.tell(frameOf(el), { type: 'picture', ref: now.ref, ring: now.ring && !now.until });
+    var told = !!now.ref && opts.tell(frameOf(el), { type: 'picture', ref: now.ref, ring: now.ring && !now.until, id: now.id });
     if (pane && opts.ask.split()) {
       opts.top();
       at.scrollIntoView({ block: 'nearest', behavior: 'instant' });
@@ -80,7 +80,7 @@ export function makePictureLink(opts) {
     else if (!told) opts.scrollTo(at);
     if (!now.until && (told || !now.ref)) {
       now.until = Date.now() + SETTLE_MS;
-      if (!told && (now.graph || (!pane && !el.classList.contains('strip-block')))) opts.ring(at);
+      if (!told && now.ring && (now.graph || (!pane && !el.classList.contains('strip-block')))) opts.ring(at);
     }
     placed();
   }
@@ -97,7 +97,7 @@ export function makePictureLink(opts) {
     opts.ask.reveal(el);
     var strip = el.classList.contains('strip-block');
     if (which && strip) opts.strip(el, which - 1);
-    now = { block: block, ref: which && frameOf(el) ? opts.figure(block, which) : null, graph: which && !strip && !frameOf(el) ? which : 0, ring: true, until: 0 };
+    now = { block: block, ref: which && frameOf(el) ? opts.figure(block, which) : null, graph: which && !strip && !frameOf(el) ? which : 0, ring: true, until: 0, id: ++landings };
     if (now.graph || strip) opts.unfold(el);
     settle();
     return true;
@@ -106,7 +106,7 @@ export function makePictureLink(opts) {
   function reach(block, ref, ring) {
     leave();
     if (!found(block)) return false;
-    now = { block: block, ref: ref, graph: 0, ring: ring, until: 0 };
+    now = { block: block, ref: ref, graph: 0, ring: ring, until: 0, id: ++landings };
     settle();
     return true;
   }
@@ -128,8 +128,8 @@ export function makePictureLink(opts) {
     if (el && frameOf(el) === frame) place();
   }
 
-  function placing(frame) {
-    var el = now && now.ref ? opts.find(now.block) : null;
+  function placing(frame, id) {
+    var el = now && now.ref && now.id === id ? opts.find(now.block) : null;
     return !!el && frameOf(el) === frame;
   }
 

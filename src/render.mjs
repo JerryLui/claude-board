@@ -2283,17 +2283,18 @@ export function stageAgentScript(page = null) {
     else bringToTop(el, 'smooth');
   }
 
-  function bringToTop(el, behavior) {
+  function bringToTop(el, behavior, picture) {
     if (typeof el.getBoundingClientRect !== 'function') return;
     var box = el.getBoundingClientRect();
     if (!box || !isFinite(box.top)) return;
     var boxes = frameScrollBoxes(el);
-    if (!boxes.length) { post({ type: 'link', top: box.top }); return; }
+    var answer = picture === undefined ? {} : { picture: picture };
+    if (!boxes.length) { post(Object.assign({ type: 'link', top: box.top }, answer)); return; }
     // An inner pane first brings the target to its own top, then each box
     // around it takes it the rest of the way, by what is left after the moves
     // before it: the walk the browser's own scroll-into-view makes, stopped at
     // this frame's edge.
-    post({ type: 'link', top: bringTo(boxes, box.top, behavior), scrolled: true });
+    post(Object.assign({ type: 'link', top: bringTo(boxes, box.top, behavior), scrolled: true }, answer));
   }
 
   /** Scrolls 'boxes', innermost first, so a point 'top' down this frame's viewport comes to
@@ -2325,12 +2326,12 @@ export function stageAgentScript(page = null) {
 
   /** The element a press on its name asks for: whatever it is folded into opened, then the
    * walk an in-page anchor takes, at once, since the board may ask again as things settle. */
-  function showPicture(ref, ring) {
+  function showPicture(ref, ring, id) {
     var el = resolveRef(ref);
     if (!el) return;
     reveal(el);
     if (ring) ringForAMoment(el, '-3px');
-    bringToTop(el, 'instant');
+    bringToTop(el, 'instant', id);
   }
 
   /** The boxes inside this frame that can scroll vertically toward 'el',
@@ -3066,7 +3067,7 @@ export function stageAgentScript(page = null) {
       return;
     }
     if (data.type === 'picture') {
-      if (typeof data.ref === 'string') showPicture(data.ref, data.ring === true);
+      if (typeof data.ref === 'string') showPicture(data.ref, data.ring === true, data.id);
       return;
     }
     if (data.type === 'locate') {

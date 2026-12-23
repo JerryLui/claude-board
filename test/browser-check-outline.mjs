@@ -20,6 +20,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { sessionToken } from '../src/secret.mjs';
+import { stageMarks } from '../src/stage-marks.mjs';
 import { readBoard } from '../src/store.mjs';
 import { runMain, sleep, waitFor } from './support.mjs';
 import { rowsLanding } from './fixtures/kit-pages.mjs';
@@ -181,6 +182,13 @@ async function main() {
       };
       const flip = (tab, n) => press(tab, `.outline-nav a[data-round="${n}"][data-board="${a}"]`);
 
+      // A stage answers in its own time and its box shrinks 300 ms late.
+      const atRest = async tab => {
+        const place = () => tab.evalPage(`[window.pageYOffset, document.documentElement.scrollHeight].join()`);
+        let same = 0, was = await place();
+        await waitFor(async () => { await sleep(200); const now = await place(); same = now === was ? same + 1 : 0; was = now; return same >= 4; }, { timeoutMs: 15000, what: 'the page at rest' });
+      };
+
       for (const view of VIEWS) {
         const at = `at ${view.width} ${view.theme}`;
         const clean = m => {
@@ -286,8 +294,8 @@ async function main() {
       await row('a press on a part brings it under the header, the part in view is marked while scrolling, and the last one at the page\'s end', async note => {
         const tab = await open(`${origin}/b/${a}#round:2`, { width: 1288, height: 900, theme: 'light' });
         try {
-          await tab.until(`document.querySelector('.round-current[data-round="2"]') && document.querySelector('.outline-part.is-on')`, 'the go page marking its first part');
-          assert.deepEqual((await read(tab)).on, ['Top']);
+          // Before its stage has its height the page ends right under it, so the last part is marked for a moment.
+          await tab.until(`document.querySelector('.round-current[data-round="2"]') && [].map.call(document.querySelectorAll('.outline-part.is-on'), function (el) { return el.textContent; }).join() === 'Top'`, 'the go page marking its first part alone');
           const topOf = name => tab.evalPage(`(function () { var f = document.querySelector('.round-current iframe.html-stage'); var p = f.__cbStageParts.parts.filter(function (p) { return p.name === ${JSON.stringify(name)}; })[0]; return f.getBoundingClientRect().top + p.top; })()`);
           for (const name of ['Under the hood', 'What happens today']) {
             const m = await press(tab, `.outline-part[data-outline-part="${name}"]`);
@@ -301,10 +309,30 @@ async function main() {
         } finally { await tab.close(); }
       });
 
+      await row('a part pressed while its stage still has less room than it takes, or one under that stage, is under the header once the stage has it', async note => {
+        for (const name of ['Under the hood', 'The checklist']) {
+          const tab = await open(`${origin}/b/${a}#round:4`, { width: 1288, height: 900, theme: 'light' });
+          try {
+            await tab.evalPage(`window.__raf = window.requestAnimationFrame, window.__held = [], window.requestAnimationFrame = function (f) { return window.__held.push(f); }, 1`);
+            await tab.evalPage(`document.querySelector('.outline-nav a[data-round="2"][data-board="${a}"]').click()`);
+            const STAGE = `document.querySelector('.round-current[data-round="2"] iframe.html-stage')`;
+            await tab.until(`${STAGE} && ${STAGE}.__cbStageParts`, 'the stage saying where its parts are');
+            assert.ok(await tab.evalPage(`!(${STAGE}.__cbStageBox > 0)`), 'setup: it has no room yet');
+            await tab.evalPage(`document.querySelector('.outline-part[data-outline-part="${name}"]').click(), window.requestAnimationFrame = window.__raf, window.__held.forEach(function (f) { window.requestAnimationFrame(f); })`);
+            await atRest(tab);
+            const at = await tab.evalPage(`(function () { var r = document.querySelector('.round-current'); return { top: ${name === 'The checklist' ? `r.querySelector('.markdown-block').getBoundingClientRect().top` : `${STAGE}.getBoundingClientRect().top + ${STAGE}.__cbStageParts.parts.filter(function (p) { return p.name === 'Under the hood'; })[0].top`},
+              end: document.documentElement.scrollHeight - window.innerHeight - window.pageYOffset, head: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--head-clear')) }; })()`);
+            note(`${name} at ${Math.round(at.top)}px, ${Math.round(at.end)}px of the page under the window`);
+            assert.ok(Math.abs(at.top - at.head) <= 2 || (at.top > at.head && at.top < 900 && at.end <= 1), `${name} stands at ${at.top}px`);
+          } finally { await tab.close(); }
+        }
+      });
+
       await postJson(`${origin}/api/mission/ROWS`, { title: 'A shelf in rows', state: 'working' }, daemon.secret);
       const rows = (await postJson(`${origin}/api/board`, { title: 'Shelf: landing brief', mission: 'ROWS', fresh: true, blocks: rowsLanding().map(({ id: _id, ...b }, i) => (i ? b : { ...b, page: 'landing' })) }, daemon.secret)).boardId;
+      const REFUSAL = stageMarks(rowsLanding().at(-1)).figures[1].ref;
       for (const view of [{ width: 1288, height: 900, theme: 'light' }, { width: 390, height: 844, theme: 'dark' }]) {
-        await row(`at ${view.width} a press on a closed row's part, on a strip's and on a picture in a tab opens it and brings it under the header`, async note => {
+        await row(`at ${view.width} a press on a closed row's part, on a strip's and on a picture in a tab opens it and brings it under the header, the last of two pressed in a row too`, async note => {
           const tab = await open(`${origin}/b/${rows}`, view);
           try {
             await tab.until(`[].every.call(document.querySelectorAll('.bare.html-block iframe[data-kit]'), function (f) { return !!f.__cbStageParts; })`, 'the stages');
@@ -314,19 +342,28 @@ async function main() {
               const was = await tall();
               await tab.evalPage(`document.querySelector(${JSON.stringify(name)}).click()`);
               await waitFor(async () => (await tall()) > was + grows, { timeoutMs: 8000, what: `${sel} opening` });
-              await tab.quiet();
-              await tab.quiet();
+              await atRest(tab);
               const m = await stands(sel);
               note(`${sel} at ${Math.round(m.top)}px, the header clears ${m.head}px`);
               assert.ok(Math.abs(m.top - m.head) <= 14, `${sel} stands at ${m.top}px, not ${m.head}px`);
               if (sel === 'strip') assert.equal(m.row, true);
             }
             await tab.evalPage(`[].find.call(document.querySelectorAll('.outline-picture'), function (a) { return a.textContent.indexOf('A refusal') === 0; }).click()`);
-            await tab.quiet();
-            await tab.quiet();
+            await atRest(tab);
             await keep(tab, `rows-picture-${view.width}`);
-            const at = await tab.evalPage(`(function () { var f = document.querySelectorAll('.bare.html-block iframe[data-kit]')[2]; return { top: f.getBoundingClientRect().top, hood: f.__cbStageParts.parts[0] }; })()`);
-            assert.ok(at.top + at.hood.top < 60 && at.top + at.hood.top + at.hood.height > 200, `the row stands from ${at.top + at.hood.top}px, ${at.hood.height}px tall`);
+            await tab.evalPage(`(function () {
+              var f = document.querySelectorAll('.bare.html-block iframe[data-kit]')[2], ref = ${JSON.stringify(REFUSAL)};
+              window.addEventListener('message', function (ev) { if (ev.data && ev.data.requestId === 'here') window.__at = { top: f.getBoundingClientRect().top + ev.data.positions[ref].top, end: document.documentElement.scrollHeight - window.innerHeight - window.pageYOffset, head: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--head-clear')) }; });
+              f.contentWindow.postMessage({ cb: 'cb-stage', type: 'locate', requestId: 'here', refs: [ref] }, '*');
+            })()`);
+            const at = await tab.until('window.__at', 'the picture\'s place');
+            note(`the picture at ${Math.round(at.top)}px, ${Math.round(at.end)}px of the page under the window`);
+            assert.ok(Math.abs(at.top - at.head) <= 2 || (at.top > at.head && at.top < view.height && at.end <= 1), `the picture stands at ${at.top}px, not ${at.head}px or in the window at the page's end`);
+
+            await tab.evalPage(`['Under the hood', 'Pictures'].forEach(function (name) { document.querySelector('.outline-part[data-outline-part="' + name + '"]').click(); })`);
+            await atRest(tab);
+            const last = await stands('strip');
+            assert.ok(Math.abs(last.top - last.head) <= 14, `pressed last, the strip stands at ${last.top}px, not ${last.head}px`);
           } finally { await tab.close(); }
         });
       }
