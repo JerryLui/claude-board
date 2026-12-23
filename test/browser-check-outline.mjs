@@ -328,6 +328,33 @@ async function main() {
         }
       });
 
+      await postJson(`${origin}/api/mission/MOVES`, { title: 'A shelf that grows', state: 'working' }, daemon.secret);
+      const moves = (await postJson(`${origin}/api/board`, { title: 'Shelf: ready to build', mission: 'MOVES', fresh: true, blocks: [
+        { kind: 'html', page: 'go', html: '<div class="rows"><details class="row" data-part="The long row"><summary>The long row</summary><div style="height:900px">Every copy</div></details></div>' },
+        { kind: 'html', html: `<div id="late" style="height:200px">A picture comes late</div><script>addEventListener('message', function (ev) { if (ev.data === 'grow') document.getElementById('late').style.height = '900px'; });</script>` },
+        { kind: 'markdown', title: 'After them', text: 'One line.' },
+        { kind: 'html', html: '<div style="height:1500px">A shelf</div>' },
+      ] }, daemon.secret)).boardId;
+      for (const [what, before, after] of [
+        ['a row over it opened by the press just before', `document.querySelector('.outline-part[data-outline-part="The long row"]').click()`, '1'],
+        ['a picture over it that comes after its page has said its height', '1', `document.querySelectorAll('.bare.html-block iframe.html-stage')[1].contentWindow.postMessage('grow', '*'), 1`],
+      ]) {
+        await row(`a part that opens nothing is under the header at rest whatever pushes it down: ${what}`, async note => {
+          const tab = await open(`${origin}/b/${moves}`, { width: 1288, height: 900, theme: 'light' });
+          try {
+            await tab.until(`[].slice.call(document.querySelectorAll('.bare.html-block iframe.html-stage'), 0, 2).every(function (f) { return f.__cbStageBox > 0; })`, 'the two stages at their height');
+            await atRest(tab);
+            const tall = await tab.evalPage(`document.documentElement.scrollHeight`);
+            await tab.evalPage(`${before}, document.querySelector('.outline-part[data-outline-part="After them"]').click(), ${after}`);
+            await tab.until(`document.documentElement.scrollHeight > ${tall + 500}`, 'the page growing');
+            await atRest(tab);
+            const at = await tab.evalPage(`({ top: document.querySelector('.round-current .markdown-block').getBoundingClientRect().top, head: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--head-clear')) })`);
+            note(`${Math.round(at.top)}px, the header clears ${at.head}px`);
+            assert.ok(Math.abs(at.top - at.head) <= 2, `it stands at ${at.top}px, not ${at.head}px`);
+          } finally { await tab.close(); }
+        });
+      }
+
       await postJson(`${origin}/api/mission/ROWS`, { title: 'A shelf in rows', state: 'working' }, daemon.secret);
       const rows = (await postJson(`${origin}/api/board`, { title: 'Shelf: landing brief', mission: 'ROWS', fresh: true, blocks: rowsLanding().map(({ id: _id, ...b }, i) => (i ? b : { ...b, page: 'landing' })) }, daemon.secret)).boardId;
       const REFUSAL = stageMarks(rowsLanding().at(-1)).figures[1].ref;

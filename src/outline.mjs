@@ -226,10 +226,9 @@ export const outlineBootScript = `(function () {
  *   `picture` pressed there (`pictureKey`); neither on a page that is no board;
  * - `leaving()`: a page of another board is about to open in this tab;
  * - `spots()`: the parts of the page on screen that can be placed now, in order,
- *   `[{ name, top }]` in window coordinates, with `open()` for one that is or sits in something
- *   that opens, which opens it and brings it on screen, or whose place still moves, or `{ name, show }` for one on a step of
- *   the page that is not on screen, which `show()` brings there; `clear()`: how far under the window's top a part
- *   lands; `scrollTo(top)`: brings that window coordinate there;
+ *   `[{ name, top, go }]`, `top` in window coordinates and `go()` bringing it under the header,
+ *   what it sits in opened, or `{ name, show }` for one on a step of the page that is not on
+ *   screen, which `show()` brings there; `clear()`: how far under the window's top a part lands;
  * - `resized()`: the page's own width moved.
  *
  * Answers `show(n, waits)`, the page now shows round `n`, `waits(n)` whether one of its rounds
@@ -370,8 +369,7 @@ export function makeOutline(opts) {
     var spot = find();
     if (spot && spot.show) { spot.show(); spy(); spot = find(); }
     wanted = spot ? null : name;
-    if (spot && spot.open) spot.open();
-    else if (spot) opts.scrollTo(spot.top);
+    if (spot) spot.go();
   }
 
   function placed() {

@@ -411,7 +411,7 @@ async function main() {
     document.defaultView.localStorage = kept;
     const made = new Function('document', 'window', 'location', 'EventSource', `return (${makeOutline.toString()});`)(document, document.defaultView, { protocol: 'http:' }, undefined);
     const resized = [];
-    const it = made({ keys: { slim: OUTLINE_KEY, groups: OUTLINE_GROUPS_KEY }, beside: 1000, kept: true, url: '/x', oneAtATime, board: a, go() {}, spots: () => [], clear: () => 0, scrollTo() {}, resized: () => resized.push(1) });
+    const it = made({ keys: { slim: OUTLINE_KEY, groups: OUTLINE_GROUPS_KEY }, beside: 1000, kept: true, url: '/x', oneAtATime, board: a, go() {}, spots: () => [], clear: () => 0, resized: () => resized.push(1) });
     const slim = () => document.documentElement.getAttribute('data-outline') === 'slim';
     const seen = [];
     for (const act of [() => it.shrink(true), () => it.shrink(false), () => it.shrink(true), () => click(outline(document).querySelector('button.outline-shrink')), () => it.shrink(false)]) {
@@ -452,10 +452,13 @@ async function main() {
     assert.deepEqual(moves, [1300 - 88], 'a block that is no stage is one part, under its title');
     click(parts[1]);
     assert.equal(moves.length, 1, 'the stage has not said where its parts are');
-    document.defaultView.dispatchEvent(new StandInEvent('message', { source: stage.contentWindow, origin: 'null', data: { cb: 'cb-stage', type: 'height', height: 1200, view: 320 } }));
+    document.defaultView.dispatchEvent(new StandInEvent('message', { source: stage.contentWindow, origin: 'null', data: { cb: 'cb-stage', type: 'ready' } }));
+    const asked = [];
+    stage.contentWindow.postMessage = data => { if (data.type === 'picture') asked.push(data); };
     document.defaultView.dispatchEvent(new StandInEvent('message', {
       source: stage.contentWindow, origin: 'null', data: { cb: 'cb-stage', type: 'parts', parts: [{ top: 0, height: 600 }, { top: 600, height: 600 }], steps: [] },
     }));
+    document.defaultView.dispatchEvent(new StandInEvent('message', { source: stage.contentWindow, origin: 'null', data: { cb: 'cb-stage', type: 'link', top: 600, picture: asked.at(-1).id } }));
     assert.deepEqual(moves.slice(1), [700 - 88], 'and is gone to when it does');
     const marked = () => parts.filter(p => p.classList.contains('is-on')).map(p => p.textContent);
     assert.deepEqual(marked(), ['Top']);
