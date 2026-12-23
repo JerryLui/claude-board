@@ -7190,6 +7190,7 @@ export const ui = `
   }
 
   function sayNotSent(round, action, why) {
+    if (roundIsSent(round)) { sayWentAfterAll(round, action); return; }
     sayOnWayOut(round, action, action === 'discuss' ? 'Not handed over, try again' : 'Not sent, try again', true);
     if (sendStatus) sendStatus.textContent = (round === currentRound ? '' : 'Round ' + round + ' was not sent: ') + why + '. ' + STILL_HERE;
   }
@@ -7387,7 +7388,7 @@ export const ui = `
       // Deliberately NOT re-enabled here: the round is out.
     }).catch(function (err) {
       submitInFlight = false;
-      if (roundIsSent(round)) sayWentAfterAll(round, action); else sayNotSent(round, action, whyNot(err));
+      sayNotSent(round, action, whyNot(err));
       // Nothing went out, so the page on screen gets its Send back for a retry --
       // unless a flip mid-flight left a page Send cannot answer on screen.
       setSendBarEnabled(currentPageSendable());
