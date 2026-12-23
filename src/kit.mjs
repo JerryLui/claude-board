@@ -493,8 +493,8 @@ export function graphDrawing(spacing) {
  * the row of tabs stands first in its `tabs` element, where the Tab key meets it before its
  * panel. Every path is read and followed as if neither were there.
  *
- * What the reader opens is said to the board by place (`rows`), which hands it to the page a push
- * puts here instead. Show opens what its step sits in and leaves it as it was.
+ * The board is told that the reader opened or closed something (`opened`), since what stands on
+ * the page has moved. Show opens what its step sits in and leaves it as it was.
  *
  * A diagram is drawn at 720px of page width and over left to right, under it top to
  * bottom. Text never draws under 12px. A flow graph that has no room across at full size is
@@ -757,25 +757,10 @@ export function kitClient(marked, how, path, watchEdges, drew, say) {
     opened();
   }
 
-  var rows = [].slice.call(document.querySelectorAll('details.row'));
-  function picked(panel) {
-    var t = tabbed.get(panel.parentElement);
-    return !!t && t.panels[t.at] === panel;
-  }
-  function places(els, on) {
-    return els.map(function (el, i) { return on(el) ? i : -1; }).filter(function (i) { return i !== -1; });
-  }
   function opened() {
     again();
     drew();
-    if (!root.hasAttribute('data-kit-show')) say({ type: 'rows', open: places(rows, function (row) { return row.open; }), tabs: places(marked('data-tab'), picked) });
-  }
-  function openAgain(open, tabs) {
-    rows.forEach(function (row, i) { row.open = open.indexOf(i) !== -1; });
-    marked('data-tab').forEach(function (panel, i) {
-      var t = tabbed.get(panel.parentElement);
-      if (t && tabs.indexOf(i) !== -1) pick(t, t.panels.indexOf(panel));
-    });
+    if (!root.hasAttribute('data-kit-show')) say({ type: 'opened' });
   }
 
   function openOne(el) {
@@ -841,7 +826,6 @@ export function kitClient(marked, how, path, watchEdges, drew, say) {
       if (began && inked !== inkNow()) redraw(true);
     }
     if (data.type === 'kit' && typeof data.faces === 'string') wear(data.faces);
-    if (data.type === 'rows' && Array.isArray(data.open) && Array.isArray(data.tabs)) openAgain(data.open, data.tabs);
     if (data.type === 'show' && (data.step === null || Number.isInteger(data.step))) show(data.step, data.hood === true);
   }
 

@@ -95,11 +95,14 @@ export function leadTop(title) {
   return `<div class="lead-top"><p class="lead-eye">Read first</p><h2 class="lead-title">${esc(said.charAt(0).toUpperCase() + said.slice(1))}</h2></div>`;
 }
 
-const DECIDED = /^(decided|settled|taken (for you|as given)|(stated |this round's )?defaults)\b/i;
+const DECIDED = /^(decided|settled|fixe[sd]|(stated |this round's )?defaults)\b|\b(fixes,? taken|taken (for you|as (given|defaults)))\b/i;
+// What holds unless the reader objects: decided too as a heading, and never closed as a text.
+const OBJECTS = /\b(veto(ed)?|unless\s+you|comment\s+to)\b/i;
+const isDecided = name => DECIDED.test(name) || OBJECTS.test(name);
 
 /** The class a block of the part read first is drawn by, `first` true for the one it opens on:
  * the opening text, what is looked at, the numbered lines, a closed row under the block's name,
- * and `lead-text` for what has no name to close it under. */
+ * and `lead-text` for a text with no name to close it under, or one the reader may object to. */
 export function leadRole(block, first) {
   if (['html', 'mermaid', 'compare', 'strip'].includes(block.kind)) return 'lead-drawing';
   if (block.error) return 'lead-text';
@@ -109,7 +112,8 @@ export function leadRole(block, first) {
   }
   const name = block.title || (block.kind === 'code' ? block.source?.path : openingHeading(block));
   if (!name) return 'lead-text';
-  return DECIDED.test(name) ? 'lead-decided' : 'lead-row';
+  if (isDecided(name)) return 'lead-decided';
+  return block.kind === 'markdown' && OBJECTS.test(block.text) ? 'lead-text' : 'lead-row';
 }
 
 /** How much a closed row holds, said at its right end; '' for a text that is no list. */
@@ -161,7 +165,7 @@ export function leadText(html, { opening = false, decided = false } = {}) {
   return parts.map((part, i) => {
     const sub = /^<p><strong>([^<]{1,80})<\/strong>:?<\/p>$/.exec(part);
     if (sub || /^<h[1-6]/.test(part)) {
-      settled = decided || DECIDED.test(sub ? sub[1] : part.replace(/<[^>]*>/g, ''));
+      settled = decided || isDecided(sub ? sub[1] : part.replace(/<[^>]*>/g, ''));
       return sub ? `<p class="lead-sub" role="heading" aria-level="4"><strong>${sub[1].replace(/:$/, '')}</strong></p>` : part;
     }
     if (part.startsWith('<ol') || (settled && part.startsWith('<ul'))) return part.replace(/^<([ou]l)/, '<$1 class="lead-points" role="list"');
@@ -330,7 +334,7 @@ export function makeQuestionPage(opts) {
       step.classList.toggle('is-asked', step === on);
       paintPictures(step);
     });
-    all('.ask-move', on || section).forEach(function (btn) {
+    all('.ask-move[data-ask-move]', on || section).forEach(function (btn) {
       var to = i + Number(btn.getAttribute('data-ask-move'));
       btn.disabled = to < 0 || to >= steps.length;
     });

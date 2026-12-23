@@ -131,8 +131,20 @@ async function main() {
     key(document, footSend(document), 'Escape');
     assert.deepEqual(foot(document), ['Back', 'Send']);
     withFetchCapture(() => click(footSend(document)));
-    posts = withFetchCapture(() => { click(footSend(document)); assert.deepEqual(foot(document), ['Back', '(Send)']); click(footSend(document)); });
+    posts = withFetchCapture(() => { click(footSend(document)); assert.deepEqual(foot(document), ['Back', '(Send)']); stepTo(document, 1); stepTo(document, 2); assert.deepEqual(foot(document), ['Back', '(Send)'], 'walking the questions leaves it off'); click(footSend(document)); });
     assert.deepEqual(posts.map(p => [p.body.action, p.body.round, p.body.answers.map(a => a.choice)]), [['send', 1, ['Yes', null]]]);
+  });
+
+  await check('an answer that changes how many are unanswered takes the warning and the ring off, on both Sends; one changed for another leaves them', () => {
+    const document = page(boardOf([pick('One?'), pick('Two?')]));
+    const sends = () => [sendBtn(document), footSend(document)].map(b => [b.textContent, b.classList.contains('warn')]);
+    answerSingle(question(document, 'One?'), 'Yes');
+    withFetchCapture(() => click(footSend(document)));
+    answerSingle(question(document, 'One?'), 'No');
+    const warned = ['1 question unanswered \u2014 send anyway?', true];
+    assert.deepEqual([sends(), document.querySelectorAll('.flagged').length], [[warned, warned], 1]);
+    answerSingle(question(document, 'Two?'), 'Yes');
+    assert.deepEqual([sends(), document.querySelectorAll('.flagged').length], [[['Send 2 of 2', false], ['Send', false]], 0]);
   });
 
   await check('Send at the foot stops on a comment never added, as the bar\'s does', () => {
@@ -173,6 +185,21 @@ async function main() {
     assert.deepEqual([open.querySelectorAll('.lead-line').length, open.querySelector('.lead-sub').getAttribute('role')], [1, 'heading']);
     assert.equal(document.querySelector('.lead-row .card-status').textContent, 'Checked');
     assert.equal(document.querySelector('.ask-to').textContent, 'To the 2 questions');
+  });
+
+  await check('what the reader accepts by saying nothing stands open as numbered lines whatever its title calls it, one that only its text invites an objection to stands open under its title, and one that only names fixes or a comment is a closed row', () => {
+    const rows = [
+      ['Decided for you, comment to change', 'decided'], ['Fixed in the spec, comment to veto', 'decided'], ['Fixes to the plan', 'decided'], ['Mechanism fixes, taken unless you veto (15)', 'decided'], ['Red-team: 12 findings, each a default (veto in a note)', 'decided'], ['Mechanism fixes taken', 'decided'],
+      ['Review findings and their fixes', 'row'], ['Small fixes: ready to build', 'row'], ['Your comment: the design', 'row'], ['What was not decided', 'row'],
+    ];
+    const document = page(boardOf([NOTE, ...rows.map(([title]) => ({ kind: 'markdown', title, text: '- The borrower pays.\n- One letter.' })), pick('One?')]));
+    assert.deepEqual(leads(document).slice(1).map(([kind, title, said, open]) => [title, kind, said, open]), rows.map(([title, kind]) => [title, kind, kind === 'row' ? '2 points' : 2, kind !== 'row']));
+
+    const texts = [
+      ['**Defaults, comment to veto:**\n\n- One letter.', 'text'], ['Each stands unless you object.', 'text'], ['The library vetoed it.', 'text'], ['Mechanism fixes taken for you.', 'row'], ['Your comment is fixed.', 'row'],
+    ];
+    const said = page(boardOf([NOTE, ...texts.map(([text]) => ({ kind: 'markdown', title: 'Tree status', text })), { kind: 'code', title: 'The check', text: '// a comment to the reader' }, pick('One?')]));
+    assert.deepEqual(leads(said).slice(1).map(([kind, title, , open]) => [kind, title, open]), [...texts.map(([, kind]) => [kind, 'Tree status', kind === 'text']), ['row', 'The check', false]]);
   });
 
   // Which of the two headings is drawn is measured in Chrome (test/browser-check-question-page.mjs).

@@ -67,7 +67,7 @@ import { copyText, wireCopyButtons, withCopyButtons } from './copy.mjs';
 import { openSharedStream, boardVersion, STREAM_WORKER_URL } from './stream-worker.mjs';
 import { activityMinMs } from './activity.mjs';
 import { graphDrawing, graphInFile, GRAPH_SPACING, kitFaces, kitFile, kitFileStyle, kitPalettes, STAGE_KEYS } from './kit.mjs';
-import { joinStageMarks, openRowNames, openRowPlaces } from './stage-marks.mjs';
+import { joinStageMarks } from './stage-marks.mjs';
 import { watchEdges } from './fading-edges.mjs';
 import { showSteps, showClient, SHOW_BARS } from './show.mjs';
 import { commentStops } from './comment-stops.mjs';
@@ -1412,7 +1412,6 @@ export const ui = `
     frame.__cbStageWhole = false;
     tellStageFit(frame);
     if (frame.hasAttribute('data-kit')) postToStage(frame, { type: 'kit', faces: KIT_FACES });
-    if (openRows[blockId] && stageMarksOf(blockId)) postToStage(frame, openRowPlaces(stageMarksOf(blockId), openRows[blockId]));
     pictures.heard(frame);
     if (layer) requestStagePositions(frame, blockId, layer);
   }
@@ -1434,18 +1433,6 @@ export const ui = `
     if (!joined) return;
     frame.__cbStageParts = joined;
     window.dispatchEvent(new CustomEvent('cb-stage-parts', { detail: { frame: frame, parts: joined.parts, steps: joined.steps } }));
-  }
-
-  // The closed rows and tabs the reader opened in each stage, by its block's id and by their
-  // names, for the document a push puts there instead. A comment in one moves with it.
-  var openRows = {};
-  var openRowNames = ${openRowNames.toString()};
-  var openRowPlaces = ${openRowPlaces.toString()};
-  function handleStageRows(data, frame, blockId) {
-    var names = openRowNames(stageMarksOf(blockId), data);
-    if (!names) return;
-    openRows[blockId] = names;
-    relocateStagePins(frame);
   }
 
   // Only the frame the reader's focus is in can be the one a key was pressed in.
@@ -2597,7 +2584,7 @@ export const ui = `
     }
     if (data.type === 'height') { handleStageHeight(data, frame); return; }
     if (data.type === 'parts') { handleStageParts(data, frame, blockId); return; }
-    if (data.type === 'rows') { handleStageRows(data, frame, blockId); return; }
+    if (data.type === 'opened') { relocateStagePins(frame); return; }
     if (data.type === 'key') { handleStageKey(data, frame); return; }
     if (data.type === 'mermaid') {
       // A stage asking this page to draw its diagrams -- the archive half of
@@ -2734,7 +2721,7 @@ export const ui = `
   /** A diagram read before the questions is drawn with its text at the page's small text or
    * larger (src/styles.mjs), so a wide one scrolls: by the keyboard too, its pins with it. */
   function readableDiagram(preEl, svg) {
-    var section = svg && preEl.closest('.lead-drawing');
+    var section = svg && preEl.closest('.lead-part');
     var box = section && svg.viewBox && svg.viewBox.baseVal;
     if (!box || !box.width) return;
     preEl.style.setProperty('--diagram-w', box.width + 'px');
@@ -6244,6 +6231,7 @@ export const ui = `
     askPage.refresh();
     if (!sendBtn) return;
     var label = asks ? 'Send ' + (total - count) + ' of ' + total : 'Send';
+    if (sendArmed && sendArmed.btn === sendBtn && sendArmed.owed !== count) disarmSend();
     if (sendArmed && sendArmed.btn === sendBtn) sendArmed.label = label;
     else sendBtn.textContent = label;
     sendBtn.classList.toggle('all-answered', asks && count === 0);
@@ -7714,14 +7702,24 @@ export const ui = `
       flaggedBlock.classList.add('flagged');
     }
     askPage.reveal(target);
+    unfoldAround(target);
     if (target.scrollIntoView) target.scrollIntoView({ block: 'center' });
     var asked = sendGuardLabel(outstanding.length, drafts) + (btn === sendBtn || btn.classList.contains('page-send-btn') ? ' — send anyway?' : ' — discuss anyway?');
-    sendArmed = { btn: btn, round: n, label: btn.textContent, asked: asked };
+    sendArmed = { btn: btn, round: n, label: btn.textContent, asked: asked, owed: outstanding.length };
     btn.classList.add('warn');
     btn.textContent = asked;
     mirrorSend();
     btn.focus();
     sayInSendBar(n, outstanding.length ? 'jumped to the first unanswered' : 'jumped to the comment not added');
+  }
+
+  /** Opens every closed row 'el' stands in, and turns its strip to the screen that holds it. */
+  function unfoldAround(el) {
+    for (var up = el.parentElement; up; up = up.parentElement) if (up.tagName === 'DETAILS') up.open = true;
+    var shot = el.closest('.strip-shot');
+    var strip = shot && shot.closest('.strip-block');
+    var at = strip ? qsa('.strip-shot', strip).indexOf(shot) : -1;
+    if (at !== -1 && at !== stripView(strip).at) showStripShot(strip, at);
   }
 
   function sendGuardLabel(questions, drafts) {

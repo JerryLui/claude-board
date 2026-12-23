@@ -1975,6 +1975,11 @@ export function stageAgentScript(page = null) {
    * it: a comment's path and hint are read back against the stored html. */
   function sentNode(el) { return kit && el ? kit.node(el) : el; }
   function sentText(el) { return kit ? kit.text(el) : el.textContent; }
+  /** In the heading of a kit row, where a press opens the row and comments on nothing. */
+  function inRowHeading(el) {
+    var heading = kit && el && el.closest ? el.closest('summary') : null;
+    return !!heading && heading.parentElement.classList.contains('row');
+  }
   function stepsTo(el) { return kit ? kit.steps(el) : buildSteps(document.body, el); }
 
   function post(msg) {
@@ -2158,7 +2163,7 @@ export function stageAgentScript(page = null) {
     if (!commentMode) return;
     var el = sentNode(ev.target);
     clearHover();
-    if (!el || el.nodeType !== 1 || el === document.body || !el.classList) return;
+    if (!el || el.nodeType !== 1 || el === document.body || !el.classList || inRowHeading(el)) return;
     hovered = el;
     var steps = stepsTo(el);
     var ref = (steps && steps.length) ? stepsToPath(steps) : null;
@@ -2461,7 +2466,7 @@ export function stageAgentScript(page = null) {
   var setCommentStops = (${commentStops.toString()})(function () {
     return [].filter.call(document.body.querySelectorAll('*'), function (el) {
       var box = el.getBoundingClientRect ? el.getBoundingClientRect() : { width: 0, height: 0 };
-      if (/^(SCRIPT|STYLE|TEMPLATE|NOSCRIPT)$/.test(el.tagName) || box.width < 3 || box.height < 3) return false;
+      if (/^(SCRIPT|STYLE|TEMPLATE|NOSCRIPT)$/.test(el.tagName) || box.width < 3 || box.height < 3 || inRowHeading(el)) return false;
       // The words of an SVG are its 'text'. The drawing library measures them in a bare 'svg'
       // of its own at the page's end, which is no part of the page.
       if (el.tagName === 'tspan' || (el.ownerSVGElement && !el.ownerSVGElement.attributes.length)) return false;
@@ -2507,7 +2512,7 @@ export function stageAgentScript(page = null) {
       return;
     }
     var el = sentNode(ev.target);
-    if (!el || el.nodeType !== 1 || el === document.body) return;
+    if (!el || el.nodeType !== 1 || el === document.body || inRowHeading(el)) return;
     var steps = stepsTo(el);
     if (!steps || !steps.length) return;
     clearHover();
@@ -3006,7 +3011,7 @@ export function stageAgentScript(page = null) {
       if (kit) kit.take(data);
       return;
     }
-    if (kit && (data.type === 'kit' || data.type === 'show' || data.type === 'rows')) { kit.take(data); keepScrollStop(); return; }
+    if (kit && (data.type === 'kit' || data.type === 'show')) { kit.take(data); keepScrollStop(); return; }
     if (data.type === 'full') { setFullSize(data.on === true); return; }
     if (data.type === 'part') {
       if (Number.isInteger(data.at)) goToPart(data.of, data.at, data.now === true);

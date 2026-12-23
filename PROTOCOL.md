@@ -2831,7 +2831,7 @@ from anything else that might postMessage this window (an extension, devtools, a
 | `height` | `{ height, view, loaded }` | the height this whole document needs to show with no vertical scrollbar, `view`, its window's height when it measured (see below), and `loaded`, false while its pictures are still coming in. None is sent from a frame with no width, one inside a closed fold say. One sent before the first `mode` came is sent again then, and so is an open `modal`: nobody may have been listening |
 | `parts` | `{ parts, steps, headings? }` | where this page's parts (`data-part`) and Show steps (`data-bit`) stand: each a list of `{ top, height }`, in document order and in this document's pixels. Positions alone: the names, and what sits in a `data-own` or `data-hood` element, the board reads from the page it stored. `headings` is there only where no element is a part: the same for each `h1`, `h2` and `h3` with words in it. Sent by any stage that names one or has a heading, with the height report that finds a position changed, and again after each `mode` |
 | `key` | `{ key }` | "this navigation key was pressed while I hold the focus": `ArrowLeft`, `ArrowRight`, `ArrowUp`, `ArrowDown`, `Escape` or `t`. Not sent from a field, a player or an open dialog, with a modifier, or once the page has taken the key itself |
-| `rows` | `{ open, tabs }` | which of this kit page's closed rows (`<details class="row">`) stand open and which of its `data-tab` sections are picked: two lists of places, from 0 and in document order. Sent as the reader opens, closes or turns one, never for what Show opens. The board joins them to the names it stored, and drops a message naming a place there is not |
+| `opened` | — | the reader opened or closed one of this kit page's closed rows (`<details class="row">`) or turned a tab, never for what Show opens. The board asks where its pins stand again |
 | `scroll` | `{ top }` | "I am at this offset". Deduplicated on the last reported value |
 | `modal` | `{ open }` | "a modal dialog of mine reaches into your top band" (`true`) or "none does any more" (`false`): a full-size view the mock opens over itself, whose own bar sits where a page board's top strip floats. Sent on each change, and only ever on a page board, since no other stage is told a band. The board marks the stage's block, and takes its top strip away while the mock on screen is marked. Known limit (ADR 152): the report is the stage's word, so a mock's script can post `open: true` with no dialog open and keep the strip hidden while its round is on screen. That costs the strip's own controls only: Send and the outline sit outside it, so the mock decides nothing by it |
 | `mermaid` | `{ requestId, sources, config }` | "draw these diagrams for me". Sent only by the engine facade a diagram-bearing stage is given, and **repeated under the same `requestId` until answered** (see below) |
@@ -2936,7 +2936,6 @@ the parent cannot observe it short of being told.
 | `fit` | `{ whole }` | `true` while the board draws the stage whole: a strip's screen in the viewer, or a stage whose box shows all of its latest report, fitted or opened, the phone's stacked screens among them. The stage then raises no vertical scrollbar of its own (a classic one raised while its box was short stays up after the box grows and narrows a picture scaled to the frame's width). `false` once it folds, is clipped at the cap or outgrows the box it opened to, when it puts the mock's own back. Sent each time the answer changes; a page board's stage is never sent it |
 | `diagrams` | `{ requestId, svgs }` | response to `mermaid`: one entry per requested source, in the same order — the rendered SVG as a string, or `null` for one the board could not draw |
 | `kit` | `{ faces }` | Inter, as the board's own `@font-face` rules, sent to a named round's stage when it announces itself: a sealed frame loads no font, and one message per frame is lighter than a copy in every `srcdoc` |
-| `rows` | `{ open, tabs }` | "open these of your rows and pick these tabs", as the reader had them by name in the page this one replaces. Sent as a kit stage announces itself, where they opened any |
 | `full` | `{ on }` | "you are the picture at full size", or no longer. While it is on, and the page has two parts or more, the stage keeps up and down from scrolling it, since the board answers them with `part` |
 | `part` | `{ of, at, now? }` | "scroll to this part", at once with `now` (full size was left on the way there): the place `at` in the last report's `parts` or `headings`, `of` saying which. The stage scrolls whatever box of its own holds it, an inner pane included, and never the board |
 | `show` | `{ step, hood }` | "show this one step alone", or the whole page again at `step: null` (below) |
@@ -3444,7 +3443,7 @@ wide `<table>` goes in a `<div class="scroll">`.
 **Closed rows** hold what a page has but does not open on: on a landing, what stands under its merge
 question. `rows` is the run of them, `row` one: a chevron, its heading, and at the right edge the
 `<small>` that says how much is in it. `row hood` is the dark band as a row. A row is closed as sent;
-`open` on it opens it. An `<h2>` may stand first in `rows`, over the run. Rows in blocks that follow
+`open` on it opens it. A press on its heading in comment mode opens it too and comments on nothing. An `<h2>` may stand first in `rows`, over the run. Rows in blocks that follow
 one another after a question stand as close as inside one block.
 
 ```html
@@ -3466,8 +3465,8 @@ turn them. Where no script runs, in a saved file, the sections stand one under a
 Whatever points into a closed row or a tab not picked opens it and then goes there: a part in the
 outline, a picture's name or address, an in-page link, and a press on a comment's name in the list
 under its stage. A pin on something closed stands on the row or the tab
-that holds it. What the reader opened stays open through a push, found by name where the push changed
-the page. A graph is drawn once it has a width.
+that holds it. What the reader opened stays open through a push that leaves the page as it was; one that
+changes the page brings it as it was sent. A graph is drawn once it has a width.
 
 A landing's `strip` that stands after its merge question (`action: 'merge'`) is drawn as a closed row
 too, with its title and its number of screens; nothing in what is posted or stored says so. One before
@@ -3534,15 +3533,17 @@ page's markup. A go page or a landing keeps its questions in its flow.
   and Next go between them, and the bar on top goes to any: a step per question with its number and
   its pick, `Discuss in chat`, and Send with how many are answered or deferred ("Send 2 of 5").
 - **The last question has Send in place of Next** (ADR 185). It is the bar's Send: the same guard on a
-  question unanswered or a comment never added, named on both buttons, the second press going, and
-  off while the round is out. A sent round and a saved page have neither there.
+  question unanswered or a comment never added, named on both buttons until an answer changes how
+  many are owed, the second press going, and off while the round is out. A sent round and a saved page have neither there.
 - **The part read first** (ADR 185) is drawn from what the blocks are; nothing on the wire says so.
   - It opens on a large heading: the first block's, when that is a `markdown` with a `title` or an
     opening heading, else the round's title without its work. Its first sentence is set as one line.
   - A `mermaid`, `html`, `compare` or `strip` block, and a text holding a diagram or an image, stands
     open at the page's width. A diagram's text is 14.5px at the least, so a wide one scrolls.
   - A numbered list in the first block, and any list under a heading, a title or an all-bold line that
-    starts with Decided, Settled, Taken for you, Taken as given or Defaults, is drawn as numbered lines.
+    starts with Decided, Settled, Fixes, Fixed or Defaults, or says "taken for you", "fixes taken", "veto",
+    "unless you" or "comment to", is drawn as numbered lines. A text that says one of the last three under
+    any other title stays open where it stands, under that title.
   - Every other `markdown` with a name and every `code` with a title or a path is a closed row: the
     name, its points or lines counted at the right, its `status`. A text with no name stays open.
   - The blocks keep their order, and no text is cut under Show the rest. A name in the outline and

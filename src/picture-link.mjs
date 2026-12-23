@@ -136,6 +136,8 @@ export function makePictureLink(opts) {
   ['wheel', 'touchmove', 'pointerdown', 'keydown'].forEach(function (type) {
     window.addEventListener(type, leave, { capture: true, passive: true });
   });
+  // A press inside a stage reaches the board as the focus leaving its window.
+  window.addEventListener('blur', leave);
   // A wheel turned over a stage reaches the board as a scroll alone.
   window.addEventListener('scroll', function () {
     if (!now || !now.until || now.height !== heightOf(opts.section())) return;
