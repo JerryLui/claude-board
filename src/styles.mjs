@@ -786,11 +786,13 @@ body.readonly .round-download, body.readonly [data-fs="download"] { display: non
    run of rows its neighbours draw in their stages */
 .round-named > .bare.strip-shut:not(.fs-on) { margin-block: 0 8px; }
 .round-named > .question-block ~ .html-block > .comment-list:empty { margin: 0; }
+/* a pin on a stage's first row stands half over its edge; the frame never scrolls */
+.round-named > .question-block ~ .html-block > .stage-wrap > .pin-layer { overflow: visible; }
 .strip-fold { border-radius: 14px; background: var(--panel); }
 .strip-fold > summary { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 12px 20px 12px 18px; border-radius: 14px; box-sizing: border-box;
   font-size: 16px; font-weight: 600; line-height: 1.4; color: var(--ink); cursor: pointer; list-style: none; }
 .strip-fold > summary::-webkit-details-marker { display: none; }
-.strip-fold > summary::before { content: ""; flex: none; width: 7px; height: 7px; margin: 0 6px 0 3px; border: solid var(--accent); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); transition: transform var(--dur) var(--ease); }
+.strip-fold > summary::before { content: ""; flex: none; width: 7px; height: 7px; margin: 0 6.5px 0 3px; border-right: 1.5px solid var(--accent); border-bottom: 1.5px solid var(--accent); transform: rotate(-45deg); transition: transform var(--dur) var(--ease); }
 .strip-fold[open] > summary::before { transform: rotate(45deg); }
 .strip-fold > summary small { flex: none; max-width: 45%; margin-left: auto; text-align: right; font-size: 15px; font-weight: 400; color: var(--muted); }
 .strip-fold > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }

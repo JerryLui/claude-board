@@ -16,7 +16,7 @@ import { hoodPalette, interFaces, palettes } from './styles.mjs';
 /** Inter as the board's own '@font-face' rules, for src/ui.mjs to send a kit stage. */
 export const kitFaces = interFaces;
 
-const SHARED = ['--bg', '--ink', '--ink-2', '--muted', '--accent',
+const SHARED = ['--bg', '--panel', '--ink', '--ink-2', '--muted', '--accent',
   '--go', '--go-soft', '--land', '--land-soft'];
 const shared = palette => Object.fromEntries(SHARED.map(name => [name, palette[name]]));
 
@@ -309,7 +309,7 @@ summary::-webkit-details-marker{display:none}
 .rows{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding:0 64px 8px}
 .rows>h2{font-size:22px;margin:8px 0 6px}
 .row{border-radius:14px}
-.row:not(.hood){background:var(--raise)}
+.row:not(.hood){background:var(--panel)}
 .row>summary{display:flex;align-items:center;gap:12px;min-height:52px;padding:12px 20px 12px 18px;border-radius:14px;font-size:16px;font-weight:600;line-height:1.4}
 .row>summary::before{content:"";flex:none;width:18px;height:18px;background:var(--accent);${mask('open', '18px')};transition:transform .16s ease}
 .row[open]>summary::before{transform:rotate(90deg)}
