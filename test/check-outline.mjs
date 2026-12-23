@@ -452,6 +452,7 @@ async function main() {
     assert.deepEqual(moves, [1300 - 88], 'a block that is no stage is one part, under its title');
     click(parts[1]);
     assert.equal(moves.length, 1, 'the stage has not said where its parts are');
+    document.defaultView.dispatchEvent(new StandInEvent('message', { source: stage.contentWindow, origin: 'null', data: { cb: 'cb-stage', type: 'height', height: 1200, view: 320 } }));
     document.defaultView.dispatchEvent(new StandInEvent('message', {
       source: stage.contentWindow, origin: 'null', data: { cb: 'cb-stage', type: 'parts', parts: [{ top: 0, height: 600 }, { top: 600, height: 600 }], steps: [] },
     }));

@@ -3062,6 +3062,9 @@
     if (typeof data.top !== 'number' || !isFinite(data.top)) return;
     if (data.scrolled !== undefined && data.scrolled !== true) return;
     if (isPageStage(frame) || typeof window.scrollTo !== 'function') return;
+    var placing = pictures.placing(frame, data.picture);
+    // An answer to a picture the reader has since left would take them back to it.
+    if (data.picture !== undefined && !placing) return;
     var box = frame.getBoundingClientRect();
     if (!box || !(box.height > 0)) return;
     var inside = Math.min(Math.max(data.top, 0), box.height);
@@ -3070,7 +3073,6 @@
     var at = box.top + edge + inside;
     var low = typeof window.innerHeight === 'number' ? window.innerHeight - clear : Infinity;
     if (data.scrolled === true && at >= clear && at <= low) return;
-    var placing = pictures.placing(frame);
     scrollBoardSo(at, clear, placing ? 'instant' : 'smooth');
     if (placing) pictures.placed();
   }
@@ -8311,7 +8313,7 @@
 
   var makePictureLink = function makePictureLink(opts) {
   var SETTLE_MS = 4000;
-  var now = null;
+  var now = null, landings = 0;
 
   function heightOf(section) { return section ? section.getBoundingClientRect().height : 0; }
   function frameOf(el) { return el.querySelector('iframe.html-stage'); }
@@ -8335,7 +8337,7 @@
     if (!el || (now.until && Date.now() > now.until)) { leave(); return; }
     var at = graphIn(el, now.graph);
     var pane = el.closest('.ask-pane');
-    var told = !!now.ref && opts.tell(frameOf(el), { type: 'picture', ref: now.ref, ring: now.ring && !now.until });
+    var told = !!now.ref && opts.tell(frameOf(el), { type: 'picture', ref: now.ref, ring: now.ring && !now.until, id: now.id });
     if (pane && opts.ask.split()) {
       opts.top();
       at.scrollIntoView({ block: 'nearest', behavior: 'instant' });
@@ -8343,7 +8345,7 @@
     else if (!told) opts.scrollTo(at);
     if (!now.until && (told || !now.ref)) {
       now.until = Date.now() + SETTLE_MS;
-      if (!told && (now.graph || (!pane && !el.classList.contains('strip-block')))) opts.ring(at);
+      if (!told && now.ring && (now.graph || (!pane && !el.classList.contains('strip-block')))) opts.ring(at);
     }
     placed();
   }
@@ -8360,7 +8362,7 @@
     opts.ask.reveal(el);
     var strip = el.classList.contains('strip-block');
     if (which && strip) opts.strip(el, which - 1);
-    now = { block: block, ref: which && frameOf(el) ? opts.figure(block, which) : null, graph: which && !strip && !frameOf(el) ? which : 0, ring: true, until: 0 };
+    now = { block: block, ref: which && frameOf(el) ? opts.figure(block, which) : null, graph: which && !strip && !frameOf(el) ? which : 0, ring: true, until: 0, id: ++landings };
     if (now.graph || strip) opts.unfold(el);
     settle();
     return true;
@@ -8369,7 +8371,7 @@
   function reach(block, ref, ring) {
     leave();
     if (!found(block)) return false;
-    now = { block: block, ref: ref, graph: 0, ring: ring, until: 0 };
+    now = { block: block, ref: ref, graph: 0, ring: ring, until: 0, id: ++landings };
     settle();
     return true;
   }
@@ -8391,8 +8393,8 @@
     if (el && frameOf(el) === frame) place();
   }
 
-  function placing(frame) {
-    var el = now && now.ref ? opts.find(now.block) : null;
+  function placing(frame, id) {
+    var el = now && now.ref && now.id === id ? opts.find(now.block) : null;
     return !!el && frameOf(el) === frame;
   }
 
@@ -8616,11 +8618,13 @@
    * reports ('cb-stage-parts') once it has laid itself out. On a page that asks, a part on
    * another step than the one on screen stands nowhere: 'show' goes to its step, and opens a
    * closed row. One of a named round that is or sits in a closed row or a tab is opened by
-   * 'open', which goes there too. */
+   * 'open', which goes there too, and so does a part at or under a stage still taking its height. */
   function partSpots() {
     var section = roundSectionEl(currentRound);
     var step = section && askPage.asks(section) ? (section.classList.contains('asks-lead') ? null : section.querySelector('.ask-question.is-asked')) : undefined;
     var spots = [];
+    // While a stage has less room than its mock takes, or has not said, what stands there moves yet.
+    var short = false;
     blocksOfRound(currentRound).forEach(function (b) {
       var el = section && findBlockEl(section, b.id);
       if (!el) return;
@@ -8634,13 +8638,15 @@
       if (frame) {
         var top = frame.getBoundingClientRect().top;
         var stored = stageMarksOf(b.id);
+        short = short || !(frame.__cbStageBox >= frame.__cbStageContentH);
         (frame.__cbStageParts ? frame.__cbStageParts.parts : []).forEach(function (p, i) {
           var spot = { name: p.name, top: top + p.top };
-          if (stored.parts[i].shut && frame.hasAttribute('data-kit')) spot.open = function () { pictures.reach(b.id, stored.parts[i].ref, false); };
+          if (short || (stored.parts[i].shut && frame.hasAttribute('data-kit'))) spot.open = function () { pictures.reach(b.id, stored.parts[i].ref, false); };
           spots.push(spot);
         });
       } else if (b.kind !== 'html' && b.title) {
         var at = { name: b.title, top: el.getBoundingClientRect().top };
+        if (short) at.open = function () { pictures.reach(b.id, null, false); };
         if (b.kind === 'strip' && stripRow(el)) at.open = function () { pictures.land(b.id, 0); };
         if (el.querySelector('.lead-more:not([open])')) at.show = function () { askPage.reveal(el); };
         spots.push(at);
