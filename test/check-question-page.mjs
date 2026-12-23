@@ -135,6 +135,18 @@ async function main() {
     assert.deepEqual(posts.map(p => [p.body.action, p.body.round, p.body.answers.map(a => a.choice)]), [['send', 1, ['Yes', null]]]);
   });
 
+  await check('an answer that changes how many are unanswered takes the warning and the ring off, on both Sends; one changed for another leaves them', () => {
+    const document = page(boardOf([pick('One?'), pick('Two?')]));
+    const sends = () => [sendBtn(document), footSend(document)].map(b => [b.textContent, b.classList.contains('warn')]);
+    answerSingle(question(document, 'One?'), 'Yes');
+    withFetchCapture(() => click(footSend(document)));
+    answerSingle(question(document, 'One?'), 'No');
+    const warned = ['1 question unanswered \u2014 send anyway?', true];
+    assert.deepEqual([sends(), document.querySelectorAll('.flagged').length], [[warned, warned], 1]);
+    answerSingle(question(document, 'Two?'), 'Yes');
+    assert.deepEqual([sends(), document.querySelectorAll('.flagged').length], [[['Send 2 of 2', false], ['Send', false]], 0]);
+  });
+
   await check('Send at the foot stops on a comment never added, as the bar\'s does', () => {
     const document = page(boardOf([mock('a shelf'), pick('One?')]));
     stepTo(document, 1);

@@ -3533,8 +3533,8 @@ page's markup. A go page or a landing keeps its questions in its flow.
   and Next go between them, and the bar on top goes to any: a step per question with its number and
   its pick, `Discuss in chat`, and Send with how many are answered or deferred ("Send 2 of 5").
 - **The last question has Send in place of Next** (ADR 185). It is the bar's Send: the same guard on a
-  question unanswered or a comment never added, named on both buttons, the second press going, and
-  off while the round is out. A sent round and a saved page have neither there.
+  question unanswered or a comment never added, named on both buttons until an answer changes how
+  many are owed, the second press going, and off while the round is out. A sent round and a saved page have neither there.
 - **The part read first** (ADR 185) is drawn from what the blocks are; nothing on the wire says so.
   - It opens on a large heading: the first block's, when that is a `markdown` with a `title` or an
     opening heading, else the round's title without its work. Its first sentence is set as one line.

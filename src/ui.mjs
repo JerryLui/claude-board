@@ -6231,6 +6231,7 @@ export const ui = `
     askPage.refresh();
     if (!sendBtn) return;
     var label = asks ? 'Send ' + (total - count) + ' of ' + total : 'Send';
+    if (sendArmed && sendArmed.btn === sendBtn && sendArmed.owed !== count) disarmSend();
     if (sendArmed && sendArmed.btn === sendBtn) sendArmed.label = label;
     else sendBtn.textContent = label;
     sendBtn.classList.toggle('all-answered', asks && count === 0);
@@ -7704,7 +7705,7 @@ export const ui = `
     unfoldAround(target);
     if (target.scrollIntoView) target.scrollIntoView({ block: 'center' });
     var asked = sendGuardLabel(outstanding.length, drafts) + (btn === sendBtn || btn.classList.contains('page-send-btn') ? ' — send anyway?' : ' — discuss anyway?');
-    sendArmed = { btn: btn, round: n, label: btn.textContent, asked: asked };
+    sendArmed = { btn: btn, round: n, label: btn.textContent, asked: asked, owed: outstanding.length };
     btn.classList.add('warn');
     btn.textContent = asked;
     mirrorSend();
