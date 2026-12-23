@@ -91,6 +91,13 @@ Two to four options read best, and every answer carries a free-text note. **Ever
 
 **A round that asks shows one question at a time**: the round's other blocks first, then each question on the left with its pictures on the right, one at a time by name: each `context` item, then each option's `block` or `preview`, then `today`. So title each context item, since its title is its name there, and post nothing beside the questions that belongs to only one of them. A mock gets the pane's width, about 800px on a laptop, and every picture opens at full size, where a mock's `data-part` elements, else its headings, are listed as the way through it.
 
+**The blocks before the questions are the part read first**, drawn as one page. Write it in this order:
+
+- First a `markdown` block: its `title` says the point in a few words, its first sentence what the reader settles here.
+- Then the drawings, each `mermaid` or `html` with a `title`. A long `flowchart LR` scrolls sideways; use `TB` past about five steps.
+- Then a `markdown` block titled "Decided" with a numbered list, a line per decision.
+- Then the rest, each `markdown` or `code` block with a `title`: it shows as a closed row under that title. Put nothing in one that an answer depends on.
+
 **`today` is how the thing looks now**: `today: { source: { path } }` or `{ html }` on any question, shown under the name Today and never an option. Send it whenever the options redesign something that exists, in place of a "keep it as it is" option's picture.
 
 **A mock and the questions about it share one round**: the mock sits in its question's own `context`, or is the options themselves (`choose-between-rendered-variants`), never a description or a pointer to another round. A page a render skill builds (`/explain`, `/visualize`) is a mock too: when you will ask about it, have the skill hold its own post before it runs, then post its file and your questions as one round yourself (the render skill's own instructions say how to hold its post). Attach `code` only to a question about the code.

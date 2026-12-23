@@ -42,6 +42,10 @@ const BLOCKS = [
   { kind: 'question', prompt: `${LONG}Which reminders go out, to whom, and who reads the answers that come back?`, widget: 'multi', options: [{ label: 'After a week' }, { label: 'After a month', description: 'By letter.' }] },
   { kind: 'question', prompt: 'What comes first?', widget: 'rank', options: [{ label: 'The search' }, { label: 'The shelf' }] },
   { kind: 'question', prompt: 'What have we missed?', widget: 'text' },
+  { kind: 'mermaid', title: 'The road', text: `flowchart LR\n  ${Array.from({ length: 9 }, (_, i) => `s${i}[Step ${i}: a letter goes out] --> s${i + 1}[Step ${i + 1}: a letter goes out]`).join('\n  ')}` },
+  { kind: 'mermaid', title: 'A small one', text: 'flowchart LR\n  a[Late] --> b[Lost]' },
+  { kind: 'markdown', title: 'Decided', text: '1. One letter.\n2. One year.' },
+  { kind: 'markdown', title: 'Smaller', text: '- the stamp\n- the card' },
 ];
 const QUESTIONS = 5;
 
@@ -54,7 +58,7 @@ const READ = `(function () {
   function under(el) { var up = []; for (var n = el; n; n = n.parentElement) up.unshift(getComputedStyle(n).backgroundColor); return up.reduce(over, [255, 255, 255]); }
   function lum(c) { var v = c.map(function (x) { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; }
   function ratio(el) { var bg = under(el), fg = over(bg, getComputedStyle(el).color), a = lum(fg), b = lum(bg); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); }
-  var texts = all('.ask-step b, .ask-step span, .ask-tab span, .ask-full, .ask-move, .is-asked .question-prompt, .is-asked .question-explainer p, .is-asked .question-picks, .is-asked .opt-label, .is-asked .opt-desc, .is-asked .note-head label, .is-asked .btn-defer, .btn-send, .btn-discuss, .questions-left-pill, .head-round-label, .round-meta')
+  var texts = all('.lead-eye, .lead-part .card-title, .lead-line, .lead-points > li, .lead-count, .ask-step b, .ask-step span, .ask-tab span, .ask-full, .ask-move, .is-asked .question-prompt, .is-asked .question-explainer p, .is-asked .question-picks, .is-asked .opt-label, .is-asked .opt-desc, .is-asked .note-head label, .is-asked .btn-defer, .btn-send, .btn-discuss, .questions-left-pill, .head-round-label, .round-meta')
     .filter(function (el) { return el.textContent.trim() && !el.disabled; });
   var q = document.querySelector('.round-current .is-asked');
   var on = document.querySelector('.round-current.asks-lead') ? null : q;
@@ -71,7 +75,7 @@ const READ = `(function () {
     svg: !!(pane && pane.querySelector('pre.mermaid svg')),
     send: box(document.getElementById('send-btn')), bar: box(document.querySelector('.send-bar')),
     low: texts.filter(function (el) { return ratio(el) < 4.5; }).map(function (el) { return el.className + ' ' + el.textContent.trim().slice(0, 30) + ' ' + ratio(el).toFixed(2); }), texts: texts.length,
-    small: all('.ask-step, .ask-tab, .ask-full, .ask-move, .is-asked .card-choice, .is-asked .rank-move, .is-asked .btn-defer, .btn-send, .btn-discuss').map(function (el) { var r = box(el); return [el.className, Math.round(r.w), Math.round(r.h)]; }).filter(function (t) { return t[1] < 44 || t[2] < 44; }),
+    small: all('.lead-more > summary, .ask-step, .ask-tab, .ask-full, .ask-move, .is-asked .card-choice, .is-asked .rank-move, .is-asked .btn-defer, .btn-send, .btn-discuss').map(function (el) { var r = box(el); return [el.className, Math.round(r.w), Math.round(r.h)]; }).filter(function (t) { return t[1] < 44 || t[2] < 44; }),
     cut: on ? all('.question-prompt, .card-choice, .rank-list li, .note-field textarea, .ask-move', on).filter(function (el) { var r = el.getBoundingClientRect(); return r.left < -0.5 || r.right > window.innerWidth + 0.5; }).length : 0,
     slim: document.documentElement.getAttribute('data-outline'), outline: shown(document.querySelector('aside.outline')) ? box(document.querySelector('aside.outline')).w : 0,
   };
@@ -145,6 +149,42 @@ async function main() {
             const text = await press(tab, '.ask-step', 2);
             assert.equal(text.scrolls, true, 'a long text scrolls in the pane');
             if (beside) note(`question ${Math.round(text.answer.w)}px, picture ${Math.round(text.pane.w)}px by ${Math.round(text.picture.h)}px`);
+          } finally { await tab.close(); }
+        });
+      }
+
+      await row('the part read first has one heading, its opening text\'s own, else the round\'s title', async () => {
+        const { boardId: bare } = await post('/api/board', { title: 'Shelves: what a lost book costs', fresh: true, blocks: [{ kind: 'markdown', text: 'It blocks its shelf.' }, BLOCKS[5]] });
+        for (const [id, want] of [[boardId, 'What this is about'], [bare, 'What a lost book costs']]) {
+          const tab = await open(`${origin}/b/${id}`, { width: 1288, height: 900, theme: 'light' });
+          try {
+            await read(tab);
+            assert.deepEqual(await tab.evalPage(`[].filter.call(document.querySelectorAll('.lead-title, .lead-open .card-title'), function (h) { return h.checkVisibility({ checkVisibilityCSS: true }) && parseFloat(getComputedStyle(h).fontSize) === 32; }).map(function (h) { return h.textContent; })`), [want]);
+          } finally { await tab.close(); }
+        }
+      });
+
+      for (const width of [390, 1288]) {
+        await row(`at ${width} a diagram read first has its text at 14.5px or larger, a wide one scrolling in its own box by the arrow keys too, and Enter opens a closed row`, async note => {
+          const tab = await open(`${origin}/b/${boardId}`, { width, height: width === 390 ? 844 : 900, theme: 'light' });
+          try {
+            await read(tab);
+            await tab.until(`document.querySelectorAll('.lead-drawing pre.mermaid > svg').length === 2`, 'the diagrams');
+            const drawings = await tab.evalPage(`[].map.call(document.querySelectorAll('.lead-drawing pre.mermaid'), function (p) {
+              var svg = p.querySelector('svg'), label = svg.querySelector('.nodeLabel'), r = svg.getBoundingClientRect();
+              return { px: parseFloat(getComputedStyle(label).fontSize) * r.width / svg.viewBox.baseVal.width, over: p.scrollWidth - p.clientWidth, stop: p.tabIndex, side: r.left - p.getBoundingClientRect().left, room: p.clientWidth - r.width };
+            })`);
+            note(drawings.map(d => `${d.px.toFixed(1)}px text, ${Math.round(d.over)}px to scroll`).join('; '));
+            assert.ok(drawings.every(d => d.px >= 14.49 && d.px <= 17.1), JSON.stringify(drawings));
+            assert.ok(drawings[0].over > 200 && drawings[0].stop === 0, 'the wide one scrolls');
+            assert.ok(drawings[1].over <= 0 && drawings[1].stop === -1 && Math.abs(drawings[1].side - drawings[1].room / 2) <= 1, 'the small one stands in the middle');
+            await tab.evalPage(`document.querySelector('.lead-drawing pre.mermaid').focus()`);
+            await pressKey(tab, 'ArrowRight');
+            await tab.until(`document.querySelector('.lead-drawing pre.mermaid').scrollLeft > 0`, 'the arrow key');
+            assert.equal(await tab.evalPage(`document.querySelector('.lead-in').checkVisibility({ contentVisibilityAuto: true, checkVisibilityCSS: true }) && document.querySelector('.lead-more').open`), false, 'setup: a closed row');
+            await tab.evalPage(`document.querySelector('.lead-more > summary').focus()`);
+            await pressKey(tab, 'Enter');
+            await tab.until(`document.querySelector('.lead-more').open && document.querySelector('.lead-in').getBoundingClientRect().height > 40`, 'the row to open');
           } finally { await tab.close(); }
         });
       }

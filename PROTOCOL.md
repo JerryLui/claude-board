@@ -49,7 +49,7 @@ packet's `resolved`, redundant beside `lost`) is the shape of that exception.
 | `src/away.mjs` | the away setting: reading, writing and removing its file, and the one name it holds |
 | `src/signin-link.mjs` | the sign-in link: its store, the checks on what it may start, the detached start, its two pages |
 | `src/ui.mjs` | client-side script for the board page, exported as a string |
-| `src/question-page.mjs` | a round that asks, one question at a time with its pictures beside it ("A round that asks"): which rounds do, what the pictures are, the layout and its page script |
+| `src/question-page.mjs` | a round that asks, one question at a time with its pictures beside it ("A round that asks"): which rounds do, what the pictures are, how the part read first is drawn, the layout and its page script |
 | `src/drafts.mjs` | the browser's own copy of what is made on a round and not sent ("Unsent answers") |
 | `src/came-from.mjs` | the views that led a tab to the one on screen, which a Send goes back along ("A round that asks") |
 | `src/copy.mjs` | the copy button on a code block, a code fence and a command to run: its markup and the page's half of it |
@@ -3533,6 +3533,21 @@ page's markup. A go page or a landing keeps its questions in its flow.
 - **The order**: the round's other blocks first, together, then each question in posted order. Back
   and Next go between them, and the bar on top goes to any: a step per question with its number and
   its pick, `Discuss in chat`, and Send with how many are answered or deferred ("Send 2 of 5").
+- **The last question has Send in place of Next** (ADR 185). It is the bar's Send: the same guard on a
+  question unanswered or a comment never added, named on both buttons, the second press going, and
+  off while the round is out. A sent round and a saved page have neither there.
+- **The part read first** (ADR 185) is drawn from what the blocks are; nothing on the wire says so.
+  - It opens on a large heading: the first block's, when that is a `markdown` with a `title` or an
+    opening heading, else the round's title without its work. Its first sentence is set as one line.
+  - A `mermaid`, `html`, `compare` or `strip` block, and a text holding a diagram or an image, stands
+    open at the page's width. A diagram's text is 14.5px at the least, so a wide one scrolls.
+  - A numbered list in the first block, and any list under a heading, a title or an all-bold line that
+    starts with Decided, Settled, Taken for you, Taken as given or Defaults, is drawn as numbered lines.
+  - Every other `markdown` with a name and every `code` with a title or a path is a closed row: the
+    name, its points or lines counted at the right, its `status`. A text with no name stays open.
+  - The blocks keep their order, and no text is cut under Show the rest. A name in the outline and
+    any jump into a row open it, an amend leaves it as it was, and a downloaded round has all open.
+  - The button at the foot counts what follows: "To the 3 questions".
 - **A question** has its prompt, explainer, options, note and Defer on the left and its pictures on
   the right, one shown at a time by name; under a 1000px window the pictures stand under it. One with
   no picture stands alone in the middle.

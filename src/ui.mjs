@@ -82,7 +82,7 @@ import {
 // refusal and a daemon refusal always agree. Spliced into the `ui` template
 // literal by value, same discipline as MERMAID_ASSET above.
 import { MAX_IMAGE_BYTES, MAX_SEND_IMAGE_BYTES, megabytes } from './post-limit.mjs';
-import { asksOnPages, makeQuestionPage } from './question-page.mjs';
+import { asksOnPages, makeQuestionPage, toQuestions } from './question-page.mjs';
 import { nameOfRound } from './round-name.mjs';
 import { CAME_FROM_KEY, keepCameFrom } from './came-from.mjs';
 import { makePictureLink, ringForAMoment } from './picture-link.mjs';
@@ -2731,7 +2731,25 @@ export const ui = `
     return true;
   }
 
+  /** A diagram read before the questions is drawn with its text at the page's small text or
+   * larger (src/styles.mjs), so a wide one scrolls: by the keyboard too, its pins with it. */
+  function readableDiagram(preEl, svg) {
+    var section = svg && preEl.closest('.lead-drawing');
+    var box = section && svg.viewBox && svg.viewBox.baseVal;
+    if (!box || !box.width) return;
+    preEl.style.setProperty('--diagram-w', box.width + 'px');
+    if (preEl.scrollWidth <= preEl.clientWidth + 1 || preEl.hasAttribute('tabindex')) return;
+    preEl.setAttribute('tabindex', '0');
+    preEl.setAttribute('role', 'group');
+    preEl.setAttribute('aria-label', 'Diagram, scrolls sideways');
+    var layer = section.querySelector('.pin-layer');
+    if (layer) preEl.addEventListener('scroll', function () {
+      renderMermaidPins(section.getAttribute('data-block-id'), preEl.querySelector('svg'), layer, section);
+    }, { passive: true });
+  }
+
   function wireMermaidBlock(preEl, svg) {
+    readableDiagram(preEl, svg);
     var section = preEl.closest('.mermaid-block');
     if (!section) return;
     var blockId = section.getAttribute('data-block-id');
@@ -4664,7 +4682,7 @@ export const ui = `
   var STAGE_MARGIN_RESET = ${JSON.stringify(STAGE_MARGIN_RESET)};
   // Everything in a round that is a control or a pin rather than what the round
   // said. The round's chip line goes too: the file's own head names the round.
-  var EXPORT_DROP = '.round-chips, .round-end, .comment-btn, .comment-form, .comment-target, .pin-layer, '
+  var EXPORT_DROP = '.round-chips, .lead-top, .round-end, .comment-btn, .comment-form, .comment-target, .pin-layer, '
     + '.pull-out, .stage-fold, .fold-toggle, .btn-defer, .rank-grip, .rank-moves, .question-picks, .note-head, '
     + '.paste-hint, .thumb-remove, .strip-bar, .copy-btn, .ask-tabs, .ask-foot, '
     + 'script, noscript, source, object, embed, base, meta';
@@ -6676,10 +6694,13 @@ export const ui = `
       if (el.focus) el.focus({ preventScroll: true });
       outline.stepped();
     },
+    sendable: function (section) { return !readonly && section.classList.contains('round-open'); },
+    send: function () { if (sendBtn && !sendBtn.disabled) pressWayOut(sendBtn, currentRound, 'send'); },
     full: function (question, btn) { full.open(question, btn); },
     kept: askKept,
     keep: keepAsk,
     fillRow: fillRow,
+    toQuestions: ${toQuestions.toString()},
   });
 
   // --- one picture, in its place (src/picture-link.mjs) ---
@@ -6854,8 +6875,9 @@ export const ui = `
   /** Where the parts of the round on screen stand, in window coordinates, in page order: a
    * block that is no stage is one part under its title, and a stage names its own, which it
    * reports ('cb-stage-parts') once it has laid itself out. On a page that asks, a part on
-   * another step than the one on screen stands nowhere: 'show' goes to its step. One that is or
-   * sits in a closed row or a tab is opened by 'open', which goes there too. */
+   * another step than the one on screen stands nowhere: 'show' goes to its step, and opens a
+   * closed row. One of a named round that is or sits in a closed row or a tab is opened by
+   * 'open', which goes there too. */
   function partSpots() {
     var section = roundSectionEl(currentRound);
     var step = section && askPage.asks(section) ? (section.classList.contains('asks-lead') ? null : section.querySelector('.ask-question.is-asked')) : undefined;
@@ -6881,6 +6903,7 @@ export const ui = `
       } else if (b.kind !== 'html' && b.title) {
         var at = { name: b.title, top: el.getBoundingClientRect().top };
         if (b.kind === 'strip' && stripRow(el)) at.open = function () { pictures.land(b.id, 0); };
+        if (el.querySelector('.lead-more:not([open])')) at.show = function () { askPage.reveal(el); };
         spots.push(at);
       }
     });
@@ -7163,6 +7186,19 @@ export const ui = `
     if (on && isPageRound(blocksOfRound(currentRound), roundEntry(currentRound))) on = false;
     if (sendBtn) sendBtn.disabled = !on || heldWayOut === 'discuss';
     if (discussBtn) discussBtn.disabled = !on || heldWayOut === 'send';
+    mirrorSend();
+  }
+
+  /** The Send at the foot of a round's last question says and does what the bar's does: off
+   * with it, and naming what is owed while the guard holds the bar's. */
+  function mirrorSend() {
+    if (!sendBtn) return;
+    var asked = sendArmed && sendArmed.btn === sendBtn ? sendArmed.asked : null;
+    qsa('.ask-send').forEach(function (btn) {
+      btn.disabled = sendBtn.disabled;
+      btn.textContent = asked || 'Send';
+      btn.classList.toggle('warn', !!asked);
+    });
   }
 
   /** The way out ('send' or 'discuss') pressed while pasted images were still being
@@ -7233,6 +7269,7 @@ export const ui = `
       heldWayOut = action;
       var other = action === 'discuss' ? sendBtn : discussBtn;
       if (other) other.disabled = true;
+      mirrorSend();
       return;
     }
     var answers = collectAnswers();
@@ -7682,6 +7719,7 @@ export const ui = `
     sendArmed = { btn: btn, round: n, label: btn.textContent, asked: asked };
     btn.classList.add('warn');
     btn.textContent = asked;
+    mirrorSend();
     btn.focus();
     sayInSendBar(n, outstanding.length ? 'jumped to the first unanswered' : 'jumped to the comment not added');
   }
@@ -7707,6 +7745,7 @@ export const ui = `
     if (!armed) return;
     armed.btn.classList.remove('warn');
     if (armed.btn.textContent === armed.asked) armed.btn.textContent = armed.label;
+    mirrorSend();
     sayInSendBar(armed.round, '');
     updatePageSendControls();
   }
@@ -8709,6 +8748,8 @@ export const ui = `
           var existing = findBlockEl(roundSection, id);
           if (existing) {
             var jumpsScroll = stripJumpsScroll(existing);
+            var row = existing.querySelector('.lead-more[open]') && blockEl.querySelector('.lead-more');
+            if (row) row.setAttribute('open', '');
             var landed = swapKeepingStages(existing, blockEl);
             keepStripJumpInView(landed, jumpsScroll);
             placed.push(landed);
