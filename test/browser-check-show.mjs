@@ -83,6 +83,8 @@ async function main() {
           await send('Target.activateTarget', { targetId: tab.targetId });
           if (!shot.has(`${page}-${width}-${theme}`)) { shot.add(`${page}-${width}-${theme}`); await shoot(tab, `${page}-${width}-${theme}-00`); }
           await tab.evalPage(width <= 560 ? `document.querySelector('.corner-more-btn').click()` : '1');
+          // A press sent before the browser has the menu over the stage lands in the stage.
+          if (width <= 560) await sleep(300);
           const at = await tab.evalPage(`(function () { var b = document.querySelector(${width <= 560 ? `'.corner-item[data-proxy="button#show-open"]'` : `'#show-open'`}).getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`);
           await clickAt(tab, at);
           await tab.until(`document.body.classList.contains('showing')`, 'Show');
