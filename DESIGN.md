@@ -455,6 +455,16 @@ flat sections, text set on the page with no card, which leaves two kinds of bloc
 named a go page or a landing is one exception, a page rather than a set of blocks (ADR 171); a question
 on a page of its own is the other, standing on the page with its pictures beside it (ADR 174).
 
+**The part read before the questions is a page, not cards** (ADR 185). Under a small Read first in
+`--land`: a 32px heading (26px on a phone), one line at 17px, then the drawings, each on a `--panel`
+ground of the page's 1100px with 14px corners and a 19px title. Decided is a 19px heading over lines
+parted by a hairline, each with a 20px number in `--land`. The rest are rows: `--panel`, 12px corners,
+48px high, a chevron in `--accent`, the title at 15px semibold and at the right a count in `--muted`.
+Text is 15.5px in lines of at most 78 characters. A diagram's text is drawn between 14.5px, the
+page's small text, and 17px, filling the width between the two; a wider one scrolls in its box.
+Rejected: the cards of ADR 138, 13px with every block alike, where the PM found no way in; and a
+turned diagram, since a poster's left-to-right order is often the point of it.
+
 **Cards in Linear's density, at every width** (ADR 138). A round page's cards share the home
 page's density: 13px card text, 14 by 16 padding, 8px corners (`--r-card`) and 8px between cards;
 a card's title 13px semibold and a nested title 12.5px; the board's title 20px semibold; an

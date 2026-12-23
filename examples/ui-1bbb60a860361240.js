@@ -3237,7 +3237,25 @@
     return true;
   }
 
+  /** A diagram read before the questions is drawn with its text at the page's small text or
+   * larger (src/styles.mjs), so a wide one scrolls: by the keyboard too, its pins with it. */
+  function readableDiagram(preEl, svg) {
+    var section = svg && preEl.closest('.lead-drawing');
+    var box = section && svg.viewBox && svg.viewBox.baseVal;
+    if (!box || !box.width) return;
+    preEl.style.setProperty('--diagram-w', box.width + 'px');
+    if (preEl.scrollWidth <= preEl.clientWidth + 1 || preEl.hasAttribute('tabindex')) return;
+    preEl.setAttribute('tabindex', '0');
+    preEl.setAttribute('role', 'group');
+    preEl.setAttribute('aria-label', 'Diagram, scrolls sideways');
+    var layer = section.querySelector('.pin-layer');
+    if (layer) preEl.addEventListener('scroll', function () {
+      renderMermaidPins(section.getAttribute('data-block-id'), preEl.querySelector('svg'), layer, section);
+    }, { passive: true });
+  }
+
   function wireMermaidBlock(preEl, svg) {
+    readableDiagram(preEl, svg);
     var section = preEl.closest('.mermaid-block');
     if (!section) return;
     var blockId = section.getAttribute('data-block-id');
@@ -5983,7 +6001,7 @@
   var STAGE_MARGIN_RESET = "<style>html,body{margin:0;padding:0}</style>";
   // Everything in a round that is a control or a pin rather than what the round
   // said. The round's chip line goes too: the file's own head names the round.
-  var EXPORT_DROP = '.round-chips, .round-end, .comment-btn, .comment-form, .comment-target, .pin-layer, '
+  var EXPORT_DROP = '.round-chips, .lead-top, .round-end, .comment-btn, .comment-form, .comment-target, .pin-layer, '
     + '.pull-out, .stage-fold, .fold-toggle, .btn-defer, .rank-grip, .rank-moves, .question-picks, .note-head, '
     + '.paste-hint, .thumb-remove, .strip-bar, .copy-btn, .ask-tabs, .ask-foot, '
     + 'script, noscript, source, object, embed, base, meta';
@@ -8017,6 +8035,7 @@
   function asks(section) { return !!section && section.classList.contains('round-asks'); }
   function roundOf(section) { return section.getAttribute('data-round'); }
   function idOf(step) { return step ? step.getAttribute('data-block-id') : 'lead'; }
+  function hide(el, off) { if (off) el.setAttribute('hidden', ''); else el.removeAttribute('hidden'); }
   function has(el, name) { return !!el.classList && el.classList.contains(name); }
 
   /** The round's steps in order: null for the blocks before the questions, when it has any,
@@ -8113,6 +8132,13 @@
       var to = i + Number(btn.getAttribute('data-ask-move'));
       btn.disabled = to < 0 || to >= steps.length;
     });
+    if (on) {
+      var last = i === steps.length - 1;
+      hide(on.querySelector('.ask-move[data-ask-move="1"]'), last);
+      hide(on.querySelector('.ask-send'), !last || !opts.sendable(section));
+    }
+    var to = section.querySelector('.ask-to');
+    if (to) to.textContent = opts.toQuestions(steps.length - (steps[0] ? 0 : 1));
     if (section !== opts.section()) return;
     document.body.classList.toggle('asks-split', !!on && has(on, 'has-pictures'));
     drawNav(steps, i);
@@ -8147,6 +8173,7 @@
     var step = el;
     while (step && step.parentElement !== section) step = step.parentElement;
     if (!step) return;
+    all('.lead-more', step).forEach(function (row) { row.setAttribute('open', ''); });
     var steps = stepsOf(section);
     var question = steps.indexOf(step) !== -1 ? step : null;
     at[roundOf(section)] = { id: idOf(question), i: Math.max(0, steps.indexOf(question)) };
@@ -8163,6 +8190,7 @@
     var section = has(hit, 'ask-step') ? opts.section() : hit.closest('.round');
     if (!asks(section)) return;
     if (has(hit, 'ask-step')) { goTo(section, Number(hit.getAttribute('data-ask-step'))); return; }
+    if (has(hit, 'ask-send')) { opts.send(); return; }
     if (has(hit, 'ask-move')) { goTo(section, placeOf(section, stepsOf(section)) + Number(hit.getAttribute('data-ask-move'))); return; }
     var question = hit.closest('.ask-question');
     if (!question) return;
@@ -8190,10 +8218,15 @@
       if (el.focus) el.focus({ preventScroll: true });
       outline.stepped();
     },
+    sendable: function (section) { return !readonly && section.classList.contains('round-open'); },
+    send: function () { if (sendBtn && !sendBtn.disabled) pressWayOut(sendBtn, currentRound, 'send'); },
     full: function (question, btn) { full.open(question, btn); },
     kept: askKept,
     keep: keepAsk,
     fillRow: fillRow,
+    toQuestions: function toQuestions(n) {
+  return n === 1 ? 'To the question' : 'To the ' + n + ' questions';
+},
   });
 
   // --- one picture, in its place (src/picture-link.mjs) ---
@@ -8489,7 +8522,8 @@
   /** Where the parts of the round on screen stand, in window coordinates, in page order: a
    * block that is no stage is one part under its title, and a stage names its own, which it
    * reports ('cb-stage-parts') once it has laid itself out. On a page that asks, a part on
-   * another step than the one on screen stands nowhere: 'show' goes to its step. */
+   * another step than the one on screen stands nowhere: 'show' goes to its step, and opens a
+   * closed row. */
   function partSpots() {
     var section = roundSectionEl(currentRound);
     var step = section && askPage.asks(section) ? (section.classList.contains('asks-lead') ? null : section.querySelector('.ask-question.is-asked')) : undefined;
@@ -8507,7 +8541,11 @@
       if (frame) {
         var top = frame.getBoundingClientRect().top;
         (frame.__cbStageParts ? frame.__cbStageParts.parts : []).forEach(function (p) { spots.push({ name: p.name, top: top + p.top }); });
-      } else if (b.kind !== 'html' && b.title) spots.push({ name: b.title, top: el.getBoundingClientRect().top });
+      } else if (b.kind !== 'html' && b.title) {
+        var spot = { name: b.title, top: el.getBoundingClientRect().top };
+        if (el.querySelector('.lead-more:not([open])')) spot.show = function () { askPage.reveal(el); };
+        spots.push(spot);
+      }
     });
     return spots;
   }
@@ -9097,6 +9135,19 @@
     if (on && isPageRound(blocksOfRound(currentRound), roundEntry(currentRound))) on = false;
     if (sendBtn) sendBtn.disabled = !on || heldWayOut === 'discuss';
     if (discussBtn) discussBtn.disabled = !on || heldWayOut === 'send';
+    mirrorSend();
+  }
+
+  /** The Send at the foot of a round's last question says and does what the bar's does: off
+   * with it, and naming what is owed while the guard holds the bar's. */
+  function mirrorSend() {
+    if (!sendBtn) return;
+    var asked = sendArmed && sendArmed.btn === sendBtn ? sendArmed.asked : null;
+    qsa('.ask-send').forEach(function (btn) {
+      btn.disabled = sendBtn.disabled;
+      btn.textContent = asked || 'Send';
+      btn.classList.toggle('warn', !!asked);
+    });
   }
 
   /** The way out ('send' or 'discuss') pressed while pasted images were still being
@@ -9167,6 +9218,7 @@
       heldWayOut = action;
       var other = action === 'discuss' ? sendBtn : discussBtn;
       if (other) other.disabled = true;
+      mirrorSend();
       return;
     }
     var answers = collectAnswers();
@@ -9616,6 +9668,7 @@
     sendArmed = { btn: btn, round: n, label: btn.textContent, asked: asked };
     btn.classList.add('warn');
     btn.textContent = asked;
+    mirrorSend();
     btn.focus();
     sayInSendBar(n, outstanding.length ? 'jumped to the first unanswered' : 'jumped to the comment not added');
   }
@@ -9641,6 +9694,7 @@
     if (!armed) return;
     armed.btn.classList.remove('warn');
     if (armed.btn.textContent === armed.asked) armed.btn.textContent = armed.label;
+    mirrorSend();
     sayInSendBar(armed.round, '');
     updatePageSendControls();
   }
@@ -10643,6 +10697,8 @@
           var existing = findBlockEl(roundSection, id);
           if (existing) {
             var jumpsScroll = stripJumpsScroll(existing);
+            var row = existing.querySelector('.lead-more[open]') && blockEl.querySelector('.lead-more');
+            if (row) row.setAttribute('open', '');
             var landed = swapKeepingStages(existing, blockEl);
             keepStripJumpInView(landed, jumpsScroll);
             placed.push(landed);

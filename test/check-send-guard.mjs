@@ -877,7 +877,7 @@ check('a fold that settles once a pushed round is attached is dropped then, whil
   const board = createBoard({ title: 'Fold valve on a push', blocks: [singleSpec()] });
   const { document, es: captured } = loadBoardWithEventSource(renderBoardPage(board));
   applySubmit(board, { action: 'send', answers: [], comments: [] }, 1);
-  const round2 = addRound(board, { blocks: [{ kind: 'markdown', text: longProse(1) }, { kind: 'markdown', text: longProse(2) }, singleSpec()] });
+  const round2 = addRound(board, { blocks: [{ kind: 'markdown', text: longProse(1) }, { kind: 'markdown', text: longProse(2) }] });
   const [fits, overflows] = [board.blocks[1].id, board.blocks[2].id];
   const declare = (html, id, client, scroll) => html.replace(`id="fold-${id}"`,
     `id="fold-${id}" data-standin-client-height="${client}" data-standin-scroll-height="${scroll}"`);
