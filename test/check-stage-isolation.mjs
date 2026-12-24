@@ -1579,7 +1579,7 @@ const protocolText = readFileSync(PROTOCOL_PATH, 'utf8');
 function liveMessageTypes(renderSrc, uiSrc) {
   const types = new Set();
   for (const src of [renderSrc, uiSrc]) {
-    for (const m of src.matchAll(/\{\s*type:\s*'(\w+)'/g)) types.add(m[1]);
+    for (const m of src.matchAll(/(?:\{\s*type:\s*|\btold\()'(\w+)'/g)) types.add(m[1]);
   }
   return types;
 }
@@ -1624,7 +1624,7 @@ check('every live message type (a real post()/postToStage() call site) has an en
   assert.deepEqual(missing, [], `undocumented live message type(s): ${missing.join(', ')}`);
 });
 
-check('the eighteen live types are exactly ready/hover/click/link/positions/parts/key/height/scroll/modal/mermaid/scrollBy/mode/locate/band/diagrams/fit/kit', () => {
+check('the nineteen live types are exactly ready/hover/click/around/link/positions/parts/key/height/scroll/modal/mermaid/scrollBy/mode/locate/band/diagrams/fit/kit', () => {
   // Pinned by hand once, so a type silently renamed (not just added) is also
   // caught: the check above only ever notices ADDITIONS relative to the
   // comment, never a live type and its comment entry drifting to two
@@ -1648,7 +1648,7 @@ check('the eighteen live types are exactly ready/hover/click/link/positions/part
   // the board answers neither, and test/check-kit.mjs holds what it drops.
   const live = liveMessageTypes(renderSrcText, uiSrcText);
   assert.deepEqual([...live].sort(),
-    ['band', 'click', 'diagrams', 'fit', 'height', 'hover', 'key', 'kit', 'link', 'locate', 'mermaid', 'modal', 'mode', 'parts', 'positions', 'ready', 'scroll', 'scrollBy'].sort());
+    ['around', 'band', 'click', 'diagrams', 'fit', 'height', 'hover', 'key', 'kit', 'link', 'locate', 'mermaid', 'modal', 'mode', 'parts', 'positions', 'ready', 'scroll', 'scrollBy'].sort());
   // The deleted 'select' type (ADR.md entry 78) is absent from the live set
   // above, and PROTOCOL.md must not grow a table row for it either: the
   // "There is no `select` message" passage names it only in prose, and a row

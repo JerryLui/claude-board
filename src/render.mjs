@@ -51,10 +51,10 @@ import { ASK_STEPS, asksOnPages, leadCount, leadFoot, leadRole, leadRow, leadTex
 import { ringForAMoment } from './picture-link.mjs';
 import { boardPages, OUTLINE_BUTTON, outlineBootScript, outlineMarkup, outlineModel, outlineShell, namedMark } from './outline.mjs';
 import { resolveComments, stripDaemonOnly } from './board.mjs';
-import { buildSteps, stepsToPath, pathToSteps, resolveSteps, videoIdentity, videoSecond } from './anchor.mjs';
+import { buildSteps, stepsToPath, pathToSteps, resolveSteps, sectionAt, pairHeadings, partWords, saidWords, videoIdentity, videoSecond } from './anchor.mjs';
 import { commentStops } from './comment-stops.mjs';
 import { watchEdges } from './fading-edges.mjs';
-import { graphDrawing, isKitPicture, kitStyle, kitClient, GRAPH_SPACING, STAGE_KEYS } from './kit.mjs';
+import { graphDrawing, graphNodeAt, graphNodeText, GRAPH_NODE, isKitPicture, kitStyle, kitClient, GRAPH_SPACING, STAGE_KEYS } from './kit.mjs';
 import { SHOW_BUTTON, SHOW_ICON } from './show.mjs';
 import { nameOfRound, PAGE_NAMES } from './round-name.mjs';
 import { stageHeadings, stageMarks } from './stage-marks.mjs';
@@ -167,17 +167,7 @@ function safeJson(value) {
  * button around it went quiet). Inlined, not linked, like everything else the
  * standalone archive needs.
  *
- * Shared by the whole-block comment button below AND the comment-mode toggle
- * (commentModeToggle). The toggle used to carry its own
- * icon (a crosshair) precisely so the two didn't read as the same affordance;
- * that reasoning no longer holds now that the toggle names no round and holds
- * only what it does, "comment" -- one glyph for one idea, not two glyphs for two
- * spellings of it.
- *
- * Exported so test/check-pure.mjs can pin AC 9 against the real path data
- * (same discipline as src/pomodoro-widget.mjs's TOMATO_ICON/REST_ICON) rather
- * than a hand-typed copy of the `d` attribute that could silently drift from
- * what actually renders. */
+ * The mocks' own Comment button and the comment-mode toggle both wear it. */
 export const COMMENT_ICON = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
 
 /** The Pull-out's glyph (ADR.md entry 120): two arrowheads pointing out of
@@ -186,13 +176,15 @@ export const COMMENT_ICON = '<svg viewBox="0 0 24 24" width="12" height="12" fil
  * is -- the standalone archive has no network to fetch anything from. */
 const PULL_OUT_ICON = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6"/><path d="M10 20H4v-6"/><path d="M20 4l-7 7"/><path d="M4 20l7-7"/></svg>';
 
-/** The comment-mode toggle. See "The gesture is an explicit comment mode": this
- * button is the one thing on the page that makes the generic element-level
- * gesture discoverable without being told it exists -- it has to be visible
- * chrome, not a held modifier or a hover-only affordance. src/ui.mjs reads its
+/** The comment-mode toggle in the header. See "The gesture is an explicit comment mode"
+ * (DESIGN.md): it is visible chrome, not a held modifier or a hover-only affordance, since it
+ * makes the gesture discoverable. src/ui.mjs reads its
  * id and toggles `.active` on it, `aria-pressed`, and `comment-mode` on `body`;
  * its own click never anchors anything (excluded from the click-to-anchor
  * gesture by class, same as the comment infrastructure it sits beside).
+ *
+ * src/styles.mjs shows it on a go page, a landing and a page that is one mock alone; on any
+ * other round each mock has a button of its own for the same mode (commentButton).
  *
  * The label is the static word `Comment`, never
  * `Comment mode: on`/`off` -- on/off is carried by `.active` and `aria-pressed`
@@ -275,13 +267,18 @@ function pullOut(blockId, what) {
   return `<button type="button" class="pull-out" data-pull-out-for="${escAttr(blockId)}" aria-label="Open this ${what} full size" title="Open full size">${PULL_OUT_ICON}</button>`;
 }
 
-/** The whole-block comment control. Emitted only by the two kinds ADR.md entry 28
- * leaves commentable (`html` and `mermaid`); every anchored comment on either of
- * those is minted by a click on the stage itself, never by a button, so this has
- * no inline/anchored variant any more. */
-function commentButton(blockId) {
-  return `<button type="button" class="comment-btn" data-block-id="${escAttr(blockId)}" data-anchor-kind="block">${COMMENT_ICON}comment</button>`;
+/** The button that turns comment mode on and off from the bar over a mock or a diagram
+ * (`html` and `mermaid`, the two kinds that take comments). `blockId` is null in a bar over
+ * several, a strip's or a question's pictures, where src/ui.mjs reads which is in view.
+ * '' on a board `coveredElsewhere` marked. */
+function commentButton(blockId, board, hidden = false) {
+  if (board.commentsElsewhere) return '';
+  return `<button type="button" class="comment-btn"${blockId ? ` data-block-id="${escAttr(blockId)}"` : ''} aria-pressed="false"${hidden ? ' hidden' : ''}>${COMMENT_ICON}<span>Comment</span></button>`;
 }
+
+/** `board` as handed on to blocks whose Comment button stands somewhere else: in the header on
+ * a go page or a landing, in the bar of a strip over its screens. */
+const coveredElsewhere = board => ({ ...board, commentsElsewhere: true });
 
 // --- the titled card -----------------------------------------------------------
 //
@@ -295,7 +292,8 @@ function commentButton(blockId) {
 // The title is the block's `title`, a question's prompt, else a markdown block's
 // opening heading (lifted out of the body, so it is not said twice), else none.
 // The chip is the block's `status`, or a question's answer state. A stage or a
-// diagram also carries its comment button in the head, before the chip, and on
+// diagram also carries its Comment button in the head, before the chip, unless the
+// header or a bar over several has it (coveredElsewhere), and on
 // a compare side its head opens with the side's label. The
 // head, the summary and the details fold are chrome to the comment gesture
 // (src/ui.mjs's ANCHOR_CHROME_SELECTOR, src/anchor.mjs's CHROME_CLASSES), and
@@ -368,23 +366,15 @@ function titleParts(block) {
   return { titleHtml: lifted ? lifted.heading : '', lifted };
 }
 
-/** The short label shown next to a comment's number in its block's comment list:
- * the dom hint ("the Send button"), a diagram
- * node's own hint falling back to its bare node id for an anchor
- * minted before that ticket, or "block" for a whole-block comment — and
- * "lost: <ref>" for any of
- * those once resolveComment (src/board.mjs) has decided the anchor no longer
- * resolves, so a stale anchor names what it lost instead of rendering as if
- * nothing happened. */
-function anchorTag(c, lost) {
+/** What a comment is on, as the lists say it: the part's name, else its hint, else its path or
+ * node id, `block` as a whole, or `lost: <what it lost>` once resolveComment (src/board.mjs) no
+ * longer finds it. */
+function anchorTag(c, lost, block) {
   if (lost) return `lost: ${c.lost}`;
   const kind = c.anchor && c.anchor.kind;
-  if (kind === 'dom') return c.anchor.hint || c.anchor.ref;
-  // A diagram node's anchor now carries a hint too (composeHint, the
-  // same rule as every other element) -- preferred exactly like `dom` above,
-  // falling back to the bare node id for a pre-ticket-05 anchor that has none.
+  if (kind === 'dom') return c.part || c.anchor.hint || c.anchor.ref;
   if (kind === 'mermaid') return c.anchor.hint || c.anchor.ref;
-  return 'block';
+  return block.kind === 'mermaid' ? 'The whole diagram' : 'The whole mock';
 }
 
 /** The `<div class="comment-item">` list, shared by `commentArea` below and the
@@ -400,19 +390,17 @@ function sentImagesHtml(boardId, names) {
   return `<div class="sent-images">${names.map((n, i) => `<img src="${escAttr(`${boardId}/${n}`)}" alt="Pasted image ${i + 1}">`).join('')}</div>`;
 }
 
-function commentItemsHtml(blockId, commentsByBlock) {
+function commentItemsHtml(block, commentsByBlock) {
+  const blockId = block.id;
   const comments = commentsByBlock.get(blockId) || [];
   return comments.map(c => {
     const lost = !c.resolved;
-    const tag = anchorTag(c, lost);
-    // The anchor a list entry points at, re-emitted as data attributes so nothing
-    // downstream has to re-derive it from the rendered text. (The click-to-highlight
-    // gesture these fed went with the `md` anchor kind -- ADR.md entry 28; an
-    // element-level comment on a stage or a diagram already carries a numbered pin
-    // drawn on the thing it is about.)
+    const tag = anchorTag(c, lost, block);
+    // Which comment a list entry is and what it is on, as data attributes, so nothing
+    // downstream has to re-derive it from the rendered text: a press on it opens it.
     const kind = (c.anchor && c.anchor.kind) || 'block';
     const ref = (c.anchor && c.anchor.ref) || '';
-    return `<div class="comment-item" data-anchor-kind="${escAttr(kind)}"${ref ? ` data-anchor-ref="${escAttr(ref)}"` : ''} data-block-id="${escAttr(blockId)}"><span class="comment-anchor${lost ? ' comment-lost' : ''}">#${c.n} · ${escHtml(tag)}</span>${escHtml(c.text)}${sentImagesHtml(commentsByBlock.boardId, c.images)}</div>`;
+    return `<div class="comment-item" data-anchor-kind="${escAttr(kind)}"${ref ? ` data-anchor-ref="${escAttr(ref)}"` : ''} data-block-id="${escAttr(blockId)}" data-comment-n="${escAttr(String(c.n))}"><span class="comment-anchor${lost ? ' comment-lost' : ''}">#${c.n} · ${escHtml(tag)}</span>${escHtml(c.text)}${sentImagesHtml(commentsByBlock.boardId, c.images)}</div>`;
   }).join('');
 }
 
@@ -421,24 +409,30 @@ function commentItemsHtml(blockId, commentsByBlock) {
  * renderQuestionBlock's doc comment for why: a sent round's whole surface,
  * comments included, renders inert rather than staying a second place to add to
  * an exchange that already went out. */
-function commentArea(blockId, commentsByBlock, historical) {
-  const items = commentItemsHtml(blockId, commentsByBlock);
+function commentArea(block, commentsByBlock, historical) {
+  const blockId = block.id;
+  const items = commentItemsHtml(block, commentsByBlock);
   return `
-    <div class="comment-target" id="comment-target-${escAttr(blockId)}">commenting on: whole block</div>
-    ${commentFormHtml(blockId, historical, '')}
+    ${commentFormHtml(blockId, historical)}
     <div class="comment-list" id="comment-list-${escAttr(blockId)}">${items}</div>`;
 }
 
-/** One block's comment composer: the text field, the images pasted or dropped on it
- * (src/ui.mjs fills the row) and Add. `describedBy` is an id for the field's
- * aria-describedby, or ''. */
-function commentFormHtml(blockId, historical, describedBy) {
-  return `<form class="comment-form" id="comment-form-${escAttr(blockId)}" data-block-id="${escAttr(blockId)}" data-anchor-kind="block">
-      <div class="comment-form-col">
-        <input type="text" placeholder="Add a comment"${describedBy ? ` aria-describedby="${describedBy}"` : ''}${historical ? ' disabled' : ''}>
-        ${imageTray(`comment:${blockId}`, historical, true)}
+/** One block's comment box (src/comment-box.mjs shows it beside what it is about): what that
+ * is, which src/ui.mjs writes, the text field, the images pasted or dropped on it, and its
+ * buttons. */
+function commentFormHtml(blockId, historical) {
+  const off = historical ? ' disabled' : '';
+  const name = `comment-on-${escAttr(blockId)}`;
+  return `<form class="comment-form" id="comment-form-${escAttr(blockId)}" data-block-id="${escAttr(blockId)}" data-anchor-kind="block" role="group" aria-labelledby="${name}">
+      <p class="comment-on" id="${name}" aria-live="polite"></p>
+      <input type="text" placeholder="Write your comment" aria-label="Your comment"${off}>
+      ${imageTray(`comment:${blockId}`, historical, true)}
+      <div class="comment-acts">
+        <button type="button" class="comment-bigger"${off}>Bigger part</button>
+        <button type="button" class="comment-remove" hidden${off}>Delete</button>
+        <button type="button" class="comment-cancel"${off}>Cancel</button>
+        <button type="submit"${off}>Add</button>
       </div>
-      <button type="submit"${historical ? ' disabled' : ''}>Add</button>
     </form>`;
 }
 
@@ -745,7 +739,7 @@ function renderRankWidget(block, answer, historical, previews) {
  * role="button">`, wired by hand in src/ui.mjs for the same click + keyboard
  * contract a real `<button>` gives for free -- see that file's own comment on
  * `.choice-variant` for the keyboard half and the guard against stealing a
- * click meant for the option's own comment button/form.
+ * click meant for a control inside the card, its Pull-out or its comment box.
  *
  * An `html` option's iframe is rendered `pointer-events: none` inside a
  * `.choice-variant` card (src/styles.mjs) -- deliberately, not an oversight:
@@ -756,12 +750,9 @@ function renderRankWidget(block, answer, historical, previews) {
  * reviewer may make. So a real click over the mock's visible content can
  * never reach the iframe at all -- it lands on the card in the parent
  * document instead, the same as a click on the option's label or border
- * already does. The block-level comment button/form still work exactly like
- * any other block's (they render in the parent document, not the iframe); an
- * `html` option's own element-level comment-anchor gesture does not, as the
- * same consequence of being unclickable -- a lesser loss than the one it
- * closes, and the other content kinds (markdown/code/mermaid/compare) render
- * inline with no iframe at all, so theirs is unaffected.
+ * already does. So a part of an `html` option takes its comment at full size, where
+ * the frame is live. A diagram in an option, which has no iframe, picks on a click too, in
+ * comment mode as out of it: its nodes take a comment at full size.
  *
  * `historical` renders the card `aria-disabled="true"` and out of the tab
  * order (`tabindex="-1"`) -- the div equivalent of every other widget's
@@ -775,7 +766,7 @@ function renderRankWidget(block, answer, historical, previews) {
  * The nested block renders through the exact same `renderBlock` dispatch a
  * compare side or a question's own `context` block already goes through --
  * its own id (src/board.mjs's normalizeBlock, competing for ids in the same
- * shared ledger a compare side's `block` does), its own comment button/form/
+ * shared ledger a compare side's `block` does), its own comment list, box and
  * pin-layer, all for free. That is a deliberate choice, not an oversight: an
  * option's block is exactly as commentable AT BLOCK LEVEL as a compare side's
  * block already is (src/board.mjs's findBlock/questionBlocks walk
@@ -996,15 +987,16 @@ function renderContextCompareSide(side, board, commentsByBlock, historical) {
  * (src/styles.mjs): without that the layer sizes to the whole question card and
  * every pin on a context item lands somewhere else on the card.
  *
- * `.context-tools` is the control group a commentable item wears in place of the
- * kicker the panel dropped: the comment button. The way to full size is not in
- * it: a context stage or diagram carries its Pull-out in its own frame's corner
+ * A commentable item's Comment button stands in its head row, over the picture, as a
+ * top-level one's does. The way to full size is not there: a context stage or diagram
+ * carries its Pull-out in its own frame's corner
  * (stageWrap), the same place a top-level one does (ADR.md entry 120), and
  * src/ui.mjs finds it from the `.html-block`/`.mermaid-block` class the wrapper
  * already wears, so it needs no wiring of its own.
  *
  * `inPane` is a picture beside its question (src/question-page.mjs), whose pane is as tall
- * as the window allows and scrolls: nothing in it folds, and a stage fills it. */
+ * as the window allows and scrolls: nothing in it folds, a stage fills it, and the one
+ * Comment button is in the pane's own bar. */
 function renderContextItem(block, board, commentsByBlock, historical, inPane = false) {
   const commentable = block.kind === 'html' || block.kind === 'mermaid';
   // `code` wears `.code-block` for the same reason `html`/`mermaid` wear theirs:
@@ -1024,8 +1016,8 @@ function renderContextItem(block, board, commentsByBlock, historical, inPane = f
   // comment a second time, at a fabricated position, from refs that cannot resolve
   // outside the frame.
   const pinLayer = block.kind === 'mermaid' || block.error ? pageDomPinLayer(block.id) : '';
-  const affordance = commentable
-    ? `<div class="context-tools">${commentButton(block.id)}</div>${pinLayer}${commentArea(block.id, commentsByBlock, historical)}`
+  const comments = commentable
+    ? `${pinLayer}${commentArea(block, commentsByBlock, historical)}`
     : '';
   // The fold is per item and PROSE ONLY (ADR.md entry 110): a `markdown` item
   // that reads long is clipped with a Show more control, and no other kind ever
@@ -1040,12 +1032,12 @@ function renderContextItem(block, board, commentsByBlock, historical, inPane = f
   // on this item, the stage's own '.html-block'; the bar renderContextInner draws.
   const opened = block.kind === 'html' && !block.error && !inPane && stageRendersOpened(block, commentsByBlock, true);
   // The same titled head a top-level card wears, on the nested scale
-  // (src/styles.mjs), and only when there is a title or a chip to show: an
-  // untitled item stays bare prose in the panel.
+  // (src/styles.mjs), and only when there is something to put in it: an
+  // untitled text stays bare prose in the panel.
   const { titleHtml, lifted } = titleParts(block);
-  const head = cardHead(titleHtml, '', statusChip(block.status)) + cardSummary(block);
+  const head = cardHead(titleHtml, commentable && !inPane ? commentButton(block.id, board) : '', statusChip(block.status)) + cardSummary(block);
   const inner = renderContextInner(block, board, commentsByBlock, historical, fold, opened, lifted ? lifted.rest : block.html, inPane);
-  return `<div class="context-item${kindClass}${opened ? ' stage-opened' : ''}${fold.itemClass}" data-block-id="${escAttr(block.id)}" data-block-kind="${escAttr(block.kind)}">${head}${inner}${fold.control}${cardDetails(block)}${affordance}</div>`;
+  return `<div class="context-item${kindClass}${opened ? ' stage-opened' : ''}${fold.itemClass}" data-block-id="${escAttr(block.id)}" data-block-kind="${escAttr(block.kind)}">${head}${inner}${fold.control}${cardDetails(block)}${comments}</div>`;
 }
 
 /** No commentButton/commentArea/pageDomPinLayer here (ADR "Commenting is
@@ -1135,12 +1127,13 @@ function renderQuestionBlock(block, board, commentsByBlock, historical) {
   </div>`;
   if (asked) {
     const pictures = picturesOf(block).map(p => ({ ...p, html: renderPicture(p, board, commentsByBlock, historical),
+      commentable: p.block?.kind === 'html' || p.block?.kind === 'mermaid',
       framed: holdsStage(p.block) || (p.block?.kind === 'question' && questionCarriesStage(p.block)) }));
     return `
 <section class="block question-block ask-question${pictures.length ? ' has-pictures' : ''}${asked.first ? ' is-asked' : ''}${block.prompt.length > LONG_PROMPT_CHARS ? ' is-long' : ''}" data-block-id="${escAttr(block.id)}" data-block-kind="question" data-widget="${escAttr(block.widget)}">
   ${questionLayout({ head, answer: `<div class="question-main">${widgetHtml}</div>
     ${note}
-    ${cardDetails(block)}`, pictures, choice: answer && answer.choice, last: asked.last, sendable: !historical })}
+    ${cardDetails(block)}`, pictures, comment: hidden => commentButton(null, board, hidden), choice: answer && answer.choice, last: asked.last, sendable: !historical })}
 </section>`;
   }
   // From 1440px a question takes the options-and-context halves (ADR 138) unless
@@ -1259,11 +1252,11 @@ function renderMermaidBlock(block, board, commentsByBlock, historical, sideLabel
   </div>`;
   return `
 <section class="block mermaid-block" data-block-id="${escAttr(block.id)}" data-block-kind="mermaid">
-  ${blockCardHead(block, commentButton(block.id), sideLabel)}
+  ${blockCardHead(block, commentButton(block.id, board), sideLabel)}
   ${body}
   ${pageDomPinLayer(block.id)}
   ${cardDetails(block)}
-  ${commentArea(block.id, commentsByBlock, historical)}
+  ${commentArea(block, commentsByBlock, historical)}
 </section>`;
 }
 
@@ -1940,6 +1933,9 @@ export function stageAgentScript(page = null) {
   // board.comments, which lives only in the parent document (the stage's
   // isolation -- this document never sees the board JSON at all).
   var sentRefs = [];
+  // What of a graph carries a sent comment, as '{ ref, text }': the words of a node, or none
+  // for the whole of it. Every node of a graph shares its 'ref', which is in no 'sentRefs'.
+  var sentNodes = [];
   // The seconds of this block's videos that already carry a SENT comment, as
   // '{ ref, time }' pairs from the same 'mode' message. A video comment's
   // second is part of its anchor (src/anchor.mjs's findPendingCommentForAnchor),
@@ -1955,6 +1951,7 @@ export function stageAgentScript(page = null) {
   // The ref of 'hovered', kept so a video's second moving under a resting
   // pointer can re-mark it without walking the tree again.
   var hoveredRef = null;
+  var hoveredHit = null;
   // The board's own top chrome band, as last reported by the parent's 'band'
   // message (applyBand below). Kept because an in-page anchor has to land
   // BELOW that band rather than under it (scrollToAnchor) -- one measurement,
@@ -1969,12 +1966,58 @@ export function stageAgentScript(page = null) {
   var resolveSteps = ${resolveSteps.toString()};
   var videoIdentity = ${videoIdentity.toString()};
   var videoSecond = ${videoSecond.toString()};
+  var sectionAt = ${sectionAt.toString()};
+  var pairHeadings = ${pairHeadings.toString()};
+  var partWords = ${partWords.toString()};
+  var saidWords = ${saidWords.toString()};
+  var GRAPH_NODE = ${JSON.stringify(GRAPH_NODE)};
+  var graphNodeAt = ${graphNodeAt.toString()};
+  var graphNodeText = ${graphNodeText.toString()};
 
   var kit = null;
-  /** An element and its words as the page was sent, whatever the kit has since put in
-   * it: a comment's path and hint are read back against the stored html. */
-  function sentNode(el) { return kit && el ? kit.node(el) : el; }
-  function sentText(el) { return kit ? kit.text(el) : el.textContent; }
+  // The source of each diagram the library drew over, by its element (stageMermaidPrelude).
+  var sources = window.__cbSources || new WeakMap();
+  function isDiagram(el) {
+    var first = sources.has(el) && el.firstElementChild;
+    return (!!first && first.tagName.toLowerCase() === 'svg') || (!!el.matches && el.matches('pre.mermaid'));
+  }
+  /** An element and its words as the page was sent, whatever the kit or the diagram library has
+   * since put in it: a comment's path and hint are read back against the stored html. What is
+   * drawn in a diagram stands for the diagram's own element. */
+  function sentNode(el) {
+    if (kit) return el ? kit.node(el) : el;
+    var out = el;
+    for (var n = el; n && n !== document.body; n = n.parentElement) if (isDiagram(n)) out = n;
+    return out;
+  }
+  function sentText(el) {
+    if (kit) return kit.text(el);
+    if (sources.has(el)) return sources.get(el);
+    if (el.nodeType === 3) return el.textContent;
+    if (el.nodeType !== 1) return '';
+    return el.querySelector('[data-processed]') ? [].map.call(el.childNodes, sentText).join('') : el.textContent;
+  }
+  /** What partWords reads of this page, as it was sent (sentText). */
+  function wordsIn(n) {
+    if (n.nodeType === 3) return n.textContent;
+    if (n.nodeType !== 1 || /^(script|style|template|noscript)$/i.test(n.tagName) || (kit && kit.made(n))) return null;
+    return (kit ? kit.draws(n) : sources.has(n)) ? [sentText(n)] : n.childNodes;
+  }
+  /** For a diagram's own element, the words of the node 'hit' stands in, '' off every node; null
+   * for any other element. */
+  function graph(el, hit) {
+    return (kit ? kit.draws(el) : !!el.matches && el.matches('.mermaid')) ? graphNodeText(el, hit) : null;
+  }
+  /** Whether 'text', a node's words as a comment keeps them, cut short with an ellipsis where
+   * they are long, are those of the node reading 'words'. */
+  function saysNode(words, text) {
+    return words === text || (text.slice(-1) === '…' && words.indexOf(text.slice(0, -1)) === 0);
+  }
+  /** The node of the graph 'el' that says 'text', or null. */
+  function nodeOf(el, text) {
+    if (!el || graph(el, el) === null) return null;
+    return [].filter.call(el.querySelectorAll(GRAPH_NODE), function (n) { return saysNode(graph(el, n), text); })[0] || null;
+  }
   /** In the heading of a kit row, where a press opens the row and comments on nothing. */
   function inRowHeading(el) {
     var heading = kit && el && el.closest ? el.closest('summary') : null;
@@ -2131,6 +2174,7 @@ export function stageAgentScript(page = null) {
     }
     hovered = null;
     hoveredRef = null;
+    hoveredHit = null;
   }
 
   function isVideo(el) {
@@ -2142,8 +2186,10 @@ export function stageAgentScript(page = null) {
    * from this click, matched the way its isSentAnchor matches it. A video
    * showing a second is that second's anchor; anything else, or a video
    * showing no valid second, is its bare ref. */
-  function isSentTarget(el, ref) {
+  function isSentTarget(el, ref, hit) {
     if (ref === null) return false;
+    var node = graph(el, hit);
+    if (node !== null) return sentNodes.some(function (s) { return s.ref === ref && saysNode(node, s.text); });
     var second = isVideo(el) ? videoSecond(el.currentTime) : null;
     if (second === null) return sentRefs.indexOf(ref) !== -1;
     for (var i = 0; i < sentTimes.length; i++) {
@@ -2154,7 +2200,7 @@ export function stageAgentScript(page = null) {
 
   function markHovered() {
     if (!hovered || !hovered.classList) return;
-    var sent = isSentTarget(hovered, hoveredRef);
+    var sent = isSentTarget(hovered, hoveredRef, hoveredHit);
     hovered.classList.remove(sent ? HOVER_CLASS : SENT_CLASS);
     hovered.classList.add(sent ? SENT_CLASS : HOVER_CLASS);
   }
@@ -2163,8 +2209,9 @@ export function stageAgentScript(page = null) {
     if (!commentMode) return;
     var el = sentNode(ev.target);
     clearHover();
-    if (!el || el.nodeType !== 1 || el === document.body || !el.classList || inRowHeading(el)) return;
+    if (!el || el.nodeType !== 1 || !el.classList || inRowHeading(el) || isEmptySpot(el, ev.target)) return;
     hovered = el;
+    hoveredHit = ev.target;
     var steps = stepsTo(el);
     var ref = (steps && steps.length) ? stepsToPath(steps) : null;
     hoveredRef = ref;
@@ -2352,16 +2399,18 @@ export function stageAgentScript(page = null) {
   function frameScrollBoxes(el) {
     var boxes = [];
     var root = document.scrollingElement || document.documentElement;
-    if (typeof getComputedStyle === 'function') {
-      for (var a = el.parentElement; a && a !== document.documentElement; a = a.parentElement) {
-        if (a === root || !(a.scrollHeight - a.clientHeight > 1)) continue;
-        var oy = '';
-        try { oy = getComputedStyle(a).getPropertyValue('overflow-y'); } catch (e) { /* unreadable: not a scroll box */ }
-        if (oy === 'auto' || oy === 'scroll' || oy === 'hidden' || oy === 'overlay') boxes.push(a);
-      }
+    for (var a = el.parentElement; a && a !== document.documentElement; a = a.parentElement) {
+      if (a !== root && scrollsInside(a)) boxes.push(a);
     }
     if (root && root.scrollHeight - root.clientHeight > 1) boxes.push(root);
     return boxes;
+  }
+
+  function scrollsInside(el) {
+    if (typeof getComputedStyle !== 'function' || !(el.scrollHeight - el.clientHeight > 1)) return false;
+    var oy = '';
+    try { oy = getComputedStyle(el).getPropertyValue('overflow-y'); } catch (e) { /* unreadable: not a scroll box */ }
+    return oy === 'auto' || oy === 'scroll' || oy === 'hidden' || oy === 'overlay';
   }
 
   /** Scroll 'box' so a point 'top' down this frame's viewport lands 'bandTop'
@@ -2496,44 +2545,188 @@ export function stageAgentScript(page = null) {
   window.addEventListener('load', keepScrollStop);
   window.addEventListener('resize', keepScrollStop);
 
-  document.body.addEventListener('click', function (ev) {
+  /** Whether 'el' stands for the whole mock: the page around the content, or an element about
+   * as large as the whole document, an inner pane's length counted as the document's. A video
+   * never does, however large: a comment on one carries its second. */
+  function isWhole(el) {
+    var root = document.documentElement;
+    if (el === document.body || el === root) return true;
+    if (isVideo(el)) return false;
+    var tall = root.scrollHeight;
+    for (var a = el.parentElement; a && a !== root; a = a.parentElement) if (scrollsInside(a)) tall = Math.max(tall, a.scrollHeight);
+    var box = el.getBoundingClientRect();
+    var height = scrollsInside(el) ? Math.max(box.height, el.scrollHeight) : box.height;
+    var all = root.scrollWidth * tall;
+    return all > 0 && Math.min(box.width, root.scrollWidth) * height >= all * WHOLE_SHARE;
+  }
+  var WHOLE_SHARE = 0.9;
+  /** Whether a press on 'hit', in 'el', is on no part. A graph may fill the mock and the press
+   * still be on one node of it. */
+  function isEmptySpot(el, hit) { return isWhole(el) && !graph(el, hit); }
+
+  // The words of the headings in the page the board stored ('mode').
+  var storedHeadings = [];
+  /** Which stored heading each of 'live', this page's, is: a script may have added some. */
+  function headingNumbers(live) {
+    return pairHeadings(live.map(function (h) { return partWords(h, wordsIn, 120); }), storedHeadings);
+  }
+
+  /** 'el' and what it is in, the nearest first. */
+  function wayOut(el) {
+    var way = [];
+    for (var n = el; n && n !== document.body; n = n.parentElement) way.push(n);
+    return way;
+  }
+
+  function rank(heading) { return Number(heading.tagName.charAt(1)); }
+
+  /** What the board is told of 'el', or of the whole mock for null: its path, words and place,
+   * and which heading stands before it or in it, by its number among the stored ones. A heading
+   * the page's script made has none: a part under it is in the stored section around it when
+   * its rank is lower than that section's, else in none. 'words' are what a name draws for
+   * it (saidWords). A graph's words are those of its node
+   * 'hit' stands in, or none, and 'node' where that stands. */
+  function told(type, el, hit) {
+    var out = { type: type, ref: null, tag: '', text: '', words: '', heading: -1, holds: -1, whole: !el };
+    if (!el) return out;
+    var heads = headings().filter(stepsTo), numbers = headingNumbers(heads);
+    var steps = stepsTo(el), section = sectionAt(steps, heads.map(stepsTo)), box = el.getBoundingClientRect();
+    out.ref = stepsToPath(steps);
+    out.tag = el.tagName;
+    var node = graph(el, hit || el);
+    out.text = node === null ? sentText(el) : node;
+    out.words = node === null ? saidWords(wayOut(el), function (n) { return partWords(n, wordsIn); }, function (n, name) { return n.getAttribute(name); }) : partWords(node);
+    if (section.holds !== -1) out.holds = numbers[section.holds];
+    var made = section.holds !== -1 && out.holds === -1 ? rank(heads[section.holds]) : 9;
+    for (var i = section.heading; i >= 0 && out.heading === -1; i--) {
+      if (numbers[i] === -1) made = Math.min(made, rank(heads[i]));
+      else if (rank(heads[i]) < made) out.heading = numbers[i];
+      else break;
+    }
+    out.box = { left: box.left, top: box.top, width: box.width, height: box.height };
+    if (node) {
+      var at = graphNodeAt(el, hit).getBoundingClientRect();
+      out.node = { left: at.left, top: at.top, width: at.width, height: at.height };
+    }
+    return out;
+  }
+
+  /** The nearest element around the one at 'ref' whose box is visibly larger, or null when
+   * nothing short of the whole mock is. */
+  var LARGER = 8;
+  function around(ref) {
+    var el = resolveRef(ref);
+    if (!el) return null;
+    var from = el.getBoundingClientRect();
+    for (var up = sentNode(el.parentElement); up && !isWhole(up); up = sentNode(up.parentElement)) {
+      var box = up.getBoundingClientRect();
+      if (box.width - from.width >= LARGER || box.height - from.height >= LARGER) return up;
+    }
+    return null;
+  }
+
+  function onClick(ev) {
     // A link inside a stage never navigates this frame, whichever mode is on:
     // 'srcdoc' resolves an href against the BOARD's own address, so the
     // browser's default for '#s1' is a navigation of this frame to
     // '/b/<id>#s1' -- which the page's CSP ('default-src none', no
     // 'frame-src', inherited through srcdoc) refuses, painting Chrome's
-    // blocked page over the artifact. Cancelled here, once, ahead of both
-    // branches below: with comment mode on the click mints an anchor and does
-    // nothing else (it neither scrolls nor opens), with it off followLink
-    // decides.
+    // blocked page over the artifact. With comment mode on no click on a part
+    // comes this far (onPress).
     var link = linkTarget(ev.target);
-    if (link && typeof ev.preventDefault === 'function') ev.preventDefault();
-    if (!commentMode) {
-      if (link) followLink(link);
+    if (!link) return;
+    ev.preventDefault();
+    if (!commentMode) followLink(link);
+  }
+
+  /** What a press with comment mode on does: it picks the part under it, and nothing else. Heard
+   * on the window on its way down, so the page's own listeners never hear it, nor does a script
+   * draw the part anew under it, and what the browser would do by itself (tick a box, open a
+   * list or a row, select a text, follow a link) is cancelled. A finger still scrolls, and the
+   * frame still takes the focus, which cancelling a mouse's press would leave where it was. A
+   * kit row's heading and the buttons the kit adds work as they do with the mode off. Where the
+   * press is 'shared' ('mode') it picks the part and is the page's own as well, and the click a
+   * label then makes on its control is no press of the reader's. */
+  var shared = false, labelled = null;
+  function onPress(ev) {
+    if (!commentMode || inRowHeading(ev.target) || (kit && kit.control(ev.target))) return;
+    if (shared) {
+      if (ev.type !== 'click') return;
+      if (labelled && ev.target === labelled) { labelled = null; return; }
+      var control = controlOf(ev.target);
+      labelled = control === ev.target ? null : control;
+      // The browser makes that click before anything else runs, or never.
+      if (labelled) setTimeout(function () { labelled = null; }, 0);
+      pick(ev);
       return;
     }
+    ev.stopImmediatePropagation();
+    if (!/^(mousedown|click|dblclick|auxclick)$/.test(ev.type) || (ev.type === 'mousedown' && ev.button)) return;
+    ev.preventDefault();
+    if (ev.type === 'mousedown') window.focus();
+    if (ev.type === 'click') pick(ev);
+  }
+
+  /** The control a press on 'el' goes to: the one its label is for, or 'el' itself. */
+  function controlOf(el) {
+    var label = el.closest && el.closest('label');
+    return (label && label.control) || el;
+  }
+  /** Whether a press on 'el' leaves the reader typing in a field of the page's own. */
+  function takesText(el) {
+    var at = controlOf(el);
+    if (at.isContentEditable) return true;
+    return !!at.matches && !at.disabled && !at.readOnly
+      && at.matches('textarea, select, input:not([type=button], [type=checkbox], [type=color], [type=file], [type=image], [type=radio], [type=range], [type=reset], [type=submit])');
+  }
+
+  function pick(ev) {
     var el = sentNode(ev.target);
-    if (!el || el.nodeType !== 1 || el === document.body || inRowHeading(el)) return;
+    if (!el || el.nodeType !== 1) return;
+    if (isEmptySpot(el, ev.target)) {
+      clearHover();
+      say(told('click', null));
+      return;
+    }
     var steps = stepsTo(el);
     if (!steps || !steps.length) return;
     clearHover();
-    var click = { type: 'click', ref: stepsToPath(steps), tag: el.tagName, text: sentText(el) };
-    var node = kit ? kit.graph(el, ev.target) : null;
-    if (node !== null) click.text = node;
+    var click = told('click', el, ev.target);
     if (isVideo(el)) {
       // A video comment carries the second it was paused at, and the video's
-      // own name rather than its fallback text (videoIdentity). The click is
-      // cancelled so a browser that plays or pauses a video on a click on its
-      // picture cannot move the second being commented on. Headless Chrome 154
-      // measured no such toggle (a real CDP click, comment mode off): the
-      // video stayed paused either way.
-      if (typeof ev.preventDefault === 'function') ev.preventDefault();
+      // own name rather than its fallback text (videoIdentity).
       click.text = videoIdentity(el.getAttribute('aria-label'), el.getAttribute('title'));
+      click.words = partWords(click.text);
       var second = videoSecond(el.currentTime);
       if (second !== null) click.time = second;
     }
-    post(click);
-  });
+    say(click);
+    function say(click) {
+      if (shared && takesText(ev.target)) click.typing = true;
+      post(click);
+    }
+  }
+  document.body.addEventListener('click', onClick);
+
+  /** Where the words of the first line of 'el' start and end, up to the first gap a number has room
+   * in, or null for one that shows none. */
+  function firstLine(el) {
+    if (!document.createRange || !document.createTreeWalker) return null;
+    var ROOM = 32, range = document.createRange(), texts = document.createTreeWalker(el, 4), line = null;
+    while (texts.nextNode()) {
+      if (!texts.currentNode.data.trim()) continue;
+      range.selectNodeContents(texts.currentNode);
+      var boxes = range.getClientRects();
+      for (var i = 0; i < boxes.length; i++) {
+        var b = boxes[i];
+        if (!b.width) continue;
+        if (!line) line = { left: b.left, right: b.right, bottom: b.bottom };
+        else if (b.top >= line.bottom || b.left > line.right + ROOM) return { left: line.left, right: line.right };
+        else line.right = Math.max(line.right, b.right);
+      }
+    }
+    return line && { left: line.left, right: line.right };
+  }
 
   function resolveRef(ref) {
     var steps = pathToSteps(ref);
@@ -2618,7 +2811,8 @@ export function stageAgentScript(page = null) {
   function marked(attr) {
     return [].filter.call(document.querySelectorAll('[' + attr + ']'), function (el) { return el.getAttribute(attr).trim(); });
   }
-  // The parts of a page that marks none, for full size alone.
+  // The parts of a page that marks none, for full size, and the sections a comment's part is
+  // named by.
   function headings() {
     return [].filter.call(document.querySelectorAll('h1, h2, h3'), function (el) { return el.textContent.trim(); });
   }
@@ -2671,7 +2865,11 @@ export function stageAgentScript(page = null) {
   window.addEventListener('resize', keepLanded);
   document.addEventListener('scroll', keepLanded, true);
   ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach(function (name) {
-    document.addEventListener(name, function (ev) { if (ev.key !== 'Escape') { landing = null; strayed = true; } }, { capture: true, passive: true });
+    window.addEventListener(name, function (ev) { if (ev.key !== 'Escape') { landing = null; strayed = true; } }, { capture: true, passive: true });
+  });
+  // After the listeners above, which hear a press in either mode.
+  ['pointerdown', 'mousedown', 'touchstart', 'pointerup', 'mouseup', 'touchend', 'click', 'dblclick', 'auxclick'].forEach(function (name) {
+    window.addEventListener(name, onPress, { capture: true, passive: name.indexOf('touch') === 0 });
   });
 
   // A navigation key pressed while this frame holds the focus: the board's own listener
@@ -2822,7 +3020,7 @@ export function stageAgentScript(page = null) {
   // independent scrolling panes reports whichever the reviewer touched last,
   // which is the one they are reading; the upgrade path, if a real artifact
   // ever needs it, is to report the target's own ref alongside the offset.
-  var lastScrollTop = -1;
+  var lastScroll = null;
   var scroller = null; // null means "this document's viewport"
 
   function isViewportTarget(t) {
@@ -2837,10 +3035,12 @@ export function stageAgentScript(page = null) {
     return (el && typeof el.scrollTop === 'number') ? el.scrollTop : 0;
   }
 
+  // Sideways too, and from one pane to another at the same height: what the board draws over the
+  // page has moved then as well.
   function reportScroll() {
-    var top = scrollTopNow();
-    if (top === lastScrollTop) return;
-    lastScrollTop = top;
+    var top = scrollTopNow(), left = scroller ? scroller.scrollLeft : window.pageXOffset || 0;
+    if (lastScroll && lastScroll.of === scroller && lastScroll.top === top && lastScroll.left === left) return;
+    lastScroll = { of: scroller, top: top, left: left };
     post({ type: 'scroll', top: top });
   }
 
@@ -2982,6 +3182,8 @@ export function stageAgentScript(page = null) {
       }
       reportParts(true);
       commentMode = !!data.commentMode;
+      shared = data.shared === true;
+      if (Array.isArray(data.headings) && data.headings.every(function (h) { return typeof h === 'string'; })) storedHeadings = data.headings;
       // 'sentRefs' widens this message (still 'mode',
       // not a new type -- sent-ness is exactly the kind of fact that matters
       // precisely when mode changes). Shape-checked like every other field this
@@ -2990,6 +3192,9 @@ export function stageAgentScript(page = null) {
       // non-string entry is dropped rather than compared against later.
       if (Array.isArray(data.sentRefs)) {
         sentRefs = data.sentRefs.filter(function (r) { return typeof r === 'string'; });
+      }
+      if (Array.isArray(data.sentNodes)) {
+        sentNodes = data.sentNodes.filter(function (s) { return !!s && typeof s.ref === 'string' && typeof s.text === 'string'; });
       }
       // 'sentTimes' widens it the same way, and is checked the same way: an
       // entry is kept only as a string ref beside a second videoSecond keeps
@@ -3072,19 +3277,8 @@ export function stageAgentScript(page = null) {
     }
     if (data.type === 'locate') {
       if (typeof data.requestId !== 'string' || !Array.isArray(data.refs)) return;
-      // Answered in THIS FRAME'S VIEWPORT coordinates: the element's own client
-      // rect, read straight off getBoundingClientRect with nothing subtracted.
-      // The pin layer overlays the frame's viewport, so the old "minus the body
-      // box" shape was a document coordinate answering a viewport question --
-      // the two agree only at scroll 0 and only for a marginless body, and they
-      // agree for exactly one scroller: the body box moves with whichever
-      // element actually scrolled (QUIRKS.md "The thing that scrolls a rendered
-      // artifact is often not its document"), while the layer stays where it
-      // was. The raw client rect is correct for every scroller at once, with no
-      // offset to remember. An element scrolled out of the frame reports a
-      // position outside the frame's box, which the layer's own overflow clip
-      // (src/styles.mjs .pin-layer) hides rather than drawing over the chrome;
-      // it comes back on its own when the element scrolls back in.
+      // In this frame's viewport, which the numbers are drawn over: right whichever element
+      // scrolled, and past the frame's edge, where the layer cuts it off, for one out of view.
       var positions = {};
       for (var i = 0; i < data.refs.length; i++) {
         var ref = data.refs[i];
@@ -3094,12 +3288,25 @@ export function stageAgentScript(page = null) {
         if (el && kit) el = kit.standing(el);
         if (el && el.getBoundingClientRect) {
           var box = el.getBoundingClientRect();
-          positions[ref] = { left: box.left, top: box.top };
+          positions[ref] = { left: box.left, top: box.top, width: box.width, height: box.height, words: firstLine(el) };
         } else {
           positions[ref] = null;
         }
       }
-      post({ type: 'positions', requestId: data.requestId, positions: positions });
+      // A node of a graph has no path of its own, so it is asked for by its words as well.
+      var nodes = (Array.isArray(data.nodes) ? data.nodes : []).map(function (n) {
+        var node = n && typeof n.ref === 'string' && typeof n.text === 'string' ? nodeOf(resolveRef(n.ref), n.text) : null;
+        var at = node && node.getBoundingClientRect();
+        return at && at.width ? { left: at.left, top: at.top, width: at.width, height: at.height } : null;
+      });
+      post({ type: 'positions', requestId: data.requestId, positions: positions, nodes: nodes });
+      return;
+    }
+    if (data.type === 'around') {
+      if (typeof data.requestId !== 'string' || typeof data.ref !== 'string') return;
+      var answer = told('around', around(data.ref));
+      answer.requestId = data.requestId;
+      post(answer);
       return;
     }
   });
@@ -3259,6 +3466,11 @@ export function stageCarriesMermaid(html) {
  *    place that decides that, which is why a `postMessage` that never left
  *    (an artifact config carrying something unclonable, no parent at all) goes
  *    through it too rather than leaving the figure claimed and waiting forever.
+ *  - `window.__cbSources` holds each diagram's source by its element, for
+ *    stageAgentScript: a comment's path and words are the stored html's, and that script
+ *    comes after the mock's own, when a diagram can already be drawn. Read off the nodes
+ *    first taken out of an element claimed for drawing (`data-processed`): the real engine
+ *    empties one as it claims it, too early for anything that reads the element after.
  *  - `startOnLoad` fires on `load` and not on `DOMContentLoaded`, which is
  *    exactly what the real engine registers. An artifact that draws its own
  *    diagrams from an end-of-body script has already run (and already turned
@@ -3287,6 +3499,13 @@ export function stageMermaidPrelude() {
   return `<script src="${MERMAID_ASSET}"></script><script>(function () {
   var CB = 'cb-stage', pending = {}, seq = 0, config = {}, timer = null, ticks = 0;
   var RESEND_MS = 150, RESEND_TICKS = 80;
+  var sources = window.__cbSources = new WeakMap();
+  if (typeof MutationObserver === 'function') new MutationObserver(function (all) {
+    all.forEach(function (m) {
+      if (!m.removedNodes.length || m.target.nodeType !== 1 || !m.target.hasAttribute('data-processed') || sources.has(m.target)) return;
+      sources.set(m.target, [].map.call(m.removedNodes, function (n) { return n.nodeType === 8 ? '' : n.textContent; }).join(''));
+    });
+  }).observe(document, { subtree: true, childList: true });
   function shaped(m) { return !!m && typeof m.run === 'function' && typeof m.initialize === 'function'; }
   if (shaped(window.mermaid)) {
     document.head.insertAdjacentHTML('beforeend', '<style>.mermaidTooltip{top:0;left:0}</style>');
@@ -3454,8 +3673,9 @@ function mapStages(blocks, fn) {
  * `html`, which the page carries once, in the stage's frame. Nothing in src/ui.mjs
  * reads a stage's html off the board: the push diff (src/patch.mjs) sees a stage change through its `sha`, which stays. In its
  * place `marks` holds, by block id, what each stage that names parts, Show steps, figures or graphs
- * names, as stored (src/stage-marks.mjs), which the page joins to the positions the stage reports. One
- * that names no part has its headings there instead, the parts full size lists for it. Beside the
+ * names, as stored (src/stage-marks.mjs), which the page joins to the positions the stage reports, with
+ * the `headings` of each that has any: a comment's part is named by its section, and full size lists
+ * them where the stage names no part. Beside the
  * blocks and never in one: a tab open across an update would read each such block as changed,
  * and draw it again over what is being typed on it.
  *
@@ -3469,7 +3689,7 @@ export function boardForClient(board, resolvedComments, { stageHtml = false } = 
     client.blocks = mapStages(client.blocks, block => {
       const { html: _html, ...stage } = block;
       const own = stageMarks(block);
-      const headings = !own.parts.length ? stageHeadings(block) : [];
+      const headings = stageHeadings(block);
       const marks = headings.length ? { ...own, headings } : own;
       if (Object.values(marks).some(names => names.length)) named[block.id] = marks;
       return stage;
@@ -3569,8 +3789,8 @@ export function renderStageFrames(blocks, shas) {
  *     left stay on screen", AC 12), and src/ui.mjs's refreshPins looks this id
  *     up by the same convention every block's list uses.
  *   - open and awaited, short of its deadline: the live surface -- the Tray's
- *     chat-style order (CONTEXT.md): the list first, then the compose form
- *     (with the hint line while the list is empty, teaching the
+ *     order (CONTEXT.md): the list first, then the comment box, which opens
+ *     over the mock (the hint line while the list is empty teaches the
  *     click-to-comment gesture, since comment mode already starts ON here and
  *     the toggle itself is no longer what reveals the gesture), then the send
  *     control labelled for exactly what it will send ("Nothing to add" at
@@ -3597,46 +3817,21 @@ function renderPageCommentPanel(block, round, commentsByBlock) {
   const sent = !!round && round.status === 'sent';
   const open = roundIsAwaitedOpen(round);
   if (!sent && !open) {
-    return `<div class="comment-list" id="comment-list-${escAttr(blockId)}">${commentItemsHtml(blockId, commentsByBlock)}</div>`;
+    return `<div class="comment-list" id="comment-list-${escAttr(blockId)}">${commentItemsHtml(block, commentsByBlock)}</div>`;
   }
   const historical = sent;
   const count = (commentsByBlock.get(blockId) || []).length;
   const label = count === 0 ? 'Nothing to add' : `Send ${count} comment${count === 1 ? '' : 's'}`;
-  // Rendered INSIDE the send bar, at its left end (src/styles.mjs): the hint is
-  // one short line and the bar's own row had room for it, so a row of its own
-  // was a row of panel height spent on nothing. src/ui.mjs finds it through the
-  // panel rather than through a parent, so its home here is a layout fact only.
-  //
-  // Moving it there did cost one thing, and `aria-describedby` below is what
-  // buys it back: the hint used to be the panel's FIRST child, so a screen
-  // reader met "click anywhere on the page to leave a comment" before the
-  // compose input. It is now the last row, announced after the input it
-  // explains and between Discuss and Send. Pointing the input at it restores
-  // the pairing without moving the box back: the instruction is read as the
-  // field's own description, wherever it sits on screen.
-  const hintId = `page-comment-hint-${escAttr(blockId)}`;
   const showHint = open && count === 0;
   const hint = showHint
-    ? `<p class="page-comment-hint" id="${hintId}">Click anywhere on the page to leave a comment.</p>`
+    ? `<p class="page-comment-hint">Click anywhere on the page to leave a comment.</p>`
     : '';
-  // Chat-style order (the Tray, CONTEXT.md): the queued list first, the
-  // composer next, the send bar last -- a reviewer scanning the Tray meets
-  // what is already said before the box for saying more, and the send
-  // control settles at the reviewer's hand instead of above an
-  // arbitrarily long list. What keeps the composer and send bar out of the
-  // scrolling region is unaffected by this markup order (src/styles.mjs,
-  // above `.page-comments`): `.comment-list-wrap` alone is the explicit
-  // `flex: 1 1 auto; min-height: 0` that opts INTO shrinking, `.page-send-bar`
-  // is the explicit `flex: none` that refuses to, and `.comment-target`/
-  // `.comment-form` hold their own size the same way `.page-send-bar` does
-  // without saying so -- neither sets a `flex` property at all, so each falls
-  // back to a flex item's automatic minimum size (its own content height),
-  // which is exactly as much a floor as an authored `flex: none` for a
-  // container with only one item willing to shrink below it.
+  // The queued list first, the send bar last (the Tray, CONTEXT.md), and the comment
+  // box between them in the document alone: open, it stands beside its part of the
+  // mock. `.comment-list-wrap` is what scrolls, so the send bar never does.
   return `
-    <div class="comment-list-wrap"><div class="comment-list" id="comment-list-${escAttr(blockId)}">${commentItemsHtml(blockId, commentsByBlock)}</div></div>
-    <div class="comment-target" id="comment-target-${escAttr(blockId)}">commenting on: whole block</div>
-    ${commentFormHtml(blockId, historical, showHint ? hintId : '')}
+    <div class="comment-list-wrap"><div class="comment-list" id="comment-list-${escAttr(blockId)}">${commentItemsHtml(block, commentsByBlock)}</div></div>
+    ${commentFormHtml(blockId, historical)}
     <div class="page-send-bar" data-round="${round.n}">
       ${hint}
       <button type="button" class="btn-discuss page-discuss-btn" data-round="${round.n}"${historical ? ' disabled' : ''}>Discuss in chat</button>
@@ -3671,8 +3866,8 @@ function renderPageCommentPanel(block, round, commentsByBlock) {
  * dropped at that lookup).
  *
  * The kicker's comment button and the frame's Pull-out go rather than being
- * hidden, since neither holds any state: the comment button mints a whole-block
- * comment the click gesture inside the frame already covers, and the Pull-out
+ * hidden, since neither holds any state: the header's own Comment switch covers
+ * the page's one mock, and the Pull-out
  * opens at full size what already fills the viewport (ADR.md entry
  * 120). The send bar is the
  * opposite case and is deliberately still emitted: see renderBoardPage.
@@ -3687,24 +3882,22 @@ function renderPageCommentPanel(block, round, commentsByBlock) {
  * with (renderCompareSide).
  *
  * `page`: the name this top-level stage's round was given. It is then a piece of one page,
- * drawn with no head, no Pull-out and no fold; its title names the frame, and the comment
- * button, the one keyboard way to comment on it, stands in its corner.
+ * drawn with no head, no Pull-out and no fold; its title names the frame.
  *
  * `picture`: `{ page, name }` of a strip's screen drawn with the kit (renderStripShot). */
 function renderHtmlBlock(block, board, commentsByBlock, historical, fullpage = false, folds = true, sideLabel = '', page = null, picture = null) {
   if (page && !block.error) {
     return `
 <section class="block html-block" data-block-id="${escAttr(block.id)}" data-block-kind="html">
-  <div class="bare-tools">${commentButton(block.id)}</div>
   <div class="stage-wrap">
     ${stageFrame(block, page)}
     <div class="pin-layer" data-block-id="${escAttr(block.id)}"></div>
   </div>
   ${cardSummary(block)}${cardDetails(block)}
-  ${commentArea(block.id, commentsByBlock, historical)}
+  ${commentArea(block, commentsByBlock, historical)}
 </section>`;
   }
-  const head = blockCardHead(block, commentButton(block.id), sideLabel);
+  const head = blockCardHead(block, commentButton(block.id, board), sideLabel);
   // A referenced source can fail to resolve (sliced
   // with lines/section, over the byte cap, or outside the confinement boundary) --
   // same block-level-error shape as renderMarkdownBlock/renderCodeBlock/
@@ -3716,7 +3909,7 @@ function renderHtmlBlock(block, board, commentsByBlock, historical, fullpage = f
   ${resolveErrorNote(block)}
   ${pageDomPinLayer(block.id)}
   ${cardDetails(block)}
-  ${commentArea(block.id, commentsByBlock, historical)}
+  ${commentArea(block, commentsByBlock, historical)}
 </section>`;
   }
   // A referenced file's resolved text lands in `block.html` exactly where a
@@ -3768,12 +3961,12 @@ function renderHtmlBlock(block, board, commentsByBlock, historical, fullpage = f
   </div>
   ${folds ? stageFoldBar(opened) : ''}
   ${cardDetails(block)}
-  ${commentArea(block.id, commentsByBlock, historical)}
+  ${commentArea(block, commentsByBlock, historical)}
 </section>`;
 }
 
 /** One side of a compare. A stage or a diagram takes the side's label into its
- * own head row, ahead of its title, comment button and chip, so its picture
+ * own head row, ahead of its title, Comment button and chip, so its picture
  * starts one row under the side's top, level with the other side's. The label
  * moves in rather than the head moving out: the block's section keeps the
  * children renderBlock gives it at top level, which src/board.mjs re-renders to
@@ -3832,12 +4025,13 @@ function renderCompareBlock(block, board, commentsByBlock, historical, folds = t
 function renderStripShot(shot, n, board, commentsByBlock, historical, folds, page) {
   const picture = (block, name) => (page && isKitPicture(block.html) ? { page, name } : null);
   const title = `<span class="strip-shot-title">${escHtml(shot.title)}</span>`;
-  const after = shot.after ? renderHtmlBlock(shot.after, board, commentsByBlock, historical, false, folds, title, null, picture(shot.after, shot.title)) : '';
+  const covered = coveredElsewhere(board);
+  const after = shot.after ? renderHtmlBlock(shot.after, covered, commentsByBlock, historical, false, folds, title, null, picture(shot.after, shot.title)) : '';
   const note = shot.summaryHtml
     ? `<details class="card-details strip-note"><summary>Note</summary><div class="md-content">${withCopyButtons(shot.summaryHtml)}</div></details>`
     : '';
   const before = shot.before
-    ? `<details class="strip-before"><summary>Before</summary>${renderHtmlBlock(shot.before, board, commentsByBlock, historical, false, folds, '', null, picture(shot.before, `${shot.title}, before`))}</details>`
+    ? `<details class="strip-before"><summary>Before</summary>${renderHtmlBlock(shot.before, covered, commentsByBlock, historical, false, folds, '', null, picture(shot.before, `${shot.title}, before`))}</details>`
     : '';
   return `<div class="strip-shot" role="listitem" data-shot="${n}">${after}${note}${before}</div>`;
 }
@@ -3871,7 +4065,7 @@ function renderStripBlock(block, board, commentsByBlock, historical, folds = tru
   return `
 <section class="block strip-block${row ? ' strip-shut' : ''}" data-block-id="${escAttr(block.id)}" data-block-kind="strip">
   ${head}${cardSummary(block)}
-  <div class="strip-bar">${STRIP_NAV}<div class="strip-jumps" role="group" aria-label="Screens">${shots.map((shot, i) => renderStripJump(shot, i + 1, board.id)).join('')}</div></div>
+  <div class="strip-bar">${STRIP_NAV}<div class="strip-jumps" role="group" aria-label="Screens">${shots.map((shot, i) => renderStripJump(shot, i + 1, board.id)).join('')}</div>${commentButton(null, board)}</div>
   <div class="strip-row" role="list">${shots.map((shot, i) => renderStripShot(shot, i + 1, board, commentsByBlock, historical, folds, page)).join('')}</div>
   ${cardDetails(block)}${foot}
 </section>`;
@@ -3922,7 +4116,8 @@ function roundPageName(board, n) {
   return round && PAGE_NAMES.includes(round.page) ? round.page : null;
 }
 
-function renderNamedBlock(block, board, commentsByBlock, historical, page) {
+function renderNamedBlock(block, wholeBoard, commentsByBlock, historical, page) {
+  const board = coveredElsewhere(wholeBoard);
   const drawn = block.kind === 'markdown' ? renderMarkdownBlock(block, false)
     : block.kind === 'html' ? renderHtmlBlock(block, board, commentsByBlock, historical, false, false, '', page)
     : block.kind === 'strip' ? renderStripBlock(block, board, commentsByBlock, historical, false, page, standsInRow(block, board, page))
@@ -4247,7 +4442,7 @@ export function renderBoardPage(board, { stageHtml = false, outline = null } = {
   // split as the pill above); src/ui.mjs's refreshPages keeps it true afterwards,
   // including the round that expires under the reviewer.
   const pageUncommentable = fullpage && !initialRoundOpenAwaited;
-  // ADR 98 (widens entry 46): the comment-mode toggle renders only when the
+  // ADR 98 (widens entry 46): the comment-mode toggle shows only when the
   // round on screen holds at least one Commentable block ('html'/'mermaid',
   // wherever it appears -- roundHasCommentable, src/badge.mjs). Unlike
   // `pageUncommentable` above this is not page-board-specific -- an ORDINARY

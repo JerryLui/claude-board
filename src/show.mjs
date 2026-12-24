@@ -349,8 +349,8 @@ body.showing .round.round-current { position: fixed; z-index: 1; inset: var(--sh
 .round .show-cur.html-block { overflow: hidden; }
 .show-cur.html-block > .stage-wrap { height: 100%; }
 .show-cur.html-block > .stage-wrap > .html-stage { height: 100% !important; }
-.show-cur.html-block > :not(.stage-wrap), .show-cur .pin-layer, .show-cur .pull-out, .show-cur .comment-btn, .show-cur .comment-target,
-.show-cur .comment-form, .show-cur .comment-list, .show-cur > .card-details { display: none !important; }
+.show-cur.html-block > :not(.stage-wrap), .show-cur .pin-layer, .show-cur .pull-out, .show-cur .comment-btn, .show-cur .comment-marks,
+.show-cur .comment-form, .show-cur .comment-said, .show-cur .comment-list, .show-cur > .card-details { display: none !important; }
 .round .show-cur.block:not(.html-block) { padding: 20px var(--page-gutter) 28px; }
 .show-cur.bare > .card-head > .card-title { font-size: 34px; }
 .show-cur .strip-shot-title { font-size: 20px; }

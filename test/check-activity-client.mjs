@@ -14,7 +14,7 @@ import { closeLapsedAwaitedRounds } from '../src/badge.mjs';
 import { abandonOpenRounds, createBoard, handOverRounds } from '../src/board.mjs';
 import { boardVersionOf } from '../src/browser-stream.mjs';
 import { renderBoardPage } from '../src/render.mjs';
-import { parseHTML, StandInEvent } from './dom-stand-in.mjs';
+import { parseHTML, StandInEvent, StandInLocalStorage } from './dom-stand-in.mjs';
 import { check, connectStream, finish, flush, pageHarness } from './support.mjs';
 
 const { loadBoardWithEventSource, click, answerSingle, deferBlock } = await pageHarness();
@@ -367,5 +367,29 @@ for (const [held, open] of Object.entries(HELD)) {
     } finally { net.restore(); }
   });
 }
+
+await check('a full-page round opened closed with a comment kept from before comes back with it once a hand-over reopens the round: the comment in its box, and its Send carrying it', async () => {
+  const board = createBoard({ title: 'Kept page', blocks: [{ kind: 'html', html: '<p>The mock under review</p>' }], wait: true, session: GONE });
+  const storage = new StandInLocalStorage();
+  const net = tabNetwork();
+  try {
+    const before = loadBoardWithEventSource(renderBoardPage(board), { storage }).document;
+    const frame = before.querySelector('.html-stage');
+    frame.loadSrcdoc();
+    before.defaultView.dispatchEvent({ type: 'message', data: { cb: 'cb-stage', type: 'click', ref: null, whole: true }, origin: 'null', source: frame.contentWindow });
+    typeInto(pageDraft(before), 'Half a thought');
+    net.ahead(51 * MINUTE);
+    closeLapsedAwaitedRounds(board);
+    const { document, es } = loadBoardWithEventSource(renderBoardPage(board), { storage });
+    assert.equal(!!pageSend(document), false, 'setup: the page is drawn closed');
+    await reopen(net, es, board);
+    const form = pagePanel(document).querySelector('.comment-form');
+    assert.deepEqual([form.classList.contains('open'), pageDraft(document).value, form.querySelector('.comment-on').textContent], [true, 'Half a thought', 'The whole mock']);
+    form.dispatchEvent(new StandInEvent('submit'));
+    click(pageSend(document));
+    await flush(1);
+    assert.deepEqual(net.submits().map(b => b.comments.map(c => c.text)), [['Half a thought']]);
+  } finally { net.restore(); }
+});
 
 await finish('activity-client');

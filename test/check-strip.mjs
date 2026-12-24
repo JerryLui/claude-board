@@ -92,7 +92,7 @@ async function main() {
     assert.equal(text(notes[0].querySelector('.md-content')), 'The save button moved.');
   });
 
-  await check('the strip draws its controls in one bar of its own ahead of the screens: one previous, count and next, in that order, then the jump row, which holds one entry per shot in order: its thumb as a picture, else a chip with its number', async () => {
+  await check('the strip draws its controls in one bar of its own ahead of the screens: one previous, count and next, in that order, then the jump row, which holds one entry per shot in order: its thumb as a picture, else a chip with its number, and the strip\'s one Comment button last', async () => {
     const thumbs = [png(320, 4), undefined, jpeg(200)];
     const shots = thumbs.map((thumb, i) => ({ title: `Screen ${i + 1}`, ...(thumb && { thumb }), after: { kind: 'html', html: `<p style="height:900px">s${i + 1}</p>` } }));
     const posted = await postBoard(port, SECRET, { title: 'Viewer', cwd: project, blocks: [{ kind: 'strip', title: 'Pictures', shots }, QUESTION] });
@@ -102,13 +102,13 @@ async function main() {
     const bar = section.querySelector('.strip-bar');
     assert.equal(bar.parentElement, section, 'the bar is the strip\'s own child, so it can stick for the strip\'s whole height');
     assert.equal(section.children[section.children.indexOf(bar) + 1], section.querySelector('.strip-row'));
-    assert.deepEqual(bar.children, [nav, section.querySelector('.strip-jumps')]);
+    assert.deepEqual(bar.children, [nav, section.querySelector('.strip-jumps'), section.querySelector('.comment-btn')]);
     assert.deepEqual(nav.children.map(el => [el.className, el.getAttribute('data-strip-step'), el.getAttribute('aria-label')]), [
       ['strip-step', '-1', 'Previous screen'],
       ['strip-at', null, null],
       ['strip-step', '1', 'Next screen'],
     ]);
-    assert.equal(section.querySelectorAll('.strip-step').length, 2, 'one pair for the strip');
+    assert.deepEqual([section.querySelectorAll('.strip-step').length, section.querySelectorAll('.comment-btn').length], [2, 1], 'one pair and one Comment for the strip');
 
     const jumps = section.querySelector('.strip-jumps').children;
     assert.deepEqual(jumps.map(j => [j.getAttribute('data-shot'), text(j.querySelector('.strip-jump-n')), j.querySelector('img.strip-jump-thumb')?.getAttribute('src') ?? null, j.classList.contains('strip-jump-chip')]), [

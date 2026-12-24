@@ -310,6 +310,7 @@ green. The keyboard follows the markup instead, and a Tab row starts at the page
 - [Headless Chrome's scrollbars follow the Mac's Show scroll bars setting](#headless-chromes-scrollbars-follow-the-macs-show-scroll-bars-setting)
 - [A sandboxed frame below the first screen paints blank in a screenshot](#a-sandboxed-frame-below-the-first-screen-paints-blank-in-a-screenshot)
 - [A stage below the fold reports no height in headless Chrome until it is scrolled to](#a-stage-below-the-fold-reports-no-height-in-headless-chrome-until-it-is-scrolled-to)
+- [A press just after a scroll goes to what stood there before](#a-press-just-after-a-scroll-goes-to-what-stood-there-before)
 - [The stand-in has no `contains()`](#the-stand-in-has-no-contains)
 - [The pomodoro master switch navigates the tab](#the-pomodoro-master-switch-navigates-the-tab)
 
@@ -485,8 +486,9 @@ It is not: a check can set `frame.contentWindow.pageYOffset` (or an element's
 `scrollTop`) by hand and dispatch `{ type: 'scroll', target }` on the frame's
 DOCUMENT, which runs `stageAgentScript`'s own listener for real and produces the real
 message (`test/check-page-board.mjs`). Dispatching on the window instead does
-nothing: the stand-in's `dispatchEvent` walks `parentElement` only, so it has no
-capture path and no document in the ancestor chain to reach a document listener.
+nothing: the stand-in's `dispatchEvent` hands an event to the window's capture
+listeners and then walks `parentElement` only, so there is no other capture path and
+no document in the ancestor chain to reach a document listener.
 
 Dispatch on the document with an explicit `target`, matching the real listener's own
 registration (a capture-phase one on `document`) — driving the listener at its
@@ -904,6 +906,26 @@ mended, and in 2 of 1,440 loads of the same board, a strip's screen stood at 320
 stage had said its height before the board's script listened, and nothing had it say so again.
 Holding `ui-*.js` back 1.5 s (`Fetch.enable`) showed it 3 times of 3, where a loop would have needed
 hundreds of runs.
+
+### A press just after a scroll goes to what stood there before
+
+A mock's frame runs in a process of its own, and the browser decides which process a press goes to from
+the last places it was told of. Just after a scroll, or a load, those are the old ones: the press goes
+to the page, which reports it on the frame's element, and the mock hears only the release. The mock says
+a hover then too, at the release, so a hover is no proof that the press arrived. Chrome 157 headless
+(2026-12-24): a press sent straight after `scrollIntoView` was lost in every page tried, 30 by mouse and
+10 by finger; after a quiet moment (`tab.quiet()`) in none of 200 pages on an idle Mac and 2 of 360 on a
+loaded one. A reader never presses that soon. `pressMock` (`test/browser-support.mjs`) moves the mouse
+there until that very mock hears it, and then presses once: 0 lost of 220 presses with no wait at all.
+That the page hears nothing is no proof, since another mock may have stood there. Pressing again until
+something opens hides a press that did land and opened nothing.
+
+A press also lands beside its target when the mock has not fitted yet (2026-10-19, 2026-12-24). A mock
+shorter than the frame's first 320px shrinks only after `STAGE_SETTLE_MS` (`src/ui.mjs`), one below the
+window grows once it has been scrolled to, and either moves what is under it. Three equal reads 150ms
+apart do not catch it, and `clientHeight > 200` is true of the 320px too. Wait for the `style.height` of
+every mock on the page (`mocksAtHeight`), or press a mock taller than 320px once its own is set
+(`stageOrigin` in `test/browser-check-video.mjs`).
 
 ### The stand-in has no `contains()`
 
@@ -2683,13 +2705,6 @@ Traps that have bitten once. A second bite moves the entry up into the section i
   (`pierce: true`) from the stage's own target: a node whose `pseudo` is
   `-webkit-media-controls-timeline`, one per video, so the search starts at the video's own node or
   it finds a sibling's (a bare video draws a `display: none` panel with no box).
-- **A press aimed at a stage that has not fitted yet lands beside its target** (2026-10-19).
-  Chrome 155 headless: a stage shorter than the 320px placeholder shrinks only after
-  `STAGE_SETTLE_MS` (`src/ui.mjs`), and the board then reflows and clamps its scroll, so the frame
-  moved 13px after a check had read its place. A press on a 4px video timeline missed about one run
-  in three, and three equal reads 150ms apart did not catch the pending shrink. Make a pressed
-  stage taller than the placeholder (its box then only grows, at once) and wait for the frame's
-  `style.height` before reading its place (`stageOrigin` in `test/browser-check-video.mjs`).
 - **`check-install.mjs`'s time is process starts across some 60 `install.sh` runs, not one slow
   step** (2026-10-19). It ran 168s to 240s on jerry-m6 against the suite's 180s per-check deadline
   (`test/run.mjs` still estimates ~48s), so `npm run check` could report a timeout with every row
@@ -2862,13 +2877,14 @@ Traps that have bitten once. A second bite moves the entry up into the section i
   2026-11-09: 151 s in one full run, then `FAIL check-install.mjs — timed out after 180s` in
   the next, on a change touching no install code; alone it passed in 165 s. Rerun it alone
   (`node test/check-install.mjs`) before reading the timeout as a regression. First bite 2026-11-09.
-- **Headless Chrome drops a devtools click inside a full-page mock's frame shortly after load.**
-  Press and release alone opened the comment form in 2 of 10 fresh tabs; with a `mouseMoved`
-  first, 11 of 14. In every miss the stage had reported ready and sent no hover or click. Send
-  the move first (`clickAt` in `test/browser-support.mjs` does). First bite 2026-11-15.
 - **`test/dom-stand-in.mjs` resolves neither `>` nor `:has()`.** A selector with either matches
   nothing (`parseCascadeCompound` returns null), so a rule behind one has no suite row: write a
   descendant selector in a check, and hold a `:has()` rule in a browser check. First bite 2026-11-15.
+- **Mermaid empties a diagram's element as it claims it**, before it draws and long before a script that
+  comes after can read it: the source is gone from the element, `data-processed` is on it. Read the source
+  off the nodes a `MutationObserver` reports as removed (`stageMermaidPrelude`, `src/render.mjs`, keeps it in
+  `window.__cbSources`). A comment on a part around a diagram needs it, since its words are matched against the
+  stored html. 2026-12-24.
 - **A stage fixture holding `pre.mermaid` loses its inline SVG on a live board**, not in an
   archive (the board's diagram engine seems to claim the node; not confirmed). Use another element
   (`figure.diagram`) in a mock fixture. First bite 2026-11-15.

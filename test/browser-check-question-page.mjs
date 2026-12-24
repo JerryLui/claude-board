@@ -23,7 +23,7 @@ import path from 'node:path';
 import { SECRET_HEADER, sessionToken } from '../src/secret.mjs';
 import { readBoard } from '../src/store.mjs';
 import { runMain, sleep, waitFor } from './support.mjs';
-import { clickAt, guardRun, openPhone, openTab, postJson, pressKey, requireChrome, row, startScratchDaemon, withChrome } from './browser-support.mjs';
+import { clickAt, evalIn, guardRun, openPhone, openTab, postJson, pressKey, requireChrome, row, startScratchDaemon, withChrome } from './browser-support.mjs';
 
 guardRun('browser-check-question-page', { deadlineMs: 300000 });
 
@@ -60,7 +60,7 @@ const READ = `(function () {
   function under(el) { var up = []; for (var n = el; n; n = n.parentElement) up.unshift(getComputedStyle(n).backgroundColor); return up.reduce(over, [255, 255, 255]); }
   function lum(c) { var v = c.map(function (x) { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; }
   function ratio(el) { var bg = under(el), fg = over(bg, getComputedStyle(el).color), a = lum(fg), b = lum(bg); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); }
-  var texts = all('.lead-eye, .lead-part .card-title, .lead-line, .lead-points > li, .lead-count, .ask-step b, .ask-step span, .ask-tab span, .ask-full, .ask-move, .is-asked .question-prompt, .is-asked .question-explainer p, .is-asked .question-picks, .is-asked .opt-label, .is-asked .opt-desc, .is-asked .note-head label, .is-asked .btn-defer, .btn-send, .btn-discuss, .questions-left-pill, .head-round-label, .round-meta')
+  var texts = all('.lead-eye, .lead-part .card-title, .lead-line, .lead-points > li, .lead-count, .ask-step b, .ask-step span, .ask-tab span, .ask-full, .comment-btn, .ask-move, .is-asked .question-prompt, .is-asked .question-explainer p, .is-asked .question-picks, .is-asked .opt-label, .is-asked .opt-desc, .is-asked .note-head label, .is-asked .btn-defer, .btn-send, .btn-discuss, .questions-left-pill, .head-round-label, .round-meta')
     .filter(function (el) { return el.textContent.trim() && !el.disabled; });
   var q = document.querySelector('.round-current .is-asked');
   var on = document.querySelector('.round-current.asks-lead') ? null : q;
@@ -74,10 +74,11 @@ const READ = `(function () {
     head: on && box(on.querySelector('.question-head')), answer: on && box(on.querySelector('.ask-answer')), pane: pane && box(pane), picture: seen && box(seen),
     scrolls: seen && seen.scrollHeight > seen.clientHeight + 1, pictureSideways: seen && seen.scrollWidth > seen.clientWidth + 1,
     frames: pane ? [].slice.call(pane.querySelectorAll('iframe.html-stage')).map(function (f) { var r = f.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; }) : [],
+    comment: pane && all('.ask-pane .comment-btn', on).map(box), full: pane && box(pane.querySelector('.ask-full')),
     svg: !!(pane && pane.querySelector('pre.mermaid svg')),
     send: box(document.getElementById('send-btn')), bar: box(document.querySelector('.send-bar')),
     low: texts.filter(function (el) { return ratio(el) < 4.5; }).map(function (el) { return el.className + ' ' + el.textContent.trim().slice(0, 30) + ' ' + ratio(el).toFixed(2); }), texts: texts.length,
-    small: all('.lead-more > summary, .ask-step, .ask-tab, .ask-full, .ask-move, .is-asked .card-choice, .is-asked .rank-move, .is-asked .btn-defer, .btn-send, .btn-discuss').map(function (el) { var r = box(el); return [el.className, Math.round(r.w), Math.round(r.h)]; }).filter(function (t) { return t[1] < 44 || t[2] < 44; }),
+    small: all('.lead-more > summary, .ask-step, .ask-tab, .ask-full, .comment-btn, .ask-move, .is-asked .card-choice, .is-asked .rank-move, .is-asked .btn-defer, .btn-send, .btn-discuss').map(function (el) { var r = box(el); return [el.className, Math.round(r.w), Math.round(r.h)]; }).filter(function (t) { return t[1] < 44 || t[2] < 44; }),
     cut: on ? all('.question-prompt, .card-choice, .rank-list li, .note-field textarea, .ask-move', on).filter(function (el) { var r = el.getBoundingClientRect(); return r.left < -0.5 || r.right > window.innerWidth + 0.5; }).length : 0,
     slim: document.documentElement.getAttribute('data-outline'), outline: shown(document.querySelector('aside.outline')) ? box(document.querySelector('aside.outline')).w : 0,
   };
@@ -101,6 +102,7 @@ async function main() {
         : openTab(send, onEvent, url, cookie, { ...view, expr: '1' }));
       const read = async tab => { await tab.quiet(); return tab.evalPage(READ); };
       const press = async (tab, sel, n = 0) => { await tab.evalPage(`document.querySelectorAll(${JSON.stringify(sel)})[${n}].click()`); return read(tab); };
+      const clickOn = async (tab, sel) => clickAt(tab, await tab.evalPage(`(function () { var r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`));
       const keep = async (tab, name) => {
         const dir = process.env.CLAUDE_BOARD_QUESTION_KEEP;
         if (!dir) return;
@@ -128,6 +130,11 @@ async function main() {
                 assert.equal(m.pictureSideways, false, `${at}: the picture scrolls sideways`);
                 assert.ok(m.frames.every(([w, h]) => w === m.frames[0][0] && w > m.pane.w - 4 && h > 200), `${at}: a picture off screen has another size: ${JSON.stringify(m.frames)}`);
               }
+              if (step === 1) {
+                const [c] = m.comment;
+                assert.equal(m.comment.length, 1, `${at}: one Comment button`);
+                assert.ok(c.r <= m.full.x && m.full.x - c.r < 16 && c.y === m.full.y && c.h === m.full.h && c.b <= m.picture.y, `${at}: Comment is not beside Full size over the picture: ${JSON.stringify([c, m.full, m.picture])}`);
+              } else if (m.pane) assert.deepEqual(m.comment, [], `${at}: no Comment over a text`);
               if (m.pane && beside) {
                 assert.ok(m.pane.x >= m.head.r && m.pane.x >= m.answer.r && m.pane.y <= m.head.y + 2 && m.answer.y >= m.head.b, `${at}: the pane is not beside the question and its answer`);
                 assert.ok(m.scrollH <= m.win, `${at}: the page itself scrolls`);
@@ -215,7 +222,9 @@ async function main() {
         const settled = async (down, what) => { await tab.until(`${ROAD}.down === ${down}`, what); await tab.quiet(); const m = await tab.evalPage(ROAD); assert.deepEqual([m.inSight, m.pinned], [5, true], `${what}: ${JSON.stringify(m)}`); return m; };
         try {
           await read(tab);
-          await press(tab, '#comment-mode-toggle');
+          await tab.evalPage(`document.querySelector('.lead-drawing .comment-btn').scrollIntoView({ block: 'center', behavior: 'instant' })`);
+          await tab.quiet();
+          await clickOn(tab, '.lead-drawing .comment-btn');
           await tab.evalPage(`document.querySelector('.lead-part pre.mermaid').scrollIntoView({ block: 'center', behavior: 'instant' })`);
           await tab.quiet();
           const start = await tab.evalPage(ROAD);
@@ -329,12 +338,23 @@ async function main() {
         } finally { await tab.close(); }
       });
 
-      await row('in comment mode a click on a mock beside its question comments on what was clicked: the pin stands there, and the comment is listed under the mock, in the pane', async note => {
+      await row('in comment mode a click on a mock beside its question comments on what was clicked, framed under the mouse before: the pin stands there, and the comment is listed under the mock, in the pane; an option still picks', async note => {
         const tab = await open(`${origin}/b/${boardId}`, { width: 1288, height: 900, theme: 'light' });
         try {
           await press(tab, '.ask-step', 1);
-          await press(tab, '#comment-mode-toggle');
+          await clickOn(tab, '.is-asked .ask-tabs .comment-btn');
+          assert.deepEqual(await tab.evalPage(`[document.querySelector('.is-asked .comment-btn').getAttribute('aria-pressed'), document.querySelectorAll('.comment-form.open').length]`), ['true', 0]);
           const frame = await tab.evalPage(`(function () { var r = document.querySelector('.is-asked .ask-picture.is-shown iframe').getBoundingClientRect(); return [r.left, r.top]; })()`);
+          await tab.sp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: frame[0] + 80, y: frame[1] + 121 });
+          const framed = async () => {
+            for (const { targetId } of (await send('Target.getTargets')).targetInfos.filter(t => t.type === 'iframe')) {
+              const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
+              if (await evalIn(send, sessionId, `(document.querySelector('h1') || {}).textContent === 'Rows' && getComputedStyle(document.querySelector('#lede')).outlineStyle === 'solid'`)) return true;
+            }
+            return false;
+          };
+          await waitFor(framed, { what: 'the frame round the part under the mouse' });
+          await keep(tab, 'comment-hover');
           await clickAt(tab, { x: frame[0] + 80, y: frame[1] + 121 });
           await tab.until(`!!document.querySelector('.is-asked .ask-picture.is-shown .comment-form.open')`, 'the comment form');
           await tab.evalPage(`(function () { var f = document.querySelector('.is-asked .ask-picture.is-shown .comment-form'); f.querySelector('input[type=text]').value = 'Keep the atlas'; f.requestSubmit(); })()`);
@@ -346,13 +366,39 @@ async function main() {
           const item = await tab.evalPage(`(function () { var r = document.querySelector('.is-asked .ask-picture.is-shown .comment-item').getBoundingClientRect(); return [r.top, r.bottom, r.height]; })()`);
           assert.ok(item[2] > 0 && item[0] >= m.pane.y && item[1] <= m.pane.b + 1, `the comment is on screen in the pane: ${item}`);
           assert.ok(m.frames[0][1] > 300, 'and leaves the mock most of it');
+          await clickOn(tab, '.is-asked [data-choice]:nth-of-type(2)');
+          assert.deepEqual(await tab.evalPage(`[document.querySelectorAll('.is-asked .selected').length, document.querySelector('.is-asked .comment-btn').getAttribute('aria-pressed')]`), [1, 'true']);
+        } finally { await tab.close(); }
+      });
+
+      await row('Enter on the pane\'s Comment button opens the comment on the whole picture in view, the writing in its field', async () => {
+        const tab = await open(`${origin}/b/${boardId}`, { width: 1288, height: 900, theme: 'light' });
+        try {
+          await press(tab, '.ask-step', 1);
+          await press(tab, '.is-asked .ask-tab', 1);
+          await tab.evalPage(`document.querySelector('.is-asked .ask-tabs .comment-btn').focus()`);
+          await pressKey(tab, 'Enter');
+          assert.deepEqual(await tab.evalPage(`(function () { var f = document.activeElement.closest('.comment-form'); return [document.body.classList.contains('comment-mode'), !!f && f.classList.contains('open') && !!f.closest('.ask-picture.is-shown'), f && f.getAttribute('data-anchor-kind')]; })()`), [true, true, 'block']);
+        } finally { await tab.close(); }
+      });
+
+      await row('on a landing an option drawn as a diagram is picked by a click on one of its steps with Comment on, and no comment opens', async () => {
+        const { boardId: built } = await post('/api/board', { title: 'Shelves: built', fresh: true, blocks: [{ ...mock('Built', '#eeeeee'), page: 'landing' }, { ...BLOCKS[1], today: undefined, options: [BLOCKS[1].options[2], BLOCKS[1].options[0]] }] });
+        const tab = await open(`${origin}/b/${built}`, { width: 1288, height: 900, theme: 'light' });
+        try {
+          await tab.until(`!!document.querySelector('.choice-variant pre.mermaid svg .node')`, 'the diagram');
+          await clickOn(tab, '#comment-mode-toggle');
+          await tab.evalPage(`document.querySelector('.choice-variant .node').scrollIntoView({ block: 'center', behavior: 'instant' })`);
+          await tab.quiet();
+          await keep(tab, 'landing-variant');
+          await clickOn(tab, '.choice-variant .node');
+          assert.deepEqual(await tab.evalPage(`[document.body.classList.contains('comment-mode'), document.querySelector('.choice-variant').classList.contains('selected'), document.querySelectorAll('.comment-form.open').length, document.querySelectorAll('.round-current .comment-btn').length]`), [true, true, 0, 0]);
         } finally { await tab.close(); }
       });
 
       const ONE = { kind: 'question', prompt: 'Which?', widget: 'single', options: [{ label: 'This' }, { label: 'That' }] };
       const NOTE_FIELD = '.is-asked textarea[data-note-for]';
       const typed = async (tab, text) => { await clickOn(tab, NOTE_FIELD); await tab.sp('Input.insertText', { text }); };
-      const clickOn = async (tab, sel) => clickAt(tab, await tab.evalPage(`(function () { var r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`));
       for (const [width, where, sel] of [[1288, 'the bar', '#send-btn'], [1288, 'the foot', '.is-asked .ask-send'], [390, 'the bar', '#send-btn'], [390, 'the foot', '.is-asked .ask-send']]) {
         await row(`at ${width} on a round with one question, one click on Send in ${where} sends, a pick or a note alone: its button reads that it is sending, that it did not go and why with the answer kept, and that it went`, async () => {
           for (const [what, answer, want] of [

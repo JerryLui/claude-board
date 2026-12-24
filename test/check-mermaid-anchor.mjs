@@ -46,7 +46,7 @@ import { createBoard, applySubmit } from '../src/board.mjs';
 import { renderBoardPage } from '../src/render.mjs';
 import { styles } from '../src/styles.mjs';
 import { StandInEvent, Element, resolveComputedProperty } from './dom-stand-in.mjs';
-import { check, finish, flush, pageHarness } from './support.mjs';
+import { check, finish, flush, NUMBER_OFF, pageHarness } from './support.mjs';
 
 // Every load in this file is followed by `await flush(1)`: renderMermaidBlocks' own
 // async chain is one `await` deep (either `mermaidMod.run(...)` or the rejected CDN
@@ -159,10 +159,8 @@ await check('comment mode: submitting the opened form drops a numbered, non-lost
   assert.equal(pins.length, 1, `expected exactly one pin after queueing one comment, got ${pins.length}`);
   assert.equal(pins[0].classList.contains('pin-lost'), false, 'a freshly-queued comment must not render as lost');
 
-  // Position asserted, not just
-  // presence -- renderMermaidPins' formula (`hostBox.left - wrapBox.left +
-  // hostBox.width / 2`, `... + hostBox.height / 2`, src/ui.mjs) recomputed here
-  // independently from the actual clicked node and the actual pin-layer, using
+  // Position asserted, not just presence -- the node's top left corner, clear of its words,
+  // recomputed here independently from the actual clicked node and the actual pin-layer, using
   // the same real (if not pixel-real) getBoundingClientRect the stand-in gives
   // every element -- see test/dom-stand-in.mjs's own comment on that method.
   // `host` is the node ANCESTOR the click handler's own `target.closest(...)`
@@ -173,8 +171,8 @@ await check('comment mode: submitting the opened form drops a numbered, non-lost
   assert.ok(host, 'setup failure: the clicked node has no generated-id ancestor');
   const hostBox = host.getBoundingClientRect();
   const wrapBox = layer.getBoundingClientRect();
-  const expectedLeft = hostBox.left - wrapBox.left + hostBox.width / 2;
-  const expectedTop = hostBox.top - wrapBox.top + hostBox.height / 2;
+  const expectedLeft = hostBox.left - wrapBox.left - NUMBER_OFF;
+  const expectedTop = hostBox.top - wrapBox.top - NUMBER_OFF;
   assert.equal(pins[0].style.left, expectedLeft + 'px', `expected the pin's left to be computed from node A's own box, got ${JSON.stringify(pins[0].style.left)}`);
   assert.equal(pins[0].style.top, expectedTop + 'px', `expected the pin's top to be computed from node A's own box, got ${JSON.stringify(pins[0].style.top)}`);
 });
@@ -540,8 +538,8 @@ await check('a comment minted in the lens lands its pin on the INLINE diagram, p
   const inlineHost = section.querySelector(`.stage-wrap [id="${nodeDomId('A', 12)}"]`);
   const hostBox = inlineHost.getBoundingClientRect();
   const wrapBox = layer.getBoundingClientRect();
-  assert.equal(pins[0].style.left, (hostBox.left - wrapBox.left + hostBox.width / 2) + 'px');
-  assert.equal(pins[0].style.top, (hostBox.top - wrapBox.top + hostBox.height / 2) + 'px');
+  assert.equal(pins[0].style.left, (hostBox.left - wrapBox.left - NUMBER_OFF) + 'px');
+  assert.equal(pins[0].style.top, (hostBox.top - wrapBox.top - NUMBER_OFF) + 'px');
 
   // ...and the queued comment is one comment, in the one queue, carrying the
   // mermaid anchor -- not a second parallel kind minted by a second path.
@@ -711,6 +709,56 @@ await check('the click that ends a slow pan must not queue a comment on the node
   assert.equal(document.querySelectorAll('.comment-item.comment-pending').length, 0, 'and must queue nothing');
 });
 
+await check('a click beside the nodes opens the box on the whole diagram, inline and zoomed, and a pan, a node or Comment off never does', async () => {
+  const document = loadBoard(pageHtml, { mermaid: mockMermaid() });
+  await flush(1);
+  const reads = () => { const on = document.querySelector('.comment-form.open .comment-on'); return on && on.textContent; };
+  const close = () => { if (reads()) document.querySelector('.comment-form.open .comment-cancel').dispatchEvent(new StandInEvent('click')); };
+  const inline = document.querySelector('.mermaid-block pre.mermaid svg');
+  inline.dispatchEvent(new StandInEvent('click'));
+  assert.equal(reads(), null, 'Comment is off');
+  enableCommentMode(document);
+  inline.dispatchEvent(new StandInEvent('click'));
+  assert.equal(reads(), 'The whole diagram');
+  close();
+  const lens = openLens(document);
+  lens.stage.dispatchEvent(new StandInEvent('click'));
+  assert.equal(reads(), 'The whole diagram');
+  close();
+  for (const [where, node] of [['inline', inline.querySelector('g.node')], ['zoomed', lens.svg.querySelector('g.node')]]) {
+    node.dispatchEvent(new StandInEvent('click'));
+    assert.equal(reads(), 'Start', where);
+    close();
+  }
+  lens.stage.dispatchEvent(new StandInEvent('pointerdown', PRESS));
+  lens.stage.dispatchEvent(new StandInEvent('pointermove', { clientX: 260, clientY: 200, pointerId: 7 }));
+  lens.stage.dispatchEvent(new StandInEvent('pointerup', { pointerId: 7 }));
+  lens.stage.dispatchEvent(new StandInEvent('click'));
+  assert.equal(reads(), null, 'the click that ends a pan');
+  lens.svg.querySelector('g.node').dispatchEvent(Object.assign(new StandInEvent('click'), { detail: 0 }));
+  assert.equal(reads(), 'Start', 'Enter on a node after a pan');
+});
+
+await check('a pan moves the numbers with the diagram and places none anew; a zoom does', async () => {
+  const document = loadBoard(pageHtml, { mermaid: mockMermaid() });
+  await flush(1);
+  enableCommentMode(document);
+  const lens = openLens(document);
+  lens.svg.querySelector(`[id="${nodeDomId('A', 12)}"]`).dispatchEvent(new StandInEvent('click'));
+  const form = document.getElementById('comment-form-' + blockId);
+  form.querySelector('input[type=text]').value = 'x';
+  form.dispatchEvent(new StandInEvent('submit'));
+  const pin = document.querySelector('.fs-on .lens-canvas .anchor-pin');
+  let placed = 0, left = pin.style.left;
+  Object.defineProperty(pin.style, 'left', { get: () => left, set: value => { placed += 1; left = value; } });
+  lens.stage.dispatchEvent(new StandInEvent('pointerdown', PRESS));
+  for (let i = 1; i <= 20; i++) lens.stage.dispatchEvent(new StandInEvent('pointermove', { clientX: 200 + i * 5, clientY: 200, pointerId: 7 }));
+  lens.stage.dispatchEvent(new StandInEvent('pointerup', { pointerId: 7 }));
+  assert.equal(placed, 0);
+  document.dispatchEvent(Object.assign(new StandInEvent('keydown'), { key: '+', target: document.body }));
+  assert.equal(placed, 1);
+});
+
 await check('a press that only jitters is still a CLICK -- the threshold must suppress pans without swallowing the comment gesture', async () => {
   // The other direction, and the reason the fix is a threshold rather than "any
   // movement at all is a drag": a real click almost always carries a pixel or
@@ -845,9 +893,9 @@ await check('the cloned-id trap: with two nodes sharing one generated id, a lens
   const outerBox = outer.getBoundingClientRect();
   assert.notEqual(innerBox.left, outerBox.left, 'setup failure: the two duplicates must sit at distinguishable positions');
   assert.notEqual(innerBox.top, outerBox.top, 'setup failure: the two duplicates must sit at distinguishable heights');
-  assert.equal(pins[0].style.left, (innerBox.left - wrapBox.left + innerBox.width / 2) + 'px',
+  assert.equal(pins[0].style.left, (innerBox.left - wrapBox.left - NUMBER_OFF) + 'px',
     'the pin must land on the node the lens click actually landed on');
-  assert.equal(pins[0].style.top, (innerBox.top - wrapBox.top + innerBox.height / 2) + 'px',
+  assert.equal(pins[0].style.top, (innerBox.top - wrapBox.top - NUMBER_OFF) + 'px',
     'and at that node\'s own height, not the first node sharing its id');
 });
 
@@ -966,6 +1014,7 @@ function mockMermaidRedrawable() {
           + `<g class="node" id="${id('A', 12)}"><rect></rect><text class="nodeLabel">Start</text></g>`
           + `<g class="node" id="${id('B', 13)}"><rect></rect><text class="nodeLabel">End</text></g>`
           + '</svg>';
+        if (renderCount > 1) n.querySelector('g.node').getBoundingClientRect = () => ({ left: 500, top: 400, right: 580, bottom: 418, width: 80, height: 18 });
         n.setAttribute('data-processed', 'true');
       });
     },
@@ -1034,8 +1083,9 @@ await check('a comment pin placed on a diagram node still resolves to the same a
   assert.ok(pinAfter, 'the pin must still be there after the theme switch redrew the diagram');
   assert.equal(pinAfter.classList.contains('pin-lost'), false,
     'a comment pin placed before a theme switch must still resolve after it, even though the svg\'s generated id changed');
-  assert.notEqual(pinAfter, pinBefore,
-    'the pin layer must have been rebuilt fresh against the NEW svg (renderMermaidPins run again), not left as a stale reference from before the switch');
+  assert.equal(pinAfter, pinBefore, 'and it is the same button, so the focus on it outlives the redraw');
+  const over = layer.getBoundingClientRect();
+  assert.deepEqual([pinAfter.style.left, pinAfter.style.top], [500 - over.left - NUMBER_OFF + 'px', 400 - over.top - NUMBER_OFF + 'px'], 'on the node where the redraw put it');
 });
 
 await finish('mermaid-anchor');

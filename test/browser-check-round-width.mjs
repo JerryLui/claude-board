@@ -615,12 +615,14 @@ async function phoneRows({ send, onEvent, cookie, home, origin, boardUrl }) {
   await row('on a phone the same holds in comment mode with every fold and form open, a comment pending and an image pasted', onPhone(roundUrl, 'dark', async (tab, note) => {
     await drawn(tab);
     await tab.evalPage(`document.querySelector('#comment-mode-toggle').click()`);
-    await tab.evalPage(PRESS_ALL('.round-current .comment-btn, .round-current .fold-toggle, .round-current .stage-folded .stage-fold-toggle, .round-current summary'));
+    // Off and on again at each, which opens the comment on its mock.
+    await tab.evalPage(`[].forEach.call(document.querySelectorAll('.round-current .comment-btn'), function (b) { b.click(); b.click(); })`);
+    await tab.evalPage(PRESS_ALL('.round-current .fold-toggle, .round-current .stage-folded .stage-fold-toggle, .round-current summary'));
     await tab.evalPage(`(function () {
       var form = document.querySelector('.comment-form.open'), input = form.querySelector('input');
       input.value = 'Pending';
       input.dispatchEvent(new Event('input', { bubbles: true }));
-      form.querySelector('button').click();
+      form.querySelector('button[type=submit]').click();
       var canvas = document.createElement('canvas');
       canvas.toBlob(function (blob) {
         var data = new DataTransfer();
@@ -630,12 +632,14 @@ async function phoneRows({ send, onEvent, cookie, home, origin, boardUrl }) {
     })()`);
     await tab.until(`document.querySelector('.thumb-remove') && document.querySelector('.comment-delete')`, 'the thumbnail and the pending comment');
     await tab.evalPage(`document.querySelector('.card-choice').click()`);
-    await hold(tab, note, 'comment mode', ['.comment-form input', '.comment-form button', '.comment-delete', '.thumb-remove', '.notice-x']);
+    await tab.evalPage(`(function (b) { b.scrollIntoView({ block: 'start', behavior: 'instant' }); b.click(); b.click(); })(document.querySelector('.round-current .comment-btn'))`);
+    await tab.until(`document.querySelector('.comment-form.open')`, 'the box open again');
+    await hold(tab, note, 'comment mode', ['.comment-form input', '.comment-form button', '.comment-delete', '.thumb-remove']);
   }));
 
   for (const [what, opener, controls] of [
     ['a diagram', '.mermaid-block .pull-out', ['.lens-btn[data-lens="fit"]', '.fs-back', '.fs-tool[data-fs="comment"]']],
-    ['a variant', '.variant-card .pull-out', ['.fs-pick', '.fs-back', '.comment-btn']],
+    ['a variant', '.variant-card .pull-out', ['.fs-pick', '.fs-back', '.fs-tool[data-fs="comment"]']],
   ]) {
     await row(`on a phone ${what} pulled out full size keeps each of its controls at least 44px and on the screen`, onPhone(roundUrl, 'dark', async (tab, note) => {
       await tab.until(`document.querySelector(${JSON.stringify(opener)})`, 'its Pull-out');

@@ -21,7 +21,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
 import { sessionToken } from '../src/secret.mjs';
-import { runMain, waitFor } from './support.mjs';
+import { NUMBER_OFF, runMain, waitFor } from './support.mjs';
 import { clickAt, evalIn, guardRun, openPhone, openTab, postJson, pressKey, requireChrome, row, startScratchDaemon, withChrome } from './browser-support.mjs';
 
 guardRun('browser-check-full-size', { deadlineMs: 300000 });
@@ -198,6 +198,7 @@ async function main() {
               assert.deepEqual([seen.on, seen.names, seen.under, read1.under, read1.low, read1.out], [true, 0, before[1], [], [], []], what);
               assert.ok(seen.sideways <= 0 && seen.pic.y >= seen.bar.b - 1 && seen.pic.h >= view.height * 0.66 && seen.pic.w >= view.width - 262, JSON.stringify(seen));
               if (what === 'mock') assert.ok(read1.parts.length > 1, 'its parts are listed');
+              assert.equal(await tab.evalPage(`[].filter.call(document.querySelectorAll('.comment-btn, .fs-tool[data-fs="comment"]'), function (b) { return b.checkVisibility({ checkVisibilityCSS: true }); }).length`), 1, 'one Comment, in the bar');
               await press(tab, '.fs-tool[data-fs="comment"]');
               const spot = await tab.evalPage(what === 'mock'
                 ? `(function () { var r = document.querySelector('.fs-on iframe').getBoundingClientRect(); return { x: r.left + 60, y: r.top + 60 }; })()`
@@ -304,7 +305,46 @@ async function main() {
         } finally { await tab.close(); }
       });
 
-      await row('a diagram zooms and pans over the window and is as it was beside the question; a comment on one and on a mock is pinned where the click was', async () => {
+      await row('at full size with Comment on, an option\'s diagram has its nodes as Tab stops, Enter comments on one, and a double click or double tap zooms and leaves no box open', async () => {
+        const OPEN = `!!document.querySelector('.comment-form.open')`;
+        const scale = `parseInt(document.querySelector('.fs-zoom .lens-pct').textContent, 10)`;
+        const { boardId: picked } = await post({ title: 'Shelves: which flow', fresh: true, blocks: [LANDING[0], { ...BLOCKS[0], today: undefined, options: [BLOCKS[0].options[3], { label: 'Neither', block: null }] }] });
+        for (const [view, card] of [[wide], [VIEWS[0]], [wide, true]]) {
+          const tab = await open(`${origin}/b/${card ? picked : boardId}`, view);
+          try {
+            await tab.until(`!!document.querySelector('pre.mermaid svg')`, 'the diagram drawn');
+            if (card) {
+              assert.equal(await tab.evalPage(`!!document.querySelector('.choice-variant pre.mermaid svg')`), true, 'setup: an option\'s own card');
+              await press(tab, '.choice-variant .pull-out');
+              await press(tab, '[data-fs="comment"]');
+            } else {
+              await press(tab, '.is-asked .ask-tab', 3);
+              await press(tab, '.is-asked .comment-btn');
+              await press(tab, '.is-asked .ask-full');
+            }
+            assert.equal(await tab.evalPage(`document.querySelectorAll('.lens-canvas svg [tabindex="0"]').length === document.querySelectorAll('.lens-canvas svg g.node').length`), true);
+            await tab.evalPage(`document.querySelector('.lens-canvas svg g.node').focus()`);
+            await pressKey(tab, 'Enter');
+            await tab.until(OPEN, 'the box, by Enter');
+            await pressKey(tab, 'Escape');
+            await tab.until(`!(${OPEN})`, 'closed empty');
+            const at = await tab.evalPage(`(function () { var r = document.querySelector('.lens-canvas svg g.node').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+            const before = await tab.evalPage(scale);
+            for (const clickCount of [1, 2]) {
+              if (view === wide) for (const type of ['mousePressed', 'mouseReleased']) await tab.sp('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount });
+              else {
+                await tab.sp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
+                await tab.sp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+              }
+            }
+            await tab.until(`${scale} > ${before} * 1.8`, 'zoomed');
+            await tab.quiet();
+            assert.equal(await tab.evalPage(OPEN), false, `${view.width}`);
+          } finally { await tab.close(); }
+        }
+      });
+
+      await row('a diagram zooms and pans over the window and is as it was beside the question; a comment on one stands at its node\'s corner, and one on a mock where the click was', async () => {
         const tab = await open(`${origin}/b/${boardId}`, wide);
         try {
           await tab.until(`!!document.querySelector('pre.mermaid svg')`, 'the diagram drawn');
@@ -316,6 +356,7 @@ async function main() {
           await waitFor(async () => parseInt(await tab.evalPage(scale), 10) > 120, { what: 'the wheel zooms' });
           await press(tab, '.fs-zoom [data-lens="fit"]');
           const node = `(function () { var r = [].slice.call(document.querySelectorAll('.fs-on .lens-canvas svg g.node')).filter(function (g) { return g.textContent.trim() === 'Shelf'; })[0].getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`;
+          const corner = `(function () { var r = [].slice.call(document.querySelectorAll('.fs-on .lens-canvas svg g.node')).filter(function (g) { return g.textContent.trim() === 'Shelf'; })[0].getBoundingClientRect(); return { x: r.left, y: r.top }; })()`;
           await press(tab, '[data-fs="comment"]');
           const spot = await tab.evalPage(node);
           await clickAt(tab, spot);
@@ -324,8 +365,8 @@ async function main() {
           await say('Which shelf?');
           const pinAt = sel => tab.until(`(function () { var p = document.querySelector(${JSON.stringify(sel)}); var r = p && p.getBoundingClientRect(); return r && r.width ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; })()`, 'the pin');
           const pin = await pinAt('.fs-on .lens-stage .anchor-pin');
-          const now = await tab.evalPage(node);
-          assert.ok(Math.abs(pin.x - now.x) < 4 && Math.abs(pin.y - now.y) < 4, `${JSON.stringify(pin)} on ${JSON.stringify(now)}`);
+          const now = await tab.evalPage(corner);
+          assert.ok(Math.abs(pin.x + NUMBER_OFF - now.x) < 4 && Math.abs(pin.y + NUMBER_OFF - now.y) < 4, `${JSON.stringify(pin)} on ${JSON.stringify(now)}`);
           await keep(tab, 'comment-diagram');
 
           await press(tab, '.fs-names button', 0);

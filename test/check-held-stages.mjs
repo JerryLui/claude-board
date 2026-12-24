@@ -39,7 +39,7 @@ import { styles } from '../src/styles.mjs';
 import { StandInEvent, parseHTML, resolveComputedProperty, withFrameClock } from './dom-stand-in.mjs';
 import {
   boardDataOf, check, connectStream, openSseClient, pageHarness, postBoard, rawRequest, renderedMarkup, runMain,
-  secretFetch, secretHome, waitFor, writeHeaders,
+  secretFetch, secretHome, waitFor, writeHeaders, numberOn,
 } from './support.mjs';
 
 const { home, secret: SECRET } = secretHome('claude-board-held-stages-', { secret: 'd'.repeat(64) });
@@ -703,7 +703,7 @@ async function main() {
     assert.equal(firstPins.length, 1, 'the sent comment has its pin on the filled stage');
     assert.equal(firstPins[0].classList.contains('pin-lost'), false, 'resolved, not lost');
     const firstBox = firstFrame.contentDocument.querySelector('button').getBoundingClientRect();
-    assert.equal(`${firstPins[0].style.left},${firstPins[0].style.top}`, `${firstBox.left}px,${firstBox.top}px`, 'on the element it names');
+    assert.equal(`${firstPins[0].style.left},${firstPins[0].style.top}`, `${numberOn(firstBox).left}px,${numberOn(firstBox).top}px`, 'on the element it names');
 
     // A comment: a click in round two's filled stage opens its form, and queuing it pins the element.
     flip(document, 1);
@@ -718,7 +718,7 @@ async function main() {
     form.dispatchEvent(new StandInEvent('submit'));
     const pins = secondFrame.closest('.html-block').querySelector('.pin-layer').querySelectorAll('.anchor-pin');
     assert.equal(pins.length, 1, 'the queued comment has its pin');
-    assert.equal(`${pins[0].style.left},${pins[0].style.top}`, `${button.getBoundingClientRect().left}px,${button.getBoundingClientRect().top}px`, 'on the element clicked');
+    assert.equal(`${pins[0].style.left},${pins[0].style.top}`, `${numberOn(button.getBoundingClientRect()).left}px,${numberOn(button.getBoundingClientRect()).top}px`, 'on the element clicked');
 
     // The Pull-out opens the stage the fill brought, where it stands.
     click(secondFrame.closest('.html-block').querySelector('.pull-out'));

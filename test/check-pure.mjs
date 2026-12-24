@@ -36,6 +36,8 @@ import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { ui } from '../src/ui.mjs';
 import { styles, palettes, faviconLink } from '../src/styles.mjs';
+import { kitFile, kitFileStyle, kitStyle } from '../src/kit.mjs';
+import { EXPORT_CSS } from '../src/round-export.mjs';
 import { indexScript, renderIndexPage } from '../src/indexpage.mjs';
 import { boardsLines, folderName, renderBoardsList } from '../src/boards-list.mjs';
 import { TOMATO_ICON, REST_ICON } from '../src/pomodoro-widget.mjs';
@@ -54,7 +56,7 @@ import {
   parseMermaidDomId, mermaidRefResolves, resolveMermaidAnchor, MERMAID_NODE_SELECTOR,
   findPendingCommentForAnchor, removePendingComment,
 } from '../src/anchor.mjs';
-import { parseHTML, StandInEvent, resolveComputedProperty } from './dom-stand-in.mjs';
+import { parseHTML, StandInEvent, resolveComputedProperty, openWholeComment, pressByKeyboard } from './dom-stand-in.mjs';
 
 import { check, checkAsync, finish, flush, renderedMarkup, repoRoot, sleep } from './support.mjs';
 
@@ -755,7 +757,7 @@ check('composeHint: every block-kind noun, and an unknown kind degrades to "bloc
 const COMMENT_PATHS = [...COMMENT_ICON.matchAll(/<path d="([^"]+)"/g)].map(m => m[1]);
 assert.equal(COMMENT_PATHS.length, 1, 'setup sanity: COMMENT_ICON is a single <path>');
 
-check('the comment-mode toggle wears the exact same glyph as the whole-block comment button -- COMMENT_ICON\'s own path data, not a second, re-drawn copy', () => {
+check('the comment-mode toggle wears the exact same glyph as a mock\'s own Comment button -- COMMENT_ICON\'s own path data, not a second, re-drawn copy', () => {
   // Two blocks, neither a page board, so both controls exist on the same
   // page: an html block earns a .comment-btn (ADR.md entry 28), and the
   // second block is what keeps this from being inferred as a page board
@@ -777,10 +779,10 @@ check('the comment-mode toggle wears the exact same glyph as the whole-block com
   const commentBtn = document.querySelector('.comment-btn');
   assert.ok(commentBtn, 'setup failure: no .comment-btn rendered for the html block');
   const btnPaths = [...commentBtn.querySelectorAll('path')].map(p => p.getAttribute('d'));
-  assert.deepEqual(btnPaths, COMMENT_PATHS, 'setup sanity: the whole-block comment button must also use COMMENT_ICON');
+  assert.deepEqual(btnPaths, COMMENT_PATHS, 'setup sanity: the mock\'s own Comment button must also use COMMENT_ICON');
 
   assert.deepEqual(togglePaths, btnPaths,
-    'the toggle and the whole-block comment button must share the exact same glyph -- one source (COMMENT_ICON), not two spellings of "comment"');
+    'the toggle and the mock\'s own Comment button must share the exact same glyph -- one source (COMMENT_ICON), not two spellings of "comment"');
 });
 
 check('ADR.md entry 42: no #round-badge/.round-badge element renders anywhere, on an ordinary board or a page board, and the header names the round only in its phone state line and in the corner menu of a page its post named', () => {
@@ -1807,7 +1809,7 @@ check('resolveComment: a dom anchor rooted at an html block\'s own SECTION (a cl
   const blockId = board.blocks[0].id;
   const sectionHtml = renderBlock(board.blocks[0], board, new Map(), false);
   const sectionRoot = parseHtmlTree(sectionHtml).children[0];
-  // block-kicker(1), stage-wrap(2){iframe, pin-layer}, comment-target(3)... --
+  // block-kicker(1), stage-wrap(2){iframe, pin-layer}, comment-form(3)... --
   // "2" addresses .stage-wrap itself (el === root of the click, i.e. the
   // wrapper div, carrying no visible text of its own since an iframe's
   // sandboxed content never contributes to the OUTER document's textContent).
@@ -2432,7 +2434,7 @@ check("from a 1440px window a round's cards sit in one centred 1100px column and
     'setup: the fixture renders every kind of markdown prose');
   const prose = [...markdown.map(el => [`markdown ${el.tagName.toLowerCase()}`, el]),
     ...['.question-prompt', '.card-choice', '.variant-label', '.opt-label', '.opt-desc', '.note-field', '.answer-textarea',
-      '.rank-list', '.comment-list', '.comment-form'].flatMap(sel => each(sel).map(el => [sel, el]))];
+      '.rank-list', '.comment-list'].flatMap(sel => each(sel).map(el => [sel, el]))];
   const OLD_LINE = 'calc(1120px - 4 * 24px - 2px)';
   for (const [label, sheet, want] of [['1920px', wide, 'none'], ['1280px', narrow, OLD_LINE]]) {
     const off = prose.filter(([, el]) => maxWidth(el, sheet) !== want).map(([name, el]) => `${name} (${maxWidth(el, sheet) || 'unset'})`);
@@ -2937,14 +2939,14 @@ check('a history round\'s comment form is disabled on both commentable kinds, me
   const commentForms = [...historySection.matchAll(/<form class="comment-form"[\s\S]*?<\/form>/g)];
   assert.equal(commentForms.length, 2, 'both blocks in the sent round must carry a comment form');
   for (const [form] of commentForms) {
-    assert.ok(/<input type="text" placeholder="Add a comment" disabled>/.test(form), `comment input must be disabled in a history round:\n${form}`);
+    assert.ok(/<input type="text" placeholder="Write your comment" aria-label="Your comment" disabled>/.test(form), `comment input must be disabled in a history round:\n${form}`);
     assert.ok(/<button type="submit" disabled>Add<\/button>/.test(form), `comment submit must be disabled in a history round:\n${form}`);
   }
 
   // and the still-open round's comment forms stay fully live
   const openSection = html.slice(html.indexOf('<section class="round round-open'));
-  assert.ok(/<input type="text" placeholder="Add a comment">/.test(openSection));
-  assert.ok(!/placeholder="Add a comment" disabled/.test(openSection));
+  assert.ok(/<input type="text" placeholder="Write your comment" aria-label="Your comment">/.test(openSection));
+  assert.ok(!/placeholder="Write your comment" aria-label="Your comment" disabled/.test(openSection));
 });
 
 check('renderRoundSection produces byte-identical markup for a round whether called directly or through renderBoardPage', () => {
@@ -3031,7 +3033,7 @@ check('all five context kinds render into the page: markdown, code, mermaid, htm
 // a widget, `compare` is a grid around two nested blocks -- and lose the
 // whole-block comment affordance entirely: no commentButton in the kicker, and
 // (since a button-less commentArea would just be dead, unreachable markup -- an
-// "Add a comment" input and empty comment-list with no button to open them, and
+// comment input and empty comment-list with no button to open them, and
 // an empty page-scoped pin-layer nothing can ever populate, since the click
 // gesture over these two kinds is inert too) no commentArea/pageDomPinLayer
 // either. The four content kinds -- markdown, mermaid, html, code -- are
@@ -3051,7 +3053,7 @@ check('a question block renders no comment button, no comment form, no comment a
 
   assert.ok(!section.includes('comment-btn'), 'a question block must render no .comment-btn at all');
   assert.ok(!section.includes(`comment-form-${qId}`), 'a question block must render no comment-form for its own id');
-  assert.ok(!section.includes(`comment-target-${qId}`), 'a question block must render no comment-target for its own id');
+  assert.ok(!section.includes(`comment-on-${qId}`), 'a question block must render no comment box for its own id');
   assert.ok(!section.includes(`comment-list-${qId}`), 'a question block must render no comment-list for its own id');
   // Every content kind's own top-level section still carries a direct-child
   // .pin-layer (pageDomPinLayer) -- a question's wrapper carries none, since
@@ -3074,7 +3076,7 @@ check('a compare block renders no comment button, no comment form, no comment ar
   const wrapperOpen = /<section class="block compare-block"[^>]*>\s*<div class="compare-grid">/.exec(markup);
   assert.ok(wrapperOpen, 'an untitled compare wrapper opens straight onto its grid: no head, so no comment button');
   assert.ok(!markup.includes(`comment-form-${compareId}`), 'a compare block must render no comment-form for its own id');
-  assert.ok(!markup.includes(`comment-target-${compareId}`), 'a compare block must render no comment-target for its own id');
+  assert.ok(!markup.includes(`comment-on-${compareId}`), 'a compare block must render no comment box for its own id');
   assert.ok(!markup.includes(`comment-list-${compareId}`), 'a compare block must render no comment-list for its own id');
   // No direct-child pin-layer between the wrapper's own opening and its grid --
   // the only place a page-scoped pin-layer belonging to the OUTER section
@@ -3098,15 +3100,15 @@ check('ADR.md entry 28: mermaid and html keep their comment button, form and pin
   const markup = renderedMarkup(renderBoardPage(board));
 
   for (const id of [mermaidId, htmlId]) {
-    assert.ok(markup.includes(`data-block-id="${id}" data-anchor-kind="block"`), `expected a whole-block comment button for ${id}`);
+    assert.ok(markup.includes(`class="comment-btn" data-block-id="${id}"`), `expected a comment button for ${id}`);
     assert.ok(markup.includes(`<form class="comment-form" id="comment-form-${id}"`), `expected a comment-form for ${id}`);
-    assert.ok(markup.includes(`id="comment-target-${id}"`), `expected a comment-target for ${id}`);
+    assert.ok(markup.includes(`id="comment-on-${id}"`), `expected a comment box for ${id}`);
     assert.ok(markup.includes(`id="comment-list-${id}"`), `expected a comment-list for ${id}`);
   }
   for (const id of [mdId, codeId]) {
-    assert.ok(!markup.includes(`data-block-id="${id}" data-anchor-kind="block"`), `a markdown/code block must render no comment button (${id})`);
+    assert.ok(!markup.includes(`class="comment-btn" data-block-id="${id}"`), `a markdown/code block must render no comment button (${id})`);
     assert.ok(!markup.includes(`comment-form-${id}`), `a markdown/code block must render no comment form (${id})`);
-    assert.ok(!markup.includes(`comment-target-${id}`), `a markdown/code block must render no comment target (${id})`);
+    assert.ok(!markup.includes(`comment-on-${id}`), `a markdown/code block must render no comment target (${id})`);
     assert.ok(!markup.includes(`comment-list-${id}`), `a markdown/code block must render no comment list (${id})`);
     const section = markup.slice(markup.indexOf(`data-block-id="${id}"`));
     assert.ok(!section.slice(0, section.indexOf('</section>')).includes('class="pin-layer"'),
@@ -3114,9 +3116,9 @@ check('ADR.md entry 28: mermaid and html keep their comment button, form and pin
   }
 });
 
-check('the whole-block comment button still opens the comment form when a content block has nothing to point at -- a failed reference, and an empty stage', () => {
+check('a mock or a diagram with nothing to point at, a failed reference or an empty stage, still renders its comment button and its form', () => {
   // A reference that failed to resolve renders a .resolve-error note instead of
-  // content, but the button/form survive -- they live in the kicker/commentArea,
+  // content, but the button and the form survive: they stand in the head and the comment area,
   // outside the `block.error` branch. Checked on `mermaid` rather than `code`:
   // ADR.md entry 28 leaves a code block no button to survive with. The failure is
   // stored onto the block rather than posted, since a post naming one is refused now
@@ -3139,14 +3141,14 @@ check('the whole-block comment button still opens the comment form when a conten
   const markup = renderedMarkup(renderBoardPage(board));
 
   assert.ok(markup.includes('class="resolve-error"'), 'setup failure: the mermaid block must have failed to resolve');
-  assert.ok(markup.includes(`data-block-id="${diagramId}" data-anchor-kind="block"`), 'a mermaid block with a failed reference must still render its whole-block comment button');
+  assert.ok(markup.includes(`class="comment-btn" data-block-id="${diagramId}"`), 'a mermaid block with a failed reference must still render its comment button');
   assert.ok(markup.includes(`<form class="comment-form" id="comment-form-${diagramId}"`), 'and still render the form that button opens');
 
-  assert.ok(markup.includes(`data-block-id="${htmlId}" data-anchor-kind="block"`), 'an html block with a blank stage must still render its whole-block comment button');
+  assert.ok(markup.includes(`class="comment-btn" data-block-id="${htmlId}"`), 'an html block with a blank stage must still render its comment button');
   assert.ok(markup.includes(`<form class="comment-form" id="comment-form-${htmlId}"`), 'and still render the form that button opens');
 });
 
-check('a rendered kind nested inside a question\'s context or a compare side keeps its own comment button and form -- and a markdown one in the same slot keeps none', () => {
+check('a rendered kind nested inside a compare side or a question\'s context keeps its comment form, under a button of its own or, beside a question, under the one of the pane -- and a markdown or code one in the same slot keeps none', () => {
   const board = createBoard({
     title: 'Nested blocks are judged on their own kind',
     blocks: [
@@ -3176,12 +3178,13 @@ check('a rendered kind nested inside a question\'s context or a compare side kee
   // ADR.md entry 28 draws the rule on kind, never on position: these two are as
   // commentable nested as they would be at the top level.
   for (const id of [contextStageId, leftId]) {
-    assert.ok(markup.includes(`data-block-id="${id}" data-anchor-kind="block"`), `expected a whole-block comment button for nested block ${id}`);
     assert.ok(markup.includes(`<form class="comment-form" id="comment-form-${id}"`), `expected a comment-form for nested block ${id}`);
   }
+  assert.deepEqual(parseHTML(markup).querySelectorAll('.comment-btn').map(b => [b.getAttribute('data-block-id'), !!b.closest('.ask-tabs'), b.hasAttribute('hidden')]),
+    [[null, true, false], [leftId, false, false]], 'the pane\'s button, on its mock, and the compare side\'s own');
   // ...and these two are as inert nested as they would be at the top level.
   for (const id of [contextProseId, rightId]) {
-    assert.ok(!markup.includes(`data-block-id="${id}" data-anchor-kind="block"`), `a nested markdown/code block must render no comment button (${id})`);
+    assert.ok(!markup.includes(`class="comment-btn" data-block-id="${id}"`), `a nested markdown/code block must render no comment button (${id})`);
     assert.ok(!markup.includes(`comment-form-${id}`), `a nested markdown/code block must render no comment form (${id})`);
   }
   assert.ok(!markup.includes(`pin-layer" data-block-id="${contextProseId}"`), 'a markdown context item must render no pin layer');
@@ -3486,7 +3489,7 @@ check('a code block in a stage-carrying question\'s context renders through the 
   assert.ok(markup.includes('<span class="code-row" data-line="2">'), 'one row per source line');
   assert.ok(!markup.includes('code-line'), 'no per-line anchor spans anywhere (ADR.md entry 28)');
   assert.ok(!markup.includes(`comment-form-${codeId}`), 'a code context item carries no comment form');
-  assert.ok(!markup.includes(`data-block-id="${codeId}" data-anchor-kind="block"`), 'and no comment button');
+  assert.ok(!markup.includes(`class="comment-btn" data-block-id="${codeId}"`), 'and no comment button');
 });
 
 // --- ADR.md entry 110: a question's context is ONE panel ---------------------
@@ -3566,17 +3569,14 @@ check('AC 2: markdown and a mermaid diagram render in that same one panel, and t
   assert.ok(diagram, 'the diagram item wears .mermaid-block, which is what src/ui.mjs walks up to');
   assert.ok(diagram.querySelector('pre.mermaid'), 'and still emits the raw diagram source for the client to render');
 
-  // The comment control the kicker used to carry, now in the item's own control
-  // group. Its way into the lens is the Pull-out in the frame's corner, a row of
+  // The Comment button stands in the item's own head row. Its way into the lens is the Pull-out in the frame's corner, a row of
   // its own in test/check-stage-lens.mjs (ADR.md entry 120).
-  const tools = diagram.querySelector('.context-tools');
-  assert.ok(tools, 'the diagram carries a control group');
-  assert.ok(tools.querySelector('.comment-btn'), 'its comment control (ADR.md entry 28)');
+  assert.ok(diagram.children[0].querySelector('.comment-btn'), 'its comment control (ADR.md entry 28), over the drawing');
 
   // The markdown item beside it carries neither: the rule is drawn on kind.
   const mdItem = document.querySelectorAll('.context-item')[0];
   assert.equal(mdItem.getAttribute('data-block-kind'), 'markdown', 'setup failure: the markdown item comes first');
-  assert.equal(mdItem.querySelector('.context-tools'), null, 'a markdown item carries no control group');
+  assert.equal(mdItem.querySelector('.comment-btn'), null, 'a markdown item carries no comment control');
 });
 
 check('a mock-carrying question renders its context THE SAME WAY, full width under the prompt -- only the placement wrapper differs', () => {
@@ -4104,7 +4104,7 @@ check('every ui.mjs listener that mutates answer/comment state or submits guards
   }
   // A pick is made by an option's own press and by full size's, so it guards in the one
   // function both call.
-  for (const pick of ['selectSingle', 'toggleMulti', 'selectVariant']) assert.match(namedFunctionBody(ui, pick), /^\s*if \(readonly \|\| commentMode/);
+  for (const pick of ['selectSingle', 'toggleMulti', 'selectVariant']) assert.match(namedFunctionBody(ui, pick), /^\s*if \(readonly\b/);
   // ...and the shared submit path guards on its own account too, so a future
   // caller that forgets can't post from a read-only page.
   const submitBody = namedFunctionBody(ui, 'submitBoard');
@@ -4120,8 +4120,8 @@ check('every ui.mjs listener that mutates answer/comment state or submits guards
 check('the html-stage and mermaid element-click listeners guard on readonly too, so click-to-comment is inert in read-only mode', () => {
   const bodies = listenerBodies(ui);
   const anchorClickBodies = bodies.filter(b => /openCommentForm\(/.test(b));
-  // 4 listeners open a comment form: .comment-btn, the
-  // html-stage click, the mermaid click, and the generic comment-mode click.
+  // 4 listeners open a comment form: .comment-btn (through pressComment, which full size's
+  // Comment shares), the html-stage click, the mermaid click, and the generic comment-mode click.
   // The html-stage one now sits behind a postMessage dispatch --
   // `openCommentForm(` no longer appears literally inside an
   // `addEventListener` callback for that case, only inside the named
@@ -4130,12 +4130,16 @@ check('the html-stage and mermaid element-click listeners guard on readonly too,
   // a diagram node can now be clicked in TWO places (inline, and inside the
   // lens) and both must mint the identical anchor, so both call one named
   // `mintMermaidComment` instead of each opening a form themselves. The literal
-  // body count is therefore down to 2, and the two extracted helpers are
+  // body count is therefore down to 1, and the extracted helpers are
   // asserted below for exactly the property the inline versions used to prove.
-  assert.equal(anchorClickBodies.length, 2, 'expected exactly 2 DIRECT listeners that open a comment form: .comment-btn, the generic comment-mode click');
+  assert.equal(anchorClickBodies.length, 1, 'expected exactly 1 DIRECT listener that opens a comment form: the generic comment-mode click');
   for (const b of anchorClickBodies) {
     assert.ok(/\breadonly\b/.test(b), `a listener opens a comment form without checking readonly:\n${b}`);
   }
+
+  const pressCallers = bodies.filter(b => /pressComment\(/.test(b));
+  assert.equal(pressCallers.length, 1, `expected one listener on a mock's own Comment button, found ${pressCallers.length}`);
+  assert.ok(/\breadonly\b/.test(pressCallers[0]), 'the Comment button opens a comment form without checking readonly');
 
   const stageClickBody = namedFunctionBody(ui, 'handleStageClick');
   assert.ok(stageClickBody, 'handleStageClick not found -- the html-stage click is minted here, dispatched from the single window message listener');
@@ -6440,7 +6444,7 @@ check('choose-between-rendered-variants: an open round\'s card is a role=button 
   assert.equal(card.classList.contains('selected'), false, 'and the pick moves rather than adding one');
 });
 
-check('choose-between-rendered-variants: a click on the option\'s own comment button opens the comment form and does NOT select the card', () => {
+check('choose-between-rendered-variants: a press on the option\'s own Comment button opens the comment form and does NOT select the card', () => {
   const board = createBoard({
     title: 'variants: ready to build',
     blocks: [{
@@ -6455,7 +6459,7 @@ check('choose-between-rendered-variants: a click on the option\'s own comment bu
   const nestedBlockId = board.blocks[0].options[0].block.id;
   const commentBtn = document.querySelector('button.comment-btn[data-block-id="' + nestedBlockId + '"]');
   assert.ok(commentBtn, 'setup failure: no comment button rendered for the nested block');
-  commentBtn.dispatchEvent(new StandInEvent('click'));
+  pressByKeyboard(commentBtn);
   assert.equal(card.classList.contains('selected'), false, 'clicking the nested block\'s own comment button must not select the variant');
   const form = document.getElementById('comment-form-' + nestedBlockId);
   assert.equal(form.classList.contains('open'), true, 'the comment button\'s own gesture must still work, undisturbed by the card wrapping it');
@@ -7448,9 +7452,9 @@ check('computeBoardPatch reports a question context block, and a brand-new neste
 // disabled, a 409 reads as already sent) and a Defer survives the re-render of an
 // amend: both are driven through the real client in test/check-send-guard.mjs.
 
-// --- the "commenting on:" line is rendered on every block, so it must be hidden ---
+// --- the comment box is rendered on every block, so it must be hidden ---
 
-check('.comment-target is emitted for every commentable block, hidden until a comment is being composed and hidden again once it is queued', () => {
+check('.comment-form is emitted for every commentable block, hidden until a comment is being composed and hidden again once it is queued', () => {
   // Six COMMENTABLE blocks: ADR.md entry 28 means "every block" now names the two
   // rendered kinds, and a markdown fixture would emit none at all.
   const board = createBoard({
@@ -7458,22 +7462,21 @@ check('.comment-target is emitted for every commentable block, hidden until a co
     blocks: [1, 2, 3, 4, 5, 6].map(i => ({ kind: 'mermaid', text: `flowchart LR\n  A${i} --> B${i}` })),
   });
   const page = renderBoardPage(board);
-  const emitted = [...renderedMarkup(page).matchAll(/class="comment-target"/g)];
+  const emitted = [...renderedMarkup(page).matchAll(/class="comment-form"/g)];
   assert.equal(emitted.length, 6, 'render.mjs emits one per commentable block, unconditionally');
 
   // Through the real client and the real stylesheet: without the hiding rule, six
-  // blocks render six stray lines each claiming a comment is in progress.
+  // blocks render six open boxes.
   const document = parseHTML(page);
   // 'EventSource' declared, never passed -- QUIRKS.md "A `new Function` harness
   // inherits the host's globals".
   new Function('document', 'window', 'location', 'EventSource', ui)(document, document.defaultView, { protocol: 'http:' });
   const blockId = board.blocks[0].id;
-  const target = document.querySelector('div#comment-target-' + blockId);
-  const display = () => resolveComputedProperty(styles, target, true, 'display').trim();
-  assert.equal(display(), 'none', 'hidden while no comment is being composed');
-  document.querySelector(`.comment-btn[data-block-id="${blockId}"]`).dispatchEvent(new StandInEvent('click'));
-  assert.notEqual(display(), 'none', 'shown while its comment form is open');
   const form = document.querySelector('form#comment-form-' + blockId);
+  const display = () => resolveComputedProperty(styles, form, true, 'display').trim();
+  assert.equal(display(), 'none', 'hidden while no comment is being composed');
+  openWholeComment(document, blockId);
+  assert.notEqual(display(), 'none', 'shown while it is open');
   form.querySelector('input[type=text]').value = 'a remark on the diagram';
   form.dispatchEvent(new StandInEvent('submit'));
   assert.equal(document.querySelectorAll('.comment-item.comment-pending').length, 1, 'setup failure: the comment must have been queued');
@@ -7569,7 +7572,7 @@ function stripJsComments(src) {
 }
 
 check('every class the stylesheet rules on is a class something actually emits', () => {
-  const emitters = ['src/render.mjs', 'src/copy.mjs', 'src/ui.mjs', 'src/indexpage.mjs', 'src/boards-list.mjs', 'src/topbar.mjs', 'src/markdown.mjs', 'src/theme.mjs', 'src/pomodoro-widget.mjs', 'src/track-bar.mjs', 'src/mission-facts.mjs', 'src/front-page.mjs', 'src/flow.mjs', 'src/outline.mjs', 'src/show.mjs', 'src/full-size.mjs', 'src/question-page.mjs']
+  const emitters = ['src/render.mjs', 'src/copy.mjs', 'src/ui.mjs', 'src/indexpage.mjs', 'src/boards-list.mjs', 'src/topbar.mjs', 'src/markdown.mjs', 'src/theme.mjs', 'src/pomodoro-widget.mjs', 'src/track-bar.mjs', 'src/mission-facts.mjs', 'src/front-page.mjs', 'src/flow.mjs', 'src/outline.mjs', 'src/show.mjs', 'src/full-size.mjs', 'src/comment-box.mjs', 'src/question-page.mjs']
     .map(f => stripJsComments(readFileSync(path.join(repoRoot, f), 'utf8'))).join('\n');
   const ruled = new Set();
   for (const m of styles.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/\.([a-zA-Z][\w-]*)/g)) ruled.add(m[1]);
@@ -8102,6 +8105,25 @@ function firstLeakOutsideTokenBlocks(css) {
 check('no rule outside a token block carries a raw hex or rgba literal', () => {
   const pageLeak = firstLeakOutsideTokenBlocks(styles);
   assert.equal(pageLeak, null, `src/styles.mjs has a raw color literal outside its token blocks: ${pageLeak}`);
+});
+
+check('every variable a stylesheet uses with nothing to fall back on is one a palette, a rule, the markup or the script sets', () => {
+  // The browser drops the whole declaration otherwise, a border or a colour gone with no error.
+  const source = fs.readdirSync(path.join(repoRoot, 'src')).filter(f => f.endsWith('.mjs'))
+    .map(f => stripJsComments(readFileSync(path.join(repoRoot, 'src', f), 'utf8'))).join('\n');
+  const inline = [...source.matchAll(/style="([^"]*)"/g)].flatMap(m => [...m[1].matchAll(/(--[\w-]+):/g)]).concat([...source.matchAll(/setProperty\('(--[\w-]+)'/g)]).map(m => m[1]);
+  const styleOf = html => [...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)].map(m => m[1]).join('\n');
+  const sheets = {
+    'the page': styles, 'a round in a file': styles + EXPORT_CSS, 'a go page': kitStyle('go'), 'a landing': kitStyle('landing'),
+    'a go page in a file': kitFileStyle(kitFile, 'go', 'light'), 'a landing in a file': kitFileStyle(kitFile, 'landing', 'dark'), 'the refusal page': styleOf(renderRefusalPage()),
+  };
+  for (const [what, sheet] of Object.entries(sheets)) {
+    const css = sheet.replace(/\/\*[\s\S]*?\*\//g, '');
+    const set = new Set([...css.matchAll(/(?<![\w-])(--[\w-]+)\s*:/g)].map(m => m[1]).concat(inline));
+    const used = [...css.matchAll(/var\(\s*(--[\w-]+)\s*\)/g)].map(m => m[1]);
+    assert.ok(used.length > 3, `setup: ${what} uses variables`);
+    assert.deepEqual([...new Set(used)].filter(name => !set.has(name)), [], what);
+  }
 });
 
 check('the sandboxed stage stylesheet is exempt from the raw-literal rule, and the exemption is honest', () => {

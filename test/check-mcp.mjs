@@ -2168,7 +2168,7 @@ async function main() {
           blocks: [
             { kind: 'markdown', text: '# Notes\n\nsome context' }, // renders, but is not commentable (ADR.md entry 28)
             QUESTION,
-            { kind: 'html', html: '<div class="mock"><button>Send</button></div>' },
+            { kind: 'html', html: '<div class="mock"><button>Send</button></div><h2>Sign</h2>' },
             { kind: 'mermaid', text: 'flowchart LR\n  A[Start] --> B[End]' },
           ],
         },
@@ -2190,6 +2190,8 @@ async function main() {
           { blockId: 'm1', anchor: { kind: 'mermaid', ref: 'B' }, text: 'mermaid comment without hint' },
           // dom, lost: a ref that resolves against nothing in the html block.
           { blockId: 'h1', anchor: { kind: 'dom', ref: '9.9', hint: 'Never there' }, text: 'lost dom comment' },
+          // dom, its hint naming its section: the packet's short name stands in for the hint.
+          { blockId: 'h1', anchor: { kind: 'dom', ref: '2', hint: 'Sign in Sign' }, text: 'comment on a heading' },
         ],
       });
 
@@ -2197,7 +2199,7 @@ async function main() {
       const result = res.result;
       assert.ok(result.structuredContent, 'the packet must also be nested under structuredContent');
       assert.equal(result.structuredContent.board, boardId);
-      assert.equal(result.structuredContent.comments.length, 6);
+      assert.equal(result.structuredContent.comments.length, 7);
       assert.equal(result.structuredContent.comments[0].blockId, 'q1');
       assert.equal(result.structuredContent.comments[0].text, 'whole-block comment');
 
@@ -2211,6 +2213,8 @@ async function main() {
 
       assert.match(text, /dom:1\.1 \("Send"\).*dom comment with hint/, 'dom prefers the hint alongside its ref');
       assert.match(text, /dom:1\.1(?! \(").*dom comment without hint/, 'dom with no hint degrades to the bare ref');
+
+      assert.match(text, /dom:2 \("Sign"\).*comment on a heading/, 'the part\'s short name is what the session reads');
 
       assert.match(text, /mermaid:B \("End"\).*mermaid comment with hint/, 'mermaid must prefer the hint, like the dom case and like anchorTag in src/render.mjs');
       assert.match(text, /mermaid:B(?! \(").*mermaid comment without hint/, 'a pre-ticket-05 mermaid anchor with no hint must degrade to the bare ref, not drop the line or throw');

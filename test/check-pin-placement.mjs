@@ -16,12 +16,11 @@
 // pin anywhere on the page. The real layout model (test/dom-stand-in.mjs) is what makes "the pin lands where it
 // is named" independently checkable here, not just "a pin exists somewhere": every
 // check below recomputes the expected position the exact way src/ui.mjs's
-// renderDomPins does (`elBox.left - stageBox.left`, `elBox.top - stageBox.top`)
-// and compares it against what was actually drawn.
+// renderDomPins does (`elBox.left - stageBox.left`, `elBox.top - stageBox.top`), beside
+// its first line (numberOn), and compares it against what was actually drawn.
 //
-// U6: nextStackedOffset's per-layer counter used to live for the page's whole
-// lifetime while `layer.innerHTML = ''` cleared the pins it was counting, so a
-// lost pin's fallback position drifted further from the layer's top-left on every
+// U6: a per-layer counter used to live for the page's whole lifetime while its
+// layer was emptied of the pins it was counting, so a lost pin's fallback position drifted further from the layer's top-left on every
 // re-render -- walking off the section after enough pushes/resizes/queued
 // comments. Checked here by forcing several independent re-renders of the SAME
 // layer (via several unrelated comment submissions elsewhere on the page, each of
@@ -31,9 +30,10 @@
 
 import assert from 'node:assert/strict';
 import { createBoard, addRound, applySubmit } from '../src/board.mjs';
+import { standPins } from '../src/pins.mjs';
 import { renderBoardPage } from '../src/render.mjs';
-import { StandInEvent } from './dom-stand-in.mjs';
-import { check, finish, pageHarness } from './support.mjs';
+import { StandInEvent, openWholeComment } from './dom-stand-in.mjs';
+import { check, finish, numberOn, pageHarness } from './support.mjs';
 
 const { loadBoard, enableCommentMode, directChildPinLayer } = await pageHarness();
 
@@ -104,8 +104,7 @@ check('C4, re-pointed: a mermaid block NESTED inside a compare side is genuinely
 
   const elBox = content.getBoundingClientRect();
   const sectionBox = nestedSection.getBoundingClientRect();
-  const expectedLeft = elBox.left - sectionBox.left;
-  const expectedTop = elBox.top - sectionBox.top;
+  const { left: expectedLeft, top: expectedTop } = numberOn({ left: elBox.left - sectionBox.left, top: elBox.top - sectionBox.top, height: elBox.height });
   assert.equal(pins[0].style.left, expectedLeft + 'px', `expected the pin positioned at the nested content itself (${expectedLeft}px), got ${JSON.stringify(pins[0].style.left)}`);
   assert.equal(pins[0].style.top, expectedTop + 'px', `expected the pin positioned at the nested content itself (${expectedTop}px), got ${JSON.stringify(pins[0].style.top)}`);
 
@@ -158,13 +157,14 @@ check('C4: a mermaid block that failed to resolve is still anchorable -- clickin
 
   const elBox = errorNote.getBoundingClientRect();
   const sectionBox = section.getBoundingClientRect();
-  assert.equal(pins[0].style.left, (elBox.left - sectionBox.left) + 'px');
-  assert.equal(pins[0].style.top, (elBox.top - sectionBox.top) + 'px');
+  const at = numberOn({ left: elBox.left - sectionBox.left, top: elBox.top - sectionBox.top, height: elBox.height });
+  assert.equal(pins[0].style.left, at.left + 'px');
+  assert.equal(pins[0].style.top, at.top + 'px');
 });
 
 // --- U6: the stacked offset must not drift across repeated re-renders -----------
 
-check('U6: a lost pin\'s fallback stacked position stays put across repeated re-renders of its layer, never walking outward (ablation: dropping resetStackedOffset next to layer.innerHTML = \'\' makes this fail after the second re-render)', () => {
+check('U6: a lost pin\'s fallback stacked position stays put across repeated re-renders of its layer, never walking outward (ablation: a corner that moves on with each pass makes this fail after the second re-render)', () => {
   const board = createBoard({
     title: 'stacked offset must not drift',
     blocks: [{ kind: 'mermaid', text: 'flowchart TD\n  A[Stale] --> B[Gone]' }],
@@ -207,16 +207,67 @@ check('U6: a lost pin\'s fallback stacked position stays put across repeated re-
   // own diagram rather than clicks on three list items of a markdown block. A
   // whole-block comment is deliberately additive (several may share one block),
   // and each submission calls refreshPins(document) exactly the same way.
-  const openSection = document.querySelector(`[data-block-id="${openBlockId}"]`);
-  const openCommentBtn = openSection.querySelector('.comment-btn');
-  assert.ok(openCommentBtn, 'setup failure: the open round\'s diagram has no comment button to submit through');
-
   for (let i = 0; i < 3; i++) {
-    clickAndSubmit(document, openCommentBtn, openBlockId, 'comment #' + i);
+    openWholeComment(document, openBlockId);
+    const form = document.getElementById('comment-form-' + openBlockId);
+    form.querySelector('input[type=text]').value = 'comment #' + i;
+    form.dispatchEvent(new StandInEvent('submit'));
+    assert.equal(document.querySelectorAll('.comment-pending').length, i + 1, 'setup failure: the comment was not queued');
     const now = lostPinPosition();
-    assert.equal(now.left, baseline.left, `after re-render #${i + 1}, the lost pin's fallback left drifted from ${baseline.left} to ${now.left} -- the stacked-offset counter was not reset with its layer`);
-    assert.equal(now.top, baseline.top, `after re-render #${i + 1}, the lost pin's fallback top drifted from ${baseline.top} to ${now.top} -- the stacked-offset counter was not reset with its layer`);
+    assert.equal(now.left, baseline.left, `after re-render #${i + 1}, the lost pin's fallback left drifted from ${baseline.left} to ${now.left} across passes`);
+    assert.equal(now.top, baseline.top, `after re-render #${i + 1}, the lost pin's fallback top drifted from ${baseline.top} to ${now.top} across passes`);
   }
+});
+
+check('the numbers of a diagram\'s nodes stand up and to the left of the node\'s corner, inside their mock, clear of one another and of the control in its corner, and one whose part is out of view stands nowhere', () => {
+  const at = (left, top, width = 20) => ({ left, top, width });
+  const room = { width: 400, height: 300 };
+  const corner = { left: 360, top: 4, right: 396, bottom: 40 };
+  const rows = [
+    ['apart: each on its own part', [at(50, 60), at(200, 90)], [[41, 51], [191, 81]]],
+    ['two on one part: side by side', [at(50, 60), at(50, 60), at(50, 60)], [[41, 51], [65, 51], [89, 51]]],
+    ['two parts with corners close together', [at(50, 60), at(56, 66)], [[41, 51], [65, 57]]],
+    ['a wide number takes its own room', [at(50, 60, 33), at(50, 60)], [[34.5, 51], [65, 51]]],
+    ['the third fills no gap it does not fit', [at(50, 60), at(90, 60), at(50, 60)], [[41, 51], [81, 51], [105, 51]]],
+    ['at the right edge the next goes to the left', [at(388, 200), at(388, 200)], [[379, 191], [355, 191]]],
+    ['a part at the mock\'s corner: whole inside it', [at(0, 0), at(400, 300)], [[12, 12], [388, 288]]],
+    ['one with no place: in the corner, beside another there', [{ left: null, top: null, width: 20 }, at(0, 0)], [[12, 12], [36, 12]]],
+    ['under the corner\'s control: beside it', [at(378, 20)], [[346, 12]], [corner]],
+    ['scrolled out over, under and beside', [at(50, -11), at(50, 311), at(-11, 50), at(411, 50)], [null, null, null, null]],
+    ['a place no mock has', [at(9e9, 9e9), at(-9e9, 0)], [null, null]],
+  ];
+  for (const [what, pins, spots, taken = []] of rows) {
+    assert.deepEqual(standPins(pins, room, taken).map(s => s && [s.left, s.top]), spots, what);
+  }
+  assert.deepEqual(standPins([at(-30, 5), at(-30, 5)], null, []).map(s => [s.left, s.top]), [[-39, -4], [-15, -4]], 'in a layer with no size yet, where it is said to be');
+  const crowd = standPins(Array.from({ length: 60 }, () => at(20, 20)), { width: 120, height: 400 }, []);
+  crowd.forEach((a, i) => crowd.slice(i + 1).forEach(b => assert.ok(Math.abs(a.left - b.left) > 21 || Math.abs(a.top - b.top) > 21, `${JSON.stringify([a, b])} in a crowd`)));
+});
+
+check('any other number stands left of its part, level with the first line, two on one part side by side there, and after its words where the mock has no room before them', () => {
+  const at = (left, top, tall, width = 20) => ({ left, top, tall, width });
+  const said = (left, right, n) => Array.from({ length: n }, () => ({ ...at(left - 6, 60, 20), words: { left, right } }));
+  const room = { width: 400, height: 300 };
+  const rows = [
+    ['a row of a list: at its middle', [at(80, 60, 20)], [[70, 70]]],
+    ['a tall section: at its first line', [at(80, 60, 900)], [[70, 71]]],
+    ['a wide number clears it too', [at(80, 60, 20, 33)], [[63.5, 70]]],
+    ['two on one row: side by side', [at(80, 60, 20), at(80, 60, 20)], [[46, 70], [70, 70]]],
+    ['two parts that start close together', [at(80, 60, 20), at(82, 60, 20)], [[70, 70], [46, 70]]],
+    ['two up to the words', said(46, 150, 2), [[12, 70], [36, 70]]],
+    ['a part in another, with room before them for one: the second after the words', [{ ...at(24, 58, 24), words: { left: 24, right: 120 } }, { ...at(24, 60, 20), words: { left: 24, right: 120 } }], [[14, 69], [138, 70]]],
+    ['no room for three: after the words', said(46, 150, 3), [[168, 70], [192, 70], [216, 70]]],
+    ['nor there: over the part, inside the mock', said(46, 390, 3), [[12, 70], [36, 70], [60, 70]]],
+    ['a part at the mock\'s left edge: after its words', said(6, 90, 1), [[108, 70]]],
+    ['and one with no words: whole inside the mock', [at(0, 60, 20)], [[12, 70]]],
+    ['the first line scrolled out at the top and the foot, the last pixels still in view', [at(80, -15, 20), at(80, 291, 20)], [null, null]],
+  ];
+  for (const [what, pins, spots] of rows) assert.deepEqual(standPins(pins, room, []).map(s => s && [s.left, s.top]), spots, what);
+});
+
+check('two numbers said to stand further out than a step can be told apart both get a spot', () => {
+  const far = { left: 1e17, top: 0, tall: 20, width: 20 };
+  assert.equal(standPins([far, far], null, []).filter(Boolean).length, 2);
 });
 
 finish('pin-placement');

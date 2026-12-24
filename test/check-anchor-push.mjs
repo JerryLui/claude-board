@@ -26,7 +26,7 @@ import { renderBoardPage } from '../src/render.mjs';
 // in this file is byte-for-byte what a real daemon broadcasts.
 import { buildRoundPushPayload, buildSubmittedPushPayload } from '../src/server.mjs';
 import { StandInEvent } from './dom-stand-in.mjs';
-import { check, finish, pageHarness } from './support.mjs';
+import { check, finish, numberOn, pageHarness } from './support.mjs';
 
 const { loadBoard, loadBoardWithEventSource, enableCommentMode } = await pageHarness();
 
@@ -294,8 +294,7 @@ check('a round that just went sent, pushed over SSE (\'submitted\'), positions a
   assert.ok(note, 'setup failure: no .resolve-error note in the swapped-in (second-tab) section');
   const noteBox = note.getBoundingClientRect();
   const sectionBox = section.getBoundingClientRect();
-  const expectedLeft = noteBox.left - sectionBox.left;
-  const expectedTop = noteBox.top - sectionBox.top;
+  const { left: expectedLeft, top: expectedTop } = numberOn({ left: noteBox.left - sectionBox.left, top: noteBox.top - sectionBox.top, height: noteBox.height });
   assert.equal(pins[0].style.left, expectedLeft + 'px', `expected the pin positioned at the ATTACHED .resolve-error note (${expectedLeft}px), got ${JSON.stringify(pins[0].style.left)} -- computed while wireRoot(replacement) still had the section detached under a bare wrapper div`);
   assert.equal(pins[0].style.top, expectedTop + 'px', `expected the pin positioned at the ATTACHED .resolve-error note (${expectedTop}px), got ${JSON.stringify(pins[0].style.top)} -- computed while wireRoot(replacement) still had the section detached under a bare wrapper div`);
 });

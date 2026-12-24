@@ -57,7 +57,7 @@ import { closeLapsedAwaitedRounds } from '../src/badge.mjs';
 // The daemon's own push builder, as test/check-amend-integrity.mjs imports it: an
 // amend payload rebuilt here would assert a local copy of the rule.
 import { buildRoundPushPayload } from '../src/server.mjs';
-import { StandInEvent } from './dom-stand-in.mjs';
+import { StandInEvent, openWholeComment } from './dom-stand-in.mjs';
 import { rowsLanding } from './fixtures/kit-pages.mjs';
 import { check, checkAsync, finish, flush, pageHarness } from './support.mjs';
 
@@ -311,7 +311,7 @@ check('Discuss posts exactly the body Send posts for the same filled-in board, q
   function fillAndPress(buttonId, protocol = 'http:') {
     const document = loadBoard(html, { protocol });
     answerSingle(openBlocks(document)[0], 'Yes');
-    document.querySelector(`.comment-btn[data-block-id="${htmlId}"]`).dispatchEvent(new StandInEvent('click'));
+    if (protocol === 'http:') openWholeComment(document, htmlId);
     const form = document.getElementById('comment-form-' + htmlId);
     if (form) {
       form.querySelector('input[type=text]').value = 'a queued remark';
@@ -701,10 +701,12 @@ check('a Send stopped by a comment never added to a landing\'s picture opens the
     const form = row.querySelector(`${holds} .comment-form`);
     form.querySelector('input[type=text]').value = 'darker';
     row.querySelectorAll('.strip-jump')[1 - screen].dispatchEvent(new StandInEvent('click', { bubbles: true }));
+    const scrolls = [];
+    document.defaultView.scrollTo = to => scrolls.push(to);
     const calls = withFetchCapture(() => document.getElementById('send-btn').dispatchEvent(new StandInEvent('click')));
     const shut = [];
     for (let up = form.parentElement; up; up = up.parentElement) if (up.tagName === 'DETAILS' && !up.open) shut.push(up.className);
-    assert.deepEqual([calls.length, shut, row.querySelector('.strip-shot-current').getAttribute('data-shot'), form.scrollIntoViewCallCount], [0, [], String(screen + 1), 1], holds);
+    assert.deepEqual([calls.length, shut, row.querySelector('.strip-shot-current').getAttribute('data-shot'), scrolls.length], [0, [], String(screen + 1), 1], holds);
   }
 });
 
@@ -730,7 +732,7 @@ check('an armed Send does not carry across a page flip: Send on the arriving pag
 
 /** Queue a whole-block comment on `blockId` through its real comment button and form. */
 function queueBlockComment(document, blockId, text) {
-  document.querySelector(`button.comment-btn[data-block-id="${blockId}"]`).dispatchEvent(new StandInEvent('click'));
+  openWholeComment(document, blockId);
   const form = document.getElementById('comment-form-' + blockId);
   assert.ok(form && form.classList.contains('open'), 'setup failure: the comment button did not open its form');
   form.querySelector('input[type=text]').value = text;
@@ -972,7 +974,7 @@ function loadAnsweredWithOpenBox(blocks = [singleSpec(), mockSpec('<button>Buy</
   const board = createBoard({ title: 'Draft on Send', blocks });
   const document = loadBoard(renderBoardPage(board));
   const mockId = board.blocks.find(b => b.kind === 'html').id;
-  document.querySelector(`button.comment-btn[data-block-id="${mockId}"]`).dispatchEvent(new StandInEvent('click'));
+  openWholeComment(document, mockId);
   const form = document.getElementById('comment-form-' + mockId);
   assert.ok(form && form.classList.contains('open'), 'setup failure: the comment button did not open its form');
   return { board, document, form, input: form.querySelector('input[type=text]') };
@@ -993,13 +995,15 @@ for (const [what, fill, label] of [
       answerSingle(openBlocks(document)[0], 'Yes');
       await fill(input);
       const sendBtn = document.getElementById('send-btn');
+      const scrolls = [];
+      document.defaultView.scrollTo = to => scrolls.push(to);
 
       const first = withFetchCapture(() => press(sendBtn));
       assert.equal(first.length, 0, 'a Send that would empty the comment box must ask first');
       assert.equal(sendBtn.textContent, label);
       assert.equal(sendBtn.classList.contains('warn'), true);
       assert.equal(document.getElementById('send-status').textContent, 'jumped to the comment not added');
-      assert.equal(form.scrollIntoViewCallCount, 1, 'the comment box must be brought on screen');
+      assert.equal(scrolls.length, 1, 'the page must go to what the comment is on');
       assert.equal(input.value, what === 'typed text' ? 'typed, never added' : '', 'asking keeps the typed text');
       assert.equal(form.querySelectorAll('.thumb-row img').length, what === 'a pasted image' ? 1 : 0, 'asking keeps the pasted image');
 
@@ -1109,7 +1113,7 @@ await checkAsync('a comment box holding text on another open round does not hold
   const document = loadBoard(renderBoardPage(board));
   const { flip, block, press } = pageControls(document);
   flip(1);
-  document.querySelector(`button.comment-btn[data-block-id="${mockId}"]`).dispatchEvent(new StandInEvent('click'));
+  openWholeComment(document, mockId);
   document.getElementById('comment-form-' + mockId).querySelector('input[type=text]').value = 'typed on round 1';
   flip(round2);
   answerSingle(block(q2), 'Yes');

@@ -144,6 +144,141 @@ export function videoTimeSuffix(second) {
   return ' at ' + (h ? h + ':' + two(m) : String(m)) + ':' + two(sec);
 }
 
+/** Where the element at `steps` stands among a stage's headings, whose own step chains
+ * `headings` holds in document order: `heading`, the index of the last one that opens before
+ * it, and `holds`, the index of the first one in it or the element itself, each -1 for none.
+ * The stage asks it of its live headings (src/render.mjs) and the board of its stored ones
+ * (src/stage-marks.mjs). Embedded via `.toString()`, so it names nothing outside itself. */
+export function sectionAt(steps, headings) {
+  var at = { heading: -1, holds: -1 };
+  for (var i = 0; i < headings.length; i++) {
+    var to = headings[i], n = 0;
+    while (n < steps.length && n < to.length && steps[n] === to[n]) n++;
+    if (n === steps.length) { at.holds = i; return at; }
+    if (n < to.length && to[n] > steps[n]) return at;
+    at.heading = i;
+  }
+  return at;
+}
+
+/** For each of a stage's `live` headings the index of the one of `stored` it is, or -1, both
+ * lists of words in document order: the longest run of the same words in the same order, so a
+ * heading the stage's script adds, or takes away, leaves the rest their own. Embedded via
+ * `.toString()`. */
+export function pairHeadings(live, stored) {
+  var pairs = live.map(function () { return -1; });
+  var from = 0, end = live.length, last = stored.length;
+  while (from < end && from < last && live[from] === stored[from]) { pairs[from] = from; from++; }
+  while (end > from && last > from && live[end - 1] === stored[last - 1]) pairs[--end] = --last;
+  var tall = end - from, wide = last - from;
+  // Past this a page has thousands of headings its script changed: those between are left unnamed.
+  if (!tall || !wide || tall * wide > 1000000) return pairs;
+  var longest = [];
+  for (var i = tall; i >= 0; i--) {
+    longest[i] = [];
+    for (var j = wide; j >= 0; j--) {
+      longest[i][j] = i === tall || j === wide ? 0
+        : live[from + i] === stored[from + j] ? longest[i + 1][j + 1] + 1 : Math.max(longest[i + 1][j], longest[i][j + 1]);
+    }
+  }
+  for (var a = 0, b = 0; a < tall && b < wide;) {
+    if (live[from + a] === stored[from + b]) pairs[from + a++] = from + b++;
+    else if (longest[a + 1][b] >= longest[a][b + 1]) a++;
+    else b++;
+  }
+  return pairs;
+}
+
+/** The words of an element as they are drawn in a name, at most `most` characters (48): what
+ * stands in separate elements is kept apart, a sign with no letter or number at the edge of its
+ * element's words is left out unless there is nothing else, and a longer text ends at a word
+ * with an ellipsis. `root` is a text, or a node of a tree `read` answers for: a text node's
+ * text, an element's child nodes, or null for what is no part of its words. The stage reads its
+ * live document with it and the board the stored one, so both draw the same. Embedded via
+ * `.toString()`. */
+export function partWords(root, read, most) {
+  var MOST = most || 48, WORD = /[\p{L}\p{N}\p{Sc}%‰]/u;
+  var out = '', all = '', run = '', apart = false;
+  function endRun() {
+    var text = run, said = text.split(/\s+/).filter(Boolean);
+    run = '';
+    if (!text) return;
+    if (all.length <= MOST) all += (all && said.length ? ' ' : '') + said.join(' ');
+    if (!said.some(function (w) { return WORD.test(w); })) { apart = true; return; }
+    var glued = !!out && !apart && /^[,.;:!?)\]%…]/.test(text);
+    while (!glued && !WORD.test(said[0])) said.shift();
+    apart = /\s$/.test(text);
+    while (!WORD.test(said[said.length - 1])) { said.pop(); apart = true; }
+    out += (out && !glued ? ' ' : '') + said.join(' ');
+  }
+  var open = [root];
+  while (open.length && out.length <= MOST) {
+    var node = open.pop();
+    if (node === null) { endRun(); continue; }
+    var got = typeof node === 'string' ? node : read(node);
+    if (got === null) continue;
+    if (typeof got === 'string') { run += got.slice(0, 4096); continue; }
+    endRun();
+    open.push(null);
+    for (var i = got.length - 1; i >= 0; i--) open.push(got[i]);
+  }
+  endRun();
+  var words = out || all;
+  if (words.length <= MOST) return words;
+  var at = words.lastIndexOf(' ', MOST - 1);
+  words = at > MOST / 2 ? words.slice(0, at) : words.slice(0, MOST - 1).replace(/[\uD800-\uDBFF]$/, '');
+  return words.replace(/[\s,;:.–—-]+$/, '') + '…';
+}
+
+/** The words a part of a stage is drawn under, '' for one that says nothing: its own, else the label
+ * it carries, else, for what is drawn in a button or a link with no words, that one's label. A
+ * sign alone, the cross of a close button, stands only where there is no label. `around` is the part
+ * and what it is in, the nearest first, `words(node)` its text (partWords) and `attr(node, name)`
+ * an attribute. Embedded via `.toString()`, beside partWords, which it calls. */
+export function saidWords(around, words, attr) {
+  var SAYS = /[\p{L}\p{N}\p{Sc}%‰]/u, own = words(around[0]);
+  if (SAYS.test(own)) return own;
+  for (var i = 0; i < around.length; i++) {
+    var node = around[i];
+    if (i && SAYS.test(words(node))) break;
+    if (i && !/^(svg|button|a)$/i.test(node.tagName || node.tag) && attr(node, 'role') !== 'button') continue;
+    var label = ['aria-label', 'alt', 'title'].map(function (name) { return partWords(attr(node, name) || ''); }).filter(Boolean)[0];
+    if (label) return label;
+  }
+  return own;
+}
+
+/** The two names of a part of a stage, `headings` the words of the stored mock's headings:
+ * `stored`, the anchor's hint, and `shown`, what the box, the list and the packet draw.
+ * `part` is `{ hint, tag, text, words, heading, holds, time, wholeGraph }`: the hint composeHint
+ * or graphLabel gave, without a video's second, the part's own words as the hint opens with them
+ * and as they are drawn (saidWords), and its place (sectionAt).
+ *
+ * `stored` opens with the hint and closes with a video's second, the one order
+ * domIdentityHintMatches and resolveAtRootAsIs read back. A whole graph takes a colon, since
+ * graphHintMatches reads what follows its name only after one. With no section, or an index
+ * outside `headings`, `stored` is the hint and `shown` the hint with the drawn words. Embedded in
+ * the page via `.toString()`, beside composeHint, partWords and videoTimeSuffix, which it calls. */
+export function partNames(part, headings) {
+  var KIND = { button: 'button', svg: 'image', canvas: 'image', picture: 'image', video: 'video', iframe: 'frame', table: 'table', tr: 'row', li: 'row', td: 'cell', th: 'cell', ul: 'list', ol: 'list', hr: 'line' };
+  function counted(i) { return Number.isInteger(i) && i >= -1 && i < headings.length; }
+  var holds = counted(part.holds) && counted(part.heading) && part.holds !== -1;
+  var at = holds ? part.holds : counted(part.holds) && counted(part.heading) ? part.heading : -1;
+  var time = typeof part.time === 'number' ? videoTimeSuffix(part.time) : '';
+  var tag = String(part.tag || '').toLowerCase();
+  var role = composeHint('', tag, false, '', ''), what = role;
+  if (role === tag) what = Object.prototype.hasOwnProperty.call(KIND, tag) ? KIND[tag] : 'area';
+  if (at === -1) {
+    var opens = part.text || role;
+    return { stored: part.hint + time, shown: (part.hint.indexOf(opens) === 0 ? (part.words || what) + part.hint.slice(opens.length) : part.hint) + time };
+  }
+  var section = partWords(headings[at]);
+  return {
+    stored: part.hint + (part.wholeGraph ? ':' : '') + ' in ' + headings[at] + time,
+    shown: (holds ? section : (part.words || what) + ' in ' + section) + time,
+  };
+}
+
 /** Serialise a root-to-element chain of 1-based child indices into the stored ref
  * string. */
 export function stepsToPath(steps) {
@@ -405,14 +540,19 @@ function isAttrSpace(c) {
 }
 
 /** Attribute `name`'s entity-decoded value from one tag's already-captured attribute
- * substring, or null when the tag has none. Walks the attributes one at a time the way
+ * substring, or null when the tag has none. */
+export function attrValue(attrs, name) {
+  return attrNamed(attrs, said => said === name);
+}
+
+/** The value of the first attribute whose lower-case name `wants` takes. Walks the attributes one at a time the way
  * a browser's tokenizer does (a name, then an optional `=` and a quoted or bare value),
  * so a name spelled inside another attribute's quoted value is never read as an
  * attribute: `<video title="Demo aria-label=x">` has a title and no aria-label, as the
  * stage's own getAttribute sees it. The first of a repeated name wins, as in a browser.
  * One pass: every index is visited once and a quoted value ends at an indexOf, so
  * nothing backtracks over attacker-supplied markup. */
-export function attrValue(attrs, name) {
+function attrNamed(attrs, wants) {
   if (!attrs) return null;
   const s = String(attrs);
   const n = s.length;
@@ -440,7 +580,7 @@ export function attrValue(attrs, name) {
         value = s.slice(valueStart, i);
       }
     }
-    if (attrName === name) return decodeEntities(value);
+    if (wants(attrName)) return decodeEntities(value);
   }
   return null;
 }
@@ -829,34 +969,18 @@ function bodyRootChildren(root) {
 
 // --- resolution surface exclusion -------------------------------------------
 //
-// A block's re-rendered section is mostly the board's OWN chrome, not authored
-// content: src/render.mjs's renderMarkdownBlock, for instance, emits a section
-// whose 6 children are block-kicker, md-content, pin-layer, comment-target,
-// comment-form, comment-list -- five of six are chrome, only one is the
-// content a reviewer could actually have clicked. src/ui.mjs's own click
-// listener never mints a ref into any of them (ANCHOR_CHROME_SELECTOR,
-// checked via `closest()` before buildSteps ever runs), but resolveComment had
-// no matching exclusion: `applySubmit` stores whatever `anchor` shape a submit
-// body carries, so a forged or hand-edited `dom`/`mermaid` anchor whose `ref`
-// happens to address the kicker or the comment list resolved "true" against
-// content that was never a reviewer's click target at all. Mirrored here by
-// class, not by re-deriving position: parseHtmlTree now records each element's
-// `class` attribute (see `open`/`parseClassAttr` above) for exactly this.
+// A block's section holds the board's own controls beside its content, and no press on one makes a
+// comment (src/ui.mjs's ANCHOR_CHROME_SELECTOR). A submit stores whatever anchor it carries, so a
+// `dom` or `mermaid` one whose path names such a control is lost here, by the control's class.
 //
-// Folded into `resolveAtRoot` below (not left as a second wrapper) so every
-// caller that reduces to it -- the html-stage root, a page-scoped section
-// root, and (through `resolveMermaidAnchorAtRoot`) a mermaid section root --
-// gets the same exclusion for free, including src/board.mjs's cached/batched
-// `resolveComments` entry point, which resolves straight from an already-
-// parsed root and would otherwise bypass it entirely. An html stage's iframe
-// body carries no page chrome of its own (block-kicker etc. live in the
-// PARENT document, outside the sandboxed srcdoc), so this can only ever
-// matter there in the pathological case of a hand-mocked element that
-// happens to reuse one of the board's own internal class names -- narrower
-// and fail-safe (a reported "lost", never a wrong resolve) compared to a
-// forged ref actually reaching real page chrome.
+// It holds for a page-scoped section root, a mermaid block's (through
+// `resolveMermaidAnchorAtRoot`) included, inside `resolveAtRoot` below, so
+// src/board.mjs's batched `resolveComments`, which starts from an already-parsed
+// root, gets it too. It does not hold for an html stage's own body: the board draws
+// none of its controls in there, so a class of these names in a mock is the mock's
+// own, and an element carrying one is a part like any other.
 const CHROME_CLASSES = new Set([
-  'block-kicker', 'context-tools', 'fold-toggle', 'comment-btn', 'comment-form', 'comment-target',
+  'block-kicker', 'fold-toggle', 'comment-btn', 'comment-form',
   'comment-list', 'pin-layer', 'anchor-pin', 'mode-toggle', 'compare-label',
   'round-label', 'html-stage', 'card-head', 'card-summary', 'card-details', 'copy-btn',
 ]);
@@ -890,6 +1014,12 @@ function resolveStepsRejectingChrome(root, steps) {
   return node;
 }
 
+/** `resolveSteps` by the root's own rule. A stage's body, the one root with no tag, holds
+ * none of the board's chrome; a block's section holds it, and refuses it. */
+function resolveStepsIn(root, steps) {
+  return root && !root.tag ? resolveSteps(root, steps) : resolveStepsRejectingChrome(root, steps);
+}
+
 /** The ref+hint check every `dom`/`mermaid` resolution path below ultimately reduces to,
  * against an ALREADY-PARSED root. This is the shared bottom half that lets a caller
  * parse/render a block ONCE and resolve every comment on it against that one root
@@ -898,9 +1028,9 @@ function resolveStepsRejectingChrome(root, steps) {
  * cannot change within one pass. `resolveDomAnchor`/`resolveDomAnchorInSection` below
  * stay the right call for a single one-off anchor and are thin wrappers around this.
  *
- * Walks via `resolveStepsRejectingChrome` (above) rather than plain `resolveSteps`, so
- * every caller that bottoms out here refuses to resolve into the board's own rendered
- * chrome, the same exclusion src/ui.mjs's click listener applies before minting a ref.
+ * Walks via `resolveStepsIn` (above), so every caller that bottoms out here with a block's
+ * section refuses to resolve into the board's own rendered chrome, the same exclusion
+ * src/ui.mjs's click listener applies before minting a ref.
  *
  * `time` is a `dom` anchor's video second, absent on every other anchor. A timed anchor
  * resolves only onto a `<video>`, and its hint's `" at m:ss"` suffix is stripped before
@@ -923,7 +1053,7 @@ export function figureName(figure) {
   return label.split(/\.(?:\s|$)/)[0].slice(0, 120);
 }
 
-/** The words of a comment on a graph in a kit page: the graph's name, and the node that was
+/** The words of a comment on a graph in a stage: the graph's name, and the node that was
  * clicked when one was. Spliced into the page's script by `.toString()`. */
 export function graphLabel(name, nodeText) {
   return nodeText ? name + ': ' + nodeText : name;
@@ -934,7 +1064,7 @@ export function graphLabel(name, nodeText) {
  * is its identity. Asked of a stage's body alone, the one root with no tag: a diagram
  * block's own `pre.mermaid` in the page is chrome to this kind of anchor (isChromeNode). */
 function graphHintMatches(root, steps, hint) {
-  if (root.tag || !resolveStepsRejectingChrome(root, steps.slice(0, -1))) return false;
+  if (root.tag) return false;
   const node = resolveSteps(root, steps);
   if (!node || node.tag !== 'pre' || !hasClass(node, 'mermaid')) return false;
   let name = '';
@@ -952,7 +1082,7 @@ function resolveAtRootAsIs(root, ref, hint, time) {
   const steps = pathToSteps(ref);
   if (!steps.length) return false;
   if (time == null && graphHintMatches(root, steps, hint)) return true;
-  const node = resolveStepsRejectingChrome(root, steps);
+  const node = resolveStepsIn(root, steps);
   if (!node) return false;
   if (time == null && node.tag === 'video' && domIdentityHintMatches(node, hint, elementHint(node))) return true;
   if (time == null) return domIdentityHintMatches(node, hint);
@@ -1056,6 +1186,18 @@ export function htmlBodyRootFrom(html) {
  * hint was checked against the raw html blob. */
 export function resolveDomAnchor(html, ref, hint) {
   return resolveAtRoot(htmlBodyRootFrom(html), ref, hint);
+}
+
+/** Whether a stage's html runs a script of its own, a `<script>` or a handler in a tag, and so
+ * may show what its html does not hold. */
+export function runsScript(html) {
+  const open = [parseHtmlTree(html, { maxNodes: MAX_STAGE_NODES })];
+  while (open.length) {
+    const node = open.pop();
+    if (node.tag === 'script' || attrNamed(node.attrs, name => name.startsWith('on')) !== null) return true;
+    for (const child of node.children) open.push(child);
+  }
+  return false;
 }
 
 /** The section root a page-scoped `dom`/`mermaid` anchor resolves against, given

@@ -17,7 +17,7 @@ import assert from 'node:assert/strict';
 import { createBoard } from '../src/board.mjs';
 import { renderBoardPage } from '../src/render.mjs';
 import { StandInEvent, withFrameClock } from './dom-stand-in.mjs';
-import { check, finish, pageHarness } from './support.mjs';
+import { check, finish, numberOn, pageHarness } from './support.mjs';
 
 const { loadBoard } = await pageHarness();
 
@@ -97,8 +97,7 @@ check('clicking an element, then submitting the opened comment form, draws a num
   // a stage root swapped for the about:blank placeholder (a different `left`/`top`
   // altogether) would fail it too.
   const expectedBox = button.getBoundingClientRect();
-  const expectedLeft = expectedBox.left;
-  const expectedTop = expectedBox.top;
+  const { left: expectedLeft, top: expectedTop } = numberOn(expectedBox);
   assert.equal(pin.style.left, expectedLeft + 'px', `expected the pin's left to be computed from the REAL stage document's own layout (${expectedLeft}px), got ${JSON.stringify(pin.style.left)}`);
   assert.equal(pin.style.top, expectedTop + 'px', `expected the pin's top to be computed from the REAL stage document's own layout (${expectedTop}px), got ${JSON.stringify(pin.style.top)}`);
 });
@@ -109,7 +108,7 @@ check('two different elements inside the same stage get two different, independe
   const twoElBoard = createBoard({
     title: 'two elements, two distinguishable pin positions',
     blocks: [
-      { kind: 'html', html: '<div class="mock"><button>Send</button><p>a caption</p></div>' },
+      { kind: 'html', html: '<div class="mock"><button>Send</button><hr><p>a caption</p></div>' },
       { kind: 'markdown', text: 'not a page board' },
     ],
   });
@@ -145,15 +144,15 @@ check('two different elements inside the same stage get two different, independe
 
   const buttonBox = button.getBoundingClientRect();
   const pBox = p.getBoundingClientRect();
-  const expectedButton = { left: buttonBox.left + 'px', top: buttonBox.top + 'px' };
-  const expectedP = { left: pBox.left + 'px', top: pBox.top + 'px' };
+  const expectedButton = { left: numberOn(buttonBox).left + 'px', top: numberOn(buttonBox).top + 'px' };
+  const expectedP = { left: numberOn(pBox).left + 'px', top: numberOn(pBox).top + 'px' };
 
   assert.notEqual(expectedButton.left + ',' + expectedButton.top, expectedP.left + ',' + expectedP.top,
     'setup failure: the two fixture elements must have distinguishable positions under the stand-in\'s layout model, or this check cannot tell them apart');
 
   // The pin's title carries the anchor's HINT (the clicked element's own text --
   // "Send" for the button, "a caption" for the paragraph), never the comment text
-  // itself (src/ui.mjs's placePin), so that is what distinguishes them here.
+  // itself (src/ui.mjs's drawPins), so that is what distinguishes them here.
   const buttonPin = pins.find(pin => String(pin.title || '').indexOf('Send') !== -1);
   const pPin = pins.find(pin => String(pin.title || '').indexOf('a caption') !== -1);
   assert.ok(buttonPin && pPin, 'setup failure: could not tell the two pins apart by their title');
@@ -165,14 +164,9 @@ check('two different elements inside the same stage get two different, independe
 });
 
 check('a stored dom ref on a CONTEXT diagram is dropped rather than walked: the pin stacks in the item\'s own layer instead of landing on whatever the re-based index now hits', () => {
-  // ADR.md entry 110 dropped the kicker from every context item, which re-bases
-  // every child index a comment minted against the old card shape: a ref that
-  // named the diagram's own stage now names the control group beside it. The
-  // server's verdict is no help -- resolveComment walks the block RE-RENDERED
-  // through renderBlock, a full card with its kicker still first, so it and this
-  // page are not even looking at the same tree. Dropped on read: the pin stacks,
-  // the way a lost anchor's already does. A comment on a diagram NODE is a
-  // 'mermaid' anchor carrying the node's own id and is unaffected.
+  // A comment stored before ADR.md entry 110 counts the kicker its card had then, so its path may
+  // name another element today, one the server still finds by its words. A comment on a diagram's
+  // node carries the node's own id and is unaffected.
   const contextBoard = createBoard({
     title: 'a stale index on a context diagram',
     blocks: [{
@@ -180,12 +174,10 @@ check('a stored dom ref on a CONTEXT diagram is dropped rather than walked: the 
       prompt: 'Does the flow look right?',
       widget: 'single',
       options: [{ label: 'Yes' }, { label: 'No' }],
-      context: [{ kind: 'mermaid', text: 'flowchart LR\n  A --> B' }],
+      context: [{ kind: 'mermaid', title: 'The flow', text: 'flowchart LR\n  A --> B' }],
     }],
   });
   const diagramId = contextBoard.blocks[0].context[0].id;
-  // "2" addressed the stage under the old card shape (kicker first); under the
-  // panel it addresses the control group, a real element with a real box.
   contextBoard.comments.push({
     n: 1, blockId: diagramId, text: 'about the diagram', round: 1,
     createdAt: new Date().toISOString(),
@@ -196,11 +188,10 @@ check('a stored dom ref on a CONTEXT diagram is dropped rather than walked: the 
 
   const item = document.querySelector('.context-item.mermaid-block');
   assert.ok(item, 'setup failure: no context diagram item on the page');
-  const tools = item.querySelector('.context-tools');
-  assert.ok(tools, 'setup failure: the item must carry the control group the stale index now addresses');
-  const toolsBox = tools.getBoundingClientRect();
-  assert.notEqual(toolsBox.left + ',' + toolsBox.top, '10,10',
-    'setup failure: the wrongly-addressed element must be distinguishable from the stacked fallback, or this check cannot tell them apart');
+  const wrap = item.children[1];
+  assert.ok(wrap.classList.contains('stage-wrap'), 'setup failure: the element the stored path now names');
+  wrap.getBoundingClientRect = () => ({ left: 500, top: 400, right: 580, bottom: 418, width: 80, height: 18 });
+  document.defaultView.dispatchEvent(new StandInEvent('resize'));
 
   // The item's OWN layer, a direct child -- not the stage-scoped one nested
   // inside .stage-wrap, which a deep querySelector finds first and which only
@@ -209,10 +200,8 @@ check('a stored dom ref on a CONTEXT diagram is dropped rather than walked: the 
   assert.ok(layer, 'setup failure: the context item has no pin-layer of its own');
   const pins = layer.querySelectorAll('.anchor-pin');
   assert.equal(pins.length, 1, 'the comment is still shown -- dropped means "not trusted for a position", never "not shown"');
-  assert.equal(pins[0].style.left, '10px', 'the pin stacks at the layer\'s own offset');
-  assert.equal(pins[0].style.top, '10px');
-  assert.notEqual(pins[0].style.left, toolsBox.left + 'px',
-    'and never at the control group the re-based index happens to hit (ablation: drop the .context-item guard from renderDomPins and it lands here)');
+  assert.equal(pins[0].classList.contains('pin-lost'), false, 'setup failure: the server finds it');
+  assert.deepEqual([pins[0].style.left, pins[0].style.top], ['10px', '10px'], 'the pin stacks at the layer\'s own offset, away from the element its path names (ablation: drop the .context-item guard from renderDomPins and it lands there)');
 });
 
 check('a stage\'s pin follows its element through every new box: an applied height change, Show full height and Show less each ask the stage again where the element is (ablation: drop relocateStagePins from setStageBox and the pin stays where the first box put it)', () => {
@@ -252,7 +241,7 @@ check('a stage\'s pin follows its element through every new box: an applied heig
     return pins[0].style.left + ',' + pins[0].style.top;
   };
   const first = button.getBoundingClientRect();
-  assert.equal(pinAt(), `${first.left}px,${first.top}px`, 'setup failure: the queued pin must start on the button');
+  assert.equal(pinAt(), `${numberOn(first).left}px,${numberOn(first).top}px`, 'setup failure: the queued pin must start on the button');
   const moveButton = (top) => {
     button.getBoundingClientRect = () => ({ left: 40, top, right: 120, bottom: top + 18, width: 80, height: 18 });
   };
@@ -262,19 +251,19 @@ check('a stage\'s pin follows its element through every new box: an applied heig
     frame.contentWindow.parent.postMessage({ cb: 'cb-stage', type: 'height', height: 2000 }, '*');
     clock.frames();
     assert.equal(frame.style.height, '600px', 'setup failure: a 2000px report must fold the stage at the cap');
-    assert.equal(pinAt(), '40px,560px', 'after an applied height change the pin is on the button where the new box put it');
+    assert.equal(pinAt(), '30px,569px', 'after an applied height change the pin is on the button where the new box put it');
 
     moveButton(1900);
     toggle.dispatchEvent(new StandInEvent('click'));
     clock.frames();
     assert.equal(block.classList.contains('stage-opened'), true, 'setup failure: Show full height must open the stage');
-    assert.equal(pinAt(), '40px,1900px', 'after Show full height the pin is on the button in the opened box');
+    assert.equal(pinAt(), '30px,1909px', 'after Show full height the pin is on the button in the opened box');
 
     moveButton(300);
     toggle.dispatchEvent(new StandInEvent('click'));
     clock.frames();
     assert.equal(frame.style.height, '600px', 'setup failure: Show less must fold the stage back');
-    assert.equal(pinAt(), '40px,300px', 'and after Show less it is back on the button in the folded box');
+    assert.equal(pinAt(), '30px,309px', 'and after Show less it is back on the button in the folded box');
   });
 });
 

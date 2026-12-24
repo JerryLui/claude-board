@@ -471,11 +471,18 @@ export class StandInEvent {
   }
   preventDefault() { this.defaultPrevented = true; }
   stopPropagation() { this.propagationStopped = true; }
+  stopImmediatePropagation() { this.propagationStopped = true; this.immediateStopped = true; }
 }
 
 class EventTarget {
-  constructor() { this.listeners = new Map(); }
-  addEventListener(type, fn) {
+  constructor() { this.listeners = new Map(); this.captures = new Map(); }
+  // Of the capture phase only the window's is here (dispatchEvent below): the stage hears a press
+  // there before any listener of the mock's own. Anywhere else `capture` is an ordinary listener.
+  addEventListener(type, fn, options) {
+    if (this instanceof StandInWindow && (options === true || (options && options.capture))) {
+      this.captures.set(type, [...(this.captures.get(type) || []), fn]);
+      return;
+    }
     if (!this.listeners.has(type)) this.listeners.set(type, []);
     this.listeners.get(type).push(fn);
   }
@@ -504,6 +511,12 @@ class EventTarget {
     // `.defaultPrevented` -- the only two fields anything dispatched through
     // this stand-in ever reads -- stay readable on it regardless.
     try { event.target = event.target || this; } catch (e) { /* real Event: target is getter-only, see above */ }
+    const view = this.ownerDocument && this.ownerDocument.defaultView;
+    for (const fn of (view && view.captures && view.captures.get(event.type)) || []) {
+      fn.call(view, event);
+      if (event.immediateStopped) break;
+    }
+    if (event.propagationStopped) return !event.defaultPrevented;
     let cur = this;
     while (cur) {
       const handlers = cur.listeners && cur.listeners.get(event.type);
@@ -513,6 +526,23 @@ class EventTarget {
     }
     return !event.defaultPrevented;
   }
+}
+
+/** A press on `btn` from the keyboard, as a browser reports it. */
+export function pressByKeyboard(btn) {
+  btn.dispatchEvent(Object.assign(new StandInEvent('click', { bubbles: true }), { detail: 0 }));
+}
+
+/** Opens the comment on the whole of the mock or diagram `id` of an open round, by a press from
+ * the keyboard on the Comment button over it, comment mode on or off. */
+export function openWholeComment(document, id) {
+  const shot = document.querySelector(`[data-block-id="${id}"]`).closest('.strip-shot');
+  const strip = shot && shot.closest('.strip-block');
+  if (shot) strip.querySelector(`.strip-jump[data-shot="${shot.getAttribute('data-shot')}"]`).dispatchEvent(new StandInEvent('click'));
+  const btn = strip ? strip.querySelector('.comment-btn') : document.querySelector(`.comment-btn[data-block-id="${id}"]`);
+  if (!btn) throw new Error(`setup failure: no Comment button over ${id}`);
+  if (btn.getAttribute('aria-pressed') === 'true') pressByKeyboard(btn);
+  pressByKeyboard(btn);
 }
 
 /** Stand-in for `MediaQueryList` (`window.matchMedia(query)`'s return value) --
@@ -1036,7 +1066,7 @@ export class Element extends EventTarget {
   }
   // Real CSSStyleDeclaration coerces every assigned value to a string and ignores
   // unrecognised properties; this stand-in needs plain property assignment
-  // (`pin.style.left = n + 'px'`, as src/ui.mjs's placePin does) plus the custom
+  // (`pin.style.left = n + 'px'`, as src/ui.mjs's placePins does) plus the custom
   // property trio, which is how src/ui.mjs writes the page-board condense
   // progress (`--stage-p`). Nothing here reads COMPUTED style -- there is no box
   // model to compute one from -- so src/ui.mjs feature-detects getComputedStyle
@@ -1136,7 +1166,7 @@ export class Element extends EventTarget {
   get open() { return this.hasAttribute('open'); }
   set open(v) { if (v) this.setAttribute('open', ''); else this.removeAttribute('open'); }
   // className is a reflected property, same attribute classList reads/writes --
-  // src/ui.mjs's placePin sets it directly (`pin.className = 'anchor-pin ...'`)
+  // src/ui.mjs's drawPins sets it directly (`pin.className = 'anchor-pin ...'`)
   // rather than going through classList, exactly like real DOM code often does.
   get className() { return this.getAttribute('class') || ''; }
   set className(v) { this.setAttribute('class', v == null ? '' : String(v)); }

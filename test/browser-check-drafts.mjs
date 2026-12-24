@@ -119,7 +119,7 @@ await runMain('browser-check-drafts', async () => {
         await tab.evalPage(`document.querySelector('.comment-btn[data-block-id="h1"]').click()`);
         await typeIn(tab, '#comment-form-h1 input[type=text]', 'say it plainer');
         await tab.evalPage(`document.querySelector('#comment-form-h1 button[type=submit]').click()`);
-        await tab.evalPage(`document.querySelector('.comment-btn[data-block-id="h1"]').click()`);
+        await tab.evalPage(`document.querySelector('.comment-btn[data-block-id="h1"]').click(), document.querySelector('.comment-btn[data-block-id="h1"]').click()`);
         await typeIn(tab, '#comment-form-h1 input[type=text]', 'and the col');
         await away(tab, () => tab.sp('Page.reload'));
         await tab.until(`(${SEEN}).drawn === 1`, 'the picture coming back');

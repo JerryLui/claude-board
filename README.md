@@ -32,8 +32,8 @@ tab. No Linux or Windows path exists or is planned.
 
 All three show one fictional review:
 [`examples/sample-board.json`](examples/sample-board.json), every block kind and answer
-widget, comments pinned to a diagram node, to an element inside a rendered mock, and to
-a whole block. The GIF is round 2 while it is still open, answered live; the two stills
+widget, comments with their number on a diagram node and on an element inside a rendered mock,
+and one on a whole diagram, which has none. The GIF is round 2 while it is still open, answered live; the two stills
 are the same review once it was sent. **See it rendered, no clone required:**
 [jerrylui.github.io/claude-board/sample-board.html](https://jerrylui.github.io/claude-board/sample-board.html).
 
@@ -235,8 +235,9 @@ it. [PROTOCOL.md](PROTOCOL.md) is the wire format underneath.
 
 A tab opens on the first call. A round shows one question at a time, its pictures and context
 beside it. Answer what you want; unanswered comes back explicitly
-marked, never defaulted. Add a note beside any answer, or click **comment mode** and
-click any element of a rendered diagram or artifact to attach a comment to it. A ranking
+marked, never defaulted. Add a note beside any answer. To comment on one part of a rendered
+diagram or artifact, press **Comment** above it and click the part: a small box opens right
+there, and **Bigger part** in it steps out to what is around. Answers work while Comment is on. A ranking
 is put in order by dragging or with each row's up and down buttons. Then
 **Send**, which sends the round on screen and takes you back to where you opened it from. What you
 have not sent stays in that browser through a reload, a closed tab or a visit to another board.

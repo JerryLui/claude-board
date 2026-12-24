@@ -7,7 +7,7 @@
 // The pictures are shown where they stand in the document: the box that holds them goes to the
 // browser's top layer as a manual popover, and the rest of the page is hidden in its place. A
 // moved iframe loads again and a second one is told nothing, so either way a mock would lose
-// what the reader did in it, its pins and its comment form. This way they are the ones beside
+// what the reader did in it, its pins and its comment box. This way they are the ones beside
 // the question.
 //
 // `fullSizeClient` is spliced into the page's script by `.toString()`, so it names nothing
@@ -35,11 +35,11 @@ export const FULL_BARS = `<div class="fs-bar" role="toolbar" aria-label="Full si
 
 /** Full size's half of the page's script. `page` is what it asks of src/ui.mjs: `bars`
  * (FULL_BARS), `round()` the round on screen, `block(id)` a block's element on that round,
- * `blocked()` where nothing may open, `see(question, picture)`, `strip` (`at(el)`,
+ * `blocked()` where nothing may open, `escape()` true when an open comment box took the key, `see(question, picture)`, `strip` (`at(el)`,
  * `show(el, n)`, `clear(el)` how far down the window its screens start), `post(frame,
  * message)`, `wired(frame)`, `diagram(block)` puts a drawn diagram's zoom and pan over it and
  * answers its controls, null for none and to take them away, `comments` (`can()`, `on()`,
- * `set(on)`), `option(picture)` the button of the option it draws, `pick(option)`, `download(btn, block)`,
+ * `press(byKeyboard, block)`), `option(picture)` the button of the option it draws, `pick(option)`, `download(btn, block)`,
  * which with no block takes back what `btn` says of the last one, null where nothing is saved, `placed(host)`, called once its pictures have another size,
  * `left()`, called once it has closed, and `fillRow` and `holdPlace` (src/over-page.mjs).
  *
@@ -162,7 +162,7 @@ export function fullSizeClient(page) {
     var before = isStrip(host) && el.querySelector('.strip-before');
     act('before').hidden = !before;
     if (before) act('before').setAttribute('aria-expanded', before.open ? 'true' : 'false');
-    act('comment').hidden = !page.comments.can();
+    act('comment').hidden = !block || !page.comments.can();
     act('comment').setAttribute('aria-pressed', page.comments.on() ? 'true' : 'false');
     act('download').hidden = !block || !page.download;
     var option = page.option(el), pick = act('pick');
@@ -170,8 +170,6 @@ export function fullSizeClient(page) {
     if (!pick.hidden) {
       var picked = option.classList.contains('selected');
       pick.querySelector('span').textContent = (!picked ? 'Pick ' : option.classList.contains('choice-multi') ? 'Unpick ' : 'Picked ') + option.getAttribute('data-choice');
-      pick.disabled = page.comments.on();
-      pick.title = pick.disabled ? 'Comment mode is on, answers locked' : '';
     }
     var said = (at + 1) + ' of ' + pictures.length + ': ' + pictures[at].name;
     if (bars.querySelector('.fs-said').textContent !== said) bars.querySelector('.fs-said').textContent = said;
@@ -306,7 +304,7 @@ export function fullSizeClient(page) {
 
   function press(key) {
     var host = hostNow(), count = picturesOf(host).length;
-    if (key === 'Escape') { leave(); return true; }
+    if (key === 'Escape') { if (!page.escape()) leave(); return true; }
     if (key === 'ArrowLeft' || key === 'ArrowRight') {
       see((atOf(host) + (key === 'ArrowLeft' ? count - 1 : 1)) % count);
       focusPicture();
@@ -328,7 +326,7 @@ export function fullSizeClient(page) {
     else if (name === 'back') { leave(); return; }
     else if (name === 'pick' && Date.now() < st.pickFrom) return;
     else if (name === 'pick') { page.pick(page.option(el)); leave(); return; }
-    else if (name === 'comment') page.comments.set(!page.comments.on());
+    else if (name === 'comment') page.comments.press(ev.detail === 0, drawnIn(el));
     else if (name === 'download') { if (page.download) page.download(button, drawnIn(el)); return; }
     else if (name === 'before') {
       var before = el.querySelector('.strip-before'), body = bodyOf(host);
@@ -392,7 +390,7 @@ body.full-size { --fs-top: calc(64px + env(safe-area-inset-top, 0px)); --fs-side
 body.full-size.fs-has-parts { --fs-side: 224px; }
 :root:has(> body.full-size) { overflow: hidden; }
 /* hidden in its place, so the page comes back as it was left */
-body.full-size > :not(.fs-bars), body.full-size .outline-open, body.full-size .notice { visibility: hidden; }
+body.full-size > :not(.fs-bars), body.full-size .outline-open { visibility: hidden; }
 body.full-size .fs-on { visibility: visible; position: fixed; z-index: 1; inset: var(--fs-top) var(--fs-side) var(--fs-foot) 18px; width: auto; height: auto; max-width: none; max-height: none;
   margin: 0; padding: 0; border: 0; color: inherit; background: none; overflow: hidden; }
 .fs-on .pull-out { display: none; }
@@ -407,16 +405,13 @@ body.full-size .fs-on { visibility: visible; position: fixed; z-index: 1; inset:
 .fs-on .ask-picture > .mermaid-block > .card-head { margin-top: 12px; }
 .stage-wrap > .lens-stage { position: absolute; inset: 0; z-index: 2; border-radius: 18px; background: var(--panel); }
 .stage-wrap > .lens-stage:focus { outline: none; }
-/* a picture standing alone brings its card: the mock or diagram takes the window, the way to
-   comment on the whole of it stands under it, and the card's own words stay on the page */
+/* a picture standing alone brings its card: the mock or diagram takes the window, and the
+   card's own words and Comment button stay on the page */
 .fs-on.fs-alone { display: flex; flex-direction: column; box-sizing: border-box; }
 .fs-alone > .stage-wrap { flex: 1; min-height: 0; }
 .fs-alone .stage-wrap .html-stage { height: 100% !important; min-height: 0; max-height: none; border-color: var(--hairline-2); border-radius: 18px; outline: none; pointer-events: auto; }
 .fs-alone > .stage-wrap > pre.mermaid { visibility: hidden; }
-.fs-alone > :is(.card-summary, .card-details, .stage-fold), .fs-alone > .card-head > :not(.comment-btn) { display: none; }
-.fs-alone > .card-head { order: 1; margin: 8px 0 0; }
-.fs-alone > .context-tools { margin: 8px 0 0; }
-.fs-alone > .comment-target, .fs-alone > .comment-form { order: 1; }
+.fs-alone > :is(.card-head, .card-summary, .card-details, .stage-fold) { display: none; }
 .fs-alone > .comment-list { order: 1; flex: 0 1 auto; max-height: 34%; margin: 8px 0 0; overflow-y: auto; }
 /* it clips what it scrolls, so it reaches out to where a pin on a picture's own edge stands */
 body.full-size .strip-row.fs-on { display: block; overflow-y: auto; overscroll-behavior: contain; margin-left: -10px; padding-left: 10px; }
@@ -443,8 +438,7 @@ body.full-size .strip-row.fs-on { display: block; overflow-y: auto; overscroll-b
 .fs-zoom .lens-tools { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
 .fs-zoom .lens-btn { min-width: 44px; min-height: 42px; padding: 0 12px; border-radius: 12px; font-size: 15px; color: var(--ink); background: var(--panel-3); }
 .fs-pick { display: inline-flex; flex: none; align-items: center; gap: 8px; min-width: 88px; max-width: 220px; min-height: 42px; padding: 0 16px; border-radius: 12px; font-size: 15px; font-weight: 600; color: var(--accent-ink); background: var(--accent); }
-.fs-pick:hover:not(:disabled) { filter: brightness(1.08); }
-.fs-pick:disabled { color: var(--muted); background: var(--panel-2); cursor: not-allowed; }
+.fs-pick:hover { filter: brightness(1.08); }
 .fs-parts { display: none; }
 .fs-has-parts .fs-parts { position: fixed; z-index: 2; top: var(--fs-top); right: 14px; bottom: var(--fs-foot); width: 196px; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; scrollbar-width: thin; }
 .fs-parts button { flex: none; min-height: 38px; padding: 8px 13px; border-radius: 10px; font-size: 15px; line-height: 1.35; text-align: left; overflow-wrap: anywhere; color: var(--ink-2); background: none; }

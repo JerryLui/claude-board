@@ -95,7 +95,7 @@ const PAGE_HELPERS = `(function () {
     if (name === 'answer') return document.querySelector('textarea[data-answer-for="' + q2 + '"]');
     var form = document.querySelector('form#comment-form-' + h);
     var opener = document.querySelector('.comment-btn');
-    if (opener && !form.classList.contains('open')) opener.click();
+    for (var n = 0; opener && n < 2 && !form.classList.contains('open'); n++) opener.click();
     return form.querySelector('input[type=text]');
   };
   window.__png = function (bytes, name) {

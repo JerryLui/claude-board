@@ -933,8 +933,9 @@ function errorResult(message, extra = {}) {
   return { content: [{ type: 'text', text: message }], isError: true, structuredContent: packet, ...packet };
 }
 
-/** One comment's anchor as a line of text: which block, and where inside it. */
-function formatAnchor(anchor) {
+/** One comment's anchor as a line of text: which block, and where inside it. `part` is the
+ * packet's short name for it, where it has one. */
+function formatAnchor(anchor, part) {
   if (!anchor || !anchor.kind) return 'whole block';
   switch (anchor.kind) {
     case 'block': return 'whole block';
@@ -942,7 +943,7 @@ function formatAnchor(anchor) {
     // affordance that minted it. `sanitizeAnchor` (src/board.mjs) only runs at submit
     // time, so an `md` anchor already stored on an archived board still reaches a
     // packet -- it falls through to the default below and prints as `md:<ref>`.
-    case 'dom': return `dom:${anchor.ref}${anchor.hint ? ` ("${anchor.hint}")` : ''}`;
+    case 'dom': return `dom:${anchor.ref}${part || anchor.hint ? ` ("${part || anchor.hint}")` : ''}`;
     // A diagram node's anchor carries a hint too (composeHint, the same
     // rule as every other element-level anchor) -- prefer it exactly like `dom`
     // above (src/render.mjs's anchorTag does the same), falling back to the bare
@@ -995,7 +996,7 @@ function imagesText(entry) {
 /** One comment entry as a line of text; see `answerLine` for why it is its own function. */
 function commentLine(c) {
   const shot = c.shot ? ` on shot ${c.shot.n} "${c.shot.title}" (${c.shot.side}) of strip ${c.shot.strip}` : '';
-  const where = `${c.blockId}${c.blockKind ? ` (${c.blockKind})` : ''}${shot} @ ${formatAnchor(c.anchor)}`;
+  const where = `${c.blockId}${c.blockKind ? ` (${c.blockKind})` : ''}${shot} @ ${formatAnchor(c.anchor, c.part)}`;
   // ADR 99: the packet drops `resolved` and keeps `lost` alone, so a
   // consumer that used to branch on `resolved === false` branches on
   // `lost`'s presence instead -- the two were never anything but the

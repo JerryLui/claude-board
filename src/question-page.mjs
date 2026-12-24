@@ -197,9 +197,10 @@ function opensOn(pictures, choice) {
 /** One question's page, in the order it is read on a narrow window and by a keyboard on any:
  * what is asked (`head`), its pictures, then the answer (`answer`: options, note, Defer) and
  * the way on. A wide window stands the pictures beside both. `pictures` is its `picturesOf`, each with the
- * `html` it is drawn as and `framed` true where what it holds brings its own box; `choice` is
- * the answer's. `last` is true on the round's last question, `sendable` while the round is unsent. */
-export function questionLayout({ head, answer, pictures, choice, last = false, sendable = true }) {
+ * `html` it is drawn as, `framed` true where what it holds brings its own box and `commentable`
+ * where it is a mock or a diagram; `comment(hidden)` draws the one Comment button of them all;
+ * `choice` is the answer's. `last` is true on the round's last question, `sendable` while the round is unsent. */
+export function questionLayout({ head, answer, pictures, comment, choice, last = false, sendable = true }) {
   const foot = `<div class="ask-foot">${moveButton(-1, `${BACK}Back`)}${wayOn(last, sendable)}</div>`;
   const rest = `<div class="ask-answer">${answer}${foot}</div>`;
   if (!pictures.length) return `${head}
@@ -208,10 +209,11 @@ export function questionLayout({ head, answer, pictures, choice, last = false, s
   const tabs = pictures.map(p =>
     `<button type="button" class="ask-tab" data-ask-picture="${esc(p.key)}" title="${esc(p.name)}"${p === first ? ' aria-current="true"' : ''}><span>${esc(p.name)}</span></button>`).join('');
   const drawn = pictures.map(p =>
-    `<div class="ask-picture${p === first ? ' is-shown' : ''}" data-picture-key="${esc(p.key)}"${p.option !== undefined ? ` data-option="${esc(p.option)}"` : ''}${p.framed ? ' data-framed' : ''}><p class="ask-picture-name">${esc(p.name)}</p>${p.html}</div>`).join('\n');
+    `<div class="ask-picture${p === first ? ' is-shown' : ''}" data-picture-key="${esc(p.key)}"${p.option !== undefined ? ` data-option="${esc(p.option)}"` : ''}${p.framed ? ' data-framed' : ''}${p.commentable ? ' data-commentable' : ''}><p class="ask-picture-name">${esc(p.name)}</p>${p.html}</div>`).join('\n');
+  const button = pictures.some(p => p.commentable) ? comment(!first.commentable) : '';
   return `${head}
   <div class="ask-pane">
-    <div class="ask-tabs"><div class="ask-names">${tabs}</div><button type="button" class="ask-full">${FULL}<span>Full size</span></button></div>
+    <div class="ask-tabs"><div class="ask-names">${tabs}</div>${button}<button type="button" class="ask-full">${FULL}<span>Full size</span></button></div>
     <div class="ask-pictures">${drawn}</div>
   </div>
   ${rest}`;
@@ -282,6 +284,8 @@ export function makeQuestionPage(opts) {
       if (tab.getAttribute('data-ask-picture') === shown.getAttribute('data-picture-key')) tab.setAttribute('aria-current', 'true');
       else tab.removeAttribute('aria-current');
     });
+    var comment = question.querySelector('.ask-tabs .comment-btn');
+    if (comment) hide(comment, !shown.hasAttribute('data-commentable'));
   }
 
   function said(stand, widget) {

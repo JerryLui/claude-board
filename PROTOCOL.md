@@ -55,11 +55,13 @@ packet's `resolved`, redundant beside `lost`) is the shape of that exception.
 | `src/copy.mjs` | the copy button on a code block, a code fence and a command to run: its markup and the page's half of it |
 | `src/styles.mjs` | page CSS, exported as a string |
 | `src/kit.mjs` | the page kit: the colours, type, marks, copy buttons and graph style of a named round's stages ("The page kit"), and the keys a stage may send |
-| `src/stage-marks.mjs` | what a stage names in its own html (parts, Show steps, figures, graphs, the source of its first graph), read from the stored page, and the join of a stage's reported positions to those names |
+| `src/stage-marks.mjs` | what a stage names in its own html (parts, Show steps, headings, figures, graphs, the source of its first graph), read from the stored page, the join of a stage's reported positions to those names, and a comment's `part` (`partShown`) |
 | `src/show.mjs` | Show: a named round one part at a time over the whole screen ("Show"): its button, what it walks, its page script and its rules |
 | `src/full-size.mjs` | full size: a question's pictures or a strip's screens over the whole window ("Full size"): its controls, its page script and its rules |
 | `src/fading-edges.mjs` | the fade at the edge of a graph or a code block that scrolls sideways, and at the foot of a tall part in Show, where more lies beyond it: its rules, and the script that keeps them true |
 | `src/over-page.mjs` | what those two and the question page share: a row of named buttons, and a place on the page held while it settles |
+| `src/comment-box.mjs` | the comment box beside the part of a mock or diagram it is about ("Comment mode and the comment box"): where it stands (`placeBox`) and its page script |
+| `src/pins.mjs` | where the numbers of the comments on one mock or diagram stand over it (`standPins`) |
 | `src/comment-stops.mjs` | comment mode by keyboard: what a press would comment on, in a stage and a diagram, as stops of the Tab key |
 | `src/icon.mjs` | the stroke icon the outline, the question page, full size, Show and the front page draw theirs with |
 | `src/theme.mjs` | client-side theme selection: storage key, `THEME_CHANGE_EVENT`, the pre-paint boot script, the control's markup |
@@ -394,7 +396,7 @@ cutting markup yields unclosed tags and orphaned `<style>`.
 stage's markup, or a `blob:` URL the stage's own script builds from inlined bytes, inlined like
 every other stage asset. The `<video>` and its `aria-label` are written in the markup, and a
 script sets only its `src`: the daemon resolves a comment against the stored markup while the stage
-names the live element, so a video or a label a script creates leaves every comment on it lost. The page policy's `media-src data: blob:` admits those two and nothing
+names the live element, so a comment on a video or a label a script creates is found only until the mock changes ("Answers, comments, anchors"). The page policy's `media-src data: blob:` admits those two and nothing
 else, on a live board and on an archive opened from disk alike: no route serves media, and an
 `http(s)` or relative source loads nothing. The clip counts toward the caps every stage lives
 under (ADR 121): 25,000,000 bytes per `html` block, by value or by reference, and the same
@@ -477,9 +479,10 @@ beside the question, no part of anything a click could pick, so a mock there scr
 comment as one in a context does. In a go page's or a landing's flow the option is a card around its block:
 its `html` stage is rendered non-interactive (`pointer-events: none`), so a click over the
 visible mock reaches only that card, which is the sole thing that can record a pick
-(`SECURITY.md`). One consequence there: an `html` option's element-level comment-anchor gesture is
-unreachable too, the way its click is; a `mermaid` option's is not, since a diagram renders inline
-with no iframe. The whole-block comment control renders in the parent document,
+(`SECURITY.md`). A click on a `mermaid` option picks it too, on a node as beside one, with comment
+mode on as off (ADR 186). A comment on a part of either is made at full size, where the
+picture is live: open it from its Pull-out with Comment off, since the mode hides the Pull-out, and
+press Comment there. The comment list and the comment box render in the parent document,
 so an `html` or `mermaid`
 option still carries one regardless of the iframe.
 
@@ -576,7 +579,8 @@ Answer  = { id, status, choice, note, images? }
           // with one widget-level exception: a rank always shows an order, so an untouched
           // rank list sends that order as `answered`, and only Defer leaves it open.
 
-Comment = { n, blockId, anchor, text, images?, createdAt, round, mintBlockKind }
+Comment = { n, blockId, anchor, text, images?, createdAt, round, mintBlockKind, drawn? }
+          // drawn: { sha, name }, only on a part the mock's own script draws (below)
           // mintBlockKind is the target block's kind at mint time, so an amend that
           // replaces a block with a different kind cannot silently re-point the anchor
           // images (on either): the stored names of its pasted images, in
@@ -590,6 +594,10 @@ Anchor  = { kind: 'block' }                       // whole block
                                                   // the fallback, never the model. domRef/hint
                                                   // are absent on older stored anchors
 ```
+
+A comment on a node of a diagram drawn **inside a mock** is a `dom` anchor on the diagram's own
+element, never a path into the drawing, which the stored html does not hold; its `hint` names the
+node. A `mermaid` anchor is a node of a `mermaid` block.
 
 `src/board.mjs`'s `ANCHOR_KINDS` no longer admits `md` (ADR 28). An `md` anchor stored by an older
 client degrades to a whole-block comment, the same fallback an unrecognised kind always got.
@@ -626,6 +634,39 @@ own kind is `html` or `mermaid`.
 else empty. Only inside one side of a `compare` does it go further: the role word is appended after
 real text too (`"Send button"`), and the identity is suffixed with `" in <context>"`, naming that
 side's label plus the block kind it holds (`"Before html stage"`, `"After diagram"`).
+
+**A part of an `html` stage is named with its section** (ADR 186). To the composed hint `partNames` adds
+`" in <section>"`, the words of the last `h1` to `h3` that opens before the part, a video's
+`" at m:ss"` staying last: `"Send invites in Next step"`, `"Criterion 2 clip in Evidence at 0:07"`.
+A part that is a heading or holds one takes the first it holds. A node of a diagram in a mock is
+`"<name>: <node>"` before its section, and the whole diagram `"<name>:"`, `<name>` being its figure's
+(`figureName`), else `Graph`; where the diagram's element is no `<pre>`, its own words and `" in "`
+open the hint. With no heading before it a part is the composed hint alone. A heading the mock's own
+script made names nothing: a part under one is in the stored section around it where that heading's rank
+is lower (an `h3` under a stored `h2`), and in none where it is the same or higher. The composed hint stands first because resolution matches it against
+the element's own text, so a hint stored before sections resolves as it did.
+
+What the box, the list, a number and the packet show is a shorter name, never stored for a part the
+stored html holds (`partNames`, its words by `partWords`): words of separate elements stand apart
+(`"Eva Marie Sandersson Huvudkontakten"`, where the hint holds `"SanderssonHuvudkontakten"`), a sign
+with no letter or number at the edge of an element's words is left out unless there is nothing else
+(`"Send invites →"` reads `"Send invites"`), a part with no words, or a sign alone, takes its label, or
+that of the button or link it is drawn in (`saidWords`: `"Close in Next step"` for a cross labelled Close),
+and a text or section over 48 characters ends at a word
+with an ellipsis.
+
+**A part the mock's own script draws** is not in the stored html, or stands at another path there. The
+page sends `drawn: { sha, name }` with each comment on a part of a mock: the `sha` of the mock it was
+picked in, and the name it was shown under. `applySubmit` keeps it on the comment only where the stored
+html does not give that part that name, the `sha` is the block's now, and the html runs a script
+(`runsScript`: a `<script>` or an `on…` handler); `name` is a string, cut at 1,024 characters. Such a
+comment is found, under `name`, while the block's `sha` is still that one. Once the mock has changed, the
+stored html alone decides, so it is lost. In a mock with no script a part its html does not hold is
+always lost.
+
+What this does not promise: that such a part is there. The board cannot run the script, so it takes the
+page's word, and a submit body can put a comment under any name on a mock that runs a script. It stays a
+comment on that mock, and nowhere else. A daemon from before `drawn` ignores the field and says lost.
 
 **A comment on a `<video>` records its second.** The stage sends the video's `currentTime` with
 the click, and the anchor stores it as `time`: whole seconds, floored, kept only as a finite number
@@ -753,12 +794,21 @@ except for `cwd`.
   board, thread, title, round,
   status,                           // 'posted' | 'submitted' | 'discuss' | 'timeout' | 'abandoned' | 'error'
   answers:  [ { id, round, prompt, widget, status, choice, note, images? } ],
-  comments: [ { n, blockId, blockKind, anchor, text, images?, shot?, round, createdAt, lost? } ],
+  comments: [ { n, blockId, blockKind, anchor, part?, text, images?, shot?, round, createdAt, lost? } ],
   url,
   relayed?,                         // { words, at }: answered by a relay, not a Send
   watch?,                           // a `timeout` from a Claude Code shim: the answer watch
 }
 ```
+
+`part` is present only on a comment on a part of an `html` stage that is found, where its `hint` names
+its section or the page draws it shorter than its `hint`: the name the page draws, worked out from the
+stored stage (`partShown`), or for a part the mock's own script draws the one stored in `drawn`, which
+the packet itself leaves out. `anchor` stays as it was stored. A part that is a heading or holds one is that
+heading alone (`"Next step"`); one with no words says what it is (`"image in Next step"`, or `row`, `cell`,
+`list`, else `area`); any other is its own words and its section, and a node
+`"<name>: <node> in <section>"`. In a `compare` the side is in `anchor.hint` alone. The text
+channel prints `part` in the hint's place, `dom:<ref> ("<part>")`. `read` carries it the same way.
 
 `shot` is present only on a comment on a `strip` block's shot: `{ strip, n, title, side }`, the
 strip's id, the shot's 1-based place, its title and `'after'` or `'before'`, the side the
@@ -1513,7 +1563,9 @@ page the reviewer sent from, which may be any unsent round (ADR 134).
                                                   // choice is present, 'unanswered' otherwise;
                                                   // any question block with no entry here is
                                                   // synthesised as unanswered server-side
-  comments: [ { blockId, anchor, text } ],        // n, createdAt, round assigned server-side
+  comments: [ { blockId, anchor, text, drawn? } ], // n, createdAt, round assigned server-side;
+                                                  // drawn: { sha, name }, on a part of a mock
+                                                  // ("Answers, comments, anchors")
   // either an answer or a comment may also carry
   //   images: [ 'data:image/<png|jpeg|gif|webp>;base64,...' ]
   stages: 'held',                                 // optional: sent by the page, asking for
@@ -2825,26 +2877,51 @@ from anything else that might postMessage this window (an extension, devtools, a
 | --- | --- | --- |
 | `ready` | — | listeners attached. Sent at the end of the agent script, and again every 150 ms, for 12 seconds at most, until the first `mode` arrives, since the stage can run before the board's own script listens |
 | `hover` | `{ ref, tag, text }` | innermost element under the cursor, or `ref: null` on mouseout. The stage also applies its own outline locally |
-| `click` | `{ ref, tag, text, time? }` | step path plus **raw** tag/text, never a composed hint. On a `<video>`, `text` is its identity (`aria-label`, else `title`, else empty) and `time` the whole second it shows |
+| `click` | `{ ref, tag, text, words, time?, box?, heading, holds, node?, typing?, whole }` | step path plus **raw** tag/text, never a composed hint, and where the part stands. On a `<video>`, `text` is its identity (`aria-label`, else `title`, else empty) and `time` the whole second it shows. The rest, and the empty spot: "What a `click` says" below |
+| `around` | `{ requestId, ...click's fields }` | response to `around`: the nearest element round the asked one that is at least 8px wider or taller, or the whole mock where nothing short of it is. Never a `time` or a `node` |
 | `link` | `{ url }`, `{ top, picture? }` or `{ top, scrolled: true, picture? }` | `{ url }`: "the reviewer clicked this `http`/`https` address inside me", which the board opens in a new tab. `{ top }`, no `url`: "the reviewer clicked an in-page anchor I have nothing of my own to scroll to; its target sits this far down my viewport", which the board scrolls itself to. `{ top, scrolled: true }`: "I scrolled to an in-page anchor myself; its target now sits this far down my viewport", which the board scrolls to only if that spot is hidden: under its header, or within the same clearance of the window's bottom edge or past it (ADR 113 and 119, and "Links inside a stage" below). `picture` is there on the answer to a `picture` message, its `id`: one for a picture the reader has since left scrolls nothing |
-| `positions` | `{ requestId, positions }` | response to `locate`: per requested ref, `{left, top}` in the frame's viewport coordinates (the element's own client rect), or `null` if the ref no longer resolves. For an element in a kit page's closed row, or in a tab not picked, the row's heading or the tab. Numbers and null only |
+| `positions` | `{ requestId, positions, nodes }` | response to `locate`: per requested ref, `{left, top, width, height, words}` in the frame's viewport coordinates (the element's own client rect, and `words` where the words of its first line start and end, `{ left, right }`, or `null`), or `null` if the ref no longer resolves. For an element in a kit page's closed row, or in a tab not picked, the row's heading or the tab. `nodes` answers the ask's `nodes` in its order: the box of each, or `null`. Numbers and null only |
 | `height` | `{ height, view, loaded }` | the height this whole document needs to show with no vertical scrollbar, `view`, its window's height when it measured (see below), and `loaded`, false while its pictures are still coming in. None is sent from a frame with no width, one inside a closed fold say. One sent before the first `mode` came is sent again then, and so is an open `modal`: nobody may have been listening |
 | `parts` | `{ parts, steps, headings? }` | where this page's parts (`data-part`) and Show steps (`data-bit`) stand: each a list of `{ top, height }`, in document order and in this document's pixels. Positions alone: the names, and what sits in a `data-own` or `data-hood` element, the board reads from the page it stored. `headings` is there only where no element is a part: the same for each `h1`, `h2` and `h3` with words in it. Sent by any stage that names one or has a heading, with the height report that finds a position changed, and again after each `mode` |
 | `key` | `{ key }` | "this navigation key was pressed while I hold the focus": `ArrowLeft`, `ArrowRight`, `ArrowUp`, `ArrowDown`, `Escape` or `t`. Not sent from a field, a player or an open dialog, with a modifier, or once the page has taken the key itself |
 | `opened` | — | the reader opened or closed one of this kit page's closed rows (`<details class="row">`) or turned a tab, never for what Show opens. The board asks where its pins stand again |
-| `scroll` | `{ top }` | "I am at this offset". Deduplicated on the last reported value |
+| `scroll` | `{ top }` | "I am at this offset". Sent when the page or the pane that scrolled last has moved, sideways too, since what the board draws over it has moved then |
 | `modal` | `{ open }` | "a modal dialog of mine reaches into your top band" (`true`) or "none does any more" (`false`): a full-size view the mock opens over itself, whose own bar sits where a page board's top strip floats. Sent on each change, and only ever on a page board, since no other stage is told a band. The board marks the stage's block, and takes its top strip away while the mock on screen is marked. Known limit (ADR 152): the report is the stage's word, so a mock's script can post `open: true` with no dialog open and keep the strip hidden while its round is on screen. That costs the strip's own controls only: Send and the outline sit outside it, so the mock decides nothing by it |
 | `mermaid` | `{ requestId, sources, config }` | "draw these diagrams for me". Sent only by the engine facade a diagram-bearing stage is given, and **repeated under the same `requestId` until answered** (see below) |
 
 `ref` is a `buildSteps`/`stepsToPath` index chain from `document.body`.
+
+**What a `click` says.** `box` is the part's client rect, `{ left, top, width, height }` in the
+frame's viewport. `words` is what a name draws for the part (`saidWords`): its text, or
+for one that shows none, or a sign alone, its `aria-label`, `alt` or `title`, or that of the button or link it is drawn in. `heading` is the number of the last
+`h1`, `h2` or `h3` with words that opens before the part, `holds` that of the first it is or holds, each
+its place among the headings of the stored page, which the board tells the frame in `mode`, and `-1` for
+none or for one that is not among them. A press on a diagram drawn in the mock names the diagram's own element, `text` the words of the node
+pressed or empty off every node, and `node` that node's rect. `whole: true` is an empty spot: the page round
+the content, or an element at least 90 percent as large as the whole document, a video and a
+diagram's node excepted.
+It comes with `ref: null`, no words, no `box` and `-1` for both headings. `typing: true`, sent only on a page that is one
+mock, says the press left the reader in a field of the mock's own: the box opens and leaves the focus there.
+
+A frame sends a heading's number and never its words. It pairs the headings on its page with the stored
+ones in order (`pairHeadings`), so one its script added has no number and moves no other's. The board
+reads the words from the page it stored (`stageHeadings`), and names no section for a number out of range.
+
+**A press with comment mode on** picks a part and does nothing else. The frame takes it on the window, on
+its way down: pointer, mouse and touch, press and release, click, double and middle click. No listener of
+the mock's hears it, save one the mock itself puts on its window for the way down, and what the browser
+would do by itself (tick a box, open a `<details>`, select a text) is cancelled. A finger and the
+wheel scroll as before. A kit row's heading, a tab and a Copy button of the kit work as with the mode off.
+A page that is one mock alone opens with the mode on, so there `mode` says `shared: true` and a press does
+both: it picks the part, and the mock has it too.
 
 `click` carries raw tag/text rather than a hint because composing *identity in context*
 (`composeHint`, `src/anchor.mjs`) needs the outer document's knowledge of whether this stage sits
 inside a compare side, which the stage cannot see. The parent calls `buildHint` on what it
 receives, through the same function every other content kind's click already uses. This is also
 why `composeHint` needs no third copy embedded here: only
-`buildSteps`/`stepsToPath`/`pathToSteps`/`resolveSteps`, and `videoIdentity`/`videoSecond` for a
-video's click, are, bound via `.toString()` from `src/anchor.mjs`, never hand-copied.
+`buildSteps`/`stepsToPath`/`pathToSteps`/`resolveSteps`, `sectionAt`/`pairHeadings` for the headings, `partWords`, and
+`videoIdentity`/`videoSecond` for a video's click, are, bound via `.toString()` from `src/anchor.mjs`, never hand-copied.
 
 `positions` only ever positions a pin the parent already decided to draw from its own
 server-verdict-derived comment list (`commentsWithPending`), never to decide *whether* a pin
@@ -2926,8 +3003,9 @@ the parent cannot observe it short of being told.
 
 | type | payload | meaning |
 | --- | --- | --- |
-| `mode` | `{ commentMode, sentRefs?, sentTimes?, theme? }` | comment mode on/off. The stage keeps its own flag, read by the same `if (!commentMode) return;` guards the old in-parent listeners used. `sentRefs` lists the block's untimed `dom` refs already sent; `sentTimes` lists each video second already sent as `{ ref, time }`. `theme` is the board's theme resolved to `light` or `dark` (System included); see below |
-| `locate` | `{ requestId, refs }` | asks for the current `{left, top}` of every ref |
+| `mode` | `{ commentMode, shared, sentRefs?, sentTimes?, sentNodes?, headings?, theme? }` | comment mode on/off. The stage keeps its own flag, read by the same `if (!commentMode) return;` guards the old in-parent listeners used. `sentRefs` lists the block's untimed `dom` refs already sent; `sentTimes` lists each video second already sent as `{ ref, time }`. `sentNodes` lists what of a drawn graph is already sent as `{ ref, text }`, `text` the words of a node and `''` for the whole graph: every node shares its graph's `ref`, which is therefore in no `sentRefs`, and the graph's other nodes stay open. `headings` lists the words of the headings of the frame's own page as stored, by which it says where a part stands. `theme` is the board's theme resolved to `light` or `dark` (System included); see below |
+| `locate` | `{ requestId, refs, nodes }` | asks for the current `{left, top, width, height}` of every ref, and in `nodes`, a list of `{ ref, text }` or `null`, of the node saying `text` in the graph at `ref`, which has no path of its own |
+| `around` | `{ requestId, ref }` | the comment box's Bigger part: "which part is round this one". One ask is out per frame, a later one taking its place |
 | `band` | `{ top, bottom }` | the board's own chrome band, right now (ADR 59) |
 | `scroll` | `{ top }` | "put yourself at this offset" |
 | `scrollBy` | `{ delta }` | "move yourself this many pixels" — one forwarded wheel notch |
@@ -3005,7 +3083,8 @@ additionally rides each `scroll` report from a stage that has pins to follow -- 
 about the board's own chrome, which a stage's scroll changes nothing about -- and every applied
 `height` and fold toggle, two animation frames after the new box is written, at most one ask per
 frame: a mock lays out against its own frame, so a new box moves a centred or bottom-docked
-element with no scroll or resize to re-ask on.
+element with no scroll or resize to re-ask on. While a comment box is open on a part, the board asks
+for that part alone as well, on each `scroll`, `height`, `parts` and `opened` from its frame.
 
 `kit` and `show` reach a stage given the kit alone (see "The page kit"); any other stage has no kit to
 hear them.
@@ -3189,14 +3268,34 @@ stage: a hint is composed via the same `buildHint`/`composeHint` every other cli
 `innerHTML`), and every anchor field reaches the comment form through
 `setAttribute`/`textContent`, never string-concatenated into markup.
 
+**What a frame's message can do to a comment.** The mock's script can send any `click` or `around` it
+likes, at any time, so (ADR 186):
+
+- A `click` can open the comment box on a part of its own mock, while comment mode is on, the round
+  takes comments and is not sent, and some of the mock is in view. Any other is ignored: one from a
+  strip's other screen, say, or from a mock scrolled away. A box that holds text or a picture, one
+  still loading included, stays as it is, on what it is about.
+- It never takes the focus from a field on the page: a press gives its frame the focus, so while a field
+  has it the box opens and leaves it there. It closes the empty box of another block only when its frame
+  has the focus. `typing: true` can only keep the focus out of the box.
+- An `around` is taken only when its `requestId` is that of the ask out on that very frame, and
+  only for the whole mock or an element the asked one stands in, its `ref` a prefix of the asked
+  one. Anything else is dropped and the ask stays out.
+- Neither can change written text, add, choose, change or delete a queued comment, pick an answer, or
+  place anything outside its own mock: whatever rect a frame claims, the outline round the part is cut
+  at the mock's edge, and the box stands at what is seen of that mock, inside the window.
+- `ref` is digits and dots, 1024 characters at most, and each rect finite with no size under zero, or it
+  is no rect.
+
 `parts` carries no text. The page's copy of the board holds what each stage names, by block id, in `marks`
-beside its `blocks`: `{ parts, steps, figures, graphs }`, a part or step
+beside its `blocks`: `{ parts, steps, figures, graphs, headings? }`, a part or step
 `{ name, own, hood }`, a figure or graph `{ ref, name }`, read from the stored html by `stageMarks` (`src/stage-marks.mjs`), the reader the
 store's summaries use too. The board joins the positions to those names by place
 (`joinStageMarks`), and drops the whole message when either list is not exactly as long as the stored
-one, a number is not finite or a height is under zero. A nested stage (a question's picture, a
-strip's screen) that names no part has `headings` in its `marks` instead, a list of names, joined the
-same way; a list that does not match, as when the page's script adds a heading, is dropped alone. The joined lists, each mark
+one, a number is not finite or a height is under zero. `headings` is there for a stage with any, each
+`{ name, words }`: its text, which full size lists where the stage names no part, and its words as the section a comment
+is named by. The positions of the headings are joined the same way, and a list that does not match, as when the page's
+script adds a heading, is dropped alone. The joined lists, each mark
 `{ name, own, hood, top, height }`, stand on the frame as `__cbStageParts` and go out as a
 `cb-stage-parts` event on the window. `key` is taken only when it is one of the six and the frame that
 sent it is the one holding the page's focus, and goes out as `cb-stage-key`. Show, while it is open,
@@ -3228,9 +3327,10 @@ drawn: it names the frame for a screen reader.
 What the kit adds to a page never moves a comment. It adds copy buttons and drawn graphs, each last
 inside its own `<pre>`, and a box round the lines of a code block and a row of tabs first in its
 `tabs` element, which a comment's path is read and followed as if they were not there. A click on what it adds is a comment on the element of the
-page's own that holds it. A comment anywhere on a graph is on the whole graph, and reads
+page's own that holds it. A comment anywhere on a graph is anchored to the whole graph, and reads
 `<the graph's name>: <the text of the node that was clicked>`, or the name alone off every node, never
-the graph's source.
+the graph's source, with its section after either ("Answers, comments, anchors"); a diagram in any
+other mock reads the same.
 
 ### The five attributes
 
@@ -3378,7 +3478,7 @@ outline on a node, a part and the key alike; `stop` is where the work refuses. A
 **A graph** is a mermaid source in a `<pre class="mermaid">` inside `<figure class="graph">`. The
 figure **must carry an `aria-label`**: up to its first full stop that is the graph's name in the
 outline, in the list of pictures and on a comment, and a figure without one is listed in neither and
-commented on as Graph. The rest describes
+named Graph on a comment. The rest describes
 the graph to someone who cannot see it. A node takes `:::new`, `:::changed`, `:::removed` or `:::stop`; no
 `classDef` and no `style`. Escape `&` and `<` in the source as in any HTML. Whatever direction a
 `flowchart` names, it draws left to right from 720px of page width and top to bottom under it, its
@@ -3597,14 +3697,14 @@ Pull-out on a mock or a diagram anywhere else (top level, a compare side, a cont
 option's card in a round's flow) opens that picture alone: no names, all else the same.
 
 - **The bar** has the way back with the question's prompt or the strip's title, the name of every
-  picture where there are several, zoom for a diagram, Before for a screen that has one, Comment, Download for a mock or a
-  diagram, and Pick on an option's picture. Pick is not there on `today`, a context item, a sent round
-  or a saved file, and is locked in comment mode; it picks and goes back. For 600 ms after a mock's
+  picture where there are several, zoom for a diagram, Before for a screen that has one, Comment on a
+  mock or a diagram, Download on the same, and Pick on an option's picture. Pick is not there on `today`, a context item, a sent round
+  or a saved file; it picks and goes back, with comment mode on too. For 600 ms after a mock's
   `key` changed the picture it takes no press, since the mock's own script can send one too.
 - **The parts** of the picture in view are listed beside it, in a row under it below 1000px: a mock's
   `data-part` elements, else its `h1` to `h3` headings; a text's headings. Under two there is no list.
 - **Keys**, wherever the focus is, a mock included: left and right change picture and go round, up and
-  down go to the part before or after, `Esc` goes back. On a diagram `+` and `-` zoom, and Shift with an
+  down go to the part before or after, `Esc` goes back, once an open comment box has had it. On a diagram `+` and `-` zoom, and Shift with an
   arrow moves it. A field keeps its arrows, and no chord sends.
 - **The way back** is the same question, strip or block, the picture then in view, and the place in it.
 - **The pictures stand where they stood in the document.** Their box goes to the browser's top layer
@@ -3620,6 +3720,50 @@ option's card in a round's flow) opens that picture alone: no names, all else th
 Checked by `test/check-full-size.mjs`, and
 in a real browser by `test/browser-check-full-size.mjs`.
 
+## Comment mode and the comment box
+
+A reader comments on one part of a mock (`html`) or a diagram (`mermaid`) by turning comment mode on
+and pressing the part (ADR 186).
+
+- **The Comment button** turns the mode on and off, and stands in the bar above the mock: beside Full
+  size over a question's pictures, in a strip's bar, in the head of a mock or diagram standing alone
+  (a compare side and a context item too), and in the bar at full size. On a go page, a landing and a page board
+  the header's switch does it for the page and no mock has its own; on a phone it is Comment in the
+  ⋯ menu. Every button shows the one state, which outlives an Add. There is none where nothing can be commented on: a
+  sent round, a saved file, a page board nobody waits on, a round with no mock or diagram.
+- **With it on**, the part under the pointer is framed and a press takes exactly that element. An
+  empty spot of a mock takes the whole mock, one beside the nodes of a `mermaid` block the whole diagram. By keyboard a part is a stop of the Tab key, and pressing a mock's own
+  button there opens the box on the whole mock or diagram as it turns the mode on. Answers work as with it off.
+- **The box** (`src/comment-box.mjs`) is the block's comment form, in the browser's top layer by its
+  part: 10px under it and somewhat to the right, else over it, else beside it, inside the window. The
+  page and the mock stay where they are. Where a mock says its part stands is the mock's own word, so
+  the box stays inside what is seen of the mock where it fits there without covering the part, and off
+  the page's controls over and under it. In a mock too low for that it reaches past the edge, and it
+  lies on a part that is itself more than half of what is seen. It follows its part as they scroll,
+  stands at the mock's nearest edge while the part is out of view, and fades out while the whole mock
+  is. Where it would cover what the keyboard has the focus on, it stands beside that instead, still
+  open, until the focus goes on. It names the part and has the text, pasted pictures, Bigger part,
+  Cancel and Add.
+- **Bigger part** goes to the next element round the part that is visibly larger, then to the whole
+  mock, then back to the part first pressed; from a node straight to its whole diagram. What is
+  written stays. It steps past a part whose comment is sent.
+- **The keys.** Enter adds. `Esc` closes an empty box and does nothing to one that holds text or a
+  picture; turning the mode off treats them the same way. Cancel closes it and drops what it holds, a queued comment
+  being changed staying as it was. One empty box is open at a time.
+- **The number** of a comment stands to the left of its part, level with the part's first line, so in a
+  list it reads as its own row's, and after that line's words where the mock has no room before them. On
+  a diagram's node it stands at the corner, up and to the left. It stays inside the mock and clear of
+  any other: several on one part stand in a row, in order. A comment on the whole mock has none.
+  Pressing it opens the comment: one not sent in its box, to change or delete, a sent one's text to
+  read. An entry in the list under the mock does the same and brings its part into view, or says that
+  the part is gone.
+- **A second press on a part** of a mock adds a second comment: a frame's script can forge the press. On a node of a
+  `mermaid` block, which has no frame, it opens the one not sent. A part whose comment is sent takes
+  no other; the other nodes of its diagram do.
+
+Checked by `test/check-comment-box.mjs`, `test/check-click.mjs` and `test/check-comment-mode.mjs`,
+and in a real browser by `test/browser-check-part-comment.mjs`.
+
 ## Unsent answers (the browser's own copy)
 
 What a reviewer makes on a served board page and has not sent is kept in that browser as it is made
@@ -3631,7 +3775,8 @@ keeps its own copy, apart from the one at `127.0.0.1`.
 **What is kept, one `localStorage` key per field**, `cb-draft:<board>:<round>:<kind>:<id>`, written
 when that field changes: `pick` (a choice, a list of them, a text answer or a rank order), `note` and
 `defer` by question id; `comment`, one queued comment, by its queue id; `form`, a comment box still
-open with text or a picture in it, its anchor included, by block id; `images`, by composer
+open with text or a picture in it, by block id, which comes back open beside its part: the fields of the anchor its comment would be stored with, and
+with them `text`, `editing`, the queue id of the comment it changes or `null`, and `first`, the anchor first pressed, once Bigger part has left it; `images`, by composer
 (`note:<id>`, `answer:<id>`, `comment:<id>`). The bytes of a pasted picture are a row in IndexedDB
 (`cb-drafts`, store `images`), named by id from the `images` or `comment` field holding it, and a row
 no field names is deleted at the next page load. Two tabs on one board write only the fields they
@@ -3850,7 +3995,7 @@ hands the document back on the same three channels a packet rides:
 { board, thread, title, url,
   rounds:   [ { n, title, status, awaited, deadline } ],
   answers:  [ { id, round, prompt, widget, status, choice, note } ],
-  comments: [ { n, blockId, blockKind, anchor, text, shot?, round, createdAt, lost? } ] }
+  comments: [ { n, blockId, blockKind, anchor, part?, text, shot?, round, createdAt, lost? } ] }
 ```
 
 The text channel carries a line per round and a line per stored entry, each naming the round it
