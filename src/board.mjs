@@ -5,7 +5,8 @@ import { createHash, randomBytes } from 'node:crypto';
 import { mdToHtmlAndAnchors } from './markdown.mjs';
 import { checkDiagram, MERMAID_MAX_TEXT } from './mermaid-parse.mjs';
 import { resolveRef, langForPath, resolveBoardCwd, refCapFor, MAX_REF_BYTES, MAX_HTML_BYTES } from './resolve.mjs';
-import { resolveAtRoot, sectionRootFrom, resolveMermaidAnchorAtRoot, htmlBodyRootFrom, videoSecond } from './anchor.mjs';
+import { partShown } from './stage-marks.mjs';
+import { resolveAtRoot, sectionRootFrom, resolveMermaidAnchorAtRoot, htmlBodyRootFrom, runsScript, videoSecond } from './anchor.mjs';
 // Circular with render.mjs (which imports resolveComment from here): safe because
 // neither module calls the other at module-evaluation time, only from inside a
 // function body invoked later (renderBlock here, resolveComment there) — see
@@ -1452,6 +1453,17 @@ function sanitizeAnchor(anchor) {
   return out;
 }
 
+/** What is kept beside a comment on a part of the mock `block` that its script draws, as the page
+ * said it, `{ sha, name }`: the mock it was written on, which has to be the one stored now, and
+ * the part's name as the reader saw it. Null for anything else, and for a mock with no script:
+ * there a part its html does not hold is a forged one, or of a mock since changed. */
+function sanitizeDrawn(drawn, block, blockCache) {
+  if (block.kind !== 'html' || !drawn || typeof drawn !== 'object') return null;
+  if (typeof drawn.sha !== 'string' || drawn.sha !== block.sha || typeof drawn.name !== 'string') return null;
+  const name = drawn.name.replace(/\s+/g, ' ').trim().slice(0, MAX_ANCHOR_FIELD);
+  return name && stageRunsScript(blockCache, block) ? { sha: drawn.sha, name } : null;
+}
+
 /** The closed set of answer statuses, and the only way one enters the store.
  *
  * `status` carries the whole decision on its own: PROTOCOL.md pins that a caller reads
@@ -1561,6 +1573,7 @@ export function applySubmit(board, { action, answers, comments, relayed }, round
     }
   }
 
+  const blockCache = new Map();
   for (const c of comments || []) {
     // A comment may be an image with no words; one with neither is nothing.
     const images = storedImages(c && c.images);
@@ -1570,9 +1583,8 @@ export function applySubmit(board, { action, answers, comments, relayed }, round
     // same lookup resolveComment will need at packet-assembly time anyway.
     const targetBlock = c.blockId ? findBlock(board, c.blockId) : null;
     if (!targetBlock) continue;
-    const n = board.comments.length + 1;
-    board.comments.push({
-      n,
+    const comment = {
+      n: board.comments.length + 1,
       blockId: c.blockId,
       anchor: sanitizeAnchor(c.anchor),
       // Coerced and bounded at the trust boundary exactly like `choice` and `note`
@@ -1597,7 +1609,14 @@ export function applySubmit(board, { action, answers, comments, relayed }, round
       // since mint time is the only moment "what kind was this anchor minted
       // against" is actually known.
       mintBlockKind: targetBlock.kind,
-    });
+    };
+    if (comment.anchor.kind === 'dom' && c.drawn) {
+      // Kept only where the stored mock does not name the part as the reader saw it.
+      const { lost, part } = resolveComment(board, comment, blockCache);
+      const drawn = lost === undefined && (part || comment.anchor.hint) === c.drawn.name ? null : sanitizeDrawn(c.drawn, targetBlock, blockCache);
+      if (drawn) comment.drawn = drawn;
+    }
+    board.comments.push(comment);
   }
 
   const r = board.rounds.find(r => r.n === round);
@@ -1683,6 +1702,13 @@ function stageRootForBlock(blockCache, block) {
   return entry.stageRoot;
 }
 
+function stageRunsScript(blockCache, block) {
+  let entry = blockCache.get(block.id);
+  if (!entry) { entry = {}; blockCache.set(block.id, entry); }
+  if (!('runsScript' in entry)) entry.runsScript = runsScript(block.html);
+  return entry.runsScript;
+}
+
 function stripShotOf(board, blockId) {
   for (const b of board.blocks) {
     if (b.kind !== 'strip') continue;
@@ -1700,7 +1726,9 @@ function stripShotOf(board, blockId) {
  *  - `dom` on an html stage: `ref` must address an element in that block's snapshotted
  *    markup AND that element's own identity must back the stored `hint`
  *    (resolveDomAnchor) — both, never just the hint appearing somewhere in the block.
- *    A `time` beside them must name a `<video>` (resolveAtRoot, src/anchor.mjs).
+ *    A `time` beside them must name a `<video>` (resolveAtRoot, src/anchor.mjs). A comment
+ *    stored with `drawn` (sanitizeDrawn) is on a part the mock's script draws, and found while
+ *    the block's `sha` is still that one; once the mock changed, the check above decides.
  *  - `dom` on any other kind: the same check against the block RE-RENDERED from its own
  *    stored content (src/render.mjs's `renderBlock`, exported for exactly this), rooted
  *    at the block's own section rather than a synthetic document root, and matching the
@@ -1716,6 +1744,9 @@ function stripShotOf(board, blockId) {
  * An anchor that no longer resolves reports WHAT it lost rather than vanishing, and
  * `lost` always names *something* (lostLabel above), so a malformed or hand-edited
  * anchor still says what it lost instead of dropping the field.
+ *
+ * A found `dom` anchor whose hint names a section of its stage gains `part`, the short name
+ * the page draws (src/stage-marks.mjs's partShown), or the one stored in `drawn`. `anchor` stays as stored.
  *
  * `blockCache` is optional and private to this module: every external caller keeps
  * calling `resolveComment(board, comment)` with an unchanged signature and unchanged
@@ -1790,13 +1821,17 @@ export function resolveComment(board, comment, blockCache = new Map()) {
     // this fallback needs to change to match, in the same direction.
     const { ref, hint, time } = comment.anchor;
     const titled = !!block.title;
-    const found = !kindDrifted && (block.kind === 'html'
+    const drawn = block.kind === 'html' && comment.drawn && comment.drawn.sha === block.sha ? comment.drawn.name : null;
+    const found = !!drawn || !kindDrifted && (block.kind === 'html'
       ? resolveAtRoot(stageRootForBlock(blockCache, block), ref, hint, time)
         || resolveAtRoot(sectionRootForBlock(blockCache, block, board), ref, hint, time, titled)
       : resolveAtRoot(sectionRootForBlock(blockCache, block, board), ref, hint, time, titled));
     if (!found) {
       out.resolved = false;
       out.lost = lostLabel(comment.anchor, '(unknown)');
+    } else if (block.kind === 'html') {
+      const part = drawn || partShown(block, stageRootForBlock(blockCache, block), comment.anchor);
+      if (part) out.part = part;
     }
   } else if (anchorKind === 'mermaid') {
     const found = block.kind === 'mermaid'

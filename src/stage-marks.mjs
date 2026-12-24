@@ -7,7 +7,7 @@
 // `joinStageMarks` is spliced into the page's script by `.toString()`, so it names nothing
 // outside itself.
 
-import { attrValue, elementText, figureName, htmlBodyRootFrom, stepsToPath } from './anchor.mjs';
+import { attrValue, composeHint, elementHint, elementText, extractHint, figureName, htmlBodyRootFrom, partNames, partWords, pathToSteps, resolveAtRoot, resolveSteps, saidWords, sectionAt, stepsToPath, videoSecond, videoTimeSuffix } from './anchor.mjs';
 
 // What was read of a stage's html, by its block's stored `sha`, which names the html: a page
 // view asks it of every stage of its board, megabytes to parse. Names and one graph's source are
@@ -35,11 +35,62 @@ export function stageMarks({ html, sha }) {
   return hold('marks', sha, marksIn(body));
 }
 
+/** Each heading in an html block's stage, `{ name, words }` (`headingsIn`). */
+export function stageHeadings(block) {
+  return headingPlaces(block).map(({ name, words }) => ({ name, words }));
+}
+
 /** The headings in an html block's stage (`headingsIn`). */
-export function stageHeadings({ html, sha }) {
+function headingPlaces({ html, sha }) {
   const known = held.headings.get(sha);
   if (known) return known;
   return hold('headings', sha, typeof html === 'string' && /<h[1-3]/i.test(html) ? headingsIn(bodyOf(html)) : []);
+}
+
+/** What a comment's part is called where it is read, "Skicka kallelser in Nästa steg"
+ * (partNames), worked out from the stored stage: `body` is its parsed body. Null where that is
+ * the hint itself, and for an anchor whose hint does not name the section the part stands in, as
+ * one from before hints did. A graph whose hint opens with its source (`lead`, marksIn) is drawn without it. */
+export function partShown(block, body, { ref, hint, time }) {
+  const steps = pathToSteps(ref);
+  const node = steps.length ? resolveSteps(body, steps) : null;
+  const headings = headingPlaces(block);
+  if (!node || typeof hint !== 'string') return null;
+  const graph = stageMarks(block).graphs.find(g => g.ref === ref);
+  const lead = graph && graph.lead && hint.startsWith(`${graph.lead}${graph.name}`) ? graph.lead : '';
+  const said = hint.slice(lead.length);
+  const { heading, holds } = sectionAt(steps, headings.map(h => h.steps));
+  const at = headings[holds !== -1 ? holds : heading];
+  const second = videoSecond(time);
+  const suffix = second === null ? '' : videoTimeSuffix(second);
+  const place = at ? ` in ${at.words}${suffix}` : suffix;
+  if (!said.endsWith(place)) return lead ? said : null;
+  let own = said.slice(0, said.length - place.length);
+  const wholeGraph = !!graph && own === `${graph.name}:`;
+  if (wholeGraph) own = graph.name;
+  if (!resolveAtRoot(body, ref, lead + own + suffix, time)) return null;
+  const named = graph ? own : node.tag === 'video' ? node.label : null;
+  const text = graph ? own : node.tag === 'video' ? extractHint(node.label) : elementHint(node);
+  const words = named === null ? saidWords(wayTo(body, steps), n => partWords(n, wordsIn), (n, name) => attrValue(n.attrs, name)) : partWords(named);
+  const { shown } = partNames({ hint: own, tag: node.tag, text, words, heading, holds, time: second, wholeGraph }, headings.map(h => h.words));
+  return !at && shown === hint ? null : shown;
+}
+
+/** The element at `steps` in a stage's parsed `body` and those it is in, the nearest first. */
+function wayTo(body, steps) {
+  const way = [];
+  let at = body;
+  for (const step of steps) {
+    at = at.children[step - 1];
+    way.unshift(at);
+  }
+  return way;
+}
+
+/** What partWords reads of a parsed stage: what a browser shows no words of is left out. */
+function wordsIn(node) {
+  if (node.tag === '#text') return node.text;
+  return /^(script|style|template|noscript)$/.test(node.tag) ? null : node.content;
 }
 
 /** The first graph drawn in html block `block`'s stage, `{ name, source }`: the source in its
@@ -92,8 +143,9 @@ const NAMES_SOMETHING = /data-(?:part|bit)|<figure|mermaid/i;
  * whether it is or sits in something that opens: a `<details>`, or a tab. A figure and a graph are
  * `{ ref, name }`: the
  * anchor path and name of each figure that has one, and of each graph outside one, its name
- * empty; and the anchor path of each `<pre class="mermaid">` with its figure's name or
- * 'Graph'. */
+ * empty; and the anchor path of each `mermaid` element with its figure's name or
+ * 'Graph'. One that is no `<pre>` has a `lead` too, what a comment's hint on it opens with:
+ * its own words, the one thing an element of another tag is found by (domIdentityHintMatches). */
 function marksIn(body) {
   const marks = { parts: [], steps: [], figures: [], graphs: [] };
   const open = body
@@ -111,26 +163,30 @@ function marksIn(body) {
     if (step) marks.steps.push({ name: step, own, hood });
     const figure = node.tag === 'figure' ? figureName(node) : at.figure;
     if (figure ? node.tag === 'figure' : node.cls && node.cls.includes('mermaid')) marks.figures.push({ ref: stepsToPath(path), name: figure });
-    if (node.tag === 'pre' && node.cls && node.cls.includes('mermaid')) marks.graphs.push({ ref: stepsToPath(path), name: figure || 'Graph' });
+    if (node.cls && node.cls.includes('mermaid')) {
+      const lead = node.tag === 'pre' ? null : `${elementHint(node) || composeHint('', node.tag, false, '', '')} in `;
+      marks.graphs.push({ ref: stepsToPath(path), name: figure || 'Graph', ...(lead && { lead }) });
+    }
     for (let i = node.children.length - 1; i >= 0; i--) open.push({ node: node.children[i], path: [...path, i + 1], own, hood, shut, figure });
   }
   return marks;
 }
 
-/** The headings of a stage's parsed `body`, h1 to h3 and in document order: what its parts are
- * called at full size when it marks none itself. As the stage's own script counts them: one with no
+/** The headings of a stage's parsed `body`, h1 to h3 and in document order, each
+ * `{ name, words, steps }`: its text, which is what its parts are called at full size when it
+ * marks none itself, its words as the section a commented part stands in, and the way down to it. As the stage's own script counts them: one with no
  * words is left out, and so is what a browser keeps out of the document. */
 function headingsIn(body) {
   const names = [];
-  const open = [...body].reverse();
+  const open = body.map((node, i) => ({ node, steps: [i + 1] })).reverse();
   while (open.length) {
-    const node = open.pop();
+    const { node, steps } = open.pop();
     if (node.tag === 'template' || node.tag === 'noscript') continue;
     if (/^h[1-3]$/.test(node.tag)) {
-      const name = elementText(node).replace(/\s+/g, ' ').trim();
-      if (name) names.push(name.slice(0, 120));
+      const name = elementText(node).replace(/\s+/g, ' ').trim().slice(0, 120);
+      if (name) names.push({ name, words: partWords(node, wordsIn, 120) || name, steps });
     }
-    for (let i = node.children.length - 1; i >= 0; i--) open.push(node.children[i]);
+    for (let i = node.children.length - 1; i >= 0; i--) open.push({ node: node.children[i], steps: [...steps, i + 1] });
   }
   return names;
 }
@@ -157,6 +213,6 @@ export function joinStageMarks(marks, message) {
   var steps = join(marks.steps, message.steps);
   if (!parts || !steps) return null;
   var joined = { parts: parts, steps: steps };
-  if (marks.headings) joined.headings = join(marks.headings.map(function (name) { return { name: name, own: false, hood: false }; }), message.headings) || [];
+  if (marks.headings) joined.headings = join(marks.headings.map(function (h) { return { name: h.name, own: false, hood: false }; }), message.headings) || [];
   return joined;
 }

@@ -76,16 +76,31 @@ function install(CONTROLS) {
   });
   const inBox = (el, x, y) => [...el.getClientRects()].some(r => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom);
   const kin = (a, b) => a === b || a.contains(b) || b.contains(a) || !!(a.closest('label') && a.closest('label').contains(b));
-  const paints = el => { const cs = getComputedStyle(el); return rgba(cs.backgroundColor)[3] > 0.05 || cs.backgroundImage !== 'none' || /^(IMG|VIDEO|CANVAS|IFRAME|svg|BUTTON|INPUT|SELECT|TEXTAREA)$/.test(el.tagName) && alpha(el) > 0.05; };
+  // The wash over the part a comment box is about lets the words under it through while it is thin.
+  const paints = el => { const cs = getComputedStyle(el); if (el.matches('.comment-part') && rgba(cs.backgroundColor)[3] < 0.2) return false; return rgba(cs.backgroundColor)[3] > 0.05 || cs.backgroundImage !== 'none' || /^(IMG|VIDEO|CANVAS|IFRAME|svg|BUTTON|INPUT|SELECT|TEXTAREA)$/.test(el.tagName) && alpha(el) > 0.05; };
   /** Whether `hit`, found at the point, draws there: a bar's ground may be wider than the bar. */
   const shows = (hit, x, y) => (inBox(hit, x, y) && paints(hit)) || (anchorOf(hit) === hit && ground(hit));
+  const BOXES = '.comment-form.open, .comment-said.open';
+  /** What is wrong with where an open comment box stands: it is wholly in the window, and nothing
+   * is over it, its controls or its words. One whose mock is out of view has faded out. */
+  const boxFaults = () => [...document.querySelectorAll(BOXES)].filter(box => seen(box) && alpha(box) > 0.05).flatMap(box => {
+    const r = box.getBoundingClientRect();
+    const out = r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight ? [`past the window: ${name(box)} ${[r.left, r.top, r.right, r.bottom].map(Math.round)}`] : [];
+    const spots = [box, ...box.querySelectorAll('*')].filter(seen).flatMap(el => {
+      const c = cut(el, el.getBoundingClientRect(), true);
+      return c ? [[(c.l + c.x) / 2, (c.t + c.b) / 2], [c.l + 6, (c.t + c.b) / 2], [c.x - 6, (c.t + c.b) / 2]] : [];
+    });
+    const over = spots.map(([x, y]) => document.elementFromPoint(x, y)).find(hit => hit && !box.contains(hit));
+    return over ? [...out, `covered: ${name(box)} under ${full(over)}`] : out;
+  });
   /** `hit` as what covers `el`, or null where the reader has only to scroll: a bar with a ground
    * covers what no scrolling brings out from under it, which is the page's top for a bar at the
-   * top and its end for one at the foot. What the reader opened over the page is no cover, nor is
-   * a comment's pin, a mark on the very words it is about; and over an artifact that fills the
-   * window the board's bar floats (ADR.md entry 40). */
+   * top and its end for one at the foot. What the reader opened over the page is no cover, a
+   * comment's box among it (`boxFaults` holds the box itself), nor is a comment's pin, a mark on
+   * the very words it is about; and over an artifact that fills the window the board's bar floats
+   * (ADR.md entry 40). */
   const names = (hit, el, ends) => {
-    if (hit.closest('[role=menu], .pomodoro-settings-form, .anchor-pin, #flow-tip')) return null;
+    if (hit.closest(`[role=menu], .pomodoro-settings-form, .anchor-pin, #flow-tip, ${BOXES}`)) return null;
     if (document.body.classList.contains('page-board')) return null;
     // A phone's buttons are fixed inside a header that is itself the bar.
     let bar = anchorOf(hit);
@@ -126,7 +141,7 @@ function install(CONTROLS) {
     /** The page as it stands. `ends`, `{ first, last }`: at the first or the last of its windows; `within` a
      * selector, that part alone. */
     look(ends, within) {
-      const out = { sideways: Math.max(0, root.scrollWidth - root.clientWidth), spill: [], covered: [], lines: [] };
+      const out = { sideways: Math.max(0, root.scrollWidth - root.clientWidth), spill: [], covered: [], lines: [], box: boxFaults() };
       const mine = el => !within || !!el.closest(within);
       const controls = [...document.querySelectorAll(CONTROLS)].filter(el => seen(el) && live(el) && mine(el) && !el.closest('svg'));
       for (const el of controls) {
@@ -411,6 +426,7 @@ export async function auditTab(tab, follow, { keep = null, most = 14, within = n
     const page = await tab.evalPage(`window.__audit.look(${ends}, ${JSON.stringify(within)})`);
     if (page.sideways > 0) faults.add(`scrolls sideways by ${page.sideways}px`);
     page.spill.forEach(s => faults.add(`past the window: ${s}`));
+    page.box.forEach(s => faults.add(s));
     page.covered.forEach(s => faults.add(`covered: ${s}`));
     const lines = page.lines;
     for (const f of kits) {

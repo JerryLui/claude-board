@@ -7,13 +7,14 @@ import assert from 'node:assert/strict';
 import { addRound, amendRound, applySubmit, createBoard } from '../src/board.mjs';
 import { buildRoundPushPayload, buildSubmittedPushPayload } from '../src/server.mjs';
 import { renderBoardPage } from '../src/render.mjs';
-import { StandInEvent } from './dom-stand-in.mjs';
+import { StandInEvent, pressByKeyboard } from './dom-stand-in.mjs';
 import { check, finish, flush, pageHarness } from './support.mjs';
 
 const { loadBoard, loadBoardWithEventSource, click, withFetchCapture } = await pageHarness();
 
 const mock = html => ({ kind: 'html', html });
 const HEADED = '<main><h1>Rows</h1><h2>The <em>top</em></h2><h3> </h3><h2>The foot</h2></main>';
+const LONG = `→ ${'A heading that says a good deal more than a name of a part has room for, '.repeat(2)}`.trim();
 const MARKED = '<main><h1>Covers</h1><section data-part="The wall"><h2>A wall</h2></section><section data-part="The map"></section><section data-part="The desk"></section></main>';
 const DESIGNS = {
   kind: 'question', prompt: 'Which shelf page?', widget: 'choose-between-rendered-variants',
@@ -74,12 +75,12 @@ check('full size opens on the picture in view, with the names of the others, and
   assert.deepEqual([p.on(), p.beside()], [false, ['Which shelf page?', 'Today']]);
 });
 
-check('text, code, a snippet and an image open too, each with no part, no Download and its option to pick', () => {
+check('text, code, a snippet and an image open too, each with no part, no Download, no Comment and its option to pick', () => {
   const p = open(boardOf([CALLS]));
   p.full();
   const seen = [];
-  for (let i = 0; i < 3; i++) { seen.push([p.names().at, p.parts().names, p.bar('download').hidden, p.bar('pick').hidden ? null : p.bar('pick').textContent.trim()]); p.press('ArrowRight'); }
-  assert.deepEqual(seen, [['Code', [], true, null], ['Short', [], true, 'Pick Short'], ['Photo', [], true, 'Pick Photo']]);
+  for (let i = 0; i < 3; i++) { seen.push([p.names().at, p.parts().names, p.bar('download').hidden, p.bar('comment').hidden, p.bar('pick').hidden ? null : p.bar('pick').textContent.trim()]); p.press('ArrowRight'); }
+  assert.deepEqual(seen, [['Code', [], true, true, null], ['Short', [], true, true, 'Pick Short'], ['Photo', [], true, true, 'Pick Photo']]);
   assert.equal(p.press('ArrowDown').defaultPrevented, false, 'with no part to go to, down scrolls');
 });
 
@@ -103,6 +104,12 @@ check('the list holds a mock\'s marked parts, else its headings, and a text\'s h
   assert.deepEqual(p.parts().names, ['The cases', 'Very late', 'Lost']);
   p.press('ArrowDown');
   assert.equal(p.parts().at, 'Very late');
+});
+
+check('a heading is listed as the mock has it, its signs and all, a long one as far as 120 characters', () => {
+  const p = open(createBoard({ title: 'Long', blocks: [{ ...DESIGNS, options: [{ label: 'Long', block: mock(`<main><h1>${LONG}</h1><h2>Short</h2></main>`) }, { label: 'Neither', block: null }] }] }));
+  p.full('Long');
+  assert.deepEqual(p.parts().names, [LONG.slice(0, 120), 'Short']);
 });
 
 check('a page whose script adds a heading lists none, and its marked parts still stand', () => {
@@ -137,23 +144,30 @@ check('the keys work with the focus inside the mock, where opening puts it, and 
   assert.deepEqual([ev.defaultPrevented, p.on()], [false, false]);
 });
 
-check('a field at full size keeps its arrows, a chord sends nothing, and Esc leaves what was typed in it', () => {
+check('Comment pressed from the keyboard at full size opens the box on the whole picture in view; it keeps its arrows, a chord sends nothing, and Esc does nothing while it holds text, closes it empty, and only then goes back', () => {
   const board = boardOf([DESIGNS]);
   const p = open(board);
   p.full('Rows');
-  click(p.inView().querySelector('.comment-btn'));
+  pressByKeyboard(p.bar('comment'));
   const field = p.inView().querySelector('.comment-form input[type=text]');
+  assert.deepEqual([p.document.activeElement, field.closest('.comment-form').getAttribute('data-anchor-kind')], [field, 'block']);
   field.value = 'keep the search';
-  field.focus();
   p.press('ArrowRight');
   assert.equal(p.names().at, 'Rows');
   assert.equal(withFetchCapture(() => p.press('Enter', { metaKey: true })).length, 0);
   assert.equal(p.document.querySelector('#send-status').textContent, '');
   p.press('Escape');
-  assert.deepEqual([p.on(), p.question().querySelector('.comment-form.open input[type=text]').value], [false, 'keep the search']);
+  p.inFrame('Escape');
+  const box = () => p.question().querySelector('.comment-form.open input[type=text]');
+  assert.deepEqual([p.on(), box().value], [true, 'keep the search']);
+  field.value = '';
+  p.press('Escape');
+  assert.deepEqual([p.on(), box()], [true, null]);
+  p.press('Escape');
+  assert.equal(p.on(), false);
 });
 
-check('Pick picks the option of the picture in view and goes back; Today and a context\'s picture have none, nor has a sent round or a saved page; comment mode locks it', () => {
+check('Pick picks the option of the picture in view and goes back; Today and a context\'s picture have none, nor has a sent round or a saved page; it picks with Comment on', () => {
   const board = boardOf([DESIGNS]);
   const p = open(board);
   p.full('The cases');
@@ -161,8 +175,7 @@ check('Pick picks the option of the picture in view and goes back; Today and a c
   assert.deepEqual(offers(), [null, 'Pick Rows', 'Pick Covers', null]);
   p.press('ArrowRight');
   click(p.bar('comment'));
-  assert.deepEqual([p.bar('comment').getAttribute('aria-pressed'), p.bar('pick').disabled], ['true', true]);
-  click(p.bar('comment'));
+  assert.deepEqual([p.bar('comment').getAttribute('aria-pressed'), p.bar('pick').disabled], ['true', false]);
   p.press('ArrowRight');
   click(p.bar('pick'));
   assert.deepEqual([p.on(), p.picked(), p.beside()], [false, ['Covers'], ['Which shelf page?', 'Covers']]);

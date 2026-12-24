@@ -18,7 +18,7 @@
 // minted.
 
 import assert from 'node:assert/strict';
-import { createBoard } from '../src/board.mjs';
+import { applySubmit, createBoard } from '../src/board.mjs';
 import { renderBoardPage } from '../src/render.mjs';
 import { resolveDomAnchor } from '../src/anchor.mjs';
 import { parseHTML, StandInEvent } from './dom-stand-in.mjs';
@@ -118,10 +118,8 @@ check('clicking an element inside a hand-mocked html stage opens that block\'s c
   assert.ok(hint && hint.length > 0, `expected a non-empty, human-readable hint on the opened form, got ${JSON.stringify(hint)}`);
   assert.equal(hint, 'Send', `expected the hint to name the clicked element's own text ("Send"), got ${JSON.stringify(hint)}`);
 
-  const target = document.getElementById('comment-target-' + blockId);
-  assert.ok(target, 'setup failure: no comment-target element for the html block');
-  assert.equal(target.classList.contains('open'), true, 'the "commenting on:" label must also be shown once the click has anchored a comment');
-  assert.equal(target.textContent, 'commenting on: Send', `expected the "commenting on:" label to name what was clicked, got ${JSON.stringify(target.textContent)}`);
+  const target = document.getElementById('comment-on-' + blockId);
+  assert.equal(target.textContent, 'Send', 'the box names what was clicked');
 });
 
 // --- a mock that inlines its own <style> ------------------
@@ -192,6 +190,137 @@ check('C2: clicking an element in a mock whose srcdoc opens with its own <style>
   // file's) actually agree on the ref a real click mints.
   assert.equal(resolveDomAnchor(styledBoard.blocks[0].html, ref, hint), true,
     'the server must resolve the exact ref/hint a real click mints against a self-styling mock');
+});
+
+// --- an empty spot, and what a message from the frame can and cannot do -------------
+
+const sectionBoard = createBoard({
+  title: 'Sections',
+  blocks: [
+    { kind: 'html', html: '<h2>Först</h2><p>Text</p><h2>Sen</h2><button>Skicka</button>' },
+    { kind: 'markdown', text: 'not a page board' },
+  ],
+});
+const sectionBlockId = sectionBoard.blocks[0].id;
+
+/** `board` loaded, comment mode `on`: the stage and the form of its first block, `label`, what the
+ * open box is on, null for a closed one, and `say`, a message sent from the stage's own window. */
+function openSections(board = sectionBoard, on = true) {
+  const document = loadBoard(renderBoardPage(board));
+  if (on) document.getElementById('comment-mode-toggle').dispatchEvent(new StandInEvent('click'));
+  const frame = document.querySelector('.html-stage');
+  frame.loadSrcdoc();
+  const form = document.getElementById('comment-form-' + board.blocks[0].id);
+  return {
+    document, form, stage: frame.contentDocument,
+    label: () => (form.classList.contains('open') ? document.getElementById('comment-on-' + board.blocks[0].id).textContent : null),
+    say: data => frame.contentWindow.parent.postMessage({ cb: 'cb-stage', ...data }, '*'),
+  };
+}
+
+check('a press on the page around a mock\'s content, or under its body, opens the box on the whole mock', () => {
+  for (const spot of ['body', 'documentElement']) {
+    const { stage, form, label } = openSections();
+    stage[spot].dispatchEvent(new StandInEvent('click'));
+    assert.equal(label(), 'The whole mock', spot);
+    assert.equal(form.getAttribute('data-anchor-kind'), 'block', spot);
+  }
+});
+
+check('a click message names a section only by a number the stored mock has, and one with no usable path opens nothing', () => {
+  const click = { type: 'click', ref: '4', tag: 'BUTTON', text: 'Skicka', words: 'Skicka', heading: 1, holds: -1 };
+  const rows = [
+    [{}, 'Skicka in Sen'],
+    [{ words: undefined }, 'Skicka in Sen'],
+    [{ words: { length: 3 } }, 'Skicka in Sen'],
+    [{ words: 'Skicka '.repeat(500) }, 'Skicka Skicka Skicka Skicka Skicka Skicka… in Sen'],
+    [{ heading: 0 }, 'Skicka in Först'],
+    [{ holds: 0 }, 'Först'],
+    [{ heading: -1 }, 'Skicka'],
+    [{ heading: undefined, holds: undefined }, 'Skicka'],
+    [{ heading: 2 }, 'Skicka'],
+    [{ heading: -2 }, 'Skicka'],
+    [{ heading: 0.5 }, 'Skicka'],
+    [{ heading: '1' }, 'Skicka'],
+    [{ heading: 'Betala nu' }, 'Skicka'],
+    [{ holds: 9 }, 'Skicka'],
+    [{ box: { left: 0, top: 0, width: -1, height: NaN } }, 'Skicka in Sen'],
+    [{ ref: null, whole: true }, 'The whole mock'],
+    [{ whole: true }, null],
+    [{ ref: null }, null],
+    [{ ref: '' }, null],
+    [{ ref: '4.0' }, null],
+    [{ ref: '4.x' }, null],
+    [{ ref: ['4'] }, null],
+  ];
+  for (const [change, name] of rows) {
+    const { say, label } = openSections();
+    say({ ...click, ...change });
+    assert.equal(label(), name, JSON.stringify(change));
+  }
+});
+
+check('a part is named by the stored heading before it though the mock\'s script adds, takes away and repeats headings, and by none past one of the script\'s own of the same rank', () => {
+  const heading = (tag, text) => `var h = document.createElement('${tag}'); h.textContent = '${text}'; `;
+  const html = `<h2>Först</h2><p>Ett</p><div id="a"></div><h2>Bort</h2><h2>Sen</h2><p>Två</p><div id="b"></div><p>Tre</p><div id="c"></div><p>Fem</p><h2>Sist <i>→</i></h2><p>Fyra</p>
+<script>
+  ${heading('h3', 'Först')}document.querySelector('div#a').appendChild(h);
+  document.querySelectorAll('h2')[1].remove();
+  ${heading('h3', 'Ny')}document.querySelector('div#b').appendChild(h);
+  ${heading('h2', 'Egen')}document.querySelector('div#c').appendChild(h);
+</script>`;
+  const board = createBoard({ title: 'Drawn headings', blocks: [{ kind: 'html', html }, { kind: 'markdown', text: 'not a page board' }] });
+  for (const [word, name] of [['Ett', 'Ett in Först'], ['Två', 'Två in Sen'], ['Ny', 'Ny in Sen'], ['Tre', 'Tre in Sen'], ['Egen', 'Egen'], ['Fem', 'Fem'], ['Fyra', 'Fyra in Sist']]) {
+    const { stage, label } = openSections(board);
+    stage.querySelectorAll('p, div').find(p => p.textContent === word).dispatchEvent(new StandInEvent('click'));
+    assert.equal(label(), name);
+  }
+});
+
+check('with Comment on a press in a mock picks the part before the mock hears it, one its script draws anew included; with it off the mock has it', () => {
+  const html = '<h2>Sen</h2><button>Skicka</button><p></p><script>var b = document.querySelector("button"); b.addEventListener("click", function () { b.remove(); document.querySelector("p").textContent = "pressed"; });</script>';
+  const board = createBoard({ title: 'Controls', blocks: [{ kind: 'html', html }, { kind: 'markdown', text: 'not a page board' }] });
+  for (const [on, name, said] of [[true, 'Skicka in Sen', ''], [false, null, 'pressed']]) {
+    const { stage, label } = openSections(board, on);
+    const press = new StandInEvent('click');
+    stage.querySelector('button').dispatchEvent(press);
+    assert.deepEqual([label(), stage.querySelector('p').textContent, press.defaultPrevented], [name, said, on]);
+  }
+});
+
+check('a sent comment on a part the mock\'s script drew takes no second one, and leaves open what the script draws in its place', () => {
+  const board = createBoard({ title: 'Redrawn', blocks: [{ kind: 'html', html: '<div></div><script>draw()</script>' }, { kind: 'markdown', text: 'not a page board' }] });
+  const [{ id, sha }] = board.blocks;
+  applySubmit(board, { action: 'send', answers: [], comments: [{ blockId: id, anchor: { kind: 'dom', ref: '1.1', hint: 'Eva' }, drawn: { sha, name: 'Eva' }, text: 'x' }] }, 1);
+  board.rounds[0].status = 'open';
+  for (const [words, open] of [['Eva', false], ['Karl', true]]) {
+    const { form, say } = openSections(board);
+    say({ type: 'click', ref: '1.1', tag: 'P', text: words, words });
+    assert.equal(form.classList.contains('open'), open, words);
+  }
+});
+
+check('a press that left the reader in a field of the mock\'s own opens the box and leaves the focus where it is; any other puts it in the box', () => {
+  const click = { type: 'click', ref: '4', tag: 'INPUT', text: '', heading: 1, holds: -1 };
+  for (const [typing, inBox] of [[true, false], [undefined, true], ['true', true]]) {
+    const { document, form, say, label } = openSections();
+    say({ ...click, typing });
+    assert.deepEqual([label(), document.activeElement === form.querySelector('input[type=text]')], ['field in Sen', inBox], String(typing));
+  }
+});
+
+check('a place no browser lays a page out to is none: the number stands in the corner', () => {
+  const { document, form, stage, say } = openSections();
+  const button = stage.querySelector('button');
+  for (const [box, left] of [[{ left: 50, top: 40, width: 80, height: 20 }, '40px'], [{ left: 1e17, top: 40, width: 80, height: 20 }, '10px'], [{ left: 50, top: -1e17, width: 80, height: 20 }, '10px']]) {
+    button.getBoundingClientRect = () => box;
+    if (!document.querySelector('.anchor-pin')) {
+      say({ type: 'click', ref: '4', tag: 'BUTTON', text: 'Skicka', heading: 1, holds: -1 });
+      form.querySelector('input[type=text]').value = 'Kortare';
+      form.dispatchEvent(new StandInEvent('submit'));
+    } else say({ type: 'scroll', top: 5 });
+    assert.equal(document.querySelector('.anchor-pin').style.left, left, JSON.stringify(box));
+  }
 });
 
 finish('click');

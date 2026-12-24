@@ -56,9 +56,9 @@ import path from 'node:path';
 import { sessionToken } from '../src/secret.mjs';
 import { MERMAID_ASSET_NAME } from '../src/assets.mjs';
 import { parseMermaidDomId, MERMAID_NODE_SELECTOR } from '../src/anchor.mjs';
-import { check, repoRoot, runMain, sleep, withTimeout } from './support.mjs';
+import { check, repoRoot, runMain, sleep, waitFor, withTimeout } from './support.mjs';
 import {
-  copyArchive, createWitnessProxy, evalIn, guardRun, isChromeInfra, openPhone, postJson, requireChrome,
+  copyArchive, createWitnessProxy, evalIn, getJson, guardRun, isChromeInfra, openPhone, postJson, pressMock, requireChrome,
   setSessionCookie, startScratchDaemon, withChrome,
 } from './browser-support.mjs';
 
@@ -334,6 +334,75 @@ async function touchLensChecks(daemonPort, secret, proxyPort) {
 }
 
 // ---------------------------------------------------------------------------
+// Comments on a drawn diagram. The mock draws from its own script, before the board's own
+// script in the stage has run.
+const DRAWN_MOCK = `<h2>Flödet</h2>
+<figure aria-label="Ett ärende. Från start till slut." style="margin:0;padding:30px"><pre class="mermaid">flowchart LR
+  A[Öppna ärendet] ~~~ B[Skicka kallelser]</pre><p>Efter figuren</p></figure>
+<div class="mermaid">flowchart LR
+  C[Betala] --> D[Klart]</div>
+<p>Sist</p>
+<script>mermaid.initialize({ startOnLoad: false }); mermaid.run();</script>`;
+// The same diagram in a mock with no heading, where a name has no section to stand in.
+const BARE_MOCK = '<div class="mermaid">flowchart LR\n  E[Arkivera] --> F[Slut]</div><p>Under</p>';
+
+// A row: the element pressed (its middle, or a point in from its lower right corner, clear of
+// the numbers), and what the packet calls it.
+const PRESSED = [
+  [DRAWN_MOCK, [
+    ['pre .node:nth-of-type(2) .nodeLabel', null, 'Ett ärende: Skicka kallelser in Flödet'],
+    ['pre', [3, 3], 'Ett ärende in Flödet'],
+    ['figure > p', null, 'Efter figuren in Flödet'],
+    ['figure', [10, 10], 'flowchart LR A[Öppna ärendet] ~~~ B[Skicka… in Flödet'],
+    ['div.mermaid .node .nodeLabel', null, 'Graph: Betala in Flödet'],
+    ['body > p', null, 'Sist in Flödet'],
+  ]],
+  [BARE_MOCK, [
+    ['.node .nodeLabel', null, 'Graph: Arkivera'],
+    ['body > p', null, 'Under'],
+  ]],
+];
+
+async function drawnCommentChecks(daemonPort, secret, proxyPort) {
+  for (const [html, presses] of PRESSED) {
+    await withFreshChrome(proxyPort, async ({ send, onEvent }) => {
+      const what = html === DRAWN_MOCK ? 'under a heading' : 'with no heading';
+      await check(`COMMENT: a node of a drawn diagram, the diagram and the elements around it come back found, by name, ${what}`, async () => {
+        const base = `http://127.0.0.1:${daemonPort}`;
+        const { boardId } = await postJson(`${base}/api/board`, {
+          title: 'comments on a drawn diagram', blocks: [{ kind: 'html', html }, { kind: 'markdown', text: 'One mock.' }],
+        }, secret);
+        const { pageSessionId, stageSessionId, s } = await openBoardPage(send, onEvent, `${base}/b/${boardId}`, { cookie: sessionToken(secret) });
+        const page = expr => evalIn(send, pageSessionId, expr);
+        await s('Emulation.setDeviceMetricsOverride', { width: 1280, height: 1400, deviceScaleFactor: 1, mobile: false });
+        await waitForTruthy(send, stageSessionId, `[].every.call(document.querySelectorAll('.mermaid'), function (el) { return el.querySelector('svg .node'); })`);
+        await page(`document.querySelector('.mode-toggle').click()`);
+        for (const [sel, at] of presses) {
+          await evalIn(send, stageSessionId, `document.querySelector(${JSON.stringify(sel)}).scrollIntoView({ block: 'center', behavior: 'instant' })`);
+          // The mock stands still once its frame has the height the drawn diagrams ask for.
+          let frame, box, last = null;
+          await waitFor(async () => {
+            frame = await page(`(function () { var f = document.querySelector('iframe.html-stage'), r = f.getBoundingClientRect(); return f.style.height && { x: r.left + f.clientLeft, y: r.top + f.clientTop }; })()`);
+            box = await evalIn(send, stageSessionId, `(function () { var r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
+            const now = JSON.stringify([frame, box]), still = !!frame && now === last;
+            last = now;
+            return still;
+          }, { intervalMs: 60, what: `${sel} to stand still` });
+          const [dx, dy] = at ? [box.w - at[0], box.h - at[1]] : [box.w / 2, box.h / 2];
+          await pressMock({ sp: s, evalPage: page, inMocks: async expr => [await evalIn(send, stageSessionId, expr)] }, { x: frame.x + box.x + dx, y: frame.y + box.y + dy });
+          await waitForTruthy(send, pageSessionId, `!!document.querySelector('.html-block .comment-form.open')`);
+          await page(`(function () { var f = document.querySelector('.html-block .comment-form'); f.querySelector('input[type=text]').value = 'x'; f.requestSubmit(); })()`);
+          await waitForTruthy(send, pageSessionId, `!document.querySelector('.html-block .comment-form.open')`);
+        }
+        await page(`document.getElementById('send-btn').click()`);
+        const { comments } = await getJson(`${base}/api/board/${boardId}/wait?round=1`, secret);
+        assert.deepEqual(comments.map(c => [c.part || c.anchor.hint, c.lost]), presses.map(([, , name]) => [name, undefined]));
+      });
+    });
+  }
+}
+
+// ---------------------------------------------------------------------------
 async function main() {
   requireChrome('browser-check-mermaid-stage');
 
@@ -486,6 +555,7 @@ async function main() {
     });
 
     await touchLensChecks(daemonPort, daemon.secret, proxyPort);
+    await drawnCommentChecks(daemonPort, daemon.secret, proxyPort);
 
     await check('AC4 (final): still nothing non-loopback across the whole run, including both degrade passes', async () => {
       const offenders = witness.seen.filter(e => !isChromeInfra(e.hostname));

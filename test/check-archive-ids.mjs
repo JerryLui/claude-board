@@ -1,6 +1,6 @@
 // Every id src/ui.mjs and src/theme.mjs look up with `document.getElementById` --
 // `board-data`, `send-btn`, `discuss-btn`, `send-status`, `theme-toggle`,
-// `comment-mode-toggle`, `comment-form-<blockId>`, `comment-target-<blockId>`,
+// `comment-mode-toggle`, `comment-form-<blockId>`, `comment-on-<blockId>`,
 // `comment-list-<blockId>`, `blocks` -- can ALSO be minted by board content:
 // src/markdown.mjs's slugify turns a heading into `id="<slug>"` on whatever
 // <h1>-<h6> it sits on, with no awareness of what other ids the rest of the
@@ -37,7 +37,7 @@
 // `direct/theme`. A later batch landed seven MORE id-by-blockId lookups it
 // never saw -- `comment-list-<blockId>` (the queued comment list), a second
 // `comment-form-<blockId>` (the html-stage message guard), the
-// lens's two, the delete handler's `comment-target-<blockId>`, and
+// lens's two, and
 // `round-badge` twice (also promoted from a <div> to a <button>) -- every one
 // of them a bare
 // getElementById. Three things guard the class of defect now rather than the
@@ -65,7 +65,7 @@ import { renderBoardPage, stageAgentScript } from '../src/render.mjs';
 import { ui } from '../src/ui.mjs';
 import { themeBootScript } from '../src/theme.mjs';
 import { indexScript } from '../src/indexpage.mjs';
-import { parseHTML, StandInEvent } from './dom-stand-in.mjs';
+import { parseHTML, StandInEvent, openWholeComment } from './dom-stand-in.mjs';
 import { check, finish, pageHarness } from './support.mjs';
 
 // test/support.mjs's `loadArchiveThemed` loads the archive exactly as Finder
@@ -131,9 +131,9 @@ const board = createBoard({
         '',
         'The comment form for the diagram below.',
         '',
-        `## Comment target ${STAGE_ID}`,
+        `## Comment on ${STAGE_ID}`,
         '',
-        'The "commenting on:" line for the diagram below.',
+        'What the comment box of the diagram below says it is on.',
       ].join('\n'),
     },
     { kind: 'mermaid', text: 'flowchart TD\n  A[Start] --> B[End]' },
@@ -162,7 +162,7 @@ assert.equal(fileContents, rendered, 'setup failure: the file on disk does not m
 const COLLIDING_IDS = [
   'board-data', 'send-btn', 'discuss-btn', 'send-status', 'theme-toggle',
   'comment-mode-toggle', 'blocks',
-  `comment-list-${STAGE_ID}`, `comment-form-${STAGE_ID}`, `comment-target-${STAGE_ID}`,
+  `comment-list-${STAGE_ID}`, `comment-form-${STAGE_ID}`, `comment-on-${STAGE_ID}`,
 ];
 
 check('setup: the markdown headings actually collide with the real ids they used to shadow', () => {
@@ -238,13 +238,11 @@ check('a queued comment lands in the real div#comment-list-<blockId>, not in a h
   toggle.dispatchEvent(new StandInEvent('click'));
   assert.equal(toggle.classList.contains('active'), true, 'setup failure: comment mode did not turn on');
 
-  const anchorBtn = document.querySelectorAll(`.comment-btn[data-block-id="${STAGE_ID}"]`)[0];
-  assert.ok(anchorBtn, 'setup failure: the mermaid block rendered no comment button');
-  anchorBtn.dispatchEvent(new StandInEvent('click'));
+  openWholeComment(document, STAGE_ID);
 
   const form = document.querySelector(`form#comment-form-${STAGE_ID}`);
   assert.ok(form, 'setup failure: no real form#comment-form-' + STAGE_ID);
-  assert.equal(form.classList.contains('open'), true, 'setup failure: the anchor button did not open the comment form');
+  assert.equal(form.classList.contains('open'), true, 'setup failure: the Comment button did not open the comment form');
   form.querySelector('input[type=text]').value = 'this heading is doing two jobs';
   form.dispatchEvent(new StandInEvent('submit'));
 

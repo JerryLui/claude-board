@@ -137,8 +137,7 @@ a second Banner. _Avoid_: notified, alerted, signalled.
 
 **Banner**: the native macOS notification the daemon raises for a Stranded round, naming the
 project and carrying its board so that clicking it lands there. The only notification this
-product raises *about a round*; the Missions notification is about missions, and the Notice below
-is in-page and is about an interaction, not a round. _Avoid_: alert, toast, notification
+product raises *about a round*; the Missions notification is about missions. _Avoid_: alert, toast, notification
 (unqualified) — also collides with macOS's own banner/alert distinction.
 
 **Banner level**: the four-step setting saying when a Stranded round earns its Banner — Off,
@@ -147,12 +146,6 @@ rule), always on. Strictly monotone, each step bannering in more cases than the 
 replaces the binary notifyRounds toggle; Off alone is absolute (ADR 106), and silences the
 Missions notification too, which every On level lets through. _Avoid_:
 notification level, alert mode, notifyRounds (the superseded key).
-
-**Notice**: the in-page message the board raises when a gesture cannot land, saying why —
-today, that Comment mode is on and so answers are locked. Transient and self-dismissing,
-never standing, and never more than one at a time. _Avoid_: toast, banner (the macOS one),
-hint (names the per-option text this product deleted), cue (ADR 20 spends it on the Banner's
-naming).
 
 **Block**: the atomic piece of a board — markdown, code, mermaid, html, compare, strip, or question.
 Everything a board shows is one, drawn as a titled card, save in a Named round and for the question on
@@ -164,7 +157,8 @@ may carry, a question only the details; absent when not sent, so a stored board 
 _Avoid_: metadata, header fields.
 
 **Card head**: the row every Block's card opens with, its title (the Card fields' title, a
-question's prompt, or a markdown block's opening heading) and its status chip at the right edge.
+question's prompt, or a markdown block's opening heading), the Comment button of a Stage or a diagram
+standing alone, and its status chip at the right edge.
 Chrome, never a comment target, and never a type caption. _Avoid_: caption, kicker, label.
 
 **Content block**: a block that renders material of its own — `markdown`, `code`, `mermaid`,
@@ -233,6 +227,16 @@ are. Kind is necessary, not sufficient: the round it sits on has to still be lis
 board nobody is waiting on (ADR.md entry 46) and any round already sent (entry 101) carry none of
 it either. _Avoid_: annotatable, pinnable, anchorable.
 
+**Comment mode**: the state in which a press in a Stage or a diagram picks what to comment on instead of
+using it; answers work as ever. One Comment button turns it on and off, above each Stage or diagram, or
+in the header of a Named round or a Page board. _Avoid_: annotate mode, comment toggle (the header's
+button alone).
+
+**Comment box**: where a comment is written, over the Stage beside the element it is about, which it
+names by that element's own words and its section; Bigger part in it steps out to what is around. That
+element is what was pressed, never a Part, which a builder names. _Avoid_: composer, form (the code's
+word), popover, bubble.
+
 **Stage**: an `html` block rendered in a sandboxed iframe, carrying its markup either by value
 (a hand-mocked UI preview) or by a path-only reference to a rendered file on disk. _Avoid_:
 preview, mock, iframe.
@@ -279,8 +283,8 @@ status. _Avoid_: response, result, reply.
 inside it — a node in a stage's markup or a node in a diagram, the only two things that are
 Commentable. _Avoid_: pin, target, selector.
 
-**Tray**: the floating surface an awaited page board shows for commenting — the queued comments, the
-composer and the send controls in one panel over the Stage. _Avoid_: panel (generic), drawer (the
+**Tray**: the floating panel an awaited page board shows over the Stage: the queued comments and the
+send controls. A comment is written in the Comment box, not in it. _Avoid_: panel (generic), drawer (the
 Outline's on a narrow window), dock.
 
 **Reference**: a pointer a block carries instead of its content, resolved and snapshotted at

@@ -13,10 +13,11 @@
 
 import assert from 'node:assert/strict';
 import { rmSync } from 'node:fs';
+import { renderBoardPage } from '../src/render.mjs';
 import { startServer } from '../src/server.mjs';
 import { readBoard } from '../src/store.mjs';
 import { StandInEvent, parseHTML } from './dom-stand-in.mjs';
-import { check, pageHarness, postBoard, runMain, secretFetch, secretHome, sleep, writeHeaders } from './support.mjs';
+import { check, pageHarness, postBoard, runMain, secretFetch, secretHome, submitAndWait } from './support.mjs';
 
 const { home, secret: SECRET } = secretHome('claude-board-video-comment-', { secret: 'v'.repeat(64) });
 const fetch = secretFetch(SECRET);
@@ -32,13 +33,13 @@ const DECOY_STAGE = '<video title="Demo aria-label=x" controls></video><video ti
 
 let server, base;
 
-/** The page as the daemon serves it, loaded in the stand-in with comment mode on and its
+/** The page as the daemon serves it, or `page` where given, loaded in the stand-in with comment mode on and its
  * stage's srcdoc loaded. Returns `{ document, frame, video, videos, button, form }`:
  * `video` is the stage's first video, `button` its button or null. */
-async function openPage(boardId, blockId) {
-  const res = await fetch(`${base}/b/${boardId}`);
-  assert.equal(res.status, 200, 'setup failure: the board page must render');
-  const document = loadBoard(await res.text());
+async function openPage(boardId, blockId, page = null) {
+  const res = page ? null : await fetch(`${base}/b/${boardId}`);
+  assert.ok(page || res.status === 200, 'setup failure: the board page must render');
+  const document = loadBoard(page || await res.text());
   enableCommentMode(document);
   const frame = document.querySelector('.html-stage');
   assert.ok(frame, 'setup failure: no .html-stage on the page');
@@ -85,16 +86,6 @@ async function postVideoBoard(port, html = STAGE) {
   return { boardId, blockId: readBoard(boardId, home).blocks[0].id };
 }
 
-/** Submit `body` to round 1 of `boardId` over the real route and return the packet the
- * agent's blocked `/wait` receives. */
-async function submitAndWait(boardId, body) {
-  const waitPromise = fetch(`${base}/api/board/${boardId}/wait?round=1`).then(r => r.json());
-  await sleep(150);
-  const submitted = await fetch(`${base}/api/board/${boardId}/submit`, { method: 'POST', headers: writeHeaders(SECRET), body: JSON.stringify(body) });
-  assert.equal(submitted.status, 200, 'setup failure: the submit must be accepted');
-  return waitPromise;
-}
-
 async function main() {
   let port;
   ({ server, port } = await startServer({ home, port: 0 }));
@@ -115,7 +106,7 @@ async function main() {
     assert.equal(clicks[0].text, 'Criterion 2 clip', 'the stage must name the video by its aria-label, never its fallback text');
     assert.equal(ev.defaultPrevented, true, 'a comment-mode click on a video must not also play or pause it, or the second moves');
     assert.equal(form.getAttribute('data-anchor-label'), 'Criterion 2 clip at 0:07');
-    assert.equal(document.getElementById('comment-target-' + blockId).textContent, 'commenting on: Criterion 2 clip at 0:07');
+    assert.equal(document.getElementById('comment-on-' + blockId).textContent, 'Criterion 2 clip at 0:07');
     queue(form, 'the dialog has not closed yet here');
     const pending = document.querySelector('.comment-item.comment-pending .comment-anchor');
     assert.equal(pending && pending.textContent, '#1 · Criterion 2 clip at 0:07', 'the queued comment\'s label must name the second');
@@ -144,7 +135,7 @@ async function main() {
 
   await check('the agent\'s packet carries the second in the anchor and its label "Criterion 2 clip at 0:07", resolved against the snapshot', async () => {
     assert.ok(body, 'setup failure: the previous check must have captured the page\'s Send body');
-    const packet = await submitAndWait(boardId, body);
+    const packet = await submitAndWait(port, SECRET, boardId, body);
     const byText = text => packet.comments.find(c => c.text === text);
 
     const at7 = byText('the dialog has not closed yet here');
@@ -166,7 +157,9 @@ async function main() {
   });
 
   await check('a sent comment at 0:07 marks that second sent in the stage: at 0:07 the video hovers as already commented and a click opens nothing, at 0:30 it hovers as a target and opens a new comment', async () => {
-    const { document, video, form } = await openPage(boardId, blockId);
+    const board = readBoard(boardId, home);
+    board.rounds[0].status = 'open';
+    const { document, video, form } = await openPage(boardId, blockId, renderBoardPage(board));
     video.currentTime = 7.6;
     fire(video, 'mouseover');
     assert.equal(video.classList.contains('cb-anchor-sent'), true, 'the second that already carries a sent comment must hover as already commented, or its click is a silent drop');
@@ -193,7 +186,8 @@ async function main() {
   });
 
   await check('a stage message\'s time is kept only as a whole second from 0 to 86400 on a video, labelled m:ss or h:mm:ss, and dropped otherwise', async () => {
-    const { frame, form } = await openPage(boardId, blockId);
+    const timed = await postVideoBoard(port);
+    const { frame, form } = await openPage(timed.boardId, timed.blockId);
     const forge = (tag, time) => frame.contentWindow.parent.postMessage({ cb: 'cb-stage', type: 'click', ref: '1', tag, text: 'Criterion 2 clip', time }, '*');
     const rows = [
       ['VIDEO', 0, 'Criterion 2 clip at 0:00', '0'],
@@ -222,7 +216,7 @@ async function main() {
     const comments = ['7', -1, 86400.5, null].map(time => ({
       blockId: forgedBoard.blockId, anchor: { kind: 'dom', ref: '1', hint: 'Criterion 2 clip', time }, text: `forged ${JSON.stringify(time)}`,
     }));
-    const packet = await submitAndWait(forgedBoard.boardId, { round: 1, action: 'send', answers: [], comments });
+    const packet = await submitAndWait(port, SECRET, forgedBoard.boardId, { comments });
     assert.equal(packet.comments.length, comments.length, 'every forged comment is still stored');
     for (const c of packet.comments) {
       assert.deepEqual(c.anchor, { kind: 'dom', ref: '1', hint: 'Criterion 2 clip' }, `${c.text}: the time must be dropped`);
@@ -255,7 +249,7 @@ async function main() {
       ['Some other clip', true],
     ];
     const comments = rows.map(([hint]) => ({ blockId: legacyBoard.blockId, anchor: { kind: 'dom', ref: '1', hint }, text: `on "${hint}"` }));
-    const packet = await submitAndWait(legacyBoard.boardId, { round: 1, action: 'send', answers: [], comments });
+    const packet = await submitAndWait(port, SECRET, legacyBoard.boardId, { comments });
     for (const [hint, lost] of rows) {
       const c = packet.comments.find(x => x.anchor.hint === hint);
       assert.ok(c, `${hint}: setup failure: the comment must be stored`);
@@ -275,7 +269,7 @@ async function main() {
     assert.equal(form.getAttribute('data-anchor-label'), 'Real at 0:03', 'setup failure: the stage names the video by its aria-label');
     queue(form, 'the real one is fine');
 
-    const packet = await submitAndWait(decoyBoard.boardId, sendBody(document));
+    const packet = await submitAndWait(port, SECRET, decoyBoard.boardId, sendBody(document));
     assert.deepEqual(packet.comments.map(c => [c.anchor.hint, c.lost]), [
       ['Demo aria-label=x at 0:07', undefined],
       ['Real at 0:03', undefined],

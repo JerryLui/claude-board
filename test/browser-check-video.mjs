@@ -474,7 +474,7 @@ async function commentRows({ send, surface, chrome }) {
   const openForm = () => surface.evalPage(`(function () {
     var f = document.querySelector('form.comment-form.open');
     if (!f) return null;
-    var t = document.querySelector('div#comment-target-' + f.getAttribute('data-block-id'));
+    var t = document.querySelector('p#comment-on-' + f.getAttribute('data-block-id'));
     return { label: f.getAttribute('data-anchor-label'), time: f.getAttribute('data-anchor-time'), target: t && t.textContent };
   })()`);
 
@@ -506,7 +506,7 @@ async function commentRows({ send, surface, chrome }) {
     note(`comment mode on: the form reads ${JSON.stringify(form)}; currentTime ${before} before the press, ${after.t} after`);
     assert.equal(after.t, before, 'a comment-mode press on the timeline must not move the video off the second it was paused at');
     assert.equal(after.paused, true, 'a comment-mode press on the timeline must not play the video');
-    assert.deepEqual(form, { label: PAUSED_LABEL, time: '1', target: `commenting on: ${PAUSED_LABEL}` },
+    assert.deepEqual(form, { label: PAUSED_LABEL, time: '1', target: `${PAUSED_LABEL}` },
       'the form must open on the video at the second it was paused at');
     await commentMode(false);
   });

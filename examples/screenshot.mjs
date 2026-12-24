@@ -114,7 +114,7 @@ const openUrl = `${origin}/sample-board-open.html`;
  * round that is not sent cannot have carried them. `status` is the one that
  * actually decides the page: src/render.mjs reads it (not `sentAt`) for the
  * `sent-page` body class, and that class is what hides the send bar and the
- * comment-mode toggle the session drives.
+ * Comment button the session drives.
  *
  * Each question is seeded `unanswered` rather than left missing, which is what
  * mintRound itself writes when a round is posted. The await deadline is restamped
@@ -356,14 +356,22 @@ const CURSOR_JS = `(() => {
   const wrap = document.createElement('div');
   wrap.id = 'demo-cursor';
   wrap.style.cssText = 'position:fixed;left:0;top:0;z-index:2147483647;pointer-events:none;'
-    + 'width:26px;height:30px;transition:none;will-change:transform';
+    + 'width:26px;height:30px;transition:none;will-change:transform;'
+    + 'margin:0;padding:0;border:0;background:none;overflow:visible;right:auto;bottom:auto';
+  wrap.setAttribute('popover', 'manual');
   wrap.innerHTML = '<svg width="26" height="30" viewBox="0 0 26 30">'
     + '<circle class="halo" cx="4" cy="3" r="0" fill="rgba(50,81,201,0.28)"/>'
     + '<path d="M3 2 L3 21 L8.2 16.2 L11.6 23.6 L14.9 22.1 L11.6 15 L18.6 14.6 Z"'
     + ' fill="#171c2a" stroke="#ffffff" stroke-width="1.6" stroke-linejoin="round"/></svg>';
   document.body.appendChild(wrap);
+  wrap.showPopover();
   const halo = wrap.querySelector('.halo');
-  window.__cursor = (x, y) => { wrap.style.transform = 'translate(' + x + 'px,' + y + 'px)'; };
+  // The comment box opens in the browser's top layer, over any z-index: shown again, the
+  // cursor is the topmost there.
+  window.__cursor = (x, y) => {
+    if (document.querySelector('.comment-form.open')) { wrap.hidePopover(); wrap.showPopover(); }
+    wrap.style.transform = 'translate(' + x + 'px,' + y + 'px)';
+  };
   window.__press = (r) => { halo.setAttribute('r', String(r)); };
   window.__cursor(-40, -40);
 })()`;
@@ -662,21 +670,19 @@ async function main() {
   // pendingComments) and only travels on Send, so it renders its pin and its
   // list entry here with no daemon behind the page.
   //
-  // Comment mode is a real mode, and the session goes through it rather than
-  // around it: the per-block comment buttons are `display: none` until the
-  // header toggle turns them on, and while they are on the answer widgets are
-  // deliberately locked (src/ui.mjs's raiseLockedNotice). So the toggle goes off
-  // again before a single question is answered -- which is also the honest
-  // depiction of the flow.
+  // The diagram's Comment button turns comment mode on, a press on its Ready node opens
+  // the box beside it, and the button turns the mode off again.
   await d.scrollTo('.mermaid-block');
-  await d.clickOn('#comment-mode-toggle');
   await d.clickOn('.mermaid-block .comment-btn');
+  await capture(BEAT.read);
+  await d.clickOn('.mermaid-block svg g.node[id*="-Ready-"]');
+  await capture(BEAT.read);
   await d.clickOn('.mermaid-block .comment-form input[type=text]');
   await d.type('Should Ready branch to a Recall state on a remake?');
   await capture(BEAT.read);
   await d.clickOn('.mermaid-block .comment-form button[type=submit]');
   await capture(BEAT.settle);
-  await d.clickOn('#comment-mode-toggle');
+  await d.clickOn('.mermaid-block .comment-btn');
   await capture(BEAT.read);
 
   // Then the five questions, each on its own page, reached by the button at its foot.

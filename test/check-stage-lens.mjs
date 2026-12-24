@@ -647,14 +647,14 @@ check('Pick at full size records its option as the one answer sent, the one pick
   assert.deepEqual([answer.status, answer.choice], ['answered', 'Card B']);
 });
 
-check('Pick is off in comment mode, a forced press recording nothing; a sent round and a saved page have none', () => {
+check('Pick picks in comment mode as out of it; a sent round and a saved page have none', () => {
   const board = twoOptionBoard();
   const document = loadBoard(renderBoardPage(board));
   enableCommentMode(document);
   const { card, pick } = openOption(document, 0);
-  assert.deepEqual([pick.hidden, pick.disabled], [false, true]);
+  assert.deepEqual([pick.hidden, pick.disabled], [false, false]);
   press(pick);
-  assert.equal(card.classList.contains('selected'), false);
+  assert.equal(card.classList.contains('selected'), true);
 
   applySubmit(board, { action: 'send', answers: [], comments: [] }, 1);
   for (const opts of [{}, { protocol: 'file:' }]) {

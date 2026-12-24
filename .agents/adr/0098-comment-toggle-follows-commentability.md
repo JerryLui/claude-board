@@ -1,6 +1,6 @@
 # 98. The comment toggle follows commentability
 
-2026-08-11 · widens 46
+2026-08-11 · widens 46; widened by 101; narrowed by 186
 
 **Context:** the toggle rendered as page-global chrome on every live board (pinned by
 `test/check-comment-mode.mjs`), so a round of only question/markdown/code blocks offered a

@@ -577,6 +577,9 @@ body:not(.page-board) .round-meta { display: inline; }
    the other two). */
 body.readonly .mode-toggle, body.page-uncommentable .mode-toggle, body.round-uncommentable .mode-toggle,
 body.sent-page .mode-toggle { display: none; }
+/* On any other round each mock has the mode's button in its own bar (.comment-btn). The home
+   page's is a disabled stand-in (src/indexpage.mjs). */
+body:not([data-round-page]):not(.page-board):not(.home-page) button#comment-mode-toggle { display: none; }
 
 /* the theme control (src/theme.mjs): reuses .mode-toggle's chrome above rather
    than duplicating it, plus this icon-only modifier -- no visible label, so
@@ -628,17 +631,11 @@ body.sent-page:not(.way-out-says) .send-bar { display: none; }
    none is taken, by pointer or key; it looks as it will */
 html[data-waking] :is(.send-bar, .page-send-bar, .ask-foot, .card-choice, .choice-variant, .answer-textarea, .rank-list, .note-field) { pointer-events: none; interactivity: inert; }
 body.sent-page input, body.sent-page textarea, body.sent-page button.card-choice { pointer-events: none; opacity: 0.7; }
-/* ADR 101: and the whole-block comment control goes with them. commentArea
-   (src/render.mjs) has always rendered a sent block's compose form disabled --
-   'historical' -- so the button was already opening a form nothing could be
-   typed into; this takes away the affordance rather than leaving one that lies.
-   Hidden, not disabled, matching what the page board's own sent surface does
-   (renderPageCommentPanel emits no compose form at all once the round is out)
-   and matching the toggle above, which is display:none under this same class.
-   The comment LIST is untouched, here as everywhere: what was already said
-   stays readable on a settled round -- that is most of why anyone flips back to
-   one. The rule keys on the block button alone. */
-body.sent-page .comment-btn { display: none; }
+/* ADR 101: and each mock's own Comment button goes with them, as it does in an archive: hidden,
+   not disabled, like the header's switch under the same class. The comment LIST is untouched:
+   what was already said stays readable on a settled round -- that is most of why anyone flips
+   back to one. */
+body.sent-page .comment-btn, body.readonly .comment-btn { display: none; }
 
 .blocks { display: flex; flex-direction: column; gap: var(--space-6); }
 
@@ -728,7 +725,7 @@ body.readonly .round-download, body.readonly [data-fs="download"] { display: non
 }
 .round-open .block:hover { border-color: var(--hairline-2); box-shadow: var(--shadow-2); }
 /* The titled card: every block opens with this head row -- its title, then a
-   stage's or a diagram's comment button, then the status chip, always last, so
+   stage's or a diagram's Comment button, then the status chip, always last, so
    it sits at the card's own right edge. No block names its own type. A block
    nested in a compare side, a question's context or a variant option takes the
    same head on a smaller scale (below). */
@@ -774,24 +771,17 @@ body.readonly .round-download, body.readonly [data-fs="download"] { display: non
 .block.bare .html-stage { border: 0; }
 .round .bare .strip-shot, .round .bare .compare-side { background: none; border: 0; padding: 0; box-shadow: none; }
 .html-stage[data-kit] { border: 0; border-radius: 0; background: none; color-scheme: inherit; }
-.round-named > .bare:not(.html-block, .fs-on), .round-named .bare > .comment-form, .round-named .bare > .comment-list:not(:empty) { margin: 36px var(--page-gutter); }
-@container (max-width: 1040px) { .round-named > .bare:not(.html-block, .fs-on), .round-named .bare > .comment-form, .round-named .bare > .comment-list:not(:empty) { margin-inline: 44px; } }
-@container (max-width: 719.98px) { .round-named > .bare:not(.html-block, .fs-on), .round-named .bare > .comment-form, .round-named .bare > .comment-list:not(:empty) { margin-inline: 20px; } }
+.round-named > .bare:not(.html-block, .fs-on), .round-named .bare > .comment-list:not(:empty) { margin: 36px var(--page-gutter); }
+@container (max-width: 1040px) { .round-named > .bare:not(.html-block, .fs-on), .round-named .bare > .comment-list:not(:empty) { margin-inline: 44px; } }
+@container (max-width: 719.98px) { .round-named > .bare:not(.html-block, .fs-on), .round-named .bare > .comment-list:not(:empty) { margin-inline: 20px; } }
 .bare > .card-head > .card-title, .bare > .question-head .card-title { font-size: 28px; line-height: 1.2; font-weight: 700; letter-spacing: -0.022em; }
 .bare > .md-content, .bare > .card-summary { font-size: 16px; color: var(--ink-2); }
 .bare > .card-details > summary { font-size: 15px; padding: 11px 18px; border-radius: 12px; background: var(--page-soft); color: var(--ink); }
 .bare > .card-details > summary:hover { color: var(--page); }
-.bare-tools { position: absolute; z-index: 2; top: 12px; right: 12px; opacity: 0; pointer-events: none; }
-.bare-tools:focus-within, body.comment-mode .bare-tools { opacity: 1; pointer-events: auto; }
-/* it stands on whatever the page draws there, the dark band included, and in the air over its words */
-.bare-tools .comment-btn { position: relative; min-height: 28px; background: var(--panel); }
-@container (max-width: 719.98px) { .bare-tools { top: 4px; } .bare-tools .comment-btn::before { content: ""; position: absolute; inset: -8px 0; } }
 /* a landing's strip after its merge question: the kit's closed row (src/kit.mjs's 'row'), in the
    run of rows its neighbours draw in their stages */
 .round-named > .bare.strip-shut:not(.fs-on) { margin-block: 0 8px; }
 .round-named > .question-block ~ .html-block > .comment-list:empty { margin: 0; }
-/* a pin on a stage's first row stands half over its edge; the frame never scrolls */
-.round-named > .question-block ~ .html-block > .stage-wrap > .pin-layer { overflow: visible; }
 .strip-fold { border-radius: 14px; background: var(--panel); }
 .strip-fold > summary { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 12px 20px 12px 18px; border-radius: 14px; box-sizing: border-box;
   font-size: 16px; font-weight: 600; line-height: 1.4; color: var(--ink); cursor: pointer; list-style: none; }
@@ -952,10 +942,6 @@ body[data-round-page="landing"]::before { background: radial-gradient(900px 460p
 .context-item { position: relative; min-width: 0; }
 .context-item > .md-content > :first-child { margin-top: 0; }
 .context-item > .md-content > :last-child { margin-bottom: 0; }
-/* The controls a commentable item wears in place of the kicker the panel
-   dropped -- the comment button. The way to full size is the Pull-out in the
-   frame's own corner, as at the top level, never a control here. */
-.context-tools { display: flex; gap: 6px; margin-top: 6px; }
 /* A code excerpt's source label (path and line range), demoted from the card's
    kicker to a caption under the excerpt: the provenance survives the dropped
    card, in the position a caption belongs. */
@@ -988,8 +974,7 @@ body[data-round-page="landing"]::before { background: radial-gradient(900px 460p
    dodged). */
 .folded > .fold-body { max-height: 17em; overflow: hidden;
   mask-image: linear-gradient(to bottom, currentColor calc(100% - 4.5em), transparent); }
-/* The fold's control wears the comment button's pill chrome (its own rule sits
-   beside '.comment-btn' further down). A class of its own, and never
+/* The fold's control is a class of its own, and never
    '.pull-out': that class is what the readonly and sent-round disable loops
    carve out BY NAME (src/ui.mjs) and what the page-board checks count, so a
    second control wearing it would be counted as a way to full size that is
@@ -1154,15 +1139,16 @@ body[data-round-page="landing"]::before { background: radial-gradient(900px 460p
 .btn-defer.active { background: var(--warning-soft); border-color: var(--warning-ring); color: var(--warning); }
 
 
-.comment-btn { display: inline-flex; align-items: center; gap: 5px; background: transparent;
-  border: 1px solid var(--hairline); color: var(--muted); font-size: 10.5px; font-weight: 600;
-  letter-spacing: 0.06em; text-transform: uppercase; border-radius: var(--r-pill); padding: 4px 10px;
-  transition: border-color var(--dur) var(--ease), color var(--dur) var(--ease), background var(--dur) var(--ease); }
-.comment-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+/* a mock's Comment button, in the bar over it, in the shape of Full size (.ask-full) */
+.comment-btn { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 8px; min-height: 36px; padding: 0 14px;
+  border: 0; border-radius: 10px; font: inherit; font-size: 14px; font-weight: 600; color: var(--ink); background: var(--panel-3); }
+.comment-btn[hidden] { display: none; }
+.comment-btn > svg { flex: none; width: 16px; height: 16px; }
+.comment-btn:hover { background: var(--accent-soft); }
+.comment-btn[aria-pressed="true"] { color: var(--accent-ink); background: var(--accent); }
+.comment-btn[aria-pressed="true"]:hover { filter: brightness(1.08); }
 /* the fold's Show the rest control, drawn as the same disclosure line as a
-   card's Details fold (.card-details above). It deliberately does NOT carry
-   .comment-btn: that class is what wireRoot binds the "open a block-level
-   comment form" click handler to. */
+   card's Details fold (.card-details above). */
 .fold-toggle { display: inline-flex; align-items: center; gap: 6px; background: transparent;
   border: none; padding: 0; color: var(--ink-2); font-size: 12px; font-weight: 600; cursor: pointer;
   transition: color var(--dur) var(--ease); }
@@ -1178,6 +1164,7 @@ body[data-round-page="landing"]::before { background: radial-gradient(900px 460p
   border: 1px solid var(--hairline); border-left: 2px solid var(--hairline-2);
   border-radius: var(--r-sm); padding: 8px 12px;
   transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease); }
+.comment-item:has(> .comment-anchor[role="button"]) { cursor: pointer; }
 /* queued locally, not yet sent -- matches the hollow .pin-pending badge.
    Only a PENDING entry ever carries a delete control
    (a sent comment has none), so only it reserves gutter space
@@ -1197,32 +1184,36 @@ body[data-round-page="landing"]::before { background: radial-gradient(900px 460p
   cursor: pointer; }
 .comment-delete:hover { color: var(--critical); background: var(--panel-3); }
 
-/* "commenting on: <anchor>" -- src/render.mjs emits one per block, always, so it
-   MUST be hidden until a comment is actually being composed on that block; without
-   a rule it fell back to a visible block-level element and a six-block board
-   showed six stray lines each claiming a comment was in progress. src/ui.mjs
-   adds .open alongside the comment form's own .open, and removes it on submit. */
-.comment-target { display: none; margin-top: var(--space-3); font-size: 10.5px; font-weight: 600;
-  letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
-.comment-target.open { display: block; }
-
-.comment-form { margin-top: var(--space-2); display: none; gap: var(--space-2); }
-.comment-form.open { display: flex; }
-.comment-form input[type=text] { flex: 1; min-width: 0; background: var(--panel-2); border: 1px solid var(--hairline);
-  color: var(--ink); border-radius: var(--r-md); padding: 8px 12px; font: inherit;
+/* the comment box (src/comment-box.mjs, which sets its width and place): open it is over the
+   whole page, in the browser's top layer, by the part it is about. .comment-said is one that
+   is only read (src/ui.mjs's showComment) */
+.comment-form { display: none; }
+.comment-form.open, .comment-said.open { position: fixed; inset: auto; z-index: 60; display: block; box-sizing: border-box; width: 330px; max-height: calc(100dvh - 16px); margin: 0; padding: 12px; overflow-y: auto;
+  color: var(--ink); background: var(--panel); border: 1px solid var(--hairline-2); border-radius: var(--r-lg); box-shadow: var(--shadow-2); }
+.comment-form.is-away, .comment-said.is-away { opacity: 0; pointer-events: none; }
+.comment-on { margin: 0 0 8px; font-size: 13px; font-weight: 600; line-height: 1.4; color: var(--accent); overflow-wrap: anywhere; }
+.comment-text { margin: 0; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.comment-form input[type=text] { box-sizing: border-box; width: 100%; min-width: 0; background: var(--panel-2); border: 1px solid var(--hairline-2);
+  color: var(--ink); border-radius: var(--r-md); padding: 10px 12px; font: inherit;
   transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease); }
-.comment-form button { background: var(--accent); color: var(--accent-ink); border: none; font-weight: 600;
-  border-radius: var(--r-md); padding: 8px 16px; font: inherit; transition: filter var(--dur) var(--ease); }
-.comment-form button:hover:not(:disabled) { filter: brightness(1.08); }
-.comment-form button:disabled { opacity: 0.5; }
-.comment-form.open { align-items: flex-start; }
-.comment-form-col { flex: 1; min-width: 0; }
-.comment-form-col input[type=text] { width: 100%; }
+.comment-form .thumb-row { max-height: 176px; overflow-y: auto; }
+.comment-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+.comment-acts button { min-height: 38px; padding: 8px 10px; border: 0; border-radius: var(--r-md); font: inherit; font-weight: 600; color: var(--ink); background: var(--panel-3); transition: filter var(--dur) var(--ease); }
+.comment-acts .comment-remove, .comment-acts .comment-remove[hidden] + .comment-cancel, .comment-acts .comment-close { margin-left: auto; }
+.comment-acts .comment-remove { color: var(--critical); }
+.comment-acts button[type=submit] { color: var(--accent-ink); background: var(--accent); }
+.comment-acts button:hover:not(:disabled) { filter: brightness(1.08); }
+.comment-acts button:disabled { opacity: 0.5; cursor: default; }
+/* what the open box is about, over the mock and never past it. A mock may be light or dark
+   whatever the board's theme, so the line has a second one inside it, in the accent's own ink:
+   one of the two is clear on either */
+.comment-marks { position: absolute; z-index: 3; overflow: hidden; pointer-events: none; }
+.comment-part { position: absolute; box-sizing: border-box; border: 3px solid var(--accent); border-radius: 6px; box-shadow: inset 0 0 0 2px var(--accent-ink); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.html-stage:not([data-kit]) ~ .comment-marks { --accent: ${LIGHT['--accent']}; --accent-ink: ${LIGHT['--accent-ink']}; }
 
 /* images pasted or dropped on a note, a text answer or a comment, before Send:
    src/render.mjs's imageTray, filled by src/ui.mjs. The row is empty, and takes
-   no room, until an image lands. '.thumb-row .thumb-remove' outranks the
-   comment form's own 'button' rule, which would otherwise paint it as Add. */
+   no room, until an image lands. */
 .thumb-row { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .thumb-row:not(:empty) { margin-top: var(--space-2); }
 .thumb { position: relative; width: 112px; border: 1px solid var(--hairline-2); border-radius: var(--r-sm);
@@ -1410,23 +1401,23 @@ body.readonly .paste-hint { display: none; }
 
 /* element-level anchoring: pin-layer overlays the html-stage iframe or
  * the rendered mermaid SVG exactly, and src/ui.mjs positions numbered .anchor-pin
- * badges inside it once the element they point at is resolvable in the live DOM.
- * 'overflow: hidden' clips a stage pin at the frame edge: the stage reports
- * positions in frame viewport coordinates (PROTOCOL.md 'positions'), so an
- * element scrolled out of the frame answers with a spot outside the frame's box,
- * which must be cut at the edge rather than drawn over the header, Tray or the
- * next block. The pin is not omitted, so it reappears by itself when its element
- * scrolls back into view. The same clip applies to a mermaid or failed-html
- * layer, where no pin ever sits off-edge, so it costs nothing there. */
+ * buttons inside it (src/pins.mjs) once the element they point at is resolvable in
+ * the live DOM. A stage reports positions in frame viewport coordinates (PROTOCOL.md
+ * 'positions'), so one of an element scrolled out of the frame is hidden until the
+ * element is back, and none is ever drawn past the frame: the clip holds what a
+ * stage may still say while its layer has no size. */
 .stage-wrap { position: relative; }
 .mermaid-block > .stage-wrap { padding-top: 36px; }
 /* the lens draws the diagram again over itself: one of the two is there to be read */
-.fs-on .stage-wrap:has(> .lens-stage) > pre.mermaid { visibility: hidden; }
-.pin-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.fs-on .stage-wrap:has(> .lens-stage) > :is(pre.mermaid, .pin-layer) { visibility: hidden; }
+/* over the line round what the open box is about (.comment-marks) */
+.pin-layer { position: absolute; z-index: 4; inset: 0; pointer-events: none; overflow: hidden; }
 .anchor-pin { position: absolute; transform: translate(-50%, -50%); pointer-events: auto;
   min-width: 20px; height: 20px; padding: 0 5px; border-radius: var(--r-pill); background: var(--accent);
   color: var(--accent-ink); font-size: 11px; font-weight: 700; line-height: 20px; text-align: center;
-  font-variant-numeric: tabular-nums; box-shadow: 0 0 0 2px var(--panel), var(--shadow-1); cursor: default; }
+  font-family: inherit; font-variant-numeric: tabular-nums; border: 0; box-shadow: 0 0 0 2px var(--panel), var(--shadow-1); cursor: pointer; }
+.anchor-pin:hover { filter: brightness(1.08); }
+.anchor-pin:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .anchor-pin.pin-lost { background: var(--critical); }
 /* a comment queued but not yet sent: the pin appears the moment it is queued (the
    batching is the win), drawn hollow so it never reads as an already-sent one --
@@ -1499,10 +1490,8 @@ body.comment-mode .pull-out-note { display: none; }
 }
 
 /* Both stage kinds are clickable at element level, and both read as pictures with no
-   built-in cue of their own -- the comment-mode toggle is the one thing on the page
-   that says so now: the kicker's own per-stage hint was deleted for repeating once
-   per variant option, in the place vertical space is scarcest, saying what the toggle
-   was already visible chrome to say. A mermaid node highlights under the cursor (the
+   built-in cue of their own -- the Comment button over them, or the header's switch, is
+   what says so. A mermaid node highlights under the cursor (the
    html stage's equivalent is injected into the iframe's own document by src/ui.mjs,
    since this stylesheet deliberately does not reach inside it). Neither applies in a
    standalone file: archive, where nothing is clickable. One gesture,
@@ -1522,6 +1511,8 @@ ${mermaidNodeRule('.mermaid-block svg g', ':focus-visible')} { outline: 2px soli
    so its equal-specificity override wins by source order. */
 body.comment-mode:not(.readonly) .mermaid-block svg g.cb-anchor-sent { cursor: not-allowed; }
 body.comment-mode:not(.readonly) .mermaid-block svg g.cb-anchor-sent:hover { outline: none; }
+/* in an option drawn as a diagram a click picks the option, on a node too */
+${mermaidNodeRule('body.comment-mode:not(.readonly) .choice-variant .mermaid-block svg g', ':hover')} { outline: none; }
 
 /* --- the diagram lens: a diagram's zoom and pan at full size ----------
    The lens clones an already-rendered SVG, so it inherits whatever the ACTIVE
@@ -1568,15 +1559,15 @@ body.comment-mode:not(.readonly) .lens-canvas svg g.cb-anchor-sent:hover { outli
    tidy-up. The class reaches this selector two ways with opposite lifetimes:
    src/ui.mjs's mouseover listener adds it transiently, and only ever while
    comment mode is on (the listener returns immediately otherwise), so the gate
-   costs that path nothing; but wireMermaidBlock and the .comment-btn wiring
-   STAMP it permanently, at wire time, on a diagram node and on a heading's
-   anchor button. Unscoped, those permanent stamps put a not-allowed cursor on
+   costs that path nothing; but wireMermaidBlock
+   STAMPS it permanently, at wire time, on a diagram node. Unscoped, those permanent stamps put a not-allowed cursor on
    the READING view of a settled board -- the state most pins are in -- which
    is exactly what the spec's Decision rules out: "de-affordanced in comment
    mode only ... the reading view stays unmarked". The two mermaid-specific
    rules above already carried this gate; this generic one did not. */
 body.comment-mode .cb-anchor-sent { cursor: not-allowed; }
-body.comment-mode .blocks { cursor: crosshair; }
+body.comment-mode .stage-wrap { cursor: crosshair; }
+body.comment-mode .choice-variant .stage-wrap { cursor: pointer; }
 
 /* One box round a picture (src/render.mjs, "one box round a picture"): a framed page's is
    its own frame, so the card, side, option or panel round it draws none. Outranks the
@@ -1610,8 +1601,6 @@ body:not(.page-board) .round:not(.round-named) > .block[data-unboxed] { margin-b
 .strip-shot { min-width: 0; }
 /* a picture in the kit has no frame to hold the Pull-out in a corner: it ends the head row */
 .strip-shot .html-stage[data-kit] ~ .pull-out { top: auto; right: 0; bottom: calc(100% + var(--space-2)); }
-/* and starts at the frame's own corner, where half of a pin on it stands outside; its frame never scrolls */
-.strip-shot .html-stage[data-kit] ~ .pin-layer { overflow: visible; }
 body:not(.full-size) .strip-shot .html-block:has(> .stage-wrap > .html-stage[data-kit]) > .card-head { min-height: 28px; padding-right: 36px; }
 .strip-viewing .strip-shot:not(.strip-shot-current) { display: none; }
 .strip-viewing.strip-measuring .strip-shot:not(.strip-shot-current) { display: block; position: absolute; top: 0; left: 0; right: 0; visibility: hidden; }
@@ -1656,6 +1645,8 @@ body:not(.full-size) .strip-shot .html-block:has(> .stage-wrap > .html-stage[dat
   overflow-wrap: anywhere; }
 .strip-note { margin-top: var(--space-2); }
 .strip-before { margin-top: var(--space-2); }
+/* a kit's picture with no head row still ends in its Pull-out, over it */
+body:not(.full-size) .strip-before .html-block:not(:has(> .card-head)):has(> .stage-wrap > .html-stage[data-kit]) { padding-top: 36px; }
 .strip-before > summary { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; list-style: none;
   font-size: 12px; font-weight: 600; color: var(--ink-2); }
 .strip-before > summary::-webkit-details-marker { display: none; }
@@ -1700,43 +1691,6 @@ body:not(.full-size) .strip-shot .html-block:has(> .stage-wrap > .html-stage[dat
    src/ui.mjs turns it on only while the open round is genuinely awaited. */
 .round-countdown { display: none; color: var(--muted); font-size: 12.5px; align-self: center; white-space: nowrap; }
 .round-countdown.visible { display: inline; }
-
-/* the Notice (ADR.md entry 96): a transient message the blocked click itself
-   raises with comment mode on -- an option card gets none of comment mode's
-   own cues (no cursor, no hover outline), so the click a reviewer actually
-   tries reads as a dead option with nothing on the page to say why. Floats
-   centered above the send bar, nested in it (and so inherits that bar's
-   'body.readonly .send-bar { display: none }' the same free way). It wears
-   the board's own card chrome -- panel surface, hairline border -- rather
-   than an inverted or accent-tinted one: this is the page speaking, not the
-   system. Built once by src/ui.mjs and kept in the DOM, toggled by
-   '.visible' alone like every other single-decider control here, so a
-   dismissed Notice both fades AND drops out of the accessibility tree
-   (visibility's own transition delay) rather than lingering as an invisible
-   node a screen reader could still reach. */
-.notice { position: absolute; left: 50%; bottom: 100%; transform: translateX(-50%);
-  margin-bottom: var(--space-3); display: flex; align-items: center; gap: var(--space-3);
-  overflow: hidden; background: var(--panel); color: var(--ink);
-  border: 1px solid var(--hairline-2); border-radius: var(--r-md);
-  padding: 11px 16px; box-shadow: var(--shadow-2);
-  font: inherit; font-size: 13px; white-space: nowrap; z-index: 21;
-  opacity: 0; visibility: hidden;
-  transition: opacity var(--dur) var(--ease), visibility 0s linear var(--dur); }
-.notice.visible { opacity: 1; visibility: visible; transition: opacity var(--dur) var(--ease); }
-.notice-x { border: 0; background: transparent; color: var(--muted); font: inherit;
-  font-size: 17px; line-height: 1; padding: 2px 4px; cursor: pointer; }
-.notice-x:hover { color: var(--ink); }
-/* the thin accent bar counting the 5s down -- restarted (src/ui.mjs) every
-   time the dismiss timer is, independent of '.visible' so a second blocked
-   click resets the bar along with the timer it tracks. 'forwards' holds the
-   animation's END state (scaleX(0)) once it completes at 5s -- without it
-   the bar snaps back to its 0%-keyframe start the instant the animation
-   ends, which lands squarely inside the 160ms opacity fade (--dur) still
-   running the Notice itself out, so the bar visibly REFILLS while the
-   message is fading. */
-.notice-bar { position: absolute; left: 0; bottom: 0; height: 2px; width: 100%; background: var(--accent); transform-origin: left; }
-.notice-bar.notice-bar-run { animation: notice-countdown 5s linear forwards; }
-@keyframes notice-countdown { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 
 /* A round that has been sent hides the send bar, and an archive hides it on every round, so
    nothing holds the page's floor there: the last block gets air instead. A page board's frame
@@ -2322,7 +2276,7 @@ body.page-board .send-bar { display: none; }
 body.page-board .readonly-banner { position: fixed; left: calc(var(--outline-w) + var(--space-5)); bottom: var(--space-5);
   z-index: 30; margin-bottom: 0; max-width: 320px; }
 /* The Tray (variant A, CONTEXT.md) used to grow upward with NO ceiling --
-   fine while it only ever held the compose form and a short list, wrong the
+   fine while it only ever held a comment form and a short list, wrong the
    moment a send control landed inside it (ADR.md entry 45, AC 4) that has to
    stay reachable at every comment count: unbounded growth pushed the Tray's own
    top edge off the top of a short viewport well before the list got long,
@@ -2344,14 +2298,9 @@ body.page-board .readonly-banner { position: fixed; left: calc(var(--outline-w) 
    top edge can never rise above any of the limits, at ANY comment count.
    '.comment-list-wrap' is what actually absorbs the
    overflow: 'flex: 1 1 auto; min-height: 0' lets it shrink below its content's
-   natural height and scroll internally, while the compose form and
-   '.page-send-bar' below it stay at their own natural size, never scrolled,
-   always the last thing on screen no matter how long the list above them
-   grows -- '.page-send-bar' says so explicitly ('flex: none' below); the
-   compose form says nothing at all and gets the identical floor for free, a
-   flex item's automatic minimum size defaulting to its own content height
-   whenever nothing opts it into shrinking below that (src/render.mjs's own
-   comment on renderPageCommentPanel has the fuller version of this). The hint
+   natural height and scroll internally, while '.page-send-bar' below it stays
+   at its own natural size ('flex: none' below), never scrolled, always the last
+   thing on screen no matter how long the list above it grows. The hint
    rides inside '.page-send-bar' now rather than sitting beside it (see its
    own rule below), so it is carried by the bar's 'flex: none' rather than
    carrying one of its own. 'overflow: hidden' on the Tray itself is a
@@ -2364,7 +2313,7 @@ body.page-board .readonly-banner { position: fixed; left: calc(var(--outline-w) 
   max-height: min(40vh, calc(100vh - var(--space-4) - 72px));
   transform: translateX(-50%); width: min(640px, calc(100vw - var(--outline-w) - 2 * var(--space-6)));
   display: flex; flex-direction: column; overflow: hidden; }
-.page-comments:has(.comment-form.open), .page-comments:has(.comment-item), .page-comments:has(.page-send-bar) {
+.page-comments:has(.comment-item), .page-comments:has(.page-send-bar) {
   background: var(--panel); border: 1px solid var(--hairline); border-radius: var(--r-lg);
   box-shadow: var(--shadow-2);
   /* one inset on all four sides, the same --space-3 the condensed header pill
@@ -2381,8 +2330,8 @@ body.page-board .readonly-banner { position: fixed; left: calc(var(--outline-w) 
    bound and scrolls internally once it outgrows its own max-height -- three
    single-line items, their two gaps and the list's own top margin (see the
    Tray comment above for where 45px comes from and why a wrapped comment
-   shows fewer whole entries) -- the hint, the compose form and the send
-   control are none of them inside this box, so they never scroll out of
+   shows fewer whole entries) -- neither the hint nor the send
+   control is inside this box, so they never scroll out of
    reach regardless of how many comments are queued. */
 .comment-list-wrap { flex: 1 1 auto; min-height: 0; overflow-y: auto;
   max-height: calc(3 * 45px + 2 * var(--space-2) + var(--space-3)); }
@@ -2430,7 +2379,7 @@ body.page-board .readonly-banner { position: fixed; left: calc(var(--outline-w) 
    not the lock itself. */
 .page-comments.expired .page-discuss-btn { display: none; }
 .page-comments.expired .page-send-btn { opacity: 1; cursor: default; font-style: italic;
-  background: transparent; border-color: var(--border); color: var(--muted); }
+  background: transparent; border-color: var(--hairline-2); color: var(--muted); }
 
 /* --- chrome that gets out of the way (ADR.md entry 40) -----------------------
    Reading the artifact condenses the header into a single pill, centred at the
@@ -2841,7 +2790,7 @@ body[data-round-read="landing"] .board-head-ident .page-mark[data-page="landing"
 .md-content p, .md-content ul, .md-content ol, .md-content blockquote,
 .md-content h1, .md-content h2, .md-content h3, .md-content h4, .md-content h5, .md-content h6,
 .question-prompt, .card-choice, .variant-label, .opt-label, .opt-desc, .rank-list, .answer-textarea, .note-field, .resolve-error,
-body:not(.page-board) .blocks .comment-list, body:not(.page-board) .blocks .comment-form { max-width: var(--prose); }
+body:not(.page-board) .blocks .comment-list { max-width: var(--prose); }
 .card-title, .card-summary, .question-picks { max-width: var(--prose); }
 /* An option's preview image or code is rendered content, not prose, so a
    choice carrying one is held to the old column's width rather than the
@@ -2939,8 +2888,6 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
   .send-status:empty { display: none; }
   .btn-send, .btn-discuss { flex: 1; min-height: 44px; white-space: nowrap; }
   .questions-left-pill, .back-to-top { min-height: 44px; }
-  .notice { width: max-content; max-width: calc(100vw - 2 * var(--space-4)); white-space: normal; }
-  .notice-x { flex: none; width: 44px; height: 44px; margin: -11px -14px -11px 0; }
 
   .block { overflow-wrap: break-word; }
   .card-head { flex-wrap: wrap; }
@@ -2950,7 +2897,8 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
   .compare-grid, .options-variants { grid-template-columns: minmax(0, 1fr); }
   .compare-side, .variant-card { min-width: 0; padding-left: var(--space-3); padding-right: var(--space-3); }
   .md-content th, .md-content td { overflow-wrap: normal; }
-  .comment-btn, .stage-fold-toggle, .fold-toggle, .card-details > summary, .btn-defer { min-height: 44px; }
+  .comment-btn { min-height: 44px; min-width: 44px; }
+  .stage-fold-toggle, .fold-toggle, .card-details > summary, .btn-defer { min-height: 44px; }
   .strip-before > summary { min-height: 44px; }
   .copy-btn { width: 44px; height: 44px; margin: 0; }
   .fence-lang::before { left: 14px; right: auto; }
@@ -2969,13 +2917,18 @@ body.page-board .board-head { margin-left: env(safe-area-inset-left, 0px); margi
   .btn-defer { min-width: 44px; padding: 0 14px; }
   .pull-out { width: 44px; height: 44px; }
   body:not(.full-size) .strip-shot .html-block:has(> .stage-wrap > .html-stage[data-kit]) > .card-head { min-height: 44px; padding-right: 52px; }
+  body:not(.full-size) .strip-before .html-block:not(:has(> .card-head)):has(> .stage-wrap > .html-stage[data-kit]) { padding-top: 52px; }
   .mermaid-block > .stage-wrap { padding-top: 56px; }
   .pull-out-note { right: 60px; max-width: calc(100% - 76px); min-height: 44px; }
   .stage-scrolls .pull-out-note { right: calc(60px + var(--stage-scrollbar-w, 0px)); }
   .answer-textarea, .note-field textarea, .comment-form input[type=text], .search-input,
   .pomodoro-field input[type="number"], .pomodoro-field select { font-size: 16px; }
-  .comment-form input[type=text], .comment-form button { min-height: 44px; min-width: 44px; }
+  .comment-form input[type=text], .comment-acts button { min-height: 44px; min-width: 44px; }
   .comment-delete { top: 0; right: 0; width: 44px; height: 44px; }
+  /* a press past its edge is still on it: src/ui.mjs's pinPressed gives a shared one to the nearest */
+  .anchor-pin::before { content: ""; position: absolute; inset: -13px; transform: translate(var(--press-x, 0px), var(--press-y, 0px)); }
+  .comment-anchor[role="button"] { position: relative; }
+  .comment-anchor[role="button"]::before { content: ""; position: absolute; inset: -15px -8px; }
   .comment-item.comment-pending { min-height: 44px; padding-right: 48px; }
   .thumb-row .thumb-remove { top: 0; right: 0; width: 44px; height: 44px; min-height: 0; padding: 13px; background-clip: content-box; }
   .rank-list li { gap: var(--space-2); padding-left: 10px; padding-right: 10px; }
@@ -3295,15 +3248,16 @@ body[data-round-page] .corner-more, body[data-round-page] .corner-round { displa
 .ask-picture-name { margin: 0 0 var(--space-2); font-size: 14.5px; font-weight: 600; color: var(--ink-2); overflow-wrap: anywhere; }
 .ask-image { display: block; max-width: 100%; margin: 0 auto; }
 .ask-tabs { display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 44px; }
-.ask-names { display: flex; gap: 4px; min-width: 0; padding: 4px; border-radius: 13px; overflow-x: auto; scrollbar-width: none; background: var(--panel-2); }
+.ask-names { display: flex; gap: 4px; min-width: 0; margin-right: auto; padding: 4px; border-radius: 13px; overflow-x: auto; scrollbar-width: none; background: var(--panel-2); }
 .ask-tab { flex: 0 0 auto; min-height: 36px; max-width: 26ch; padding: 0 14px; border: 0; border-radius: 10px; font: inherit; font-size: 14.5px;
   color: var(--ink-2); background: none; }
 .ask-tab > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ask-tab:hover { color: var(--ink); }
 .ask-tab[aria-current] { font-weight: 600; color: var(--ink); background: var(--panel-3); }
-.ask-full { display: inline-flex; flex: none; align-items: center; gap: 8px; min-height: 44px; margin-left: auto; padding: 0 16px; border: 0;
+.ask-full { display: inline-flex; flex: none; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 0;
   border-radius: 12px; font: inherit; font-size: 15px; font-weight: 600; color: var(--ink); background: var(--panel-3); }
 .ask-full:hover { background: var(--accent-soft); }
+.ask-tabs .comment-btn { min-height: 44px; padding: 0 16px; border-radius: 12px; font-size: 15px; }
 
 /* the bar's height where it stands, in one row or two */
 :root:has(> body.asks-page) { --head-clear: 62px; }
@@ -3341,7 +3295,6 @@ body.asks-page .ask-steps { display: flex; flex: 1 1 0; gap: 7px; min-width: 0; 
 .ask-step[aria-current] { color: var(--bg); background: var(--ink); }
 body.asks-page .send-bar :is(.btn-send, .btn-discuss) { min-height: 40px; padding: 0 18px; border-radius: 11px; font-size: 15px; box-shadow: none; white-space: nowrap; }
 body.asks-page .btn-send:not(.warn, .all-answered, .says) { color: var(--ink); background: var(--panel-3); }
-body.asks-page .send-bar .notice { top: 100%; bottom: auto; margin: 6px 0 0; }
 
 body.asks-page:not(.page-board) .blocks { flex: 1; box-sizing: border-box; width: 100%; max-width: none; min-height: 0; }
 body.asks-page .round-asks { position: relative; flex: 1; min-height: 0; margin-inline: 0; padding-bottom: var(--space-6); }
@@ -3423,7 +3376,6 @@ body.asks-page .round-asks:not(.asks-lead) > .block:not(.ask-question) { positio
 .asks-page .ask-picture > .html-block > .stage-wrap { flex: 1; min-height: 0; }
 .asks-page .ask-picture > .html-block > .stage-wrap > .html-stage { height: 100%; }
 .asks-page .ask-picture > .html-block > .comment-list { flex: 0 1 auto; max-height: 34%; margin: 8px 0 0; overflow-y: auto; }
-.asks-page .ask-picture > .html-block > .context-tools { margin: 8px 0 0; }
 
 @media (min-width: 1000px) {
   /* both, so the body clips what a library leaves under the page and the window has none to scroll */
@@ -3457,7 +3409,7 @@ body.asks-page .round-asks:not(.asks-lead) > .block:not(.ask-question) { positio
   .lead-title, .asks-page .lead-open > .card-head > .card-title { font-size: 26px; }
   body.asks-page .round-asks > .lead-drawing { padding: 14px 14px 4px; }
   .lead-in { padding: 2px 16px 16px; }
-  .ask-full { width: 44px; padding: 0; justify-content: center; }
-  .ask-full > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .ask-full, .ask-tabs .comment-btn, .strip-bar .comment-btn { width: 44px; padding: 0; justify-content: center; }
+  :is(.ask-full, .ask-tabs .comment-btn, .strip-bar .comment-btn) > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 ${SHOW_CSS}${FULL_CSS}`;

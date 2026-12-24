@@ -30,6 +30,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createBoard, addRound, amendRound, applySubmit, abandonOpenRounds, resolveComments } from '../src/board.mjs';
+import { buildSteps, stepsToPath } from '../src/anchor.mjs';
 import {
   renderBoardPage, renderRoundSection, renderBlock, groupCommentsByBlock, stageAgentScript, COMMENT_ICON,
 } from '../src/render.mjs';
@@ -40,7 +41,7 @@ import { styles } from '../src/styles.mjs';
 import { PAGE_SEND_EXPIRED_LABEL, PAGE_SEND_EXPIRED_TITLE, PILL_READONLY_TITLE } from '../src/badge.mjs';
 import { parseHTML, StandInEvent, withFrameClock } from './dom-stand-in.mjs';
 import {
-  boardDataOf, check, checkAsync, finish, flush, inlineColorScheme, pageHarness, postBoard, rawRequest, secretHome, waitFor, writeHeaders, writeStub,
+  boardDataOf, check, checkAsync, finish, flush, inlineColorScheme, pageHarness, postBoard, rawRequest, secretHome, waitFor, writeHeaders, writeStub, numberOn,
 } from './support.mjs';
 
 const {
@@ -351,6 +352,16 @@ check('criteria 16 and 18: an artifact whose SCROLLER is an inner pane, not the 
 
   assert.deepEqual(reports, [{ cb: 'cb-stage', type: 'scroll', top: 700 }],
     'the report must carry the PANE\'s offset -- reading the document here reports 0 forever, and a header that never condenses is what that looks like');
+  stageDoc.dispatchEvent({ type: 'scroll', target: pane });
+  assert.equal(reports.length, 1, 'one that ends where it began says nothing');
+  pane.scrollLeft = 90;
+  stageDoc.dispatchEvent({ type: 'scroll', target: pane });
+  assert.equal(reports.length, 2, 'a scroll sideways has moved what the board draws over the page');
+  const beside = stageDoc.createElement('div');
+  Object.assign(beside, { scrollTop: 700, scrollLeft: 90 });
+  stageDoc.dispatchEvent({ type: 'scroll', target: beside });
+  assert.equal(reports.length, 3, 'and so has another pane that comes to the same height');
+  stageDoc.dispatchEvent({ type: 'scroll', target: pane });
   assert.equal(condensed(document), true, 'so the header condenses on an artifact that scrolls an inner pane, exactly as on one that scrolls its document');
   assert.equal(backToTop(document).classList.contains('visible'), true);
 
@@ -713,7 +724,7 @@ check('criterion 15: theme rides the message that already carries comment mode, 
 // =================================================================================
 
 check('criterion 3: the artifact\'s own script genuinely executes inside the page board\'s frame, and can drive its own controls', () => {
-  const { frame } = openPageBoard();
+  const { document, frame } = openPageBoard();
 
   // The attribute, first, and on the PAGE-BOARD path specifically. The
   // execution assertions below cannot stand in for it: test/dom-stand-in.mjs
@@ -732,10 +743,12 @@ check('criterion 3: the artifact\'s own script genuinely executes inside the pag
 
   // Its own controls keep working -- the artifact's theme toggle, its quiz and
   // its diagram dialog are all this: a listener the artifact registered on its
-  // own element, in its own document.
+  // own element, in its own document. The page opens with Comment on, and that takes nothing from the artifact:
+  // the press works the control and picks it.
   frame.contentDocument.getElementById('theme').dispatchEvent(new StandInEvent('click'));
   assert.equal(frame.contentDocument.getElementById('out').textContent, 'themed',
     'a control the artifact wired itself must still respond inside a page board');
+  assert.ok(document.querySelector('.comment-form').classList.contains('open'), 'and the same press picks it');
 });
 
 // =================================================================================
@@ -754,9 +767,35 @@ check('criterion 5: clicking an element inside a page board\'s artifact anchors 
     'clicking an element inside the artifact must open that block\'s comment form -- the whole gesture ADR.md entry 32 chose a snapshotted stage to keep');
   assert.equal(form.getAttribute('data-anchor-kind'), 'dom', 'and must anchor to the ELEMENT, not to the whole block');
   assert.ok(form.getAttribute('data-anchor-ref'), 'with a real ref minted from the clicked element');
-  const target = document.getElementById('comment-target-' + blockId);
+  const target = document.getElementById('comment-on-' + blockId);
   assert.match(target.textContent, /Toggle theme/,
     'and must name what was clicked, from the text the stage reported');
+});
+
+check('the number of a comment whose part is gone stands in the corner under the header that floats over the artifact, not beneath it', () => {
+  const board = pageBoard();
+  applySubmit(board, { action: 'send', answers: [], comments: [{ blockId: board.blocks[0].id, anchor: { kind: 'dom', ref: '99.99', hint: 'Gone' }, text: 'x' }] }, 1);
+  const { document } = openPageBoard(board);
+  document.querySelector('.board-head').getBoundingClientRect = () => ({ left: 0, top: 0, right: 0, bottom: 76, width: 0, height: 76 });
+  document.defaultView.dispatchEvent(new StandInEvent('resize'));
+  assert.equal(document.querySelector('.stage-wrap .anchor-pin.pin-lost').style.top, '86px');
+});
+
+check('the number of a lost comment stands by the element the artifact still has at its path, as that of a found one does', () => {
+  const spot = hint => {
+    const board = pageBoard();
+    const { frame } = openPageBoard(board);
+    const el = frame.contentDocument.getElementById('theme');
+    applySubmit(board, { action: 'send', answers: [], comments: [{ blockId: board.blocks[0].id, anchor: { kind: 'dom', ref: stepsToPath(buildSteps(frame.contentDocument.body, el)), hint: hint || el.textContent.trim() }, text: 'x' }] }, 1);
+    const { document, frame: again } = openPageBoard(board);
+    again.contentDocument.getElementById('theme').getBoundingClientRect = () => ({ left: 200, top: 300, right: 260, bottom: 320, width: 60, height: 20 });
+    document.defaultView.dispatchEvent(new StandInEvent('resize'));
+    const pin = document.querySelector('.stage-wrap .anchor-pin');
+    return [pin.classList.contains('pin-lost'), pin.style.left, pin.style.top];
+  };
+  const found = spot();
+  assert.equal(found[0], false, 'setup');
+  assert.deepEqual(spot('Another'), [true, ...found.slice(1)]);
 });
 
 check('criterion 5: the pin is drawn over the right element after a re-render, not at the layer\'s fallback corner', () => {
@@ -784,7 +823,7 @@ check('criterion 5: the pin is drawn over the right element after a re-render, n
   // top}, so this pins the viewport meaning rather than passing under either
   // coordinate rule.
   const elBox = el.getBoundingClientRect();
-  const expected = { left: elBox.left + 'px', top: elBox.top + 'px' };
+  const expected = { left: numberOn(elBox).left + 'px', top: numberOn(elBox).top + 'px' };
   assert.deepEqual({ left: pins[0].style.left, top: pins[0].style.top }, expected,
     'the pin must land on the element the comment names');
   assert.notDeepEqual({ left: pins[0].style.left, top: pins[0].style.top }, { left: '10px', top: '10px' },
@@ -830,7 +869,7 @@ check('criterion 5: a scroll report re-asks the stage for positions, and the rep
   assert.equal(pins.length, 1, 'the re-ask must still draw exactly the one pin');
   const elBox = el.getBoundingClientRect();
   assert.deepEqual({ left: pins[0].style.left, top: pins[0].style.top },
-    { left: elBox.left + 'px', top: elBox.top + 'px' },
+    { left: numberOn(elBox).left + 'px', top: numberOn(elBox).top + 'px' },
     'and the reply to that re-ask draws it at the element\'s client rect, the same rule as the first');
 });
 

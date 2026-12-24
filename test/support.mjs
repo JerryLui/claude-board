@@ -397,6 +397,17 @@ export async function postBoard(port, secret, body) {
   return JSON.parse(r.body);
 }
 
+/** `submitAndWait(port, secret, boardId, body)` sends `body` for round 1 of the board on
+ * 127.0.0.1:`port`, `action` 'send' with no answers unless it says otherwise, and returns the packet
+ * the agent waiting for that round gets. It is a check's setup, so a refused submit throws. */
+export async function submitAndWait(port, secret, boardId, body) {
+  const get = secretFetch(secret), at = `http://127.0.0.1:${port}/api/board/${boardId}`;
+  const waiting = get(`${at}/wait?round=1`).then(r => r.json());
+  const sent = await get(`${at}/submit`, { method: 'POST', headers: writeHeaders(secret), body: JSON.stringify({ round: 1, action: 'send', answers: [], ...body }) });
+  assert.equal(sent.status, 200, 'setup failure: the submit must be accepted');
+  return waiting;
+}
+
 /** `listBoards(home)` reads every board file in `home`'s store through `readBoard`, the
  * uncached reader, in directory order; a file `readBoard` throws on is left out with the
  * store's warning. src/store.mjs loads on the first call. */
@@ -807,6 +818,16 @@ export function inlineColorScheme(el) {
   const attr = el.getAttribute('style');
   if (/color-scheme/i.test(String(attr || ''))) found.push(`style attribute: ${attr}`);
   return found;
+}
+
+/** How far up and to the left of the corner of a diagram's node the middle of a one-digit comment
+ * number stands. */
+export const NUMBER_OFF = 9;
+
+/** Where the middle of a one-digit comment number stands on any other part, by its box
+ * `{ left, top, height }`: left of it, level with its first line. */
+export function numberOn({ left, top, height }) {
+  return { left: left - 10, top: top + Math.min(height / 2, 11) };
 }
 
 let harness = null;

@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createBoard, addRound, amendRound, applySubmit } from '../src/board.mjs';
+import { createBoard, addRound, amendRound, applySubmit, resolveComments } from '../src/board.mjs';
 import { buildRoundPushPayload } from '../src/server.mjs';
 import {
   boardForClient, buildStageSrcdoc, renderBoardPage, renderRoundSection, renderStageFrames, groupCommentsByBlock, stageAgentScript, STAGE_MARGIN_RESET,
@@ -141,7 +141,7 @@ function clicksIn(html, page) {
   // Where the stage says each of those refs stands: the element it found, by its place in 'own'.
   own.forEach((el, i) => { el.getBoundingClientRect = () => ({ left: i, top: 0 }); });
   const found = [];
-  document.defaultView.addEventListener('message', ev => { if (ev.data && ev.data.type === 'positions') found.push(...Object.values(ev.data.positions).map(p => p?.left)); });
+  document.defaultView.addEventListener('message', ev => { if (ev.data && ev.data.type === 'positions' && ev.data.requestId === 'here') found.push(...Object.values(ev.data.positions).map(p => p?.left)); });
   // One at a time, each opened first: in a closed row or a tab not picked it stands elsewhere.
   for (const [ref] of heard.slice()) {
     frame.contentWindow.postMessage({ cb: 'cb-stage', type: 'picture', ref, ring: false }, '*');
@@ -164,6 +164,12 @@ check('a comment\'s path and words are the same with the kit and without it, and
   assert.deepEqual(kitted.found, plain.own.map((_el, i) => i).filter(i => !rowHeading(plain.heard[i][0])), 'and each path leads back to its element');
   kitted.body.querySelector('.kit-copy').dispatchEvent(new StandInEvent('click', { bubbles: true }));
   assert.equal(kitted.heard.length, plain.heard.length - 2, 'a press on a copy button is no comment');
+  const pressed = el => { const ev = new StandInEvent('click', { bubbles: true }); el.dispatchEvent(ev); return ev.defaultPrevented; };
+  const second = kitted.body.querySelectorAll('.kit-tab')[1];
+  assert.deepEqual([pressed(second), second.getAttribute('aria-selected')], [false, 'true'], 'a tab turns');
+  assert.equal(kitted.heard.length, plain.heard.length - 2, 'and is no comment');
+  assert.deepEqual([pressed(kitted.body.querySelector('.row summary')), pressed(kitted.body.querySelector('.diffs summary'))], [false, true], 'a row opens by its heading, and nothing else does');
+  assert.equal(kitted.heard.pop()[1], 'A difference');
   kitted.body.querySelector('.kit-lines').dispatchEvent(new StandInEvent('click', { bubbles: true }));
   assert.deepEqual(kitted.heard.pop(), plain.heard.find(([ref]) => ref === '2.2'), 'one on the box the kit puts round the lines is on the code block');
   for (const [ref, text] of kitted.heard) assert.equal(resolveDomAnchor(html, ref, extractHint(text)), true, `${ref} resolves`);
@@ -331,7 +337,7 @@ check('a comment on a kit page\'s graph reads its name and the node clicked, nev
   const { document, say } = mount(board);
   enableCommentMode(document);
   const id = board.blocks[0].id;
-  const target = document.getElementById(`comment-target-${id}`);
+  const target = document.getElementById(`comment-on-${id}`);
   const labelOf = (ref, text) => { say({ type: 'click', ref, tag: 'PRE', text }); return target.textContent; };
   for (const [ref, text, label] of [
     ['2.1', 'Ana', 'How a loan works: Ana'], ['2.1', '', 'How a loan works'], ['3.1', 'c', 'Graph: c'], ['3.1', '', 'Graph'],
@@ -339,6 +345,17 @@ check('a comment on a kit page\'s graph reads its name and the node clicked, nev
     assert.ok(labelOf(ref, text).endsWith(label), `${ref} "${text}" reads "${target.textContent}"`);
     assert.equal(resolveDomAnchor(html, ref, label), true, `${label} resolves`);
   }
+  const form = document.getElementById(`comment-form-${id}`);
+  const inSection = [
+    ['2.1', 'Ana', 'How a loan works: Ana in Under'], ['2.1', '', 'How a loan works in Under'], ['3.1', 'c', 'Graph: c in Under'], ['3.1', '', 'Graph in Under'],
+  ].map(([ref, text, name]) => {
+    say({ type: 'click', ref, tag: 'PRE', text, heading: 0, holds: -1 });
+    assert.equal(target.textContent, `${name}`);
+    return { blockId: id, anchor: { kind: 'dom', ref, hint: form.getAttribute('data-anchor-label') }, text: name };
+  });
+  const named = boardOf(blocks, 'go');
+  applySubmit(named, { action: 'send', answers: [], comments: inSection.map(c => ({ ...c, blockId: named.blocks[0].id })) }, 1);
+  assert.deepEqual(resolveComments(named, named.comments).map(c => [c.part, c.resolved]), inSection.map(c => [c.text, true]), 'a graph named with its section is found, and reads the same once sent');
   assert.equal(resolveDomAnchor(html, '2.1', 'Another graph: Ana'), false);
   applySubmit(board, { action: 'send', answers: [], comments: [{ blockId: id, anchor: { kind: 'dom', ref: '2.1', hint: 'How a loan works: Ana' }, text: 'Who is Ana?' }] }, 1);
   const sent = loadBoard(renderBoardPage(board)).querySelector('.comment-anchor');

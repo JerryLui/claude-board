@@ -10,7 +10,7 @@ import { roundFacts } from '../src/mission-pages.mjs';
 import { renderBoardPage } from '../src/render.mjs';
 import { buildRoundPushPayload, buildSubmittedPushPayload } from '../src/server.mjs';
 import { styles } from '../src/styles.mjs';
-import { StandInEvent, StandInHistory, StandInLocalStorage, parseHTML, resolveComputedProperty } from './dom-stand-in.mjs';
+import { StandInEvent, StandInHistory, StandInLocalStorage, parseHTML, resolveComputedProperty, pressByKeyboard } from './dom-stand-in.mjs';
 import { sentAnswer, withSendClock } from './send-clock.mjs';
 import { check, connectStream, flush, pageHarness, runMain, waitFor } from './support.mjs';
 
@@ -233,7 +233,6 @@ async function main() {
     const today = designs.querySelectorAll('.ask-picture').at(-1);
     assert.equal(today.hasAttribute('data-option'), false);
     assert.ok(today.querySelector('iframe').getAttribute('srcdoc').includes('The page as it is'));
-    assert.ok(today.querySelector('.comment-btn'), 'and it takes a comment');
 
     const context = question(document, 'When is a book lost?');
     assert.deepEqual(names(context), ['The three cases', 'Code', 'How a loan ends', 'Before', 'After']);
@@ -375,22 +374,48 @@ async function main() {
     answerSingle(question(document, 'One?'), 'Yes');
     click(designs.querySelectorAll('[data-choice]')[0]);
     const today = designs.querySelectorAll('.ask-picture').at(-1);
-    click(today.querySelector('.comment-btn'));
+    show(designs, 'Today');
+    pressByKeyboard(designs.querySelector('.ask-tabs .comment-btn'));
+    show(designs, 'Rows');
     today.querySelector('.comment-form input[type=text]').value = 'keep the search';
     assert.deepEqual([onScreen(document), shown(designs)], ['One?', 'Rows'], 'setup: another question, another picture');
     const posts = withFetchCapture(() => click(sendBtn(document)));
     assert.deepEqual([posts.length, onScreen(document), shown(designs)], [0, 'Which shelf page?', 'Today']);
   });
 
-  await check('comment mode shows and moves as ever and picks nothing', () => {
+  await check('comment mode shows, moves and picks as ever', () => {
     const document = page(boardOf([DESIGNS, pick('Then?')]));
     enableCommentMode(document);
     const designs = question(document, 'Which shelf page?');
     show(designs, 'Covers');
     click(designs.querySelectorAll('[data-choice]')[0]);
-    assert.deepEqual([shown(designs), designs.querySelectorAll('.selected').length], ['Rows', 0]);
+    assert.deepEqual([shown(designs), designs.querySelectorAll('.selected').map(o => o.getAttribute('data-choice'))], ['Rows', ['Rows']]);
     move(document, 1);
     assert.equal(onScreen(document), 'Then?');
+    move(document, -1);
+    click(document.getElementById('questions-left-pill'));
+    assert.deepEqual([onScreen(document), document.body.classList.contains('comment-mode')], ['Then?', true]);
+  });
+
+  await check('the pane\'s one Comment button, beside Full size, is there while the picture in view is a mock or a diagram, from the first paint on, and gone on text, code and an image', () => {
+    const board = boardOf([CONTEXT]);
+    const button = q => q.querySelectorAll('.ask-pane .comment-btn');
+    const served = parseHTML(renderBoardPage(board)).querySelector('.ask-question');
+    assert.deepEqual(button(served).map(b => b.hasAttribute('hidden')), [true], 'it opens on a text');
+    const q = question(page(board), CONTEXT.prompt);
+    assert.deepEqual(q.querySelector('.ask-tabs').children.slice(-2), [button(q)[0], q.querySelector('.ask-full')]);
+    const seen = names(q).map(name => { show(q, name); return [name, drawn(button(q)[0])]; });
+    assert.deepEqual(seen, [['The three cases', false], ['Code', false], ['How a loan ends', true], ['Before', true], ['After', true]]);
+    assert.equal(question(page(boardOf([{ ...pick('Plain?'), context: [NOTE] }])), 'Plain?').querySelectorAll('.comment-btn').length, 0);
+  });
+
+  await check('a round pushed while Comment is on shows its buttons pressed', () => {
+    const board = boardOf([DESIGNS]);
+    const { document, es } = loadBoardWithEventSource(renderBoardPage(board));
+    click(document.querySelector('.ask-tabs .comment-btn'));
+    const n = addRound(board, { title: 'Next', blocks: [CONTEXT, mock('Alone')] });
+    es.dispatch('round', JSON.stringify(buildRoundPushPayload(board, n, 'new-round', board.blocks.filter(b => b.round === n).map(b => b.id))));
+    assert.deepEqual(document.querySelectorAll('.comment-btn').map(b => b.getAttribute('aria-pressed')), ['true', 'true', 'true']);
   });
 
   await check('an amend and a round arriving keep the question and the picture on screen; a reader who has answered nothing on a round nobody waits for follows the new one', () => {

@@ -123,6 +123,11 @@ async function seed(post, home) {
 
 const standalone = html => `data:text/html;base64,${Buffer.from(html).toString('base64')}`;
 const click = (tab, sel, n = 0) => tab.evalPage(`(function () { var el = [].slice.call(document.querySelectorAll(${JSON.stringify(sel)})).filter(function (e) { return e.checkVisibility({ checkVisibilityCSS: true }); })[${n}]; if (!el) throw new Error('nothing to press at ' + ${JSON.stringify(sel)}); el.click(); })()`);
+/** The comment on a whole mock, from the button over it, comment mode on or off. */
+const openComment = async tab => {
+  if (await tab.evalPage(`document.body.classList.contains('comment-mode')`)) await click(tab, '.round-current .comment-btn');
+  await click(tab, '.round-current .comment-btn');
+};
 const has = (tab, sel) => tab.evalPage(`[].some.call(document.querySelectorAll(${JSON.stringify(sel)}), function (e) { return e.checkVisibility({ checkVisibilityCSS: true }) && !e.disabled; })`);
 const openAll = tab => tab.evalPage(`[].forEach.call(document.querySelectorAll('.round-current details, main details, .home-page details'), function (d) { if (d.checkVisibility()) d.open = true; })`);
 
@@ -160,9 +165,9 @@ function pagesOf(at, origin) {
   }, null];
   const form = [async tab => {
     if (await has(tab, '.ask-step')) await click(tab, '.ask-step', 1);
-    await click(tab, '.round-current .comment-btn');
+    await openComment(tab);
     await tab.evalPage(`(function () { var f = document.querySelector('.comment-form.open'); f.querySelector('input[type=text]').value = 'Keep the atlas, and say so where the reader looks first.'; f.requestSubmit(); })()`);
-    await click(tab, '.round-current .comment-btn');
+    await openComment(tab);
   }, 'a comment and its form', true];
   const asks = [];
   for (let i = 1; i <= 5; i++) asks.push([async tab => { await click(tab, '.ask-step', i); }, `question ${i}`, true]);
@@ -323,6 +328,28 @@ async function main() {
           assert.ok(lines > 0, 'setup: something was measured');
         });
       }
+      await row('an open comment box is let off what it covers and nothing else, and the wash over its part while it is thin: a box past the window or under something and a wash that hides the words are faults', async () => {
+        const tab = await openTab(send, onEvent, origin + at.ordinary, cookie, { width: 1288, height: 900, theme: 'light', apart: true, expr: '1' });
+        const follow = await followFrames(send, onEvent, tab);
+        try {
+          tab.frame = () => tab.sp('Runtime.evaluate', { expression: 'new Promise(function (r) { requestAnimationFrame(function () { requestAnimationFrame(r); }); })', awaitPromise: true });
+          await tab.until(`document.querySelector('.round-current pre.mermaid svg')`, 'the diagram drawn');
+          await openComment(tab);
+          await tab.quiet();
+          const told = async change => {
+            await tab.evalPage(`(function () { var f = document.querySelector('.comment-form.open'); ${change} })()`);
+            return (await auditTab(tab, follow, { most: 1 })).faults.filter(f => /comment-form|comment-part/.test(f));
+          };
+          assert.deepEqual(await told(''), [], 'as it opens');
+          assert.match((await told(`document.querySelector('.comment-part').style.background = 'rgb(255, 255, 255)';`)).join(), /covered: text .* under div\.comment-part/, 'the wash gone thick');
+          await tab.evalPage(`document.querySelector('.comment-part').style.background = ''`);
+          assert.match((await told(`f.style.transform = 'translateX(-1200px)';`)).join(), /^past the window: form\.comment-form/, 'pushed out of the window');
+          assert.match((await told(`f.style.transform = ''; var over = document.createElement('div'), r = f.getBoundingClientRect(); over.id = 'over'; over.setAttribute('popover', 'manual'); over.style.cssText = 'position:fixed;inset:auto;margin:0;width:60px;height:60px;left:' + r.left + 'px;top:' + r.top + 'px'; document.body.appendChild(over); over.showPopover();`)).join(), /^covered: form\.comment-form\S* under div#over/, 'under something');
+        } finally {
+          follow.off();
+          await tab.close();
+        }
+      });
     });
   } finally {
     await daemon.stop();

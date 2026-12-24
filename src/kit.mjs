@@ -474,6 +474,26 @@ export function graphDrawing(spacing) {
   };
 }
 
+/** What the diagram library draws a node of a graph as. */
+export const GRAPH_NODE = '.node, .actor, text.actor';
+
+/** The node of `graph` that `hit` stands in, or null off every node. Spliced into a stage by
+ * `.toString()` beside GRAPH_NODE, as graphNodeText is, which calls it. */
+export function graphNodeAt(graph, hit) {
+  var n = hit && hit.closest ? hit.closest(GRAPH_NODE) : null;
+  return n && n !== graph && graph.contains(n) ? n : null;
+}
+
+/** The words of the graph node `hit` stands in, inside `graph`: its first label, or '' off
+ * every node. */
+export function graphNodeText(graph, hit) {
+  var n = graphNodeAt(graph, hit);
+  if (!n) return '';
+  var group = n.matches('.node') ? n : n.parentElement;
+  var label = group.querySelector('.nodeLabel, text') || group;
+  return String(label.innerText || label.textContent || '').replace(/\s+/g, ' ').trim();
+}
+
 /** The kit's half of a stage's script, called once by src/render.mjs's stageAgentScript
  * with the stage's own `marked` (the elements naming an attribute, the order
  * its `parts` report lists them in), `path` (src/anchor.mjs's `buildSteps` and `resolveSteps`, as `build` and `resolve`), `watchEdges` (src/fading-edges.mjs), `how`, graphDrawing's answer, `drew()`, called as a graph
@@ -481,9 +501,8 @@ export function graphDrawing(spacing) {
  * to every code block and the tabs over every `tabs` element, draws every diagram, and answers what the agent script asks: `node`
  * and `text`, an element as
  * the page was sent, which is what a comment's path and words are made of; `steps` and `at`,
- * the path of an element in the page as sent and the element of one; `graph`, for a
- * graph's own `pre`, the words of the node that was clicked, and null for any other element;
- * `reveal`, everything an element is or sits in opened, a closed row and a tab alike;
+ * the path of an element in the page as sent and the element of one; `draws`, whether an
+ * element is a graph's own `pre`; `reveal`, everything an element is or sits in opened, a closed row and a tab alike;
  * `standing`, what stands on the page for an element that is not shown;
  * `take`, a message from the board.
  *
@@ -537,19 +556,16 @@ export function kitClient(marked, how, path, watchEdges, drew, say) {
     for (var n = el; n && n !== document.body; n = n.parentElement) if (added.has(n)) out = n.parentElement;
     return out;
   }
-  /** The words of the graph node `hit` stands in: its first label, or '' off every node. */
-  function nodeText(hit) {
-    var n = hit && hit.closest ? hit.closest('.node, .actor, text.actor') : null;
-    if (!n || !n.closest('.kit-drawn')) return '';
-    var group = n.closest('.node') ? n : n.parentElement;
-    var label = group.querySelector('.nodeLabel, text') || group;
-    return String(label.innerText || label.textContent || '').replace(/\s+/g, ' ').trim();
-  }
   function text(n) {
     if (!n || added.has(n)) return '';
     if (sources.has(n)) return sources.get(n);
     if (n.nodeType !== 1) return n.nodeType === 3 ? n.textContent : '';
     return [].map.call(n.childNodes, text).join('');
+  }
+  /** Whether `el` is in a tab or a Copy button, which work with comment mode on too. */
+  function control(el) {
+    for (var n = el && el.closest ? el.closest('button') : null; n; n = n.parentElement) if (added.has(n)) return true;
+    return false;
   }
   /** The text of `n` the reader can see: a command holding more than that is not one they chose. */
   function seenText(n) {
@@ -852,7 +868,7 @@ export function kitClient(marked, how, path, watchEdges, drew, say) {
     }
   }
 
-  return { node: node, text: text, steps: steps, at: at, take: take, reveal: reveal, standing: standing, graph: function (el, hit) { return sources.has(el) ? nodeText(hit) : null; } };
+  return { node: node, made: function (n) { return added.has(n); }, control: control, text: text, steps: steps, at: at, take: take, reveal: reveal, standing: standing, draws: function (el) { return sources.has(el); } };
 }
 
 // --- a named round saved as a file (src/round-export.mjs) ---

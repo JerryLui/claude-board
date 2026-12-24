@@ -53,10 +53,10 @@ import { createBoard, applySubmit, addRound } from '../src/board.mjs';
 import { renderBoardPage } from '../src/render.mjs';
 import { ui } from '../src/ui.mjs';
 import { styles } from '../src/styles.mjs';
-import { parseHTML, StandInEvent, resolveComputedProperty } from './dom-stand-in.mjs';
+import { parseHTML, StandInEvent, resolveComputedProperty, openWholeComment, pressByKeyboard } from './dom-stand-in.mjs';
 import { check, checkAsync, finish, flush, pageHarness } from './support.mjs';
 
-const { loadBoard, enableCommentMode } = await pageHarness();
+const { loadBoard, enableCommentMode, click } = await pageHarness();
 
 // One board fixture covering every content kind called for, short of
 // the diagram node and the hand-mocked stage on its own (already
@@ -134,66 +134,6 @@ function errorNoteFor(document, blockId) {
   return document.querySelector(`[data-block-id="${blockId}"] .resolve-error`);
 }
 const pageHtml = renderBoardPage(board);
-
-/** A deterministic stand-in for wall-clock time, for the Notice's 5s fade --
- * nothing else in this file waits on a real timer. src/ui.mjs's own
- * setTimeout/clearTimeout calls are bare (never window.setTimeout), so naming
- * them as extra `new Function` parameters below shadows the real Node globals
- * they would otherwise silently inherit (QUIRKS.md "A `new Function` harness
- * inherits the host's globals"), exactly like this file already does for
- * `EventSource`. advance(ms) runs every callback whose scheduled time has now
- * passed, in due order -- including one a running callback itself schedules
- * (a reset re-registers a fresh id, walked like any other still-pending one). */
-function createFakeTimers() {
-  let now = 0;
-  let nextId = 1;
-  const pending = new Map(); // id -> { due, fn }
-  function fakeSetTimeout(fn, ms) {
-    const id = nextId++;
-    pending.set(id, { due: now + (ms || 0), fn });
-    return id;
-  }
-  function fakeClearTimeout(id) {
-    pending.delete(id);
-  }
-  function advance(ms) {
-    const target = now + ms;
-    for (;;) {
-      let dueId = null;
-      let due = null;
-      for (const [id, entry] of pending) {
-        if (entry.due <= target && (!due || entry.due < due.due)) { dueId = id; due = entry; }
-      }
-      if (!due) break;
-      pending.delete(dueId);
-      now = due.due;
-      due.fn();
-    }
-    now = target;
-  }
-  return { setTimeout: fakeSetTimeout, clearTimeout: fakeClearTimeout, advance };
-}
-
-/** Parse `html` and run the real `ui` client script against it with
- * setTimeout/clearTimeout bound to `timers` (a createFakeTimers() instance)
- * instead of the real clock -- the shared shape loadBoardWithTimers and the
- * Notice's own dedicated fixtures below both run through. Its own `new
- * Function` rather than test/support.mjs's loadBoard, which binds no extra
- * names; 'EventSource' is declared and passed as undefined, as there. */
-function runWithTimers(html, timers) {
-  const document = parseHTML(html);
-  const window = document.defaultView;
-  const location = { protocol: 'http:' };
-  new Function('document', 'window', 'location', 'EventSource', 'setTimeout', 'clearTimeout', ui)(
-    document, window, location, undefined, timers.setTimeout, timers.clearTimeout);
-  return document;
-}
-
-/** loadBoard(pageHtml), with the client script's setTimeout/clearTimeout bound
- * to a fake clock this check controls instead of the real one. */
-function loadBoardWithTimers(timers) {
-  return runWithTimers(pageHtml, timers);
-}
 
 /** A fresh, standalone (no compare) html-stage board, loaded and run exactly like
  * loadBoard() -- kept separate from the shared `board` fixture above because the
@@ -318,7 +258,7 @@ check('a markdown block and a code block render no comment button, no comment fo
     assert.equal(section.querySelectorAll('.comment-btn').length, 0, `a ${name} block must render no comment button`);
     assert.equal(document.getElementById('comment-form-' + blockId), null, `a ${name} block must render no comment form`);
     assert.equal(document.getElementById('comment-list-' + blockId), null, `a ${name} block must render no comment list`);
-    assert.equal(document.getElementById('comment-target-' + blockId), null, `a ${name} block must render no comment target`);
+    assert.equal(document.getElementById('comment-on-' + blockId), null, `a ${name} block must render no comment box name`);
     assert.equal(section.querySelectorAll('.pin-layer').length, 0, `a ${name} block must render no pin-layer`);
   }
   // ...and the two kinds that DO keep the affordance still have all of it, in the
@@ -369,15 +309,7 @@ check('comment mode: hovering marks the exact (innermost) hovered element, never
 // drag-and-drop gesture is already carved out as unautomatable without a real browser for that
 // reason.
 //
-// What IS reachable,
-// and IS covered a few checks below, is the one thing this actually turns
-// on for this widget -- the 'dragstart' handler's own `commentMode ||` guard
-// (src/ui.mjs). This comment used to claim that coverage existed here without any
-// check ever dispatching a 'dragstart'; that turned out to be the exact
-// pattern this whole spec exists to eliminate (a criterion standing on an
-// argument, with a comment vouching for a check that was never written), and
-// `node test/run.mjs` stayed fully green with `commentMode ||` deleted from that
-// guard. Fixed below, not just in this comment.
+// What IS reachable is the 'dragstart' handler's own guard, covered below.
 
 check('comment mode off: choosing a single-select option still selects it (and does not open a comment form)', () => {
   const document = loadBoard(pageHtml);
@@ -459,19 +391,6 @@ function loadSoloRankBoard() {
   return { document, qid: rankQid };
 }
 
-/** loadSoloRankBoard(), with the client script's setTimeout/clearTimeout bound
- * to a fake clock (runWithTimers, above) -- needed only for the Notice a
- * blocked drag raises; every other rank check in this file never touches a
- * timer at all and stays on the plain loader above. */
-function loadSoloRankBoardWithTimers(timers) {
-  const rankBoard = createBoard({
-    title: 'Ticket 02 -- the Notice, on a blocked rank-list drag',
-    blocks: [{ kind: 'question', prompt: 'Order these', widget: 'rank', options: [{ label: 'Alpha' }, { label: 'Beta' }, { label: 'Gamma' }] }],
-  });
-  const document = runWithTimers(renderBoardPage(rankBoard), timers);
-  return { document, qid: rankBoard.blocks[0].id };
-}
-
 check('comment mode off: a dragstart on a rank item proceeds normally -- the ordinary interaction is not stolen', () => {
   const { document } = loadSoloRankBoard();
   const li = document.querySelector('.rank-list li');
@@ -484,35 +403,52 @@ check('comment mode off: a dragstart on a rank item proceeds normally -- the ord
     'with comment mode off, starting to drag a rank item must proceed exactly as it did before comment mode existed -- the drag must not be stolen');
 });
 
-check('comment mode on: a dragstart on a rank-list row is stood down and raises the same Notice a blocked option click does -- identical text, no per-gesture copy (ablation: deleting "commentMode ||" from src/ui.mjs\'s rank-list dragstart handler)', () => {
-  const timers = createFakeTimers();
-  const { document } = loadSoloRankBoardWithTimers(timers);
+check('answers work while Comment is on: a single and a multi option, an option drawn as a block, a rank row by its buttons and by a drag, and Defer do what they do with it off, open no comment and leave the mode on', () => {
+  const document = loadBoard(renderBoardPage(createBoard({
+    title: 'Which shelf: ready to build',
+    blocks: [
+      { kind: 'question', prompt: 'One', widget: 'single', options: [{ label: 'Yes' }, { label: 'No' }] },
+      { kind: 'question', prompt: 'Any', widget: 'multi', options: [{ label: 'Alpha' }, { label: 'Beta' }] },
+      { kind: 'question', prompt: 'Drawn', widget: 'choose-between-rendered-variants',
+        options: [{ label: 'Rail', block: { kind: 'mermaid', text: 'flowchart LR\n  a --> b' } }, { label: 'Bar', block: { kind: 'html', html: '<p>bar</p>' } }] },
+      { kind: 'question', prompt: 'Order', widget: 'rank', options: [{ label: 'Alpha' }, { label: 'Beta' }] },
+    ],
+  })));
   enableCommentMode(document);
-  const li = document.querySelector('.rank-list li');
-  assert.ok(li, 'setup failure: no rank-list item rendered');
-  assert.equal(document.querySelector('.notice.visible'), null, 'setup failure: no Notice must be up before the blocked drag');
-
-  li.dispatchEvent(new StandInEvent('dragstart'));
-
-  assert.equal(li.classList.contains('dragging'), false,
-    'with comment mode on, a dragstart on a rank item must be stood down, exactly like choosing an option or pressing Defer -- a click mid-drag must anchor, not reorder');
-  const notice = document.querySelector('.notice');
-  assert.equal(notice.classList.contains('visible'), true, 'a blocked dragstart on a rank-list row must raise the Notice, exactly like a blocked option click');
-  assert.equal(notice.querySelector('.notice-msg').textContent, 'Comment mode is on, answers locked.',
-    `the dragstart-raised Notice must read the exact same locked-answers text, got ${JSON.stringify(notice.querySelector('.notice-msg').textContent)}`);
+  const [rail, bar] = document.querySelectorAll('.choice-variant');
+  const row = document.querySelector('.rank-list li');
+  const works = {
+    single: [document.querySelector('.choice-single'), () => document.querySelector('.choice-single').classList.contains('selected')],
+    multi: [document.querySelector('.choice-multi'), () => document.querySelector('.choice-multi').classList.contains('selected')],
+    'drawn as a mock': [bar.querySelector('.stage-wrap'), () => bar.classList.contains('selected')],
+    'drawn as a diagram': [rail.querySelector('pre.mermaid'), () => rail.classList.contains('selected')],
+    rank: [document.querySelector('.rank-move[data-move="down"]'), () => document.querySelectorAll('.rank-list li').map(li => li.getAttribute('data-choice')).join() === 'Beta,Alpha'],
+    defer: [document.querySelector('.btn-defer'), () => document.querySelector('.btn-defer').classList.contains('active')],
+  };
+  for (const [name, [control, done]] of Object.entries(works)) {
+    assert.equal(done(), false, `setup: ${name}`);
+    click(control);
+    assert.equal(done(), true, name);
+  }
+  row.dispatchEvent(new StandInEvent('dragstart'));
+  assert.equal(row.classList.contains('dragging'), true);
+  assert.deepEqual([document.body.classList.contains('comment-mode'), document.querySelectorAll('.comment-form.open').length], [true, 0]);
 });
 
-check('comment mode on: a rank row\'s up and down buttons are stood down and raise the same Notice', () => {
-  const { document } = loadSoloRankBoardWithTimers(createFakeTimers());
+check('an option drawn as a diagram that failed to load is picked by a click on its note while Comment is on, and shows no frame: the answer wins over a comment', () => {
+  const failed = createBoard({
+    title: 'Which map: ready to build',
+    blocks: [{ kind: 'question', prompt: 'Drawn', widget: 'choose-between-rendered-variants', options: [{ label: 'Rail', block: { kind: 'mermaid', text: '' } }, { label: 'Bar', block: { kind: 'markdown', text: 'bar' } }] }],
+  });
+  Object.assign(failed.blocks[0].options[0].block, { source: { path: 'no-such.mmd' }, error: 'cannot read no-such.mmd: no such file' });
+  const document = loadBoard(renderBoardPage(failed));
   enableCommentMode(document);
-  const down = document.querySelector('.rank-move[data-move="down"]');
-
-  down.dispatchEvent(new StandInEvent('click'));
-
-  assert.deepEqual(document.querySelectorAll('.rank-list li').map(li => li.getAttribute('data-choice')), ['Alpha', 'Beta', 'Gamma']);
-  const notice = document.querySelector('.notice');
-  assert.equal(notice.classList.contains('visible'), true);
-  assert.equal(notice.querySelector('.notice-msg').textContent, 'Comment mode is on, answers locked.');
+  const card = document.querySelector('.choice-variant');
+  const note = card.querySelector('.resolve-error');
+  note.dispatchEvent(new StandInEvent('mouseover'));
+  assert.equal(note.classList.contains('cb-anchor-hover'), false);
+  click(note);
+  assert.deepEqual([card.classList.contains('selected'), document.querySelectorAll('.comment-form.open').length], [true, 0]);
 });
 
 // --- the hint carries both identity and containing context --------------------
@@ -804,30 +740,15 @@ check('comment mode: clicking the html-stage iframe element itself (the outer-do
 
 // --- the whole-block comment button ---------------------------------------------
 //
-// This section used to be about `.comment-btn[data-anchor-kind="md"]` -- the
-// inline control injectAnchorButtons, since deleted with the kind, put after every markdown
-// heading and list item, the ONLY producer of `md` anchors on the page, and the
-// one anchor-minting path that never learned either of two rules
-// (no findPendingCommentForAnchor lookup, no isSentAnchor
-// gate, so a second click on a heading queued a second independent comment).
-// ADR.md entry 28 deletes that control and the `md` anchor kind with it, and
-// those two checks go with them -- the editing and sent-gate rules they covered
-// still hold for the gestures that survive (`dom` and `mermaid`), which have
-// their own checks in this file and in test/check-mermaid-anchor.mjs.
-//
-// What is left is the deliberate contrast: `commentButton` now emits exactly one
-// shape, and it is ADDITIVE. "Several separate remarks on one block" stays legal,
-// which is exactly why removePendingComment is keyed by entry id
-// (src/anchor.mjs).
+// Pressed from the keyboard, a mock's Comment button opens the comment on the whole of it, and
+// that comment is ADDITIVE: "several separate remarks on one block" stays legal, which is why
+// removePendingComment is keyed by entry id (src/anchor.mjs).
 
 check('the whole-block "comment" button stays ADDITIVE -- several separate remarks on one block remain legal, which is why the edit rule is scoped to anchored kinds', () => {
   const document = loadBoard(pageHtml);
-  const btn = document.querySelector(`.comment-btn[data-block-id="${diagramBlock.id}"]`);
-  assert.ok(btn, 'setup failure: no comment button on the diagram block');
-  assert.equal(btn.getAttribute('data-anchor-kind'), 'block', 'setup failure: expected the whole-block button');
 
   for (const text of ['first remark', 'second, unrelated remark']) {
-    btn.dispatchEvent(new StandInEvent('click'));
+    openWholeComment(document, diagramBlock.id);
     const form = document.getElementById('comment-form-' + diagramBlock.id);
     assert.equal(form.getAttribute('data-editing-id'), null, 'a whole-block comment must never be treated as an edit of an earlier one');
     form.querySelector('input[type=text]').value = text;
@@ -868,7 +789,7 @@ check('a queued comment draws a hollow pending pin, and its delete control remov
   form.querySelector('input[type=text]').value = 'remark-beta';
   form.dispatchEvent(new StandInEvent('submit'));
 
-  document.querySelector(`.comment-btn[data-block-id="${compareBlock.right.block.id}"][data-anchor-kind="block"]`).dispatchEvent(new StandInEvent('click'));
+  openWholeComment(document, compareBlock.right.block.id);
   form = document.querySelector('.comment-form.open');
   form.querySelector('input[type=text]').value = 'remark-gamma';
   form.dispatchEvent(new StandInEvent('submit'));
@@ -1215,10 +1136,6 @@ check("a mermaid diagram in the SAME prose context keeps its affordance too -- t
   const note = section.querySelector('.resolve-error');
   assert.ok(note, 'setup failure: no .resolve-error note in the context diagram');
 
-  // The whole-block button first: the affordance is there at all.
-  const btn = section.querySelector('.comment-btn');
-  assert.ok(btn, 'a mermaid diagram in a question\'s context must render its comment button');
-
   note.dispatchEvent(new StandInEvent('mouseover'));
   assert.equal(note.classList.contains('cb-anchor-hover'), true,
     'a mermaid diagram in a question\'s context must show the ordinary hover affordance');
@@ -1285,13 +1202,12 @@ check('AC 1: an awaited page board\'s Tray orders its list before its composer b
   assert.ok(panel, 'setup failure: no .page-comments Tray rendered on an awaited page board');
   const order = panel.children.map(c => c.className);
   const listIdx = order.indexOf('comment-list-wrap');
-  const targetIdx = order.indexOf('comment-target');
   const formIdx = order.indexOf('comment-form');
   const sendBarIdx = order.indexOf('page-send-bar');
-  assert.ok([listIdx, targetIdx, formIdx, sendBarIdx].every(i => i !== -1),
-    `setup failure: expected all four Tray sections (list-wrap, target, form, send bar), got ${JSON.stringify(order)}`);
-  assert.ok(listIdx < targetIdx && targetIdx < formIdx && formIdx < sendBarIdx,
-    `the Tray must order the queued list before the composer (target+form) before the send bar -- got ${JSON.stringify(order)}`);
+  assert.ok([listIdx, formIdx, sendBarIdx].every(i => i !== -1),
+    `setup failure: expected all three Tray sections (list-wrap, form, send bar), got ${JSON.stringify(order)}`);
+  assert.ok(listIdx < formIdx && formIdx < sendBarIdx,
+    `the Tray must order the queued list before the composer before the send bar -- got ${JSON.stringify(order)}`);
 });
 
 check('AC 2 corollary: queueing a comment scrolls the Tray\'s list to the newest entry, not just the composer/send-bar out of the way', () => {
@@ -1385,69 +1301,115 @@ check('a round with only question blocks: the comment-mode toggle renders with n
   assert.equal(textAnswer.choice, 'a free-text answer');
 });
 
-check('a round with at least one Commentable block shows the toggle unchanged (ADR 98): one html block among the same questions flips the gate back', () => {
-  const mixedBoard = createBoard({
-    title: 'Ticket 02 -- one stage among the questions',
-    blocks: [
-      { kind: 'question', prompt: 'Pick one', widget: 'single', options: [{ label: 'Yes' }, { label: 'No' }] },
-      { kind: 'html', html: '<div class="mock"><button>Ship</button></div>' },
-    ],
-  });
-  const document = loadBoard(renderBoardPage(mixedBoard));
+// --- which Comment control shows where ------------------------------------------
 
-  assert.equal(document.body.classList.contains('round-uncommentable'), false,
-    'a round carrying an html block must not be marked round-uncommentable');
-  const toggle = document.getElementById('comment-mode-toggle');
-  assert.ok(toggle, 'setup failure: no #comment-mode-toggle rendered');
-  assert.equal(resolveComputedProperty(styles, toggle, false, 'display'), 'inline-flex',
-    'one Commentable block anywhere in the round is enough to render the toggle, unchanged from before ADR 98');
-  assert.equal(toggle.classList.contains('active'), false, 'setup failure: comment mode must start off');
-  enableCommentMode(document); // the toggle still functions exactly as before once it renders at all
+const MOCK = { kind: 'html', html: '<h2>The shelf</h2>' };
+const DIAGRAM = { kind: 'mermaid', title: 'How a loan ends', text: 'flowchart LR\n  a --> b' };
+const TEXT = { kind: 'markdown', text: 'A lost book.' };
+const PICK = { kind: 'question', prompt: 'Which?', widget: 'single', options: [{ label: 'Yes' }, { label: 'No' }] };
+const STRIP = { kind: 'strip', title: 'The screens', shots: [{ title: 'Shelf', after: MOCK, before: MOCK }, { title: 'Desk', after: MOCK }] };
+const COMPARE = { kind: 'compare', left: { label: 'Now', block: MOCK }, right: { label: 'Then', block: DIAGRAM } };
+const NESTED = { ...PICK, context: [TEXT, MOCK, { ...PICK, prompt: 'And?', context: [DIAGRAM] }] };
+const failedMock = board => { Object.assign(board.blocks[0], { html: '', source: { path: 'no-such.html' }, error: 'cannot read no-such.html' }); };
+
+const isDrawn = el => {
+  for (let at = el; at; at = at.parentElement) if (resolveComputedProperty(styles, at, false, 'display') === 'none') return false;
+  return true;
+};
+
+/** Where a reader meets a Comment control on the page: 'header', else the bar each button
+ * stands in, `!` after one that is not over its mock. */
+function commentControls(document) {
+  const all = [...document.querySelectorAll('*')];
+  const own = document.querySelectorAll('.round-current .comment-btn').filter(b => !b.hasAttribute('hidden') && isDrawn(b)).map(b => {
+    const bar = ['.ask-tabs', '.strip-bar', '.card-head'].find(sel => b.closest(sel));
+    const box = b.closest('.ask-pane, .strip-block') || b.closest('.html-block, .mermaid-block');
+    const mock = box.querySelector('.stage-wrap, .resolve-error');
+    return `${bar}${all.indexOf(b) < all.indexOf(mock) ? '' : '!'}`;
+  });
+  return [...(isDrawn(document.querySelector('button#comment-mode-toggle')) ? ['header'] : []), ...own];
+}
+
+for (const [name, { title = 'Shelves', blocks, store, wait }, want] of [
+  ['a go page', { blocks: [TEXT, { ...MOCK, page: 'go' }, DIAGRAM, STRIP, COMPARE, NESTED] }, ['header']],
+  ['a landing', { blocks: [{ ...MOCK, page: 'landing' }, DIAGRAM, NESTED, STRIP, COMPARE] }, ['header']],
+  ['a page that is one mock alone', { blocks: [MOCK], wait: true }, ['header']],
+  ['a round that only reads as a go page', { title: 'The shelf: ready to build', blocks: [MOCK, PICK] }, ['.card-head']],
+  ['a mock and a diagram each standing alone', { blocks: [MOCK, DIAGRAM] }, ['.card-head', '.card-head']],
+  ['a mock whose file is gone', { blocks: [MOCK], store: failedMock }, ['.card-head']],
+  ['a strip, and one of a single screen', { blocks: [STRIP, { ...STRIP, shots: [STRIP.shots[1]] }] }, ['.strip-bar', '.strip-bar']],
+  ['a compare', { blocks: [COMPARE, TEXT] }, ['.card-head', '.card-head']],
+  ['a mock beside a question', { blocks: [{ ...PICK, context: [MOCK, DIAGRAM] }] }, ['.ask-tabs']],
+  ['mocks in the context of a question outside the pane', { title: 'The shelf: ready to build', blocks: [NESTED] }, ['.card-head', '.card-head']],
+  ['a question beside text alone', { blocks: [{ ...PICK, context: [TEXT] }] }, []],
+  ['a go page with no mock on it', { blocks: [{ ...TEXT, page: 'go' }, PICK] }, []],
+  ['a page that is one mock alone and nobody waits on', { blocks: [MOCK] }, []],
+]) {
+  check(`the Comment control on ${name}: ${want.length ? want.join(' and ') : 'none'}`, () => {
+    const board = createBoard({ title, blocks, wait });
+    if (store) store(board);
+    const document = loadBoard(renderBoardPage(board));
+    assert.deepEqual(commentControls(document), want);
+    if (want[0] === 'header') assert.equal(document.querySelectorAll('.comment-btn').length, 0, 'the header has the one there is');
+  });
+}
+
+check('a sent round and a saved file have no Comment control, whatever they hold', () => {
+  const board = createBoard({ title: 'Shelves', blocks: [MOCK, STRIP, COMPARE, { ...PICK, context: [MOCK] }] });
+  assert.deepEqual(commentControls(loadBoard(renderBoardPage(board), { protocol: 'file:' })), []);
+  applySubmit(board, { action: 'send', answers: [], comments: [] }, 1);
+  assert.deepEqual(commentControls(loadBoard(renderBoardPage(board))), []);
 });
 
-check('an errored html block still counts as Commentable (ADR 98): a round holding only an unresolved html reference still shows the toggle', () => {
-  const erroredBoard = createBoard({
-    title: 'Ticket -- an errored stage is still Commentable',
-    blocks: [{ kind: 'html', html: '' }],
+check('every Comment button on the page turns the one mode on and off and says so, by mouse, with no box opened', () => {
+  const document = loadBoard(renderBoardPage(createBoard({ title: 'Shelves', blocks: [MOCK, STRIP, COMPARE, { ...PICK, context: [MOCK] }] })));
+  const buttons = document.querySelectorAll('.comment-btn');
+  const says = () => new Set(buttons.map(b => b.getAttribute('aria-pressed')));
+  assert.deepEqual([buttons.length, says()], [5, new Set(['false'])]);
+  buttons.forEach((btn, i) => {
+    click(btn);
+    assert.deepEqual([says(), document.body.classList.contains('comment-mode')], [new Set([i % 2 ? 'false' : 'true']), i % 2 === 0]);
   });
-  // The stored failed-reference shape, minted by value then patched: `html: ''`
-  // already carries the sha a failed resolve produced, and the post that named an
-  // unresolvable reference is refused whole now (ADR.md entry 112).
-  erroredBoard.blocks[0] = {
-    ...erroredBoard.blocks[0],
-    source: { path: 'no-such-html-98.html' },
-    error: 'cannot read no-such-html-98.html: no such file',
-  };
-  assert.equal(typeof erroredBoard.blocks[0].error, 'string',
-    'setup failure: the html fixture must carry a stored failed reference, or this proves nothing about the errored branch');
-  const document = loadBoard(renderBoardPage(erroredBoard));
-
-  // roundHasCommentable (src/badge.mjs) deliberately does not exclude an
-  // errored html/mermaid block the way isPageRound does -- it still carries
-  // the comment control, aimed at its own '.resolve-error' note (this file's
-  // own KIND_CASES table, above, drives exactly that gesture against the
-  // shared fixture's errored diagrams).
-  assert.equal(document.body.classList.contains('round-uncommentable'), false,
-    'an errored html block still carries the comment control, so the round must not be marked round-uncommentable');
-  const toggle = document.getElementById('comment-mode-toggle');
-  assert.ok(toggle, 'setup failure: no #comment-mode-toggle rendered');
-  assert.equal(resolveComputedProperty(styles, toggle, false, 'display'), 'inline-flex',
-    'the toggle must still render for a round whose only block is an html reference that failed to resolve');
+  assert.equal(document.querySelectorAll('.comment-form.open').length, 0);
 });
 
-check('a round holding only a strip is Commentable (ADR 98): its shot stages show the toggle', () => {
-  const stripBoard = createBoard({
-    title: 'Ticket -- a strip round is Commentable',
-    blocks: [{ kind: 'strip', title: 'Pictures', shots: [{ title: 'Case list', after: { kind: 'html', html: '<button>New case list</button>' } }] }],
-  });
-  const document = loadBoard(renderBoardPage(stripBoard));
+check('pressed from the keyboard a Comment button opens the comment on its whole mock as it turns the mode on: a head\'s its own, a strip\'s the screen in view, a question\'s the picture in view; one that turns it off, and the header\'s switch, open none', () => {
+  const board = createBoard({ title: 'Shelves', blocks: [MOCK, STRIP, { ...PICK, context: [MOCK, DIAGRAM] }] });
+  const [mock, strip, question] = board.blocks;
+  const open = document => document.querySelectorAll('.comment-form.open').map(f => [f.getAttribute('data-block-id'), f.getAttribute('data-anchor-kind')]);
+  for (const [bar, before, block] of [
+    ['.card-head', () => {}, mock],
+    ['.strip-bar', document => click(document.querySelectorAll('.strip-jump')[1]), strip.shots[1].after],
+    ['.ask-tabs', document => click(document.querySelectorAll('.ask-tab')[1]), question.context[1]],
+  ]) {
+    const document = loadBoard(renderBoardPage(board));
+    before(document);
+    const btn = document.querySelector(`${bar} .comment-btn`);
+    pressByKeyboard(btn);
+    assert.deepEqual([open(document), document.body.classList.contains('comment-mode')], [[[block.id, 'block']], true], bar);
+    assert.equal(document.activeElement, document.getElementById(`comment-form-${block.id}`).querySelector('input[type=text]'));
+    pressByKeyboard(btn);
+    assert.equal(document.body.classList.contains('comment-mode'), false);
+  }
+  const off = loadBoard(renderBoardPage(board));
+  click(off.querySelector('.card-head .comment-btn'));
+  pressByKeyboard(off.querySelector('.card-head .comment-btn'));
+  const landing = loadBoard(renderBoardPage(createBoard({ title: 'Shelves', blocks: [{ ...MOCK, page: 'landing' }, PICK] })));
+  pressByKeyboard(landing.querySelector('button#comment-mode-toggle'));
+  assert.deepEqual([open(off), open(landing), landing.body.classList.contains('comment-mode')], [[], [], true]);
+});
 
-  assert.equal(document.body.classList.contains('round-uncommentable'), false,
-    'a round whose only block is a strip carries html stages, so it must not be marked round-uncommentable');
-  const toggle = document.getElementById('comment-mode-toggle');
-  assert.ok(toggle, 'setup failure: no #comment-mode-toggle rendered');
-  assert.equal(resolveComputedProperty(styles, toggle, false, 'display'), 'inline-flex',
-    'the toggle must render for a round whose only block is a strip');
+check('a round turned to shows the controls that round has, in the state the mode is in', () => {
+  const board = createBoard({ title: 'Shelves', blocks: [{ ...MOCK, page: 'landing' }, PICK] });
+  addRound(board, { blocks: [MOCK, DIAGRAM] });
+  const document = loadBoard(renderBoardPage(board));
+  const turnTo = n => click(document.querySelector(`.outline-nav a[data-round="${n}"]`));
+  click(document.querySelector('.comment-btn'));
+  turnTo(1);
+  assert.deepEqual([commentControls(document), document.querySelector('button#comment-mode-toggle').getAttribute('aria-pressed')], [['header'], 'true']);
+  click(document.querySelector('button#comment-mode-toggle'));
+  turnTo(2);
+  assert.deepEqual([commentControls(document), document.querySelectorAll('.comment-btn').map(b => b.getAttribute('aria-pressed'))], [['.card-head', '.card-head'], ['false', 'false']]);
 });
 
 // --- comment mode has to survive a round FLIP, not just a first paint ---------
@@ -1484,17 +1446,7 @@ check('ADR 98\'s own scenario: comment mode turns off, not merely invisible, whe
   assert.equal(toggle.classList.contains('active'), false,
     'the toggle\'s own .active class must reflect the state actually turning off, not merely the control disappearing while the state persists underneath');
   assert.equal(document.body.classList.contains('comment-mode'), false,
-    'commentMode itself must turn off on the flip (QUIRKS.md "locked twice": the CSS hiding the control is only half the lock) -- otherwise every ordinary answer gesture on the arriving round keeps raising the "answers locked" Notice with nothing on screen able to undo it');
-
-  // And the ordinary widget gesture on the arriving round now behaves exactly
-  // as if comment mode had never been turned on: no Notice, the option gets
-  // chosen.
-  const yes = document.querySelectorAll('.choice-single').find(el => el.textContent.indexOf('Yes') !== -1);
-  yes.dispatchEvent(new StandInEvent('click'));
-  assert.equal(yes.classList.contains('selected'), true,
-    'once commentMode is genuinely off, an ordinary option click must select it rather than raise the Notice');
-  assert.equal(document.querySelector('.notice.visible'), null,
-    'and it must raise no Notice at all -- comment mode being genuinely off, not merely uncontrollable, is what this whole check is about');
+    'commentMode itself must turn off on the flip (QUIRKS.md "locked twice": the CSS hiding the control is only half the lock) -- otherwise it is on again, with nobody having turned it on, on the next round that takes comments');
 });
 
 // --- sent gating (ADR 101): a round that has GONE OUT offers no comment ------
@@ -1598,268 +1550,10 @@ check('ADR 101: flipping onto a sent round turns comment mode off, and flipping 
   // against a surface that is simply dead from here on.
   document.querySelector('.outline-nav a[data-round="2"]').dispatchEvent(new StandInEvent('click'));
   assert.equal(document.body.classList.contains('sent-page'), false, 'flipping back onto the open round must lift the gate');
-  assert.equal(resolveComputedProperty(styles, toggle, false, 'display'), 'inline-flex',
-    'the toggle must come back on the open round -- structurally hidden, never omitted');
   assert.equal(resolveComputedProperty(styles, document.querySelector('.comment-btn[data-block-id="' + openStageId + '"]'), false, 'display'),
-    'inline-flex', 'and so must the open round\'s comment button');
+    'inline-flex', 'the open round\'s comment button must come back');
   assert.equal(toggle.classList.contains('active'), false, 'setup failure: comment mode must start off');
   enableCommentMode(document); // and the control genuinely works again, from off
-});
-
-// =================================================================================
-// The Notice (ADR.md entry 96): with comment mode on, clicking a question
-// option is a blocked click, not a dead one -- one row per acceptance
-// criterion, driven through the real gesture against a fake clock rather than
-// a real one (createFakeTimers/loadBoardWithTimers, above).
-// =================================================================================
-
-check('comment mode: the Notice is already in the DOM at hydrate -- empty, hidden, role="alert" -- before any blocked click ever happens', () => {
-  // Its FIRST raise, later, is then a content/visibility change to an
-  // already-known live region, the exact same shape every LATER raise
-  // already was -- not a brand-new node appearing already lit, which is the
-  // shape a screen reader is liable to skip announcing on a genuine first
-  // appearance. No enableCommentMode() and no click here on purpose: this
-  // check is about the state right after hydrate, before anything happens.
-  const timers = createFakeTimers();
-  const document = loadBoardWithTimers(timers);
-
-  const notice = document.querySelector('.notice');
-  assert.ok(notice, 'the Notice element must be built and inserted into the page eagerly, at hydrate -- not lazily on the first blocked click');
-  assert.equal(notice.getAttribute('role'), 'alert', 'the pre-mounted Notice must already carry role="alert"');
-  assert.equal(notice.classList.contains('visible'), false, 'the pre-mounted Notice must not be shown before anything has raised it');
-  const msg = notice.querySelector('.notice-msg');
-  assert.ok(msg, 'setup failure: the pre-mounted Notice has no message element');
-  assert.equal(msg.textContent, '', 'the pre-mounted Notice\'s own message must start empty -- its text is set only once something actually raises it, never baked in at construction time');
-  assert.ok(notice.parentElement && notice.parentElement.classList.contains('send-bar'),
-    'the pre-mounted Notice must already be inside the round footer (the send bar), not appended there for the first time on click');
-});
-
-check('comment mode: clicking a question option raises a Notice, role="alert", reading the exact locked-answers text, instead of doing nothing', () => {
-  const timers = createFakeTimers();
-  const document = loadBoardWithTimers(timers);
-  enableCommentMode(document);
-  assert.equal(document.querySelector('.notice.visible'), null, 'setup failure: the Notice must not be shown before any blocked click -- raised by the click, never by the mode turning on');
-
-  const yes = document.querySelectorAll('.choice-single').find(el => el.textContent.indexOf('Yes') !== -1);
-  assert.ok(yes, 'setup failure: no "Yes" option rendered');
-  yes.dispatchEvent(new StandInEvent('click'));
-
-  const notice = document.querySelector('.notice');
-  assert.ok(notice, 'clicking a question option with comment mode on must raise a Notice');
-  assert.equal(notice.classList.contains('visible'), true, 'the raised Notice must actually be shown, not merely present and hidden');
-  assert.equal(notice.getAttribute('role'), 'alert',
-    'the raised Notice must still carry role="alert" (an implicit assertive live region) so a screen reader announces it unprompted');
-  const msg = notice.querySelector('.notice-msg');
-  assert.ok(msg, 'setup failure: the Notice has no message element');
-  assert.equal(msg.textContent, 'Comment mode is on, answers locked.',
-    `expected the exact locked-answers wording, got ${JSON.stringify(msg.textContent)}`);
-  assert.equal(yes.classList.contains('selected'), false, 'the blocked click must not ALSO select the option');
-});
-
-check("comment mode: the Notice floats inside the round footer (the send bar) and carries an x, the only control on it", () => {
-  const timers = createFakeTimers();
-  const document = loadBoardWithTimers(timers);
-  enableCommentMode(document);
-  document.querySelectorAll('.choice-single').find(el => el.textContent.indexOf('Yes') !== -1)
-    .dispatchEvent(new StandInEvent('click'));
-
-  const notice = document.querySelector('.notice');
-  assert.ok(notice, 'setup failure: no Notice raised');
-  assert.ok(notice.parentElement && notice.parentElement.classList.contains('send-bar'),
-    'the Notice must float inside the round footer (the send bar), not somewhere else on the page');
-  const controls = notice.querySelectorAll('button');
-  assert.equal(controls.length, 1, 'the x must be the ONLY control on the Notice -- no second, "turn commenting off" action');
-  assert.equal(controls[0].classList.contains('notice-x'), true, 'setup failure: the Notice\'s one control is not its dismiss x');
-  assert.equal(controls[0].getAttribute('aria-label'), 'Dismiss', 'the x carries no visible text of its own, so it must be labelled for a screen reader');
-});
-
-check('comment mode: the Notice fades on its own 5s after the blocked click that raised it, with no interaction', () => {
-  const timers = createFakeTimers();
-  const document = loadBoardWithTimers(timers);
-  enableCommentMode(document);
-  document.querySelectorAll('.choice-single').find(el => el.textContent.indexOf('Yes') !== -1)
-    .dispatchEvent(new StandInEvent('click'));
-  const notice = document.querySelector('.notice');
-  assert.equal(notice.classList.contains('visible'), true, 'setup failure: the Notice did not show');
-
-  timers.advance(4999);
-  assert.equal(notice.classList.contains('visible'), true, 'the Notice must still be up just before its 5s has elapsed');
-
-  timers.advance(1);
-  assert.equal(notice.classList.contains('visible'), false, 'the Notice must fade on its own once its 5s has elapsed, with nobody having clicked its x');
-});
-
-check("comment mode: the Notice's own x dismisses it immediately, ahead of its 5s", () => {
-  const timers = createFakeTimers();
-  const document = loadBoardWithTimers(timers);
-  enableCommentMode(document);
-  document.querySelectorAll('.choice-single').find(el => el.textContent.indexOf('Yes') !== -1)
-    .dispatchEvent(new StandInEvent('click'));
-  const notice = document.querySelector('.notice');
-
-  notice.querySelector('.notice-x').dispatchEvent(new StandInEvent('click'));
-
-  assert.equal(notice.classList.contains('visible'), false, "clicking the Notice's own x must dismiss it right away");
-});
-
-check('comment mode: a second (and third, DIFFERENT-KIND) blocked gesture, while the Notice is already up, resets its 5s each time and never mints a second Notice', () => {
-  const timers = createFakeTimers();
-  const document = loadBoardWithTimers(timers);
-  enableCommentMode(document);
-  const yes = document.querySelectorAll('.choice-single').find(el => el.textContent.indexOf('Yes') !== -1);
-  const no = document.querySelectorAll('.choice-single').find(el => el.textContent.indexOf('No') !== -1);
-  assert.ok(yes && no, 'setup failure: need two distinct options on the shared fixture\'s single-select question');
-  const deferBtn = document.querySelector('.btn-defer');
-  assert.ok(deferBtn, 'setup failure: no Defer button rendered on the shared fixture');
-
-  yes.dispatchEvent(new StandInEvent('click'));
-  assert.equal(document.querySelectorAll('.notice.visible').length, 1, 'setup failure: the first blocked click must raise exactly one Notice');
-  assert.equal(document.querySelectorAll('.notice').length, 1, 'setup failure: there must be exactly one Notice element on the page, full stop -- the pre-mounted one, never a duplicate');
-
-  timers.advance(4000); // short of the first click's own 5s
-  no.dispatchEvent(new StandInEvent('click')); // a second, DIFFERENT locked option
-
-  assert.equal(document.querySelectorAll('.notice').length, 1, 'a second blocked click must never mint a second Notice element -- one pre-mounted Notice on the page, never one per option');
-  assert.equal(document.querySelectorAll('.notice.visible').length, 1, 'a second blocked click must never leave two Notices SHOWING either');
-  const notice = document.querySelector('.notice');
-  assert.equal(notice.classList.contains('visible'), true, 'setup failure: the Notice must still be showing right after the second click');
-
-  timers.advance(4000); // 8000ms since the very first click, but only 4000ms since the reset
-  assert.equal(notice.classList.contains('visible'), true, 'the second blocked click must have reset the 5s -- the Notice must still be up 8s after the first click alone would have faded it');
-
-  // A THIRD blocked gesture here, of a different KIND entirely (Defer, not an
-  // option) -- the reset/no-duplicate contract is about the Notice, not about
-  // which gesture raised it, so this has to hold across gesture kinds too,
-  // not just across two clicks on the same widget.
-  deferBtn.dispatchEvent(new StandInEvent('click'));
-  assert.equal(deferBtn.classList.contains('active'), false, 'the blocked Defer click must not ALSO defer the question');
-  assert.equal(document.querySelectorAll('.notice').length, 1, 'a third blocked gesture, of a different kind, must still mint no second Notice element');
-  assert.equal(document.querySelectorAll('.notice.visible').length, 1, 'a third blocked gesture, of a different kind, must still leave only one Notice showing');
-
-  timers.advance(4000); // 12000ms since the first click; only 4000ms since the Defer reset
-  assert.equal(notice.classList.contains('visible'), true,
-    'the Defer click must have reset the 5s too -- the Notice must still be up here, past where the SECOND click\'s own reset alone would have faded it (9000ms)');
-
-  timers.advance(1000); // 5000ms since the Defer reset
-  assert.equal(notice.classList.contains('visible'), false, 'the Notice must fade 5s after the LAST blocked gesture (the Defer click), not any earlier one');
-});
-
-check("the Notice takes its colours entirely from the board's own palette variables, never a hardcoded one -- legible in both themes without being told which is active", () => {
-  function ruleBody(selector) {
-    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const m = styles.match(new RegExp(escaped + '\\s*\\{([^}]*)\\}'));
-    assert.ok(m, `setup failure: no "${selector}" rule found in src/styles.mjs`);
-    return m[1];
-  }
-  for (const selector of ['.notice', '.notice.visible', '.notice-x', '.notice-bar']) {
-    const body = ruleBody(selector);
-    assert.doesNotMatch(body, /#[0-9a-fA-F]{3,8}\b/, `"${selector}" must theme off a palette variable, not a hardcoded hex colour`);
-    assert.doesNotMatch(body, /\brgba?\(/, `"${selector}" must theme off a palette variable, not a hardcoded rgb()/rgba() colour`);
-  }
-  assert.match(ruleBody('.notice'), /background:\s*var\(--panel\)/, "the Notice must wear the board's own panel surface, per ADR.md entry 96 -- not an inverted or accent-tinted one");
-  assert.match(ruleBody('.notice'), /color:\s*var\(--ink\)/, "the Notice must use the board's own ink colour");
-  assert.match(ruleBody('.notice'), /border:\s*1px solid var\(--hairline-2\)/, 'the Notice must wear the board\'s own hairline border');
-});
-
-check('comment mode: a later, separate appearance of the Notice (after an earlier one fully faded) mutates the live region\'s own text again, so a screen reader is not left to notice a bare visibility change on its own', () => {
-  const timers = createFakeTimers();
-  const document = loadBoardWithTimers(timers);
-  enableCommentMode(document);
-  const yes = document.querySelectorAll('.choice-single').find(el => el.textContent.indexOf('Yes') !== -1);
-
-  yes.dispatchEvent(new StandInEvent('click'));
-  const notice = document.querySelector('.notice');
-  const firstMsgNode = notice.querySelector('.notice-msg').childNodes[0];
-  assert.ok(firstMsgNode, 'setup failure: the Notice\'s message element has no text node');
-
-  timers.advance(5000); // let the first appearance fully fade
-  assert.equal(notice.classList.contains('visible'), false, 'setup failure: the Notice must have faded by now');
-
-  yes.dispatchEvent(new StandInEvent('click')); // a later, separate blocked click
-  assert.equal(notice.classList.contains('visible'), true, 'setup failure: the later click must raise the Notice again');
-  const secondMsgNode = notice.querySelector('.notice-msg').childNodes[0];
-
-  assert.notEqual(secondMsgNode, firstMsgNode,
-    'a later, separate appearance must mutate the live region\'s own text node (even to the identical string) -- a screen reader announces role="alert" off a content change, not off a bare visibility toggle, so a re-show that never touches the text risks going unannounced');
-});
-
-check('comment mode: clicking a locked multi-select option and a locked variant option each raise the same one Notice too, not just single-select', () => {
-  // A dedicated fixture: the shared BLOCK_SPEC board above carries only a
-  // single-select and a text question, and multi-select / choose-between-
-  // rendered-variants each need their own option shape (a 'block' per option
-  // for the variant widget -- see test/check-pure.mjs's
-  // choose-between-rendered-variants checks for the same shape).
-  const multiVariantBoard = createBoard({
-    title: 'The Notice, on the other option widgets: ready to build',
-    blocks: [
-      { kind: 'question', prompt: 'Pick any', widget: 'multi', options: [{ label: 'Alpha' }, { label: 'Beta' }] },
-      {
-        kind: 'question',
-        prompt: 'Which mockup?',
-        widget: 'choose-between-rendered-variants',
-        options: [
-          { label: 'Sidebar nav', block: { kind: 'markdown', text: 'Nav rail on the left.' } },
-          { label: 'Top nav', block: { kind: 'markdown', text: 'Nav bar across the top.' } },
-        ],
-      },
-    ],
-  });
-  const timers = createFakeTimers();
-  const document = runWithTimers(renderBoardPage(multiVariantBoard), timers);
-  enableCommentMode(document);
-
-  const multiBtn = document.querySelector('.choice-multi');
-  assert.ok(multiBtn, 'setup failure: no multi-select option rendered on the fixture');
-  multiBtn.dispatchEvent(new StandInEvent('click'));
-  assert.equal(document.querySelectorAll('.notice.visible').length, 1, 'clicking a locked multi-select option must raise the Notice too');
-  assert.equal(multiBtn.classList.contains('selected'), false, 'the blocked click must not also select the multi-select option');
-
-  const variantCard = document.querySelector('.choice-variant');
-  assert.ok(variantCard, 'setup failure: no variant option rendered on the fixture');
-  variantCard.dispatchEvent(new StandInEvent('click'));
-  assert.equal(document.querySelectorAll('.notice.visible').length, 1, 'clicking a locked variant option while the Notice is already up must still leave only one Notice SHOWING, not a second one');
-  assert.equal(document.querySelectorAll('.notice').length, 1, 'clicking a locked variant option while the Notice is already up must mint no second Notice element either');
-  assert.equal(variantCard.classList.contains('selected'), false, 'the blocked click must not also select the variant option');
-});
-
-check('comment mode: clicking a locked Defer button raises the same Notice a blocked option click does -- identical text, no per-gesture copy', () => {
-  const timers = createFakeTimers();
-  const document = loadBoardWithTimers(timers);
-  enableCommentMode(document);
-  const deferBtn = document.querySelector('.btn-defer');
-  assert.ok(deferBtn, 'setup failure: no Defer button rendered on the shared fixture');
-  assert.equal(deferBtn.classList.contains('active'), false, 'setup failure: nothing should start deferred');
-  assert.equal(document.querySelector('.notice.visible'), null, 'setup failure: no Notice must be up before the blocked click');
-
-  deferBtn.dispatchEvent(new StandInEvent('click'));
-
-  assert.equal(deferBtn.classList.contains('active'), false, 'the blocked click must not ALSO defer the question');
-  const notice = document.querySelector('.notice');
-  assert.equal(notice.classList.contains('visible'), true, 'clicking a locked Defer button must raise the Notice, exactly like a blocked option click');
-  assert.equal(notice.querySelector('.notice-msg').textContent, 'Comment mode is on, answers locked.',
-    `the Defer-raised Notice must read the exact same locked-answers text, got ${JSON.stringify(notice.querySelector('.notice-msg').textContent)}`);
-});
-
-check('comment mode off: clicking a question option raises no Notice at all -- comment mode being ON is what the Notice is about', () => {
-  const timers = createFakeTimers();
-  const document = loadBoardWithTimers(timers); // comment mode never enabled here
-  document.querySelectorAll('.choice-single').find(el => el.textContent.indexOf('Yes') !== -1)
-    .dispatchEvent(new StandInEvent('click'));
-
-  assert.equal(document.querySelector('.notice.visible'), null, 'with comment mode off, an ordinary (unblocked) click on a question option must raise no Notice');
-});
-
-check('comment mode off: clicking Defer still defers the question, and raises no Notice', () => {
-  const timers = createFakeTimers();
-  const document = loadBoardWithTimers(timers); // comment mode never enabled here
-  const deferBtn = document.querySelector('.btn-defer');
-  assert.ok(deferBtn, 'setup failure: no Defer button rendered on the shared fixture');
-
-  deferBtn.dispatchEvent(new StandInEvent('click'));
-
-  assert.equal(deferBtn.classList.contains('active'), true,
-    'with comment mode off, clicking Defer must still defer the question -- the ordinary interaction is not stolen');
-  assert.equal(document.querySelector('.notice.visible'), null, 'with comment mode off, clicking Defer must raise no Notice');
 });
 
 await finish('comment-mode');

@@ -140,7 +140,7 @@ function captureAnchor(document, el, blockId, text) {
   form.setAttribute('data-anchor-kind', '');
   form.setAttribute('data-anchor-ref', '');
   form.setAttribute('data-anchor-label', '');
-  const target = document.getElementById('comment-target-' + blockId);
+  const target = document.getElementById('comment-on-' + blockId);
   if (target) target.classList.remove('open');
 
   el.dispatchEvent(new StandInEvent('click'));

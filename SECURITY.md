@@ -636,7 +636,11 @@ Pick, so Pick does nothing for a moment after a frame's key changed the picture.
 
 The distinction this rests on is the one that is easy to lose: validating a message's origin and
 re-deriving its frame from the live DOM proves only that *a stage* sent it, never that *a human* did.
-A stage may propose (mint a comment, turn to another picture); it may never decide.
+A stage may propose (open the comment box on a part of itself, turn to another picture); it may never
+decide. The reviewer writes and adds the comment, and no message changes what is written, or touches a
+comment already queued (`PROTOCOL.md`, "Shape validation"; ADR 186). A comment on a part the stage's own
+script draws is found on the page's word, since the board never runs that script: a forged submit can put
+one under any name on a stage that runs a script, never on another block or on a stage with none.
 
 #### The one outbound path a stage has
 

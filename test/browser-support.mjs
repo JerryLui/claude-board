@@ -28,7 +28,7 @@ import { abandonOpenRounds, addRound, applySubmit, createBoard } from '../src/bo
 import { SECRET_HEADER, SESSION_COOKIE } from '../src/secret.mjs';
 import { assetsNamedBy } from '../src/assets.mjs';
 import { chromePath } from './chrome-path.mjs';
-import { check, freePort, repoRoot, sleep, withTimeout } from './support.mjs';
+import { check, freePort, repoRoot, sleep, waitFor, withTimeout } from './support.mjs';
 
 export const CHROME = chromePath();
 
@@ -394,7 +394,7 @@ const QUIET_SCRIPT = `(function () {
  * the session cookie `cookie`, runs `prepare(sp)` if given (a network condition or a
  * request interception the tab must load under), waits for load and then for the tab to go quiet (see
  * QUIET_SCRIPT), and reads `expr`. Answers the tab's own `sp(method, params)`,
- * `evalPage(expr)`, `quiet()` (the next quiet moment), `until(expr, what)` (the first truthy
+ * `evalPage(expr)`, `inMocks(expr)` (what it reads in each of the page's mocks), `quiet()` (the next quiet moment), `until(expr, what)` (the first truthy
  * value of `expr`, re-read on every DOM change and every 100 ms) and `close()`, `targetId` (for
  * `Target.activateTarget`: every tab opens in the one window, the newest in front, unless
  * `apart` gives it a window of its own, so that several draw at once), `sessionId`, and
@@ -426,6 +426,21 @@ export async function openTab(send, onEvent, url, cookie, { width, height, theme
     var obs = new MutationObserver(again), timer = setInterval(again, 100);
     obs.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
   })`, `${what} never happened`);
+  // The page's sandboxed frames, each in a process and a session of its own, attached to when first asked.
+  let mocks = null;
+  const inMocks = async e => {
+    if (!mocks) {
+      mocks = new Set();
+      onEvent(msg => {
+        if (msg.sessionId !== sessionId) return;
+        if (msg.method === 'Target.attachedToTarget') mocks.add(msg.params.sessionId);
+        if (msg.method === 'Target.detachedFromTarget') mocks.delete(msg.params.sessionId);
+      });
+      await sp('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
+    }
+    // One that goes while it is asked answers nothing.
+    return Promise.all([...mocks].map(id => evalIn(send, id, e).catch(() => null)));
+  };
   const close = () => send('Target.closeTarget', { targetId });
   try {
     const loadFired = new Promise(resolve => {
@@ -443,7 +458,7 @@ export async function openTab(send, onEvent, url, cookie, { width, height, theme
     await sp('Page.navigate', { url });
     await withTimeout(loadFired, 20000, `page never fired load: ${url}`);
     await quiet();
-    return { sp, evalPage, quiet, until, close, targetId, sessionId, measured: await evalPage(expr) };
+    return { sp, evalPage, inMocks, quiet, until, close, targetId, sessionId, measured: await evalPage(expr) };
   } catch (err) {
     await close();
     throw err;
@@ -529,12 +544,21 @@ export const unfitBoxes = sel => `(function () {
 
 /** The box a press on `el` lands in, run in the page: its own, grown by an absolutely placed
  * `::before` that is drawn and takes the pointer (QUIRKS.md, "An invisible hit area is no part
- * of the element's box"). Spliced into a page expression by its source. */
+ * of the element's box"), less what the nearest box around it that clips cuts off. Spliced into
+ * a page expression by its source. */
 export function hitBox(el) {
   var r = el.getBoundingClientRect(), b = getComputedStyle(el, '::before');
   if (b.content === 'none' || b.position !== 'absolute' || b.display === 'none' || b.pointerEvents === 'none') return { width: r.width, height: r.height };
   var out = function (side) { return Math.max(0, -(parseFloat(b[side]) || 0)); };
-  return { width: r.width + out('left') + out('right'), height: r.height + out('top') + out('bottom') };
+  var moved = new DOMMatrix(b.transform === 'none' ? '' : b.transform);
+  var to = { left: r.left - out('left') + moved.e, top: r.top - out('top') + moved.f, right: r.right + out('right') + moved.e, bottom: r.bottom + out('bottom') + moved.f };
+  for (var up = el.parentElement; up; up = up.parentElement) {
+    if (!/hidden|clip/.test(getComputedStyle(up).overflowX)) continue;
+    var c = up.getBoundingClientRect();
+    to = { left: Math.max(to.left, c.left), top: Math.max(to.top, c.top), right: Math.min(to.right, c.right), bottom: Math.min(to.bottom, c.bottom) };
+    break;
+  }
+  return { width: Math.max(r.width, to.right - to.left), height: Math.max(r.height, to.bottom - to.top) };
 }
 
 /** What a finger trips on in the phone tab `tab` as it stands: every visible control under
@@ -624,6 +648,44 @@ export async function clickAt(tab, at) {
   await tab.sp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
   await tab.sp('Input.dispatchMouseEvent', { type: 'mousePressed', x: at.x, y: at.y, button: 'left', clickCount: 1 });
   await tab.sp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at.x, y: at.y, button: 'left', clickCount: 1 });
+}
+
+/** One press, with `finger` by touch, that the mock under the point `at` of the window hears. Just
+ * after a scroll the browser still sends the pointer to what stood there before (QUIRKS.md, "A press
+ * just after a scroll goes to what stood there before"), so the mouse goes there until that very mock
+ * hears it, and only then is the press made. */
+export async function pressMock(tab, at, { finger = false } = {}) {
+  const name = `press ${++presses}`;
+  await tab.inMocks(`if (!window.__pointer) {
+    window.__pointer = {};
+    addEventListener('message', function (ev) { if (ev.data && ev.data.pressed) window.__pointer.name = ev.data.pressed; });
+    addEventListener('pointermove', function () { window.__pointer.over = window.__pointer.name; }, true);
+  }`);
+  const stands = await tab.evalPage(`(function () { var el = document.elementFromPoint(${at.x}, ${at.y}); if (el && el.contentWindow) el.contentWindow.postMessage({ pressed: ${JSON.stringify(name)} }, '*'); return el && (el.contentWindow ? 'a mock' : el.className || el.nodeName); })()`);
+  assert.equal(stands, 'a mock', `setup: what stands at ${JSON.stringify(at)}`);
+  await waitFor(async () => {
+    await tab.sp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
+    return waitFor(async () => (await tab.inMocks(`!!window.__pointer && window.__pointer.over === ${JSON.stringify(name)}`)).includes(true), { timeoutMs: 100, intervalMs: 5 });
+  }, { what: `the mock at ${JSON.stringify(at)} to hear the pointer` });
+  if (!finger) { await clickAt(tab, at); return; }
+  await tab.sp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: at.x, y: at.y }] });
+  await tab.sp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+}
+let presses = 0;
+
+/** Waits until every mock on the page of `tab` stands at the height its own content asks for, and
+ * goes back to the top. One under the window says none until it is scrolled to, and one shorter
+ * than the frame's first 320px shrinks a moment later, and each moves what is under it. */
+export async function mocksAtHeight(tab) {
+  const count = await tab.evalPage(`document.querySelectorAll('.html-stage').length`);
+  for (let i = 0; i < count; i++) {
+    const frame = `document.querySelectorAll('.html-stage')[${i}]`;
+    await tab.evalPage(`${frame}.scrollIntoView({ block: 'center', behavior: 'instant' })`);
+    // One that asks for just the height it has is given none.
+    await tab.until(`${frame}.style.height || ${frame}.__cbStageContentH === ${frame}.clientHeight`, `mock ${i + 1} at its height`);
+  }
+  await tab.evalPage(`scrollTo({ top: 0, behavior: 'instant' })`);
+  await tab.quiet();
 }
 
 /** The page plus every sibling it names, copied out of the scratch store's pages/

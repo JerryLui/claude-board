@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Comment on one part of a mock, right where it stands (ADR 186)**: one Comment button above each mock
+  and diagram, or at the top of a go page, a landing and a page that is one mock, in place of the button
+  at each mock that always meant the whole. With it on, a click takes exactly what is under it and a
+  small box opens beside it, named by its section, so the page stays where it is; Bigger part steps out
+  to what is around, and an empty spot is the whole mock. A number beside the part's first line opens
+  its comment again. An icon with no words is named by its label. Answers work while it is on. The
+  session reads the part's name as `part` on the comment. Comments sent before read as they did.
 - **A mission's card opens the page that waits at its top (ADR 183)**: the card, its Answer button and
   the front page's open question no longer jump to the Merge or Start question, so the page is read
   first.

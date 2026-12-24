@@ -65,16 +65,14 @@
   // The names of a composer's kept pictures that have not come back, keyed alike: a load could
   // not read them, or the box was opened on a queued comment still waiting for its own.
   var waitingImages = {};
-  // blockId -> the open comment box on it that holds something not added yet, as
-  // keepCommentForm reads it off the form.
+  // blockId -> the open comment box on it that holds something not added yet (keepCommentForm).
   var formDrafts = {};
 
   // Comment mode: off by default, so every ordinary
   // widget handler below runs exactly as it always has. Declared here, at the very
   // top alongside the other page-lifetime state, because it is read from inside
-  // wireRoot's per-widget handlers (guarding single/multi/rank/defer against
-  // mutating an answer while the reviewer is mid-anchor-click) as well as from the
-  // generic anchor hover/click listeners further down -- both need one shared,
+  // wireRoot, which draws the state on every Comment button it wires, as well as from
+  // the generic anchor hover/click listeners further down -- both need one shared,
   // page-lifetime flag, never a per-wire-pass local.
   var commentMode = false;
 
@@ -252,6 +250,58 @@
   // every input above is now guarded, but the return stays defensive
   // rather than relying on that staying true forever.
   return String(context ? identity + ' in ' + context : identity);
+};
+  var partNames = function partNames(part, headings) {
+  var KIND = { button: 'button', svg: 'image', canvas: 'image', picture: 'image', video: 'video', iframe: 'frame', table: 'table', tr: 'row', li: 'row', td: 'cell', th: 'cell', ul: 'list', ol: 'list', hr: 'line' };
+  function counted(i) { return Number.isInteger(i) && i >= -1 && i < headings.length; }
+  var holds = counted(part.holds) && counted(part.heading) && part.holds !== -1;
+  var at = holds ? part.holds : counted(part.holds) && counted(part.heading) ? part.heading : -1;
+  var time = typeof part.time === 'number' ? videoTimeSuffix(part.time) : '';
+  var tag = String(part.tag || '').toLowerCase();
+  var role = composeHint('', tag, false, '', ''), what = role;
+  if (role === tag) what = Object.prototype.hasOwnProperty.call(KIND, tag) ? KIND[tag] : 'area';
+  if (at === -1) {
+    var opens = part.text || role;
+    return { stored: part.hint + time, shown: (part.hint.indexOf(opens) === 0 ? (part.words || what) + part.hint.slice(opens.length) : part.hint) + time };
+  }
+  var section = partWords(headings[at]);
+  return {
+    stored: part.hint + (part.wholeGraph ? ':' : '') + ' in ' + headings[at] + time,
+    shown: (holds ? section : (part.words || what) + ' in ' + section) + time,
+  };
+};
+  var partWords = function partWords(root, read, most) {
+  var MOST = most || 48, WORD = /[\p{L}\p{N}\p{Sc}%‰]/u;
+  var out = '', all = '', run = '', apart = false;
+  function endRun() {
+    var text = run, said = text.split(/\s+/).filter(Boolean);
+    run = '';
+    if (!text) return;
+    if (all.length <= MOST) all += (all && said.length ? ' ' : '') + said.join(' ');
+    if (!said.some(function (w) { return WORD.test(w); })) { apart = true; return; }
+    var glued = !!out && !apart && /^[,.;:!?)\]%…]/.test(text);
+    while (!glued && !WORD.test(said[0])) said.shift();
+    apart = /\s$/.test(text);
+    while (!WORD.test(said[said.length - 1])) { said.pop(); apart = true; }
+    out += (out && !glued ? ' ' : '') + said.join(' ');
+  }
+  var open = [root];
+  while (open.length && out.length <= MOST) {
+    var node = open.pop();
+    if (node === null) { endRun(); continue; }
+    var got = typeof node === 'string' ? node : read(node);
+    if (got === null) continue;
+    if (typeof got === 'string') { run += got.slice(0, 4096); continue; }
+    endRun();
+    open.push(null);
+    for (var i = got.length - 1; i >= 0; i--) open.push(got[i]);
+  }
+  endRun();
+  var words = out || all;
+  if (words.length <= MOST) return words;
+  var at = words.lastIndexOf(' ', MOST - 1);
+  words = at > MOST / 2 ? words.slice(0, at) : words.slice(0, MOST - 1).replace(/[\uD800-\uDBFF]$/, '');
+  return words.replace(/[\s,;:.–—-]+$/, '') + '…';
 };
 
   // The two pure functions called out
@@ -902,14 +952,18 @@
   function qsa(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
 
   /** The controls that stay live when everything else on a round is disabled:
-   * the Pull-out on a stage or diagram (ADR.md entry 120), the fold's Show
+   * the Pull-out on a stage or diagram (ADR.md entry 120), a comment's number, the fold's Show
    * more, a stage's Show full height bar (ADR.md entry 119) and the way between a
    * round's questions and their pictures. Read by both
    * the readonly pass below and the sent-round pass (markRoundHistory), so a
    * new read-only affordance is one edit, not two that drift apart silently. */
   function staysLive(el) {
     return !!(el.classList && (el.classList.contains('pull-out') || el.classList.contains('fold-toggle')))
-      || isStageFoldToggle(el) || isCornerControl(el) || isStripControl(el) || isCopyControl(el) || isAskControl(el) || el.id === 'show-open';
+      || isCommentReader(el) || isStageFoldToggle(el) || isCornerControl(el) || isStripControl(el) || isCopyControl(el) || isAskControl(el) || el.id === 'show-open';
+  }
+  // A comment's number and the Close of what it shows: a sent comment is still read.
+  function isCommentReader(el) {
+    return !!(el.classList && (el.classList.contains('anchor-pin') || el.classList.contains('comment-close')));
   }
   function isAskControl(el) {
     return !!(el.closest && el.closest('.ask-steps, .ask-tabs, .ask-foot'));
@@ -971,86 +1025,203 @@
     if (backToTopEl) backToTopEl.disabled = false;
   }
 
-  // Opens (and fills in) blockId's comment-form for a given anchor. Shared by the
-  // .comment-btn handler and the html-stage / mermaid element-click handlers
-  // (below), so exactly one place decides what "commenting on:" reads. Declared
-  // above wireRoot alongside the other anchor helpers: it only ever reads/writes
-  // form state already in the document, so (unlike everything wireRoot itself
-  // does) it never needs re-scoping per wire pass.
-  //
-  // anchorDomRef is the generic page-scoped step-path a diagram-node click ALSO
-  // mints, alongside its node-id anchorRef -- see src/anchor.mjs's "design"
-  // comment for why a mermaid anchor carries both. Non-empty only for anchorKind
-  // 'mermaid'; every other caller omits it, harmless since the submit handler
-  // below only reads it for that one kind.
-  //
-  // editing is the existing pendingComments entry this same anchor already
-  // matched (findPendingCommentForAnchor), found by the caller and never
-  // re-derived here. When present the form is stamped with that entry's own id
-  // and prefilled with its text, so THIS form's submit handler replaces the entry
-  // rather than queuing a duplicate. Every caller with no such entry omits it,
-  // which is what clears a stale edit-target left over from the last anchor this
-  // same per-block form happened to be opened for.
-  //
-  // The lookups here follow this file's tag-qualified id rule (stated once, at
-  // the board-data lookup above). Two of them are worth naming: 'comment-list-'
-  // is a <div>, not a <ul>, checked against src/render.mjs rather than assumed.
-  function openCommentForm(blockId, anchorKind, anchorRef, anchorHint, anchorDomRef, editing, anchorTime) {
+  /** Opens blockId's comment box (src/comment-box.mjs) on an anchor, and answers whether it
+   * did: a box that holds something stays on what it is about, whatever is pressed. The one
+   * way in, for a press in a mock, on a diagram's node or on a Comment button.
+   *
+   * 'at' is the anchor the comment is stored with, 'editing' the queued comment the box changes:
+   * Add then replaces that entry. 'opts' is the box's own (commentBox.open): 'focus' false leaves
+   * the focus where it is. */
+  function openCommentForm(blockId, at, editing, opts) {
     var form = document.querySelector('form#comment-form-' + blockId);
-    if (!form) return;
-    aimCommentForm(form, document.querySelector('div#comment-target-' + blockId), {
-      kind: anchorKind, ref: anchorRef, hint: anchorHint, domRef: anchorDomRef, time: anchorTime, editing: editing && editing.id,
-    });
-    var input = form.querySelector('input[type=text]');
-    if (input) {
-      // A DRAFT IN PROGRESS IS NEVER SILENTLY THROWN AWAY. Comment mode makes
-      // EVERY click on EVERY block element open this form, so an unconditional
-      // write here would let one stray click halfway through writing a remark
-      // wipe what had been typed, with no undo and nothing to say it happened.
-      // The field is therefore only ever written when there is something to
-      // write:
-      //   - an 'editing' target -- reopening a queued comment shows that
-      //     comment's own text; the reviewer clicked an element they know
-      //     already carries one.
-      //   - an empty (or whitespace-only) field, where there is nothing to lose.
-      // A non-empty draft otherwise travels to the newly-clicked anchor
-      // untouched. Deliberate rather than a compromise: the 'commenting on:'
-      // label directly above the field is rewritten in the same call and names
-      // the new target, so the reviewer can see where the text will land --
-      // visible reattachment, and reversible (the delete control), rather than
-      // invisible destruction.
-      if (editing) input.value = editing.text;
-      else if (!String(input.value || '').trim()) input.value = '';
-      // Its images follow the same rule: an edit shows the entry's own, and any
-      // other open keeps whatever the draft already holds.
-      if (editing) {
-        if (editing.waiting) waitingImages['comment:' + blockId] = editing.waiting.slice();
-        else delete waitingImages['comment:' + blockId];
-        setDraftImages('comment:' + blockId, (editing.images || []).slice());
-      }
-      keepCommentForm(form);
-      input.focus();
+    var input = form && form.querySelector('input[type=text]');
+    if (!input) return false;
+    if (form.classList.contains('open') && holdsComment(form)) {
+      if (!editing || form.getAttribute('data-editing-id') !== String(editing.id)) return false;
+      input.focus({ preventScroll: true });
+      return true;
     }
+    var key = 'comment:' + blockId;
+    clearImageRefusal(key);
+    input.value = editing ? editing.text : '';
+    if (editing) {
+      if (editing.waiting) waitingImages[key] = editing.waiting.slice();
+      else delete waitingImages[key];
+    }
+    setEditing(form, editing && editing.id);
+    commentBox.open(form, at, opts || {});
+    if (editing) setDraftImages(key, (editing.images || []).slice());
+    else keepCommentForm(form);
+    return true;
   }
 
-  /** Opens 'form' on the anchor 'at' ({ kind, ref, hint, domRef, time, editing }) and
-   * says so in 'target', the line above it. */
-  function aimCommentForm(form, target, at) {
+  /** Opens a new comment on the whole of block 'blockId'. */
+  function openOnWhole(blockId) { return openCommentForm(blockId, { kind: 'block' }, null); }
+
+  /** Closes the box of block 'blockId' while it holds nothing. */
+  function closeEmptyBox(blockId) {
+    var form = document.querySelector('form#comment-form-' + blockId);
+    if (form && form.classList.contains('open') && !holdsComment(form)) commentBox.shut(form);
+  }
+
+  /** Opens comment 'c' (commentsWithPending) beside its part: a queued one in its box to be
+   * changed, any other to be read. Changes nothing while the box there holds something else, and
+   * answers whether it opened. */
+  function openComment(c) {
+    var form = document.querySelector('form#comment-form-' + c.blockId);
+    var field = form && form.querySelector('input[type=text]');
+    var entry = c.pending && field && !field.disabled ? pendingComments.find(function (p) { return p.id === c.id; }) : null;
+    if (field && form.classList.contains('open') && holdsComment(form) && !(entry && form.getAttribute('data-editing-id') === String(entry.id))) {
+      field.focus({ preventScroll: true });
+      return false;
+    }
+    if (!entry) return showComment(c);
+    return openCommentForm(entry.blockId, entry.anchor, entry);
+  }
+
+  /** Shows comment 'c' beside its part to be read: its words, its pictures and a Close. Made as
+   * it opens, so a round locked before has none that is dead. */
+  function showComment(c) {
+    var section = drawnBlock(c.blockId);
+    if (!section) return false;
+    var a = c.anchor || { kind: 'block' };
+    var box = document.createElement('div');
+    box.className = 'comment-said open';
+    box.setAttribute('data-block-id', c.blockId);
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-label', commentName(c) + (c.text ? ': ' + c.text : ''));
+    function add(to, tag, cls, text) {
+      var el = document.createElement(tag);
+      el.className = cls;
+      if (text) el.textContent = text;
+      to.appendChild(el);
+      return el;
+    }
+    add(box, 'p', 'comment-on', commentName(c) + (c.pending ? ' (not sent)' : ''));
+    if (c.text) add(box, 'p', 'comment-text', c.text);
+    if ((c.images || []).length) {
+      var row = add(box, 'div', 'sent-images');
+      c.images.forEach(function (img, i) {
+        var el = add(row, 'img', '');
+        el.setAttribute('src', img.data || board.id + '/' + img);
+        el.setAttribute('alt', 'Pasted image ' + (i + 1));
+      });
+    }
+    var close = add(add(box, 'div', 'comment-acts'), 'button', 'comment-close', 'Close');
+    close.setAttribute('type', 'button');
+    close.addEventListener('click', function () { commentBox.shut(box); });
+    section.appendChild(box);
+    commentBox.open(box, c.resolved ? a : { kind: 'lost' }, { said: true });
+    return true;
+  }
+
+  /** What a comment on the whole of the block 'el' is on. */
+  function wholeName(el) {
+    return el && el.classList.contains('mermaid-block') ? 'The whole diagram' : 'The whole mock';
+  }
+
+  /** What a comment that still has its place is on, as the box, the list and its number say it. */
+  function commentOn(c) {
+    var a = c.anchor || {};
+    if (a.kind === 'dom') return c.part || a.part || a.hint || a.ref || '';
+    if (a.kind === 'mermaid') return a.hint || a.ref || '';
+    return wholeName(drawnBlock(c.blockId));
+  }
+
+  function commentName(c) {
+    return 'Comment ' + c.n + (c.resolved ? ' on ' + commentOn(c) : ', lost: ' + (c.lost || (c.anchor && c.anchor.ref) || ''));
+  }
+
+  /** Whether 'form' holds text or a picture, one still loading or not brought back included. */
+  function holdsComment(form) {
+    var key = 'comment:' + form.getAttribute('data-block-id');
+    var input = form.querySelector('input[type=text]');
+    return !!(input && String(input.value || '').trim()) || !!draftImages[key] || !!readingImages[key] || !!comingImages[key] || !!waitingImages[key];
+  }
+
+  /** Empties 'form', a picture still loading for it and an Add held for that included. */
+  function dropComment(form) {
+    var key = 'comment:' + form.getAttribute('data-block-id');
+    form.querySelector('input[type=text]').value = '';
+    droppedImages[key] = (droppedImages[key] || 0) + 1;
+    delete afterReads[key];
+    delete waitingImages[key];
+    setDraftImages(key, []);
+    clearImageRefusal(key);
+  }
+
+  /** The anchor a comment on 'o' is stored with, 'o' a part a stage named (readStagePart) or a
+   * comment box as this version or an earlier one kept it. Its drawn name and the mock it was
+   * picked in stay with it until it is sent (wireComments). */
+  function anchorOf(o) {
+    var kind = o.kind || (o.whole ? 'block' : 'dom');
+    if (kind === 'mermaid') return { kind: kind, ref: o.ref, domRef: o.domRef || '', hint: o.hint || '' };
+    if (kind !== 'dom') return { kind: 'block' };
+    var at = { kind: kind, ref: o.ref, hint: o.hint || '' };
+    if (typeof o.time === 'number') at.time = o.time;
+    if (o.part && o.part !== o.hint) at.part = o.part;
+    if (o.sha) at.sha = o.sha;
+    return at;
+  }
+
+  /** Has 'form' change queued comment 'id', or write a new one where that is null. */
+  function setEditing(form, id) {
+    if (id) form.setAttribute('data-editing-id', String(id));
+    else form.removeAttribute('data-editing-id');
+    form.querySelector('button[type=submit]').textContent = id ? 'Save' : 'Add';
+    if (id) form.querySelector('.comment-remove').removeAttribute('hidden');
+    else form.querySelector('.comment-remove').setAttribute('hidden', '');
+  }
+
+  /** Says on 'form' the anchor 'at' it is about. 'steps' is whether Bigger part has somewhere to go. */
+  function aimCommentForm(form, at, steps) {
     form.setAttribute('data-anchor-kind', at.kind);
     form.setAttribute('data-anchor-ref', at.ref || '');
     form.setAttribute('data-anchor-label', at.hint || '');
     form.setAttribute('data-anchor-domref', at.domRef || '');
-    // A video comment's second (handleStageClick), cleared on every other
-    // open so it never rides along to an anchor that is not that video's.
     if (typeof at.time === 'number') form.setAttribute('data-anchor-time', String(at.time));
     else form.removeAttribute('data-anchor-time');
-    if (at.editing) form.setAttribute('data-editing-id', String(at.editing));
-    else form.removeAttribute('data-editing-id');
-    if (target) {
-      target.textContent = at.kind === 'block' ? 'commenting on: whole block' : 'commenting on: ' + (at.hint || at.ref);
-      target.classList.add('open');
+    var what = at.kind === 'block' ? wholeName(form.parentElement.closest('[data-block-id]')) : at.part || at.hint || at.ref;
+    form.querySelector('.comment-on').textContent = form.hasAttribute('data-editing-id') ? 'Changing your comment on: ' + what : what;
+    form.querySelector('.comment-bigger').disabled = !steps;
+  }
+
+  /** Queues what 'form' holds as a comment on 'anchor', what it was about when Add was pressed:
+   * held for a picture still being read, it may find another form in its place, the one an
+   * update drew with the same words. */
+  function addComment(form, anchor) {
+    var blockId = form.getAttribute('data-block-id'), key = 'comment:' + blockId;
+    var input = form.querySelector('input[type=text]');
+    var text = (input.value || '').trim();
+    if (afterImageReads(key, function () {
+      var now = document.querySelector('form#comment-form-' + blockId);
+      addComment(now && now.classList.contains('open') && now.querySelector('input[type=text]').value === input.value ? now : form, anchor);
+    })) return;
+    // An image says something on its own: a comment needs words or an image.
+    if (!text && !draftImages[key]) return;
+    var waiting = waitingImages[key];
+    delete waitingImages[key];
+    // By the entry's own id, never by its anchor, which two comments may share.
+    var editingId = form.getAttribute('data-editing-id');
+    var editing = editingId ? pendingComments.find(function (c) { return String(c.id) === editingId; }) : null;
+    var images = takeDraftImages(key);
+    if (editing) {
+      // A new entry, so a Send in flight with the old words does not take the new ones off the queue.
+      // A picture that has not come back was never shown in the box, so nobody took it off.
+      pendingComments = pendingComments.map(function (c) {
+        return c === editing ? Object.assign({}, c, { anchor: anchor, text: text, images: images, waiting: waiting || c.waiting, elsewhere: undefined }) : c;
+      });
+    } else {
+      pendingComments.push({ id: nextPendingId++, blockId: blockId, anchor: anchor, text: text, images: images, waiting: waiting });
     }
-    form.classList.add('open');
+    reportActivity(form);
+    refreshPins(document);
+    // The one list that scrolls, the Tray's, follows its newest entry.
+    var queuedList = document.querySelector('div#comment-list-' + blockId);
+    var queuedWrap = queuedList && queuedList.closest && queuedList.closest('.comment-list-wrap');
+    if (queuedWrap) queuedWrap.scrollTop = queuedWrap.scrollHeight;
+    input.value = '';
+    commentBox.shut(form);
   }
 
   /** Keeps 'form' while it is open and holds text or a picture Add has not queued, and
@@ -1059,17 +1230,9 @@
     var id = form.getAttribute('data-block-id');
     var input = form.querySelector('input[type=text]');
     var text = input ? String(input.value || '') : '';
-    var time = form.getAttribute('data-anchor-time');
     if (form.classList.contains('open') && (text.trim() || draftImages['comment:' + id])) {
-      formDrafts[id] = {
-        kind: form.getAttribute('data-anchor-kind') || 'block',
-        ref: form.getAttribute('data-anchor-ref') || '',
-        hint: form.getAttribute('data-anchor-label') || '',
-        domRef: form.getAttribute('data-anchor-domref') || '',
-        time: time ? Number(time) : null,
-        editing: Number(form.getAttribute('data-editing-id')) || null,
-        text: text,
-      };
+      var about = commentBox.about(form) || { at: { kind: 'block' } };
+      formDrafts[id] = Object.assign({}, about.at, { first: about.first, editing: Number(form.getAttribute('data-editing-id')) || null, text: text });
     } else delete formDrafts[id];
     drafts.keep('form', id, formDrafts[id]);
   }
@@ -1111,8 +1274,43 @@
   // Kind-agnostic on purpose: it matches on whatever kind+ref it is handed, so
   // the generic 'dom' click, the diagram node and the stage all ask it the same
   // question about their own anchor shape.
-  function isSentAnchor(blockId, anchor) {
-    return !!findPendingCommentForAnchor(liveSentComments(), blockId, anchor);
+  //
+  // Every node of a graph in a stage shares the graph's ref, so there the words
+  // of the node count too, and an anchor asked about carries its hint. 'part' is the name it is
+  // drawn under: a mock's script may since have drawn another part where a sent one stood.
+  function isSentAnchor(blockId, anchor, part) {
+    var at = graphOf(blockId, anchor);
+    return !!findPendingCommentForAnchor(liveSentComments().filter(function (c) {
+      if (part && c.part && c.part !== part) return false;
+      var other = at && c.blockId === blockId && graphOf(blockId, c.anchor);
+      return !at || (!!other && other.text === at.text);
+    }), blockId, anchor);
+  }
+
+  /** What stage comment 'anchor' is on in a graph the board stored: '{ text, whole }', the words
+   * of a node, '' for the whole graph, and the anchor of the whole. Null for any other part. */
+  function graphOf(blockId, anchor) {
+    var marks = anchor && anchor.kind === 'dom' ? stageMarksOf(blockId) : null;
+    var graph = marks && marks.graphs.filter(function (g) { return g.ref === anchor.ref; })[0];
+    if (!graph) return null;
+    var hint = anchor.hint || '', name = (graph.lead || '') + graph.name;
+    var said = hint.indexOf(name) === 0 ? hint.slice(name.length) : hint.indexOf(graph.name) === 0 ? hint.slice(graph.name.length) : '';
+    var headings = stageHeadingsOf(blockId), heading = -1, place = '';
+    headings.forEach(function (h, i) {
+      var end = ' in ' + h;
+      if (end.length > place.length && said.slice(-end.length) === end) { place = end; heading = i; }
+    });
+    var whole = partNames({ hint: graph.name, text: graph.name, words: partWords(graph.name), heading: heading, holds: -1, wholeGraph: true }, headings);
+    return {
+      text: said.slice(0, said.length - place.length).replace(/^: ?/, ''),
+      whole: { kind: 'dom', ref: graph.ref, hint: (graph.lead || '') + whole.stored, part: whole.shown },
+    };
+  }
+
+  /** What the comment box keeps of an 'anchor' on a node of such a graph, null for any other. */
+  function onNode(blockId, anchor) {
+    var at = graphOf(blockId, anchor);
+    return at && at.text ? { node: at.text, graph: at.whole } : null;
   }
 
   // (html-stage half): the dom refs
@@ -1136,8 +1334,17 @@
     // not de-affordanced. Its second travels in sentVideoSecondsForBlock's
     // list instead.
     return liveSentComments()
-      .filter(function (c) { return c.blockId === blockId && c.anchor && c.anchor.kind === 'dom' && c.anchor.time == null; })
+      .filter(function (c) { return c.blockId === blockId && c.anchor && c.anchor.kind === 'dom' && c.anchor.time == null && !graphOf(blockId, c.anchor); })
       .map(function (c) { return c.anchor.ref; });
+  }
+
+  // What of blockId's graphs carries a SENT comment, as the '{ ref, text }' pairs the 'mode'
+  // message carries as 'sentNodes': one on a node leaves the other nodes and the whole open.
+  function sentNodesForBlock(blockId) {
+    return liveSentComments()
+      .map(function (c) { return { ref: c.anchor && c.anchor.ref, at: c.blockId === blockId ? graphOf(blockId, c.anchor) : null }; })
+      .filter(function (s) { return !!s.at; })
+      .map(function (s) { return { ref: s.ref, text: s.at.text }; });
   }
 
   // The seconds of blockId's videos already carrying a SENT comment, as the
@@ -1160,6 +1367,13 @@
   function domPinCommentsFor(blockId) {
     return commentsWithPending().filter(function (c) {
       return c.blockId === blockId && c.anchor && c.anchor.kind === 'dom';
+    });
+  }
+
+  /** The comments on blockId that stand on a node of the page's own diagram. */
+  function nodePinCommentsFor(blockId) {
+    return commentsWithPending().filter(function (c) {
+      return c.blockId === blockId && c.anchor && c.anchor.kind === 'mermaid';
     });
   }
 
@@ -1304,53 +1518,142 @@
   // click/hover gesture is gated, by never sending 'mode' with 'commentMode:
   // true' at all while 'readonly' (setCommentMode, below).
 
-  // A lost/unpositionable pin still has to go SOMEWHERE visible: stack them with a
-  // small offset per layer rather than piling every one on the exact same pixel
-  // (each .pin-layer gets its own counter via a WeakMap, so blocks don't
-  // interfere). resetStackedOffset is called right beside each innerHTML reset
-  // (renderDomPins/renderMermaidPins, below) because the counter has to reflect
-  // only the pins in the pass currently being drawn -- one that lived for the
-  // page's lifetime would walk a re-rendered layer further from its own top-left
-  // on every resize, queued comment and push.
-  var stackedPinCount = typeof WeakMap === 'function' ? new WeakMap() : null;
-  function resetStackedOffset(layer) {
-    if (stackedPinCount) stackedPinCount.delete(layer);
+  var standPins = function standPins(pins, room, taken) {
+  var TALL = 20, GAP = 4, EDGE = 2, CORNER = 10, LINE = 11;
+  var stood = taken.map(function (b) {
+    return { left: (b.left + b.right) / 2, top: (b.top + b.bottom) / 2, width: b.right - b.left, height: b.bottom - b.top };
+  });
+  /** Where the row of numbers on the part of `p` puts this one, and the way to step aside from
+   * there: away from the part. */
+  function beside(p) {
+    var mates = pins.filter(function (o) { return o.left === p.left && o.top === p.top && o.tall === p.tall; });
+    var wide = mates.reduce(function (sum, o) { return sum + o.width + GAP; }, -GAP), start = p.left - wide, way = -1;
+    if (room && start < EDGE) {
+      var after = p.words && p.words.right + 2 * GAP;
+      start = EDGE;
+      if (p.words && p.words.left - wide < EDGE && after + wide <= room.width - EDGE) { start = after; way = 1; }
+    }
+    mates.slice(0, mates.indexOf(p)).forEach(function (o) { start += o.width + GAP; });
+    return { left: start + p.width / 2, way: way };
   }
-  function nextStackedOffset(layer) {
-    if (!stackedPinCount) return 0;
-    var n = (stackedPinCount.get(layer) || 0);
-    stackedPinCount.set(layer, n + 1);
-    return n;
+  return pins.map(function (p) {
+    var half = p.width / 2, tall = TALL / 2;
+    var placed = p.left !== null, line = placed && typeof p.tall === 'number';
+    var level = line ? p.top + Math.min(p.tall / 2, LINE) : p.top, slack = line ? 0 : tall;
+    if (room && placed && (p.left < -half || p.left > room.width + half || level < -slack || level > room.height + slack)) return null;
+    var minX = room ? half + EDGE : -Infinity, maxX = room ? Math.max(minX, room.width - half - EDGE) : Infinity;
+    var minY = room ? tall + EDGE : -Infinity, maxY = room ? Math.max(minY, room.height - tall - EDGE) : Infinity;
+    var row = line ? beside(p) : null, x0 = line ? row.left : placed ? p.left - half + 1 : CORNER, y0 = line ? level : placed ? p.top - tall + 1 : CORNER + (p.top || 0);
+    var from = { left: Math.max(minX, Math.min(x0, maxX)), top: Math.max(minY, Math.min(y0, maxY)) };
+    function apart(s) { return (p.width + s.width) / 2 + GAP; }
+    function inWay(x, y) {
+      return stood.filter(function (s) {
+        return Math.abs(x - s.left) < apart(s) - 0.01 && Math.abs(y - s.top) < (TALL + s.height) / 2 + GAP - 0.01;
+      })[0];
+    }
+    function inRow(y) {
+      var way0 = line ? row.way : 1, tries = [[from.left, way0], [from.left, -way0]];
+      if (way0 === -1 && p.words) tries.splice(1, 0, [p.words.right + 2 * GAP + half, 1]);
+      for (var turn = 0; turn < tries.length; turn++) {
+        for (var x = tries[turn][0], way = tries[turn][1]; x >= minX && x <= maxX;) {
+          var s = inWay(x, y), next = s && s.left + way * apart(s);
+          // So far out that a step is lost in the rounding there is no clear spot to find.
+          if (!s || next === x) return { left: x, top: y };
+          x = next;
+        }
+      }
+      return null;
+    }
+    var spot = null;
+    for (var step = 0, low = true, high = true; !spot && (low || high); step += TALL + GAP) {
+      low = from.top + step <= maxY;
+      high = step > 0 && from.top - step >= minY;
+      spot = (low && inRow(from.top + step)) || (high && inRow(from.top - step)) || null;
+    }
+    spot = spot || from;
+    stood.push({ left: spot.left, top: spot.top, width: p.width, height: TALL });
+    return spot;
+  });
+};
+
+  /** Draws 'placed' as the numbers of 'layer', one '{ c, at }' each: 'at' is '{ left, top, tall, words }' in
+   * the layer, where its part starts, how tall it is and where the words of its first line stand
+   * ('{ left, right }'), 'tall' left out for a diagram's node, null for one with no place, which stands in the corner. Whether
+   * a comment still has its place is the server's verdict (resolveComment), so a number and the
+   * list cannot disagree. A queued one ('pending') is drawn hollow. A number already there is
+   * kept, so a press on it and the focus outlive a scroll of the mock. */
+  function drawPins(layer, placed, scale) {
+    placed.forEach(function (p, i) {
+      var c = p.c, key = pinKey(c), pin = layer.children[i];
+      while (pin && pin.getAttribute('data-pin') !== key) { pin.replaceWith(); pin = layer.children[i]; }
+      if (!pin) {
+        pin = document.createElement('button');
+        pin.setAttribute('type', 'button');
+        pin.setAttribute('data-pin', key);
+        layer.appendChild(pin);
+      }
+      pin.className = 'anchor-pin' + (c.resolved ? '' : ' pin-lost') + (c.pending ? ' pin-pending' : '');
+      if (pin.textContent !== String(c.n)) pin.textContent = String(c.n);
+      pin.title = (c.pending ? 'unsent · ' : '') + (c.resolved ? commentOn(c) : 'lost: ' + (c.lost || c.anchor.ref || ''));
+      pin.setAttribute('aria-label', commentName(c));
+      pin.__cbAt = p.at;
+    });
+    while (layer.children.length > placed.length) layer.children[placed.length].replaceWith();
+    placePins(layer, scale);
   }
 
-  /** Place one numbered pin for comment c into layer. resolvedStyle (true/false)
-   * always comes from the server's resolveComment verdict embedded in
-   * board.comments -- never re-derived here -- so the pin and the block's comment
-   * list can't disagree about whether the anchor still resolves. position (an
-   * explicit {left,top} in layer-relative px, or null) is purely about where to
-   * draw it; a failed/unavailable position lookup still renders the pin, just
-   * stacked at a fallback offset.
-   *
-   * c.pending marks a comment that is queued locally but not yet sent (see
-   * commentsWithPending below): it gets a pin immediately -- the whole point of
-   * batching a dozen comments before one Send is that each one lands visibly as
-   * you make it -- drawn hollow so it can never be mistaken for one the server has
-   * already numbered. */
-  function placePin(layer, c, resolvedStyle, position) {
-    var pin = document.createElement('div');
-    pin.className = 'anchor-pin' + (resolvedStyle ? '' : ' pin-lost') + (c.pending ? ' pin-pending' : '');
-    pin.textContent = String(c.n);
-    pin.title = (c.pending ? 'unsent · ' : '') +
-      (resolvedStyle ? (c.anchor.hint || c.anchor.ref || '') : ('lost: ' + (c.lost || c.anchor.ref || '')));
-    if (position) {
-      pin.style.left = position.left + 'px';
-      pin.style.top = position.top + 'px';
-    } else {
-      var offset = nextStackedOffset(layer);
-      pin.style.left = (10 + (offset % 6) * 22) + 'px';
-      pin.style.top = (10 + Math.floor(offset / 6) * 22) + 'px';
+  function pinKey(c) { return c.pending ? 'queued-' + c.id : 'sent-' + c.n; }
+
+  /** Stands the numbers of 'layer' where standPins says, one whose part is out of view off the
+   * page. 'scale' is how much the layer itself is drawn larger, the lens's zoom. What takes a
+   * finger's press reaches PRESS past a number (src/styles.mjs), and at the edge of the layer,
+   * which cuts it off, that much further in instead. */
+  var PRESS = 13;
+  function placePins(layer, scale) {
+    var s = scale || 1, pins = qsa('.anchor-pin', layer);
+    var room = layer.clientWidth && layer.clientHeight ? { width: layer.clientWidth * s, height: layer.clientHeight * s } : null;
+    var corner = room && layer.parentElement.querySelector('.pull-out');
+    var over = corner ? corner.getBoundingClientRect() : null, from = over && over.width ? layer.getBoundingClientRect() : null;
+    // The header floats over a page that is one mock.
+    var head = document.body.classList.contains('page-board') && layer.closest('.round-current') ? lastTopBand : 0;
+    var widths = pins.map(function (pin) { return Math.max(20, 12 + 7 * pin.textContent.length); });
+    standPins(pins.map(function (pin, i) {
+      var at = pin.__cbAt;
+      return { left: at ? at.left * s : null, top: at ? at.top * s : head, tall: at && typeof at.tall === 'number' ? at.tall * s : null, words: (at && at.words) || null, width: widths[i] };
+    }), room, from ? [{ left: over.left - from.left, top: over.top - from.top, right: over.right - from.left, bottom: over.bottom - from.top }] : [])
+      .forEach(function (spot, i) {
+        if (!spot) { pins[i].setAttribute('hidden', ''); return; }
+        pins[i].removeAttribute('hidden');
+        pins[i].style.left = spot.left / s + 'px';
+        pins[i].style.top = spot.top / s + 'px';
+        if (!room) return;
+        var wide = widths[i] / 2 + PRESS, tall = 10 + PRESS;
+        pins[i].style.setProperty('--press-x', Math.max(0, wide - spot.left) - Math.max(0, spot.left + wide - room.width) + 'px');
+        pins[i].style.setProperty('--press-y', Math.max(0, tall - spot.top) - Math.max(0, spot.top + tall - room.height) + 'px');
+      });
+  }
+
+  // The page draws a number itself, so a press on it is the reader's own, which nothing a stage
+  // says is: it may open a queued comment to be changed.
+  document.addEventListener('click', function (ev) {
+    var pin = ev.target && ev.target.closest ? ev.target.closest('.anchor-pin') : null;
+    if (!pin) return;
+    var key = pinPressed(pin, ev).getAttribute('data-pin');
+    var c = commentsWithPending().filter(function (o) { return pinKey(o) === key; })[0];
+    if (c) openComment(c);
+  });
+
+  /** The number a press on 'pin' is for: on a phone each takes a press well past its edge
+   * (src/styles.mjs), over a neighbour's too, so the nearest one has it. */
+  function pinPressed(pin, ev) {
+    if (!ev.detail) return pin;
+    function far(el) {
+      var r = el.getBoundingClientRect();
+      return Math.hypot(ev.clientX - r.left - r.width / 2, ev.clientY - r.top - r.height / 2);
     }
-    layer.appendChild(pin);
+    return qsa('.anchor-pin', pin.parentElement).reduce(function (best, el) {
+      return !el.hasAttribute('hidden') && far(el) < far(best) ? el : best;
+    }, pin);
   }
 
   /** The next comment number the server would mint, derived from the numbers it
@@ -1373,21 +1676,8 @@
   function commentsWithPending() {
     var base = nextCommentNumber();
     return (board.comments || []).concat(pendingComments.map(function (c, i) {
-      return { blockId: c.blockId, anchor: c.anchor, text: c.text, resolved: true, n: base + i, pending: true };
+      return { id: c.id, blockId: c.blockId, anchor: c.anchor, text: c.text, images: c.images, resolved: true, n: base + i, pending: true };
     }));
-  }
-
-  /** The short label shown next to a pending entry's number -- exactly
-   * src/render.mjs's anchorTag rule for an anchor that is always resolved (a
-   * comment that is merely queued has nothing to have gone lost yet),
-   * duplicated here for the same reason buildHint/extractHint are duplicated
-   * rather than imported: the served page has no import graph at runtime (see
-   * this file's header comment). */
-  function pendingAnchorTag(anchor) {
-    var kind = anchor && anchor.kind;
-    if (kind === 'dom') return anchor.hint || anchor.ref;
-    if (kind === 'mermaid') return anchor.hint || anchor.ref;
-    return 'block';
   }
 
   /** Build one queued comment's '.comment-item.comment-pending' list entry,
@@ -1408,7 +1698,7 @@
     label.className = 'comment-anchor' + (lost || blockTaken(entry) ? ' comment-lost' : '');
     label.textContent = '#' + n + ' · ' + (lost
       ? 'lost: screen ' + lost.title + (lost.side === 'before' ? ' (before)' : '')
-      : blockTaken(entry) ? 'lost: an update took away what it was on' : pendingAnchorTag(entry.anchor)
+      : blockTaken(entry) ? 'lost: an update took away what it was on' : commentOn(entry)
         + (entry.elsewhere ? ' · reworded in another tab' : ''));
     item.appendChild(label);
     var lostPicture = entry.waiting && !(entry.images || []).length;
@@ -1480,43 +1770,71 @@
     return list;
   }
 
-  // --- a comment on a named round's stage leads to what it is on ---
+  // --- an entry of a comment list opens its comment ---
 
-  /** Makes the name of each listed comment on an element of a kit stage a press that goes to that
-   * element, opening the closed row and the tab it is in. One whose place is lost leads nowhere. */
+  /** Makes the name on each listed comment a button that opens it. One whose place is lost opens
+   * nothing. */
   function markCommentPlaces(root) {
-    qsa('.comment-item[data-anchor-kind="dom"][data-anchor-ref]', root).forEach(function (item) {
+    qsa('.comment-item', root).forEach(function (item) {
       var label = item.querySelector('.comment-anchor');
-      var block = item.closest('.html-block');
-      if (!label || label.classList.contains('comment-lost') || !block || !block.querySelector('iframe.html-stage[data-kit]')) return;
+      if (!label || label.classList.contains('comment-lost')) return;
       label.setAttribute('role', 'button');
       label.setAttribute('tabindex', '0');
-      label.setAttribute('title', 'Show what this is on');
+      label.setAttribute('title', 'Open this comment');
     });
   }
   function goToComment(ev) {
-    var label = ev.target && ev.target.closest ? ev.target.closest('.comment-anchor[role="button"]') : null;
-    if (!label || (ev.type === 'keydown' && ev.key !== 'Enter' && ev.key !== ' ')) return;
+    var on = ev.target && ev.target.closest ? ev.target : null;
+    var byKey = ev.type === 'keydown';
+    if (!on || (byKey && ((ev.key !== 'Enter' && ev.key !== ' ') || !on.closest('.comment-anchor')))) return;
+    var item = on.closest('.comment-item');
+    var label = item && item.querySelector('.comment-anchor');
+    if (!label || label.getAttribute('role') !== 'button' || on.closest('.comment-delete')) return;
     if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    // Its words can still be marked and copied.
+    if (!byKey && window.getSelection && String(window.getSelection() || '')) return;
     ev.preventDefault();
-    var item = label.closest('.comment-item');
-    pictures.reach(item.getAttribute('data-block-id'), item.getAttribute('data-anchor-ref'), true);
+    var id = item.getAttribute('data-pending-id'), n = item.getAttribute('data-comment-n');
+    var c = commentsWithPending().filter(function (o) { return o.pending ? String(o.id) === id : String(o.n) === n; })[0];
+    if (!c) return;
+    // The box first: taking the focus may scroll the page to it, and the part has the last word.
+    bringUp(c.blockId);
+    if (openComment(c)) reachPart(c);
   }
+
+  /** Puts block 'id' on screen where one of several shows at a time: its question and picture,
+   * its strip's screen, and every closed row it sits in. */
+  function bringUp(id) {
+    var el = drawnBlock(id), shot = el && el.closest('.strip-shot');
+    if (!el) return;
+    askPage.reveal(el);
+    for (var up = el.closest('details'); up; up = up.parentElement.closest('details')) up.open = true;
+    if (!shot) return;
+    var strip = shot.closest('.strip-block'), at = qsa('.strip-shot', strip).indexOf(shot);
+    if (stripView(strip).at !== at) showStripShot(strip, at);
+  }
+
+  /** Scrolls to what comment 'c' is on: in its mock, in its strip or question, and on the page. */
+  function reachPart(c) {
+    var a = c.anchor || {}, section = drawnBlock(c.blockId);
+    var inStage = a.kind === 'dom' && !!section.querySelector('.html-stage');
+    pictures.reach(c.blockId, inStage ? a.ref : null, inStage || a.kind === 'block' ? null : function () { return partOnPage(section, a); });
+  }
+
+  /** The element of the page a comment on its own drawing is about, or null. */
+  function partOnPage(section, at) {
+    if (at.kind !== 'mermaid') return resolveSteps(section, pathToSteps(at.ref));
+    var svg = section.querySelector('pre.mermaid svg');
+    var node = mermaidHostFor(at, svg, section);
+    return node && lens && lens.open && lens.section === section ? mirrorMermaidNode(svg, lens.clone, node) : node;
+  }
+
   document.addEventListener('click', goToComment);
   document.addEventListener('keydown', goToComment);
 
-  /** Page-scoped 'dom' pins for one block section. ADR.md entry 28 narrowed what
-   * can reach here: a code block's own <pre> used to be full of anchorable lines,
-   * so this function carried a whole clipping regime (resize the layer to the
-   * pre's box, nudge a pin half its width off the clip edge, re-run on the pre's
-   * internal scroll) to keep a pin on a line scrolled out of view from being drawn
-   * somewhere else in the section. 'code' is not commentable at all now, and
-   * neither is 'markdown', so all of that is gone with them -- the only sections
-   * that still carry a direct-child pin-layer are 'mermaid' and a failed 'html'
-   * block, neither of which scrolls internally. */
+  /** The numbers of the 'dom' comments on a block the page draws itself: a diagram, or a mock that
+   * failed to draw. */
   function renderDomPins(blockId, stageRoot, layer) {
-    layer.innerHTML = '';
-    resetStackedOffset(layer);
     // A 'dom' ref is a chain of child indices, and a context item is the one
     // root whose children this page and the server's own resolver do not agree
     // on: 'resolveComment' walks the block RE-RENDERED through renderBlock -- a
@@ -1531,18 +1849,17 @@
     // NODE is unaffected -- it is a 'mermaid' anchor carrying the node's own
     // id, and mermaidHostFor lands it from that id.
     var rebased = stageRoot && stageRoot.classList && stageRoot.classList.contains('context-item');
-    commentsWithPending().forEach(function (c) {
-      if (c.blockId !== blockId || !c.anchor || c.anchor.kind !== 'dom') return;
+    drawPins(layer, domPinCommentsFor(blockId).map(function (c) {
       var steps = rebased ? [] : pathToSteps(c.anchor.ref);
       var el = steps.length && stageRoot ? resolveSteps(stageRoot, steps) : null;
       var position = null;
       if (el && el.getBoundingClientRect && stageRoot.getBoundingClientRect) {
         var originBox = stageRoot.getBoundingClientRect();
         var elBox = el.getBoundingClientRect();
-        position = { left: elBox.left - originBox.left, top: elBox.top - originBox.top };
+        position = { left: elBox.left - originBox.left, top: elBox.top - originBox.top, tall: elBox.height };
       }
-      placePin(layer, c, !!c.resolved, position);
-    });
+      return { c: c, at: position };
+    }));
   }
 
   // --- html-stage postMessage protocol -----------------------------
@@ -1685,11 +2002,14 @@
    * renderPageCommentPanel (src/render.mjs) or refreshAwaitDisplay (below)
    * decided about the very same round. */
   function pageRoundCommentsAllowed(section) {
+    var n = pageRoundOf(section);
+    return n === null || roundIsCurrentlyAwaited(roundEntry(n), Date.now());
+  }
+  /** The number of the round 'section' is the one mock of, or null. */
+  function pageRoundOf(section) {
     var roundSection = section && section.closest('.round');
     var n = roundSection ? parseInt(roundSection.getAttribute('data-round'), 10) : NaN;
-    if (!isFinite(n)) return true;
-    if (!isPageRound(blocksOfRound(n), roundEntry(n))) return true;
-    return roundIsCurrentlyAwaited(roundEntry(n), Date.now());
+    return isFinite(n) && isPageRound(blocksOfRound(n), roundEntry(n)) ? n : null;
   }
   /** Tell every wired stage the CURRENT comment mode, the CURRENT sent-refs for
    * its own block, and the CURRENT theme (the theme rides the
@@ -1715,8 +2035,12 @@
     var mode = {
       type: 'mode',
       commentMode: commentMode && pageRoundCommentsAllowed(section),
+      // A page that is one mock opens with the mode on, so there the mock keeps its presses.
+      shared: pageRoundOf(section) !== null,
       sentRefs: blockId ? sentDomRefsForBlock(blockId) : [],
       sentTimes: blockId ? sentVideoSecondsForBlock(blockId) : [],
+      sentNodes: blockId ? sentNodesForBlock(blockId) : [],
+      headings: stageHeadingsOf(blockId),
       theme: activeTheme(),
     };
     var told = JSON.stringify(mode);
@@ -1765,16 +2089,30 @@
     if (layer.__cbLocateId) delete pendingLocates[layer.__cbLocateId];
     layer.__cbLocateId = requestId;
     pendingLocates[requestId] = { layer: layer, comments: comments };
-    postToStage(frame, { type: 'locate', requestId: requestId, refs: comments.map(function (c) { return c.anchor.ref; }) });
+    postToStage(frame, {
+      type: 'locate', requestId: requestId, refs: comments.map(function (c) { return c.anchor.ref; }),
+      nodes: comments.map(function (c) { var at = graphOf(blockId, c.anchor); return at && at.text ? { ref: c.anchor.ref, text: at.text } : null; }),
+    });
   }
 
   /** A '{left, top}' this page is willing to draw a pin at: both fields
-   * present and finite. The stage is attacker-controlled content -- never
+   * present, finite and no further out than any browser lays a page out. The
+   * stage is attacker-controlled content -- never
    * trust a position object's shape, and never let a non-finite value (NaN,
    * Infinity, a string) reach 'pin.style.left'. */
+  var FARTHEST = 1e8;
   function isUsablePosition(pos) {
-    return !!pos && typeof pos === 'object'
-      && Number.isFinite(pos.left) && Number.isFinite(pos.top);
+    return !!pos && typeof pos === 'object' && isPlace(pos.left) && isPlace(pos.top);
+  }
+  function isPlace(v) { return Number.isFinite(v) && Math.abs(v) <= FARTHEST; }
+
+  /** Where the number of a comment stands, by what a stage answers of its part, 'node', of the
+   * diagram's node it is on, first (drawPins' 'at'). */
+  function pinSpot(node, part) {
+    if (isUsablePosition(node)) return { left: node.left, top: node.top };
+    if (!isUsablePosition(part)) return null;
+    return { left: part.left, top: part.top, tall: isPlace(part.height) && part.height >= 0 ? part.height : undefined,
+      words: part.words && isPlace(part.words.left) && isPlace(part.words.right) ? { left: part.words.left, right: part.words.right } : null };
   }
 
   function handleStageReady(frame, section, blockId, layer) {
@@ -1809,6 +2147,7 @@
     if (frame.hasAttribute('data-kit')) postToStage(frame, { type: 'kit', faces: KIT_FACES });
     pictures.heard(frame);
     if (layer) requestStagePositions(frame, blockId, layer);
+    commentBox.moved(frame);
   }
 
   // What a stage says of its own page: where its parts and Show steps are, joined here to
@@ -1835,10 +2174,11 @@
   var steps = join(marks.steps, message.steps);
   if (!parts || !steps) return null;
   var joined = { parts: parts, steps: steps };
-  if (marks.headings) joined.headings = join(marks.headings.map(function (name) { return { name: name, own: false, hood: false }; }), message.headings) || [];
+  if (marks.headings) joined.headings = join(marks.headings.map(function (h) { return { name: h.name, own: false, hood: false }; }), message.headings) || [];
   return joined;
 };
   function stageMarksOf(blockId) { return (board.marks || {})[blockId] || null; }
+  function stageHeadingsOf(blockId) { return ((stageMarksOf(blockId) || {}).headings || []).map(function (h) { return h.words; }); }
   var graphLabel = function graphLabel(name, nodeText) {
   return nodeText ? name + ': ' + nodeText : name;
 };
@@ -1856,7 +2196,79 @@
     window.dispatchEvent(new CustomEvent('cb-stage-key', { detail: { frame: frame, key: data.key } }));
   }
 
-  function handleStageClick(data, section, blockId) {
+  // A box in a frame's viewport, as a stage says it, or null.
+  function usableBox(box) {
+    return isUsablePosition(box) && isPlace(box.width) && isPlace(box.height) && box.width >= 0 && box.height >= 0
+      ? { left: box.left, top: box.top, width: box.width, height: box.height } : null;
+  }
+
+  /** Where 'inner' stands in 'outer', as shares of it, never past it; null where either is none. */
+  function insetIn(outer, inner) {
+    if (!outer || !inner || !outer.width || !outer.height) return null;
+    function share(v, all) { return Math.max(0, Math.min(1, v / all)); }
+    var x = share(inner.left - outer.left, outer.width), y = share(inner.top - outer.top, outer.height);
+    return { x: x, y: y, width: Math.min(1 - x, share(inner.width, outer.width)), height: Math.min(1 - y, share(inner.height, outer.height)) };
+  }
+
+  /** What a stage's 'click' or 'around' says of a part, checked: '{ ref, whole, box, time,
+   * hint, part, sha, typing }', or null for one that names nothing. The whole mock has a null 'ref',
+   * no box and no name. 'typing' is whether the press left the reader in a field of the mock's own. A graph's node shares its graph's 'ref' and 'box': 'inset' is where in it the node stands. 'hint' is stored and 'part' drawn (partNames), its section's words from the mock the
+   * board stored: the stage sends a heading's number alone. 'sha' is the mock it was picked in.
+   * 'box' is null where the stage says none, an old saved file's. */
+  var STAGE_REF = /^[1-9][0-9]*([.][1-9][0-9]*)*$/;
+  function readStagePart(data, section, blockId) {
+    var typing = data.typing === true;
+    if (data.whole === true) return data.ref === null ? { ref: null, whole: true, time: null, hint: '', part: '', typing: typing } : null;
+    var box = usableBox(data.box);
+    if (typeof data.ref !== 'string' || data.ref.length > 1024 || !STAGE_REF.test(data.ref)) return null;
+    var text = extractHint(typeof data.text === 'string' ? data.text : '');
+    var words = partWords(typeof data.words === 'string' ? data.words : '') || partWords(text);
+    var tag = typeof data.tag === 'string' ? data.tag.slice(0, 40) : '';
+    // A video's second, only on a click naming a video and only as
+    // videoSecond accepts it: a forged string, NaN or out-of-range value is
+    // dropped, never coerced, and the anchor is then an ordinary one.
+    var time = tag.toLowerCase() === 'video' ? videoSecond(data.time) : null;
+    // buildHint(section, {textContent, tagName}): section (the OUTER-document
+    // .html-block) is what supplies context ("After stage") if this stage
+    // happens to sit inside a compare side -- the plain object stands in for
+    // the clicked element (buildHint only ever reads .textContent/.tagName off
+    // it, never walks upward from it), since the actual element lives in a
+    // document this page can no longer reach.
+    var hint = buildHint(section, { textContent: text, tagName: tag });
+    // A graph is named as the board stored it, never by its source.
+    var marks = stageMarksOf(blockId);
+    var graph = marks && marks.graphs.filter(function (g) { return g.ref === data.ref; })[0];
+    if (graph) hint = graphLabel(graph.name, text);
+    var headings = stageHeadingsOf(blockId);
+    var names = partNames({
+      hint: hint, tag: tag, text: graph ? hint : text, words: graph ? partWords(hint) : words, heading: data.heading, holds: data.holds, time: time, wholeGraph: !!graph && !text,
+    }, headings);
+    var frame = section.querySelector('.html-stage');
+    var part = { ref: data.ref, whole: false, typing: typing, box: box, time: time, hint: (graph && graph.lead || '') + names.stored, part: names.shown, sha: ((frame && frame.getAttribute('data-sha')) || '').split('.')[0] };
+    if (graph && text) part.inset = insetIn(box, usableBox(data.node));
+    return part;
+  }
+
+  /** Asks 'frame' for the part around the one at 'ref', and hands 'then' what readStagePart makes
+   * of the answer. One ask stands per frame: a later one takes its place, and no 'ref' takes it back. */
+  var nextAroundId = 1;
+  function askAround(frame, ref, then) {
+    if (!ref) { frame.__cbAround = null; return; }
+    frame.__cbAround = { id: 'around' + (nextAroundId++), ref: ref, then: then };
+    postToStage(frame, { type: 'around', requestId: frame.__cbAround.id, ref: ref });
+  }
+
+  // The answer can only step outward: to the whole mock, or to an element the asked one is in.
+  function handleStageAround(data, frame, section, blockId) {
+    var asked = frame.__cbAround;
+    if (!asked || data.requestId !== asked.id) return;
+    var part = readStagePart(data, section, blockId);
+    if (!part || (!part.whole && asked.ref.indexOf(part.ref + '.') !== 0)) return;
+    frame.__cbAround = null;
+    asked.then(part);
+  }
+
+  function handleStageClick(data, frame, section, blockId) {
     if (readonly || !commentMode) return;
     // broadcastStageMode already tells a
     // gated stage 'commentMode: false', which stops the hover/click gesture at
@@ -1865,75 +2277,21 @@
     // the postMessage round trip, or one from a stage this tab never told at
     // all (a resync that skipped straight to an already-expired round).
     if (!pageRoundCommentsAllowed(section)) return;
-    if (typeof data.ref !== 'string' || !data.ref) return;
-    var text = typeof data.text === 'string' ? data.text : '';
-    var tag = typeof data.tag === 'string' ? data.tag : '';
-    // A video's second, only on a click naming a video and only as
-    // videoSecond accepts it: a forged string, NaN or out-of-range value is
-    // dropped, never coerced, and the anchor is then an ordinary one.
-    var time = tag.toLowerCase() === 'video' ? videoSecond(data.time) : null;
-    var anchor = { kind: 'dom', ref: data.ref };
-    if (time !== null) anchor.time = time;
-    if (isSentAnchor(blockId, anchor)) return;
-    // A stage message is ATTACKER-CONTROLLED input, not a user gesture: the
-    // sandboxed document runs agent-supplied script in the same document as
-    // the agent-supplied markup, so a 'click' with any ref it likes can be
-    // posted at any moment, with no reviewer involved at all. Two consequences
-    // are handled right here, before anything downstream treats this ref as
-    // something the reviewer pointed at:
-    //
-    // 1. It must never INTERRUPT composition. If this block's form is already
-    //    open with text in it, the reviewer is mid-sentence; a forged (or even
-    //    an honest, mistimed) message that reopened the form would wipe what
-    //    they had typed. Dropped outright instead -- the stage gets no way to
-    //    make the parent throw away reviewer input.
-    // 2. It must never SELECT AN EDIT TARGET. See the openCommentForm call
-    //    below for the whole of that reasoning.
-    var openForm = document.querySelector('form#comment-form-' + blockId);
-    var openInput = openForm && openForm.querySelector('input[type=text]');
-    if (openForm && openForm.classList.contains('open') && openInput && String(openInput.value || '').trim()) return;
-    // buildHint(section, {textContent, tagName}): section (the OUTER-document
-    // .html-block) is what supplies context ("After stage") if this stage
-    // happens to sit inside a compare side -- the plain object stands in for
-    // the clicked element (buildHint only ever reads .textContent/.tagName off
-    // it, never walks upward from it), since the actual element lives in a
-    // document this page can no longer reach; the stage sent its raw
-    // text/tag instead, exactly what buildHint would have read directly
-    // beforehand. Outside a compare, this is byte-identical to
-    // plain extractHint(el.textContent) -- see src/anchor.mjs's design
-    // comment.
-    var hint = buildHint(section, { textContent: text, tagName: tag });
-    // The label names the second too ("Criterion 2 clip at 0:07"), beside the
-    // anchor's own 'time'.
-    if (time !== null) hint += videoTimeSuffix(time);
-    // A graph in a kit page is named as the board stored it, never by its source.
-    var marks = section.querySelector('.html-stage[data-kit]') ? stageMarksOf(blockId) : null;
-    var graph = marks && marks.graphs.filter(function (g) { return g.ref === data.ref; })[0];
-    if (graph) hint = graphLabel(graph.name, extractHint(text));
-    // No 'editing' argument, deliberately, and unlike every OTHER caller of
-    // openCommentForm on this page. The
-    // second-click-edits behaviour is driven by matching a queued comment
-    // against the anchor of the thing that was clicked -- and on this one path
-    // the anchor is a string the stage chose, not something this document
-    // observed. Handing it to findPendingCommentForAnchor would let a stage
-    // pick WHICH of the reviewer's queued comments the next submit REPLACES:
-    // post a click naming the ref of the queued comment that criticises this
-    // block, and the reviewer's next remark silently overwrites it instead of
-    // joining it. That is an agent deleting review feedback about its own
-    // work, through a channel whose whole design assumption is that nothing it
-    // says is trusted.
-    //
-    // Forging the ANCHOR of a new comment was always possible here and is not
-    // what changed: a stage owns its own document and can always lie about
-    // which of its elements was clicked. Destroying a comment that already
-    // exists is a different thing entirely, and is what this refuses. The cost
-    // is that a genuine second click on the same stage element queues a second
-    // comment rather than reopening the first -- the previous behaviour, and
-    // recoverable (the delete control), which is the direction to
-    // fail in. Passing no editing target also CLEARS any stale
-    // data-editing-id left on the form by an earlier, trusted gesture, so a
-    // stage message can never inherit one either.
-    openCommentForm(blockId, 'dom', anchor.ref, hint, '', null, time);
+    // No one pressed a mock that is out of sight, and a sent round's takes no comment.
+    var field = document.querySelector('form#comment-form-' + blockId + ' input[type=text]');
+    if (!field || field.disabled || !commentBox.sees(section)) return;
+    var part = readStagePart(data, section, blockId);
+    if (!part) return;
+    var anchor = anchorOf(part);
+    // Any number of comments may stand on the whole mock.
+    if (!part.whole && isSentAnchor(blockId, anchor, part.part)) return;
+    // The mock's own script can say a click at any moment, so one may only open an empty box: a box
+    // that holds something stays as it is (openCommentForm), a second click on a part queues a
+    // second comment, since a stage that chose the queued one to change could write over it, and
+    // while a field of this page has the focus it stays there. A press gives its frame the focus
+    // (src/render.mjs's onPress), so one said by a frame without it closes no other block's box.
+    var on = document.activeElement, writing = !!on && !!on.closest && !!on.closest('textarea, input, select');
+    openCommentForm(blockId, anchor, null, { place: part, still: on !== frame, focus: !writing && !part.typing });
   }
 
   // --- stage height: fit, fold, open (ADR.md entry 119) ---------------------
@@ -2365,8 +2723,7 @@
    * edge with none. Each box is measured where it stands, never a copied
    * height: the sticky send bar.
    * One the page is not showing has no box and does not count (a sent round and an archive
-   * hide it). Not counted: the Notice, which floats over
-   * the bar for five seconds and goes. */
+   * hide it). */
   function boardFloor() {
     var floor = typeof window.innerHeight === 'number' ? window.innerHeight : Infinity;
     // Where a round asks, the bar stands over the page and nothing is drawn at its foot.
@@ -2499,7 +2856,8 @@
     postToStage(frame, { type: 'scrollBy', delta: delta });
   }
 
-  function handleStagePositions(data) {
+  function handleStagePositions(data, frame) {
+    if (commentBox.positions(data, frame)) return;
     // hasOwnProperty, not a bare lookup: 'requestId' is a string the stage
     // chooses, and a stage naming 'toString' (or 'constructor') would otherwise
     // walk the prototype chain, sail past the !pending guard below with a
@@ -2511,12 +2869,11 @@
     delete pendingLocates[data.requestId];
     var layer = pending.layer;
     if (layer.__cbLocateId !== data.requestId) return; // superseded by a later request
-    layer.innerHTML = '';
-    resetStackedOffset(layer);
-    pending.comments.forEach(function (c) {
+    var nodes = Array.isArray(data.nodes) ? data.nodes : [];
+    drawPins(layer, pending.comments.map(function (c, i) {
       var raw = Object.prototype.hasOwnProperty.call(data.positions, c.anchor.ref) ? data.positions[c.anchor.ref] : null;
-      placePin(layer, c, !!c.resolved, isUsablePosition(raw) ? raw : null);
-    });
+      return { c: c, at: pinSpot(nodes[i], raw) };
+    }));
   }
 
   /** A page board's stage saying where it has been scrolled to (ADR.md entry
@@ -2666,18 +3023,14 @@
    * '--space-3' of air, so the artifact's last element can always be scrolled clear of it.
    * A rail holding no form, comment or send bar draws nothing and takes nothing.
    *
-   * Re-observed on every call rather than wired once at boot: the rail's own
-   * height changes as comments are queued or the compose form opens, with no
-   * resize, scroll or round flip in the picture, so its ResizeObserver has to
-   * be re-pointed at whichever round's rail is current right now -- the same
-   * reasoning 'frame'/'head' above are re-derived fresh on every call,
-   * not cached from the first one. */
+   * The rail grows as comments are queued, with no resize, scroll or round flip, so its
+   * ResizeObserver is pointed at the current round's rail on every call. */
   var lastTopBand = 0;
   var bandRailObserver = null;
   var bandObservedRail = null;
   function railHasChrome(rail) {
     return !!(rail && rail.querySelector
-      && rail.querySelector('.comment-form.open, .comment-item, .page-send-bar'));
+      && rail.querySelector('.comment-item, .page-send-bar'));
   }
   function reportStageBand() {
     var pageBoard = document.body.classList.contains('page-board');
@@ -2697,7 +3050,8 @@
     }
     var head = document.querySelector('.board-head');
     if (head && head.getBoundingClientRect && !document.body.classList.contains('stage-scrolled')) {
-      lastTopBand = head.getBoundingClientRect().height;
+      var band = head.getBoundingClientRect().height;
+      if (band !== lastTopBand) { lastTopBand = band; placePins(frame.closest('.html-block').querySelector('.pin-layer')); }
     }
     var bottom = 0;
     var rail = document.querySelector('.round-current .page-comments');
@@ -3069,8 +3423,15 @@
     if (!box || !(box.height > 0)) return;
     var inside = Math.min(Math.max(data.top, 0), box.height);
     var edge = typeof frame.clientTop === 'number' ? frame.clientTop : 0;
-    var clear = clearOver(frame);
     var at = box.top + edge + inside;
+    var over = full.on() ? frame.closest('.fs-on') : null;
+    if (over) {
+      // Only a strip's row scrolls there; a mock standing alone scrolls in its own frame.
+      if (over.classList.contains('strip-row')) over.scrollTop += at - over.getBoundingClientRect().top - 12;
+      if (placing) pictures.placed();
+      return;
+    }
+    var clear = clearOver(frame);
     var low = typeof window.innerHeight === 'number' ? window.innerHeight - clear : Infinity;
     if (data.scrolled === true && at >= clear && at <= low) return;
     scrollBoardSo(at, clear, placing ? 'instant' : 'smooth');
@@ -3097,10 +3458,12 @@
     if (!section) return;
     var blockId = section.getAttribute('data-block-id');
     var layer = section.querySelector('.pin-layer');
+    if (/^(scroll|height|parts|opened)$/.test(data.type)) commentBox.moved(frame);
 
     // A stage announcing itself is a fresh document, with no view open yet.
     if (data.type === 'ready') { section.classList.remove('stage-modal'); handleStageReady(frame, section, blockId, layer); return; }
-    if (data.type === 'click') { handleStageClick(data, section, blockId); return; }
+    if (data.type === 'click') { handleStageClick(data, frame, section, blockId); return; }
+    if (data.type === 'around') { handleStageAround(data, frame, section, blockId); return; }
     if (data.type === 'link') {
       // A link the reviewer clicked inside the frame (ADR 113). It arrives
       // here only from a genuine stage -- origin, then 'event.source'
@@ -3115,7 +3478,7 @@
     }
     if (data.type === 'positions') {
       if (typeof data.requestId !== 'string' || !data.positions || typeof data.positions !== 'object') return;
-      handleStagePositions(data);
+      handleStagePositions(data, frame);
       return;
     }
     if (data.type === 'hover') {
@@ -3216,19 +3579,16 @@
   }
 
   function renderMermaidPins(blockId, svg, layer, section) {
-    layer.innerHTML = '';
-    resetStackedOffset(layer);
-    commentsWithPending().forEach(function (c) {
-      if (c.blockId !== blockId || !c.anchor || c.anchor.kind !== 'mermaid') return;
+    drawPins(layer, nodePinCommentsFor(blockId).map(function (c) {
       var host = mermaidHostFor(c.anchor, svg, section);
       var position = null;
       if (host && host.getBoundingClientRect && layer.getBoundingClientRect) {
         var wrapBox = layer.getBoundingClientRect();
         var hostBox = host.getBoundingClientRect();
-        position = { left: hostBox.left - wrapBox.left + hostBox.width / 2, top: hostBox.top - wrapBox.top + hostBox.height / 2 };
+        position = { left: hostBox.left - wrapBox.left, top: hostBox.top - wrapBox.top };
       }
-      placePin(layer, c, !!c.resolved, position);
-    });
+      return { c: c, at: position };
+    }));
   }
 
   // "A mermaid node can be commented on
@@ -3262,7 +3622,7 @@
     var steps = host ? buildSteps(section, host) : null;
     var domRef = (steps && steps.length) ? stepsToPath(steps) : '';
     var hint = host ? buildHint(section, host) : '';
-    openCommentForm(blockId, 'mermaid', ref, hint, domRef, findPendingCommentForAnchor(pendingComments, blockId, anchor));
+    openCommentForm(blockId, { kind: 'mermaid', ref: ref, domRef: domRef, hint: hint }, findPendingCommentForAnchor(pendingComments, blockId, anchor));
     return true;
   }
 
@@ -3329,13 +3689,10 @@
     if (isMermaidBlockWired(preEl)) return;
     markMermaidBlockWired(preEl);
     preEl.addEventListener('click', function (ev) {
-      // One gesture, toggle-gated everywhere: a diagram node is no longer a standing
-      // exception either -- with comment mode off this is a no-op, exactly like
-      // the generic page listener and the html stage above.
-      if (readonly || !commentMode) return;
+      if (readonly || !commentMode || inOption(preEl)) return;
       var target = ev.target;
       var host = target && target.closest ? target.closest(MERMAID_NODE_SELECTOR) : null;
-      if (!host) return;
+      if (!host) { openOnWhole(blockId); return; }
       var ref = parseMermaidDomId(host.getAttribute('id'));
       if (!ref) return;
       mintMermaidComment(section, blockId, host, ref);
@@ -3466,26 +3823,27 @@
       : { left: 0, top: 0, width: 0, height: 0 };
   }
 
-  /** Push lensView at the DOM: one transform on the canvas, the readout, and the
-   * per-pin counter-scale. Never re-derives a pin POSITION -- those are canvas-
-   * local and a pan/zoom does not change them, which is the whole point of the
-   * pins living inside the transform. */
+  /** Push lensView at the DOM: one transform on the canvas, the readout, and, when
+   * the zoom changed, the numbers for it. A pan moves them with the canvas, which is the
+   * whole point of the pins living inside the transform. */
   function lensApply() {
     if (!lens) return;
     lens.canvas.style.transform = 'translate(' + lensView.x + 'px, ' + lensView.y + 'px) scale(' + lensView.s + ')';
     lens.pct.textContent = Math.round(lensView.s * 100) + '%';
-    lensScalePins();
+    if (lens.pinned !== lensView.s) lensScalePins();
   }
 
   function lensScalePins() {
     if (!lens) return;
     var k = 1 / (lensView.s || 1);
+    lens.pinned = lensView.s;
     qsa('.anchor-pin', lens.layer).forEach(function (pin) {
       // translate(-50%, -50%) FIRST, then scale: the composite still lands the
       // pin's own centre exactly on (left, top) whatever k is, so a pin does not
       // creep off its node as the zoom changes.
       pin.style.transform = 'translate(-50%, -50%) scale(' + k + ')';
     });
+    placePins(lens.layer, lensView.s);
   }
 
   function lensDoFit() {
@@ -3495,6 +3853,14 @@
     // comment, src/lens.mjs): a diagram tall enough to fit BELOW the floor
     // otherwise makes the first wheel-out zoom in.
     lensView = lensFit(r.width, r.height, lens.size.w, lens.size.h, LENS_MIN_SCALE, LENS_MAX_SCALE);
+    lensApply();
+  }
+
+  /** Pans until 'node' of the drawing stands in the lens; one that does already stays. */
+  function lensShow(node) {
+    var r = lensStageRect(), b = node.getBoundingClientRect();
+    if (b.left >= r.left && b.right <= r.right && b.top >= r.top && b.bottom <= r.bottom) return;
+    lensView = { x: lensView.x + (r.left + r.right - b.left - b.right) / 2, y: lensView.y + (r.top + r.bottom - b.top - b.bottom) / 2, s: lensView.s };
     lensApply();
   }
 
@@ -3511,28 +3877,22 @@
    * and is then mirrored into the clone -- rather than scanning the clone by id,
    * which is precisely the ambiguous lookup this whole section avoids.
    * Positions are canvas-local, so they are divided back out of the live scale;
-   * placePin's resolved/lost/pending styling is untouched and still comes from
-   * the server's verdict, exactly as inline. */
+   * a number's resolved/lost/pending styling still comes from the server's
+   * verdict, exactly as inline. */
   function renderLensPins() {
     if (!lens || !lens.open) return;
-    lens.layer.innerHTML = '';
-    resetStackedOffset(lens.layer);
     var s = lensView.s || 1;
     var canvasBox = lens.canvas.getBoundingClientRect ? lens.canvas.getBoundingClientRect() : null;
-    commentsWithPending().forEach(function (c) {
-      if (c.blockId !== lens.blockId || !c.anchor || c.anchor.kind !== 'mermaid') return;
+    drawPins(lens.layer, nodePinCommentsFor(lens.blockId).map(function (c) {
       var inlineHost = mermaidHostFor(c.anchor, lens.svg, lens.section);
       var host = inlineHost ? mirrorMermaidNode(lens.svg, lens.clone, inlineHost) : null;
       var position = null;
       if (host && host.getBoundingClientRect && canvasBox) {
         var b = host.getBoundingClientRect();
-        position = {
-          left: (b.left - canvasBox.left) / s + (b.width / s) / 2,
-          top: (b.top - canvasBox.top) / s + (b.height / s) / 2,
-        };
+        position = { left: (b.left - canvasBox.left) / s, top: (b.top - canvasBox.top) / s };
       }
-      placePin(lens.layer, c, !!c.resolved, position);
-    });
+      return { c: c, at: position };
+    }), s);
     lensScalePins();
   }
 
@@ -3567,6 +3927,14 @@
     over.appendChild(l.stage);
     lensDoFit();
     renderLensPins();
+    lensStops();
+  }
+
+  /** The clone's nodes as stops of the Tab key while comment mode is on: it is made with the
+   * inline drawing's own, which are not on screen under it. */
+  function lensStops() {
+    qsa(MERMAID_NODE_SELECTOR, lens.clone).forEach(function (node) { node.removeAttribute('tabindex'); });
+    if (commentMode) setCommentStops(true);
   }
 
   /** Puts the zoom and pan over the drawn diagram of 'block', where it stands at full size, and
@@ -3621,6 +3989,7 @@
     lens.size = { w: w, h: h };
     lensApply();
     renderLensPins();
+    lensStops();
   }
 
   function lensClose() {
@@ -3661,6 +4030,7 @@
       if (!lens.open || lastPressTouch) return;
       zoomAtClient(ev.clientX, ev.clientY, 2);
       lensApply();
+      closeEmptyBox(lens.blockId);
     });
 
     // Pointer capture is taken only once a press has become a PAN, never on the
@@ -3785,6 +4155,9 @@
             zoomAtClient(ev.clientX, ev.clientY, 2);
             lensApply();
             lastTap = null;
+            // The first tap was half of this, and the click still to come is no comment either.
+            closeEmptyBox(lens.blockId);
+            lensDragMoved = true;
           } else {
             lastTap = { t: now, x: ev.clientX, y: ev.clientY };
           }
@@ -3799,9 +4172,10 @@
     // and the generic page listener carry.
     stage.addEventListener('click', function (ev) {
       if (!lens.open || readonly || !commentMode) return;
-      if (lensDragMoved) return; // that was a pan that happened to end on a node
-      var host = ev.target && ev.target.closest ? ev.target.closest(MERMAID_NODE_SELECTOR) : null;
-      if (!host || !lens.clone || !lens.section) return;
+      if (lensDragMoved && ev.detail !== 0) return; // a pan that happened to end on a node; the keyboard's has no detail
+      if (!ev.target || !ev.target.closest || ev.target.closest('.anchor-pin') || !lens.clone || !lens.section) return;
+      var host = ev.target.closest(MERMAID_NODE_SELECTOR);
+      if (!host) { openOnWhole(lens.blockId); return; }
       var ref = parseMermaidDomId(host.getAttribute('id'));
       if (!ref) return;
       // 'host' is a CLONED node. Everything downstream needs the inline one, and
@@ -3993,6 +4367,7 @@
    * document-wide regardless of 'root' on purpose, since provisional numbering
    * spans the whole board (refreshPendingCommentItems' own comment). */
   function refreshPins(root) {
+    qsa('.html-stage', root).forEach(commentBox.moved);
     refreshPendingCommentItems();
     updatePageSendControls();
     qsa('.html-stage', root).forEach(function (frame) {
@@ -4114,15 +4489,33 @@
   // all). ANCHOR_CHROME_SELECTOR below is what keeps both out of this listener's
   // reach.
   //
-  // Off by default (commentMode, declared at the top of this script): every
-  // ordinary widget handler in wireRoot below carries its own
-  // "if (commentMode) return;" guard, so turning this ON stands those handlers
-  // down and a click anchors instead of mutating an answer.
+  // Off by default (commentMode, declared at the top of this script). An answer
+  // widget works the same with it on: none of them is part of a mock or a diagram,
+  // save an option drawn as one, whose card takes the click (ANCHOR_CHROME_SELECTOR).
 
   var modeToggleBtn = document.querySelector('button#comment-mode-toggle');
 
+  function drawCommentBtn(btn) { btn.setAttribute('aria-pressed', commentMode ? 'true' : 'false'); }
+
+  /** The mock or diagram the Comment button 'btn' stands over: its own, the one in view
+   * beside a question, or the screen a strip is on. */
+  function blockOfCommentBtn(btn) {
+    if (btn.hasAttribute('data-block-id')) return btn.closest('.html-block, .mermaid-block');
+    var strip = btn.closest('.strip-block');
+    var shown = strip ? qsa('.strip-shot', strip)[stripView(strip).at] : btn.closest('.ask-question').querySelector('.ask-picture.is-shown');
+    return shown ? shown.querySelector('.html-block, .mermaid-block') : null;
+  }
+
+  /** A press on the Comment button of 'block'. The keyboard points at no part of it, so a press
+   * from there that turns the mode on opens the comment on the whole. */
+  function pressComment(byKeyboard, block) {
+    setCommentMode(!commentMode);
+    if (commentMode && byKeyboard && block) openOnWhole(block.getAttribute('data-block-id'));
+  }
+
   function setCommentMode(on) {
     commentMode = !!on && !readonly;
+    qsa('.comment-btn', document).forEach(drawCommentBtn);
     if (modeToggleBtn) {
       // The label is the static word 'Comment' (see
       // src/render.mjs's commentModeToggle) -- on/off is carried by .active
@@ -4134,6 +4527,7 @@
     if (!commentMode) clearAnchorHover();
     setCommentStops(commentMode);
     if (full) full.draw();
+    if (commentBox && !commentMode) commentBox.modeOff();
     // Every wired html stage is told the CURRENT state on every toggle, on or
     // off: a stage's own hover/click lives in a separate document that a
     // page-level 'body.comment-mode' class cannot reach into (QUIRKS.md "Two
@@ -4149,7 +4543,11 @@
     broadcastStageMode();
   }
 
-  /** The nodes of the page's own diagrams; a stage keeps its own stops (src/render.mjs). */
+  /** Whether 'el' is in an option drawn as a mock or a diagram, whose card a click picks. */
+  function inOption(el) { return !!el.closest('.choice-variant'); }
+
+  /** The nodes of the page's own diagrams, an option's only at full size, where a press on one is
+   * no pick; a stage keeps its own stops (src/render.mjs). */
   var setCommentStops = (function commentStops(find) {
   var made = [];
   document.addEventListener('keydown', function (ev) {
@@ -4169,7 +4567,7 @@
 })(function () {
     var nodes = [];
     qsa('.mermaid-block svg', document).forEach(function (svg) { nodes = nodes.concat(qsa(MERMAID_NODE_SELECTOR, svg)); });
-    return nodes.filter(function (g) { return !g.classList.contains('cb-anchor-sent'); });
+    return nodes.filter(function (g) { return !g.classList.contains('cb-anchor-sent') && (!inOption(g) || !!g.closest('.lens-stage')); });
   });
 
   if (modeToggleBtn) {
@@ -4227,12 +4625,10 @@
   // content, so a click on or beside any of them mints nothing. .card-summary
   // and .card-details are the card's own line and fold, about the card rather
   // than part of the stage or diagram a comment anchors to.
-  // .context-tools is the comment button's group on a context item (ADR.md
-  // entry 110), listed for the same reason as .card-head.
   // .fold-toggle is the Show more control under a folded prose item (ADR.md
   // entry 110), listed for the same reason: it is a control this page drew, not
   // authored content, and it sits directly in the item rather than inside a
-  // '.context-tools' group that is already listed here.
+  // group that is already listed here.
   // .pull-out is the Pull-out in a stage's or diagram's corner (ADR.md entry
   // 120), a control this page drew over the frame. It sits inside '.stage-wrap'
   // today, which is listed already; it is named in its own right so a click on
@@ -4241,10 +4637,12 @@
   // the whole bar, not just its button, so a click beside the pill mints
   // nothing either. It sits in an html block, whose 'dom' anchors resolve
   // through the iframe's document, where nothing of the bar exists.
-  var ANCHOR_CHROME_SELECTOR = '.card-head, .card-summary, .card-details, .context-tools, .fold-toggle, .copy-btn, .pull-out, .comment-btn, .comment-form, .comment-target, '
+  // .choice-variant is an option drawn as a mock: a click in it picks it, so it
+  // never also comments on what it landed on.
+  var ANCHOR_CHROME_SELECTOR = '.card-head, .card-summary, .card-details, .fold-toggle, .copy-btn, .pull-out, .comment-btn, .comment-form, .comment-said, '
     + '.comment-list, .page-comments, .pin-layer, .anchor-pin, .mode-toggle, .compare-label, .variant-label, .round-label, '
     + 'pre.mermaid, .html-stage, .stage-wrap'
-    + ', .stage-fold';
+    + ', .stage-fold, .choice-variant';
 
   function isAnchorChrome(el) {
     return !!(el.closest && el.closest(ANCHOR_CHROME_SELECTOR));
@@ -4328,86 +4726,8 @@
     var anchor = { kind: 'dom', ref: stepsToPath(steps) };
     if (isSentAnchor(blockId, anchor)) { clearAnchorHover(); return; }
     clearAnchorHover();
-    openCommentForm(blockId, 'dom', anchor.ref, buildHint(root, el), '', findPendingCommentForAnchor(pendingComments, blockId, anchor));
+    openCommentForm(blockId, { kind: 'dom', ref: anchor.ref, hint: buildHint(root, el) }, findPendingCommentForAnchor(pendingComments, blockId, anchor));
   });
-
-  // --- the Notice: raised by a blocked gesture, never by the mode turning on --
-  //
-  // Comment mode's own cues -- the toggle, the pointer cursor, the hover
-  // outline -- attach only to blocks that can take a comment; an option card,
-  // a rank row and the Defer button get none of them, so the gesture a
-  // reviewer actually tries (picking an answer, reordering a rank list,
-  // deferring a question) is silently swallowed by exactly the guards above
-  // and below, and reads as broken. This is the fix: a single transient
-  // message, minted by the blocked gesture itself, gone on its own after 5s
-  // if nobody dismisses it first (ADR.md entry 96 has the full account of
-  // what that rules out). One Notice, whichever gesture raised it -- the
-  // wording never names the gesture, only the state that blocked it.
-
-  var NOTICE_LOCKED_TEXT = 'Comment mode is on, answers locked.';
-  var NOTICE_LOCKED_MS = 5000;
-  var lockedNoticeTimer = null;
-
-  // Built once, eagerly, right here at hydrate -- present in the document
-  // (empty, 'visibility: hidden', which excludes it from the accessibility
-  // tree exactly as if it were absent) long before any click could ever
-  // populate it. role="alert" content set in the SAME tick as the element's
-  // OWN insertion is the classic case a screen reader skips on a first
-  // appearance -- a live region a screen reader already knows about, whose
-  // content and visibility change LATER, is the one shape every appearance
-  // shares, first included, so there is exactly one announcement pattern to
-  // reason about rather than a special-cased first time.
-  var lockedNoticeEl = document.createElement('div');
-  lockedNoticeEl.className = 'notice';
-  lockedNoticeEl.setAttribute('role', 'alert');
-  var lockedNoticeMsgEl = document.createElement('span');
-  lockedNoticeMsgEl.className = 'notice-msg';
-  lockedNoticeEl.appendChild(lockedNoticeMsgEl);
-  var lockedNoticeX = document.createElement('button');
-  lockedNoticeX.type = 'button';
-  lockedNoticeX.className = 'notice-x';
-  lockedNoticeX.setAttribute('aria-label', 'Dismiss');
-  lockedNoticeX.textContent = '×';
-  // The x is the only control here -- deliberately no second way to turn
-  // commenting off from a message that is gone in 5s either way.
-  lockedNoticeX.addEventListener('click', dismissLockedNotice);
-  lockedNoticeEl.appendChild(lockedNoticeX);
-  var lockedNoticeBarEl = document.createElement('span');
-  lockedNoticeBarEl.className = 'notice-bar';
-  lockedNoticeEl.appendChild(lockedNoticeBarEl);
-  (document.querySelector('.send-bar') || document.body).appendChild(lockedNoticeEl);
-
-  function dismissLockedNotice() {
-    if (lockedNoticeTimer) { clearTimeout(lockedNoticeTimer); lockedNoticeTimer = null; }
-    lockedNoticeEl.classList.remove('visible');
-  }
-
-  /** Show the one Notice this page ever has. A second blocked click while it
-   * is already up must reset its 5s and mint nothing new -- exactly what
-   * re-running this against an already-'.visible' element does: the timer
-   * restarts, nothing is rebuilt or re-announced. */
-  function raiseLockedNotice() {
-    var wasUp = lockedNoticeEl.classList.contains('visible');
-    if (!wasUp) {
-      // A screen reader announces role="alert" off a genuine content change
-      // to an already-known live region -- setting the text (even to the
-      // same string) on every fresh appearance is what makes a LATER
-      // blocked click, long after an earlier Notice faded, get announced
-      // too, not just the very first one on the page.
-      lockedNoticeMsgEl.textContent = NOTICE_LOCKED_TEXT;
-      lockedNoticeEl.classList.add('visible');
-    }
-    // The accent bar counts ITS OWN 5s down, restarted every time the
-    // dismiss timer is (QUIRKS.md doesn't cover this one: forcing a reflow
-    // between clearing and re-adding the class is the ordinary way to
-    // replay a CSS animation, and reading a layout property the DOM
-    // stand-in doesn't model is a harmless no-op there).
-    lockedNoticeBarEl.classList.remove('notice-bar-run');
-    void lockedNoticeBarEl.offsetWidth;
-    lockedNoticeBarEl.classList.add('notice-bar-run');
-    if (lockedNoticeTimer) clearTimeout(lockedNoticeTimer);
-    lockedNoticeTimer = setTimeout(dismissLockedNotice, NOTICE_LOCKED_MS);
-  }
 
   /** Select 'card''s option, deselecting every sibling under the same question.
    * 'aria-disabled' is this div's equivalent of a real <button>'s 'disabled'
@@ -4424,13 +4744,7 @@
    * invisible from a page-scoped listener, and the failure is silent"). There is
    * still exactly ONE path that records a variant pick. */
   function selectVariant(card) {
-    if (readonly || commentMode || card.getAttribute('aria-disabled') === 'true') {
-      // Only comment mode earns the Notice -- an aria-disabled card (a
-      // historical round's own option) is inert for an unrelated reason, and
-      // telling the reviewer "commenting is on" there would misname why.
-      if (commentMode && !readonly && card.getAttribute('aria-disabled') !== 'true') raiseLockedNotice();
-      return;
-    }
+    if (readonly || card.getAttribute('aria-disabled') === 'true') return;
     var qid = card.getAttribute('data-question-id');
     var choice = card.getAttribute('data-choice');
     selections[qid] = choice;
@@ -4442,14 +4756,9 @@
     reportActivity(card);
   }
 
-  /** Picks the option 'btn' stands for, on its own press or full size's. Comment mode's
-   * click-to-anchor listener owns a click made while it is on, and the Notice says why
-   * nothing was picked. */
+  /** Picks the option 'btn' stands for, on its own press or full size's. */
   function selectSingle(btn) {
-    if (readonly || commentMode) {
-      if (commentMode && !readonly) raiseLockedNotice();
-      return;
-    }
+    if (readonly) return;
     var qid = btn.getAttribute('data-question-id');
     var choice = btn.getAttribute('data-choice');
     selections[qid] = choice;
@@ -4463,10 +4772,7 @@
 
   /** The same for an option of a question that takes several: picks it, or takes it back. */
   function toggleMulti(btn) {
-    if (readonly || commentMode) {
-      if (commentMode && !readonly) raiseLockedNotice();
-      return;
-    }
+    if (readonly) return;
     var qid = btn.getAttribute('data-question-id');
     var choice = btn.getAttribute('data-choice');
     var arr = Array.isArray(selections[qid]) ? selections[qid].slice() : [];
@@ -5080,6 +5386,352 @@
     holdPlace: holdPlace,
   });
 
+  // The comment box (src/comment-box.mjs).
+  var commentBox = (function commentBoxClient(page) {
+  var WIDTH = 330, NARROW = 720, LEAST = 240, EDGE = 8, LIP = 5;
+  var boxes = [], asks = 0, running = false;
+
+  function idOf(form) { return form.getAttribute('data-block-id'); }
+  function fieldOf(form) { return form.querySelector('input[type=text]') || form.querySelector('.comment-close'); }
+  function holds(b) { return !b.said && page.holds(b.form); }
+  function boxOf(form) { return boxes.filter(function (b) { return b.form === form; })[0] || null; }
+  function holdsFocus(form) { var on = document.activeElement; return !!on && !!on.closest && on.closest('.comment-form, .comment-said') === form; }
+
+  function rectOf(el) { return el.getBoundingClientRect(); }
+  function cut(a, b) {
+    return { left: Math.max(a.left, b.left), top: Math.max(a.top, b.top), right: Math.min(a.right, b.right), bottom: Math.min(a.bottom, b.bottom) };
+  }
+  function isEmpty(r) { return r.right - r.left < 1 || r.bottom - r.top < 1; }
+
+  function groundOf(section) {
+    return { section: section, wrap: section && section.querySelector('.stage-wrap'), frame: section && section.querySelector('.html-stage') };
+  }
+  /** The block a form stands in, read each time: a box is opened in markup an update brings, whose
+   * block and frame may give way to those already on the page. */
+  function ground(form) { return groundOf(form.parentElement && form.parentElement.closest('[data-block-id]')); }
+
+  /** A block's mock: its frame's own viewport, or the box a diagram is drawn in. */
+  function mockOf(on) {
+    if (!on.frame) return rectOf(on.wrap || on.section);
+    var r = rectOf(on.frame), x = r.left + on.frame.clientLeft, y = r.top + on.frame.clientTop;
+    return { left: x, top: y, right: x + on.frame.clientWidth, bottom: y + on.frame.clientHeight };
+  }
+
+  /** Where the part stands in the window, null for the whole mock and for one that is gone. */
+  function partOf(b, on, mock) {
+    if (b.at.kind === 'block' || b.at.kind === 'lost') return null;
+    if (!on.frame) {
+      var el = page.element(on.section, b.at);
+      return el ? rectOf(el) : null;
+    }
+    if (!b.box) return null;
+    var i = b.inset || { x: 0, y: 0, width: 1, height: 1 };
+    var left = mock.left + b.box.left + i.x * b.box.width, top = mock.top + b.box.top + i.y * b.box.height;
+    return { left: left, top: top, right: left + i.width * b.box.width, bottom: top + i.height * b.box.height };
+  }
+
+  /** The window, less a phone's keyboard. Zoomed by the fingers, Safari's `innerHeight` is what the
+   * zoom shows and a rect is still the page's own, so the root says how tall that is, or
+   * Chrome's `innerHeight` where its address bar is away. */
+  function windowNow() {
+    var v = window.visualViewport;
+    if (v && Math.abs(v.scale - 1) < 0.01) return { left: 0, top: v.offsetTop, right: document.documentElement.clientWidth, bottom: v.offsetTop + v.height };
+    return { left: 0, top: 0, right: document.documentElement.clientWidth, bottom: Math.max(document.documentElement.clientHeight, window.innerHeight) };
+  }
+
+  /** What of the mock shows: less what the boxes around it cut off and what lies over the top. */
+  function seenOf(on, mock, win, clear) {
+    var seen = cut(mock, { left: win.left, top: Math.max(win.top, clear), right: win.right, bottom: win.bottom });
+    for (var el = (on.wrap || on.section).parentElement; el && el !== document.body; el = el.parentElement) {
+      var style = window.getComputedStyle(el);
+      if (style.overflowX !== 'visible' || style.overflowY !== 'visible') seen = cut(seen, rectOf(el));
+      if (style.position === 'fixed') break;
+    }
+    return seen;
+  }
+
+  /** The bar that floats over the foot of the window, which the box leaves clear where it can. */
+  function footOf(b, win) {
+    var foot = win.bottom;
+    if (document.body.classList.contains('full-size')) return foot;
+    [].forEach.call(document.querySelectorAll('.send-bar, .page-comments'), function (bar) {
+      var r = bar.contains(b.form) || bar.classList.contains('send-bar') ? rectOf(bar) : null;
+      if (r && !isEmpty(r) && r.top < foot && r.bottom > win.bottom - 40) foot = r.top;
+    });
+    return foot;
+  }
+
+  function set(el, name, value) { if (el.style[name] !== value) el.style[name] = value; }
+
+  function drawMark(b, wrap, mock, part) {
+    if (!wrap) return;
+    if (!b.marks) {
+      b.marks = document.createElement('div');
+      b.marks.className = 'comment-marks';
+      b.marks.appendChild(document.createElement('div')).className = 'comment-part';
+    }
+    if (b.marks.parentElement !== wrap) wrap.appendChild(b.marks);
+    var over = rectOf(wrap), mark = b.marks.firstElementChild;
+    set(b.marks, 'left', mock.left - over.left + 'px');
+    set(b.marks, 'top', mock.top - over.top + 'px');
+    set(b.marks, 'width', mock.right - mock.left + 'px');
+    set(b.marks, 'height', mock.bottom - mock.top + 'px');
+    var whole = b.at.kind === 'block', p = whole ? mock : part;
+    set(mark, 'display', p ? '' : 'none');
+    if (!p) return;
+    // Its line stands clear of the part, and at the mock's own edge where the part does.
+    var left = p.left >= mock.left ? Math.max(mock.left, p.left - LIP) : p.left - LIP;
+    var top = p.top >= mock.top ? Math.max(mock.top, p.top - LIP) : p.top - LIP;
+    var right = p.right <= mock.right ? Math.min(mock.right, p.right + LIP) : p.right + LIP;
+    var bottom = p.bottom <= mock.bottom ? Math.min(mock.bottom, p.bottom + LIP) : p.bottom + LIP;
+    set(mark, 'left', left - mock.left + 'px');
+    set(mark, 'top', top - mock.top + 'px');
+    set(mark, 'width', right - left + 'px');
+    set(mark, 'height', bottom - top + 'px');
+  }
+
+  function place(b) {
+    var form = b.form;
+    if (typeof window.innerHeight !== 'number' || !form.getClientRects || !form.isConnected) return;
+    if (form.showPopover) {
+      if (!form.hasAttribute('popover')) form.setAttribute('popover', 'manual');
+      if (!form.matches(':popover-open')) form.showPopover();
+    }
+    if (b.marks) set(b.marks, 'display', form.getClientRects().length ? '' : 'none');
+    if (!form.getClientRects().length) return;
+    var on = ground(form), win = windowNow(), mock = mockOf(on), clear = page.clear(on.wrap || on.section);
+    var part = partOf(b, on, mock), seen = seenOf(on, mock, win, clear);
+    drawMark(b, on.wrap, mock, part);
+    b.away = isEmpty(seen);
+    form.classList.toggle('is-away', b.away);
+    if (b.away) return;
+    var wide = seen.right - seen.left - 2 * EDGE, most = win.right - win.left - 2 * EDGE;
+    set(form, 'width', Math.min(most, Math.max(LEAST, win.right - win.left < NARROW ? wide : Math.min(WIDTH, wide))) + 'px');
+    var size = form.getBoundingClientRect();
+    var room = { left: win.left + EDGE, top: Math.max(win.top, clear) + EDGE, right: win.right - EDGE, bottom: win.bottom - EDGE };
+    var foot = footOf(b, win) - EDGE;
+    if (foot - room.top >= size.height) room.bottom = Math.min(room.bottom, foot);
+    if (room.bottom - room.top < size.height) room.top = win.top + EDGE;
+    // Where a part stands is the mock's own word, so where the box fits in the mock it stays there,
+    // off the page's controls over and under it, unless it would lie on the part, one that is no
+    // more than half of what is seen.
+    var inMock = { left: room.left, top: Math.max(room.top, seen.top), right: room.right, bottom: Math.min(room.bottom, seen.bottom) };
+    if (!on.frame || inMock.bottom - inMock.top < size.height) inMock = room;
+    function beside(what, within, limits) { return page.place(what, within, { width: size.width, height: size.height }, limits); }
+    function covers(at, what) { return !isEmpty(cut(what, { left: at.left, top: at.top, right: at.left + size.width, bottom: at.top + size.height })); }
+    var to = beside(part, seen, inMock), focused = document.activeElement;
+    if (part && covers(to, cut(part, seen)) && 2 * (part.bottom - part.top) <= seen.bottom - seen.top) to = beside(part, seen, room);
+    // The Tab key never goes to something left under it: it stands beside that, where there is room.
+    if (focused && focused !== document.body && focused.tagName !== 'IFRAME' && !form.contains(focused) && focused.matches(':focus-visible')) {
+      var held = rectOf(focused), aside = covers(to, held) ? beside(held, room, room) : to;
+      if (!covers(aside, held)) to = aside;
+    }
+    set(form, 'left', to.left + 'px');
+    set(form, 'top', to.top + 'px');
+  }
+
+  // Read each frame while one is open: the page, a strip, a mock's own box and a diagram's zoom
+  // all move the part, and no one event tells of them all.
+  function follow() {
+    if (running || typeof requestAnimationFrame !== 'function') return;
+    running = true;
+    requestAnimationFrame(function step() {
+      boxes.slice().forEach(function (b) { if (b.form.isConnected) place(b); else forget(b); });
+      running = boxes.length > 0;
+      if (running) requestAnimationFrame(step);
+    });
+  }
+
+  function locate(b) {
+    var frame = ground(b.form).frame;
+    if (!frame || b.at.kind !== 'dom' || !page.wired(frame)) return;
+    page.post(frame, { type: 'locate', requestId: b.ask, refs: [b.at.ref], nodes: b.onNode ? [{ ref: b.at.ref, text: b.onNode.node }] : [] });
+  }
+
+  function takeBack(b) {
+    var frame = ground(b.form).frame;
+    if (frame) page.around(frame, null);
+  }
+
+  function aim(b, at, where) {
+    b.at = at;
+    b.box = where && where.box || null;
+    b.inset = where && where.inset || null;
+    b.onNode = page.node(idOf(b.form), at);
+    b.ask = 'box' + (++asks);
+    takeBack(b);
+    if (!b.said) page.write(b.form, at, at.kind !== 'block' || b.first.kind !== 'block');
+    locate(b);
+    place(b);
+  }
+
+  function open(form, at, opts) {
+    var on = document.activeElement;
+    // Of the same block: this form's own, or that of the form an update puts this one in place of.
+    var before = boxes.filter(function (b) { return !b.said && !opts.said && idOf(b.form) === idOf(form); })[0];
+    var from = before && holdsFocus(before.form) ? before.from : on === document.body ? null : on;
+    boxes.slice().forEach(function (b) {
+      if (b === before || b.form === form) forget(b);
+      else if (!opts.still && !holds(b)) shut(b.form, true);
+    });
+    var b = { form: form, first: opts.first || at, marks: null, away: false, said: !!opts.said, from: from };
+    boxes.push(b);
+    form.classList.add('open');
+    aim(b, at, opts.place);
+    follow();
+    var field = fieldOf(form);
+    if (opts.focus !== false && field) field.focus({ preventScroll: true });
+  }
+
+  function forget(b) {
+    boxes = boxes.filter(function (other) { return other !== b; });
+    if (b.marks) b.marks.replaceWith();
+    takeBack(b);
+  }
+
+  function shut(form, quiet) {
+    var b = boxOf(form), back = !quiet && holdsFocus(form);
+    if (b) forget(b);
+    if (b && b.said) form.replaceWith();
+    else {
+      form.classList.remove('open');
+      form.classList.remove('is-away');
+      form.removeAttribute('data-editing-id');
+      if (form.hasAttribute('popover')) form.removeAttribute('popover');
+      page.keep(form);
+    }
+    if (!back) return;
+    var to = b && b.from && (b.from.isConnected !== false ? b.from : page.again(b.from));
+    if (to && to.focus) to.focus({ preventScroll: true });
+    else if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  }
+
+  function cancel(form) {
+    // Shut first: an emptied form is kept as a draft of nothing only while it is open.
+    shut(form);
+    page.drop(form);
+  }
+
+  function bigger(form) {
+    var b = boxOf(form), at = b && b.at;
+    if (!b) return;
+    var frame = ground(form).frame, graph = b.onNode && b.onNode.graph;
+    function to(next, where) { aim(b, next, where); page.keep(form); }
+    if (at.kind === 'block') { if (b.first.kind !== 'block') to(b.first); return; }
+    if (graph && !page.sent(idOf(form), graph)) { to(page.anchor(Object.assign({}, graph, { sha: at.sha })), { box: b.box }); return; }
+    if (!frame || at.kind !== 'dom') { to({ kind: 'block' }); return; }
+    ask(at.ref);
+    function ask(ref) {
+      page.around(frame, ref, function (part) {
+        if (!part.whole && page.sent(idOf(form), part)) ask(part.ref);
+        else to(page.anchor(part), part);
+      });
+    }
+  }
+
+  function shows(el) {
+    if (el.checkVisibility) return el.checkVisibility({ visibilityProperty: true });
+    return !document.body.classList.contains('full-size') || !!el.closest('.fs-on');
+  }
+
+  return {
+    open: open, shut: shut, cancel: cancel,
+    about: function (form) {
+      var b = boxOf(form);
+      return b && { at: b.at, first: b.first !== b.at ? b.first : undefined };
+    },
+    sees: function (section) {
+      var on = groundOf(section), el = on.wrap || section;
+      return shows(el) && (typeof window.innerHeight !== 'number' || !isEmpty(seenOf(on, mockOf(on), windowNow(), page.clear(el))));
+    },
+    escape: function () {
+      var shown = boxes.filter(function (b) { return shows(b.form); });
+      var b = shown.filter(function (o) { return holdsFocus(o.form); })[0] || shown[shown.length - 1];
+      if (!b) return false;
+      if (!holds(b)) shut(b.form);
+      return true;
+    },
+    modeOff: function () { boxes.slice().forEach(function (b) { if (!holds(b)) shut(b.form); }); },
+    moved: function (frame) { boxes.forEach(function (b) { if (ground(b.form).frame === frame) locate(b); }); },
+    positions: function (data, frame) {
+      var b = boxes.filter(function (o) { return o.ask === data.requestId && ground(o.form).frame === frame; })[0];
+      if (!b) return false;
+      b.box = page.usable(Object.prototype.hasOwnProperty.call(data.positions, b.at.ref) ? data.positions[b.at.ref] : null);
+      var node = b.onNode && Array.isArray(data.nodes) ? page.usable(data.nodes[0]) : null;
+      if (node) b.inset = page.inset(b.box, node);
+      place(b);
+      return true;
+    },
+    raise: function () {
+      boxes.forEach(function (b) {
+        if (!b.form.hidePopover || !b.form.isConnected || !b.form.matches(':popover-open')) return;
+        var on = holdsFocus(b.form) ? document.activeElement : null;
+        b.form.hidePopover();
+        place(b);
+        if (on) on.focus({ preventScroll: true });
+      });
+    },
+    wire: function (form) {
+      var step = form.querySelector('.comment-bigger'), no = form.querySelector('.comment-cancel');
+      // A press on it leaves the focus in the field, and a phone's keyboard up.
+      step.addEventListener('mousedown', function (ev) { ev.preventDefault(); });
+      step.addEventListener('click', function () { bigger(form); });
+      no.addEventListener('click', function () { cancel(form); });
+      // Reached by Tab or typed in while its mock is out of view, it comes back with the mock.
+      function back() {
+        var b = boxOf(form), on = ground(form);
+        if (b && b.away) (on.wrap || on.section).scrollIntoView({ block: 'nearest', behavior: 'instant' });
+      }
+      form.addEventListener('focusin', back);
+      form.addEventListener('input', back);
+    },
+  };
+})({
+    place: function placeBox(part, seen, size, room) {
+  var GAP = 10, EDGE = 8, ASIDE = 14, FAR = 260;
+  function within(v, low, high) { return Math.max(low, Math.min(v, high)); }
+  var minX = Math.max(room.left, Math.min(seen.left + EDGE, room.right - size.width));
+  var maxX = Math.max(minX, Math.min(seen.right - EDGE, room.right) - size.width);
+  var minY = room.top, maxY = Math.max(minY, room.bottom - size.height);
+  function at(left, top) { return { left: Math.round(within(left, minX, maxX)), top: Math.round(within(top, minY, maxY)) }; }
+  var inside = at(maxX, Math.min(seen.bottom, room.bottom) - size.height - GAP);
+  if (!part && seen.bottom - seen.top >= size.height + 2 * GAP) return inside;
+  var p = part || seen;
+  var v = { left: Math.max(p.left, seen.left), top: Math.max(p.top, seen.top), right: Math.min(p.right, seen.right), bottom: Math.min(p.bottom, seen.bottom) };
+  var left = v.left + Math.max(0, Math.min(v.right - v.left, FAR)) + ASIDE;
+  if (v.right < v.left || v.bottom < v.top) {
+    return at(left, p.bottom < seen.top ? seen.top : p.top > seen.bottom ? seen.bottom - size.height : p.top);
+  }
+  if (v.bottom + GAP <= maxY) return at(left, v.bottom + GAP);
+  if (v.top - GAP - size.height >= minY) return at(left, v.top - GAP - size.height);
+  if (v.right + GAP <= maxX) return at(v.right + GAP, v.top);
+  if (v.left - GAP - size.width >= minX) return at(v.left - GAP - size.width, v.top);
+  return inside;
+},
+    write: aimCommentForm,
+    keep: keepCommentForm,
+    holds: holdsComment,
+    drop: dropComment,
+    element: partOnPage,
+    around: askAround,
+    anchor: anchorOf,
+    node: onNode,
+    sent: function (blockId, part) { return isSentAnchor(blockId, { kind: 'dom', ref: part.ref, hint: part.hint }, part.part); },
+    post: postToStage,
+    wired: isWiredStage,
+    usable: usableBox,
+    inset: insetIn,
+    // A comment's entry in the list is drawn anew with every change to the queue.
+    again: function (el) {
+      var item = el.closest('.comment-item'), id = item && item.getAttribute('data-pending-id');
+      return id && document.querySelector('.comment-item[data-pending-id="' + id + '"] .comment-anchor');
+    },
+    clear: function (el) {
+      var over = full.on() && el.closest('.fs-on');
+      return over ? over.getBoundingClientRect().top : clearOver(el);
+    },
+  });
+
   // Full size (src/full-size.mjs): a question's pictures, a strip's screens or a picture
   // standing alone over the window.
   var full = (function fullSizeClient(page) {
@@ -5197,7 +5849,7 @@
     var before = isStrip(host) && el.querySelector('.strip-before');
     act('before').hidden = !before;
     if (before) act('before').setAttribute('aria-expanded', before.open ? 'true' : 'false');
-    act('comment').hidden = !page.comments.can();
+    act('comment').hidden = !block || !page.comments.can();
     act('comment').setAttribute('aria-pressed', page.comments.on() ? 'true' : 'false');
     act('download').hidden = !block || !page.download;
     var option = page.option(el), pick = act('pick');
@@ -5205,8 +5857,6 @@
     if (!pick.hidden) {
       var picked = option.classList.contains('selected');
       pick.querySelector('span').textContent = (!picked ? 'Pick ' : option.classList.contains('choice-multi') ? 'Unpick ' : 'Picked ') + option.getAttribute('data-choice');
-      pick.disabled = page.comments.on();
-      pick.title = pick.disabled ? 'Comment mode is on, answers locked' : '';
     }
     var said = (at + 1) + ' of ' + pictures.length + ': ' + pictures[at].name;
     if (bars.querySelector('.fs-said').textContent !== said) bars.querySelector('.fs-said').textContent = said;
@@ -5341,7 +5991,7 @@
 
   function press(key) {
     var host = hostNow(), count = picturesOf(host).length;
-    if (key === 'Escape') { leave(); return true; }
+    if (key === 'Escape') { if (!page.escape()) leave(); return true; }
     if (key === 'ArrowLeft' || key === 'ArrowRight') {
       see((atOf(host) + (key === 'ArrowLeft' ? count - 1 : 1)) % count);
       focusPicture();
@@ -5363,7 +6013,7 @@
     else if (name === 'back') { leave(); return; }
     else if (name === 'pick' && Date.now() < st.pickFrom) return;
     else if (name === 'pick') { page.pick(page.option(el)); leave(); return; }
-    else if (name === 'comment') page.comments.set(!page.comments.on());
+    else if (name === 'comment') page.comments.press(ev.detail === 0, drawnIn(el));
     else if (name === 'download') { if (page.download) page.download(button, drawnIn(el)); return; }
     else if (name === 'before') {
       var before = el.querySelector('.strip-before'), body = bodyOf(host);
@@ -5424,6 +6074,7 @@
     round: function () { return currentRound; },
     block: function (id) { return drawnBlock(id, roundSectionEl(currentRound)); },
     blocked: function () { return show.on(); },
+    escape: function () { return commentBox.escape(); },
     see: function (question, picture) { askPage.see(question, picture); },
     strip: {
       at: function (el) { return stripView(el).at; },
@@ -5439,7 +6090,7 @@
         return !readonly && !cls.contains('sent-page') && !cls.contains('round-uncommentable');
       },
       on: function () { return commentMode; },
-      set: setCommentMode,
+      press: pressComment,
     },
     option: optionOfPicture,
     pick: function (btn) { if (btn.classList.contains('choice-variant')) selectVariant(btn); else if (btn.classList.contains('choice-multi')) toggleMulti(btn); else selectSingle(btn); },
@@ -5449,6 +6100,7 @@
       lensDownload(btn, block, diagram || block.querySelector('.stage-wrap'), diagram ? 'diagram' : 'mock', block.getAttribute('data-block-id'));
     },
     placed: function (host) {
+      commentBox.raise();
       fillHeldStages();
       groundStripBars();
       qsa('.html-stage', host).forEach(tellStageFit);
@@ -5519,7 +6171,7 @@
       // keeps its own meaning -- selecting the variant is this card's own
       // affordance, not a replacement for the content's.
       if (ev.target !== card && ev.target.closest
-        && ev.target.closest('button, textarea, input, a, summary, .comment-form, .comment-item')) return;
+        && ev.target.closest('button, textarea, input, a, summary, .comment-form, .comment-said, .comment-item')) return;
       selectVariant(card);
     });
     card.addEventListener('keydown', function (ev) {
@@ -5622,11 +6274,7 @@
     else selections[qid] = rankOrder(list);
     var dragging = null;
     list.addEventListener('dragstart', function (ev) {
-      if (readonly || commentMode || ev.target.tagName !== 'LI') {
-        // Same guard, same Notice -- see the .choice-single wiring above.
-        if (commentMode && !readonly && ev.target.tagName === 'LI') raiseLockedNotice();
-        return;
-      }
+      if (readonly || ev.target.tagName !== 'LI') return;
       dragging = ev.target;
       dragging.classList.add('dragging');
     });
@@ -5638,11 +6286,7 @@
     });
     qsa('.rank-move', list).forEach(function (btn) {
       btn.addEventListener('click', function () {
-        // Same guard, same Notice -- see the .choice-single wiring above.
-        if (readonly || commentMode) {
-          if (commentMode && !readonly) raiseLockedNotice();
-          return;
-        }
+        if (readonly) return;
         moveRankRow(list, btn.closest('li'), btn.getAttribute('data-move'));
       });
     });
@@ -5684,11 +6328,7 @@
     // Send reported it deferred anyway.
     btn.classList.toggle('active', !!deferred[qid]);
     btn.addEventListener('click', function () {
-      // Same guard, same Notice -- see the .choice-single wiring above.
-      if (readonly || commentMode) {
-        if (commentMode && !readonly) raiseLockedNotice();
-        return;
-      }
+      if (readonly) return;
       deferred[qid] = !deferred[qid];
       btn.classList.toggle('active', !!deferred[qid]);
       drafts.keep('defer', qid, deferred[qid]);
@@ -5697,24 +6337,10 @@
     });
   });
 
-  // A block-level comment and an element-level click inside an html stage or a
-  // mermaid diagram both target the one shared comment-form for their block, via
-  // openCommentForm (declared above wireRoot, alongside the other anchor helpers
-  // it is shared with).
-
-  // src/render.mjs's commentButton emits exactly one shape now: the whole-block
-  // "Add comment" affordance, on the two kinds ADR.md entry 28 leaves commentable.
-  // The inline 'md' variant (a button injected after a markdown heading or list
-  // item) went with the anchor kind behind it, and with it the editing/sent rules
-  // added for that one button -- a whole-block comment is
-  // deliberately additive, never an edit, since this codebase's own design lets
-  // several separate remarks share one block anchor (removePendingComment's
-  // comment, src/anchor.mjs, is keyed by entry id precisely for that).
   qsa('.comment-btn', root).forEach(function (btn) {
-    var blockId = btn.getAttribute('data-block-id');
-    btn.addEventListener('click', function () {
-      if (readonly) return;
-      openCommentForm(blockId, 'block', '', '', '', null);
+    drawCommentBtn(btn);
+    btn.addEventListener('click', function (ev) {
+      if (!readonly) pressComment(ev.detail === 0, blockOfCommentBtn(btn));
     });
   });
 
@@ -5724,90 +6350,19 @@
     if (draft && field && !field.disabled) {
       var queued = pendingComments.some(function (c) { return c.id === draft.editing; });
       field.value = draft.text;
-      aimCommentForm(form, qsa('.comment-target', root).find(function (el) {
-        return el.id === 'comment-target-' + form.getAttribute('data-block-id');
-      }), Object.assign({}, draft, { editing: queued ? draft.editing : null }));
+      setEditing(form, queued ? draft.editing : null);
+      commentBox.open(form, anchorOf(draft), { first: draft.first && anchorOf(draft.first), still: true, focus: false });
     }
+    commentBox.wire(form);
+    form.querySelector('.comment-remove').addEventListener('click', function () {
+      if (!readonly) deleteQueued(Number(form.getAttribute('data-editing-id')));
+    });
     if (field) field.addEventListener('input', function () { if (!readonly) keepCommentForm(form); });
-    form.addEventListener('submit', function addComment(ev) {
+    form.addEventListener('submit', function (ev) {
       if (ev) ev.preventDefault();
       if (readonly) return;
-      var input = form.querySelector('input[type=text]');
-      var text = (input.value || '').trim();
-      var blockId = form.getAttribute('data-block-id');
-      if (afterImageReads('comment:' + blockId, function () { addComment(null); })) return;
-      // An image says something on its own: a comment needs words or an image.
-      if (!text && !draftImages['comment:' + blockId]) return;
-      var waiting = waitingImages['comment:' + blockId];
-      delete waitingImages['comment:' + blockId];
-      var anchorKind = form.getAttribute('data-anchor-kind') || 'block';
-      var anchorRef = form.getAttribute('data-anchor-ref') || '';
-      var anchorLabel = form.getAttribute('data-anchor-label') || '';
-      // A diagram node's anchor carries the generic domRef/hint
-      // alongside its node-id ref -- see src/anchor.mjs's "design"
-      // comment for why. Read regardless of anchorKind (harmless: only the
-      // 'mermaid' branch below uses it), same as every other attribute here.
-      var anchorDomRef = form.getAttribute('data-anchor-domref') || '';
-      var anchor = anchorKind === 'dom' ? { kind: 'dom', ref: anchorRef, hint: anchorLabel }
-        : anchorKind === 'mermaid' ? { kind: 'mermaid', ref: anchorRef, domRef: anchorDomRef, hint: anchorLabel }
-        : { kind: 'block' };
-      // A video comment's second, written by openCommentForm and present only
-      // on a 'dom' anchor minted by a click on a video.
-      var anchorTimeAttr = form.getAttribute('data-anchor-time');
-      var anchorTime = anchorTimeAttr ? videoSecond(Number(anchorTimeAttr)) : null;
-      if (anchorKind === 'dom' && anchorTime !== null) anchor.time = anchorTime;
-      // A form reopened on an anchor that
-      // already has a comment queued (openCommentForm's 'editing' argument
-      // stamped data-editing-id when it did) REPLACES that entry's anchor/text
-      // in place rather than pushing a second, independent one. Keyed by the
-      // entry's own stable id (removePendingComment's own reasoning,
-      // src/anchor.mjs), never by re-matching the anchor here -- the anchor a
-      // submit reads off the form is exactly the one the reopen already
-      // matched, and matching again would go wrong the moment two queued
-      // comments ever shared an anchor (legal for a whole-block comment).
-      var editingId = form.getAttribute('data-editing-id');
-      var editing = editingId ? pendingComments.find(function (c) { return String(c.id) === editingId; }) : null;
-      // The images on the form go with the comment, an edit's included: the form
-      // was refilled with the entry's own when it reopened (openCommentForm).
-      var images = takeDraftImages('comment:' + blockId);
-      if (editing) {
-        // A new entry, so a Send in flight with the old words does not take the new ones off the queue.
-        // A picture that has not come back was never shown in the box, so nobody took it off.
-        pendingComments = pendingComments.map(function (c) {
-          return c === editing ? Object.assign({}, c, { anchor: anchor, text: text, images: images, waiting: waiting || c.waiting, elsewhere: undefined }) : c;
-        });
-      } else {
-        pendingComments.push({ id: nextPendingId++, blockId: blockId, anchor: anchor, text: text, images: images, waiting: waiting });
-      }
-      reportActivity(form);
-      // The whole layer is re-rendered rather than one pin appended, so the
-      // provisional numbers stay consistent as more comments queue up behind this
-      // one; refreshPins rebuilds the list entries the same way, so editing in
-      // place cannot also leave a stray second entry for the same queue item.
-      refreshPins(document);
-      // Chat-style order (the Tray, CONTEXT.md): the list is meant to follow the
-      // newest entry, same as an ordinary chat input -- with the list capped at
-      // three items (src/styles.mjs), the 4th queued comment already overflows,
-      // and with no
-      // scroll the reviewer types, the input clears, and the new entry lands
-      // below the fold with nothing on screen to say so. '.comment-list-wrap'
-      // is the ONE element that actually scrolls ('overflow-y: auto') --
-      // '.comment-list' itself only grows -- and only the Tray ever has one at
-      // all (an ordinary block's own commentArea renders no wrap), so this is
-      // a no-op everywhere else. 'scrollTop = scrollHeight' is the plain
-      // no-animation floor, same idiom 'back-to-top' (elsewhere in this file)
-      // already uses for the identical reason (QUIRKS.md: 'scrollTo' can be a
-      // silent no-op the stand-in and a real browser alike would never catch
-      // through a 'try/catch').
-      var queuedList = document.querySelector('div#comment-list-' + blockId);
-      var queuedWrap = queuedList && queuedList.closest && queuedList.closest('.comment-list-wrap');
-      if (queuedWrap) queuedWrap.scrollTop = queuedWrap.scrollHeight;
-      input.value = '';
-      form.removeAttribute('data-editing-id');
-      form.classList.remove('open');
-      keepCommentForm(form);
-      var targetEl = document.querySelector('div#comment-target-' + blockId);
-      if (targetEl) targetEl.classList.remove('open');
+      var about = commentBox.about(form);
+      addComment(form, about ? about.at : { kind: 'block' });
     });
   });
 
@@ -5860,7 +6415,7 @@
   // the clip hides before they can comment on it -- which is why '.fold-toggle'
   // is listed in ANCHOR_CHROME_SELECTOR above: the control is chrome this page
   // drew, so the generic click-to-anchor gesture must mint nothing on it, the
-  // same carve-out '.card-head' and '.context-tools' get.
+  // same carve-out '.card-head' gets.
   document.addEventListener('click', function (ev) {
     var btn = ev.target && ev.target.closest && ev.target.closest('.fold-toggle');
     if (!btn) return;
@@ -6075,7 +6630,7 @@
   var STAGE_MARGIN_RESET = "<style>html,body{margin:0;padding:0}</style>";
   // Everything in a round that is a control or a pin rather than what the round
   // said. The round's chip line goes too: the file's own head names the round.
-  var EXPORT_DROP = '.round-chips, .lead-top, .round-end, .comment-btn, .comment-form, .comment-target, .pin-layer, '
+  var EXPORT_DROP = '.round-chips, .lead-top, .round-end, .comment-btn, .comment-form, .comment-said, .comment-marks, .pin-layer, '
     + '.pull-out, .stage-fold, .fold-toggle, .btn-defer, .rank-grip, .rank-moves, .question-picks, .note-head, '
     + '.paste-hint, .thumb-remove, .strip-bar, .copy-btn, .ask-tabs, .ask-foot, '
     + 'script, noscript, source, object, embed, base, meta';
@@ -6607,25 +7162,18 @@
     ev.preventDefault();
     var item = btn.closest('.comment-item');
     if (!item) return;
-    var id = Number(item.getAttribute('data-pending-id'));
+    deleteQueued(Number(item.getAttribute('data-pending-id')));
+  });
+
+  function deleteQueued(id) {
     pendingComments = removePendingComment(pendingComments, id);
     refreshPins(document);
     // A form still open, reopened on the entry just deleted
     // instead of resubmitted: close it rather than leaving stale prefilled
     // text that would otherwise queue right back as a brand-new comment.
     var openForm = document.querySelector('.comment-form[data-editing-id="' + id + '"]');
-    if (openForm) {
-      openForm.removeAttribute('data-editing-id');
-      openForm.classList.remove('open');
-      var input = openForm.querySelector('input[type=text]');
-      if (input) input.value = '';
-      var openBlockId = openForm.getAttribute('data-block-id');
-      delete waitingImages['comment:' + openBlockId];
-      setDraftImages('comment:' + openBlockId, []);
-      var openTarget = document.querySelector('div#comment-target-' + openBlockId);
-      if (openTarget) openTarget.classList.remove('open');
-    }
-  });
+    if (openForm) commentBox.cancel(openForm);
+  }
 
   // --- images pasted or dropped on a note, a text answer or a comment ------
   //
@@ -6743,10 +7291,14 @@
   function goesOut(c) { return saysSomething(c) && !c.elsewhere; }
 
   /** Queued comments as a submit carries them: an 'images' list of data: URLs,
-   * the key absent when there are none. */
+   * the key absent when there are none, and on a part of a mock 'drawn', the mock it was picked in
+   * and its drawn name, which the daemon keeps for a part the mock's script draws. */
   function wireComments(list) {
     return list.map(function (c) {
-      var out = { blockId: c.blockId, anchor: c.anchor, text: c.text };
+      var out = { blockId: c.blockId, anchor: Object.assign({}, c.anchor), text: c.text };
+      if (c.anchor.sha) out.drawn = { sha: c.anchor.sha, name: c.anchor.part || c.anchor.hint };
+      delete out.anchor.part;
+      delete out.anchor.sha;
       if (c.images && c.images.length) out.images = c.images.map(function (img) { return img.data; });
       return out;
     });
@@ -6804,6 +7356,10 @@
   var imageReads = 0;
   var afterReads = {};
   var readingImages = {};
+  // The same for pictures the browser kept, and how often each composer was emptied by Cancel:
+  // one still loading then is not wanted.
+  var comingImages = {};
+  var droppedImages = {};
   // A page round's way out held the same way, by round number: submitBoard's
   // heldWayOut for the awaited page's own two buttons. Up here because the page's
   // first repaint may send a lapsed round's kept queue (flushPendingOnExpiry).
@@ -6859,7 +7415,7 @@
     });
     if (refusal) showImageRefusal(key, refusal + KEPT_LINE); else clearImageRefusal(key);
     if (!taken.length) return;
-    var unread = [];
+    var unread = [], dropped = droppedImages[key];
     imageReads++;
     readingImages[key] = (readingImages[key] || 0) + taken.length;
     function settled() {
@@ -6876,6 +7432,7 @@
         return null;
       });
     })).then(function (imgs) {
+      if (droppedImages[key] !== dropped) return;
       setDraftImages(key, (draftImages[key] || []).concat(imgs.filter(Boolean)));
       if (unread.length) stopHeldWaysOut();
       if (unread.length) showImageRefusal(key, (refusal ? refusal + ' ' : '') + unread.join(', ') + ' could not be loaded.' + KEPT_LINE);
@@ -6929,6 +7486,9 @@
     var ids = [];
     function ask(refs) { refs.forEach(function (ref) { ids.push(ref.id); }); }
     rows.forEach(function (row) { ask(row.refs); });
+    var dropped = Object.assign({}, droppedImages);
+    rows.forEach(function (row) { comingImages[row.key] = true; });
+    function wanted(row) { return droppedImages[row.key] === dropped[row.key]; }
     comments.forEach(function (c) { ask(c.waiting || []); });
     if (!ids.length) { drafts.sweep(); return; }
     function sayLost(n) {
@@ -6940,7 +7500,7 @@
     drafts.readImages(ids).then(function (found) {
       takeFromOtherTabs(); // a comment given its pictures is written anew
       function back(refs) { return refs.map(function (ref) { return found[ref.id]; }).filter(Boolean); }
-      rows.forEach(function (row) {
+      rows.filter(wanted).forEach(function (row) {
         var here = draftImages[row.key] || [];
         var list = back(row.refs);
         // Written again only where it differs from what is kept already.
@@ -6964,9 +7524,13 @@
       sayLost(ids.filter(function (id) { return !found[id]; }).length);
       drafts.sweep();
     }, function () {
-      rows.forEach(function (row) { waitingImages[row.key] = row.refs; });
+      rows.filter(wanted).forEach(function (row) { waitingImages[row.key] = row.refs; });
       sayLost(ids.length);
-    }).then(imageReadDone, imageReadDone);
+    }).then(come, come);
+    function come() {
+      rows.forEach(function (row) { delete comingImages[row.key]; });
+      imageReadDone();
+    }
   }
 
   /** Takes on what the other tabs of this board did to the queued comments: each time the
@@ -8026,10 +8590,8 @@
     // QUIRKS.md "readonly is locked twice", applied to this gate too: hiding
     // the CONTROL (the CSS rule above) is only half the lock. A reviewer who
     // turned comment mode on before flipping here would otherwise keep
-    // commentMode true with no visible toggle left to turn it back off --
-    // every ordinary answer gesture on the arriving round would go on raising
-    // the "answers locked" Notice at them for good, which is ADR 98's own
-    // Context, reached by a flip rather than a first paint. setCommentMode(false)
+    // commentMode true with no visible control left to turn it back off, for the
+    // next round with a mock to open in. setCommentMode(false)
     // is the JS half: it turns the STATE off, not merely the control that
     // would have. Reachable from every refreshPages caller, including the SSE
     // catch-up/push paths, not only goToRound.
@@ -8244,6 +8806,8 @@
       if (tab.getAttribute('data-ask-picture') === shown.getAttribute('data-picture-key')) tab.setAttribute('aria-current', 'true');
       else tab.removeAttribute('aria-current');
     });
+    var comment = question.querySelector('.ask-tabs .comment-btn');
+    if (comment) hide(comment, !shown.hasAttribute('data-commentable'));
   }
 
   function said(stand, widget) {
@@ -8427,14 +8991,17 @@
   function place() {
     var el = now && opts.find(now.block);
     if (!el || (now.until && Date.now() > now.until)) { leave(); return; }
-    var at = graphIn(el, now.graph);
+    var node = now.node && now.node(), at = node || graphIn(el, now.graph);
     var pane = el.closest('.ask-pane');
     var told = !!now.ref && opts.tell(frameOf(el), { type: 'picture', ref: now.ref, ring: now.ring && !now.until, id: now.id });
-    if (pane && opts.ask.split()) {
+    if (opts.over(node)) {
+      // Full size holds the picture alone, and a mock in it has scrolled itself.
+    } else if (pane && opts.ask.split()) {
       opts.top();
       at.scrollIntoView({ block: 'nearest', behavior: 'instant' });
-    } else if (pane && !now.graph) opts.scrollTo(pane);
+    } else if (pane && !now.graph && !node) opts.scrollTo(pane);
     else if (!told) opts.scrollTo(at);
+    if (node) at.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
     if (!now.until && (told || !now.ref)) {
       now.until = Date.now() + SETTLE_MS;
       if (!told && now.ring && (now.graph || (!pane && !el.classList.contains('strip-block')))) opts.ring(at);
@@ -8460,10 +9027,10 @@
     return true;
   }
 
-  function reach(block, ref, ring) {
+  function reach(block, ref, node) {
     leave();
     if (!found(block)) return false;
-    now = { block: block, ref: ref, graph: 0, ring: ring, until: 0, id: ++landings };
+    now = { block: block, ref: ref, graph: 0, node: node, ring: false, until: 0, id: ++landings };
     settle();
     return true;
   }
@@ -8535,6 +9102,11 @@
       if (typeof window.scrollTo === 'function') scrollBoardSo(el.getBoundingClientRect().top, headClear(), 'instant');
     },
     ring: function (el) { ringForAMoment(el, '2px'); },
+    over: function (node) {
+      if (!full.on()) return false;
+      if (node && lens && lens.open) lensShow(node);
+      return true;
+    },
   });
 
   /** The round the page's address names, or null. */
@@ -8729,12 +9301,12 @@
         var top = frame.getBoundingClientRect().top;
         var stored = stageMarksOf(b.id);
         (frame.__cbStageParts ? frame.__cbStageParts.parts : []).forEach(function (p, i) {
-          spots.push({ name: p.name, top: top + p.top, go: function () { pictures.reach(b.id, stored.parts[i].ref, false); } });
+          spots.push({ name: p.name, top: top + p.top, go: function () { pictures.reach(b.id, stored.parts[i].ref); } });
         });
       } else if (b.kind !== 'html' && b.title) {
         var at = { name: b.title, top: el.getBoundingClientRect().top, go: function () {
           openStripRow(el, true);
-          pictures.reach(b.id, null, false);
+          pictures.reach(b.id, null);
         } };
         if (el.querySelector('.lead-more:not([open])')) at.show = function () { askPage.reveal(el); };
         spots.push(at);
@@ -9926,14 +10498,16 @@
    * comment box on screen, and relabels the pressed button naming everything going
    * would leave behind. */
   function armSendGuard(btn, n, outstanding, drafts) {
-    var target = outstanding[0] || drafts.forms[0];
+    var form = drafts.forms[0], target = outstanding[0] || form;
     if (outstanding.length) {
       flaggedBlock = outstanding[0];
       flaggedBlock.classList.add('flagged');
     }
     askPage.reveal(target);
     unfoldAround(target);
-    if (target.scrollIntoView) target.scrollIntoView({ block: 'center' });
+    // A box stands over the page beside its part, so the part is what is scrolled to.
+    if (!outstanding.length) reachPart({ blockId: form.getAttribute('data-block-id'), anchor: (commentBox.about(form) || {}).at });
+    else if (target.scrollIntoView) target.scrollIntoView({ block: 'center' });
     var asked = sendGuardLabel(outstanding.length, drafts) + (btn === sendBtn || btn.classList.contains('page-send-btn') ? ' — send anyway?' : ' — discuss anyway?');
     sendArmed = { btn: btn, round: n, label: btn.textContent, asked: asked, owed: outstanding.length };
     btn.classList.add('warn');
@@ -10019,13 +10593,10 @@
    * same outstandingBlocks()[0] armSendGuard flags, but landed on the way
    * goToQuestion above describes rather than armSendGuard's own scroll-and-ring:
    * the pill leaves the guard alone entirely (never touches sendArmed, the
-   * 'warn' class or send-status), it only moves the reviewer there. Gated on
-   * commentMode like every other action-taking control wireRoot wires -- see the
-   * single/multi/defer handlers above -- so a click meant to anchor a comment can
-   * never also be read as "go answer this". */
+   * 'warn' class or send-status), it only moves the reviewer there. */
   if (questionsLeftPill) {
     questionsLeftPill.addEventListener('click', function () {
-      if (readonly || commentMode) return;
+      if (readonly) return;
       var outstanding = outstandingBlocks();
       if (!outstanding.length) return;
       goToQuestion(outstanding[0]);
@@ -10051,7 +10622,8 @@
     }
     if (ev.key === 'Escape') {
       if (sendArmed) disarmSend();
-      return; // not swallowed -- Escape has no other job on this page yet, but nothing here owns it either
+      if (!ev.isComposing) commentBox.escape();
+      return;
     }
     if (ev.key !== 'Enter') return;
     if (!ev.metaKey && !ev.ctrlKey) return; // plain Enter is never intercepted, anywhere
@@ -11255,8 +11827,9 @@
       wrap.innerHTML = drawn.outerHTML;
       var live = wrap.firstElementChild;
       if (!live) return;
-      wireRoot(live);
+      // In the document first: a comment box kept open there finds its block around it.
       panel.replaceWith(live);
+      wireRoot(live);
     });
     if (!reopened) return;
     refreshPages();

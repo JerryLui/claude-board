@@ -10,7 +10,7 @@ import { createBoard, addRound, amendRound, applySubmit, abandonOpenRounds } fro
 import { renderBoardPage } from '../src/render.mjs';
 import { buildRoundPushPayload, buildSubmittedPushPayload } from '../src/server.mjs';
 import { DRAFT_CHARS, DRAFT_IMAGE_BYTES } from '../src/drafts.mjs';
-import { StandInEvent, StandInLocalStorage } from './dom-stand-in.mjs';
+import { StandInEvent, StandInLocalStorage, openWholeComment } from './dom-stand-in.mjs';
 import { withSendClock } from './send-clock.mjs';
 import { check, checkAsync, finish, flush, pageHarness } from './support.mjs';
 
@@ -110,7 +110,7 @@ const answerBox = (document, id) => document.querySelector(`textarea[data-answer
 const formOf = (document, id) => document.querySelector(`form#comment-form-${id}`);
 const fieldOf = (document, id) => formOf(document, id).querySelector('input[type=text]');
 function openForm(document, id) {
-  click(document.querySelector(`.comment-btn[data-block-id="${id}"]`));
+  openWholeComment(document, id);
   return fieldOf(document, id);
 }
 const add = (document, id) => formOf(document, id).dispatchEvent(new StandInEvent('submit'));
@@ -213,30 +213,34 @@ await checkAsync('picks, a note, an order, a defer, comments and pictures stand 
   assert.deepEqual(body.comments.map(c => [c.text, c.images]), [['first remark', [GIF_URL]], ['second remark', undefined], ['half a rem', [PNG_URL]]]);
 });
 
+/** Draws every diagram as one node, `A`, reading "the A box". */
+const oneNode = { initialize() {}, async run({ nodes }) {
+  for (const n of nodes) n.innerHTML = '<svg id="chart"><g class="node" id="chart-flowchart-A-0"><rect></rect><text class="nodeLabel">the A box</text></g></svg>';
+} };
+/** Presses that node with Comment on; one that has a queued comment opens that one. */
+async function openOnNode({ document }) {
+  await flush();
+  enableCommentMode(document);
+  click(document.querySelector('pre.mermaid rect'));
+}
+
 await checkAsync('a comment on an element comes back with its anchor, and one reopened for an edit still replaces the queued one', async () => {
   const board = createBoard({ title: 'Anchors', blocks: [{ kind: 'mermaid', text: 'flowchart LR\n  A --> B' }, single('Ship it?')] });
   const [chart] = board.blocks.map(b => b.id);
   const chrome = browser();
-  const { document } = await chrome.open(board);
-  const form = formOf(document, chart);
-  openForm(document, chart);
-  form.setAttribute('data-anchor-kind', 'mermaid');
-  form.setAttribute('data-anchor-ref', 'A');
-  form.setAttribute('data-anchor-label', 'the A box');
-  form.setAttribute('data-anchor-domref', '0.1');
-  type(fieldOf(document, chart), 'rename A');
-  const typing = await chrome.open(board);
-  assert.equal(typing.document.getElementById(`comment-target-${chart}`).textContent, 'commenting on: the A box');
+  const first = await chrome.open(board, { mermaid: oneNode });
+  await openOnNode(first);
+  type(fieldOf(first.document, chart), 'rename A');
+  const typing = await chrome.open(board, { mermaid: oneNode });
+  assert.equal(typing.document.getElementById(`comment-on-${chart}`).textContent, 'the A box');
   add(typing.document, chart);
-  const id = Number(typing.document.querySelector('.comment-pending').getAttribute('data-pending-id'));
-  formOf(typing.document, chart).setAttribute('data-editing-id', String(id));
-  formOf(typing.document, chart).classList.add('open');
+  openQueued(typing.document);
   type(fieldOf(typing.document, chart), 'rename A to Start');
-  const editing = await chrome.open(board);
+  const editing = await chrome.open(board, { mermaid: oneNode });
   add(editing.document, chart);
   assert.deepEqual(queued(editing.document), ['rename A to Start']);
-  const { comments } = await send(editing, board);
-  assert.deepEqual(comments, [{ blockId: chart, anchor: { kind: 'mermaid', ref: 'A', domRef: '0.1', hint: 'the A box' }, text: 'rename A to Start' }]);
+  const { comments: [{ anchor, ...rest }] } = await send(editing, board);
+  assert.deepEqual([rest, { ...anchor, domRef: /^[0-9.]+$/.test(anchor.domRef) }], [{ blockId: chart, text: 'rename A to Start' }, { kind: 'mermaid', ref: 'A', domRef: true, hint: 'the A box' }]);
 });
 
 /** A board whose first round holds a pick, a note, a queued comment and a picture, open
@@ -479,11 +483,14 @@ function comment(document, id, text) {
   type(fieldOf(document, id), text);
   add(document, id);
 }
+/** Opens queued comment `n` in its box, by its entry in the list. */
+function openQueued(document, n = 0) {
+  document.defaultView.scrollTo = () => {};
+  click(document.querySelectorAll('.comment-pending')[n].querySelector('.comment-anchor'));
+}
 /** Reopens queued comment `n` on block `id` and adds it again as `text`. */
 function editQueued(document, id, text, n = 0) {
-  const form = formOf(document, id);
-  form.setAttribute('data-editing-id', document.querySelectorAll('.comment-pending')[n].getAttribute('data-pending-id'));
-  form.classList.add('open');
+  openQueued(document, n);
   type(fieldOf(document, id), text);
   add(document, id);
 }
@@ -707,20 +714,25 @@ for (const [button, action] of [['send-btn', 'send'], ['discuss-btn', 'discuss']
   });
 }
 
+/** The pictures of `chrome`, which the browser answers for only once `answer()` says so. */
+function lateStore(chrome) {
+  let answer;
+  const asked = new Promise(resolve => { answer = resolve; });
+  return { answer, late: { open() {
+    const opening = {};
+    asked.then(() => {
+      const real = chrome.pictures.open();
+      real.onsuccess = () => { opening.result = real.result; opening.onsuccess(); };
+    });
+    return opening;
+  } } };
+}
+
 await checkAsync('a queued comment opened for editing while its picture is on its way back shows the picture once it lands, and keeps it with its new words', async () => {
   const board = createBoard({ title: 'Edited early', blocks: [single('Ship it?'), { kind: 'mermaid', text: 'flowchart LR\n  A --> B' }] });
   const chrome = browser();
   const chart = board.blocks[1].id;
-  const mermaid = { initialize() {}, async run({ nodes }) {
-    for (const n of nodes) n.innerHTML = '<svg id="chart"><g class="node" id="chart-flowchart-A-0"><rect></rect><text class="nodeLabel">A</text></g></svg>';
-  } };
-  // A click on a node that has a queued comment opens that one.
-  const openOnNode = async tab => {
-    await flush();
-    enableCommentMode(tab.document);
-    click(tab.document.querySelector('pre.mermaid rect'));
-  };
-  const first = chrome.load(board, { mermaid });
+  const first = chrome.load(board, { mermaid: oneNode });
   const { document } = first;
   await openOnNode(first);
   type(fieldOf(document, chart), 'see the shot');
@@ -728,18 +740,8 @@ await checkAsync('a queued comment opened for editing while its picture is on it
   add(document, chart);
   await flush();
 
-  // The browser answers for its pictures only once told to.
-  let answer;
-  const asked = new Promise(resolve => { answer = resolve; });
-  const late = { open() {
-    const opening = {};
-    asked.then(() => {
-      const real = chrome.pictures.open();
-      real.onsuccess = () => { opening.result = real.result; opening.onsuccess(); };
-    });
-    return opening;
-  } };
-  const tab = chrome.load(board, { mermaid, indexedDB: late });
+  const { late, answer } = lateStore(chrome);
+  const tab = chrome.load(board, { mermaid: oneNode, indexedDB: late });
   const early = tab.document;
   await openOnNode(tab);
   assert.equal(formOf(early, chart).hasAttribute('data-editing-id'), true, 'setup failure: the box must hold the queued comment');
@@ -753,6 +755,25 @@ await checkAsync('a queued comment opened for editing while its picture is on it
   for (const page of [early, (await chrome.open(board)).document]) {
     assert.deepEqual([queued(page), page.querySelectorAll('.comment-pending .thumb-img').map(i => i.getAttribute('src'))], [['like this'], [PNG_URL]]);
   }
+});
+
+await checkAsync('Cancel on a box brought back with its pictures still on their way drops them: none lands in it, stays kept or goes with the next comment', async () => {
+  const board = createBoard({ title: 'Cancelled early', blocks: [single('Ship it?'), { kind: 'html', html: '<p>a mock</p>' }] });
+  const chrome = browser();
+  const { document } = await chrome.open(board);
+  type(openForm(document, 'h1'), 'see the shot');
+  await paste(fieldOf(document, 'h1'), PNG, 'image/png');
+  const { late, answer } = lateStore(chrome);
+  const tab = chrome.load(board, { indexedDB: late });
+  assert.deepEqual([fieldOf(tab.document, 'h1').value, formOf(tab.document, 'h1').querySelectorAll('.thumb-img').length], ['see the shot', 0], 'setup: the words are back and the picture is not');
+  click(formOf(tab.document, 'h1').querySelector('.comment-cancel'));
+  answer();
+  await flush();
+  type(openForm(tab.document, 'h1'), 'another');
+  assert.equal(formOf(tab.document, 'h1').querySelectorAll('.thumb-img').length, 0);
+  add(tab.document, 'h1');
+  assert.deepEqual(chrome.kept().filter(k => /:(images|form):/.test(k)), []);
+  assert.deepEqual((await send(tab, board)).comments, [{ blockId: 'h1', anchor: { kind: 'block' }, text: 'another' }]);
 });
 
 for (const [what, change, seen] of [
@@ -794,8 +815,7 @@ for (const [what, change, seen] of [
 for (const [what, change, after, images] of [
   ['reworded', async document => editQueued(document, 'h1', 'much bigger button'), ['much bigger button'], [undefined]],
   ['given a picture', async document => {
-    formOf(document, 'h1').setAttribute('data-editing-id', document.querySelector('.comment-pending').getAttribute('data-pending-id'));
-    formOf(document, 'h1').classList.add('open');
+    openQueued(document);
     type(fieldOf(document, 'h1'), 'like this');
     await paste(fieldOf(document, 'h1'), PNG, 'image/png');
     add(document, 'h1');

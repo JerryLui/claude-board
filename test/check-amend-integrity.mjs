@@ -40,7 +40,7 @@ import { buildRoundPushPayload } from '../src/server.mjs';
 import { computeBoardPatch } from '../src/patch.mjs';
 import { ui } from '../src/ui.mjs';
 import { ROUND_OPEN_UNAWAITED_TITLE } from '../src/badge.mjs';
-import { parseHTML, StandInEvent } from './dom-stand-in.mjs';
+import { parseHTML, StandInEvent, openWholeComment } from './dom-stand-in.mjs';
 import { check, checkAsync, connectStream, finish, flush, pageHarness } from './support.mjs';
 
 const { loadBoardWithEventSource } = await pageHarness();
@@ -739,9 +739,9 @@ await checkAsync('an ordinary board whose round was abandoned stops counting dow
   const htmlId = board.blocks[1].id;
   const { document, es } = loadBoardWithEventSource(renderBoardPage(board));
 
-  // A comment queued through the block's own "Add comment" affordance -- it lives
+  // A comment queued on the whole block -- it lives
   // nowhere but this tab's memory until a Send carries it.
-  document.querySelector(`.comment-btn[data-block-id="${htmlId}"]`).dispatchEvent(new StandInEvent('click'));
+  openWholeComment(document, htmlId);
   const form = document.getElementById('comment-form-' + htmlId);
   assert.ok(form && form.classList.contains('open'), 'setup failure: the comment form did not open');
   form.querySelector('input[type=text]').value = 'a remark with nowhere to go';

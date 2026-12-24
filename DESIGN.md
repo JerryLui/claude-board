@@ -269,10 +269,17 @@ before anchoring, which makes "anchoring never steals an ordinary interaction" t
 rather than by careful guarding of every widget; with it on, hovering names the element that will
 be anchored before the reviewer commits. Chosen over a held modifier, which nothing on screen would
 advertise, and over hover-plus-click on anything that is not a control, which puts text selection
-and every widget edge permanently at risk. The toggle governs **everything** without exception: the
+and every widget edge permanently at risk. The toggle governs **every way to comment** without exception: the
 stage and the diagram were initially left clickable at all times, on the reasoning that nothing
 inside an isolated mock or an SVG is a real control to steal, which was sound but put two gestures
-on one page (decided with the user 2026-07-29).
+on one page (decided with the user 2026-07-29). It no longer governs answers (entry 186): an option, a
+rank, a note or Defer is no part of a mock, so a click on one can mean only the answer, and locking
+them cost a message to say so and a press of the toggle between every comment and the next answer.
+
+**The toggle stands above each mock, and the comment is written beside the part** (entry 186). One
+switch in the header beside a button under each mock was two controls of one name: the button was the
+one in sight and always meant the whole mock, so picking a part went unused. The form under the mock then moved
+the page away from the very part it was about, more the taller the mock, so it is a box over the mock now.
 
 **The click check runs in a DOM stand-in inside the repository**, zero-dependency and part of the
 ordinary check command, driving the real client script through a click. Its own credibility is the
@@ -305,15 +312,18 @@ call, approved). A malicious html block can forge a `click` message and make the
 submit REPLACE an earlier queued comment; the parent cannot distinguish a real click inside a
 sandboxed, not-same-origin iframe from a forged one, so no discriminator buys both edit and
 safety on that path. Minting stays forgeable — visible, deletable. Destroying a comment the
-reviewer actually wrote does not.
+reviewer actually wrote does not. The way to edit one there is its number on the part (entry 186): the
+board page draws it over the frame, so a press on it is the reviewer's own.
 
 **The delete control is an `×` on the comment's list entry, not on the pin.** The entry already
-carries the pin number and anchor tag and is already click-wired to highlight its element; pins
-are 20px, `cursor: default`, and overlay content.
+carries the pin number and the part's name, and a press on it brings the part into view and opens the comment; a pin is
+small and overlay content. A press on the number opens the comment in its box, where one not sent can be
+deleted too (entry 186).
 
 **A sent comment's element stops being a comment target entirely.** Not prefilled, not
 read-only-prefilled: clicking it in comment mode does nothing, de-affordanced so that is visible
 before the click, which closes the gap between "delete is unsent-only" and "a second click edits".
+Its number still opens what was sent, to read (entry 186).
 The de-affordance rides comment mode's existing hover reinterpretation rather than marking the
 element permanently, so the reading view stays unmarked.
 
@@ -442,7 +452,8 @@ and never goes stale but still answers the wrong question.
 
 **Every block is a titled card** (ADR 133). A card opens with a head row: its title on the left
 (the block's `title`, a question's prompt, or a markdown block's opening heading lifted out of its
-body), a stage's or a diagram's comment button after it, and the status chip last, at the card's
+body), a stage's or a diagram's Comment button after it where neither the header nor a bar over several
+has it (entry 186), and the status chip last, at the card's
 own right edge, its tone one of good, warn, bad or neutral (a question's chip is its answer state,
 Answered or Deferred, live). Under the head sit the optional one-line summary, the content, and a
 closed Details fold (`detailsLabel` names it). Long text folds behind Show the rest. No block names
@@ -786,7 +797,8 @@ takes 60px, keeps the round and its deadline in sight and stands over nothing. *
 that scrolls away, with only home and ⋯ floating**, the header from 2026-11-25, for the screen it gives
 back: the two buttons covered the text that passed under them. They float only over an artifact that
 fills the window. **Rejected: the countdown on the send bar, and Comment as a button of its own**: the
-deadline is on the state line, and Comment lives in ⋯ with theme, Download round and the ids.
+deadline is on the state line, and Comment, on a page whose header has it (entry 186), lives in ⋯ with
+theme, Download round and the ids.
 
 ### Entry 42 — rounds are the board's pages
 

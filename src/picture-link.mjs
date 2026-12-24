@@ -34,15 +34,18 @@ export function ringForAMoment(el, offset) {
  *   strip that stands as a closed row;
  * - `tell(frame, message)`: posts to a stage, false while it has not said it is ready;
  * - `top()`: brings the page's own top on screen; `scrollTo(el)`: brings `el` under the header;
+ * - `over(node)`: at full size true, once `node` of a diagram, where given, is in view there: the
+ *   page behind it stays;
  * - `ring(el)`.
  *
  * What stands over a picture may still be growing when it is reached (a stage before its
  * first height, a graph not drawn yet), so for `SETTLE_MS` it is brought back as things
  * move, until the reader scrolls or presses something.
  *
- * Answers `land(block, which)`, false where the round holds no such block; `reach(block, ref, ring)`,
- * the same for what stands at path `ref` of a stage, or for the block itself where that is null, which opens the closed row and the tab it is in,
- * ringed where `ring` asks; `leave()`, the
+ * Answers `land(block, which)`, false where the round holds no such block; `reach(block, ref, node)`,
+ * the same with no ring, which opens the closed row and the tab it is in, for what stands at path
+ * `ref` of a stage, for the element of the block that `node()` answers where given, or for the
+ * block itself where both are null; `leave()`, the
  * page goes elsewhere; `heard(frame)`, a stage said it is ready or how tall it is;
  * `placing(frame, id)`, whether a scroll that stage asks for answers this landing, whose `id` its
  * message carried; and `placed()`, that scroll is made. */
@@ -70,14 +73,17 @@ export function makePictureLink(opts) {
   function place() {
     var el = now && opts.find(now.block);
     if (!el || (now.until && Date.now() > now.until)) { leave(); return; }
-    var at = graphIn(el, now.graph);
+    var node = now.node && now.node(), at = node || graphIn(el, now.graph);
     var pane = el.closest('.ask-pane');
     var told = !!now.ref && opts.tell(frameOf(el), { type: 'picture', ref: now.ref, ring: now.ring && !now.until, id: now.id });
-    if (pane && opts.ask.split()) {
+    if (opts.over(node)) {
+      // Full size holds the picture alone, and a mock in it has scrolled itself.
+    } else if (pane && opts.ask.split()) {
       opts.top();
       at.scrollIntoView({ block: 'nearest', behavior: 'instant' });
-    } else if (pane && !now.graph) opts.scrollTo(pane);
+    } else if (pane && !now.graph && !node) opts.scrollTo(pane);
     else if (!told) opts.scrollTo(at);
+    if (node) at.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
     if (!now.until && (told || !now.ref)) {
       now.until = Date.now() + SETTLE_MS;
       if (!told && now.ring && (now.graph || (!pane && !el.classList.contains('strip-block')))) opts.ring(at);
@@ -103,10 +109,10 @@ export function makePictureLink(opts) {
     return true;
   }
 
-  function reach(block, ref, ring) {
+  function reach(block, ref, node) {
     leave();
     if (!found(block)) return false;
-    now = { block: block, ref: ref, graph: 0, ring: ring, until: 0, id: ++landings };
+    now = { block: block, ref: ref, graph: 0, node: node, ring: false, until: 0, id: ++landings };
     settle();
     return true;
   }

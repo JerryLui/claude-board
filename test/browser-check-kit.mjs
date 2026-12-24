@@ -188,8 +188,8 @@ async function main() {
         if (!frame || !(frame.__cbStageContentH > 0)) return null;
         var box = function (el) { var r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; };
         var cs = getComputedStyle(frame), root = document.documentElement;
-        return { wide: root.scrollWidth - root.clientWidth, border: cs.borderTopWidth, ground: cs.backgroundColor, tall: frame.getBoundingClientRect().height, said: frame.__cbStageContentH, pins: getComputedStyle(shot.querySelector('.pin-layer')).overflowX,
-          frame: box(frame), full: box(shot.querySelector('.pull-out')), title: box(shot.querySelector('.strip-shot-title')), comment: box(shot.querySelector('.comment-btn')) };
+        return { wide: root.scrollWidth - root.clientWidth, border: cs.borderTopWidth, ground: cs.backgroundColor, tall: frame.getBoundingClientRect().height, said: frame.__cbStageContentH,
+          frame: box(frame), full: box(shot.querySelector('.pull-out')), title: box(shot.querySelector('.strip-shot-title')) };
       })()`;
       const INSIDE = `(function () {
         var img = document.querySelector('.shot img'), at = img.getBoundingClientRect(), frame = document.querySelector('.shot .frame').getBoundingClientRect();
@@ -217,9 +217,8 @@ async function main() {
             assert.equal(inside.ink, inside.theirs);
             const [ink, muted] = theme === 'dark' ? [kitPalettes.dark['--ink'], kitPalettes.dark['--muted']] : [kitPalettes.light['--ink'], kitPalettes.light['--muted']];
             assert.deepEqual([inside.ink, inside.note], [ink, muted].map(rgb));
-            assert.equal(m.pins, 'visible', 'a pin on the picture\'s corner is drawn whole');
             assert.ok(m.full.bottom <= m.frame.top, 'the control for full size stands off the picture');
-            for (const other of [m.title, m.comment]) assert.ok(other.right <= m.full.left || other.bottom <= m.full.top, 'and over no other');
+            assert.ok(m.title.right <= m.full.left || m.title.bottom <= m.full.top, 'and over no other');
           } finally { await tab.close(); }
         });
       }
@@ -311,7 +310,7 @@ async function main() {
           await sleep(200);
           await story(`document.querySelector('.spoken').parentElement.dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
           await sleep(200);
-          assert.match(await tab.evalPage(`document.querySelector('.comment-form.open').closest('.block').querySelector('.comment-target').textContent`), /Settled B2, ask 14: A new shelf/);
+          assert.match(await tab.evalPage(`document.querySelector('.comment-form.open').closest('.block').querySelector('.comment-on').textContent`), /Settled B2, ask 14: A new shelf/);
           const hood = await find('.graph');
           await settled(() => hood(GRAPHS), 'the graphs');
           assert.deepEqual(await hood(`(function () {
@@ -407,13 +406,13 @@ async function main() {
           const label = async (graph, on) => {
             await stage(`document.querySelectorAll('.graph')[${graph}].querySelector('${on}').dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
             await sleep(200);
-            return tab.evalPage(`document.querySelector('.comment-form.open').closest('.block').querySelector('.comment-target').textContent`);
+            return tab.evalPage(`document.querySelector('.comment-form.open').closest('.block').querySelector('.comment-on').textContent`);
           };
           await sleep(200);
-          assert.match(await label(0, '.node .nodeLabel'), /How a loan works: Ana asks for a shelf$/);
-          assert.match(await label(0, '.node rect'), /How a loan works: Ana asks for a shelf$/);
-          assert.match(await label(2, '.node .nodeLabel'), /What is stored: SHELF$/);
-          assert.match(await label(1, 'svg'), /The night run$/);
+          assert.equal(await label(0, '.node .nodeLabel'), 'How a loan works: Ana asks for a shelf in Under the hood');
+          assert.equal(await label(0, '.node rect'), 'How a loan works: Ana asks for a shelf in Under the hood');
+          assert.equal(await label(2, '.node .nodeLabel'), 'What is stored: SHELF in Under the hood');
+          assert.equal(await label(1, 'svg'), 'The night run in Under the hood');
         } finally { await tab.close(); }
       });
 

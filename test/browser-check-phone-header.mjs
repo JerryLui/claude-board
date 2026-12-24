@@ -2,9 +2,9 @@
 // 560px wide and under the header is one solid row that stays: the mark in the left corner,
 // going where it always went, the Outline button, the board's title on one line over the
 // round's state line (its label, then its state, the deadline while it is awaited), and a ⋯ button in the top right opens a
-// menu holding Comment, the theme control, Download round and the board's and thread's
+// menu holding Comment (where the header has it), the theme control, Download round and the board's and thread's
 // ids, by keyboard as by touch. No countdown shows anywhere else, and nothing fixed lies
-// over a card save that row, the send bar, Back to top and notices;
+// over a card save that row, the send bar and Back to top;
 // a read-only page has no home button; a link to an anchor inside a stage lands its target
 // just under the row. A full-page round pads
 // its mock under the two buttons, and they leave while the mock's own full-size view is
@@ -120,7 +120,7 @@ const OVER_CARDS_EXPR = `(function () {
     return cards.some(function (c) { return r.left < c.right && r.right > c.left && r.top < c.bottom && r.bottom > c.top; });
   }).map(function (el) { return el.classList[0] || el.tagName.toLowerCase(); });
 })()`;
-const OVER_CARDS_ALLOWED = ['board-head', 'back-to-index', 'outline-open', 'corner-more-btn', 'send-bar', 'back-to-top', 'notice'];
+const OVER_CARDS_ALLOWED = ['board-head', 'back-to-index', 'outline-open', 'corner-more-btn', 'send-bar', 'back-to-top'];
 
 /** With CLAUDE_BOARD_PHONE_HEADER_KEEP set to a folder, a screenshot of the tab there. */
 async function keep(tab, name) {
@@ -166,6 +166,7 @@ async function main() {
     const roundUrl = urlOf(round);
     const page = await post({ title: TITLE, wait: true, blocks: [{ id: 'h1', kind: 'html', html: MOCK }] });
     const pageUrl = urlOf(page);
+    const landing = await post({ title: TITLE, wait: true, blocks: [QUESTION, { kind: 'html', page: 'landing', html: '<p style="padding:12px">A stage under the header\'s Comment.</p>' }, { kind: 'markdown', text: PARA.repeat(12) }] });
     const linked = await post({ title: TITLE, blocks: [{ kind: 'html', html: LINK_MOCK }, ...Array(6).fill({ kind: 'markdown', text: PARA.repeat(6) })] });
     const linkedUrl = urlOf(linked);
 
@@ -209,7 +210,7 @@ async function main() {
         });
       }
 
-      await row('at 390 by 844 nothing fixed lies over the round\'s cards save the header and its buttons, the send bar, Back to top and notices', async note => {
+      await row('at 390 by 844 nothing fixed lies over the round\'s cards save the header and its buttons, the send bar and Back to top', async note => {
         const tab = await openPhone(send, onEvent, roundUrl, cookie);
         try {
           const seen = new Set();
@@ -288,8 +289,31 @@ async function main() {
         }
       });
 
-      await row('at 390 the ⋯ menu holds Comment, the theme control, Download round and the board and thread ids, reached by Tab and Enter, with menu roles, walked by the arrows, Home and End, copies an id on Enter with or without the clipboard API, and closes on Escape, Tab out of it or a press outside', async note => {
+      await row('at 390 a round whose mock has its own Comment button has none in the ⋯ menu: the button is 44px tall in the bar over the mock, a tap turns the mode on and nothing scrolls sideways', async note => {
         const tab = await openPhone(send, onEvent, roundUrl, cookie);
+        try {
+          const own = () => tab.evalPage(`(function () {
+            var b = document.querySelector('.round-current .html-block .comment-btn'), r = b.getBoundingClientRect(), f = document.querySelector('.round-current .html-block .stage-wrap').getBoundingClientRect();
+            return { x: r.left, y: r.top, w: r.width, h: r.height, b: r.bottom, r: r.right, frame: f.top, pressed: b.getAttribute('aria-pressed'), forms: document.querySelectorAll('.comment-form.open').length, scrollW: document.documentElement.scrollWidth, innerW: innerWidth };
+          })()`);
+          await tab.evalPage(`document.querySelector('.round-current .html-block').scrollIntoView({ block: 'center', behavior: 'instant' })`);
+          await tab.quiet();
+          const m = await own();
+          note(JSON.stringify(m));
+          assert.ok(m.h >= 44 && m.w >= 44 && m.r <= m.innerW && m.b <= m.frame, JSON.stringify(m));
+          await clickAt(tab, { x: m.x + m.w / 2, y: m.y + m.h / 2 });
+          const on = await own();
+          assert.deepEqual([m.pressed, on.pressed, on.forms, on.scrollW], ['false', 'true', 0, on.innerW]);
+          await keep(tab, 'own-comment');
+          await tab.evalPage(`document.querySelector('button.corner-more-btn').click()`);
+          assert.deepEqual((await tab.evalPage(MENU_EXPR)).items.map(i => i.name).slice(0, 2), ['Theme: System', 'Download round']);
+        } finally {
+          await tab.close();
+        }
+      });
+
+      await row('at 390 the ⋯ menu of a landing holds Comment, the theme control, Download round and the board and thread ids, reached by Tab and Enter, with menu roles, walked by the arrows, Home and End, copies an id on Enter with or without the clipboard API, and closes on Escape, Tab out of it or a press outside', async note => {
+        const tab = await openPhone(send, onEvent, urlOf(landing), cookie);
         try {
           await tab.evalPage(`document.activeElement && document.activeElement.blur()`);
           const path = [];
@@ -310,7 +334,7 @@ async function main() {
             ['menuitemcheckbox', 'Comment'],
             ['menuitem', 'Theme: System'],
             ['menuitem', 'Download round'],
-            ['menuitem', `Board ${round.boardId}`],
+            ['menuitem', `Board ${landing.boardId}`],
             ['menuitem', `Thread ${await tab.evalPage(`JSON.parse(document.querySelector('script#board-data').textContent).thread`)}`],
           ]);
           assert.ok(opened.items.every(i => i.h >= 44 && i.inWindow), 'each item at least 44px tall and inside the window');
@@ -362,10 +386,10 @@ async function main() {
           await pressKey(tab, 'ArrowUp');
           await pressKey(tab, 'Enter');
           const copiedBoard = await tab.evalPage(MENU_EXPR);
-          assert.equal(copiedBoard.items[3].name, `Copied ${round.boardId}`, 'Enter on the Board item says Copied');
-          assert.equal(await tab.evalPage('window.__copied'), round.boardId, 'and the clipboard is given the board id');
+          assert.equal(copiedBoard.items[3].name, `Copied ${landing.boardId}`, 'Enter on the Board item says Copied');
+          assert.equal(await tab.evalPage('window.__copied'), landing.boardId, 'and the clipboard is given the board id');
           await sleep(1300);
-          assert.equal((await tab.evalPage(MENU_EXPR)).items[3].name, `Board ${round.boardId}`, 'the label comes back');
+          assert.equal((await tab.evalPage(MENU_EXPR)).items[3].name, `Board ${landing.boardId}`, 'the label comes back');
 
           await tab.evalPage(CLIPBOARD_STAND_IN(false));
           await pressKey(tab, 'ArrowDown');
@@ -440,7 +464,8 @@ async function main() {
             function shown(sel) { var el = document.querySelector(sel); return !!el && el.checkVisibility({ checkVisibilityCSS: true }); }
             return {
               position: getComputedStyle(document.querySelector('header.board-head')).position,
-              controls: ['button#comment-mode-toggle', 'button#theme-toggle', '.board-head .meta', '.round-current .round-chips'].map(shown),
+              controls: ['button#theme-toggle', '.board-head .meta', '.round-current .round-chips'].map(shown),
+              comments: ['button#comment-mode-toggle', '.round-current .html-block .comment-btn'].map(shown),
               phone: ['.head-round', '.corner-more', 'div.corner-menu'].map(shown),
               home: document.querySelector('a.back-to-index').getBoundingClientRect().width,
               condensed: document.body.classList.contains('stage-scrolled'),
@@ -452,10 +477,10 @@ async function main() {
           const down = await read();
           note(`at rest ${JSON.stringify(rest)}; scrolled ${JSON.stringify(down)}`);
           assert.equal(rest.position, 'sticky', 'the header is sticky');
-          assert.deepEqual(rest.controls, [true, true, true, true], 'its controls, ids and the chip line show');
+          assert.deepEqual([rest.controls, rest.comments], [[true, true, true], [false, true]], 'its controls, ids and the chip line show, and Comment over the mock alone');
           assert.deepEqual(rest.phone, [false, false, false], 'the phone\'s state line and ⋯ do not');
           assert.equal(rest.home, 0, 'the mark stands in the outline beside it');
-          assert.deepEqual([down.condensed, down.position, down.controls.slice(0, 3)], [false, 'sticky', [true, true, true]]);
+          assert.deepEqual([down.condensed, down.position, down.controls.slice(0, 2)], [false, 'sticky', [true, true]]);
           assert.deepEqual(down.phone, [false, false, false]);
         } finally {
           await tab.close();

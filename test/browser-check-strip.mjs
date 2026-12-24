@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { sessionToken } from '../src/secret.mjs';
-import { png, runMain, sleep } from './support.mjs';
-import { clickAt, guardRun, openPhone, openTab, postJson, pressKey, requireChrome, row, startScratchDaemon, withChrome } from './browser-support.mjs';
+import { NUMBER_OFF, png, runMain, sleep } from './support.mjs';
+import { clickAt, guardRun, openPhone, openTab, postJson, pressKey, pressMock, requireChrome, row, startScratchDaemon, withChrome } from './browser-support.mjs';
 
 guardRun('browser-check-strip', { deadlineMs: 240000 });
 
@@ -69,9 +69,10 @@ const MEASURE = `(function () {
     before: before ? { open: before.open, stage: box(beforeFrame), reported: beforeFrame.__cbStageContentH || 0, classes: beforeFrame.closest('.html-block').className } : null,
     nav: shows(strip.querySelector('.strip-nav')),
     navBox: box(strip.querySelector('.strip-nav')),
-    headRow: one ? ['.strip-shot-title', '.comment-btn'].map(function (sel) { return box(one.querySelector('.html-block > .card-head > ' + sel)); }) : null,
+    headRow: one ? box(one.querySelector('.html-block > .card-head > .strip-shot-title')) : null,
+    comment: shows(strip.querySelector('.comment-btn')) ? box(strip.querySelector('.strip-bar > .comment-btn')) : null, comments: strip.querySelectorAll('.comment-btn').length,
     jumpRow: shows(strip.querySelector('.strip-jumps')),
-    small: [].slice.call(strip.querySelectorAll('.strip-step, .strip-jump')).map(box).filter(function (b) { return b.width < 44 || b.height < 44; }),
+    small: [].slice.call(strip.querySelectorAll('.strip-step, .strip-jump, .comment-btn')).map(box).filter(function (b) { return b.width < 44 || b.height < 44; }),
     jumpBox: box(strip.querySelector('.strip-jumps')),
     jumps: [].slice.call(strip.querySelectorAll('.strip-jump')).map(function (j) {
       return {
@@ -217,11 +218,12 @@ async function main() {
           assert.ok(m.frame.box.width >= 1000, `the shot draws ${m.frame.box.width}px wide`);
           assertWhole(m, 800, 'screen 1');
           assert.equal(m.nav, true, 'one previous, count and next on the strip');
-          const [title, comment] = m.headRow;
+          const title = m.headRow;
           assert.ok(m.navBox.right <= m.jumpBox.left, `previous, count and next, then the jump row: ${JSON.stringify([m.navBox, m.jumpBox])}`);
           assert.ok(near(m.navBox.top + m.navBox.height / 2, m.jumpBox.top + m.jumpBox.height / 2, 3), 'on one line');
           assert.ok(Math.max(m.navBox.bottom, m.jumpBox.bottom) <= title.top, `over the screen's own title: ${JSON.stringify(m.headRow)}`);
-          assert.ok(title.right <= comment.left && near(title.top + title.height / 2, comment.top + comment.height / 2, 3), 'which stands beside Comment');
+          assert.equal(m.comments, 1, 'one Comment for the strip');
+          assert.ok(m.jumpBox.right <= m.comment.left && near(m.jumpBox.top + m.jumpBox.height / 2, m.comment.top + m.comment.height / 2, 3), `Comment ends the controls' line: ${JSON.stringify([m.jumpBox, m.comment])}`);
           assert.ok(m.page.scrollWidth <= m.page.clientWidth, 'the page never scrolls sideways');
         });
 
@@ -303,7 +305,7 @@ async function main() {
           await clickAt(desk, { x: m.navBox.right - 18, y: m.navBox.top + m.navBox.height / 2 });
           m = await settle(desk);
           assert.deepEqual(m.shown, [3]);
-          assert.ok(m.headRow[0].top >= m.navBox.bottom && m.headRow[0].top < m.jumpBox.bottom + 40, `its title stands at ${m.headRow[0].top}px, the controls end at ${m.jumpBox.bottom}px`);
+          assert.ok(m.headRow.top >= m.navBox.bottom && m.headRow.top < m.jumpBox.bottom + 40, `its title stands at ${m.headRow.top}px, the controls end at ${m.jumpBox.bottom}px`);
           await jump(desk, 2);
         });
 
@@ -334,19 +336,35 @@ async function main() {
           assert.ok(near(m.before.reported, TALL_BEFORE, 1), `setup: the before reports ${m.before.reported}px, past the 600px fold`);
           assert.ok(m.before.stage.height >= m.before.reported + 2 - 0.5, `the before draws whole: ${m.before.stage.height}px for ${m.before.reported}px`);
           assert.deepEqual(m.before.classes.split(/\s+/).filter(c => /^stage-(folded|opened|scrolls)$/.test(c)), [], 'the before neither folds nor scrolls inside');
-          for (const side of ['.round-current .strip-shot-current > .html-block', '.round-current .strip-shot-current details.strip-before .html-block']) {
-            await desk.evalPage(`(function () {
-              var block = document.querySelector('${side}');
-              block.querySelector('.comment-btn').click();
-              var form = block.querySelector('.comment-form');
-              form.querySelector('input[type=text]').value = 'check this';
-              form.requestSubmit();
-            })()`);
-          }
+          await desk.evalPage(`document.querySelector('.round-current .strip-bar .comment-btn').click()`);
+          assert.equal(await desk.evalPage(`document.activeElement.closest('.comment-form.open').closest('.html-block') === document.querySelector('.round-current .strip-shot-current > .html-block')`), true, 'Comment from the keyboard opens on the screen in view');
+          const add = side => desk.evalPage(`(function () {
+            var form = document.querySelector('${side} .comment-form.open');
+            form.querySelector('input[type=text]').value = 'check this';
+            form.requestSubmit();
+          })()`);
+          await add('.round-current .strip-shot-current > .html-block');
+          const BEFORE = '.round-current .strip-shot-current details.strip-before .html-block';
+          await desk.evalPage(`document.querySelector('${BEFORE} iframe').scrollIntoView({ block: 'center', behavior: 'instant' })`);
+          await desk.quiet();
+          await pressMock(desk, await desk.evalPage(`(function () { var r = document.querySelector('${BEFORE} iframe').getBoundingClientRect(); return { x: r.left + r.width / 2, y: innerHeight / 2 }; })()`));
+          await desk.until(`document.querySelector('${BEFORE} .comment-form.open')`, 'the box of the before, by a press on it');
+          await add(BEFORE);
           m = await settle(desk);
           assert.deepEqual(m.jumps.map((j, i) => j.notes ? [i + 1, j.notes] : null).filter(Boolean), [[9, '2']]);
           assert.deepEqual(m.jumps.map((j, i) => j.seen ? i + 1 : 0).filter(Boolean), [1, 2, 3, 9, 15]);
           assert.deepEqual([m.jumps[8].label, m.jumps[3].label, m.jumps[0].label], ['Screen 9: Screen 9, opened, 2 comments', 'Screen 4: Screen 4', 'Screen 1: Screen 1, opened']);
+        });
+
+        await row('an entry whose screen is not the one in view brings its screen back, with its comment open', async () => {
+          const on = m.shown;
+          m = await step(desk, 1);
+          assert.notDeepEqual(m.shown, on, 'setup: another screen in view');
+          await desk.evalPage(`document.querySelector('.round-current .strip-block .comment-pending .comment-anchor').click()`);
+          m = await settle(desk);
+          assert.deepEqual(m.shown, on);
+          assert.equal(await desk.evalPage(`document.querySelector('.round-current .strip-shot-current .comment-form.open input[type=text]').value`), 'check this');
+          await desk.evalPage(`document.querySelector('.comment-form.open .comment-cancel').click()`);
         });
 
         await row('with focus inside the viewer the arrow keys step screens and the round stays; with focus outside they do nothing', async () => {
@@ -429,7 +447,7 @@ async function main() {
             return { left: parseFloat(pin.style.left), top: parseFloat(pin.style.top), width: frame.getBoundingClientRect().width, height: frame.getBoundingClientRect().height };
           })()`, 'the pin');
           const settled = await stillPin(desk);
-          assert.ok(near(settled.left, pin.width / 2, 60) && near(settled.top, 110, 20), `the pin sits at ${JSON.stringify(settled)} in a ${pin.width}x${pin.height} frame, its element centred`);
+          assert.ok(near(settled.left + NUMBER_OFF, pin.width / 2, 60) && near(settled.top + NUMBER_OFF, 110, 20), `the pin sits at ${JSON.stringify(settled)} in a ${pin.width}x${pin.height} frame, its element centred`);
           await desk.evalPage(`document.querySelector('.outline-nav a[data-round="2"]').click()`);
           m = await settle(desk);
           assert.equal(m.round, 2);
@@ -542,6 +560,7 @@ async function main() {
           assert.deepEqual([m.shown, m.at], [[1], '1 of 15']);
           assert.ok(near(m.shots[0].left, m.row.left, 1) && near(m.shots[0].right, m.row.right, 1), 'the screen spans the column');
           assert.ok(m.navBox.right <= m.jumpBox.left && near(m.navBox.top + m.navBox.height / 2, m.jumpBox.top + m.jumpBox.height / 2, 6), `one row: ${JSON.stringify([m.navBox, m.jumpBox])}`);
+          assert.ok(m.jumpBox.right <= m.comment.left && m.comment.right <= m.page.clientWidth && near(m.comment.top + m.comment.height / 2, m.jumpBox.top + m.jumpBox.height / 2, 6), `Comment ends it: ${JSON.stringify(m.comment)}`);
           assert.deepEqual(m.small, [], 'controls under 44px');
           assert.ok(m.page.scrollWidth <= m.page.clientWidth, 'the page never scrolls sideways');
         });
