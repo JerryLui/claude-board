@@ -1097,7 +1097,7 @@ export const ui = `
       if (pin.textContent !== String(c.n)) pin.textContent = String(c.n);
       pin.title = (c.pending ? 'unsent · ' : '') + (c.resolved ? commentOn(c) : 'lost: ' + (c.lost || c.anchor.ref || ''));
       pin.setAttribute('aria-label', commentName(c));
-      pin.__cbAt = c.resolved ? p.at : null;
+      pin.__cbAt = p.at;
     });
     while (layer.children.length > placed.length) layer.children[placed.length].replaceWith();
     placePins(layer, scale);
