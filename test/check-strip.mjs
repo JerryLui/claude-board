@@ -326,7 +326,7 @@ async function main() {
         pinnedOn: row.lands ? [newId] : [],
         sent: row.lands ? [[newId, 'bigger']] : [],
         read: row.lands ? [{ shot: { strip: stripId, n, title: row.to[n - 1].split(':')[0], side }, lost: undefined }] : [],
-        said: row.lands ? 'Sent.' : 'Sent. 1 comment was not sent, as its screen left the strip: it is still listed there.',
+        said: row.lands ? '' : 'Sent. 1 comment was not sent, as its screen left the strip: it is still listed there.',
       }, row.lands ? `counted on screen ${n}, listed and pinned on its ${side}'s new block, sent under that block and read back there with its anchor resolving` : 'listed under its strip, marked lost with its text, pinned and counted nowhere, held back from the post and the reader told so');
     });
   }

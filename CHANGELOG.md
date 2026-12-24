@@ -25,12 +25,25 @@
 - **A round of questions shows one at a time (ADR 174)**, its pictures beside it by name, under a bar
   with a step per question and Send. Older rounds read the same way. A question takes `today`, an
   html block of how the thing asked about looks now.
+- **Send says on the button you pressed that it is sending, then that it went, or that it did not**, with the reason
+  in the bar and all you picked and wrote kept. It was a small grey line beside a dimmed "Send 1 of 1", and on a go page
+  or a landing the bar went away without a word. A note alone answers a round's only question, so one press sends it.
+  An option or a Send takes no press before the page's script is there to hear it.
+- **Send at the foot of the last question, and a part read first that reads as a page (ADR 185)**: the
+  last question's button is the bar's Send, no longer a Next that takes no press. What stands before
+  the questions opens on a large heading and one line, shows its drawings at the page's width with
+  text you can read, what is decided as numbered lines, and the rest in closed rows. Older rounds
+  read the same way. The manual says how to write that part.
 - **What you have not sent stays in your browser (ADR 175)**: picks, notes, comments and pasted
   pictures come back after a reload, a closed tab or a visit to another board, until the round is
   sent or 30 days have passed. Send and Discuss go back to where you opened the round from.
 - **A post can name its round a go page or a landing (ADR 170, 171)**: `page: 'go'` or `'landing'` on
   a block. Such a round is drawn as one page, with no card, frame or fold, by a kit the board holds:
   its poster sends plain HTML with the kit's class names (`PROTOCOL.md`, "The page kit").
+- **A landing opens on what needs an answer (ADR 184)**: the page kit has closed rows, `row`, and
+  tabs, `data-tab`, for everything else, and a landing's strip after its merge question is such a row
+  by itself. The outline, a picture's address and a press on a comment's name open what they point
+  into; Show and a saved file hold every part. A page posted before draws as it did.
 - **Show (ADR 179)**: a button on a go page and a landing that puts one part at a time on the whole
   screen for a colleague, leaving out the questions and what only you can clear. The arrow keys step,
   `T` adds how it is built, Escape goes back.

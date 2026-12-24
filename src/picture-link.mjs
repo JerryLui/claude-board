@@ -30,7 +30,8 @@ export function ringForAMoment(el, offset) {
  * - `find(block)`: the element a block is drawn in, or null; `section()`: the round's;
  * - `figure(block, which)`: the path of a stage's figure in its document, or null;
  * - `ask`: the question page (src/question-page.mjs);
- * - `strip(el, i)`: turns a strip to its screen `i`; `unfold(el)`: opens a text folded short;
+ * - `strip(el, i)`: turns a strip to its screen `i`; `unfold(el)`: opens a text folded short, or a
+ *   strip that stands as a closed row;
  * - `tell(frame, message)`: posts to a stage, false while it has not said it is ready;
  * - `top()`: brings the page's own top on screen; `scrollTo(el)`: brings `el` under the header;
  * - `ring(el)`.
@@ -39,13 +40,15 @@ export function ringForAMoment(el, offset) {
  * first height, a graph not drawn yet), so for `SETTLE_MS` it is brought back as things
  * move, until the reader scrolls or presses something.
  *
- * Answers `land(block, which)`, false where the round holds no such block; `leave()`, the
+ * Answers `land(block, which)`, false where the round holds no such block; `reach(block, ref, ring)`,
+ * the same for what stands at path `ref` of a stage, or for the block itself where that is null, which opens the closed row and the tab it is in,
+ * ringed where `ring` asks; `leave()`, the
  * page goes elsewhere; `heard(frame)`, a stage said it is ready or how tall it is;
- * `placing(frame)`, whether a scroll that stage asks for is this picture's; and `placed()`,
- * that scroll is made. */
+ * `placing(frame, id)`, whether a scroll that stage asks for answers this landing, whose `id` its
+ * message carried; and `placed()`, that scroll is made. */
 export function makePictureLink(opts) {
   var SETTLE_MS = 4000;
-  var now = null;
+  var now = null, landings = 0;
 
   function heightOf(section) { return section ? section.getBoundingClientRect().height : 0; }
   function frameOf(el) { return el.querySelector('iframe.html-stage'); }
@@ -69,7 +72,7 @@ export function makePictureLink(opts) {
     if (!el || (now.until && Date.now() > now.until)) { leave(); return; }
     var at = graphIn(el, now.graph);
     var pane = el.closest('.ask-pane');
-    var told = !!now.ref && opts.tell(frameOf(el), { type: 'picture', ref: now.ref, ring: !now.until });
+    var told = !!now.ref && opts.tell(frameOf(el), { type: 'picture', ref: now.ref, ring: now.ring && !now.until, id: now.id });
     if (pane && opts.ask.split()) {
       opts.top();
       at.scrollIntoView({ block: 'nearest', behavior: 'instant' });
@@ -77,21 +80,39 @@ export function makePictureLink(opts) {
     else if (!told) opts.scrollTo(at);
     if (!now.until && (told || !now.ref)) {
       now.until = Date.now() + SETTLE_MS;
-      if (!told && (now.graph || (!pane && !el.classList.contains('strip-block')))) opts.ring(at);
+      if (!told && now.ring && (now.graph || (!pane && !el.classList.contains('strip-block')))) opts.ring(at);
     }
     placed();
   }
 
+  function found(block) {
+    var el = opts.find(block), section = opts.section();
+    return el && section && el.closest('.round') === section ? el : null;
+  }
+
   function land(block, which) {
     leave();
-    var el = opts.find(block);
-    var section = opts.section();
-    if (!el || !section || el.closest('.round') !== section) return false;
+    var el = found(block);
+    if (!el) return false;
     opts.ask.reveal(el);
     var strip = el.classList.contains('strip-block');
     if (which && strip) opts.strip(el, which - 1);
-    now = { block: block, ref: which && frameOf(el) ? opts.figure(block, which) : null, graph: which && !strip && !frameOf(el) ? which : 0, until: 0 };
-    if (now.graph) opts.unfold(el);
+    now = { block: block, ref: which && frameOf(el) ? opts.figure(block, which) : null, graph: which && !strip && !frameOf(el) ? which : 0, ring: true, until: 0, id: ++landings };
+    if (now.graph || strip) opts.unfold(el);
+    settle();
+    return true;
+  }
+
+  function reach(block, ref, ring) {
+    leave();
+    if (!found(block)) return false;
+    now = { block: block, ref: ref, graph: 0, ring: ring, until: 0, id: ++landings };
+    settle();
+    return true;
+  }
+
+  function settle() {
+    var section = opts.section();
     place();
     if (now && typeof ResizeObserver === 'function') {
       now.sizes = new ResizeObserver(function () {
@@ -99,7 +120,6 @@ export function makePictureLink(opts) {
       });
       now.sizes.observe(section);
     }
-    return true;
   }
 
   function heard(frame) {
@@ -108,19 +128,21 @@ export function makePictureLink(opts) {
     if (el && frameOf(el) === frame) place();
   }
 
-  function placing(frame) {
-    var el = now && now.ref ? opts.find(now.block) : null;
+  function placing(frame, id) {
+    var el = now && now.ref && now.id === id ? opts.find(now.block) : null;
     return !!el && frameOf(el) === frame;
   }
 
   ['wheel', 'touchmove', 'pointerdown', 'keydown'].forEach(function (type) {
     window.addEventListener(type, leave, { capture: true, passive: true });
   });
+  // A press inside a stage reaches the board as the focus leaving its window.
+  window.addEventListener('blur', leave);
   // A wheel turned over a stage reaches the board as a scroll alone.
   window.addEventListener('scroll', function () {
     if (!now || !now.until || now.height !== heightOf(opts.section())) return;
     if (Math.abs(window.pageYOffset - now.offset) > 2) leave();
   }, { passive: true });
 
-  return { land: land, leave: leave, heard: heard, placing: placing, placed: placed };
+  return { land: land, reach: reach, leave: leave, heard: heard, placing: placing, placed: placed };
 }

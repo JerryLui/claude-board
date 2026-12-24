@@ -8,7 +8,7 @@ import { buildRoundPushPayload } from '../src/server.mjs';
 import { renderBoardPage } from '../src/render.mjs';
 import { StandInEvent } from './dom-stand-in.mjs';
 import { check, finish, flush, pageHarness } from './support.mjs';
-import { goBlocks, landingBlocks } from './fixtures/kit-pages.mjs';
+import { goBlocks, landingBlocks, rowsLanding } from './fixtures/kit-pages.mjs';
 
 const { loadBoard, loadBoardWithEventSource, enableCommentMode } = await pageHarness();
 
@@ -106,6 +106,33 @@ check('Show leaves out what is between the reader and the agent, on a landing to
   go.click(go.button);
   go.press('t');
   for (const left of ['The steps to done', 'Settled', 'Start the build?']) assert.equal(go.names().includes(left), false, `${left} is left out`);
+});
+
+check('Show opens the closed row and picks the tab each part sits in, a strip\'s row too, and leaves them as the reader had them', () => {
+  const p = open(boardOf(posted(rowsLanding()), 'landing'));
+  const bodies = () => p.document.querySelectorAll('.html-block.bare iframe[data-kit]').map(f => f.contentDocument.body);
+  const stands = () => [bodies().flatMap(b => b.querySelectorAll('details.row').map(d => d.open)), bodies().flatMap(b => b.querySelectorAll('.kit-tab').map(t => t.getAttribute('aria-selected'))), p.document.querySelector('.strip-fold').open];
+  const inSight = el => { for (let at = el; at; at = at.parentElement) if (at.hidden || (at.parentElement?.tagName === 'DETAILS' && !at.parentElement.open && at.tagName !== 'SUMMARY')) return false; return true; };
+  const nobody = bodies().flatMap(b => b.querySelectorAll('details.row')).find(d => d.getAttribute('data-part') === 'What nobody has seen');
+  nobody.open = true;
+  p.click(bodies().at(-1).querySelectorAll('.kit-tab')[2]);
+  const was = stands();
+  p.click(p.button);
+  assert.deepEqual(p.names(), ['The result', 'What changed', 'What you will see', 'What nobody has seen', 'Pictures']);
+  p.press('t');
+  p.click(p.document.querySelectorAll('.show-names button')[0]);
+  const walked = [];
+  for (let i = 0; i < 20; i++) {
+    const cur = p.shown()[0];
+    const alone = p.now() === 'Pictures' ? cur.querySelector('.strip-row') : cur.querySelector('iframe[data-kit]').contentDocument.querySelector('.kit-cur');
+    if (walked.at(-1) !== p.now()) walked.push(p.now());
+    assert.equal(inSight(alone), true, `${p.now()} is on the screen`);
+    if (p.act('next').disabled) break;
+    p.press('ArrowRight');
+  }
+  assert.deepEqual(walked, ['The result', 'What changed', 'What you will see', 'What nobody has seen', 'Pictures', 'How it works', 'What we change', 'The pull request', 'The way back']);
+  p.press('Escape');
+  assert.deepEqual(stands(), was);
 });
 
 check('T adds the parts under the hood and lands on the first, and takes them out and goes back', () => {

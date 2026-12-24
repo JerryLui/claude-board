@@ -47,7 +47,7 @@ import { MAX_IMAGE_BYTES, megabytes } from './post-limit.mjs';
 import { IMAGE_NAME } from './images.mjs';
 import { themeBootScript, themeToggle } from './theme.mjs';
 import { withCopyButtons, COPY_SCRIPT } from './copy.mjs';
-import { ASK_STEPS, asksOnPages, LEAD_FOOT, picturesOf, questionLayout } from './question-page.mjs';
+import { ASK_STEPS, asksOnPages, leadCount, leadFoot, leadRole, leadRow, leadText, leadTop, picturesOf, questionLayout } from './question-page.mjs';
 import { ringForAMoment } from './picture-link.mjs';
 import { boardPages, OUTLINE_BUTTON, outlineBootScript, outlineMarkup, outlineModel, outlineShell, namedMark } from './outline.mjs';
 import { resolveComments, stripDaemonOnly } from './board.mjs';
@@ -599,8 +599,9 @@ function foldParts(source, idSeed) {
  * there is no list here to render it into. `block.anchors` and the heading/list-item
  * `id` attributes stay (they are stored state, and the ids are what
  * test/check-archive-ids.mjs's collision guard is about) — what is gone is the
- * `md` COMMENT anchor kind that used to point at them. */
-function renderMarkdownBlock(block, folds = true) {
+ * `md` COMMENT anchor kind that used to point at them. `dressed` is what the body, its
+ * lifted heading gone, is drawn as. */
+function renderMarkdownBlock(block, folds = true, dressed = html => html) {
   const { titleHtml, lifted } = titleParts(block);
   const head = cardHead(titleHtml, '', statusChip(block.status));
   if (block.error) {
@@ -620,7 +621,7 @@ function renderMarkdownBlock(block, folds = true) {
   return `
 <section class="block markdown-block${fold.itemClass}" data-block-id="${escAttr(block.id)}" data-block-kind="markdown">
   ${head}${cardSummary(block)}
-  <div class="md-content${fold.bodyClass}"${fold.bodyId}>${withCopyButtons(lifted ? lifted.rest : block.html)}</div>${fold.control}
+  <div class="md-content${fold.bodyClass}"${fold.bodyId}>${withCopyButtons(dressed(lifted ? lifted.rest : block.html))}</div>${fold.control}
   ${cardDetails(block)}
 </section>`;
 }
@@ -1139,7 +1140,7 @@ function renderQuestionBlock(block, board, commentsByBlock, historical) {
 <section class="block question-block ask-question${pictures.length ? ' has-pictures' : ''}${asked.first ? ' is-asked' : ''}${block.prompt.length > LONG_PROMPT_CHARS ? ' is-long' : ''}" data-block-id="${escAttr(block.id)}" data-block-kind="question" data-widget="${escAttr(block.widget)}">
   ${questionLayout({ head, answer: `<div class="question-main">${widgetHtml}</div>
     ${note}
-    ${cardDetails(block)}`, pictures, choice: answer && answer.choice })}
+    ${cardDetails(block)}`, pictures, choice: answer && answer.choice, last: asked.last, sendable: !historical })}
 </section>`;
   }
   // From 1440px a question takes the options-and-context halves (ADR 138) unless
@@ -1158,17 +1159,42 @@ function renderQuestionBlock(block, board, commentsByBlock, historical) {
 </section>`;
 }
 
+/** Whether `block` is one a round that asks shows before its questions (src/question-page.mjs),
+ * as `{ first }`, `first` true for the one that part opens on; null for any other. */
+function leadsQuestions(block, board) {
+  if (block.kind === 'question' || block.round === undefined) return null;
+  const round = (board.rounds || []).find(r => r.n === block.round);
+  const together = (board.blocks || []).filter(b => b.round === block.round);
+  if (!together.some(b => b.id === block.id) || !asksOnPages(round, together)) return null;
+  return { first: together.find(b => b.kind !== 'question').id === block.id };
+}
+
+/** A block read before the questions, drawn as its `leadRole` says and folded nowhere but in a
+ * closed row that names it. */
+function renderLeadBlock(block, board, commentsByBlock, historical, folds, first) {
+  const role = leadRole(block, first);
+  const as = html => html.replace('<section class="block ', `<section class="block lead-part ${role} `);
+  if (role === 'lead-row') {
+    const { titleHtml, lifted } = titleParts(block);
+    const bare = { ...block, round: undefined, title: undefined, status: undefined, html: lifted ? lifted.rest : block.html };
+    const drawn = block.kind === 'code' ? renderCodeBlock(bare) : renderMarkdownBlock(bare, false);
+    return as(leadRow(drawn, titleHtml || cardTitle(String(block.source?.path).split('/').pop()), leadCount(block), statusChip(block.status)));
+  }
+  if (block.kind === 'markdown') return as(renderMarkdownBlock(block, false, html => leadText(html, { opening: role === 'lead-open', decided: role === 'lead-decided' })));
+  return as(renderBlock({ ...block, round: undefined }, board, commentsByBlock, historical, false, folds));
+}
+
 /** Past this many characters a prompt on a page of its own is set smaller. */
 const LONG_PROMPT_CHARS = 110;
 
 /** Whether `block` is a question a round shows on a page of its own (src/question-page.mjs),
- * as `{ first }`, `first` true for the one such a round opens on; null for any other. A
+ * as `{ first, last }`, `first` true for the one such a round opens on; null for any other. A
  * question inside another block stays part of it. */
 function asksInPage(block, board) {
   const round = board.rounds.find(r => r.n === block.round);
   const together = board.blocks.filter(b => b.round === block.round);
   if (!together.some(b => b.id === block.id) || !asksOnPages(round, together)) return null;
-  return { first: together[0].id === block.id };
+  return { first: together[0].id === block.id, last: together.filter(b => b.kind === 'question').at(-1).id === block.id };
 }
 
 /** One of a question's pictures (src/question-page.mjs's `picturesOf`), drawn for the pane
@@ -1949,6 +1975,11 @@ export function stageAgentScript(page = null) {
    * it: a comment's path and hint are read back against the stored html. */
   function sentNode(el) { return kit && el ? kit.node(el) : el; }
   function sentText(el) { return kit ? kit.text(el) : el.textContent; }
+  /** In the heading of a kit row, where a press opens the row and comments on nothing. */
+  function inRowHeading(el) {
+    var heading = kit && el && el.closest ? el.closest('summary') : null;
+    return !!heading && heading.parentElement.classList.contains('row');
+  }
   function stepsTo(el) { return kit ? kit.steps(el) : buildSteps(document.body, el); }
 
   function post(msg) {
@@ -2132,7 +2163,7 @@ export function stageAgentScript(page = null) {
     if (!commentMode) return;
     var el = sentNode(ev.target);
     clearHover();
-    if (!el || el.nodeType !== 1 || el === document.body || !el.classList) return;
+    if (!el || el.nodeType !== 1 || el === document.body || !el.classList || inRowHeading(el)) return;
     hovered = el;
     var steps = stepsTo(el);
     var ref = (steps && steps.length) ? stepsToPath(steps) : null;
@@ -2247,20 +2278,23 @@ export function stageAgentScript(page = null) {
       // decoded, which is how a browser matches one too.
       try { el = elementWithId(decodeURIComponent(id)); } catch (e) { /* malformed escape: no such target */ }
     }
-    if (el) bringToTop(el, 'smooth');
+    if (!el) return;
+    if (kit && reveal(el)) onceGrown(function () { bringToTop(el, 'smooth'); });
+    else bringToTop(el, 'smooth');
   }
 
-  function bringToTop(el, behavior) {
+  function bringToTop(el, behavior, picture) {
     if (typeof el.getBoundingClientRect !== 'function') return;
     var box = el.getBoundingClientRect();
     if (!box || !isFinite(box.top)) return;
     var boxes = frameScrollBoxes(el);
-    if (!boxes.length) { post({ type: 'link', top: box.top }); return; }
+    var answer = picture === undefined ? {} : { picture: picture };
+    if (!boxes.length) { post(Object.assign({ type: 'link', top: box.top }, answer)); return; }
     // An inner pane first brings the target to its own top, then each box
     // around it takes it the rest of the way, by what is left after the moves
     // before it: the walk the browser's own scroll-into-view makes, stopped at
     // this frame's edge.
-    post({ type: 'link', top: bringTo(boxes, box.top, behavior), scrolled: true });
+    post(Object.assign({ type: 'link', top: bringTo(boxes, box.top, behavior), scrolled: true }, answer));
   }
 
   /** Scrolls 'boxes', innermost first, so a point 'top' down this frame's viewport comes to
@@ -2271,14 +2305,33 @@ export function stageAgentScript(page = null) {
     return top - moved;
   }
 
-  /** The figure a press on its name asks for: whatever it is folded into opened, then the
+  /** Opens what 'el' is folded into, and answers whether anything was closed. */
+  function reveal(el) {
+    if (kit) return kit.reveal(el).length > 0;
+    for (var up = el.parentElement; up; up = up.parentElement) if (up.tagName === 'DETAILS') up.open = true;
+    return false;
+  }
+
+  /** Runs 'then' once the board has given this frame the height it asks for now, or has not. */
+  function onceGrown(then) {
+    var late = setTimeout(grown, 400);
+    function grown() {
+      clearTimeout(late);
+      window.removeEventListener('resize', grown);
+      then();
+    }
+    window.addEventListener('resize', grown);
+    reportHeight();
+  }
+
+  /** The element a press on its name asks for: whatever it is folded into opened, then the
    * walk an in-page anchor takes, at once, since the board may ask again as things settle. */
-  function showPicture(ref, ring) {
+  function showPicture(ref, ring, id) {
     var el = resolveRef(ref);
     if (!el) return;
-    for (var up = el.parentElement; up; up = up.parentElement) if (up.tagName === 'DETAILS') up.open = true;
+    reveal(el);
     if (ring) ringForAMoment(el, '-3px');
-    bringToTop(el, 'instant');
+    bringToTop(el, 'instant', id);
   }
 
   /** The boxes inside this frame that can scroll vertically toward 'el',
@@ -2414,7 +2467,7 @@ export function stageAgentScript(page = null) {
   var setCommentStops = (${commentStops.toString()})(function () {
     return [].filter.call(document.body.querySelectorAll('*'), function (el) {
       var box = el.getBoundingClientRect ? el.getBoundingClientRect() : { width: 0, height: 0 };
-      if (/^(SCRIPT|STYLE|TEMPLATE|NOSCRIPT)$/.test(el.tagName) || box.width < 3 || box.height < 3) return false;
+      if (/^(SCRIPT|STYLE|TEMPLATE|NOSCRIPT)$/.test(el.tagName) || box.width < 3 || box.height < 3 || inRowHeading(el)) return false;
       // The words of an SVG are its 'text'. The drawing library measures them in a bare 'svg'
       // of its own at the page's end, which is no part of the page.
       if (el.tagName === 'tspan' || (el.ownerSVGElement && !el.ownerSVGElement.attributes.length)) return false;
@@ -2460,7 +2513,7 @@ export function stageAgentScript(page = null) {
       return;
     }
     var el = sentNode(ev.target);
-    if (!el || el.nodeType !== 1 || el === document.body) return;
+    if (!el || el.nodeType !== 1 || el === document.body || inRowHeading(el)) return;
     var steps = stepsTo(el);
     if (!steps || !steps.length) return;
     clearHover();
@@ -3014,7 +3067,7 @@ export function stageAgentScript(page = null) {
       return;
     }
     if (data.type === 'picture') {
-      if (typeof data.ref === 'string') showPicture(data.ref, data.ring === true);
+      if (typeof data.ref === 'string') showPicture(data.ref, data.ring === true, data.id);
       return;
     }
     if (data.type === 'locate') {
@@ -3037,6 +3090,8 @@ export function stageAgentScript(page = null) {
         var ref = data.refs[i];
         if (typeof ref !== 'string') continue;
         var el = resolveRef(ref);
+        // In a closed row or a tab not picked, what opens it is where the comment stands.
+        if (el && kit) el = kit.standing(el);
         if (el && el.getBoundingClientRect) {
           var box = el.getBoundingClientRect();
           positions[ref] = { left: box.left, top: box.top };
@@ -3099,7 +3154,7 @@ export function stageAgentScript(page = null) {
     new MutationObserver(reportModal).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] });
   }
   window.addEventListener('resize', reportModal);
-${page ? `  kit = (${kitClient.toString()})(marked, (${graphDrawing.toString()})(${JSON.stringify(GRAPH_SPACING)}), { build: buildSteps, resolve: resolveSteps }, ${watchEdges.toString()}, function () { if (commentMode) setCommentStops(true); });
+${page ? `  kit = (${kitClient.toString()})(marked, (${graphDrawing.toString()})(${JSON.stringify(GRAPH_SPACING)}), { build: buildSteps, resolve: resolveSteps }, ${watchEdges.toString()}, function () { if (commentMode) setCommentStops(true); }, post);
 ` : ''}  // The board's own script is deferred and this one is not, so the first word may find nobody
   // listening: it is said again until the board answers with the mode. Unanswered, this page would
   // take no comment, and the board would not know of a full-size view open in it.
@@ -3794,17 +3849,31 @@ function renderStripJump(shot, n, boardId) {
 
 const STRIP_NAV = `<span class="strip-nav"><button type="button" class="strip-step" data-strip-step="-1" aria-label="Previous screen">\u2039</button><span class="strip-at" aria-live="polite"></span><button type="button" class="strip-step" data-strip-step="1" aria-label="Next screen">\u203A</button></span>`;
 
-/** The controls stand in one bar ahead of the screens, a child of the strip itself, so it
- * sticks under the header for as long as any of the strip is in the window. */
-function renderStripBlock(block, board, commentsByBlock, historical, folds = true, page = null) {
+/** Whether a landing's strip stands after its merge question, among what the page keeps closed
+ * (ADR 184). One before the question is a landing's from before its page had closed rows. */
+function standsInRow(block, board, page) {
+  if (page !== 'landing') return false;
+  const own = board.blocks.filter(b => b.round === block.round);
+  const asked = own.findIndex(b => b.kind === 'question' && b.action === 'merge');
+  return asked !== -1 && own.findIndex(b => b.id === block.id) > asked;
+}
+
+/** The controls stand in one bar ahead of the screens, a child of what holds them, so it
+ * sticks under the header for as long as any of the strip is in the window. `row` draws the
+ * strip as a closed row, the kit's `row` in the board's own colours. */
+function renderStripBlock(block, board, commentsByBlock, historical, folds = true, page = null, row = false) {
   const shots = block.shots || [];
-  const count = `<span class="strip-count">${shots.length} ${shots.length === 1 ? 'screen' : 'screens'}</span>`;
+  const screens = `${shots.length} ${shots.length === 1 ? 'screen' : 'screens'}`;
+  const count = `<span class="strip-count">${screens}</span>`;
+  const [head, foot] = row
+    ? [`<details class="strip-fold"><summary><span class="strip-fold-title">${escHtml(block.title)}</span>${statusChip(block.status)}<small>${screens}</small></summary>`, '</details>']
+    : [cardHead(cardTitle(block.title), count, statusChip(block.status)), ''];
   return `
-<section class="block strip-block" data-block-id="${escAttr(block.id)}" data-block-kind="strip">
-  ${cardHead(cardTitle(block.title), count, statusChip(block.status))}${cardSummary(block)}
+<section class="block strip-block${row ? ' strip-shut' : ''}" data-block-id="${escAttr(block.id)}" data-block-kind="strip">
+  ${head}${cardSummary(block)}
   <div class="strip-bar">${STRIP_NAV}<div class="strip-jumps" role="group" aria-label="Screens">${shots.map((shot, i) => renderStripJump(shot, i + 1, board.id)).join('')}</div></div>
   <div class="strip-row" role="list">${shots.map((shot, i) => renderStripShot(shot, i + 1, board, commentsByBlock, historical, folds, page)).join('')}</div>
-  ${cardDetails(block)}
+  ${cardDetails(block)}${foot}
 </section>`;
 }
 
@@ -3832,6 +3901,8 @@ function renderStripBlock(block, board, commentsByBlock, historical, folds = tru
 export function renderBlock(block, board, commentsByBlock, historical = false, fullpage = false, folds = true) {
   const page = roundPageName(board, block.round);
   if (page) return renderNamedBlock(block, board, commentsByBlock, historical, page);
+  const lead = leadsQuestions(block, board);
+  if (lead) return renderLeadBlock(block, board, commentsByBlock, historical, folds, lead.first);
   switch (block.kind) {
     case 'markdown': return renderMarkdownBlock(block);
     case 'question': return renderQuestionBlock(block, board, commentsByBlock, historical);
@@ -3854,7 +3925,7 @@ function roundPageName(board, n) {
 function renderNamedBlock(block, board, commentsByBlock, historical, page) {
   const drawn = block.kind === 'markdown' ? renderMarkdownBlock(block, false)
     : block.kind === 'html' ? renderHtmlBlock(block, board, commentsByBlock, historical, false, false, '', page)
-    : block.kind === 'strip' ? renderStripBlock(block, board, commentsByBlock, historical, false, page)
+    : block.kind === 'strip' ? renderStripBlock(block, board, commentsByBlock, historical, false, page, standsInRow(block, board, page))
     : renderBlock({ ...block, round: undefined }, board, commentsByBlock, historical, false, false);
   return drawn.replace('<section class="block ', '<section class="block bare ');
 }
@@ -3967,9 +4038,10 @@ export function renderRoundSection(board, roundN, commentsByBlock) {
   const roundLabel = fullpage || page ? '' : `
   <div class="round-chips"><div class="round-label">${escHtml(label)}</div>${ROUND_DOWNLOAD_BUTTON}</div>`;
   return `
-<section class="round ${historical ? 'round-history' : 'round-open'}${current ? ' round-current' : ''}${page ? ' round-named' : ''}${asks ? ' round-asks' : ''}${lead ? ' asks-lead' : ''}"${page ? ` data-page="${page}"` : readAs} data-round="${roundN}" data-round-status="${historical ? 'sent' : 'open'}">${roundLabel}
+<section class="round ${historical ? 'round-history' : 'round-open'}${current ? ' round-current' : ''}${page ? ' round-named' : ''}${asks ? ' round-asks' : ''}${lead ? ' asks-lead' : ''}"${page ? ` data-page="${page}"` : readAs} data-round="${roundN}" data-round-status="${historical ? 'sent' : 'open'}">${roundLabel}${asks ? `
+  ${leadTop(title || board.title)}` : ''}
   ${blocksHtml}${asks ? `
-  ${LEAD_FOOT}` : ''}
+  ${leadFoot(questionCount)}` : ''}
   ${endRail}
 </section>`;
 }
@@ -4032,6 +4104,11 @@ export { isPageRound };
 export function isPageBoard(board) {
   return isPageRound((board && board.blocks) || []);
 }
+
+/** Run in the head: marks a page whose script is not live yet, and src/ui.mjs takes the mark
+ * away once they are wired. Under it no answer and no way out takes a press (src/styles.mjs), since nothing
+ * would hear it. A page run with no script, or opened from disk, never carries it. */
+const wakingScript = "if (location.protocol !== 'file:') document.documentElement.setAttribute('data-waking', '');";
 
 /** Render a complete, self-contained HTML page for `board`. Pure function of the
  * board JSON: same input, same output, every time. Blocks are grouped by round
@@ -4225,6 +4302,7 @@ export function renderBoardPage(board, { stageHtml = false, outline = null } = {
 ${faviconLink}
 <script>${themeBootScript}</script>
 <script>${outlineBootScript}</script>
+<script>${wakingScript}</script>
 <link rel="stylesheet" href="${STYLE_ASSET}">
 </head>
 <body${bodyClasses.length ? ` class="${bodyClasses.join(' ')}"` : ''}${bodyPage}>

@@ -85,17 +85,19 @@ function bodyOf(html) {
 // A stage naming nothing is told apart by a plain search, since one can run to megabytes.
 const NAMES_SOMETHING = /data-(?:part|bit)|<figure|mermaid/i;
 
-/** What a stage's parsed `body` names: `{ parts, steps, figures, graphs }`, each in document
- * order. A part (`data-part`) and a step (`data-bit`) are `{ name, own, hood }`, the flags whether it sits in a `data-own` or
+/** What a stage's parsed `body` names: `{ parts, steps, figures, graphs }`, each in
+ * document order. A part (`data-part`) and a step (`data-bit`) are `{ name, own, hood }`, the flags whether it sits in a `data-own` or
  * `data-hood` element, itself included; one with an empty name is left out, as the stage's
- * own script leaves it out of the positions. A figure and a graph are `{ ref, name }`: the
+ * own script leaves it out of the positions. A part has its anchor path too, `ref`, and `shut`,
+ * whether it is or sits in something that opens: a `<details>`, or a tab. A figure and a graph are
+ * `{ ref, name }`: the
  * anchor path and name of each figure that has one, and of each graph outside one, its name
  * empty; and the anchor path of each `<pre class="mermaid">` with its figure's name or
  * 'Graph'. */
 function marksIn(body) {
   const marks = { parts: [], steps: [], figures: [], graphs: [] };
   const open = body
-    .map((node, i) => ({ node, path: [i + 1], own: false, hood: false, figure: '' })).reverse();
+    .map((node, i) => ({ node, path: [i + 1], own: false, hood: false, shut: false, figure: '' })).reverse();
   while (open.length) {
     const at = open.pop();
     const { node, path } = at;
@@ -104,12 +106,13 @@ function marksIn(body) {
     const named = attr => (attrValue(node.attrs, attr) || '').replace(/\s+/g, ' ').trim().slice(0, 120);
     const part = named('data-part');
     const step = named('data-bit');
-    if (part) marks.parts.push({ name: part, own, hood });
+    const shut = at.shut || node.tag === 'details' || !!named('data-tab');
+    if (part) marks.parts.push({ name: part, own, hood, ref: stepsToPath(path), shut });
     if (step) marks.steps.push({ name: step, own, hood });
     const figure = node.tag === 'figure' ? figureName(node) : at.figure;
     if (figure ? node.tag === 'figure' : node.cls && node.cls.includes('mermaid')) marks.figures.push({ ref: stepsToPath(path), name: figure });
     if (node.tag === 'pre' && node.cls && node.cls.includes('mermaid')) marks.graphs.push({ ref: stepsToPath(path), name: figure || 'Graph' });
-    for (let i = node.children.length - 1; i >= 0; i--) open.push({ node: node.children[i], path: [...path, i + 1], own, hood, figure });
+    for (let i = node.children.length - 1; i >= 0; i--) open.push({ node: node.children[i], path: [...path, i + 1], own, hood, shut, figure });
   }
   return marks;
 }

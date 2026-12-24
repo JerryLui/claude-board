@@ -439,7 +439,10 @@ body.readonly input, body.readonly textarea, body.readonly button.card-choice { 
    every round section and would otherwise still submit the open round from a
    page that is not it. Same two-rule idiom body.readonly uses just above, for
    the same reason (QUIRKS.md "Readonly is locked twice"). */
-body.sent-page .send-bar { display: none; }
+body.sent-page:not(.way-out-says) .send-bar { display: none; }
+/* until the page's script is live (src/render.mjs's wakingScript) nothing hears a press, so
+   none is taken, by pointer or key; it looks as it will */
+html[data-waking] :is(.send-bar, .page-send-bar, .ask-foot, .card-choice, .choice-variant, .answer-textarea, .rank-list, .note-field) { pointer-events: none; interactivity: inert; }
 body.sent-page input, body.sent-page textarea, body.sent-page button.card-choice { pointer-events: none; opacity: 0.7; }
 /* ADR 101: and the whole-block comment control goes with them. commentArea
    (src/render.mjs) has always rendered a sent block's compose form disabled --
@@ -599,6 +602,28 @@ body.readonly .round-download, body.readonly [data-fs="download"] { display: non
 /* it stands on whatever the page draws there, the dark band included, and in the air over its words */
 .bare-tools .comment-btn { position: relative; min-height: 28px; background: var(--panel); }
 @container (max-width: 719.98px) { .bare-tools { top: 4px; } .bare-tools .comment-btn::before { content: ""; position: absolute; inset: -8px 0; } }
+/* a landing's strip after its merge question: the kit's closed row (src/kit.mjs's 'row'), in the
+   run of rows its neighbours draw in their stages */
+.round-named > .bare.strip-shut:not(.fs-on) { margin-block: 0 8px; }
+.round-named > .question-block ~ .html-block > .comment-list:empty { margin: 0; }
+/* a pin on a stage's first row stands half over its edge; the frame never scrolls */
+.round-named > .question-block ~ .html-block > .stage-wrap > .pin-layer { overflow: visible; }
+.strip-fold { border-radius: 14px; background: var(--panel); }
+.strip-fold > summary { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 12px 20px 12px 18px; border-radius: 14px; box-sizing: border-box;
+  font-size: 16px; font-weight: 600; line-height: 1.4; color: var(--ink); cursor: pointer; list-style: none; }
+.strip-fold > summary::-webkit-details-marker { display: none; }
+.strip-fold > summary::before { content: ""; flex: none; width: 7px; height: 7px; margin: 0 6.5px 0 3px; border-right: 1.5px solid var(--accent); border-bottom: 1.5px solid var(--accent); transform: rotate(-45deg); transition: transform var(--dur) var(--ease); }
+.strip-fold[open] > summary::before { transform: rotate(45deg); }
+.strip-fold > summary small { flex: none; max-width: 45%; margin-left: auto; text-align: right; font-size: 15px; font-weight: 400; color: var(--muted); }
+.strip-fold > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.strip-fold > :not(summary) { margin-inline: 22px; }
+.strip-fold > :last-child { padding-bottom: 22px; }
+.strip-fold .strip-bar { margin-bottom: var(--space-2); }
+.strip-over .strip-fold .strip-bar { background: var(--panel); box-shadow: 0 calc(-1 * var(--space-6)) 0 var(--panel); }
+.strip-fold.strip-before-measuring { position: relative; }
+.strip-fold.strip-before-measuring > :not(summary) { position: absolute; left: 0; right: 0; height: 0; padding: 0; overflow: hidden; visibility: hidden; }
+.strip-fold.strip-before-measuring > summary::before { transform: rotate(-45deg); }
+@container (max-width: 719.98px) { .strip-fold > summary { padding-inline: 14px; } .strip-fold > :not(summary) { margin-inline: 16px; } }
 .round-named .round-end .line { visibility: hidden; }
 body[data-round-page]::before { position: absolute; height: 560px; }
 body[data-round-page="go"]::before { background: radial-gradient(900px 460px at 14% -8%, var(--go-glow), transparent 72%); }
@@ -976,6 +1001,9 @@ body[data-round-page="landing"]::before { background: radial-gradient(900px 460p
 .comment-item.comment-pending { border-style: dashed; border-color: var(--accent); border-left-color: var(--accent); padding-right: 30px; }
 .comment-item .comment-anchor { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; margin-right: 8px; }
 .comment-item .comment-lost { color: var(--critical); }
+.comment-anchor[role="button"] { cursor: pointer; }
+.comment-anchor[role="button"]:hover { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.comment-anchor[role="button"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
 /* the "x" on a queued comment's own
    list entry -- removes that one entry, its hollow pin, and (src/ui.mjs's
    refreshPendingCommentItems) renumbers whatever queued comments are left so
@@ -1554,7 +1582,8 @@ body.readonly:not(.page-board) .board-shell { padding-bottom: var(--space-6); }
   border-radius: var(--r-md); padding: 11px 20px; font: inherit; font-size: 13.5px; font-weight: 600;
   transition: border-color var(--dur) var(--ease), color var(--dur) var(--ease), background var(--dur) var(--ease); }
 .btn-discuss:hover:not(:disabled) { border-color: var(--hairline-2); background: var(--panel-3); color: var(--ink); }
-.btn-send:disabled, .btn-discuss:disabled { opacity: 0.5; box-shadow: none; }
+.btn-send:disabled:not(.says), .btn-discuss:disabled:not(.says) { opacity: 0.5; }
+.btn-send:disabled, .btn-discuss:disabled { box-shadow: none; }
 .send-status { color: var(--muted); font-size: 12.5px; align-self: center; margin-right: auto; }
 
 /* the home views (src/indexpage.mjs): Flow and Boards, each under the one top
@@ -3061,11 +3090,28 @@ body[data-round-page] .corner-more, body[data-round-page] .corner-round { displa
 .ask-foot { display: flex; gap: 10px; margin-top: auto; padding-top: 18px; }
 .ask-move { display: inline-flex; flex: 1; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px;
   border: 0; border-radius: 12px; font: inherit; font-size: 15px; font-weight: 600; color: var(--ink); background: var(--panel-3); }
-.ask-move[data-ask-move="1"] { color: var(--accent-ink); background: var(--accent); }
+.ask-move[hidden] { display: none; }
+.ask-move:is([data-ask-move="1"], .ask-send) { color: var(--accent-ink); background: var(--accent); }
 .ask-move:hover:not(:disabled) { filter: brightness(1.08); }
-.ask-move:disabled { opacity: 0.45; }
+.ask-move:disabled:not(.says) { opacity: 0.45; }
+.ask-send.warn { color: var(--warning-ink); background: var(--warning-soft); box-shadow: inset 0 0 0 1px var(--warning-border-strong); }
 .ask-lead-foot { display: none; margin-top: 0; }
 .ask-lead-foot .ask-move { flex: none; }
+/* the part read before the questions; a closed row reads the same in a downloaded round */
+.lead-top { display: none; }
+.round .lead-row { padding: 0; overflow: hidden; }
+.lead-more > summary { display: flex; align-items: center; gap: 12px; min-height: 48px; box-sizing: border-box; padding: 11px var(--space-4); cursor: pointer; list-style: none; font-size: 15px; line-height: 1.4; }
+.lead-more > summary::-webkit-details-marker { display: none; }
+.lead-more > summary::before { content: ""; flex: none; box-sizing: border-box; width: 9px; height: 9px; margin: 0 3px 0 1px; border: solid var(--accent); border-width: 0 2px 2px 0; transform: rotate(-45deg); }
+.lead-more[open] > summary::before { transform: translateY(-2px) rotate(45deg); }
+.lead-more > summary:hover { background: var(--panel-2); }
+.lead-more > summary:focus-visible { outline-offset: -2px; border-radius: 12px; }
+.lead-more > summary > .card-title { min-width: 0; margin: 0; font-size: 15px; font-weight: 600; line-height: 1.4; color: var(--ink); overflow-wrap: anywhere; }
+.lead-more .lead-count { flex: none; margin-left: auto; font-size: 14.5px; color: var(--muted); }
+.lead-more > summary > .card-status { align-self: center; }
+.lead-in { padding: 2px 18px 16px 41px; }
+.lead-in > .md-content > :first-child { margin-top: 0; }
+.lead-in > .md-content > :last-child { margin-bottom: 0; }
 .ask-picture { margin-top: var(--space-4); }
 .ask-picture-name { margin: 0 0 var(--space-2); font-size: 14.5px; font-weight: 600; color: var(--ink-2); overflow-wrap: anywhere; }
 .ask-image { display: block; max-width: 100%; margin: 0 auto; }
@@ -3082,6 +3128,9 @@ body[data-round-page] .corner-more, body[data-round-page] .corner-round { displa
 
 /* the bar's height where it stands, in one row or two */
 :root:has(> body.asks-page) { --head-clear: 62px; }
+/* The room of a drawing read first decides how it is laid out, so its height may not move the
+   room: the page keeps its scrollbar, as the home page does and for the same reasons. */
+:root:has(> body.asks-page) { overflow-y: scroll; }
 body.asks-page::before { content: none; }
 body.asks-page:not(.page-board) .board-shell { display: flex; flex-direction: column; box-sizing: border-box; min-height: 100vh; min-height: 100dvh; }
 body.asks-page:not(.page-board) .board-head { position: static; margin-bottom: 0; background: none; backdrop-filter: none; }
@@ -3096,8 +3145,9 @@ body.asks-page .round-chips, body.asks-page .round-end, body.asks-page .ask-ques
 
 body.asks-page:not(.page-board) .send-bar { display: flex; top: 0; bottom: auto; width: 100%; max-width: none; margin: 0; padding: 4px 0 20px; background: linear-gradient(to bottom, var(--bg) calc(100% - 14px), var(--bg-fade-0)); }
 body.asks-page .send-bar::before { content: none; }
-/* on a sent round and in an archive the bar holds the way between the questions alone */
-body.asks-page.sent-page .send-bar .btn-send, body.asks-page.sent-page .send-bar .btn-discuss, body.asks-page.sent-page .send-bar .questions-left-pill,
+/* on a sent round, once its pressed button has said so, and in an archive the bar holds the way between the questions alone */
+body.asks-page.sent-page:not(.way-out-says) .send-bar .btn-send, body.asks-page.sent-page:not(.way-out-says) .send-bar .btn-discuss { display: none; }
+body.asks-page.sent-page .send-bar .questions-left-pill,
 body.asks-page.readonly .send-bar .btn-send, body.asks-page.readonly .send-bar .btn-discuss, body.asks-page.readonly .send-bar .questions-left-pill,
 body.asks-page.readonly .send-bar .send-status, body.asks-page .send-bar .round-countdown { display: none; }
 body.asks-page .ask-steps { display: flex; flex: 1 1 0; gap: 7px; min-width: 0; padding: 3px; overflow-x: auto; scrollbar-width: none; }
@@ -3111,13 +3161,41 @@ body.asks-page .ask-steps { display: flex; flex: 1 1 0; gap: 7px; min-width: 0; 
 .ask-step.is-done > b::before { content: "\2713  "; }
 .ask-step[aria-current] { color: var(--bg); background: var(--ink); }
 body.asks-page .send-bar :is(.btn-send, .btn-discuss) { min-height: 40px; padding: 0 18px; border-radius: 11px; font-size: 15px; box-shadow: none; white-space: nowrap; }
-body.asks-page .btn-send:not(.warn, .all-answered) { color: var(--ink); background: var(--panel-3); }
+body.asks-page .btn-send:not(.warn, .all-answered, .says) { color: var(--ink); background: var(--panel-3); }
 body.asks-page .send-bar .notice { top: 100%; bottom: auto; margin: 6px 0 0; }
 
 body.asks-page:not(.page-board) .blocks { flex: 1; box-sizing: border-box; width: 100%; max-width: none; min-height: 0; }
 body.asks-page .round-asks { position: relative; flex: 1; min-height: 0; margin-inline: 0; padding-bottom: var(--space-6); }
 body.asks-page .round-asks > .block:not(.ask-question) { width: 100%; max-width: 1100px; margin-inline: auto; }
 body.asks-page .round-asks.asks-lead > .ask-lead-foot { display: flex; justify-content: flex-end; width: 100%; max-width: 1100px; margin-inline: auto; }
+body.asks-page .round-asks.asks-lead > .lead-top { display: block; width: 100%; max-width: 1100px; margin: 4px auto 0; }
+.lead-eye { margin: 0; font-size: 14.5px; font-weight: 600; color: var(--land); }
+.lead-title, .asks-page .lead-open > .card-head > .card-title { margin: 0; max-width: none; font-size: 32px; font-weight: 700; line-height: 1.15; letter-spacing: -0.022em; text-wrap: balance; overflow-wrap: anywhere; }
+.lead-title { margin-top: 6px; }
+.lead-top:has(+ .lead-open > .card-head > .card-title) > .lead-title { display: none; }
+body.asks-page .round-asks > :is(.lead-open, .lead-decided, .lead-text) { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+body.asks-page .round-asks > .lead-open { margin-top: -2px; }
+body.asks-page .round-asks > :is(.lead-decided, .lead-text) { margin-top: 18px; }
+.asks-page .lead-open > .card-head { margin-bottom: 8px; }
+.asks-page .lead-part .md-content { font-size: 15.5px; line-height: 1.55; }
+/* on the page's own ground a sent round's dimming would take its code under 4.5:1 */
+.asks-page .round-history .lead-part .md-content { opacity: 1; }
+.asks-page .lead-part .md-content > p, .asks-page .lead-part .md-content > ul:not(.lead-points), .asks-page .lead-part .md-content > ol:not(.lead-points), .asks-page .lead-part .md-content > blockquote { max-width: 78ch; }
+.asks-page .lead-part .md-content > .lead-line { max-width: 62ch; font-size: 17px; line-height: 1.5; color: var(--ink-2); }
+.asks-page .lead-decided > .card-head > .card-title, .asks-page .lead-drawing > .card-head > .card-title,
+.asks-page .lead-text > .card-head > .card-title, .asks-page .md-content > .lead-sub { font-size: 19px; font-weight: 700; line-height: 1.3; letter-spacing: -0.01em; color: var(--ink); }
+.asks-page .md-content > .lead-sub { margin: 26px 0 10px; }
+.asks-page .lead-part .md-content > .lead-points { max-width: none; margin: 0 0 16px; padding: 0; list-style: none; }
+.asks-page .lead-points > li { position: relative; margin: 0; padding: 10px max(0px, 100% - 78ch) 10px 36px; border-top: 1px solid var(--hairline-2); }
+.asks-page .lead-points > li::before { content: counter(list-item); position: absolute; left: 0; top: 7px; font-size: 20px; font-weight: 700; line-height: 1.5; font-variant-numeric: tabular-nums; color: var(--land); }
+body.asks-page .round-asks > .lead-drawing { margin-block: 8px; padding: 18px 20px 8px; border: 0; border-radius: 14px; box-shadow: none; background: var(--panel); }
+/* a diagram's text is 13px as drawn: here 14.5px at the least and 17px at the most, filling the
+   page's width between the two. A flowchart wider than that is laid out again (src/ui.mjs's
+   layDiagram), and what is still wider scrolls */
+.asks-page .lead-part pre.mermaid { overflow-x: auto; margin: 0; background: none; border: 0; }
+.asks-page .lead-part pre.mermaid > svg { display: block; width: min(calc(var(--diagram-w, 100%) * 1.3076923076923077), max(calc(var(--diagram-w, 100%) * 1.1153846153846154), 100%)); max-width: none !important; height: auto; margin-inline: auto; }
+body.asks-page .round-asks > .lead-row { border: 0; border-radius: 12px; background: var(--panel); box-shadow: none; }
+@media (prefers-reduced-motion: no-preference) { .asks-page .lead-more > summary::before { transition: transform var(--dur) var(--ease); } }
 body.asks-page .round .ask-question { width: 100%; max-width: 620px; margin: 0 auto; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
 body.asks-page .round .ask-question.has-pictures { max-width: none; }
 body.asks-page .round-asks > .ask-question:not(.is-asked), body.asks-page .round-asks.asks-lead > .ask-question,
@@ -3197,6 +3275,9 @@ body.asks-page .round-asks:not(.asks-lead) > .block:not(.ask-question) { positio
   body.asks-page .send-bar .send-status { margin: 0; }
   :root:has(> body.asks-page) { --head-clear: 174px; }
   .asks-page .ask-question .question-prompt { font-size: 23px; }
+  .lead-title, .asks-page .lead-open > .card-head > .card-title { font-size: 26px; }
+  body.asks-page .round-asks > .lead-drawing { padding: 14px 14px 4px; }
+  .lead-in { padding: 2px 16px 16px; }
   .ask-full { width: 44px; padding: 0; justify-content: center; }
   .ask-full > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
@@ -3223,10 +3304,16 @@ body.showing .round.round-current { position: fixed; z-index: 1; inset: var(--sh
 .round .show-cur.block:not(.html-block) { padding: 20px var(--page-gutter) 28px; }
 .show-cur.bare > .card-head > .card-title { font-size: 34px; }
 .show-cur .strip-shot-title { font-size: 20px; }
+.show-cur .strip-fold { background: none; }
+.show-cur .strip-fold > summary { min-height: 0; margin-bottom: 8px; padding: 0; font-size: 34px; line-height: 1.2; letter-spacing: -0.022em; pointer-events: none; }
+.show-cur .strip-fold > summary::before { display: none; }
+.show-cur .strip-fold > summary small { letter-spacing: 0; }
+.show-cur .strip-fold > :not(summary) { margin-inline: 0; }
+.show-cur .strip-over .strip-bar { background: var(--bg); }
 /* the strip's bar sticks on the board's flat colour, which shows as a box over the page's light */
 body.showing:has(.show-cur.strip-block)::before { background: none; }
 .show-cur.strip-block .strip-bar { top: -20px; }
-@container (max-width: 719.98px) { .round .show-cur.block:not(.html-block) { padding-inline: 20px; } .show-cur.bare > .card-head > .card-title { font-size: 28px; } }
+@container (max-width: 719.98px) { .round .show-cur.block:not(.html-block) { padding-inline: 20px; } .show-cur.bare > .card-head > .card-title, .show-cur .strip-fold > summary { font-size: 28px; } }
 @keyframes show-in { from { opacity: 0; } }
 .show-names { position: fixed; z-index: 2; top: env(safe-area-inset-top, 0px); left: 0; right: 0; height: 62px; display: flex; align-items: flex-start; gap: 7px; padding: 8px 28px 0; }
 .show-names button { flex: 1; min-width: 0; min-height: 44px; position: relative; padding: 22px 0 0; border: 0; background: none; font: inherit; font-size: 13.5px;

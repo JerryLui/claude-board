@@ -2787,6 +2787,14 @@ Traps that have bitten once. A second bite moves the entry up into the section i
   and only the one on a screen the strip hides read width 0 (2026-12-07,
   `test/browser-check-download.mjs`). A check of something closed puts one where the page also
   hides it; another engine may lay out neither.
+- **A devtools press sent as a menu opens over a stage lands in the stage under it.** The browser
+  hands a press to the frame it last drew there: at 390px, 8 of 60 presses on the corner menu's
+  Show, sent within 60 ms of the menu, focused the mock and pressed nothing; after 300 ms, 0 of 60
+  (2026-12-23, `test/browser-check-show.mjs`). `elementFromPoint` names the menu all the while.
+- **The DOM stand-in never returns from a selector with a space in a quoted value.**
+  `querySelectorAll('[data-part="Your steps"]')` ran until the check was out of memory
+  (2026-12-23, `test/check-show.mjs`). Select on the tag or the bare attribute and compare
+  `getAttribute` in a `find`.
 - **Emulated print media cannot split a scroll box.** `Emulation.setEmulatedMedia` with the body
   laid out as page-sized columns (the download check's `pagesExpr`) never breaks inside a box that
   scrolls, so a table row or code box split shows only in a real PDF (2026-11-12).

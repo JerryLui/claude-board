@@ -52,7 +52,8 @@ export function showSteps(blocks, hood, marksOf) {
 /** Show's half of the page's script. `page` is what it asks of src/ui.mjs: `steps` (showSteps),
  * `bars` (SHOW_BARS), `round()` the round on screen, `blocks()` its blocks where its post named
  * it and none elsewhere, `marks(id)`, showSteps's `marksOf`, `section(n)`, `block(section, id)`, `post(frame, message)`, `strip`
- * (`count(el)`, `at(el)`, `show(el, n)`),
+ * (`count(el)`, `at(el)`, `show(el, n)`, `open(el, on)`, which opens or closes one that stands as a
+ * closed row and answers whether it was open, null for any other),
  * `watchEdges` (src/fading-edges.mjs), `comments` (`on()`, `set(on)`), `left()`, called once the page stands there again, and
  * `fillRow` and `holdPlace` (src/over-page.mjs).
  *
@@ -132,8 +133,17 @@ export function showClient(page) {
     if (part('p.show-said').textContent !== said) part('p.show-said').textContent = said;
   }
 
+  // A strip that stands as a closed row is open while its step is on screen, on every draw: a
+  // push draws it again as the reader left it.
+  function openRow(el) {
+    if (!el || current().step !== null) return;
+    var was = page.strip.open(el, true), id = current().block;
+    if (was !== null && !(id in st.rows)) st.rows[id] = was;
+  }
+
   function draw() {
     var section = page.section(st.round), el = elementOf(current());
+    openRow(el);
     tell(false);
     [].slice.call(section.querySelectorAll('.show-cur')).forEach(function (old) { if (old !== el) old.classList.remove('show-cur'); });
     if (el) el.classList.add('show-cur');
@@ -198,7 +208,7 @@ export function showClient(page) {
     var list = steps(false);
     if (st || !list.length) return;
     place.drop();
-    st = { round: page.round(), list: list, at: 0, hood: false, stood: null, told: null, screens: {}, full: false,
+    st = { round: page.round(), list: list, at: 0, hood: false, stood: null, told: null, screens: {}, rows: {}, full: false,
       y: window.pageYOffset || 0, comments: page.comments.on() };
     if (st.comments) page.comments.set(false);
     bars = document.createElement('div');
@@ -229,6 +239,10 @@ export function showClient(page) {
     Object.keys(was.screens).forEach(function (id) {
       var el = section && page.block(section, id);
       if (el) page.strip.show(el, was.screens[id]);
+    });
+    Object.keys(was.rows).forEach(function (id) {
+      var el = section && page.block(section, id);
+      if (el) page.strip.open(el, was.rows[id]);
     });
     st = null;
     bars.remove();
@@ -340,10 +354,16 @@ body.showing .round.round-current { position: fixed; z-index: 1; inset: var(--sh
 .round .show-cur.block:not(.html-block) { padding: 20px var(--page-gutter) 28px; }
 .show-cur.bare > .card-head > .card-title { font-size: 34px; }
 .show-cur .strip-shot-title { font-size: 20px; }
+.show-cur .strip-fold { background: none; }
+.show-cur .strip-fold > summary { min-height: 0; margin-bottom: 8px; padding: 0; font-size: 34px; line-height: 1.2; letter-spacing: -0.022em; pointer-events: none; }
+.show-cur .strip-fold > summary::before { display: none; }
+.show-cur .strip-fold > summary small { letter-spacing: 0; }
+.show-cur .strip-fold > :not(summary) { margin-inline: 0; }
+.show-cur .strip-over .strip-bar { background: var(--bg); }
 /* the strip's bar sticks on the board's flat colour, which shows as a box over the page's light */
 body.showing:has(.show-cur.strip-block)::before { background: none; }
 .show-cur.strip-block .strip-bar { top: -20px; }
-@container (max-width: 719.98px) { .round .show-cur.block:not(.html-block) { padding-inline: 20px; } .show-cur.bare > .card-head > .card-title { font-size: 28px; } }
+@container (max-width: 719.98px) { .round .show-cur.block:not(.html-block) { padding-inline: 20px; } .show-cur.bare > .card-head > .card-title, .show-cur .strip-fold > summary { font-size: 28px; } }
 @keyframes show-in { from { opacity: 0; } }
 .show-names { position: fixed; z-index: 2; top: env(safe-area-inset-top, 0px); left: 0; right: 0; height: 62px; display: flex; align-items: flex-start; gap: 7px; padding: 8px 28px 0; }
 .show-names button { flex: 1; min-width: 0; min-height: 44px; position: relative; padding: 22px 0 0; border: 0; background: none; font: inherit; font-size: 13.5px;

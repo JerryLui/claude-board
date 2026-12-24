@@ -373,7 +373,8 @@ box and relying on the lens alone, and clipping under a fade the way prose folds
 in-page links, keyboard focus and fixed footers inside the mock unless each gets its own handling.
 Top-level stages fold too, one rule for every card; a variant option keeps its clip with no bar,
 since a click on its card picks it. Where there is no card there is no fold: a named round's stage
-and a strip's screen are drawn whole at any height, so the page has one scroll (entries 171, 163),
+and a strip's screen are drawn whole at any height, so the page has one scroll (entries 171, 163;
+what a landing does not open on is a closed row its builder names, never a cut by height, entry 184),
 and a mock beside its question fills the pane and scrolls inside it, the question staying in view
 (entry 174). Four rules came out of a red-team round, each against a mock that sizes itself from its
 own frame:
@@ -454,6 +455,17 @@ from ordinary blocks and the two cannot drift (ADR 132 gives every block the fie
 flat sections, text set on the page with no card, which leaves two kinds of block. A round its post
 named a go page or a landing is one exception, a page rather than a set of blocks (ADR 171); a question
 on a page of its own is the other, standing on the page with its pictures beside it (ADR 174).
+
+**The part read before the questions is a page, not cards** (ADR 185). Under a small Read first in
+`--land`: a 32px heading (26px on a phone), one line at 17px, then the drawings, each on a `--panel`
+ground of the page's 1100px with 14px corners and a 19px title. Decided is a 19px heading over lines
+parted by a hairline, each with a 20px number in `--land`. The rest are rows: `--panel`, 12px corners,
+48px high, a chevron in `--accent`, the title at 15px semibold and at the right a count in `--muted`.
+Text is 15.5px in lines of at most 78 characters. A diagram's text is drawn between 14.5px, the
+page's small text, and 17px, filling the width between the two; a flowchart wider than that is laid
+out closer, then top to bottom, and only what is still wider scrolls in its box. One that has room
+stays as it was sent. Rejected: the cards of ADR 138, 13px with every block alike, where the PM found
+no way in; and a wide flowchart left in one row to scroll, its last steps out of sight.
 
 **Cards in Linear's density, at every width** (ADR 138). A round page's cards share the home
 page's density: 13px card text, 14 by 16 padding, 8px corners (`--r-card`) and 8px between cards;

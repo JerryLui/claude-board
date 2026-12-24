@@ -18,7 +18,7 @@ import { writeBoard, writePage } from '../src/store.mjs';
 import { renderBoardPage } from '../src/render.mjs';
 import { runMain, sleep, waitFor } from './support.mjs';
 import { clickAt, evalIn, guardRun, openTab, pressKey, requireChrome, row, startScratchDaemon, withChrome } from './browser-support.mjs';
-import { goBlocks, landingBlocks } from './fixtures/kit-pages.mjs';
+import { goBlocks, landingBlocks, rowsLanding } from './fixtures/kit-pages.mjs';
 
 guardRun('browser-check-show', { deadlineMs: 420000 });
 
@@ -38,7 +38,7 @@ async function shoot(tab, name) {
 const BARS = `(function () {
   var at = document.querySelector('.show-names [aria-current]'), box = function (el) { return el.getBoundingClientRect(); };
   if (!at) return null;
-  var cur = document.querySelector('.show-cur'), frame = cur.querySelector('iframe[data-kit]'), c = box(cur);
+  var cur = document.querySelector('.show-cur'), frame = cur.classList.contains('html-block') ? cur.querySelector('iframe[data-kit]') : null, c = box(cur);
   return { name: at.textContent, count: document.querySelectorAll('.show-names button').length, kit: !!frame,
     cut: at.scrollWidth > at.clientWidth, screen: frame ? null : cur.querySelector('.strip-at').textContent,
     wide: document.documentElement.scrollWidth - window.innerWidth, tall: document.documentElement.scrollHeight - window.innerHeight,
@@ -60,7 +60,7 @@ const STEP = `(function () {
 
 async function main() {
   requireChrome('browser-check-show');
-  const boards = { go: boardNamed('go', goBlocks()), landing: boardNamed('landing', landingBlocks()) };
+  const boards = { go: boardNamed('go', goBlocks()), landing: boardNamed('landing', landingBlocks()), rows: boardNamed('landing', rowsLanding()) };
   const daemon = await startScratchDaemon('show-check');
   try {
     const port = await daemon.port();
@@ -74,7 +74,7 @@ async function main() {
         const off = onEvent(msg => { if (msg.method === 'Target.attachedToTarget' && msg.params.targetInfo.type === 'iframe') sessions.push(msg.params.sessionId); });
         const tab = await openTab(send, onEvent, `http://127.0.0.1:${port}/b/${boards[page].id}`, cookie, { width, height, theme, expr: '1' });
         await tab.sp('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
-        await waitFor(() => tab.evalPage(`[].every.call(document.querySelectorAll('iframe[data-kit]'), function (f) { return !!f.__cbStageParts; })`), { timeoutMs: 15000, what: 'the stages' });
+        await waitFor(() => tab.evalPage(`[].every.call(document.querySelectorAll('.bare.html-block iframe[data-kit]'), function (f) { return !!f.__cbStageParts; })`), { timeoutMs: 15000, what: 'the stages' });
         const step = () => waitFor(async () => {
           for (const id of sessions) { const at = await evalIn(send, id, `document.hidden ? null : ${STEP}`).catch(() => null); if (at && at.names.includes((await tab.evalPage(BARS)).name)) return { ...at, id }; }
           return null;
@@ -83,6 +83,8 @@ async function main() {
           await send('Target.activateTarget', { targetId: tab.targetId });
           if (!shot.has(`${page}-${width}-${theme}`)) { shot.add(`${page}-${width}-${theme}`); await shoot(tab, `${page}-${width}-${theme}-00`); }
           await tab.evalPage(width <= 560 ? `document.querySelector('.corner-more-btn').click()` : '1');
+          // A press sent before the browser has the menu over the stage lands in the stage.
+          if (width <= 560) await sleep(300);
           const at = await tab.evalPage(`(function () { var b = document.querySelector(${width <= 560 ? `'.corner-item[data-proxy="button#show-open"]'` : `'#show-open'`}).getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`);
           await clickAt(tab, at);
           await tab.until(`document.body.classList.contains('showing')`, 'Show');
@@ -91,7 +93,7 @@ async function main() {
         return { tab, step, openShow, close: async () => { off(); await tab.close(); } };
       }
 
-      for (const page of ['go', 'landing']) for (const theme of ['light', 'dark']) for (const [width, height] of SIZES) {
+      for (const page of ['go', 'landing', 'rows']) for (const theme of ['light', 'dark']) for (const [width, height] of SIZES) {
         await row(`${page}, ${width}px, ${theme}: every part alone on the screen, in order, whole and readable`, async () => {
           const s = await shown(page, width, height, theme);
           try {
@@ -116,9 +118,10 @@ async function main() {
               await pressKey(s.tab, 'ArrowRight');
             }
             const want = { go: ['The idea', 'What happens today', 'What we decided', 'What you will see', 'What it does not do', 'How it works', 'What we change', 'What we turned down', 'How we\'ll know'],
-              landing: ['The result', 'What changed', 'Shown working', 'How it works', 'What we change', 'The pull requests', 'The screens'] };
+              landing: ['The result', 'What changed', 'Shown working', 'How it works', 'What we change', 'The pull requests', 'The screens'],
+              rows: ['The result', 'What changed', 'What you will see', 'What nobody has seen', 'Pictures', 'How it works', 'What we change', 'The pull request', 'The way back'] };
             assert.deepEqual(names, want[page]);
-            if (page === 'landing') assert.deepEqual(screens, ['1 of 2', '2 of 2'], 'the keys walk the strip\'s screens at every width');
+            if (page !== 'go') assert.deepEqual(screens, ['1 of 2', '2 of 2'], 'the keys walk the strip\'s screens at every width');
           } finally { await s.close(); }
         });
       }

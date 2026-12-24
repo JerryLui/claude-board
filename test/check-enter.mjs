@@ -164,7 +164,7 @@ check('criterion 2: plain Enter in a textarea moves no focus, scrolls nothing, a
 // press." Every question is answered first, through the real widgets, so
 // outstandingBlocks() reports nothing left.
 
-check('criterion 3: Cmd+Enter arriving at Send with nothing outstanding submits on that press -- no relabel, no second press', () => {
+check('criterion 3: Cmd+Enter arriving at Send with nothing outstanding submits on that press -- no ask, no second press', () => {
   const document = loadBoard(pageHtml);
   fillAnswers(document);
   const blocks = openBlocks(document);
@@ -176,7 +176,7 @@ check('criterion 3: Cmd+Enter arriving at Send with nothing outstanding submits 
   const calls = withFetchCapture(() => lastNote.dispatchEvent(new StandInEvent('keydown', CMD_ENTER)));
 
   assert.equal(calls.length, 1, 'the single chord must submit the board immediately -- nothing was outstanding');
-  assert.equal(sendBtn.textContent, 'Send 3 of 3', 'a round with nothing outstanding must never relabel Send on arrival');
+  assert.equal(sendBtn.textContent, 'Sending…', 'a round with nothing outstanding must never ask on arrival');
   assert.equal(sendBtn.classList.contains('warn'), false, 'a round with nothing outstanding must never apply the warning treatment');
 });
 
@@ -196,7 +196,7 @@ check('criterion 4: Cmd+Enter on a round with no question block at all submits i
   const calls = withFetchCapture(() => document.body.dispatchEvent(new StandInEvent('keydown', CMD_ENTER)));
 
   assert.equal(calls.length, 1, 'Cmd+Enter on a question-less open round must submit on that single press');
-  assert.equal(sendBtn.textContent, 'Send', 'a question-less round must never relabel Send on arrival');
+  assert.equal(sendBtn.textContent, 'Sending…', 'a question-less round must never ask on arrival');
 });
 
 // === criterion 5 ================================================================
@@ -401,7 +401,7 @@ await check('moving on: a PM who flipped to another round during the second stay
   await withSendClock(() => sentAnswer(board, 2), async clock => {
     document.getElementById('send-btn').dispatchEvent(new StandInEvent('click'));
     await flush();
-    assert.equal(sendStatusText(document), 'Sent.', 'setup failure: the Send must go out');
+    assert.equal(document.getElementById('send-btn').textContent, 'Sent', 'setup failure: the Send must go out');
     flipTo(document, 1);
     clock.elapse(1100);
   });
@@ -419,9 +419,34 @@ await check('moving on: a failed Send or Discuss stays on the round with its err
     clock.elapse(5000);
   });
   assert.equal(pageOnScreen(document), '2');
-  assert.equal(sendStatusText(document), 'Error: submit failed: 500');
+  assert.equal(document.getElementById('discuss-btn').textContent, 'Not handed over, try again');
   assert.equal(location.href, undefined);
 });
+
+for (const [order, landsFirst] of [['the round\'s sent record lands before the press is known to have failed', true], ['the press fails, then the round\'s sent record lands', false]]) {
+  await check(`moving on: ${order}, and the button reads "Already sent" with no reason left, and the page goes back`, async () => {
+    const board = createBoard({ title: 'Its answer lost', blocks: [ASK] });
+    const location = { protocol: 'http:' };
+    const { document, es } = loadBoardWithEventSource(renderBoardPage(board), { location, storage: flowHome() });
+    const sendBtn = document.getElementById('send-btn');
+    answerSingle(roundSection(document, 1), 'Yes');
+    const { submitted } = await sentAnswer(board, 1).json();
+    let fail;
+    await withSendClock(call => (call.url.endsWith('/submit') ? new Promise((_, reject) => { fail = reject; }) : { ok: false, status: 404, json: async () => ({}) }), async clock => {
+      sendBtn.dispatchEvent(new StandInEvent('click'));
+      const steps = [() => es.dispatch('submitted', JSON.stringify(submitted)), () => fail(new Error('network down'))];
+      if (!landsFirst) steps.reverse();
+      steps[0]();
+      await flush();
+      assert.equal(sendBtn.textContent, landsFirst ? 'Sending…' : 'Not sent, try again', 'setup');
+      steps[1]();
+      await flush();
+      assert.deepEqual([sendBtn.textContent, sendBtn.disabled, sendBtn.classList.contains('warn'), sendStatusText(document)], ['Already sent', true, false, '']);
+      clock.elapse(1100);
+    });
+    assert.equal(location.href, '/');
+  });
+}
 
 await check('moving on: a 409 (sent in another tab) stays on the round, its queued comment kept', async () => {
   const board = twoWaitingRounds([{ kind: 'html', html: ARTIFACT }, ASK]);

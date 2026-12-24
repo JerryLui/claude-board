@@ -3,7 +3,8 @@
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createBoard, addRound, applySubmit } from '../src/board.mjs';
+import { createBoard, addRound, amendRound, applySubmit } from '../src/board.mjs';
+import { buildRoundPushPayload } from '../src/server.mjs';
 import {
   boardForClient, buildStageSrcdoc, renderBoardPage, renderRoundSection, renderStageFrames, groupCommentsByBlock, stageAgentScript, STAGE_MARGIN_RESET,
 } from '../src/render.mjs';
@@ -11,7 +12,7 @@ import { kitStyle, STAGE_KEYS } from '../src/kit.mjs';
 import { buildSteps, resolveDomAnchor, stepsToPath, extractHint } from '../src/anchor.mjs';
 import { parseHTML, StandInEvent } from './dom-stand-in.mjs';
 import { check, finish, pageHarness } from './support.mjs';
-import { goBlocks, landingBlocks, pictureStrip, COMMAND } from './fixtures/kit-pages.mjs';
+import { goBlocks, landingBlocks, pictureStrip, rowsLanding, COMMAND } from './fixtures/kit-pages.mjs';
 
 const { loadBoard, loadBoardWithEventSource, enableCommentMode, withFetchCapture, click, computed } = await pageHarness();
 const posted = blocks => blocks.map(({ id: _id, ...block }) => block);
@@ -135,31 +136,115 @@ function clicksIn(html, page) {
   const heard = [];
   document.defaultView.addEventListener('message', ev => { if (ev.data && ev.data.type === 'click') heard.push([ev.data.ref, ev.data.text]); });
   const body = frame.contentDocument.body;
-  const own = [...body.querySelectorAll('*')].filter(el => !['SCRIPT', 'STYLE'].includes(el.tagName) && !el.classList.contains('kit-copy') && !el.classList.contains('kit-lines'));
+  const own = [...body.querySelectorAll('*')].filter(el => !['SCRIPT', 'STYLE'].includes(el.tagName) && !el.classList.contains('kit-copy') && !el.classList.contains('kit-lines') && !el.closest('.kit-tabs'));
   own.forEach(el => el.dispatchEvent(new StandInEvent('click', { bubbles: true })));
   // Where the stage says each of those refs stands: the element it found, by its place in 'own'.
   own.forEach((el, i) => { el.getBoundingClientRect = () => ({ left: i, top: 0 }); });
   const found = [];
-  document.defaultView.addEventListener('message', ev => { if (ev.data && ev.data.type === 'positions') found.push(...heard.map(([ref]) => ev.data.positions[ref]?.left)); });
-  frame.contentWindow.postMessage({ cb: 'cb-stage', type: 'locate', requestId: 'here', refs: heard.map(([ref]) => ref) }, '*');
+  document.defaultView.addEventListener('message', ev => { if (ev.data && ev.data.type === 'positions') found.push(...Object.values(ev.data.positions).map(p => p?.left)); });
+  // One at a time, each opened first: in a closed row or a tab not picked it stands elsewhere.
+  for (const [ref] of heard.slice()) {
+    frame.contentWindow.postMessage({ cb: 'cb-stage', type: 'picture', ref, ring: false }, '*');
+    frame.contentWindow.postMessage({ cb: 'cb-stage', type: 'locate', requestId: 'here', refs: [ref] }, '*');
+  }
   return { heard, body, own, found };
 }
 
-check('a comment\'s path and words are the same with the kit and without it, and hold against the stored html', () => {
-  const html = `<h1>Top</h1><section><p>Before</p><pre>${COMMAND}</pre><p>After</p></section><div><pre><code>two</code><ins>three</ins></pre></div><p>Last</p>`;
+check('a comment\'s path and words are the same with the kit and without it, and hold against the stored html; a press on a row\'s heading, which opens it, is no comment, and one on a difference\'s heading is', () => {
+  const html = `<h1>Top</h1><section><p>Before</p><pre>${COMMAND}</pre><p>After</p></section><div><pre><code>two</code><ins>three</ins></pre></div><p>Last</p>
+    <details class="row"><summary>More <small>2</small></summary><div class="tabs"><section data-tab="One"><p>First</p><pre>${COMMAND}</pre></section><section data-tab="Two"><div class="tabs"><p>Loose</p><section data-tab="In"><p>Deep</p></section><section data-tab="Out"><b>Deeper</b></section></div></section></div></details><div class="diffs"><details><summary>A difference</summary><p>Why</p></details></div>`;
   const plain = clicksIn(html, null);
   const kitted = clicksIn(html, 'go');
-  assert.equal(kitted.body.querySelectorAll('.kit-copy').length, 2, 'setup: the kit added its buttons');
+  assert.equal(kitted.body.querySelectorAll('.kit-copy').length, 3, 'setup: the kit added its buttons');
+  assert.equal(kitted.body.querySelectorAll('.kit-tabs').length, 2, 'setup: and its tabs');
   assert.equal(plain.heard.length, plain.own.length, 'setup: every element answered');
-  assert.deepEqual(kitted.heard, plain.heard);
-  assert.deepEqual(kitted.found, plain.own.map((_el, i) => i), 'and each path leads back to its element');
+  const rowHeading = ref => ['5.1', '5.1.1'].includes(ref);
+  assert.deepEqual(kitted.heard, plain.heard.filter(([ref]) => !rowHeading(ref)));
+  assert.ok(kitted.heard.some(([, text]) => text === 'A difference'));
+  assert.deepEqual(kitted.found, plain.own.map((_el, i) => i).filter(i => !rowHeading(plain.heard[i][0])), 'and each path leads back to its element');
   kitted.body.querySelector('.kit-copy').dispatchEvent(new StandInEvent('click', { bubbles: true }));
-  assert.equal(kitted.heard.length, plain.heard.length, 'a press on a copy button is no comment');
+  assert.equal(kitted.heard.length, plain.heard.length - 2, 'a press on a copy button is no comment');
   kitted.body.querySelector('.kit-lines').dispatchEvent(new StandInEvent('click', { bubbles: true }));
   assert.deepEqual(kitted.heard.pop(), plain.heard.find(([ref]) => ref === '2.2'), 'one on the box the kit puts round the lines is on the code block');
   for (const [ref, text] of kitted.heard) assert.equal(resolveDomAnchor(html, ref, extractHint(text)), true, `${ref} resolves`);
   const pre = kitted.body.querySelector('pre');
   assert.equal(stepsToPath(buildSteps(kitted.body, pre)), '2.2');
+});
+
+const HOOD = '<details class="row hood" data-part="Under the hood"><summary>Under the hood</summary><div class="tabs"><section data-tab="How it flows"><p>One</p></section><section data-tab="What changes"><p>Two</p></section><section data-tab="The way back"><p>Three</p></section></div></details>';
+const EXAMPLES = '<details class="row" data-part="Examples"><summary>Examples</summary><p>Four</p></details>';
+
+check('the kit draws a tab per data-tab over one panel at a time, tied by role, turned by a press and by the arrow keys, which then reach nothing else', () => {
+  const { document, frame } = mount(boardOf([{ kind: 'html', html: HOOD }, { kind: 'markdown', text: 'x' }], 'landing'));
+  const keys = [];
+  document.defaultView.addEventListener('message', ev => { if (ev.data && ev.data.type === 'key') keys.push(ev.data.key); });
+  const inside = frame.contentDocument, body = inside.body;
+  const tabs = body.querySelectorAll('[role="tablist"] [role="tab"]');
+  const panels = body.querySelectorAll('[role="tabpanel"]');
+  assert.deepEqual([tabs.map(t => t.textContent), body.querySelector('.kit-tabs').getAttribute('aria-label')], [['How it flows', 'What changes', 'The way back'], 'Under the hood']);
+  assert.deepEqual(panels.map(p => p.getAttribute('data-tab')), ['How it flows', 'What changes', 'The way back']);
+  assert.deepEqual(tabs.map(t => t.getAttribute('aria-controls')), panels.map(p => p.id));
+  assert.deepEqual(panels.map(p => p.getAttribute('aria-labelledby')), tabs.map(t => t.id));
+  const at = () => [tabs.map(t => [t.getAttribute('aria-selected'), t.getAttribute('tabindex')].join()).indexOf('true,0'), tabs.filter(t => t.getAttribute('tabindex') === '0').length, panels.map(p => !p.hidden).indexOf(true), panels.filter(p => !p.hidden).length];
+  assert.deepEqual(at(), [0, 1, 0, 1]);
+  click(tabs[1]);
+  assert.deepEqual(at(), [1, 1, 1, 1]);
+  for (const [key, want] of [['ArrowRight', 2], ['ArrowRight', 0], ['ArrowLeft', 2], ['Home', 0], ['End', 2]]) {
+    tabs.find(t => t.getAttribute('tabindex') === '0').dispatchEvent(Object.assign(new StandInEvent('keydown', { bubbles: true }), { key }));
+    assert.deepEqual([at(), inside.activeElement], [[want, 1, want, 1], tabs[want]], key);
+  }
+  assert.deepEqual(keys, [], 'the board hears none of them');
+});
+
+check('a comment in a closed row stands on the row, one in a tab not picked on that tab, and each where it is once it shows, its pin moved as a tab turns', () => {
+  const board = boardOf([{ kind: 'html', html: HOOD + EXAMPLES }, { kind: 'markdown', text: 'x' }], 'landing');
+  applySubmit(board, { action: 'send', answers: [], comments: [{ blockId: board.blocks[0].id, anchor: { kind: 'dom', ref: '1.2.2.1' }, text: 'why?' }] }, 1);
+  const { document, frame } = mount(board);
+  const body = frame.contentDocument.body;
+  const [hood, examples] = body.querySelectorAll('details');
+  body.querySelectorAll('summary, .kit-tab, p').forEach((el, i) => { el.getBoundingClientRect = () => ({ left: i, top: 0 }); });
+  const names = body.querySelectorAll('summary, .kit-tab, p').map(el => el.textContent);
+  let said = null;
+  document.defaultView.addEventListener('message', ev => { if (ev.data && ev.data.type === 'positions') said = ev.data.positions; });
+  const standsOn = ref => { frame.contentWindow.postMessage({ cb: 'cb-stage', type: 'locate', requestId: 'here', refs: [ref] }, '*'); return names[said[ref].left]; };
+  assert.deepEqual([standsOn('1.2.2.1'), standsOn('2.2')], ['Under the hood', 'Examples']);
+  hood.open = examples.open = true;
+  assert.deepEqual([standsOn('1.2.2.1'), standsOn('2.2')], ['What changes', 'Four']);
+  said = null;
+  click(body.querySelectorAll('.kit-tab')[1]);
+  assert.equal(names[said['1.2.2.1'].left], 'Two');
+});
+
+const MERGE = { kind: 'question', widget: 'single', action: 'merge', prompt: 'Merge?', options: [{ label: 'Merge' }, { label: 'Hold' }] };
+check('a landing\'s strip after its merge question is a closed row naming how many screens it has; one before it, and one of any other round, is drawn as it was', () => {
+  const page = { kind: 'html', html: '<p>The page</p>' };
+  const drawn = (blocks, name) => parsed(sectionOf(boardOf(blocks, name))).querySelector('.strip-block');
+  const row = drawn([page, MERGE, strip], 'landing').querySelector('details');
+  assert.deepEqual([row.className, row.open, row.querySelector('.strip-fold-title').textContent, row.querySelector('summary small').textContent], ['strip-fold', false, 'The screens', '1 screen']);
+  assert.equal(row.querySelectorAll('.strip-bar, .strip-row').length, 2, 'all of the strip is in it');
+  for (const [blocks, name, why] of [[[page, strip, MERGE], 'landing', 'before it'], [[page, asks, strip], 'landing', 'after a question that is no merge'], [[page, MERGE, strip], 'go', 'on a go page'], [[page, MERGE, strip], null, 'in a round with no name']]) {
+    assert.deepEqual(drawn(blocks, name).children.map(el => el.className), ['card-head', 'strip-bar', 'strip-row'], why);
+  }
+});
+
+check('a strip\'s row the reader opened stays open through a push that redraws it, and its screens move by the arrow keys only while it is', () => {
+  const board = boardOf(rowsLanding(), 'landing');
+  const { document, es } = loadBoardWithEventSource(renderBoardPage(board));
+  const row = () => document.querySelector('.strip-fold');
+  const press = () => row().querySelector('summary').dispatchEvent(Object.assign(new StandInEvent('keydown', { bubbles: true }), { key: 'ArrowRight' }));
+  const at = () => document.querySelector('.strip-at').textContent;
+  press();
+  assert.equal(at(), '1 of 2');
+  row().open = true;
+  row().dispatchEvent(new StandInEvent('toggle'));
+  press();
+  assert.equal(at(), '2 of 2');
+  const { id, round: _round, ...was } = board.blocks.find(b => b.kind === 'strip');
+  for (const shots of [was.shots, was.shots.map(s => ({ ...s, after: { kind: 'html', html: `<p>${s.title}, again</p>` } }))]) {
+    const { blockIds } = amendRound(board, { blocks: [{ id, kind: 'strip', title: 'Pictures again', shots: shots.map(({ title, after, before }) => ({ title, after: { kind: 'html', html: after.html }, ...(before ? { before: { kind: 'html', html: before.html } } : {}) })) }] });
+    es.dispatch('round', JSON.stringify(buildRoundPushPayload(board, 1, 'amend', blockIds)));
+    assert.deepEqual([row().querySelector('.strip-fold-title').textContent, row().open], ['Pictures again', true]);
+  }
 });
 
 check('a named round\'s stage takes a tall height whole, and any other still folds', () => {

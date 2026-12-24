@@ -361,7 +361,7 @@ async function main() {
           await real.evalPage(`window.__type('answer', 'because')`);
           await real.evalPage(`[].find.call(document.querySelectorAll('.choice-single'), function (b) { return b.textContent.trim() === 'Keep'; }).click()`);
           await clickAt(real, 'button#send-btn');
-          await real.until(`document.querySelector('span#send-status').textContent === 'Sent.'`, 'the real Send to land');
+          await real.until(`document.querySelector('button#send-btn').textContent === 'Sent'`, 'the real Send to land');
 
           const qid = await real.evalPage(`window.__keys.note.slice(5)`);
           // The first 16 hex of the PNG's sha256 and its extension, written out.

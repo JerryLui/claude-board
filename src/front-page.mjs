@@ -305,7 +305,7 @@ var drawFrontGraph = makeFrontGraph(${JSON.stringify(MERMAID_ASSET)}, (${graphDr
 var makeOutline = ${makeOutline.toString()};
 var frontOutline = frontMount() ? makeOutline({
   keys: { slim: ${JSON.stringify(OUTLINE_KEY)}, groups: ${JSON.stringify(OUTLINE_GROUPS_KEY)} }, beside: ${OUTLINE_BESIDE_PX}, kept: true, url: null, board: null, go: null,
-  spots: function () { return []; }, clear: function () { return 0; }, scrollTo: function () {}, resized: function () {},
+  spots: function () { return []; }, clear: function () { return 0; }, resized: function () {},
 }) : null;
 if (frontOutline) frontOutline.show(null);
 

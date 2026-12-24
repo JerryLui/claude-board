@@ -1132,6 +1132,9 @@ export class Element extends EventTarget {
   // VALUE.
   get disabled() { return this.hasAttribute('disabled'); }
   set disabled(v) { if (v) this.setAttribute('disabled', ''); else this.removeAttribute('disabled'); }
+  // A <details>'s own state is its attribute, so a push's markup made over an open one says so.
+  get open() { return this.hasAttribute('open'); }
+  set open(v) { if (v) this.setAttribute('open', ''); else this.removeAttribute('open'); }
   // className is a reflected property, same attribute classList reads/writes --
   // src/ui.mjs's placePin sets it directly (`pin.className = 'anchor-pin ...'`)
   // rather than going through classList, exactly like real DOM code often does.

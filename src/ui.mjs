@@ -82,7 +82,7 @@ import {
 // refusal and a daemon refusal always agree. Spliced into the `ui` template
 // literal by value, same discipline as MERMAID_ASSET above.
 import { MAX_IMAGE_BYTES, MAX_SEND_IMAGE_BYTES, megabytes } from './post-limit.mjs';
-import { asksOnPages, makeQuestionPage } from './question-page.mjs';
+import { asksOnPages, LEAD_SCALE, makeQuestionPage, toQuestions } from './question-page.mjs';
 import { nameOfRound } from './round-name.mjs';
 import { CAME_FROM_KEY, keepCameFrom } from './came-from.mjs';
 import { makePictureLink, ringForAMoment } from './picture-link.mjs';
@@ -1060,6 +1060,7 @@ export const ui = `
         : document.querySelector('div#comment-list-' + entry.blockId);
       if (list) list.appendChild(renderPendingCommentItem(entry, base + i));
     });
+    markCommentPlaces(document);
     refreshStrips();
     drafts.keepComments(pendingComments);
   }
@@ -1083,6 +1084,31 @@ export const ui = `
     else block.appendChild(list);
     return list;
   }
+
+  // --- a comment on a named round's stage leads to what it is on ---
+
+  /** Makes the name of each listed comment on an element of a kit stage a press that goes to that
+   * element, opening the closed row and the tab it is in. One whose place is lost leads nowhere. */
+  function markCommentPlaces(root) {
+    qsa('.comment-item[data-anchor-kind="dom"][data-anchor-ref]', root).forEach(function (item) {
+      var label = item.querySelector('.comment-anchor');
+      var block = item.closest('.html-block');
+      if (!label || label.classList.contains('comment-lost') || !block || !block.querySelector('iframe.html-stage[data-kit]')) return;
+      label.setAttribute('role', 'button');
+      label.setAttribute('tabindex', '0');
+      label.setAttribute('title', 'Show what this is on');
+    });
+  }
+  function goToComment(ev) {
+    var label = ev.target && ev.target.closest ? ev.target.closest('.comment-anchor[role="button"]') : null;
+    if (!label || (ev.type === 'keydown' && ev.key !== 'Enter' && ev.key !== ' ')) return;
+    if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    ev.preventDefault();
+    var item = label.closest('.comment-item');
+    pictures.reach(item.getAttribute('data-block-id'), item.getAttribute('data-anchor-ref'), true);
+  }
+  document.addEventListener('click', goToComment);
+  document.addEventListener('keydown', goToComment);
 
   /** Page-scoped 'dom' pins for one block section. ADR.md entry 28 narrowed what
    * can reach here: a code block's own <pre> used to be full of anchorable lines,
@@ -2490,6 +2516,9 @@ export const ui = `
     if (typeof data.top !== 'number' || !isFinite(data.top)) return;
     if (data.scrolled !== undefined && data.scrolled !== true) return;
     if (isPageStage(frame) || typeof window.scrollTo !== 'function') return;
+    var placing = pictures.placing(frame, data.picture);
+    // An answer to a picture the reader has since left would take them back to it.
+    if (data.picture !== undefined && !placing) return;
     var box = frame.getBoundingClientRect();
     if (!box || !(box.height > 0)) return;
     var inside = Math.min(Math.max(data.top, 0), box.height);
@@ -2498,7 +2527,6 @@ export const ui = `
     var at = box.top + edge + inside;
     var low = typeof window.innerHeight === 'number' ? window.innerHeight - clear : Infinity;
     if (data.scrolled === true && at >= clear && at <= low) return;
-    var placing = pictures.placing(frame);
     scrollBoardSo(at, clear, placing ? 'instant' : 'smooth');
     if (placing) pictures.placed();
   }
@@ -2558,6 +2586,7 @@ export const ui = `
     }
     if (data.type === 'height') { handleStageHeight(data, frame); return; }
     if (data.type === 'parts') { handleStageParts(data, frame, blockId); return; }
+    if (data.type === 'opened') { relocateStagePins(frame); return; }
     if (data.type === 'key') { handleStageKey(data, frame); return; }
     if (data.type === 'mermaid') {
       // A stage asking this page to draw its diagrams -- the archive half of
@@ -2691,7 +2720,30 @@ export const ui = `
     return true;
   }
 
+  /** A diagram read before the questions is drawn with its text at the page's small text or
+   * larger (src/styles.mjs), so one still too wide scrolls: by the keyboard too, its pins with it. */
+  function readableDiagram(preEl, svg) {
+    var section = svg && preEl.closest('.lead-part');
+    var box = section && svg.viewBox && svg.viewBox.baseVal;
+    if (!box || !box.width) return;
+    preEl.style.setProperty('--diagram-w', box.width + 'px');
+    if (preEl.scrollWidth <= preEl.clientWidth + 1) {
+      ['tabindex', 'role', 'aria-label'].forEach(function (name) { preEl.removeAttribute(name); });
+      return;
+    }
+    preEl.setAttribute('tabindex', '0');
+    preEl.setAttribute('role', 'group');
+    preEl.setAttribute('aria-label', 'Diagram, scrolls sideways');
+    var layer = section.querySelector('.pin-layer');
+    if (!layer || preEl.__cbPinsScroll) return;
+    preEl.__cbPinsScroll = true;
+    preEl.addEventListener('scroll', function () {
+      renderMermaidPins(section.getAttribute('data-block-id'), preEl.querySelector('svg'), layer, section);
+    }, { passive: true });
+  }
+
   function wireMermaidBlock(preEl, svg) {
+    readableDiagram(preEl, svg);
     var section = preEl.closest('.mermaid-block');
     if (!section) return;
     var blockId = section.getAttribute('data-block-id');
@@ -3017,6 +3069,8 @@ export const ui = `
   function lensClose() {
     if (!lens || !lens.open) return;
     lens.open = false;
+    // Its box can come back to the page as wide as it was at full size, which no observer hears.
+    queueMermaidTask(runDiagramLayoutPass);
     lens.stage.replaceWith();
     lens.tools.replaceWith();
     lens.canvas.innerHTML = '';
@@ -3949,7 +4003,28 @@ export const ui = `
   function markStripViewing(strip) {
     strip.classList.add('strip-viewing');
     strip.setAttribute('tabindex', '-1');
+    var row = stripRow(strip);
+    if (row && stripView(strip).open) row.open = true;
   }
+
+  /** The closed row a landing's strip stands in, or null for a strip drawn as itself. */
+  function stripRow(strip) { return strip.querySelector('details.strip-fold'); }
+
+  function openStripRow(strip, on) {
+    var row = stripRow(strip);
+    if (!row) return null;
+    var was = !!row.open;
+    row.open = on;
+    return was;
+  }
+
+  // Not what Show and a save open for themselves, which each puts back.
+  document.addEventListener('toggle', function (ev) {
+    var row = ev.target;
+    if (!row.classList || !row.classList.contains('strip-fold') || row.classList.contains('strip-before-measuring') || show.on()) return;
+    stripView(row.closest('.strip-block')).open = row.open;
+    groundStripBars();
+  }, true);
 
   function drawStrip(strip, counts) {
     var shots = qsa('.strip-shot', strip);
@@ -4064,7 +4139,8 @@ export const ui = `
 
   function stripViewerAt(el) {
     var strip = el && el.closest ? el.closest('.strip-viewing') : null;
-    return strip || null;
+    var row = strip && stripRow(strip);
+    return row && !row.open ? null : strip;
   }
 
   document.addEventListener('click', function (ev) {
@@ -4093,6 +4169,7 @@ export const ui = `
       count: function (el) { return qsa('.strip-shot', el).length; },
       at: function (el) { return stripView(el).at; },
       show: showStripShot,
+      open: openStripRow,
     },
     comments: { on: function () { return commentMode; }, set: setCommentMode },
     left: function () { outline.placed(); readRecast(); },
@@ -4153,6 +4230,7 @@ export const ui = `
   function wireRoot(root) {
 
   qsa('.strip-block', root).forEach(markStripViewing);
+  markCommentPlaces(root);
 
   qsa('.choice-single', root).forEach(function (btn) {
     if (selections[btn.getAttribute('data-question-id')] === btn.getAttribute('data-choice')) btn.classList.add('selected');
@@ -4352,6 +4430,7 @@ export const ui = `
       if (readonly) return;
       notes[qid] = ta.value;
       drafts.keep('note', qid, ta.value);
+      updateQuestionsLeftPill();
       reportActivity(ta);
     });
   });
@@ -4600,7 +4679,7 @@ export const ui = `
   var STAGE_MARGIN_RESET = ${JSON.stringify(STAGE_MARGIN_RESET)};
   // Everything in a round that is a control or a pin rather than what the round
   // said. The round's chip line goes too: the file's own head names the round.
-  var EXPORT_DROP = '.round-chips, .round-end, .comment-btn, .comment-form, .comment-target, .pin-layer, '
+  var EXPORT_DROP = '.round-chips, .lead-top, .round-end, .comment-btn, .comment-form, .comment-target, .pin-layer, '
     + '.pull-out, .stage-fold, .fold-toggle, .btn-defer, .rank-grip, .rank-moves, .question-picks, .note-head, '
     + '.paste-hint, .thumb-remove, .strip-bar, .copy-btn, .ask-tabs, .ask-foot, '
     + 'script, noscript, source, object, embed, base, meta';
@@ -4820,6 +4899,8 @@ export const ui = `
     var themes = theme === 'dark' ? ['dark', 'light'] : ['light'];
     var svgs = await drawForFile([].concat.apply([], diagrams.map(function (p) {
       var source = mermaidSourceByBlock && mermaidSourceByBlock.has(p[0]) ? mermaidSourceByBlock.get(p[0]) : null;
+      var laid = leadDrawn && leadDrawn.get(p[0]);
+      if (source && laid) source = graphDraw.turned(source, laid.way);
       return themes.map(function (t) { return { source: source, config: { startOnLoad: false, theme: 'base', themeVariables: EXPORT_MERMAID_VARS[t] } }; });
     })));
     diagrams.forEach(function (p, i) {
@@ -4852,6 +4933,7 @@ export const ui = `
     qsa('[draggable], [tabindex], [aria-disabled]', copy).forEach(function (el) {
       el.removeAttribute('draggable');
       el.removeAttribute('tabindex');
+      if (el.classList.contains('comment-anchor')) { el.removeAttribute('role'); el.removeAttribute('title'); }
       el.removeAttribute('aria-disabled');
     });
     stripActiveAttributes(copy);
@@ -4960,8 +5042,8 @@ export const ui = `
   // viewer hides every screen but one, and a hidden stage has no width to
   // report or print at, so its screens are laid out unseen while the file is
   // made ('.strip-measuring'). A Before the reader left closed lays nothing
-  // out either, so it is opened unseen for as long ('.strip-before-measuring'),
-  // and closed again after unless the reader opened it meanwhile, which takes
+  // out either, nor does a strip that stands as a closed row, so each is opened unseen for as
+  // long ('.strip-before-measuring'), and closed again after unless the reader opened it meanwhile, which takes
   // the mark off it.
   async function downloadRound(section) {
     var n = Number(section.getAttribute('data-round'));
@@ -4971,7 +5053,7 @@ export const ui = `
       return;
     }
     var strips = qsa('.strip-viewing', section);
-    var closed = qsa('details.strip-before:not([open])', section);
+    var closed = qsa('details.strip-before:not([open]), details.strip-fold:not([open])', section);
     strips.forEach(function (strip) { strip.classList.add('strip-measuring'); });
     closed.forEach(function (before) { before.classList.add('strip-before-measuring'); before.open = true; });
     try {
@@ -5219,7 +5301,7 @@ export const ui = `
     showDraftImages(key, list);
     drafts.keepImages(key, list, waitingImages[key]);
     var form = key.indexOf('comment:') === 0 && document.querySelector('form#comment-form-' + key.slice(8));
-    if (form) keepCommentForm(form);
+    if (form) keepCommentForm(form); else updateQuestionsLeftPill();
   }
 
   /** The key's images, handed over and cleared from its row. */
@@ -5669,6 +5751,87 @@ export const ui = `
     var round = n.closest ? n.closest('.round') : null;
     return !round || round.classList.contains('round-current');
   }
+  // How a diagram read before the questions stands, by its pre: 'svgs' it as drawn in this theme
+  // by the name of each way tried, 'way' the one on screen, 'room' the width that was picked for.
+  var leadDrawn = typeof WeakMap === 'function' ? new WeakMap() : null;
+  var AS_SENT = { name: 'as sent' };
+  var LEAD_SCALE = ${JSON.stringify(LEAD_SCALE)};
+
+  /** 'source' drawn off screen by the engine as it is set up now; null where it cannot be. */
+  async function drawnAside(source) {
+    var box = document.createElement('div');
+    var node = document.createElement('pre');
+    box.style.cssText = 'position:fixed;left:0;top:0;width:1200px;height:0;overflow:hidden;visibility:hidden';
+    node.textContent = source;
+    box.appendChild(node);
+    document.body.appendChild(box);
+    try {
+      await mermaidMod.run({ nodes: [node], suppressErrors: true });
+      var svg = node.querySelector('svg');
+      if (svg) svg.remove();
+      return svg;
+    } catch (e) { return null; } finally { box.remove(); }
+  }
+
+  /** Lays a flowchart read before the questions out as a graph of a kit page is (src/kit.mjs's
+   * graphDrawing) once it has no room as it was sent: closer, then top to bottom, and where none
+   * has room the narrowest scrolls. One open at full size keeps its way, the width there being the window's.
+   * Runs inside a pass, on the engine set up for the page. */
+  async function layDiagram(preEl, fresh) {
+    var svg = leadDrawn && preEl.closest('.lead-part') && preEl.querySelector('svg');
+    var source = svg && mermaidSourceByBlock.get(preEl);
+    if (!source) return;
+    var kept = leadDrawn.get(preEl) || { way: AS_SENT };
+    leadDrawn.set(preEl, kept);
+    if (fresh) kept.svgs = { 'as sent': svg };
+    var held = !!preEl.closest('.fs-on');
+    if (!held) kept.room = preEl.clientWidth;
+    var ways = held ? [kept.way] : [AS_SENT].concat(graphDraw.ways(source, document.documentElement.clientWidth < graphDraw.NARROW));
+    var way = null;
+    var least = Infinity;
+    for (var i = 0; i < ways.length; i++) {
+      var drawn = kept.svgs[ways[i].name] || (kept.svgs[ways[i].name] = await drawnAside(graphDraw.turned(source, ways[i])));
+      if (!drawn) continue;
+      var view = drawn.viewBox && drawn.viewBox.baseVal;
+      var width = view && view.width > 0 ? view.width : 0;
+      var fits = !width || !(kept.room > 0) || width * (ways[i].whole ? LEAD_SCALE.most : LEAD_SCALE.least) <= kept.room;
+      if (!fits && width >= least) continue;
+      way = ways[i];
+      least = width;
+      if (fits) break;
+    }
+    if (way) {
+      kept.way = way;
+      if (kept.svgs[way.name] !== svg) svg.replaceWith(kept.svgs[way.name]);
+    }
+    if (leadRooms) leadRooms.observe(preEl);
+  }
+
+  // The width a diagram stands in moves with the window, the outline and full size.
+  // One being drawn for a new theme holds no picture as its width moves, so what stands in it is
+  // asked for only at the pass's own turn.
+  var layingOut = false;
+  var leadRooms = typeof ResizeObserver !== 'function' ? null : new ResizeObserver(function (entries) {
+    if (layingOut || !entries.some(function (e) { return movedRoom(e.target); })) return;
+    layingOut = true;
+    queueMermaidTask(runDiagramLayoutPass);
+  });
+  function movedRoom(preEl) {
+    var kept = leadDrawn.get(preEl);
+    return !!kept && preEl.isConnected && preEl.clientWidth > 0 && preEl.clientWidth !== kept.room && !preEl.closest('.fs-on');
+  }
+  async function runDiagramLayoutPass() {
+    layingOut = false;
+    var nodes = qsa('.lead-part pre.mermaid').filter(function (n) { return movedRoom(n) && !!n.querySelector('svg'); });
+    var vars = nodes.length ? mermaidThemeVariables() : null;
+    if (!vars) return;
+    mermaidMod.initialize({ startOnLoad: false, theme: 'base', themeVariables: vars });
+    for (var i = 0; i < nodes.length; i++) {
+      await layDiagram(nodes[i], false);
+      wireMermaidBlock(nodes[i], nodes[i].querySelector('svg'));
+    }
+  }
+
   async function runMermaidRenderPass(root) {
     // Undrawn nodes on the page on screen, and only those: a flip re-scans a
     // section that may already be drawn (goToRound), and an engine initialize
@@ -5705,6 +5868,7 @@ export const ui = `
       if (!vars) throw new Error('mermaid theme token unresolved');
       mermaidMod.initialize({ startOnLoad: false, theme: 'base', themeVariables: vars });
       await mermaidMod.run({ nodes: nodes, suppressErrors: true });
+      for (var i = 0; i < nodes.length; i++) await layDiagram(nodes[i], true);
     } catch (e) { /* engine unavailable (never loaded, wrong shape, or a bad chart), or an unresolved theme token: fall through to the source fallback below */ }
     nodes.forEach(function (n) {
       var svg = n.querySelector('svg');
@@ -5975,6 +6139,7 @@ export const ui = `
       // replacement for it.
       mermaidMod.initialize({ startOnLoad: false, theme: 'base', themeVariables: vars });
       await mermaidMod.run({ nodes: restorable, suppressErrors: true });
+      for (var i = 0; i < restorable.length; i++) await layDiagram(restorable[i], true);
     } catch (e) { /* a redraw failure leaves the just-restored source in place; the next redraw retries from there */ }
     restorable.forEach(function (n) {
       var svg = n.querySelector('svg');
@@ -6128,11 +6293,13 @@ export const ui = `
    * complete; only 'unanswered' is outstanding), read straight off
    * collectAnswers rather than re-derived, so the send guard below can never
    * disagree with what a submit itself would post. Empty once every question
-   * has been answered or deferred. */
+   * has been answered or deferred, and once a round's only question has its note:
+   * the reader has answered it in words. */
   function outstandingBlocks() {
     var blocks = pageQuestionBlocks();
     var answers = collectAnswers();
     var outstanding = [];
+    if (answers.length === 1 && (answers[0].note.trim() || answers[0].images)) return outstanding;
     answers.forEach(function (a, i) {
       if (a.status === 'unanswered') outstanding.push(blocks[i]);
     });
@@ -6160,10 +6327,10 @@ export const ui = `
     var asks = total > 0 && askPage.asks(roundSectionEl(currentRound));
     askPage.refresh();
     if (!sendBtn) return;
-    var label = asks ? 'Send ' + (total - count) + ' of ' + total : 'Send';
-    if (sendArmed && sendArmed.btn === sendBtn) sendArmed.label = label;
-    else sendBtn.textContent = label;
+    if (sendArmed && sendArmed.btn === sendBtn && sendArmed.owed !== count) disarmSend();
+    sendLabel = asks ? 'Send ' + (total - count) + ' of ' + total : 'Send';
     sendBtn.classList.toggle('all-answered', asks && count === 0);
+    paintWaysOut();
   }
 
   /** Where the answer to question 'qid' stands, as '{ status, choice }': what went out on a
@@ -6253,6 +6420,12 @@ export const ui = `
    * Send button back (setSendBarEnabled is otherwise driven purely by which page
    * you are on). submitBoard owns both edges of this. */
   var submitInFlight = false;
+  // What Send reads while it says nothing else (updateQuestionsLeftPill).
+  var sendLabel = sendBtn ? sendBtn.textContent : '';
+  var discussLabel = discussBtn ? discussBtn.textContent : '';
+  /** What the way out pressed on a round reads in place of its name, '{ round, action, text,
+   * failed }': on its way from the press itself, then gone, or not. Null until one is pressed. */
+  var wayOutSays = null;
   // How many page rounds' own Sends are out (submitPageRound), which leave the send bar alone.
   var pageSubmitsOut = 0;
 
@@ -6480,7 +6653,11 @@ export const ui = `
     // a crosshair over an exchange that has already gone, and no visible
     // toggle to turn it back off. Turning the STATE off is the JS half.
     if (sentPage && commentMode) setCommentMode(false);
-    if (!submitInFlight) setSendBarEnabled(currentPageSendable());
+    if (!submitInFlight) {
+      if (wayOutSays && wayOutSays.failed && roundIsSent(wayOutSays.round)) sayWentAfterAll(wayOutSays.round, wayOutSays.action);
+      if (wayOutSays && wayOutSays.round !== currentRound && !wayOutSays.failed && !heldWayOut) wayOutSays = null;
+      setSendBarEnabled(currentPageSendable());
+    }
 
     askPage.refresh();
     var asks = askPage.asks(roundSectionEl(currentRound));
@@ -6611,10 +6788,13 @@ export const ui = `
       if (el.focus) el.focus({ preventScroll: true });
       outline.stepped();
     },
+    sendable: function (section) { return !readonly && (section.classList.contains('round-open') || !!saidBy('send')); },
+    send: function () { if (sendBtn && !sendBtn.disabled) pressWayOut(sendBtn, currentRound, 'send'); },
     full: function (question, btn) { full.open(question, btn); },
     kept: askKept,
     keep: keepAsk,
     fillRow: fillRow,
+    toQuestions: ${toQuestions.toString()},
   });
 
   // --- one picture, in its place (src/picture-link.mjs) ---
@@ -6631,7 +6811,10 @@ export const ui = `
     },
     ask: askPage,
     strip: showStripShot,
-    unfold: function (el) { if (el.classList.contains('folded')) setFoldState(el, false); },
+    unfold: function (el) {
+      if (el.classList.contains('folded')) setFoldState(el, false);
+      openStripRow(el, true);
+    },
     tell: function (frame, message) {
       if (!isWiredStage(frame)) return false;
       postToStage(frame, message);
@@ -6778,7 +6961,9 @@ export const ui = `
   /** Where the parts of the round on screen stand, in window coordinates, in page order: a
    * block that is no stage is one part under its title, and a stage names its own, which it
    * reports ('cb-stage-parts') once it has laid itself out. On a page that asks, a part on
-   * another step than the one on screen stands nowhere: 'show' goes to its step. */
+   * another step than the one on screen stands nowhere: 'show' goes to its step, and opens a
+   * closed row. 'go' brings any other there, what it is or sits in opened, and holds it there
+   * while the page over it still moves (src/picture-link.mjs). */
   function partSpots() {
     var section = roundSectionEl(currentRound);
     var step = section && askPage.asks(section) ? (section.classList.contains('asks-lead') ? null : section.querySelector('.ask-question.is-asked')) : undefined;
@@ -6795,8 +6980,18 @@ export const ui = `
       var frame = b.kind === 'html' ? el.querySelector('iframe.html-stage') : null;
       if (frame) {
         var top = frame.getBoundingClientRect().top;
-        (frame.__cbStageParts ? frame.__cbStageParts.parts : []).forEach(function (p) { spots.push({ name: p.name, top: top + p.top }); });
-      } else if (b.kind !== 'html' && b.title) spots.push({ name: b.title, top: el.getBoundingClientRect().top });
+        var stored = stageMarksOf(b.id);
+        (frame.__cbStageParts ? frame.__cbStageParts.parts : []).forEach(function (p, i) {
+          spots.push({ name: p.name, top: top + p.top, go: function () { pictures.reach(b.id, stored.parts[i].ref, false); } });
+        });
+      } else if (b.kind !== 'html' && b.title) {
+        var at = { name: b.title, top: el.getBoundingClientRect().top, go: function () {
+          openStripRow(el, true);
+          pictures.reach(b.id, null, false);
+        } };
+        if (el.querySelector('.lead-more:not([open])')) at.show = function () { askPage.reveal(el); };
+        spots.push(at);
+      }
     });
     return spots;
   }
@@ -6813,7 +7008,6 @@ export const ui = `
     leaving: keepPlace,
     spots: partSpots,
     clear: headClear,
-    scrollTo: function (top) { scrollBoardSo(top, headClear()); },
     resized: function () { refreshPins(document); reportStageBand(); },
   });
   window.addEventListener('cb-stage-parts', outline.placed);
@@ -7075,6 +7269,60 @@ export const ui = `
     if (on && isPageRound(blocksOfRound(currentRound), roundEntry(currentRound))) on = false;
     if (sendBtn) sendBtn.disabled = !on || heldWayOut === 'discuss';
     if (discussBtn) discussBtn.disabled = !on || heldWayOut === 'send';
+    paintWaysOut();
+  }
+
+  /** What 'action' reads of its own press on the round on screen, or null. */
+  function saidBy(action) {
+    return wayOutSays && wayOutSays.round === currentRound && wayOutSays.action === action ? wayOutSays : null;
+  }
+
+  function sayOnWayOut(round, action, text, failed) {
+    wayOutSays = { round: round, action: action, text: text, failed: !!failed };
+    paintWaysOut();
+  }
+
+  function sayNotSent(round, action, why) {
+    if (roundIsSent(round)) { sayWentAfterAll(round, action); return; }
+    sayOnWayOut(round, action, action === 'discuss' ? 'Not handed over, try again' : 'Not sent, try again', true);
+    if (sendStatus) sendStatus.textContent = (round === currentRound ? '' : 'Round ' + round + ' was not sent: ') + why + '. ' + STILL_HERE;
+  }
+
+  function roundIsSent(n) {
+    var round = roundEntry(n);
+    return !!round && round.status === 'sent';
+  }
+
+  /** A press that seemed to fail is over once its round is sent: only the answer to it was lost,
+   * or the round went from another tab or by a relay. What it said of a failure goes, and the
+   * page moves on as after any Send. */
+  function sayWentAfterAll(round, action) {
+    var heldBack = heldBackText();
+    sayOnWayOut(round, action, 'Already sent');
+    if (sendStatus) sendStatus.textContent = heldBack.trim();
+    moveOnAfter(round, action, heldBack);
+  }
+
+  /** Writes what Send and Discuss read, the guard's question over all else. The Send at the foot
+   * of a round's last question says and does what the bar's does. The bar keeps the pressed
+   * button on a round just sent ('way-out-says', src/styles.mjs), to read that it went. */
+  function paintWaysOut() {
+    if (!sendBtn) return;
+    [[sendBtn, 'send', sendLabel], [discussBtn, 'discuss', discussLabel]].forEach(function (way) {
+      var btn = way[0];
+      if (!btn || (sendArmed && sendArmed.btn === btn)) return;
+      var says = saidBy(way[1]);
+      btn.textContent = says ? says.text : way[2];
+      btn.classList.toggle('warn', !!says && says.failed);
+      btn.classList.toggle('says', !!says);
+    });
+    var own = saidBy('send') || (sendArmed && sendArmed.btn === sendBtn);
+    qsa('.ask-send').forEach(function (btn) {
+      btn.disabled = sendBtn.disabled;
+      btn.textContent = own ? sendBtn.textContent : 'Send';
+      ['warn', 'says'].forEach(function (name) { btn.classList.toggle(name, sendBtn.classList.contains(name)); });
+    });
+    document.body.classList.toggle('way-out-says', !!(saidBy('send') || saidBy('discuss')));
   }
 
   /** The way out ('send' or 'discuss') pressed while pasted images were still being
@@ -7128,8 +7376,10 @@ export const ui = `
     if (isPageRound(blocksOfRound(currentRound), roundEntry(currentRound))) return;
     if (heldWayOut) return;
     takeFromOtherTabs();
+    var discussing = action === 'discuss';
     function letGo() {
       heldWayOut = null;
+      wayOutSays = null;
       setSendBarEnabled(currentPageSendable());
     }
     // The page on screen is the one sent, so a press is over once another is there.
@@ -7141,10 +7391,14 @@ export const ui = `
       sayInSendBar(currentRound, leftUnsent[pressedOn]);
       return false;
     }
-    if (afterImageReads('send', function () { if (stillThere()) submitBoard(action); }, stillThere)) {
+    function lost() {
+      if (stillThere()) sayNotSent(pressedOn, action, 'A picture could not be loaded');
+    }
+    if (afterImageReads('send', function () { if (stillThere()) submitBoard(action); }, lost)) {
       heldWayOut = action;
-      var other = action === 'discuss' ? sendBtn : discussBtn;
+      var other = discussing ? sendBtn : discussBtn;
       if (other) other.disabled = true;
+      sayOnWayOut(pressedOn, action, discussing ? 'Handing over…' : 'Sending…');
       return;
     }
     var answers = collectAnswers();
@@ -7154,6 +7408,7 @@ export const ui = `
     // where it is: the daemon refuses the same Send whole.
     var tooMuch = sendImagesRefusal(sentImageKeys, comments);
     if (tooMuch) {
+      sayOnWayOut(currentRound, action, discussing ? 'Not handed over' : 'Not sent', true);
       if (sendStatus) sendStatus.textContent = tooMuch;
       return;
     }
@@ -7164,7 +7419,8 @@ export const ui = `
     // that is already in the air).
     submitInFlight = true;
     var round = currentRound;
-    if (sendStatus) sendStatus.textContent = action === 'discuss' ? 'Handing over to chat...' : 'Sending...';
+    if (sendStatus) sendStatus.textContent = '';
+    sayOnWayOut(round, action, discussing ? 'Handing over…' : 'Sending…');
     fetch('/api/board/' + boardId + '/submit', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -7175,7 +7431,7 @@ export const ui = `
       // as a success -- stop offering to send it again -- not a red error the
       // reviewer will try to clear by clicking Send once more.
       if (r.status === 409) return { alreadySent: true };
-      if (!r.ok) throw new Error('submit failed: ' + r.status);
+      if (!r.ok) return refused(r);
       return r.json();
     }).then(function (result) {
       submitInFlight = false;
@@ -7194,11 +7450,12 @@ export const ui = `
         // the moment the preserved queue becomes sendable again. The tab's
         // pending mark is left alone too: it counts rounds not yet read, which
         // a refused submit says nothing about.
+        sayOnWayOut(round, action, 'Already sent');
         if (sendStatus) {
           sendStatus.textContent = pendingComments.length
             ? 'Already sent by another tab — nothing was submitted. Your '
               + pendingComments.length + ' queued comment(s) are still here and will go with the next round.'
-            : 'Already sent.';
+            : '';
         }
         var entry = roundEntry(round);
         if (entry && entry.status !== 'sent') {
@@ -7215,19 +7472,34 @@ export const ui = `
       pendingComments = pendingComments.filter(function (c) { return comments.indexOf(c) === -1; });
       sentImageKeys.forEach(function (key) { setDraftImages(key, []); });
       var heldBack = heldBackText();
+      sayOnWayOut(round, action, discussing ? 'Handed over' : 'Sent');
       applyOwnSend(result);
       refreshPins(document);
       clearPendingMark();
-      if (sendStatus) sendStatus.textContent = sentText(action) + heldBack;
+      if (sendStatus) sendStatus.textContent = heldBack ? sentText(action) + heldBack : '';
       moveOnAfter(round, action, heldBack);
       // Deliberately NOT re-enabled here: the round is out.
     }).catch(function (err) {
       submitInFlight = false;
-      if (sendStatus) sendStatus.textContent = 'Error: ' + err.message;
+      sayNotSent(round, action, whyNot(err));
       // Nothing went out, so the page on screen gets its Send back for a retry --
       // unless a flip mid-flight left a page Send cannot answer on screen.
       setSendBarEnabled(currentPageSendable());
     }).then(readRecast);
+  }
+
+  /** Ends a submit the daemon refused in the words it refused it with. */
+  function refused(r) {
+    return r.json().catch(function () { return null; }).then(function (body) {
+      var err = new Error((body && body.error) || 'the board answered ' + r.status);
+      err.refused = true;
+      throw err;
+    });
+  }
+
+  var STILL_HERE = 'What you picked and wrote is still here.';
+  function whyNot(err) {
+    return err.refused ? 'The board refused it: ' + err.message : 'The board did not answer';
   }
 
   /** The tab that sent closes its round from its own Send's answer: 'stages: held' in
@@ -7465,6 +7737,7 @@ export const ui = `
     // can never fire this twice.
     if (pageSendBtn) pageSendBtn.disabled = true;
     if (pageDiscussBtn) pageDiscussBtn.disabled = true;
+    if (pressed) sayInSendBar(roundN, action === 'discuss' ? 'Handing over…' : 'Sending…');
     pageSubmitsOut++;
     fetch('/api/board/' + boardId + '/submit', {
       method: 'POST',
@@ -7476,10 +7749,13 @@ export const ui = `
       // on its way, or this thread's next resync) is what settles the
       // surface, exactly submitBoard's own reasoning for the identical case.
       if (r.status === 409) return { alreadySent: true };
-      if (!r.ok) throw new Error('submit failed: ' + r.status);
+      if (!r.ok) return refused(r);
       return r.json();
     }).then(function (result) {
-      if (result && result.alreadySent) return;
+      if (result && result.alreadySent) {
+        if (pressed) sayInSendBar(roundN, 'Already sent.');
+        return;
+      }
       pendingComments = pendingComments.filter(function (c) { return mine.indexOf(c) === -1; });
       var heldBack = heldBackText();
       applyOwnSend(result);
@@ -7488,7 +7764,7 @@ export const ui = `
       if (!pressed) return;
       sayInSendBar(roundN, sentText(action) + heldBack);
       moveOnAfter(roundN, action, heldBack);
-    }).catch(function () {
+    }).catch(function (err) {
       // Nothing went out -- hand the controls back so the reviewer can retry,
       // the same recovery submitBoard's own catch performs. Except on a panel
       // that has since frozen (the flush-on-expiry path above): there the round
@@ -7496,6 +7772,12 @@ export const ui = `
       // that CSS has already hidden still live to a keyboard -- exactly the
       // "locked twice" rule QUIRKS.md states for every other read-only surface.
       if (pageFrozen(roundN)) return;
+      if (pressed && roundIsSent(roundN)) {
+        sayInSendBar(roundN, 'Already sent.');
+        moveOnAfter(roundN, action, '');
+        return;
+      }
+      if (pressed) sayInSendBar(roundN, 'Not sent, try again. ' + whyNot(err) + '. ' + STILL_HERE);
       if (pageSendBtn) pageSendBtn.disabled = false;
       if (pageDiscussBtn) pageDiscussBtn.disabled = false;
     }).then(function () {
@@ -7560,8 +7842,13 @@ export const ui = `
    * the confirmation and goes whatever is still owed; any other press disarms
    * first and asks anew for the round that button submits. */
   function pressWayOut(btn, n, action) {
+    if (heldWayOut && (btn === sendBtn || btn === discussBtn)) return;
     var confirmed = !!sendArmed && sendArmed.btn === btn;
     disarmSend();
+    if (wayOutSays && !submitInFlight) {
+      wayOutSays = null;
+      paintWaysOut();
+    }
     if (!confirmed && armSendGuardIfOwed(btn, n)) return;
     if (btn === sendBtn || btn === discussBtn) submitBoard(action);
     else submitPageRound(n, action, true);
@@ -7589,13 +7876,24 @@ export const ui = `
       flaggedBlock.classList.add('flagged');
     }
     askPage.reveal(target);
+    unfoldAround(target);
     if (target.scrollIntoView) target.scrollIntoView({ block: 'center' });
     var asked = sendGuardLabel(outstanding.length, drafts) + (btn === sendBtn || btn.classList.contains('page-send-btn') ? ' — send anyway?' : ' — discuss anyway?');
-    sendArmed = { btn: btn, round: n, label: btn.textContent, asked: asked };
+    sendArmed = { btn: btn, round: n, label: btn.textContent, asked: asked, owed: outstanding.length };
     btn.classList.add('warn');
     btn.textContent = asked;
+    paintWaysOut();
     btn.focus();
     sayInSendBar(n, outstanding.length ? 'jumped to the first unanswered' : 'jumped to the comment not added');
+  }
+
+  /** Opens every closed row 'el' stands in, and turns its strip to the screen that holds it. */
+  function unfoldAround(el) {
+    for (var up = el.parentElement; up; up = up.parentElement) if (up.tagName === 'DETAILS') up.open = true;
+    var shot = el.closest('.strip-shot');
+    var strip = shot && shot.closest('.strip-block');
+    var at = strip ? qsa('.strip-shot', strip).indexOf(shot) : -1;
+    if (at !== -1 && at !== stripView(strip).at) showStripShot(strip, at);
   }
 
   function sendGuardLabel(questions, drafts) {
@@ -7619,6 +7917,7 @@ export const ui = `
     if (!armed) return;
     armed.btn.classList.remove('warn');
     if (armed.btn.textContent === armed.asked) armed.btn.textContent = armed.label;
+    paintWaysOut();
     sayInSendBar(armed.round, '');
     updatePageSendControls();
   }
@@ -7749,6 +8048,10 @@ export const ui = `
     }
     pressWayOut(sendBtn, currentRound, 'send');
   });
+
+  // Every answer and way out is wired by now, so a press is heard whatever fails below
+  // (src/render.mjs's wakingScript).
+  document.documentElement.removeAttribute('data-waking');
 
   // --- "Open once, then badge" ------------
   //
@@ -8621,6 +8924,8 @@ export const ui = `
           var existing = findBlockEl(roundSection, id);
           if (existing) {
             var jumpsScroll = stripJumpsScroll(existing);
+            var row = existing.querySelector('.lead-more[open]') && blockEl.querySelector('.lead-more');
+            if (row) row.setAttribute('open', '');
             var landed = swapKeepingStages(existing, blockEl);
             keepStripJumpInView(landed, jumpsScroll);
             placed.push(landed);
