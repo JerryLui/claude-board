@@ -771,6 +771,15 @@ check('criterion 5: clicking an element inside a page board\'s artifact anchors 
     'and must name what was clicked, from the text the stage reported');
 });
 
+check('the number of a comment whose part is gone stands in the corner under the header that floats over the artifact, not beneath it', () => {
+  const board = pageBoard();
+  applySubmit(board, { action: 'send', answers: [], comments: [{ blockId: board.blocks[0].id, anchor: { kind: 'dom', ref: '99.99', hint: 'Gone' }, text: 'x' }] }, 1);
+  const { document } = openPageBoard(board);
+  document.querySelector('.board-head').getBoundingClientRect = () => ({ left: 0, top: 0, right: 0, bottom: 76, width: 0, height: 76 });
+  document.defaultView.dispatchEvent(new StandInEvent('resize'));
+  assert.equal(document.querySelector('.stage-wrap .anchor-pin.pin-lost').style.top, '86px');
+});
+
 check('criterion 5: the pin is drawn over the right element after a re-render, not at the layer\'s fallback corner', () => {
   const { document, frame, blockId } = openPageBoard();
   enableCommentMode(document);

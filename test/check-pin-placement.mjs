@@ -232,6 +232,7 @@ check('the numbers of a diagram\'s nodes stand up and to the left of the node\'s
     ['at the right edge the next goes to the left', [at(388, 200), at(388, 200)], [[379, 191], [355, 191]]],
     ['a part at the mock\'s corner: whole inside it', [at(0, 0), at(400, 300)], [[12, 12], [388, 288]]],
     ['one with no place: in the corner, beside another there', [{ left: null, top: null, width: 20 }, at(0, 0)], [[12, 12], [36, 12]]],
+    ['one with no place where a header lies over the top: under that', [{ left: null, top: 76, width: 20 }], [[12, 86]]],
     ['under the corner\'s control: beside it', [at(378, 20)], [[346, 12]], [corner]],
     ['scrolled out over, under and beside', [at(50, -11), at(50, 311), at(-11, 50), at(411, 50)], [null, null, null, null]],
     ['a place no mock has', [at(9e9, 9e9), at(-9e9, 0)], [null, null]],
