@@ -30,6 +30,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createBoard, addRound, amendRound, applySubmit, abandonOpenRounds, resolveComments } from '../src/board.mjs';
+import { buildSteps, stepsToPath } from '../src/anchor.mjs';
 import {
   renderBoardPage, renderRoundSection, renderBlock, groupCommentsByBlock, stageAgentScript, COMMENT_ICON,
 } from '../src/render.mjs';
@@ -778,6 +779,23 @@ check('the number of a comment whose part is gone stands in the corner under the
   document.querySelector('.board-head').getBoundingClientRect = () => ({ left: 0, top: 0, right: 0, bottom: 76, width: 0, height: 76 });
   document.defaultView.dispatchEvent(new StandInEvent('resize'));
   assert.equal(document.querySelector('.stage-wrap .anchor-pin.pin-lost').style.top, '86px');
+});
+
+check('the number of a lost comment stands by the element the artifact still has at its path, as that of a found one does', () => {
+  const spot = hint => {
+    const board = pageBoard();
+    const { frame } = openPageBoard(board);
+    const el = frame.contentDocument.getElementById('theme');
+    applySubmit(board, { action: 'send', answers: [], comments: [{ blockId: board.blocks[0].id, anchor: { kind: 'dom', ref: stepsToPath(buildSteps(frame.contentDocument.body, el)), hint: hint || el.textContent.trim() }, text: 'x' }] }, 1);
+    const { document, frame: again } = openPageBoard(board);
+    again.contentDocument.getElementById('theme').getBoundingClientRect = () => ({ left: 200, top: 300, right: 260, bottom: 320, width: 60, height: 20 });
+    document.defaultView.dispatchEvent(new StandInEvent('resize'));
+    const pin = document.querySelector('.stage-wrap .anchor-pin');
+    return [pin.classList.contains('pin-lost'), pin.style.left, pin.style.top];
+  };
+  const found = spot();
+  assert.equal(found[0], false, 'setup');
+  assert.deepEqual(spot('Another'), [true, ...found.slice(1)]);
 });
 
 check('criterion 5: the pin is drawn over the right element after a re-render, not at the layer\'s fallback corner', () => {
