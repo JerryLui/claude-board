@@ -1115,10 +1115,12 @@ export const ui = `
     var room = layer.clientWidth && layer.clientHeight ? { width: layer.clientWidth * s, height: layer.clientHeight * s } : null;
     var corner = room && layer.parentElement.querySelector('.pull-out');
     var over = corner ? corner.getBoundingClientRect() : null, from = over && over.width ? layer.getBoundingClientRect() : null;
+    // The header floats over a page that is one mock.
+    var head = document.body.classList.contains('page-board') && layer.closest('.round-current') ? lastTopBand : 0;
     var widths = pins.map(function (pin) { return Math.max(20, 12 + 7 * pin.textContent.length); });
     standPins(pins.map(function (pin, i) {
       var at = pin.__cbAt;
-      return { left: at ? at.left * s : null, top: at ? at.top * s : null, tall: at && typeof at.tall === 'number' ? at.tall * s : null, words: (at && at.words) || null, width: widths[i] };
+      return { left: at ? at.left * s : null, top: at ? at.top * s : head, tall: at && typeof at.tall === 'number' ? at.tall * s : null, words: (at && at.words) || null, width: widths[i] };
     }), room, from ? [{ left: over.left - from.left, top: over.top - from.top, right: over.right - from.left, bottom: over.bottom - from.top }] : [])
       .forEach(function (spot, i) {
         if (!spot) { pins[i].setAttribute('hidden', ''); return; }
@@ -2529,7 +2531,8 @@ export const ui = `
     }
     var head = document.querySelector('.board-head');
     if (head && head.getBoundingClientRect && !document.body.classList.contains('stage-scrolled')) {
-      lastTopBand = head.getBoundingClientRect().height;
+      var band = head.getBoundingClientRect().height;
+      if (band !== lastTopBand) { lastTopBand = band; placePins(frame.closest('.html-block').querySelector('.pin-layer')); }
     }
     var bottom = 0;
     var rail = document.querySelector('.round-current .page-comments');

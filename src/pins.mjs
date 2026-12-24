@@ -3,7 +3,7 @@
 
 /** Where the numbers `pins` stand, each `{ left, top, tall, words, width }` with the point its part
  * starts at, how tall that is and where the words of its first line start and end, `{ left,
- * right }`, null for none; a null `left` for one with no place, which stands in the corner:
+ * right }`, null for none; a null `left` for one with no place, which stands in the corner, `top` further down:
  * `{ left, top }` of its middle, null for one whose part is out of view. A number stands to the
  * left of its part, level with the first line, so in a list it reads as its own row's and covers
  * none of its words: the numbers of one part in a row there, and after the words where the mock has
@@ -36,7 +36,7 @@ export function standPins(pins, room, taken) {
     if (room && placed && (p.left < -half || p.left > room.width + half || level < -slack || level > room.height + slack)) return null;
     var minX = room ? half + EDGE : -Infinity, maxX = room ? Math.max(minX, room.width - half - EDGE) : Infinity;
     var minY = room ? tall + EDGE : -Infinity, maxY = room ? Math.max(minY, room.height - tall - EDGE) : Infinity;
-    var row = line ? beside(p) : null, x0 = line ? row.left : placed ? p.left - half + 1 : CORNER, y0 = line ? level : placed ? p.top - tall + 1 : CORNER;
+    var row = line ? beside(p) : null, x0 = line ? row.left : placed ? p.left - half + 1 : CORNER, y0 = line ? level : placed ? p.top - tall + 1 : CORNER + (p.top || 0);
     var from = { left: Math.max(minX, Math.min(x0, maxX)), top: Math.max(minY, Math.min(y0, maxY)) };
     function apart(s) { return (p.width + s.width) / 2 + GAP; }
     function inWay(x, y) {
