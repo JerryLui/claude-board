@@ -7925,11 +7925,11 @@ check('a live row opens the board AT the round still owed an answer; a settled r
 // describes for src/ui.mjs. `new Function(...)` is the only thing that actually
 // runs it, same technique every check that exercises `ui` already relies on.
 
-check('a held page takes no click until a second has passed since it was shown, came to the front or was last clicked', () => {
-  const on = {};
-  const target = { addEventListener: (type, listener) => { on[type] = listener; } };
+check('a held page takes no click until a second has passed since it was shown, came to the front or was last clicked, and every one after the first that lands', () => {
   let now = 5000;
-  new Function('window', 'document', 'Date', 'EventSource', holdPressesScript)(target, target, { now: () => now });
+  let on;
+  const target = { addEventListener: (type, listener) => { on[type] = listener; } };
+  const open = () => { on = {}; new Function('window', 'document', 'Date', 'EventSource', holdPressesScript)(target, target, { now: () => now }); };
   const lands = () => {
     let stopped = 0;
     on.click({ preventDefault: () => stopped++, stopImmediatePropagation: () => stopped++ });
@@ -7937,8 +7937,13 @@ check('a held page takes no click until a second has passed since it was shown, 
     return stopped === 0;
   };
   const after = ms => { now += ms; return lands(); };
+  open();
   assert.deepEqual([after(999), after(999), after(1000), after(0)], [false, false, true, true], 'an early click starts the second again');
+  on.focus();
+  assert.equal(lands(), true, 'a page already used takes a click the moment it is back in front');
   for (const type of ['pageshow', 'focus', 'visibilitychange']) {
+    open();
+    now += 5000;
     on[type]();
     assert.deepEqual([after(999), after(1000)], [false, true], type);
   }

@@ -124,7 +124,8 @@ request, `Sec-Fetch-Site: none` (ADR 187): Safari holds the session cookie back 
 while the tab shows another site and from a restored tab, and a signed-in phone would read as signed out.
 Safari says the same when a script on another site walks the tab's history, so that script can bring a
 list on screen in your tab. It reads nothing of it, and cannot bait a click there: a page opened so takes
-none until a second has passed since it was shown, came back to the front or was last clicked.
+none until a second has passed since it was shown, came back to the front or was last clicked. Once you
+have clicked in it, it holds no more.
 
 What another site's link opens does not rest on `Sec-Fetch-*`, which a browser may leave off a request to `http://127.0.0.1`:
 in one that does, the session cookie still stays off another site's link. What `SameSite` does not tell apart is

@@ -1235,7 +1235,7 @@ no `Sec-Purpose` or `Purpose` naming prefetch, and when any of `Sec-Fetch-Site`,
 `/`, `/flow`, `/boards` and `/track/:key/front` accept it in that shape with `Sec-Fetch-Site: none` alone
 (ADR 187), since Safari holds `cb_session` back from an address typed over another site's page and from a
 restored tab; the page then takes no click until a second has passed since it was shown, came back to
-the front or was last clicked (`src/hold-presses.mjs`). With the same header a spent `/auth/:token` leads
+the front or was last clicked, and every one after the first that lands (`src/hold-presses.mjs`). With the same header a spent `/auth/:token` leads
 to `/`. Every other route refuses it, the assets and images under `/b/` and everything under `/api/` among
 them. The 401 of
 `/`, `/flow` or `/boards` to a request of that shape carrying a valid `cb_tap`, that accepts `text/html` and
