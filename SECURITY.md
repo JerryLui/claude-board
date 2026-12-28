@@ -106,7 +106,7 @@ loopback name, `https://<away name>` away, so a page on one is another site to t
 Reads with the session cookie are held to the same check, and that cookie is `SameSite=Strict`, so a
 browser sends it on nothing another site starts. One thing is opened to another site: a tapped link
 to a board opens it, on a second cookie, `cb_tap` (ADR 159). That one is `SameSite=Lax`, so it travels
-when you follow a link, and is accepted for a `GET` of `/b/<id>` alone: not `/`, `/flow` or `/boards`,
+when you follow a link, and there it is accepted for a `GET` of `/b/<id>` alone: not `/`, `/flow` or `/boards`,
 where one click writes (Done on a step, the timer's buttons), no mission's front page, and no API,
 event stream, asset, image or write. It renews no sign-in and its value is not the session's. The request may carry no `Origin`, may be no prefetch, and where the
 browser sends `Sec-Fetch-*` must be a top-level navigation to a document. The page that linked it
@@ -114,12 +114,18 @@ reads nothing: the board opens in its own tab, its pages send `Cross-Origin-Open
 same-origin` and refuse to be framed, the id is 128 random bits, and that `GET` writes nothing. Once
 open, the page's own requests are the board's, and carry the session cookie.
 
-The tap cookie also decides what a refused list says. A link followed to `/`, `/flow` or `/boards` from
-another site, or in a browser that sends no `Sec-Fetch-Site`, still answers 401, with a page saying
-the browser is signed in and the address to type. That page has no link, button or script, so the
-second click of a double click baited on another page lands on nothing.
+A list or a mission's page also opens on the tap cookie when the browser says no page started the
+request, `Sec-Fetch-Site: none` (ADR 187). Safari holds the session cookie back from an address you
+type while the tab shows another site, and from a restored tab, so without this a signed-in phone
+reads as signed out. Safari also says `none` when a script on another site walks the tab's history, so
+a link followed there from another site, or in a browser that sends no `Sec-Fetch-Site`, is a redirect
+to `/elsewhere`, and the page's own address never enters the tab's history that way. `/elsewhere` opens
+nothing for anyone: a 401 saying the browser is signed in and the address to type, with no link, button
+or script, so the second click of a double click baited on another page lands on nothing. What is
+left: a list you opened yourself in a tab that then went to another site can be brought back by that
+site's script, as the tab's own page memory already allowed. That site reads nothing of it.
 
-None of that rests on `Sec-Fetch-*`, which a browser may leave off a request to `http://127.0.0.1`:
+What another site's link opens does not rest on `Sec-Fetch-*`, which a browser may leave off a request to `http://127.0.0.1`:
 in one that does, the session cookie still stays off another site's link. What `SameSite` does not tell apart is
 another site on the same host: to a browser every port on `127.0.0.1` is one site. `Sec-Fetch-Site:
 same-site` refuses such a page every read but the tap's; in a browser that leaves the header off, a

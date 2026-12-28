@@ -22,7 +22,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { sessionToken } from '../src/secret.mjs';
-import { renderListFromElsewherePage, renderSignInPage } from '../src/render.mjs';
+import { renderFromElsewherePage, renderSignInPage } from '../src/render.mjs';
 import { writeBoard } from '../src/store.mjs';
 import { buildSampleBoard } from '../examples/sample-board.mjs';
 import { runMain, sleep } from './support.mjs';
@@ -216,7 +216,7 @@ function pagesOf(at, origin) {
     { name: 'refusal', url: `${origin.replace('127.0.0.1', 'localhost')}/b/none`, steps: [[async tab => { assert.match(await tab.evalPage('document.title'), /claude-board/); }, 'as it opens', true]], stranger: true },
     { name: 'sign-in link, spent', url: `${origin}/signin/none`, steps: [plain], stranger: true },
     { name: 'sign-in, away', url: standalone(renderSignInPage()), steps: [plain] },
-    { name: 'sent here from elsewhere', url: standalone(renderListFromElsewherePage(`${origin}/boards`)), steps: [plain] },
+    { name: 'sent here from elsewhere', url: standalone(renderFromElsewherePage(`${origin}/`)), steps: [plain] },
   ].filter(p => !ONLY || ONLY.split(',').some(part => p.name.includes(part)));
 }
 

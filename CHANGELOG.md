@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **A signed-in phone opens the board at its own address (ADR 187)**: in Safari, `/` typed while the tab
+  showed another site, or a tab brought back, said the device was not signed in. It opens now, as `/flow`,
+  `/boards` and a mission's page do. Another site's link to one of them ends on `/elsewhere`, which opens
+  nothing.
+- **On a phone, Next opens the step after it at the top of the page**, one with pictures too, and a page's
+  last button stands clear of the browser's bar at the foot.
 - **Comment on one part of a mock, right where it stands (ADR 186)**: one Comment button above each mock
   and diagram, or at the top of a go page, a landing and a page that is one mock, in place of the button
   at each mock that always meant the whole. With it on, a click takes exactly what is under it and a

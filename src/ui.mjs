@@ -6913,18 +6913,19 @@ export const ui = `
 
   var nameOfRound = ${nameOfRound.toString()};
   var asksOnPages = ${asksOnPages.toString()};
+  function toPageTop() {
+    var shell = document.querySelector('div.board-shell');
+    if (shell && shell.scrollIntoView) shell.scrollIntoView({ block: 'start', behavior: 'instant' });
+  }
+
   var makeQuestionPage = ${makeQuestionPage.toString()};
   var askPage = makeQuestionPage({
     section: function () { return roundSectionEl(currentRound); },
     stands: answerStands,
     moved: function (el) {
       if (sendArmed) disarmSend();
-      var section = el.closest('.round');
-      if (askPage.split()) {
-        qsa('.question-head, .ask-answer', el).forEach(function (part) { part.scrollTop = 0; });
-      } else if (section.getBoundingClientRect().top < headClear() && section.scrollIntoView) {
-        section.scrollIntoView({ block: 'start', behavior: 'instant' });
-      }
+      if (askPage.split()) qsa('.question-head, .ask-answer', el).forEach(function (part) { part.scrollTop = 0; });
+      toPageTop();
       el.setAttribute('tabindex', '-1');
       if (el.focus) el.focus({ preventScroll: true });
       outline.stepped();
@@ -6935,6 +6936,7 @@ export const ui = `
     kept: askKept,
     keep: keepAsk,
     fillRow: fillRow,
+    beside: ${OUTLINE_BESIDE_PX},
     toQuestions: ${toQuestions.toString()},
   });
 
@@ -6961,10 +6963,7 @@ export const ui = `
       postToStage(frame, message);
       return true;
     },
-    top: function () {
-      var shell = document.querySelector('div.board-shell');
-      if (shell && shell.scrollIntoView) shell.scrollIntoView({ block: 'start', behavior: 'instant' });
-    },
+    top: toPageTop,
     scrollTo: function (el) {
       if (typeof window.scrollTo === 'function') scrollBoardSo(el.getBoundingClientRect().top, headClear(), 'instant');
     },

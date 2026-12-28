@@ -71,7 +71,7 @@ import { readAway, isAwayHost } from './away.mjs';
 import { createHandoffStore, handoffTarget, recoveryCommand, awayCommand, HANDOFF_TOKEN_RE, HANDOFF_ORIGIN, AWAY_LINK_TTL_MS, DEFAULT_PORT, DEFAULT_WAIT_TIMEOUT_MS, waitCeilingMs } from './handoff.mjs';
 import { createSigninStore, signinRefusal, startSignin, SIGNIN_STARTED_PAGE, SIGNIN_SPENT_PAGE } from './signin-link.mjs';
 import { createBoard, addRound, amendRound, abandonOpenRounds, roundOwnedBy, roundPostedBy, roundFolder, folderOfRound, handOverRounds, applySubmit, buildPacket, roundAnswers, dropResolved, resolveComments, questionBlocks, SUPPRESSED, ANSWERS_DELIVERED, roundContentDrifted } from './board.mjs';
-import { renderBoardPage, roundInView, renderRoundSection, renderBlock, groupCommentsByBlock, renderRefusalPage, renderListFromElsewherePage, renderSignInPage, boardForClient, holdStages, holdAllStages, holdRoundsOffScreen, renderStageFrames, stageShas, CSP, INDEX_CSP, SIGN_IN_CSP, REFUSAL_CSP } from './render.mjs';
+import { renderBoardPage, roundInView, renderRoundSection, renderBlock, groupCommentsByBlock, renderRefusalPage, renderFromElsewherePage, renderSignInPage, boardForClient, holdStages, holdAllStages, holdRoundsOffScreen, renderStageFrames, stageShas, CSP, INDEX_CSP, SIGN_IN_CSP, REFUSAL_CSP } from './render.mjs';
 import { renderFlowPage, renderIndexPage, renderFrontPage } from './indexpage.mjs';
 import { frontParts, roundGraph, sessionOf } from './front-page.mjs';
 import { frontHref } from './track-bar.mjs';
@@ -580,14 +580,13 @@ function isSameOriginWrite(req) {
  * is not closed by this function, and this comment exists so nobody later reads the check
  * and concludes that it is.
  *
- * `boardPage` is the one relaxation: a link to a board tapped on another site opens it, on
- * the tap cookie. Every other read takes the session cookie, which the browser holds back
- * from another site. */
-function isAuthorizedRead(req, secret, boardPage = false) {
+ * `onTap` is the one relaxation, for the pages `opensOnTap` names: the tap cookie opens them.
+ * Every other read takes the session cookie, which the browser holds back from another site. */
+function isAuthorizedRead(req, secret, onTap = false) {
   if (!secret) return false;
   if (holdsSecret(req, secret)) return true;
   if (sessionCookieMatches(req.headers.cookie, secret) && isSameOriginRead(req)) return true;
-  return boardPage && tapCookieMatches(req.headers.cookie, secret) && isLinkTap(req);
+  return onTap && tapCookieMatches(req.headers.cookie, secret) && isLinkTap(req);
 }
 
 function holdsSecret(req, secret) {
@@ -595,10 +594,22 @@ function holdsSecret(req, secret) {
 }
 
 /** The one page a link on another site may open: its GET writes nothing and spends nothing,
- * and its id cannot be guessed. `/` and `/boards` stay refused: another site could open them
- * without knowing anything, and a click baited there could land on a card's one-click answer. */
+ * and its id cannot be guessed. */
 function isBoardPage(parts) {
   return parts[0] === 'b' && parts.length === 2 && SAFE_BOARD_ID.test(parts[1]);
+}
+
+/** The pages whose address another site can guess, where a click baited there could land on a
+ * one-click answer: a link on another site never opens them. */
+function isGuessablePage(parts, pathname) {
+  return isListPage(pathname) || (parts[0] === 'track' && (parts.length === 2 || (parts.length === 3 && parts[2] === 'front')));
+}
+
+/** Whether the tap cookie opens this page. A guessable one opens when the browser says no page
+ * started the request: Safari holds the session cookie back from an address typed over another
+ * site's page, from a reload after its link and from a restored tab (ADR 187). */
+function opensOnTap(req, parts, pathname) {
+  return isBoardPage(parts) || (isGuessablePage(parts, pathname) && req.headers['sec-fetch-site'] === 'none');
 }
 
 /** True unless the browser says this is something other than a top-level tab opening the
@@ -622,11 +633,16 @@ function isListPage(pathname) {
   return pathname === '/' || pathname === '/flow' || pathname === '/boards';
 }
 
-/** True iff a signed-in browser followed another page's link to a list. The list stays closed;
- * only the refusal's words turn on this. The tap cookie alone on a typed address or the board's
- * own link is a browser whose session cookie is gone, and typing the address would not help it. */
-function isListTapFromElsewhere(req, pathname, secret) {
-  if (!isListPage(pathname) || !tapCookieMatches(req.headers.cookie, secret) || !isLinkTap(req)) return false;
+/** Where another site's link to a guessable page ends. Safari sends `Sec-Fetch-Site: none` when
+ * a script on another site walks the tab's history, so a guessable page's own address must never
+ * enter that history by such a link: the redirect leaves this one there, which opens nothing. */
+const ELSEWHERE_PATH = '/elsewhere';
+
+/** True iff a signed-in browser followed another page's link to a guessable page. The tap cookie
+ * alone on the board's own link is a browser whose session cookie is gone, and typing the address
+ * would not help it. */
+function isTapFromElsewhere(req, pathname, secret) {
+  if (!isGuessablePage(pathname.split('/').filter(Boolean), pathname) || !tapCookieMatches(req.headers.cookie, secret) || !isLinkTap(req)) return false;
   return !['same-origin', 'none'].includes(req.headers['sec-fetch-site']);
 }
 
@@ -931,8 +947,12 @@ function sendCredentialRefusal(req, res, pathname, secret) {
   const relative = away ? awayCommand('link') : recoveryCommand(undefined, { absolute: false });
   const command = away ? relative : recoveryCommand();
   if (wantsHtmlRefusal(req, pathname)) {
-    if (isListTapFromElsewhere(req, pathname, secret)) {
-      return sendHtml(res, 401, renderListFromElsewherePage(req.boardOrigin.url + pathname), { 'cache-control': 'no-store' });
+    if (isTapFromElsewhere(req, pathname, secret)) {
+      res.writeHead(302, { location: ELSEWHERE_PATH, 'cache-control': 'no-store', 'content-length': '0' });
+      return res.end();
+    }
+    if (pathname === ELSEWHERE_PATH && tapCookieMatches(req.headers.cookie, secret) && isLinkTap(req)) {
+      return sendHtml(res, 401, renderFromElsewherePage(`${req.boardOrigin.url}/`), { 'cache-control': 'no-store' });
     }
     // Always `relative`, as an away refusal's JSON is too: this page renders to
     // any TAB that lands on the read gate -- a cross-origin-shaped navigation is
@@ -4211,7 +4231,8 @@ export function createRequestHandler({ home = boardHome(), secret: pinnedSecret,
       // refuses is a human looking at a tab, not a program: see sendCredentialRefusal.
       // Without it any local process reads every board, source excerpts included.
       const open = req.method === 'GET' && isOpenRoute(url.pathname, parts, req.boardOrigin.away);
-      if (req.method === 'GET' && !open && !isAuthorizedRead(req, secret, isBoardPage(parts))) {
+      const elsewhere = req.method === 'GET' && url.pathname === ELSEWHERE_PATH;
+      if (elsewhere || (req.method === 'GET' && !open && !isAuthorizedRead(req, secret, opensOnTap(req, parts, url.pathname)))) {
         return sendCredentialRefusal(req, res, url.pathname, secret);
       }
 

@@ -230,6 +230,7 @@ export function questionLayout({ head, answer, pictures, comment, choice, last =
  * - `full(question, btn)`: open the question's pictures at full size;
  * - `kept`, `keep(state)`: what a reload brings back, and where it is put;
  * - `fillRow`: src/over-page.mjs's;
+ * - `beside`: the least width, in px, a question stands beside its pictures at (src/styles.mjs);
  * - `toQuestions`: the one above.
  *
  * Answers `refresh()`, the round on screen or an answer changed; `reveal(el)`, put the
@@ -415,5 +416,7 @@ export function makeQuestionPage(opts) {
     if (picture) see(question, picture);
   });
 
-  return { refresh: refresh, reveal: reveal, see: see, asks: asks, split: function () { return document.body.classList.contains('asks-split'); } };
+  return { refresh: refresh, reveal: reveal, see: see, asks: asks, split: function () {
+    return document.body.classList.contains('asks-split') && !!window.matchMedia && window.matchMedia('(min-width: ' + opts.beside + 'px)').matches;
+  } };
 }

@@ -159,7 +159,7 @@ export function sessionToken(secret) {
 }
 
 /** The value of the one cookie that arrives on a link tapped on another site (`SameSite=Lax`):
- * it opens a board page and is accepted for nothing else (src/server.mjs `isAuthorizedRead`).
+ * it opens the pages src/server.mjs's `opensOnTap` names and is accepted for nothing else.
  * Derived as the session's is, under a label of its own, so neither stands in for the other
  * and rotating the secret ends both. */
 export function tapToken(secret) {
