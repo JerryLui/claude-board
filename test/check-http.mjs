@@ -3205,7 +3205,7 @@ async function main() {
               assert.ok(r.body.includes('id="board-data"'), what);
             } else if (method === 'GET' && TYPED.includes(pathName) && headers === TAPS['a typed address']) {
               assert.ok(![302, 401, 403].includes(r.status), `${what} answered ${r.status}`);
-            } else if (line === 'GET /auth/:token' && headers === TAPS['a typed address']) {
+            } else if (method === 'GET' && pathName.startsWith('/auth/') && headers === TAPS['a typed address']) {
               assert.deepEqual([r.status, r.headers.location], [302, '/'], what);
             } else if (origin.name === 'loopback' && OPEN_ON_LOOPBACK.test(line)) {
               assert.notEqual(r.status, 401, what);
