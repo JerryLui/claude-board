@@ -12,6 +12,7 @@ import net from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
+import { holdPressesScript } from '../src/hold-presses.mjs';
 import { SECRET_HEADER, SESSION_COOKIE, TAP_COOKIE, sessionToken, tapToken } from '../src/secret.mjs';
 import { HANDOFF_TOKEN_RE, recoveryCommand, repoRoot } from '../src/handoff.mjs';
 import { startServer, createRequestHandler, activeWaitCount, buildPacketWithUndelivered, createSseHub } from '../src/server.mjs';
@@ -3180,12 +3181,10 @@ async function main() {
     'the board\'s own link': { ...NAVIGATION, 'sec-fetch-site': 'same-origin' },
   };
 
-  // The pages whose address another site can guess: a typed address opens one on the tap cookie
-  // (Safari holds the session cookie back there), and another site's link ends on /elsewhere.
-  const GUESSABLE = /^\/(\?q=x|flow|boards|track\/[^/]+(\/front)?)?$/;
-  const FROM_ELSEWHERE = [TAPS['a browser that sends no Sec-Fetch header'], TAPS['a tap on another site'], TAPS['a tap on a same-site page']];
+  // What a typed address opens on the tap cookie, where Safari holds the session cookie back.
+  const TYPED = ['/', '/flow', '/boards', '/track/WALK/front'];
 
-  await check('the tap cookie alone opens a board page, a list or a mission at a typed address, and nothing else, renewing nothing, on the Mac and away', async () => {
+  await check('the tap cookie alone opens a board page, and a list or a front page at a typed address, and nothing else, renewing nothing, on the Mac and away', async () => {
     const before = snapshotTree(home);
     try {
       awayOn();
@@ -3204,10 +3203,10 @@ async function main() {
             if (pathName === `/b/${boardId}`) {
               assert.equal(r.status, 200, what);
               assert.ok(r.body.includes('id="board-data"'), what);
-            } else if (method === 'GET' && GUESSABLE.test(pathName) && headers === TAPS['a typed address']) {
-              assert.ok(![401, 403].includes(r.status) && r.headers.location !== '/elsewhere', `${what} answered ${r.status}`);
-            } else if (method === 'GET' && GUESSABLE.test(pathName) && FROM_ELSEWHERE.includes(headers)) {
-              assert.deepEqual([r.status, r.headers.location, r.body], [302, '/elsewhere', ''], what);
+            } else if (method === 'GET' && TYPED.includes(pathName) && headers === TAPS['a typed address']) {
+              assert.ok(![302, 401, 403].includes(r.status), `${what} answered ${r.status}`);
+            } else if (line === 'GET /auth/:token' && headers === TAPS['a typed address']) {
+              assert.deepEqual([r.status, r.headers.location], [302, '/'], what);
             } else if (origin.name === 'loopback' && OPEN_ON_LOOPBACK.test(line)) {
               assert.notEqual(r.status, 401, what);
             } else {
@@ -3215,7 +3214,9 @@ async function main() {
             }
             assert.deepEqual(renewed(r), [], `${what} signs nobody in`);
           }
-          assert.equal((await rawRequest(port, 'GET', `/b/${STYLE_ASSET}`, { host: origin.host, headers: { ...headers, cookie: TAP_ONLY } })).status, 401, `${origin.name}, ${how}: an asset`);
+          for (const pathName of [...(headers === TAPS['a typed address'] ? [] : ['/?q=x']), `/b/${STYLE_ASSET}`]) {
+            assert.equal((await rawRequest(port, 'GET', pathName, { host: origin.host, headers: { ...headers, cookie: TAP_ONLY } })).status, 401, `${origin.name}, ${how}: ${pathName}`);
+          }
           const head = await rawRequest(port, 'HEAD', `/b/${boardId}`, { host: origin.host, headers: { cookie: TAP_ONLY, origin: origin.url } });
           assert.equal(head.status, 401, `${origin.name}: the tap cookie is for a GET`);
         }
@@ -3234,7 +3235,7 @@ async function main() {
       awayOn();
       for (const origin of ORIGINS) {
         const open = async (what, headers) => {
-          for (const pathName of [`/b/${boardId}`, '/', '/boards', '/track/WALK/front']) {
+          for (const pathName of [`/b/${boardId}`, '/', '/track/WALK/front']) {
             const r = await rawRequest(port, 'GET', pathName, { host: origin.host, headers: { ...BROWSER_NAV, cookie: TAP_ONLY, ...headers } });
             assert.equal(r.status, 401, `${origin.name}: ${what} on ${pathName}`);
             assert.ok(!r.body.includes('id="board-data"'));
@@ -3267,8 +3268,10 @@ async function main() {
     }
   });
 
-  await check('a signed-in browser another page sent to a list or a mission ends on /elsewhere, which opens nothing however it is reached again and holds nothing to press', async () => {
-    const pages = ['/', '/flow', '/boards', '/?q=%3Cb%3Ex', '/boards?q=x', '/track/WALK', '/track/WALK/front'];
+  await check('a signed-in browser another page sent to a list is told to type the address, on a page with nothing to press', async () => {
+    const sentFromElsewhere = [TAPS['a browser that sends no Sec-Fetch header'], TAPS['a tap on another site'], TAPS['a tap on a same-site page']];
+    const lists = { '/': '/', '/flow': '/flow', '/boards': '/boards', '/?q=%3Cb%3Ex': '/', '/boards?q=x': '/boards' };
+    const NEW_TITLE = 'You are signed in here';
     try {
       awayOn();
       for (const origin of ORIGINS) {
@@ -3279,38 +3282,31 @@ async function main() {
           const r = await get(pathName, headers);
           assert.deepEqual([r.status, r.body, renewed(r)], [401, presentPage, []], `${origin.name}: ${what}`);
         };
-        const flipped = tapToken(SECRET).replace(/.$/, c => (c === '0' ? '1' : '0'));
-        const noTap = ['', `${TAP_COOKIE}=${flipped}`, `${TAP_COOKIE}=${tapToken('b'.repeat(64))}`, `${TAP_COOKIE}=${sessionToken(SECRET)}`, `${SESSION_COOKIE}=${tapToken(SECRET)}`];
-        for (const pathName of pages) {
-          for (const headers of FROM_ELSEWHERE) {
+        for (const [pathName, shown] of Object.entries(lists)) {
+          for (const headers of sentFromElsewhere) {
             for (const cookie of [TAP_ONLY, ...(headers['sec-fetch-site'] ? [`${COOKIE}; ${TAP_ONLY}`] : [])]) {
               const what = `${origin.name} ${pathName} ${JSON.stringify(headers)}`;
               const r = await get(pathName, { ...headers, cookie });
-              assert.deepEqual([r.status, r.headers.location, r.headers['cache-control'], r.body, renewed(r)], [302, '/elsewhere', 'no-store', '', []], what);
+              assert.equal(r.status, 401, what);
+              const body = r.body.slice(r.body.indexOf('<body>'));
+              assert.equal(body.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim(),
+                `${NEW_TITLE} Another page sent you here, so the list stays closed. Type this address in the address bar, or use your bookmark. ${origin.url}${shown}`, what);
+              assert.doesNotMatch(body, /href|<(?:a|script|form|button|input|iframe)\b/i, what);
+              assert.match(r.body, /<title>claude-board — you are signed in here<\/title>/);
+              assert.deepEqual([r.headers['cache-control'], r.headers['x-frame-options'], r.headers['content-security-policy']], ['no-store', 'DENY', CSP], what);
+              assert.deepEqual(renewed(r), [], `${what} signs nobody in`);
             }
-            for (const cookie of noTap) await staysPresent(`the cookie ${JSON.stringify(cookie)} on ${pathName}`, pathName, { ...headers, cookie });
+          }
+          const flipped = tapToken(SECRET).replace(/.$/, c => (c === '0' ? '1' : '0'));
+          for (const cookie of ['', `${TAP_COOKIE}=${flipped}`, `${TAP_COOKIE}=${tapToken('b'.repeat(64))}`, `${TAP_COOKIE}=${sessionToken(SECRET)}`, `${SESSION_COOKIE}=${tapToken(SECRET)}`]) {
+            for (const headers of sentFromElsewhere) await staysPresent(`the cookie ${JSON.stringify(cookie)} on ${pathName}`, pathName, { ...headers, cookie });
           }
           await staysPresent('the board\'s own link with the session cookie gone', pathName, TAPS['the board\'s own link']);
           for (const headers of [{ 'sec-fetch-dest': 'iframe' }, { 'sec-fetch-mode': 'cors' }, { 'sec-purpose': 'prefetch' }, { origin: 'https://evil.example' }]) {
             await staysPresent(`${JSON.stringify(headers)} on ${pathName}`, pathName, { ...TAPS['a tap on another site'], ...headers });
           }
         }
-        for (const [how, headers] of Object.entries(TAPS)) {
-          for (const cookie of [TAP_ONLY, `${COOKIE}; ${TAP_ONLY}`]) {
-            const what = `${origin.name} /elsewhere, ${how}`;
-            const r = await get('/elsewhere', { ...headers, cookie });
-            assert.equal(r.status, 401, what);
-            const body = r.body.slice(r.body.indexOf('<body>'));
-            assert.equal(body.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim(),
-              `You are signed in here Another page sent you here, so your boards stay closed. Type this address in the address bar, or use your bookmark. ${origin.url}/`, what);
-            assert.doesNotMatch(body, /href|<(?:a|script|form|button|input|iframe)\b/i, what);
-            assert.match(r.body, /<title>claude-board — you are signed in here<\/title>/);
-            assert.deepEqual([r.headers['cache-control'], r.headers['x-frame-options'], r.headers['content-security-policy']], ['no-store', 'DENY', CSP], what);
-            assert.deepEqual(renewed(r), [], `${what} signs nobody in`);
-          }
-          for (const cookie of noTap) await staysPresent(`/elsewhere, ${how}, the cookie ${JSON.stringify(cookie)}`, '/elsewhere', { ...headers, cookie });
-        }
-        for (const pathName of [`/b/${STYLE_ASSET}`, '/boards/', '/track', '/nothing']) await staysPresent(pathName, pathName, TAPS['a tap on another site']);
+        for (const pathName of [`/b/${STYLE_ASSET}`, '/boards/', '/nothing']) await staysPresent(pathName, pathName, TAPS['a tap on another site']);
         await staysPresent('a framed board', `/b/${boardId}`, { ...TAPS['a tap on another site'], 'sec-fetch-dest': 'iframe' });
         for (const [pathName, headers] of [['/api/missions', {}], ['/', { accept: '*/*' }]]) {
           const json = await get(pathName, { ...TAPS['a tap on another site'], ...headers });
@@ -3318,6 +3314,25 @@ async function main() {
           assert.equal(json.status, 401);
           assert.deepEqual([JSON.parse(json.body).error, json.body], ['no claude-board credential', refused.body], `${origin.name}: ${pathName}`);
         }
+      }
+    } finally {
+      awayOff();
+    }
+  });
+
+  await check('a list or a front page opened on the tap cookie holds its presses, and a spent sign-in link leads such a browser home', async () => {
+    assert.equal((await rawRequest(port, 'POST', '/api/mission/WALK', { headers: writeHeaders(SECRET), body: JSON.stringify({ title: 'Walk' }) })).status, 200);
+    try {
+      awayOn();
+      for (const origin of ORIGINS) {
+        const get = pathName => rawRequest(port, 'GET', pathName, { host: origin.host, headers: { ...BROWSER_NAV, ...TAPS['a typed address'], cookie: TAP_ONLY } });
+        for (const pathName of TYPED) {
+          const r = await get(pathName);
+          assert.equal(r.status, 200, `${origin.name}: ${pathName}`);
+          assert.ok(r.body.includes(`<script>${holdPressesScript}</script>`), `${origin.name}: ${pathName} holds its presses`);
+        }
+        const spent = await get(`/auth/${'f'.repeat(64)}`);
+        assert.deepEqual([spent.status, spent.headers.location, renewed(spent)], [302, '/', []], `${origin.name}: a spent link`);
       }
     } finally {
       awayOff();
@@ -3335,10 +3350,11 @@ async function main() {
           const elsewhere = /cross-site|same-site/.test(headers['sec-fetch-site']);
           for (const pathName of pages) {
             const alone = await get(pathName, { ...headers, cookie: COOKIE });
+            assert.ok(!alone.body.includes(holdPressesScript), `${origin.name}, ${how}: ${pathName} takes a press at once`);
             assert.equal(alone.status, elsewhere ? 401 : 200, `${origin.name}, ${how}: ${pathName}`);
             assert.deepEqual(renewed(alone), elsewhere ? [] : fullCookies(origin));
             const both = await get(pathName, { ...headers, cookie: `${COOKIE}; ${TAP_ONLY}` });
-            assert.equal(both.status, elsewhere && pathName !== `/b/${boardId}` ? 302 : 200, `${origin.name}, ${how}, with both: ${pathName}`);
+            assert.equal(both.status, elsewhere && pathName !== `/b/${boardId}` ? 401 : 200, `${origin.name}, ${how}, with both: ${pathName}`);
             assert.deepEqual(renewed(both), elsewhere ? [] : fullCookies(origin));
           }
         }

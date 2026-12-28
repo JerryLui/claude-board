@@ -38,8 +38,8 @@ export const SECRET_HEADER = 'x-claude-board-secret';
 /** Cookie an authorized browser holds. See sessionToken below. */
 export const SESSION_COOKIE = 'cb_session';
 
-/** Beside it, and worth one thing: opening a board page from a link on another site. See
- * tapToken below. */
+/** Beside it, for what the browser keeps the first one off: a board opened from a link on another
+ * site, and a page the person opened. See tapToken below. */
 export const TAP_COOKIE = 'cb_tap';
 
 /** How long that cookie lives, in seconds.

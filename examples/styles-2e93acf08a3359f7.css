@@ -236,7 +236,11 @@
      scroll padding, so what a script, an anchor or the Tab key brings on screen lands
      between the two bars and never under one. */
   --foot-clear: 16px;
+  /* The room a page's last button keeps under it: a phone's home indicator, and the browser's
+     own bar at the foot, which comes and goes over the page. Both are 0 elsewhere. */
+  --screen-end: env(safe-area-inset-bottom, 0px);
 }
+@supports (height: 100svh) { :root { --screen-end: calc(env(safe-area-inset-bottom, 0px) + 100lvh - 100svh); } }
 :root:has(> body:not(.home-page, .readonly, .page-board, .asks-page)) { --foot-clear: 92px; }
 /* a home view's bar may take two rows there: 110px */
 @media (min-width: 561px) and (max-width: 999.98px) { :root:has(> body.home-page) { --head-clear: 118px; } }
@@ -1519,6 +1523,7 @@ body:not(.full-size) .strip-before .html-block:not(:has(> .card-head)):has(> .st
    is the window's height and takes none. */
 body.sent-page:not(.page-board) .board-shell,
 body.readonly:not(.page-board) .board-shell { padding-bottom: var(--space-6); }
+body:is(.sent-page, .readonly):not(.page-board, .asks-page) .board-shell { padding-bottom: calc(var(--space-6) + var(--screen-end)); }
 .btn-send { background: var(--accent); color: var(--accent-ink); border: 1px solid transparent; border-radius: var(--r-md);
   padding: 11px 24px; font: inherit; font-size: 13.5px; font-weight: 650; box-shadow: var(--shadow-2);
   transition: filter var(--dur) var(--ease), transform var(--dur) var(--ease); }
@@ -3119,7 +3124,7 @@ body.asks-page .send-bar :is(.btn-send, .btn-discuss) { min-height: 40px; paddin
 body.asks-page .btn-send:not(.warn, .all-answered, .says) { color: var(--ink); background: var(--panel-3); }
 
 body.asks-page:not(.page-board) .blocks { flex: 1; box-sizing: border-box; width: 100%; max-width: none; min-height: 0; }
-body.asks-page .round-asks { position: relative; flex: 1; min-height: 0; margin-inline: 0; padding-bottom: var(--space-6); }
+body.asks-page .round-asks { position: relative; flex: 1; min-height: 0; margin-inline: 0; padding-bottom: calc(var(--space-6) + var(--screen-end)); }
 body.asks-page .round-asks > .block:not(.ask-question) { width: 100%; max-width: 1100px; margin-inline: auto; }
 body.asks-page .round-asks.asks-lead > .ask-lead-foot { display: flex; justify-content: flex-end; width: 100%; max-width: 1100px; margin-inline: auto; }
 body.asks-page .round-asks.asks-lead > .lead-top { display: block; width: 100%; max-width: 1100px; margin: 4px auto 0; }

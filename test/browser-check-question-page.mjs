@@ -185,6 +185,21 @@ async function main() {
         } finally { await tab.close(); }
       });
 
+      for (const [width, last] of [[390, 5], [820, 5], [1288, 3]]) {
+        await row(`at ${width} Back and the row of steps open a step at the top of the page`, async () => {
+          const tab = await open(`${origin}/b/${boardId}`, { width, height: 700, theme: 'light' });
+          try {
+            for (const [sel, from, to] of [['.ask-step', 0, last], ['.is-asked .ask-move[data-ask-move="-1"]', last, last - 1], ['.ask-step', 0, 1]]) {
+              await press(tab, '.ask-step', from);
+              await tab.evalPage(`window.scrollTo({ top: 1e6, behavior: 'instant' })`);
+              const m = await press(tab, sel, sel === '.ask-step' ? to : 0);
+              assert.equal(m.step, BLOCKS[to].prompt, 'setup: the step on screen');
+              assert.equal(await tab.evalPage('window.scrollY'), 0, `step ${to}, from ${from}`);
+            }
+          } finally { await tab.close(); }
+        });
+      }
+
       await row('the part read first has one heading, its opening text\'s own, else the round\'s title', async () => {
         const { boardId: bare } = await post('/api/board', { title: 'Shelves: what a lost book costs', fresh: true, blocks: [{ kind: 'markdown', text: 'It blocks its shelf.' }, BLOCKS[5]] });
         for (const [id, want] of [[boardId, 'What this is about'], [bare, 'What a lost book costs']]) {

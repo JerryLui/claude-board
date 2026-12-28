@@ -422,8 +422,9 @@ ${tokenBlock(':root[data-theme="light"]', LIGHT, 'light')}
   --foot-clear: 16px;
   /* The room a page's last button keeps under it: a phone's home indicator, and the browser's
      own bar at the foot, which comes and goes over the page. Both are 0 elsewhere. */
-  --screen-end: calc(env(safe-area-inset-bottom, 0px) + 100lvh - 100svh);
+  --screen-end: env(safe-area-inset-bottom, 0px);
 }
+@supports (height: 100svh) { :root { --screen-end: calc(env(safe-area-inset-bottom, 0px) + 100lvh - 100svh); } }
 :root:has(> body:not(.home-page, .readonly, .page-board, .asks-page)) { --foot-clear: 92px; }
 /* a home view's bar may take two rows there: 110px */
 @media (min-width: 561px) and (max-width: 999.98px) { :root:has(> body.home-page) { --head-clear: 118px; } }

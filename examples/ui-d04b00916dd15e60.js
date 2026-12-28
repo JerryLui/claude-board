@@ -8758,6 +8758,11 @@
   if (!round || nameOfRound(round, blocks).page) return false;
   return (blocks || []).some(b => b && b.round === round.n && b.kind === 'question');
 };
+  function toPageTop() {
+    var shell = document.querySelector('div.board-shell');
+    if (shell && shell.scrollIntoView) shell.scrollIntoView({ block: 'start', behavior: 'instant' });
+  }
+
   var makeQuestionPage = function makeQuestionPage(opts) {
   var nav = document.querySelector('nav.ask-steps');
   // The step on screen of each round, `{ id, i }`: by id, else by place, since an amend that
@@ -8944,12 +8949,8 @@
     stands: answerStands,
     moved: function (el) {
       if (sendArmed) disarmSend();
-      var section = el.closest('.round');
-      if (askPage.split()) {
-        qsa('.question-head, .ask-answer', el).forEach(function (part) { part.scrollTop = 0; });
-      } else if (section.getBoundingClientRect().top < headClear() && section.scrollIntoView) {
-        section.scrollIntoView({ block: 'start', behavior: 'instant' });
-      }
+      if (askPage.split()) qsa('.question-head, .ask-answer', el).forEach(function (part) { part.scrollTop = 0; });
+      toPageTop();
       el.setAttribute('tabindex', '-1');
       if (el.focus) el.focus({ preventScroll: true });
       outline.stepped();
@@ -9094,10 +9095,7 @@
       postToStage(frame, message);
       return true;
     },
-    top: function () {
-      var shell = document.querySelector('div.board-shell');
-      if (shell && shell.scrollIntoView) shell.scrollIntoView({ block: 'start', behavior: 'instant' });
-    },
+    top: toPageTop,
     scrollTo: function (el) {
       if (typeof window.scrollTo === 'function') scrollBoardSo(el.getBoundingClientRect().top, headClear(), 'instant');
     },

@@ -6936,7 +6936,6 @@ export const ui = `
     kept: askKept,
     keep: keepAsk,
     fillRow: fillRow,
-    beside: ${OUTLINE_BESIDE_PX},
     toQuestions: ${toQuestions.toString()},
   });
 
