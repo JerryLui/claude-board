@@ -7928,20 +7928,20 @@ check('a live row opens the board AT the round still owed an answer; a settled r
 check('a held page takes no click until a second has passed since it was shown, came to the front or was last clicked, and every one after the first that lands', () => {
   let now = 5000;
   let on;
-  const target = { addEventListener: (type, listener) => { on[type] = listener; } };
-  const open = () => { on = {}; new Function('window', 'document', 'Date', 'EventSource', holdPressesScript)(target, target, { now: () => now }); };
+  const target = name => ({ addEventListener: (type, listener, capture = false) => { on[`${name} ${type}${capture ? ' first' : ''}`] = listener; } });
+  const open = () => { on = {}; new Function('window', 'document', 'Date', 'EventSource', holdPressesScript)(target('window'), target('document'), { now: () => now }); };
   const lands = () => {
     let stopped = 0;
-    on.click({ preventDefault: () => stopped++, stopImmediatePropagation: () => stopped++ });
+    on['window click first']({ preventDefault: () => stopped++, stopImmediatePropagation: () => stopped++ });
     assert.ok(stopped === 0 || stopped === 2, 'a held click neither does what it would nor reaches the page');
     return stopped === 0;
   };
   const after = ms => { now += ms; return lands(); };
   open();
   assert.deepEqual([after(999), after(999), after(1000), after(0)], [false, false, true, true], 'an early click starts the second again');
-  on.focus();
+  on['window focus']();
   assert.equal(lands(), true, 'a page already used takes a click the moment it is back in front');
-  for (const type of ['pageshow', 'focus', 'visibilitychange']) {
+  for (const type of ['window pageshow', 'window focus', 'document visibilitychange']) {
     open();
     now += 5000;
     on[type]();

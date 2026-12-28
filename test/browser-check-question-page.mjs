@@ -187,7 +187,7 @@ async function main() {
 
       for (const [width, last] of [[390, 5], [820, 5], [1288, 3]]) {
         await row(`at ${width} Back and the row of steps open a step at the top of the page`, async () => {
-          const tab = await open(`${origin}/b/${boardId}`, { width, height: 700, theme: 'light' });
+          const tab = await open(`${origin}/b/${boardId}`, { width, height: width < BESIDE ? 700 : 500, theme: 'light' });
           try {
             for (const [sel, from, to] of [['.ask-step', 0, last], ['.is-asked .ask-move[data-ask-move="-1"]', last, last - 1], ['.ask-step', 0, 1]]) {
               await press(tab, '.ask-step', from);
@@ -196,6 +196,12 @@ async function main() {
               assert.equal(m.step, BLOCKS[to].prompt, 'setup: the step on screen');
               assert.equal(await tab.evalPage('window.scrollY'), 0, `step ${to}, from ${from}`);
             }
+            if (width < BESIDE) return;
+            const answer = `document.querySelector('.is-asked .ask-answer')`;
+            assert.ok(await tab.evalPage(`(function () { var a = ${answer}; a.scrollTop = 1e6; return a.scrollTop; })()`) > 0, 'setup: the answer is longer than its column');
+            await press(tab, '.ask-step', 2);
+            await press(tab, '.ask-step', 1);
+            assert.equal(await tab.evalPage(`${answer}.scrollTop`), 0, 'the answer beside its pictures opens at its own top');
           } finally { await tab.close(); }
         });
       }

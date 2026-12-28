@@ -1701,7 +1701,8 @@ body:not(.full-size) .strip-before .html-block:not(:has(> .card-head)):has(> .st
    is the window's height and takes none. */
 body.sent-page:not(.page-board) .board-shell,
 body.readonly:not(.page-board) .board-shell { padding-bottom: var(--space-6); }
-body:is(.sent-page, .readonly):not(.page-board, .asks-page) .board-shell { padding-bottom: calc(var(--space-6) + var(--screen-end)); }
+body.sent-page:not(.page-board):not(.asks-page) .board-shell,
+body.readonly:not(.page-board):not(.asks-page) .board-shell { padding-bottom: calc(var(--space-6) + var(--screen-end)); }
 .btn-send { background: var(--accent); color: var(--accent-ink); border: 1px solid transparent; border-radius: var(--r-md);
   padding: 11px 24px; font: inherit; font-size: 13.5px; font-weight: 650; box-shadow: var(--shadow-2);
   transition: filter var(--dur) var(--ease), transform var(--dur) var(--ease); }
