@@ -7929,7 +7929,7 @@ check('a held page takes no click until a second has passed since it was shown, 
   const on = {};
   const target = { addEventListener: (type, listener) => { on[type] = listener; } };
   let now = 5000;
-  new Function('window', 'document', 'Date', holdPressesScript)(target, target, { now: () => now });
+  new Function('window', 'document', 'Date', 'EventSource', holdPressesScript)(target, target, { now: () => now });
   const lands = () => {
     let stopped = 0;
     on.click({ preventDefault: () => stopped++, stopImmediatePropagation: () => stopped++ });
