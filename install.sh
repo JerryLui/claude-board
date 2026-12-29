@@ -1006,8 +1006,8 @@ c_escape() {
 # absolute path and never through the granted identity; launcher.c is a build input.
 LAUNCHER_STAMP_FILE="$SECRET_DIR/launcher.stamp"
 USE_LAUNCHER=0
-# Gates the "grant it in System Settings" notice at the end: only a bundle built by THIS
-# run has lost its grant, and a notice printed on every reinstall stops meaning anything.
+# Gates the "grant it in System Settings" notice at the end: only an ad-hoc signed bundle
+# built by THIS run has lost its grant, and a notice printed on every reinstall stops meaning anything.
 LAUNCHER_IS_NEW=0
 
 # $1=short reason, styled as the "launcher" step's warned result. Every cause shares this
@@ -1158,7 +1158,7 @@ HEADER
   # CFBundleIconFile only when there is an icns to name: naming a missing one gives a broken
   # icon reference rather than the system default. Spliced in with a trailing newline inside
   # the variable and no blank line when empty, so a clone without an icns produces
-  # byte-identical plist bytes -- moved bytes are a rebuild, and a rebuild is the grant.
+  # byte-identical plist bytes -- moved bytes are a rebuild, and ad-hoc signed that is the grant.
   ICON_PLIST_ENTRY=""
   if [ -f "$LAUNCHER_ICON_SRC" ]; then
     ICON_PLIST_ENTRY="	<key>CFBundleIconFile</key>
@@ -1182,7 +1182,7 @@ HEADER
   #
   # None of the keys blocks notifications or the one-time permission prompt -- measured,
   # QUIRKS.md. CFBundleVersion stays off package.json's version: a version bump would move
-  # these bytes, move the signature, and cost the grant for nothing.
+  # these bytes, move the signature, and cost an ad-hoc signed app the grant for nothing.
   cat > "$STAGED_INFO" <<INFO
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -1216,7 +1216,7 @@ INFO
 
   # EVERY INPUT THAT DECIDES THE BUNDLE'S BYTES, AND NOTHING THAT DOES NOT. An input left
   # out is one whose edits never rebuild the bundle, silently, on every later install;
-  # anything extra costs the user their grant for nothing.
+  # anything extra costs an ad-hoc signed app its grant for nothing.
   #
   # Composed of hex digests and an ASCII identifier, never raw paths, so it is safe to hand
   # to sha256_string whatever bytes the clone path holds. "none" rather than a skipped
