@@ -54,6 +54,7 @@ exported and that `codesign` alone may ask to use, and delete the files:
   umask 077
   dir="$(mktemp -d)"
   trap 'rm -rf "$dir"' EXIT
+  trap 'exit 1' INT TERM HUP
   cat > "$dir/cert.conf" <<'CONF'
 [req]
 distinguished_name = dn

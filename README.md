@@ -122,7 +122,9 @@ written:
   OpenCode (`opencode`). Also checked up front; every one found is registered.
 - Xcode Command Line Tools (`xcode-select --install`), for the one `cc` call that
   builds the launcher. Optional: without them the install still works, but cannot read
-  references out of `~/Documents`, `~/Desktop` or `~/Downloads`.
+  references out of `~/Documents`, `~/Desktop` or `~/Downloads`. On a Mac with the
+  certificate `claude-board-sign` ([INSTALL.md](INSTALL.md)) they are needed: the install
+  stops without them and leaves the board as it was.
 
 Nothing is downloaded: no `npm install`, no `node_modules`. Three rendering engines
 are vendored under `src/vendor/` and digest-checked: `marked` and `prismjs` as
@@ -408,6 +410,8 @@ one key in OpenCode's config), the launcher bundle with its LaunchServices recor
 every copy of the manual and the track skill it installed, leaving a personal skill of the
 same name. It names what it deliberately leaves: the store, the
 secret, the away setting (turn away off first), the logs. Safe to run twice, and on a machine that never had it.
+It also leaves the certificate `claude-board-sign`, if you made one: `security delete-identity -c claude-board-sign`
+deletes it with its key.
 
 From a plugin install with no clone around:
 `bash ~/Library/Application\ Support/claude-board-checkout/uninstall.sh` (it removes
