@@ -211,6 +211,9 @@ export const codexStub = writeStub(binDir, 'codex-stub.sh', STUB_CODEX);
 const opencodeStub = writeStub(binDir, 'opencode-stub.sh', '#!/bin/sh\nexit 0\n');
 export const launchctlStub = writeStub(binDir, 'launchctl-stub.sh', STUB_LAUNCHCTL);
 const ccStub = writeStub(binDir, 'cc-cache-stub.sh', STUB_CC_CACHE);
+// The keychain of a Mac without the signing certificate. On one that has it the real
+// `security` would have these runs sign with the owner's key, and wait at its prompt.
+const securityStub = writeStub(binDir, 'security-stub.sh', '#!/bin/sh\necho "     0 valid identities found"\n');
 
 export const claudeLog = path.join(workDir, 'claude-invocations.log');
 export const claudeState = path.join(workDir, 'claude-registrations.json');
@@ -346,6 +349,7 @@ export const env = {
   CLAUDE_BOARD_MCP_CMD: claudeStub,
   CLAUDE_BOARD_LAUNCHCTL_CMD: launchctlStub,
   CLAUDE_BOARD_CC: ccStub,
+  CLAUDE_BOARD_SECURITY: securityStub,
   STUB_CC_CACHE: ccCache,
   CLAUDE_BOARD_PORT: String(healthPort),
   STUB_CLAUDE_LOG: claudeLog,

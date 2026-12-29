@@ -31,7 +31,7 @@
 import assert from 'node:assert/strict';
 import {
   mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync, mkdirSync,
-  cpSync, utimesSync, chmodSync,
+  cpSync, utimesSync, chmodSync, readdirSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -75,7 +75,29 @@ if (args[0] === 'print' && process.env.STUB_LAUNCHCTL_PRINT_PID) {
 }
 process.exit(0);
 `;
+// The keychain: prints STUB_SECURITY_LIST, or fails where that is unset. Like the real one,
+// -v hides a certificate macOS does not trust.
+const STUB_SECURITY = `#!/bin/sh
+[ -n "\${STUB_SECURITY_LIST+set}" ] || { echo 'security: the keychain could not be read' >&2; exit 1; }
+case " $* " in *' -v '*) echo '     0 valid identities found' ;; *) printf '%s\\n' "$STUB_SECURITY_LIST" ;; esac
+`;
+// codesign: a certificate's hash is logged and signed ad-hoc in its place, since no key
+// stands behind it. STUB_CODESIGN_MODE makes that signing, and nothing else, fail or hang.
+const STUB_CODESIGN = `#!/bin/sh
+if [ "$1 $2" = '--force --sign' ] && [ "$3" != - ]; then
+  case "$STUB_CODESIGN_MODE" in
+    fail) echo 'errSecInternalComponent' >&2; exit 1 ;;
+    hang) exec sleep 60 ;;
+  esac
+  printf '%s %s %s %s %s\\n' "$1" "$2" "$3" "$4" "$5" >> "$STUB_CODESIGN_LOG"
+  shift 3
+  exec codesign --force --sign - "$@"
+fi
+exec codesign "$@"
+`;
 const claudeStub = writeStub(binDir, 'claude-stub.mjs', STUB_CLAUDE);
+const securityStub = writeStub(binDir, 'security-stub.sh', STUB_SECURITY);
+const codesignStub = writeStub(binDir, 'codesign-stub.sh', STUB_CODESIGN);
 const launchctlStub = writeStub(binDir, 'launchctl-stub.mjs', STUB_LAUNCHCTL);
 
 // install.sh refuses to report success until the daemon answers /api/health (and
@@ -122,12 +144,17 @@ chmodSync(path.join(cloneDir, 'install.sh'), 0o755);
 
 const claudeLog = path.join(workDir, 'claude-invocations.log');
 const launchctlLog = path.join(workDir, 'launchctl-invocations.log');
+const codesignLog = path.join(workDir, 'codesign-invocations.log');
 
 const installEnv = {
   ...process.env,
   HOME: fakeHome,
   CLAUDE_BOARD_MCP_CMD: claudeStub,
   CLAUDE_BOARD_LAUNCHCTL_CMD: launchctlStub,
+  CLAUDE_BOARD_SECURITY: securityStub,
+  CLAUDE_BOARD_CODESIGN: codesignStub,
+  STUB_SECURITY_LIST: '     0 valid identities found',
+  STUB_CODESIGN_LOG: codesignLog,
   CLAUDE_BOARD_PORT: String(installHealthPort),
   STUB_CLAUDE_LOG: claudeLog,
   STUB_LAUNCHCTL_LOG: launchctlLog,
@@ -136,8 +163,8 @@ const installEnv = {
 delete installEnv.CLAUDE_BOARD_REF_ROOTS;
 delete installEnv.CLAUDE_BOARD_HOME;
 
-function runInstall() {
-  return spawnSync('bash', [path.join(cloneDir, 'install.sh')], { env: installEnv, encoding: 'utf8' });
+function runInstall(extraEnv) {
+  return spawnSync('bash', [path.join(cloneDir, 'install.sh')], { env: { ...installEnv, ...extraEnv }, encoding: 'utf8' });
 }
 
 const appPath = path.join(fakeHome, 'Applications', 'claude-board.app');
@@ -394,6 +421,90 @@ async function main() {
     assert.match(after.stdout, /built and signed/, 'an edited bin/menubar.m must force a rebuild');
     assert.doesNotMatch(after.stdout, /already current/, 'and must not be reported as unchanged');
   });
+
+  // --- the signing certificate (ADR.md entry 188) ----------------------------------------
+
+  const CERT = 'A1F2EEFF0B5A356477EAC4F0091A14ECC5B1D305';
+  const OTHER_CERT = '0B5A356477EAC4F0091A14ECC5B1D305A1F2EEFF';
+  // What `security find-identity -p codesigning` prints, measured on macOS 27.2: a
+  // self-signed certificate is listed once, as untrusted; one marked trusted, twice.
+  const untrusted = (hash, name = 'claude-board-sign') => `  1) ${hash} "${name}" (CSSMERR_TP_NOT_TRUSTED)`;
+  const identities = (...lines) => ['', 'Policy: Code Signing', '  Matching identities', ...lines, `     ${lines.length} identities found`, '', '  Valid identities only', '     0 valid identities found'].join('\n');
+  const withCert = { STUB_SECURITY_LIST: identities(untrusted(OTHER_CERT, 'claude-board-sign-old'), untrusted(CERT)) };
+  const withTrustedCert = { STUB_SECURITY_LIST: ['  Matching identities', `  1) ${CERT} "claude-board-sign"`, '  Valid identities only', `  1) ${CERT} "claude-board-sign"`].join('\n') };
+
+  // Every string install.sh hashes reaches node as its last argument, so a node that logs
+  // that argument shows what the stamp is made of. The path is compiled into the launcher,
+  // so every install below runs through it.
+  const nodeLog = path.join(workDir, 'node-last-args.log');
+  const loggingNode = writeStub(binDir, 'node-logging', `#!/bin/sh\nfor last; do :; done\nprintf '%s\\n' "$last" >> '${nodeLog}'\nexec '${process.execPath}' "$@"\n`);
+  const stampInput = () => readFileSync(nodeLog, 'utf8').split('\n').filter(l => l.includes('|io.github.jerrylui.claude-board|')).at(-1);
+  const signings = () => (existsSync(codesignLog) ? readFileSync(codesignLog, 'utf8').split('\n').filter(Boolean) : []);
+  const install = extra => runInstall({ CLAUDE_BOARD_NODE: loggingNode, ...extra });
+  const SIGNED_AS = `--force --sign ${CERT} --identifier io.github.jerrylui.claude-board`;
+  let plainStampInput;
+
+  await check('without a certificate the bundle is signed ad-hoc and its stamp is made of the same eight parts as before one was possible', async () => {
+    const r = install();
+    assert.equal(r.status, 0, `stdout:\n${r.stdout}\nstderr:\n${r.stderr}`);
+    plainStampInput = stampInput();
+    // A ninth part, an empty one included, rebuilds the app on every Mac without a
+    // certificate and costs each its grant.
+    assert.match(plainStampInput, /^(?:[0-9a-f]{64}\|){6}io\.github\.jerrylui\.claude-board\|[0-9a-f]{64}$/);
+    assert.deepEqual(signings(), [], 'nothing may be signed with a certificate the keychain does not hold');
+  });
+
+  await check('the same code with the certificate added is signed again, with it, once', async () => {
+    const added = install(withCert);
+    assert.equal(added.status, 0, `stdout:\n${added.stdout}\nstderr:\n${added.stderr}`);
+    assert.match(added.stdout, /built and signed/);
+    assert.equal(stampInput(), `${plainStampInput}|${CERT}`, 'only the certificate may be new in the stamp');
+    assert.deepEqual(signings(), [SIGNED_AS]);
+    // Marking the certificate trusted lists it twice, and changes nothing about the app.
+    const again = install(withTrustedCert);
+    assert.equal(again.status, 0, `stdout:\n${again.stdout}\nstderr:\n${again.stderr}`);
+    assert.match(again.stdout, /already current/);
+    assert.deepEqual(signings(), [SIGNED_AS]);
+  });
+
+  const editClone = marker => writeFileSync(cloneServerPath, `${readFileSync(cloneServerPath, 'utf8')}\n// ${marker}\n`);
+
+  await check('different code under the certificate is signed with the same certificate and identifier, which is what macOS ties the grant to', async () => {
+    editClone('another payload');
+    const r = install(withCert);
+    assert.equal(r.status, 0, `stdout:\n${r.stdout}\nstderr:\n${r.stderr}`);
+    assert.match(r.stdout, /built and signed/);
+    assert.deepEqual(signings(), [SIGNED_AS, SIGNED_AS]);
+  });
+
+  // Everything a stopped install must leave alone: the app, its plist, the stamp, and what
+  // launchd was asked to do.
+  const installedState = () => {
+    const files = readdirSync(appPath, { recursive: true, withFileTypes: true })
+      .filter(e => e.isFile()).map(e => path.join(e.parentPath, e.name)).sort();
+    return [
+      ...files,
+      path.join(fakeHome, 'Library', 'LaunchAgents', 'claude-board.plist'),
+      path.join(fakeHome, '.config', 'claude-board', 'launcher.stamp'),
+      launchctlLog,
+    ].map(f => [f, readFileSync(f, 'base64')]);
+  };
+  editClone('a payload the installs below cannot sign');
+  for (const [what, extra, cause] of [
+    ['codesign refuses the certificate', { ...withCert, STUB_CODESIGN_MODE: 'fail' }, /failed to sign\n\s+errSecInternalComponent/],
+    ['codesign waits at a prompt nobody answers', { ...withCert, STUB_CODESIGN_MODE: 'hang', CLAUDE_BOARD_SIGN_LIMIT: '1' }, /failed to sign\n\s+codesign got no answer within 1 seconds/],
+    ['there is a certificate but no compiler', { ...withCert, CLAUDE_BOARD_CC: path.join(binDir, 'no-such-compiler') }, /no C compiler\n/],
+    ['the keychain cannot be read', { STUB_SECURITY_LIST: undefined }, /could not look for the certificate[^\n]*\n\s+security: the keychain could not be read/],
+    ['two certificates carry the name', { STUB_SECURITY_LIST: identities(untrusted(CERT), untrusted(OTHER_CERT)) }, /more than one certificate named claude-board-sign/],
+  ]) {
+    await check(`when ${what}, the install stops with the cause and leaves the app, its plist and its job as they were`, async () => {
+      const before = installedState();
+      const r = install(extra);
+      assert.equal(r.status, 1, `stdout:\n${r.stdout}\nstderr:\n${r.stderr}`);
+      assert.match(r.stderr, cause);
+      assert.deepEqual(installedState(), before);
+    });
+  }
 
   // --- the payload digest itself: deterministic, independent of mtime and walk order ---
 
