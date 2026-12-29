@@ -53,9 +53,9 @@ adds on top:
   a code snippet. That branch is its own round.
 - A comment on a block is feedback on that artifact, not an answer to a question. A deferred
   answer is not an answer either: keep the branch open rather than re-asking it now.
-- The reviewer choosing to discuss in chat ends the board for this session; pick the
-  remaining branches up in chat. Board unavailable: keep grilling, falling back as the
-  manual says.
+- The reviewer choosing to discuss: talk it through in chat, and what is still open then
+  goes up as the next round. Board unavailable: keep grilling, falling back as the manual
+  says.
 
 **Facts are yours, decisions are the user's.** Anything discoverable in the environment
 (filesystem, code, git, docs) you look up rather than ask about. Cross-reference the user's
