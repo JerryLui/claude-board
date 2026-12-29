@@ -106,7 +106,7 @@ loopback name, `https://<away name>` away, so a page on one is another site to t
 Reads with the session cookie are held to the same check, and that cookie is `SameSite=Strict`, so a
 browser sends it on nothing another site starts. One thing is opened to another site: a tapped link
 to a board opens it, on a second cookie, `cb_tap` (ADR 159). That one is `SameSite=Lax`, so it travels
-when you follow a link, and is accepted for a `GET` of `/b/<id>` alone: not `/`, `/flow` or `/boards`,
+when you follow a link, and there it is accepted for a `GET` of `/b/<id>` alone: not `/`, `/flow` or `/boards`,
 where one click writes (Done on a step, the timer's buttons), no mission's front page, and no API,
 event stream, asset, image or write. It renews no sign-in and its value is not the session's. The request may carry no `Origin`, may be no prefetch, and where the
 browser sends `Sec-Fetch-*` must be a top-level navigation to a document. The page that linked it
@@ -119,7 +119,15 @@ another site, or in a browser that sends no `Sec-Fetch-Site`, still answers 401,
 the browser is signed in and the address to type. That page has no link, button or script, so the
 second click of a double click baited on another page lands on nothing.
 
-None of that rests on `Sec-Fetch-*`, which a browser may leave off a request to `http://127.0.0.1`:
+A list or a mission's front page also opens on the tap cookie when the browser says no page started the
+request, `Sec-Fetch-Site: none` (ADR 187): Safari holds the session cookie back from an address typed
+while the tab shows another site and from a restored tab, and a signed-in phone would read as signed out.
+Safari says the same when a script on another site walks the tab's history, so that script can bring a
+list on screen in your tab. It reads nothing of it, and cannot bait a click there: a page opened so takes
+none until a second has passed since it was shown, came back to the front or was last clicked. Once you
+have clicked in it, it holds no more.
+
+What another site's link opens does not rest on `Sec-Fetch-*`, which a browser may leave off a request to `http://127.0.0.1`:
 in one that does, the session cookie still stays off another site's link. What `SameSite` does not tell apart is
 another site on the same host: to a browser every port on `127.0.0.1` is one site. `Sec-Fetch-Site:
 same-site` refuses such a page every read but the tap's; in a browser that leaves the header off, a
@@ -403,7 +411,7 @@ it is gated exactly like a write, the secret only, never the cookie alone.
 `GET /api/board/:id/read` (ADR 115) is held to the secret alone for a different reason: it writes
 nothing, but its caller is a tool and never a page, and the session cookie is exactly the
 credential a cross-origin GET could ride in on. Every other route in that list accepts either,
-and a board page the tap cookie too.
+and the pages "A web page you happen to be visiting" above names, the tap cookie too.
 (`/auth/<token>` is the route that *hands out* the credential, so it cannot require one; it is
 protected by the token being unguessable, single-use and short-lived, seconds on this Mac and ten
 minutes away. `/signin/<token>` hands out
@@ -415,8 +423,8 @@ entry 154), and what the route hands back is a third-party library's public byte
 them, on this Mac and away alike — no board, no path, no store contents. `ui-<hash>.js` and `styles-<hash>.css` are this
 board's own behaviour and stay gated.) There are exactly two
 credentials: the secret file above, and a session cookie the daemon derives from it and hands to
-your browser through that single-use handoff, with the tap cookie that opens a board page and
-nothing else beside it. **The cookie has a caveat worth reading
+your browser through that single-use handoff, with the tap cookie beside it, which opens
+pages and nothing else. **The cookie has a caveat worth reading
 before you rely on it — see "Any other HTTP server on your machine" under [Known and
 unclosed](#known-and-unclosed).** Nothing you can bookmark carries a credential. If a
 browser ends up holding nothing — cleared cookies, a second profile, a different browser —
@@ -776,7 +784,7 @@ scoped by port (RFC 6265 §8.5) and `SameSite` is not port-aware — a "site" is
 a host, so every port on `127.0.0.1` is the same site. If you authorize a board and then
 visit `http://127.0.0.1:3000` in the same browser — your own dev server, a notebook kernel,
 a container you published on loopback — that server receives the `cb_session` cookie on a
-plain navigation (and `cb_tap`, worth only the board pages whose id it knows), and can replay it here to read every board, answer any open round, and — via
+plain navigation (and `cb_tap`, worth the lists, the front pages and the board pages they name), and can replay it here to read every board, answer any open round, and — via
 `POST /api/pomodoro/settings` with `bannerLevel: 'off'` — durably switch off every Stranded
 banner on the machine, which is the whole notification safety net that feature exists to be. The
 same replay can just as durably switch pomodoro itself off — `enabled: false` on the same route —

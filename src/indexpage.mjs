@@ -6,6 +6,7 @@ import { faviconLink, markSvg } from './styles.mjs';
 import { STYLE_ASSET } from './assets.mjs';
 import { themeBootScript, themeToggle } from './theme.mjs';
 import { cameFromScript } from './came-from.mjs';
+import { holdPressesScript } from './hold-presses.mjs';
 import { BLANK_ICON, commentAndThemeItems, commentModeToggle, cornerMenu, cornerItem } from './render.mjs';
 import { trackDocWidth, wireCornerMenu, HOME_STORAGE_KEY } from './ui.mjs';
 import { copyText } from './copy.mjs';
@@ -1200,8 +1201,9 @@ export const BOARD_PREFETCH_RULES = JSON.stringify({
 /** A home view's page: the top bar over `body`, in the board page's own shell
  * (`.board-shell`, the window's width up to 2560px), so the bar sits on the same
  * edges a board page's header does. `underBar` is markup between the two, `outline` the
- * outline's own (src/outline.mjs), which only a front page has. */
-function renderHomePage({ active, view = active, title, body, counts, pomodoroEnabled, underBar = '', outline = '' }) {
+ * outline's own (src/outline.mjs), which only a front page has. `held` is a page opened on the
+ * tap cookie (src/hold-presses.mjs). */
+function renderHomePage({ active, view = active, title, body, counts, pomodoroEnabled, underBar = '', outline = '', held = false }) {
   const shell = `<div class="board-shell">
   ${renderTopBar({ active, counts, pomodoroEnabled, outline: Boolean(outline) })}${underBar}
   <main class="home-view" id="${view}-view">
@@ -1216,7 +1218,7 @@ ${body}
 <title>${esc(title)}</title>
 ${faviconLink}
 <script>${themeBootScript}</script>
-<script>${cameFromScript}</script>${outline ? `\n<script>${outlineBootScript}</script>` : ''}
+<script>${cameFromScript}</script>${held ? `\n<script>${holdPressesScript}</script>` : ''}${outline ? `\n<script>${outlineBootScript}</script>` : ''}
 <script type="speculationrules">${BOARD_PREFETCH_RULES}</script>
 <link rel="stylesheet" href="/b/${STYLE_ASSET}">
 </head>
@@ -1231,19 +1233,19 @@ ${outline ? `<div class="page-frame">\n${outlineShell(outline)}\n${shell}\n</div
 /** Flow, the board's home page (`GET /` and `GET /flow`), drawn from `overview` (`GET
  * /api/missions`'s answer, `missionsOverview` in src/missions.mjs). Its bar alone carries the
  * lines saying that merges are paused or that the board cannot see which sessions run. */
-export function renderFlowPage({ counts = null, pomodoroEnabled = true, overview = null } = {}) {
+export function renderFlowPage({ counts = null, pomodoroEnabled = true, overview = null, held = false } = {}) {
   const body = `    <section class="flow" id="flow" aria-label="Flow">${flowParts(overview).html}</section>`;
   const underBar = `\n  <div class="bar-notices" id="bar-notices">${barNotices(overview)}</div>`;
-  return renderHomePage({ active: 'flow', title: 'Flow - claude-board', body, counts, pomodoroEnabled, underBar });
+  return renderHomePage({ active: 'flow', title: 'Flow - claude-board', body, counts, pomodoroEnabled, underBar, held });
 }
 
 /** A mission's front page (`GET /track/<key>/front`), a page of Flow, its side of the switch
  * on: src/front-page.mjs's body for `view`, `pages` and `graph` beside the mission's `outline`,
  * both of which indexScript keeps live. */
-export function renderFrontPage({ view, pages, graph = null, outline = '', counts = null, pomodoroEnabled = true } = {}) {
+export function renderFrontPage({ view, pages, graph = null, outline = '', counts = null, pomodoroEnabled = true, held = false } = {}) {
   const body = frontPageBody({ view, pages, graph });
   return renderHomePage({
-    active: 'flow', view: 'front', title: `${view.title || view.key} - claude-board`, body, counts, pomodoroEnabled, outline,
+    active: 'flow', view: 'front', title: `${view.title || view.key} - claude-board`, body, counts, pomodoroEnabled, outline, held,
   });
 }
 
@@ -1251,7 +1253,7 @@ export function renderFrontPage({ view, pages, graph = null, outline = '', count
  * `query`, under its search, a plain GET form that needs no script. indexScript keeps the list
  * live, asking for the rows of the `data-query` it was drawn under. `pomodoroEnabled` (ADR
  * 103) picks the timer's shape in the bar. */
-export function renderIndexPage({ rowsHtml = renderBoardsList(), query = '', pomodoroEnabled = true, counts = null } = {}) {
+export function renderIndexPage({ rowsHtml = renderBoardsList(), query = '', pomodoroEnabled = true, counts = null, held = false } = {}) {
   const find = 'Find a mission, a go page or a landing by name';
   const body = `  <form class="search-form" action="/boards" method="get" role="search">
     <input class="search-input" type="search" name="q" placeholder="${find}" aria-label="${find}" value="${esc(query)}">
@@ -1261,5 +1263,5 @@ export function renderIndexPage({ rowsHtml = renderBoardsList(), query = '', pom
   <div class="thread-list" data-query="${esc(query)}">
     ${rowsHtml}
   </div>`;
-  return renderHomePage({ active: 'boards', title: 'Boards - claude-board', body, counts, pomodoroEnabled });
+  return renderHomePage({ active: 'boards', title: 'Boards - claude-board', body, counts, pomodoroEnabled, held });
 }

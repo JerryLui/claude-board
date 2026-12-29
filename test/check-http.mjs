@@ -12,6 +12,7 @@ import net from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
+import { holdPressesScript } from '../src/hold-presses.mjs';
 import { SECRET_HEADER, SESSION_COOKIE, TAP_COOKIE, sessionToken, tapToken } from '../src/secret.mjs';
 import { HANDOFF_TOKEN_RE, recoveryCommand, repoRoot } from '../src/handoff.mjs';
 import { startServer, createRequestHandler, activeWaitCount, buildPacketWithUndelivered, createSseHub } from '../src/server.mjs';
@@ -3180,7 +3181,10 @@ async function main() {
     'the board\'s own link': { ...NAVIGATION, 'sec-fetch-site': 'same-origin' },
   };
 
-  await check('the tap cookie alone opens a board page and nothing else, renewing nothing, on the Mac and away', async () => {
+  // What a typed address opens on the tap cookie, where Safari holds the session cookie back.
+  const TYPED = ['/', '/flow', '/boards', '/track/WALK/front'];
+
+  await check('the tap cookie alone opens a board page, and a list or a front page at a typed address, and nothing else, renewing nothing, on the Mac and away', async () => {
     const before = snapshotTree(home);
     try {
       awayOn();
@@ -3199,6 +3203,10 @@ async function main() {
             if (pathName === `/b/${boardId}`) {
               assert.equal(r.status, 200, what);
               assert.ok(r.body.includes('id="board-data"'), what);
+            } else if (method === 'GET' && TYPED.includes(pathName) && headers === TAPS['a typed address']) {
+              assert.ok(![302, 401, 403].includes(r.status), `${what} answered ${r.status}`);
+            } else if (method === 'GET' && pathName.startsWith('/auth/') && headers === TAPS['a typed address']) {
+              assert.deepEqual([r.status, r.headers.location], [302, '/'], what);
             } else if (origin.name === 'loopback' && OPEN_ON_LOOPBACK.test(line)) {
               assert.notEqual(r.status, 401, what);
             } else {
@@ -3206,7 +3214,7 @@ async function main() {
             }
             assert.deepEqual(renewed(r), [], `${what} signs nobody in`);
           }
-          for (const pathName of ['/?q=x', `/b/${STYLE_ASSET}`]) {
+          for (const pathName of [...(headers === TAPS['a typed address'] ? [] : ['/?q=x']), `/b/${STYLE_ASSET}`]) {
             assert.equal((await rawRequest(port, 'GET', pathName, { host: origin.host, headers: { ...headers, cookie: TAP_ONLY } })).status, 401, `${origin.name}, ${how}: ${pathName}`);
           }
           const head = await rawRequest(port, 'HEAD', `/b/${boardId}`, { host: origin.host, headers: { cookie: TAP_ONLY, origin: origin.url } });
@@ -3222,14 +3230,16 @@ async function main() {
     }
   });
 
-  await check('the tap cookie opens a board only as a top-level page, and only with its own value', async () => {
+  await check('the tap cookie opens a board or a list only as a top-level page, and only with its own value', async () => {
     try {
       awayOn();
       for (const origin of ORIGINS) {
         const open = async (what, headers) => {
-          const r = await rawRequest(port, 'GET', `/b/${boardId}`, { host: origin.host, headers: { ...BROWSER_NAV, cookie: TAP_ONLY, ...headers } });
-          assert.equal(r.status, 401, `${origin.name}: ${what}`);
-          assert.ok(!r.body.includes('id="board-data"'));
+          for (const pathName of [`/b/${boardId}`, '/', '/track/WALK/front']) {
+            const r = await rawRequest(port, 'GET', pathName, { host: origin.host, headers: { ...BROWSER_NAV, cookie: TAP_ONLY, ...headers } });
+            assert.equal(r.status, 401, `${origin.name}: ${what} on ${pathName}`);
+            assert.ok(!r.body.includes('id="board-data"'));
+          }
         };
         for (const site of ['cross-site', 'same-site', 'same-origin', 'none']) {
           for (const [what, headers] of Object.entries({
@@ -3291,7 +3301,7 @@ async function main() {
           for (const cookie of ['', `${TAP_COOKIE}=${flipped}`, `${TAP_COOKIE}=${tapToken('b'.repeat(64))}`, `${TAP_COOKIE}=${sessionToken(SECRET)}`, `${SESSION_COOKIE}=${tapToken(SECRET)}`]) {
             for (const headers of sentFromElsewhere) await staysPresent(`the cookie ${JSON.stringify(cookie)} on ${pathName}`, pathName, { ...headers, cookie });
           }
-          for (const how of ['a typed address', 'the board\'s own link']) await staysPresent(`${how} with the session cookie gone`, pathName, TAPS[how]);
+          await staysPresent('the board\'s own link with the session cookie gone', pathName, TAPS['the board\'s own link']);
           for (const headers of [{ 'sec-fetch-dest': 'iframe' }, { 'sec-fetch-mode': 'cors' }, { 'sec-purpose': 'prefetch' }, { origin: 'https://evil.example' }]) {
             await staysPresent(`${JSON.stringify(headers)} on ${pathName}`, pathName, { ...TAPS['a tap on another site'], ...headers });
           }
@@ -3310,6 +3320,25 @@ async function main() {
     }
   });
 
+  await check('a list or a front page opened on the tap cookie holds its presses, and a spent sign-in link leads such a browser home', async () => {
+    assert.equal((await rawRequest(port, 'POST', '/api/mission/WALK', { headers: writeHeaders(SECRET), body: JSON.stringify({ title: 'Walk' }) })).status, 200);
+    try {
+      awayOn();
+      for (const origin of ORIGINS) {
+        const get = pathName => rawRequest(port, 'GET', pathName, { host: origin.host, headers: { ...BROWSER_NAV, ...TAPS['a typed address'], cookie: TAP_ONLY } });
+        for (const pathName of TYPED) {
+          const r = await get(pathName);
+          assert.equal(r.status, 200, `${origin.name}: ${pathName}`);
+          assert.ok(r.body.includes(`<script>${holdPressesScript}</script>`), `${origin.name}: ${pathName} holds its presses`);
+        }
+        const spent = await get(`/auth/${'f'.repeat(64)}`);
+        assert.deepEqual([spent.status, spent.headers.location, renewed(spent)], [302, '/', []], `${origin.name}: a spent link`);
+      }
+    } finally {
+      awayOff();
+    }
+  });
+
   await check('the session cookie opens every page (Flow, Boards, a front page, a board) from here and none from another site, whatever the tap cookie beside it opens', async () => {
     assert.equal((await rawRequest(port, 'POST', '/api/mission/TRACKED', { headers: writeHeaders(SECRET), body: JSON.stringify({ title: 'Tracked' }) })).status, 200);
     try {
@@ -3321,6 +3350,7 @@ async function main() {
           const elsewhere = /cross-site|same-site/.test(headers['sec-fetch-site']);
           for (const pathName of pages) {
             const alone = await get(pathName, { ...headers, cookie: COOKIE });
+            assert.ok(!alone.body.includes(holdPressesScript), `${origin.name}, ${how}: ${pathName} takes a press at once`);
             assert.equal(alone.status, elsewhere ? 401 : 200, `${origin.name}, ${how}: ${pathName}`);
             assert.deepEqual(renewed(alone), elsewhere ? [] : fullCookies(origin));
             const both = await get(pathName, { ...headers, cookie: `${COOKIE}; ${TAP_ONLY}` });

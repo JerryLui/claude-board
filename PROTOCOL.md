@@ -1124,7 +1124,7 @@ cheap.
 every non-GET (403), a credential
 on every non-GET but the away button's -- plus the four GETs held to the secret alone (401): `/wait`, because it also
 writes, and `/read`, `/api/binding` and `GET /api/mission/:key`, because only a tool ever calls them -- and a credential on every other GET but
-the open ones (401, secret or cookie, the tap cookie on `/b/:boardId` alone): four on a loopback name, two away. Both credential gates are written
+the open ones (401, secret or cookie, the tap cookie on the pages "The browser session cookie" names alone): four on a loopback name, two away. Both credential gates are written
 as "everything, minus an explicit exception list", so a route added later is gated by default
 rather than by whoever adds it remembering. A request target that is no URL (`//[`) is a 400 with no
 body, between the second gate and the third.
@@ -1217,7 +1217,8 @@ Set-Cookie: cb_tap=<HMAC-SHA256(secret, "claude-board/tap/v1")>;
 
 Host-only (no `Domain`), `HttpOnly`, and **not** a session cookie: a bookmarked
 board opened days later has to work. Each value is the same on every origin. `cb_session` is the
-sign-in, and "the cookie" everywhere in this file; `cb_tap` opens a board page and nothing else.
+sign-in, and "the cookie" everywhere in this file; `cb_tap` opens a board page, and a list or a front page
+at an address the person opened, and nothing else.
 
 **It lasts while it is used** (ADR 159): `Max-Age` is 400 days, and every request
 `cb_session` authorizes answers with both `Set-Cookie` lines again, so a browser holding only the
@@ -1228,10 +1229,15 @@ open route, a request that also carries the secret, and a refusal.
 **What another site can start.** A `cb_session` GET must look same-origin: no `Origin` but its own, no
 `Sec-Fetch-Site` but `same-origin` or `none`; both absent passes. `SameSite=Strict` keeps it off
 another site's requests before that. `cb_tap` travels on a link followed from another site, and is
-accepted on `GET /b/:boardId` alone, never as a write credential and on no other route: no `Origin`,
+accepted on `GET /b/:boardId`, never as a write credential: no `Origin`,
 no `Sec-Purpose` or `Purpose` naming prefetch, and when any of `Sec-Fetch-Site`, `-Mode`, `-Dest` or
 `-User` is present, `Sec-Fetch-Mode: navigate` and `Sec-Fetch-Dest: document`, whatever the site.
-`/`, `/flow`, `/boards`, the assets and images under `/b/` and everything under `/api/` refuse it. The 401 of
+`/`, `/flow`, `/boards` and `/track/:key/front` accept it in that shape with `Sec-Fetch-Site: none` alone
+(ADR 187), since Safari holds `cb_session` back from an address typed over another site's page and from a
+restored tab; the page then takes no click until a second has passed since it was shown, came back to
+the front or was last clicked, and every one after the first that lands (`src/hold-presses.mjs`). With the same header a spent `/auth/:token` leads
+to `/`. Every other route refuses it, the assets and images under `/b/` and everything under `/api/` among
+them. The 401 of
 `/`, `/flow` or `/boards` to a request of that shape carrying a valid `cb_tap`, that accepts `text/html` and
 whose `Sec-Fetch-Site` is neither `same-origin` nor `none` (absent included), is a page of its own: it
 says the browser is signed in and gives the address, without its query, to type. Every other refusal

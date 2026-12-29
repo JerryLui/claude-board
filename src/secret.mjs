@@ -38,8 +38,8 @@ export const SECRET_HEADER = 'x-claude-board-secret';
 /** Cookie an authorized browser holds. See sessionToken below. */
 export const SESSION_COOKIE = 'cb_session';
 
-/** Beside it, and worth one thing: opening a board page from a link on another site. See
- * tapToken below. */
+/** Beside it, for what the browser keeps the first one off: a board opened from a link on another
+ * site, and a page the person opened. See tapToken below. */
 export const TAP_COOKIE = 'cb_tap';
 
 /** How long that cookie lives, in seconds.
@@ -159,7 +159,7 @@ export function sessionToken(secret) {
 }
 
 /** The value of the one cookie that arrives on a link tapped on another site (`SameSite=Lax`):
- * it opens a board page and is accepted for nothing else (src/server.mjs `isAuthorizedRead`).
+ * it opens the pages src/server.mjs's `opensOnTap` names and is accepted for nothing else.
  * Derived as the session's is, under a label of its own, so neither stands in for the other
  * and rotating the secret ends both. */
 export function tapToken(secret) {

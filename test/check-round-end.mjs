@@ -344,10 +344,18 @@ check('where the send bar is hidden, on a sent round and in every archive, the l
   const foot = () => resolveComputedProperty(styles, shell, true, 'padding-bottom');
   for (const state of ['readonly', 'sent-page', 'readonly sent-page']) {
     document.body.className = state;
-    assert.equal(foot(), 'var(--space-6)', state);
+    assert.equal(foot(), 'calc(var(--space-6) + var(--screen-end))', state);
+    document.body.className = `${state} asks-page`;
+    assert.equal(foot(), 'var(--space-6)', `${state}: a question round keeps the room for the browser's bar itself`);
     document.body.className = `${state} page-board`;
     assert.equal(foot(), '', `${state}: a page board's frame is the window's height and takes none`);
   }
+});
+
+// No headless browser draws a bar that comes and goes, so the unit that measures it is read as text.
+check('the room at a page\'s end is the home indicator, and the browser\'s own bar at its tallest where its height can be asked for', () => {
+  assert.ok(styles.includes('--screen-end: env(safe-area-inset-bottom, 0px);'));
+  assert.ok(styles.includes('@supports (height: 100svh) { :root { --screen-end: calc(env(safe-area-inset-bottom, 0px) + 100lvh - 100svh); } }'));
 });
 
 check('a live board with its round still open keeps the flush bottom -- the send bar is the floor there, so reserving on top of it would band the page', () => {

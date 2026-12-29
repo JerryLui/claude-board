@@ -36,7 +36,8 @@
 //   * the session cookie, derived from the secret, which a browser gets by following a
 //     single-use handoff (src/handoff.mjs). It reads boards and answers them, and is
 //     refused in the secret header, so it can never resolve a file. The tap cookie set beside
-//     it opens a board page from a link on another site, and nothing else (ADR 159).
+//     it opens a board page from a link on another site, and a page the person opened where the
+//     browser holds the session cookie back (ADR 159, 187).
 //
 // This overturned "read routes stay open", and deleted the
 // board-scoped submit token that decision forced. What that decision cost, plainly:
@@ -580,14 +581,13 @@ function isSameOriginWrite(req) {
  * is not closed by this function, and this comment exists so nobody later reads the check
  * and concludes that it is.
  *
- * `boardPage` is the one relaxation: a link to a board tapped on another site opens it, on
- * the tap cookie. Every other read takes the session cookie, which the browser holds back
- * from another site. */
-function isAuthorizedRead(req, secret, boardPage = false) {
+ * `onTap` is the one relaxation, for the pages `opensOnTap` names: the tap cookie opens them.
+ * Every other read takes the session cookie, which the browser holds back from another site. */
+function isAuthorizedRead(req, secret, onTap = false) {
   if (!secret) return false;
   if (holdsSecret(req, secret)) return true;
   if (sessionCookieMatches(req.headers.cookie, secret) && isSameOriginRead(req)) return true;
-  return boardPage && tapCookieMatches(req.headers.cookie, secret) && isLinkTap(req);
+  return onTap && tapCookieMatches(req.headers.cookie, secret) && isLinkTap(req);
 }
 
 function holdsSecret(req, secret) {
@@ -599,6 +599,19 @@ function holdsSecret(req, secret) {
  * without knowing anything, and a click baited there could land on a card's one-click answer. */
 function isBoardPage(parts) {
   return parts[0] === 'b' && parts.length === 2 && SAFE_BOARD_ID.test(parts[1]);
+}
+
+/** Whether the tap cookie opens this page: a board's always, a list or a mission's front page
+ * where the browser says no page started the request. Safari holds the session cookie back from
+ * an address typed over another site's page and from a restored tab, and says this of both
+ * (ADR 187). One opened so holds its presses (src/hold-presses.mjs). */
+function opensOnTap(req, parts, pathname) {
+  const guessable = isListPage(pathname) || (parts[0] === 'track' && parts.length === 3 && parts[2] === 'front');
+  return isBoardPage(parts) || (guessable && startedByNoPage(req));
+}
+
+function startedByNoPage(req) {
+  return req.headers['sec-fetch-site'] === 'none';
 }
 
 /** True unless the browser says this is something other than a top-level tab opening the
@@ -623,8 +636,8 @@ function isListPage(pathname) {
 }
 
 /** True iff a signed-in browser followed another page's link to a list. The list stays closed;
- * only the refusal's words turn on this. The tap cookie alone on a typed address or the board's
- * own link is a browser whose session cookie is gone, and typing the address would not help it. */
+ * only the refusal's words turn on this. The tap cookie alone on the board's own link is a
+ * browser whose session cookie is gone, and typing the address would not help it. */
 function isListTapFromElsewhere(req, pathname, secret) {
   if (!isListPage(pathname) || !tapCookieMatches(req.headers.cookie, secret) || !isLinkTap(req)) return false;
   return !['same-origin', 'none'].includes(req.headers['sec-fetch-site']);
@@ -1995,7 +2008,7 @@ function handleAuthHandoff(req, res, token, handoffs, secret, pathname) {
     // visible navigation. Refusing the replay is still right; telling a fully authorized
     // browser it holds no credential, and naming a command that changes nothing for it,
     // is not. Send it where the token would have sent it.
-    if (isAuthorizedRead(req, secret)) {
+    if (isAuthorizedRead(req, secret, startedByNoPage(req))) {
       res.writeHead(redirectStatus, { location: handoffTarget(null), 'cache-control': 'no-store', 'content-length': '0' });
       return res.end();
     }
@@ -3999,7 +4012,7 @@ function onYouFor(overview, rows, home) {
  * front page itself, and with `?parts` what an open one redraws from, `{ parts, session, outline }`
  * (src/front-page.mjs). A key with no record is a 404. A mission the overview has let go is
  * read from its record, and a linked board that will not read leaves the page without it. */
-function handleFrontPage(res, key, { front, parts, home, missionsCache, sessions, waitingCache }) {
+function handleFrontPage(res, key, { front, parts, held, home, missionsCache, sessions, waitingCache }) {
   if (!SAFE_MISSION_KEY.test(key)) return sendText(res, 404, 'mission not found');
   const look = missionsCache.look();
   let view;
@@ -4032,7 +4045,7 @@ function handleFrontPage(res, key, { front, parts, home, missionsCache, sessions
   if (parts) return sendJson(res, 200, { parts: frontParts({ view, pages, graph }), session: sessionOf(view), outline });
   const pomodoroEnabled = readPomodoroDoc(home).settings.enabled !== false;
   const counts = barCounts(look, waitingCache.rows(look.boards));
-  return sendHtml(res, 200, renderFrontPage({ view, pages, graph, outline, counts, pomodoroEnabled }), { 'content-security-policy': INDEX_CSP });
+  return sendHtml(res, 200, renderFrontPage({ view, pages, graph, outline, counts, pomodoroEnabled, held }), { 'content-security-policy': INDEX_CSP });
 }
 
 /** `GET /api/spin-down` answers the flag (src/spin-down.mjs); `POST /api/spin-down`
@@ -4211,7 +4224,7 @@ export function createRequestHandler({ home = boardHome(), secret: pinnedSecret,
       // refuses is a human looking at a tab, not a program: see sendCredentialRefusal.
       // Without it any local process reads every board, source excerpts included.
       const open = req.method === 'GET' && isOpenRoute(url.pathname, parts, req.boardOrigin.away);
-      if (req.method === 'GET' && !open && !isAuthorizedRead(req, secret, isBoardPage(parts))) {
+      if (req.method === 'GET' && !open && !isAuthorizedRead(req, secret, opensOnTap(req, parts, url.pathname))) {
         return sendCredentialRefusal(req, res, url.pathname, secret);
       }
 
@@ -4267,7 +4280,7 @@ export function createRequestHandler({ home = boardHome(), secret: pinnedSecret,
             overview = emptyMissionsOverview();
           }
           overview = overviewFor(req, overview, { sessions, home, rows });
-          return sendHtml(res, 200, renderFlowPage({ counts, pomodoroEnabled, overview }), {
+          return sendHtml(res, 200, renderFlowPage({ counts, pomodoroEnabled, overview, held: !isAuthorizedRead(req, secret) }), {
             'content-security-policy': INDEX_CSP,
           });
         }
@@ -4276,14 +4289,14 @@ export function createRequestHandler({ home = boardHome(), secret: pinnedSecret,
         // INDEX_CSP, not the board CSP: the search box is a plain GET form back to
         // this same route, and `form-action 'none'` makes the browser refuse to
         // submit it. See render.mjs's comment on INDEX_CSP.
-        return sendHtml(res, 200, renderIndexPage({ rowsHtml, query, pomodoroEnabled, counts }), {
+        return sendHtml(res, 200, renderIndexPage({ rowsHtml, query, pomodoroEnabled, counts, held: !isAuthorizedRead(req, secret) }), {
           'content-security-policy': INDEX_CSP,
         });
       }
 
       // A mission's two addresses, behind the same gate as `/`.
       if (req.method === 'GET' && parts[0] === 'track' && (parts.length === 2 || (parts.length === 3 && parts[2] === 'front'))) {
-        return handleFrontPage(res, parts[1], { front: parts.length === 3, parts: url.searchParams.has('parts'), home, missionsCache, sessions, waitingCache });
+        return handleFrontPage(res, parts[1], { front: parts.length === 3, parts: url.searchParams.has('parts'), held: !isAuthorizedRead(req, secret), home, missionsCache, sessions, waitingCache });
       }
 
       // The rows feed the open index pages poll on their own fifteen-second tick (ADR.md

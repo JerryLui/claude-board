@@ -10,6 +10,7 @@
 // project's own additions (anchors, packet assembly).
 
 import assert from 'node:assert/strict';
+import { holdPressesScript } from '../src/hold-presses.mjs';
 import { mkdtempSync, rmSync, writeFileSync, unlinkSync, readFileSync, mkdirSync, symlinkSync, realpathSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import os, { tmpdir } from 'node:os';
@@ -7923,6 +7924,30 @@ check('a live row opens the board AT the round still owed an answer; a settled r
 // script embedded inside it parses, exactly the gap QUIRKS.md's backtick entry
 // describes for src/ui.mjs. `new Function(...)` is the only thing that actually
 // runs it, same technique every check that exercises `ui` already relies on.
+
+check('a held page takes no click until a second has passed since it was shown, came to the front or was last clicked, and every one after the first that lands', () => {
+  let now = 5000;
+  let on;
+  const target = name => ({ addEventListener: (type, listener, capture = false) => { on[`${name} ${type}${capture ? ' first' : ''}`] = listener; } });
+  const open = () => { on = {}; new Function('window', 'document', 'Date', 'EventSource', holdPressesScript)(target('window'), target('document'), { now: () => now }); };
+  const lands = () => {
+    let stopped = 0;
+    on['window click first']({ preventDefault: () => stopped++, stopImmediatePropagation: () => stopped++ });
+    assert.ok(stopped === 0 || stopped === 2, 'a held click neither does what it would nor reaches the page');
+    return stopped === 0;
+  };
+  const after = ms => { now += ms; return lands(); };
+  open();
+  assert.deepEqual([after(999), after(999), after(1000), after(0)], [false, false, true, true], 'an early click starts the second again');
+  on['window focus']();
+  assert.equal(lands(), true, 'a page already used takes a click the moment it is back in front');
+  for (const type of ['window pageshow', 'window focus', 'document visibilitychange']) {
+    open();
+    now += 5000;
+    on[type]();
+    assert.deepEqual([after(999), after(1000)], [false, true], type);
+  }
+});
 
 check('renderIndexPage actually places indexScript on the page, inside a live <script type="module">', () => {
   // The check below proves indexScript parses and runs IN ISOLATION -- it does

@@ -162,6 +162,50 @@ async function main() {
         });
       }
 
+      await row('on a phone Next, pressed at the foot of a step, opens the one after it at the top of the page, and the button it was stands clear of the home indicator', async note => {
+        const tab = await open(`${origin}/b/${boardId}`, { width: 390, theme: 'light' });
+        try {
+          const INDICATOR = 34;
+          await tab.sp('Emulation.setSafeAreaInsetsOverride', { insets: { bottom: INDICATOR, bottomMax: INDICATOR } });
+          const NEXT = `[].slice.call(document.querySelectorAll('.round-current .ask-move[data-ask-move="1"]')).filter(function (b) { return b.checkVisibility({ checkVisibilityCSS: true }); })[0]`;
+          const from = [];
+          for (let step = 0; step < QUESTIONS; step++) {
+            await tab.evalPage(`window.scrollTo({ top: 1e6, behavior: 'instant' })`);
+            await tab.quiet();
+            const at = await tab.evalPage(`(function () { var r = ${NEXT}.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, under: window.innerHeight - r.bottom, scrolled: window.scrollY }; })()`);
+            if (at.scrolled) assert.ok(at.under >= INDICATOR + 24, `step ${step}: the button stands ${at.under}px over the window's end`);
+            from.push(at.scrolled);
+            await clickAt(tab, at);
+            const m = await read(tab);
+            assert.equal(m.step, BLOCKS[step + 1].prompt, 'setup: the step on screen');
+            assert.equal(await tab.evalPage('window.scrollY'), 0, `step ${step + 1} opens scrolled down, from ${at.scrolled}px`);
+          }
+          note(`pressed from ${from.join(', ')}px`);
+          assert.ok(from.filter(Boolean).length >= 3, 'setup: the steps are longer than the window');
+        } finally { await tab.close(); }
+      });
+
+      for (const [width, last] of [[390, 5], [820, 5], [1288, 3]]) {
+        await row(`at ${width} Back and the row of steps open a step at the top of the page`, async () => {
+          const tab = await open(`${origin}/b/${boardId}`, { width, height: width < BESIDE ? 700 : 500, theme: 'light' });
+          try {
+            for (const [sel, from, to] of [['.ask-step', 0, last], ['.is-asked .ask-move[data-ask-move="-1"]', last, last - 1], ['.ask-step', 0, 1]]) {
+              await press(tab, '.ask-step', from);
+              await tab.evalPage(`window.scrollTo({ top: 1e6, behavior: 'instant' })`);
+              const m = await press(tab, sel, sel === '.ask-step' ? to : 0);
+              assert.equal(m.step, BLOCKS[to].prompt, 'setup: the step on screen');
+              assert.equal(await tab.evalPage('window.scrollY'), 0, `step ${to}, from ${from}`);
+            }
+            if (width < BESIDE) return;
+            const answer = `document.querySelector('.is-asked .ask-answer')`;
+            assert.ok(await tab.evalPage(`(function () { var a = ${answer}; a.scrollTop = 1e6; return a.scrollTop; })()`) > 0, 'setup: the answer is longer than its column');
+            await press(tab, '.ask-step', 2);
+            await press(tab, '.ask-step', 1);
+            assert.equal(await tab.evalPage(`${answer}.scrollTop`), 0, 'the answer beside its pictures opens at its own top');
+          } finally { await tab.close(); }
+        });
+      }
+
       await row('the part read first has one heading, its opening text\'s own, else the round\'s title', async () => {
         const { boardId: bare } = await post('/api/board', { title: 'Shelves: what a lost book costs', fresh: true, blocks: [{ kind: 'markdown', text: 'It blocks its shelf.' }, BLOCKS[5]] });
         for (const [id, want] of [[boardId, 'What this is about'], [bare, 'What a lost book costs']]) {
