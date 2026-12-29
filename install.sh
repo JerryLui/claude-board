@@ -878,46 +878,6 @@ else
   cbs_step_ok "secret" "generated" "$(display_path "$SECRET_FILE")"
 fi
 
-# Write the carry-forward records, into the same 0700 directory as the secret.
-#
-# Roots and port unconditionally, whatever the value's source: today's default is
-# tomorrow's carried value, so a machine on 7391 keeps landing on 7391 even if the default
-# moves. The store only when the operator actually chose one -- writing it always would
-# freeze today's default in as a future explicit choice.
-printf '%s' "$REF_ROOTS" > "$REF_ROOTS_RECORD_FILE"
-if [ -n "$BOARD_HOME_FROM" ]; then
-  printf '%s' "$BOARD_HOME" > "$BOARD_HOME_RECORD_FILE"
-else
-  # Also repairs a zero-byte record: read as "no choice" above, deleted here rather than
-  # re-read forever.
-  rm -f "$BOARD_HOME_RECORD_FILE"
-fi
-printf '%s' "$PORT" > "$PORT_RECORD_FILE"
-# `/file/` and its allowlist are gone (ADR.md entry 38); clear what an older install left.
-rm -f "$SERVE_ROOTS_RECORD_FILE"
-
-# The checkout record: where the plugin-origin relocation actually put the tree, so
-# uninstall.sh removes what was installed rather than whatever sits at the default
-# path. A checkout-origin run (the marker is the proof) records itself; a clone-origin
-# run is a takeover -- every registration this run writes points at the clone, so a
-# marker-bearing checkout is stale the moment this run succeeds, and is taken back
-# here the way uninstall.sh would take it back. Marker-gated like every checkout
-# deletion; a directory without the marker is not ours and is left alone, silently
-# (the plugin-origin path already refused to relocate onto it, so reaching one here
-# means the user built it by hand).
-CHECKOUT_RECORD_FILE="$SECRET_DIR/checkout"
-if [ -f "$REPO_DIR/$CHECKOUT_MARKER" ]; then
-  printf '%s' "$REPO_DIR" > "$CHECKOUT_RECORD_FILE"
-else
-  STALE_CHECKOUT="$(cat "$CHECKOUT_RECORD_FILE" 2>/dev/null || true)"
-  if [ -z "$STALE_CHECKOUT" ]; then STALE_CHECKOUT="$CHECKOUT_DIR"; fi
-  if [ "$STALE_CHECKOUT" != "$REPO_DIR" ] && [ -d "$STALE_CHECKOUT" ] && [ -f "$STALE_CHECKOUT/$CHECKOUT_MARKER" ]; then
-    rm -rf "$STALE_CHECKOUT"
-    cbs_step_ok "checkout" "removed, superseded" "$(display_path "$STALE_CHECKOUT")"
-  fi
-  rm -f "$CHECKOUT_RECORD_FILE"
-fi
-
 # --- content hashing helpers -------------------------------------------------
 # Used below by the launcher bundle step to decide whether it needs rebuilding.
 
@@ -1354,6 +1314,48 @@ fi
 if [ -n "$SIGN_HASH" ] && [ "$USE_LAUNCHER" -eq 0 ]; then
   cbs_detail "stopped: the installed app and its service are as they were"
   exit 1
+fi
+
+# Write the carry-forward records, into the same 0700 directory as the secret. After the
+# stop above, so an install that stops there leaves the next one the choices the running
+# service was installed with, and before the plist, which a migrated value is read from.
+#
+# Roots and port unconditionally, whatever the value's source: today's default is
+# tomorrow's carried value, so a machine on 7391 keeps landing on 7391 even if the default
+# moves. The store only when the operator actually chose one -- writing it always would
+# freeze today's default in as a future explicit choice.
+printf '%s' "$REF_ROOTS" > "$REF_ROOTS_RECORD_FILE"
+if [ -n "$BOARD_HOME_FROM" ]; then
+  printf '%s' "$BOARD_HOME" > "$BOARD_HOME_RECORD_FILE"
+else
+  # Also repairs a zero-byte record: read as "no choice" above, deleted here rather than
+  # re-read forever.
+  rm -f "$BOARD_HOME_RECORD_FILE"
+fi
+printf '%s' "$PORT" > "$PORT_RECORD_FILE"
+# `/file/` and its allowlist are gone (ADR.md entry 38); clear what an older install left.
+rm -f "$SERVE_ROOTS_RECORD_FILE"
+
+# The checkout record: where the plugin-origin relocation actually put the tree, so
+# uninstall.sh removes what was installed rather than whatever sits at the default
+# path. A checkout-origin run (the marker is the proof) records itself; a clone-origin
+# run is a takeover -- every registration this run writes points at the clone, so a
+# marker-bearing checkout is stale the moment this run succeeds, and is taken back
+# here the way uninstall.sh would take it back. Marker-gated like every checkout
+# deletion; a directory without the marker is not ours and is left alone, silently
+# (the plugin-origin path already refused to relocate onto it, so reaching one here
+# means the user built it by hand).
+CHECKOUT_RECORD_FILE="$SECRET_DIR/checkout"
+if [ -f "$REPO_DIR/$CHECKOUT_MARKER" ]; then
+  printf '%s' "$REPO_DIR" > "$CHECKOUT_RECORD_FILE"
+else
+  STALE_CHECKOUT="$(cat "$CHECKOUT_RECORD_FILE" 2>/dev/null || true)"
+  if [ -z "$STALE_CHECKOUT" ]; then STALE_CHECKOUT="$CHECKOUT_DIR"; fi
+  if [ "$STALE_CHECKOUT" != "$REPO_DIR" ] && [ -d "$STALE_CHECKOUT" ] && [ -f "$STALE_CHECKOUT/$CHECKOUT_MARKER" ]; then
+    rm -rf "$STALE_CHECKOUT"
+    cbs_step_ok "checkout" "removed, superseded" "$(display_path "$STALE_CHECKOUT")"
+  fi
+  rm -f "$CHECKOUT_RECORD_FILE"
 fi
 
 # --- 2. launchd plist -------------------------------------------------------
