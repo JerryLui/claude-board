@@ -83,16 +83,24 @@ case " $* " in *' -v '*) echo '     0 valid identities found' ;; *) printf '%s\\
 `;
 // codesign: a certificate's hash is logged and signed ad-hoc in its place, since no key
 // stands behind it. STUB_CODESIGN_MODE makes that signing, and nothing else, fail or hang.
+// Asked for the requirement of an app last signed so, it answers as measured on macOS 27.2.
 const STUB_CODESIGN = `#!/bin/sh
+last="$(cat "$STUB_CODESIGN_LOG.last" 2>/dev/null)"
+if [ "$1 $2" = '-d -r-' ] && [ -n "$last" ] && [ "$last" != - ]; then
+  echo "designated => identifier \\"io.github.jerrylui.claude-board\\" and certificate leaf = H\\"$last\\""
+  exit 0
+fi
 if [ "$1 $2" = '--force --sign' ] && [ "$3" != - ]; then
   case "$STUB_CODESIGN_MODE" in
     fail) echo 'errSecInternalComponent' >&2; exit 1 ;;
     hang) exec sleep 60 ;;
   esac
   printf '%s %s %s %s %s\\n' "$1" "$2" "$3" "$4" "$5" >> "$STUB_CODESIGN_LOG"
+  printf '%s' "$3" > "$STUB_CODESIGN_LOG.last"
   shift 3
   exec codesign --force --sign - "$@"
 fi
+if [ "$1 $2" = '--force --sign' ]; then printf '%s' - > "$STUB_CODESIGN_LOG.last"; fi
 exec codesign "$@"
 `;
 const claudeStub = writeStub(binDir, 'claude-stub.mjs', STUB_CLAUDE);
@@ -452,6 +460,7 @@ async function main() {
     // certificate and costs each its grant.
     assert.match(plainStampInput, /^(?:[0-9a-f]{64}\|){6}io\.github\.jerrylui\.claude-board\|[0-9a-f]{64}$/);
     assert.deepEqual(signings(), [], 'nothing may be signed with a certificate the keychain does not hold');
+    assert.doesNotMatch(r.stderr, /no longer lists/, 'an app that never had the certificate has not lost it');
   });
 
   await check('the same code with the certificate added is signed again, with it, once', async () => {
@@ -516,6 +525,14 @@ async function main() {
       assert.deepEqual(installedState(), before);
     });
   }
+
+  await check('when the keychain no longer lists the certificate the app is signed with, the install signs it ad-hoc and warns that macOS will ask again', async () => {
+    const r = install();
+    assert.equal(r.status, 0, `stdout:\n${r.stdout}\nstderr:\n${r.stderr}`);
+    assert.match(r.stdout, /built and signed/);
+    assert.match(r.stderr, /!  launcher   signed ad-hoc now: the keychain no longer lists claude-board-sign\n\s+macOS asks for ~\/Documents again/);
+    assert.deepEqual(signings(), [SIGNED_AS, SIGNED_AS]);
+  });
 
   // --- the payload digest itself: deterministic, independent of mtime and walk order ---
 
