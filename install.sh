@@ -5,8 +5,8 @@
 # boundary: the service, its credential, the manual for its one tool and the skill for
 # its one command -- never a caller of them.
 #
-#   1b. ~/Applications/claude-board.app -- launcher bundle, ad-hoc signed under
-#       $BUNDLE_ID, with a COPY of bin/daemon.mjs and src/ staged inside the
+#   1b. ~/Applications/claude-board.app -- launcher bundle, signed under $BUNDLE_ID
+#       (ad-hoc, or with $SIGN_NAME when the keychain holds it), with a COPY of bin/daemon.mjs and src/ staged inside the
 #       signature. Exists so TCC has an application to attribute the daemon's reads
 #       to; without it every read under ~/Documents, ~/Desktop or ~/Downloads is
 #       EPERM. Why it forks node rather than exec'ing it: bin/launcher.c. What the
@@ -45,7 +45,8 @@
 #   reads as though rewriting the plist could still move the boundary, when it cannot.
 #
 #   A REBUILD COSTS THE USER THEIR GRANT. TCC pins a grant to the code signature, so
-#   rebuilding the bundle silently revokes Documents access. Anything that changes the
+#   rebuilding an ad-hoc signed bundle silently revokes Documents access. A certificate
+#   keeps the signature's name across builds (ADR.md entry 188). Anything that changes the
 #   bundle's bytes belongs in $LAUNCHER_STAMP; anything that does not must not touch them.
 #
 # CLAUDE_BOARD_* variables are of two kinds, and the difference is invisible in the code:
@@ -54,7 +55,8 @@
 # documented configuration (README.md, PROTOCOL.md) and carry forward across reinstalls.
 #
 # `cc` is the one soft dependency: without it step 1b degrades, the daemon still runs,
-# and the install warns rather than fails. The hard ones -- macOS, node >= 22, the
+# and the install warns rather than fails, unless a certificate signs the app: then it
+# stops (ADR.md entry 188). The hard ones -- macOS, node >= 22, the
 # `claude` CLI -- are refused in preflight, before anything is written.
 
 set -euo pipefail
@@ -354,6 +356,9 @@ SECRET_FILE="${CLAUDE_BOARD_SECRET_FILE:-$HOME/.config/claude-board/secret}"
 APP_DIR="${CLAUDE_BOARD_APP_DIR:-$HOME/Applications}"
 CC_CMD="${CLAUDE_BOARD_CC:-cc}"
 CODESIGN_CMD="${CLAUDE_BOARD_CODESIGN:-codesign}"
+SECURITY_CMD="${CLAUDE_BOARD_SECURITY:-security}"
+# Seconds: long enough to type a password at the keychain's prompt.
+SIGN_LIMIT="${CLAUDE_BOARD_SIGN_LIMIT:-120}"
 SKILLS_DIR="${CLAUDE_BOARD_SKILLS_DIR:-$HOME/.claude/skills}"
 AGENTS_SKILLS_DIR="${CLAUDE_BOARD_AGENTS_SKILLS_DIR:-$HOME/.agents/skills}"
 SHIPPED_SKILLS="claude-board track"
@@ -388,6 +393,8 @@ LAUNCHER_CHILD_PATH="/usr/bin:/bin:/usr/sbin:/sbin"
 # which move — because a machine that has already been granted Documents access must not
 # be asked for it again by an install that merely landed new JavaScript.
 BUNDLE_ID="io.github.jerrylui.claude-board"
+# The optional certificate that keeps that grant across rebuilds. INSTALL.md makes it.
+SIGN_NAME="claude-board-sign"
 
 # The plist's Label MUST be exactly this: the shim's unreachable-daemon
 # message (bin/mcp.mjs) tells users `launchctl kickstart -k
@@ -442,7 +449,7 @@ BUNDLED_DAEMON_PATH="$APP_PATH/Contents/Resources/bin/daemon.mjs"
 # at step 5 with the plist written and the registration this repo does not own torn down).
 #
 # `cc` stays out of preflight on purpose: without it step 1b degrades and the daemon still
-# runs, so it is a warning, not a refusal.
+# runs, so it is a warning, not a refusal. Only with a certificate does step 1b stop there.
 
 if [ ! -f "$DAEMON_PATH" ] || [ ! -f "$MCP_PATH" ] || [ ! -f "$LAUNCHER_SRC" ] || [ ! -d "$REPO_DIR/src" ]; then
   echo "error: bin/daemon.mjs, bin/mcp.mjs, bin/launcher.c or src/ not found under $REPO_DIR — run this script from a claude-board clone" >&2
@@ -826,6 +833,33 @@ if [ "$CLAUDE_BOARD_VERBOSE" = "1" ]; then
   cbs_config_line "port" "$PORT" "$PORT_FROM"
 fi
 
+# --- the signing certificate --------------------------------------------------
+# Read before the build. A keychain that cannot be read stops the install: taken
+# as "no certificate" it would sign ad-hoc and cost the grant the certificate is there to
+# keep. Two of the name stop it too, since a pick could change who macOS thinks the app is.
+# A keychain that reads fine and lists none is a Mac without one, warned about at the build
+# when the installed app was signed with it.
+#
+# WITHOUT -v: a self-signed certificate macOS does not trust signs fine, and -v hides it.
+# sort -u because a trusted one is listed twice.
+if ! SIGN_IDENTITIES="$("$SECURITY_CMD" find-identity -p codesigning 2>&1)"; then
+  cbs_step_fail "launcher" "could not look for the certificate $SIGN_NAME in the keychain"
+  cbs_detail "$SIGN_IDENTITIES"
+  cbs_detail "stopped: the installed app and its service are as they were"
+  exit 1
+fi
+SIGN_HASH="$(printf '%s\n' "$SIGN_IDENTITIES" \
+  | LC_ALL=C sed -n "s/^ *[0-9]*) \([0-9A-F]\{40\}\) \"$SIGN_NAME\"\( .*\)\{0,1\}\$/\1/p" | sort -u)"
+case "$SIGN_HASH" in
+  *$'\n'*)
+    cbs_step_fail "launcher" "the keychain holds more than one certificate named $SIGN_NAME"
+    while IFS= read -r _hash; do cbs_detail "$_hash"; done <<< "$SIGN_HASH"
+    cbs_detail "keep the one the app is signed with: codesign -d -r- $(display_path "$APP_DIR/$LABEL.app")"
+    cbs_detail "delete the other: security delete-identity -Z <hash>"
+    cbs_detail "stopped: the installed app and its service are as they were"
+    exit 1 ;;
+esac
+
 # --- 0. the local secret ----------------------------------------------------
 # The credential separating this machine's shim from any other local process (SECURITY.md).
 # Required on every route but /api/health, reads included -- a browser's cookie is derived
@@ -845,46 +879,6 @@ else
   ( umask 077; "$NODE_BIN" -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))' > "$SECRET_FILE" )
   chmod 600 "$SECRET_FILE"
   cbs_step_ok "secret" "generated" "$(display_path "$SECRET_FILE")"
-fi
-
-# Write the carry-forward records, into the same 0700 directory as the secret.
-#
-# Roots and port unconditionally, whatever the value's source: today's default is
-# tomorrow's carried value, so a machine on 7391 keeps landing on 7391 even if the default
-# moves. The store only when the operator actually chose one -- writing it always would
-# freeze today's default in as a future explicit choice.
-printf '%s' "$REF_ROOTS" > "$REF_ROOTS_RECORD_FILE"
-if [ -n "$BOARD_HOME_FROM" ]; then
-  printf '%s' "$BOARD_HOME" > "$BOARD_HOME_RECORD_FILE"
-else
-  # Also repairs a zero-byte record: read as "no choice" above, deleted here rather than
-  # re-read forever.
-  rm -f "$BOARD_HOME_RECORD_FILE"
-fi
-printf '%s' "$PORT" > "$PORT_RECORD_FILE"
-# `/file/` and its allowlist are gone (ADR.md entry 38); clear what an older install left.
-rm -f "$SERVE_ROOTS_RECORD_FILE"
-
-# The checkout record: where the plugin-origin relocation actually put the tree, so
-# uninstall.sh removes what was installed rather than whatever sits at the default
-# path. A checkout-origin run (the marker is the proof) records itself; a clone-origin
-# run is a takeover -- every registration this run writes points at the clone, so a
-# marker-bearing checkout is stale the moment this run succeeds, and is taken back
-# here the way uninstall.sh would take it back. Marker-gated like every checkout
-# deletion; a directory without the marker is not ours and is left alone, silently
-# (the plugin-origin path already refused to relocate onto it, so reaching one here
-# means the user built it by hand).
-CHECKOUT_RECORD_FILE="$SECRET_DIR/checkout"
-if [ -f "$REPO_DIR/$CHECKOUT_MARKER" ]; then
-  printf '%s' "$REPO_DIR" > "$CHECKOUT_RECORD_FILE"
-else
-  STALE_CHECKOUT="$(cat "$CHECKOUT_RECORD_FILE" 2>/dev/null || true)"
-  if [ -z "$STALE_CHECKOUT" ]; then STALE_CHECKOUT="$CHECKOUT_DIR"; fi
-  if [ "$STALE_CHECKOUT" != "$REPO_DIR" ] && [ -d "$STALE_CHECKOUT" ] && [ -f "$STALE_CHECKOUT/$CHECKOUT_MARKER" ]; then
-    rm -rf "$STALE_CHECKOUT"
-    cbs_step_ok "checkout" "removed, superseded" "$(display_path "$STALE_CHECKOUT")"
-  fi
-  rm -f "$CHECKOUT_RECORD_FILE"
 fi
 
 # --- content hashing helpers -------------------------------------------------
@@ -993,9 +987,13 @@ c_escape() {
 # ~/Applications/claude-board.app instead. Why it forks node: bin/launcher.c. What the
 # grant widens: SECURITY.md.
 #
-# ASK ONCE. TCC pins a grant to the code signature, so any rebuild silently revokes it, and
-# this script is the routine way to take an update. The stamp is what keeps a run that
-# would produce the same bundle from touching it at all.
+# ASK ONCE. TCC pins a grant to the code signature, so a rebuild signed ad-hoc silently
+# revokes it, and this script is the routine way to take an update. The stamp is what keeps
+# a run that would produce the same bundle from touching it at all.
+#
+# WITH A CERTIFICATE, NEVER DEGRADED. $SIGN_HASH set means the running app may hold a grant
+# the DEGRADED path would throw away, so whatever stops the build stops the install, before
+# the plist, the job or the installed bundle is touched (ADR.md entry 188).
 #
 # THE SIGNATURE COVERS THE PAYLOAD. bin/daemon.mjs and src/ are copied into
 # Contents/Resources BEFORE codesign runs, so the signature and `codesign --verify` cover
@@ -1008,8 +1006,8 @@ c_escape() {
 # absolute path and never through the granted identity; launcher.c is a build input.
 LAUNCHER_STAMP_FILE="$SECRET_DIR/launcher.stamp"
 USE_LAUNCHER=0
-# Gates the "grant it in System Settings" notice at the end: only a bundle built by THIS
-# run has lost its grant, and a notice printed on every reinstall stops meaning anything.
+# Gates the "grant it in System Settings" notice at the end: only an ad-hoc signed bundle
+# built by THIS run has lost its grant, and a notice printed on every reinstall stops meaning anything.
 LAUNCHER_IS_NEW=0
 
 # $1=short reason, styled as the "launcher" step's warned result. Every cause shares this
@@ -1019,6 +1017,10 @@ LAUNCHER_IS_NEW=0
 # instruction, or cbs_print_captured for a cause that ran a captured command) right after
 # calling this.
 launcher_degraded() {
+  if [ -n "$SIGN_HASH" ]; then
+    cbs_step_fail "launcher" "${1%, installing without the bundle}"
+    return
+  fi
   cbs_step_warn "launcher" "$1"
   cbs_detail "a reference into ~/Documents will fail with EPERM"
 }
@@ -1099,6 +1101,25 @@ stage_launcher_payload() {
     && { [ ! -f "$LAUNCHER_ICON_SRC" ] || cp "$LAUNCHER_ICON_SRC" "$STAGED_APP/Contents/Resources/${LABEL}.icns"; }
 }
 
+# --force so a re-sign replaces rather than refuses. --identifier explicitly, never
+# inherited from Info.plist: this string IS the grant's name, and editing a plist alone
+# must not be able to change it.
+#
+# With a certificate, codesign can wait at a keychain prompt nobody sees, so it gets
+# $SIGN_LIMIT. Through node because macOS ships no `timeout`.
+sign_launcher_bundle() {
+  if [ -z "$SIGN_HASH" ]; then
+    "$CODESIGN_CMD" --force --sign - --identifier "$BUNDLE_ID" "$STAGED_APP"
+    return
+  fi
+  "$NODE_BIN" -e '
+    const [limit, command, ...args] = process.argv.slice(1);
+    const run = require("node:child_process").spawnSync(command, args, { stdio: "inherit", timeout: limit * 1000, killSignal: "SIGKILL" });
+    if (run.error) console.error(run.error.code === "ETIMEDOUT" ? `codesign got no answer within ${limit} seconds` : run.error.message);
+    process.exit(run.status ?? 1);
+  ' "$SIGN_LIMIT" "$CODESIGN_CMD" --force --sign "$SIGN_HASH" --identifier "$BUNDLE_ID" "$STAGED_APP"
+}
+
 if [ "$LAUNCHER_NEWLINE_IN_PATH" -eq 1 ]; then
   launcher_degraded "one of the values baked into the launcher (an interpreter, daemon, clone, home, store or reference-root path) contains a newline, which cannot be written into a C string literal"
 elif [ -n "$PAYLOAD_DIGEST_ERR" ]; then
@@ -1106,7 +1127,8 @@ elif [ -n "$PAYLOAD_DIGEST_ERR" ]; then
 else
   # EDITING ANYTHING BELOW, THE COMMENT INCLUDED, REBUILDS EVERY BUNDLE ON EVERY MACHINE.
   # This file's sha256 is in $LAUNCHER_STAMP, so its bytes are a bundle input like any
-  # other, and a rebuild silently revokes the user's Documents grant (see the step header).
+  # other, and an ad-hoc signed rebuild silently revokes the user's Documents grant (see the
+  # step header).
   cat > "$STAGED_HEADER" <<HEADER
 /* Generated by install.sh — not checked in, rebuilt from scratch on every run.
  * CLAUDE_BOARD_NODE and CLAUDE_BOARD_DAEMON are the only two things bin/launcher.c will
@@ -1136,7 +1158,7 @@ HEADER
   # CFBundleIconFile only when there is an icns to name: naming a missing one gives a broken
   # icon reference rather than the system default. Spliced in with a trailing newline inside
   # the variable and no blank line when empty, so a clone without an icns produces
-  # byte-identical plist bytes -- moved bytes are a rebuild, and a rebuild is the grant.
+  # byte-identical plist bytes -- moved bytes are a rebuild, and ad-hoc signed that is the grant.
   ICON_PLIST_ENTRY=""
   if [ -f "$LAUNCHER_ICON_SRC" ]; then
     ICON_PLIST_ENTRY="	<key>CFBundleIconFile</key>
@@ -1160,7 +1182,7 @@ HEADER
   #
   # None of the keys blocks notifications or the one-time permission prompt -- measured,
   # QUIRKS.md. CFBundleVersion stays off package.json's version: a version bump would move
-  # these bytes, move the signature, and cost the grant for nothing.
+  # these bytes, move the signature, and cost an ad-hoc signed app the grant for nothing.
   cat > "$STAGED_INFO" <<INFO
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -1194,7 +1216,7 @@ INFO
 
   # EVERY INPUT THAT DECIDES THE BUNDLE'S BYTES, AND NOTHING THAT DOES NOT. An input left
   # out is one whose edits never rebuild the bundle, silently, on every later install;
-  # anything extra costs the user their grant for nothing.
+  # anything extra costs an ad-hoc signed app its grant for nothing.
   #
   # Composed of hex digests and an ASCII identifier, never raw paths, so it is safe to hand
   # to sha256_string whatever bytes the clone path holds. "none" rather than a skipped
@@ -1203,8 +1225,9 @@ INFO
   if [ -f "$LAUNCHER_ICON_SRC" ]; then
     LAUNCHER_ICON_DIGEST="$(sha256_file "$LAUNCHER_ICON_SRC")"
   fi
-  # All three sources, the icon, both generated plists, the identifier, and the payload.
-  LAUNCHER_STAMP="$(sha256_string "$(sha256_file "$LAUNCHER_SRC")|$(sha256_file "$LAUNCHER_NOTIFY_SRC")|$(sha256_file "$LAUNCHER_MENUBAR_SRC")|$LAUNCHER_ICON_DIGEST|$(sha256_file "$STAGED_HEADER")|$(sha256_file "$STAGED_INFO")|$BUNDLE_ID|$PAYLOAD_DIGEST")"
+  # All three sources, the icon, both generated plists, the identifier, the payload, and the
+  # certificate only when there is one: a Mac without keeps the stamp, and grant, it has.
+  LAUNCHER_STAMP="$(sha256_string "$(sha256_file "$LAUNCHER_SRC")|$(sha256_file "$LAUNCHER_NOTIFY_SRC")|$(sha256_file "$LAUNCHER_MENUBAR_SRC")|$LAUNCHER_ICON_DIGEST|$(sha256_file "$STAGED_HEADER")|$(sha256_file "$STAGED_INFO")|$BUNDLE_ID|$PAYLOAD_DIGEST${SIGN_HASH:+|$SIGN_HASH}")"
 
   # Two lines: the input stamp, then the sha256 of the executable as installed. The first
   # covers what DECIDES the bytes, the second the bytes themselves, so editing the installed
@@ -1242,13 +1265,21 @@ INFO
   # notification's delegate only fires on a running app (ADR.md entries 57 and 72;
   # bin/notify.m's header for why one binary, bin/menubar.m's for why one bundle).
   #
-  # All of it inside the `if !`, so a compile failure degrades rather than aborting. Wrapped
+  # All of it inside the `if !`, so a compile failure reaches launcher_degraded, which with a
+  # certificate stops the install, rather than aborting it here. Wrapped
   # as a function so cbs_run_captured -- a single command -- can capture all three
   # invocations' merged output as one, surfaced only if this step ends up failing. The
   # spinner starts here: this is the first genuinely slow step in the chain, "launcher
   # compile and sign", and every branch below stops it before printing its own resolving
   # step line (see the EXIT trap above for the path where none of them get to run it).
-  elif ! { cbs_spinner_start "launcher"; cbs_run_captured build_launcher_binary; }; then
+  #
+  # A certificate's signing is announced before the spinner, as every dialog this script can
+  # raise is: the keychain's may come while nothing else is on screen.
+  elif ! {
+    [ -z "$SIGN_HASH" ] || echo "==> signing with $SIGN_NAME: if macOS asks for its key, type the Mac's password and click Always Allow within $SIGN_LIMIT seconds"
+    cbs_spinner_start "launcher"
+    cbs_run_captured build_launcher_binary
+  }; then
     cbs_spinner_stop
     launcher_degraded "the launcher failed to compile"
     cbs_print_captured
@@ -1261,19 +1292,30 @@ INFO
     cbs_spinner_stop
     launcher_degraded "could not stage the daemon into the bundle"
     cbs_print_captured
-  # --force so a re-sign replaces rather than refuses. --identifier explicitly, never
-  # inherited from Info.plist: this string IS the grant's name, and editing a plist alone
-  # must not be able to change it.
-  elif ! cbs_run_captured "$CODESIGN_CMD" --force --sign - --identifier "$BUNDLE_ID" "$STAGED_APP"; then
+  elif ! cbs_run_captured sign_launcher_bundle; then
     cbs_spinner_stop
     launcher_degraded "the launcher bundle failed to sign"
     cbs_print_captured
+    if [ -n "$SIGN_HASH" ]; then
+      cbs_detail "at the Mac itself, run ./install.sh again and answer the keychain's prompt:"
+      cbs_detail "the Mac's password, then Always Allow"
+    fi
   elif ! cbs_run_captured "$CODESIGN_CMD" --verify "$STAGED_APP"; then
     cbs_spinner_stop
     launcher_degraded "the launcher bundle did not verify after signing"
     cbs_print_captured
   else
     cbs_spinner_stop
+    # Asked of the installed app while it is still there. An ad-hoc one names a cdhash.
+    if [ -z "$SIGN_HASH" ]; then
+      case "$("$CODESIGN_CMD" -d -r- "$APP_PATH" 2>/dev/null || true)" in
+        *" and certificate "*)
+          cbs_step_warn "launcher" "signed ad-hoc now: the keychain no longer lists $SIGN_NAME"
+          cbs_detail "macOS asks for ~/Documents again: click Allow"
+          cbs_detail "to keep the access instead, get the certificate back into the login keychain"
+          cbs_detail "(security list-keychains must name it) and run ./install.sh again" ;;
+      esac
+    fi
     mkdir -p "$APP_DIR"
     # Signed in staging and swapped in whole, so a failed compile or sign leaves the
     # installed bundle -- and its grant -- exactly as it was. Removing the old one while
@@ -1288,6 +1330,53 @@ INFO
     cbs_step_ok "launcher" "built and signed" "$(display_path "$APP_PATH")"
     LAUNCHER_IS_NEW=1
   fi
+fi
+
+if [ -n "$SIGN_HASH" ] && [ "$USE_LAUNCHER" -eq 0 ]; then
+  cbs_detail "stopped: the installed app and its service are as they were"
+  exit 1
+fi
+
+# Write the carry-forward records, into the same 0700 directory as the secret. After the
+# stop above, so an install that stops there leaves the next one the choices the running
+# service was installed with, and before the plist, which a migrated value is read from.
+#
+# Roots and port unconditionally, whatever the value's source: today's default is
+# tomorrow's carried value, so a machine on 7391 keeps landing on 7391 even if the default
+# moves. The store only when the operator actually chose one -- writing it always would
+# freeze today's default in as a future explicit choice.
+printf '%s' "$REF_ROOTS" > "$REF_ROOTS_RECORD_FILE"
+if [ -n "$BOARD_HOME_FROM" ]; then
+  printf '%s' "$BOARD_HOME" > "$BOARD_HOME_RECORD_FILE"
+else
+  # Also repairs a zero-byte record: read as "no choice" above, deleted here rather than
+  # re-read forever.
+  rm -f "$BOARD_HOME_RECORD_FILE"
+fi
+printf '%s' "$PORT" > "$PORT_RECORD_FILE"
+# `/file/` and its allowlist are gone (ADR.md entry 38); clear what an older install left.
+rm -f "$SERVE_ROOTS_RECORD_FILE"
+
+# The checkout record: where the plugin-origin relocation actually put the tree, so
+# uninstall.sh removes what was installed rather than whatever sits at the default
+# path. A checkout-origin run (the marker is the proof) records itself; a clone-origin
+# run is a takeover -- every registration this run writes points at the clone, so a
+# marker-bearing checkout is stale the moment this run succeeds, and is taken back
+# here the way uninstall.sh would take it back. Marker-gated like every checkout
+# deletion; a directory without the marker is not ours and is left alone, silently
+# (the plugin-origin path already refused to relocate onto it, so reaching one here
+# means the user built it by hand).
+CHECKOUT_RECORD_FILE="$SECRET_DIR/checkout"
+if [ -f "$REPO_DIR/$CHECKOUT_MARKER" ]; then
+  printf '%s' "$REPO_DIR" > "$CHECKOUT_RECORD_FILE"
+else
+  STALE_CHECKOUT="$(cat "$CHECKOUT_RECORD_FILE" 2>/dev/null || true)"
+  if [ -z "$STALE_CHECKOUT" ]; then STALE_CHECKOUT="$CHECKOUT_DIR"; fi
+  if [ "$STALE_CHECKOUT" != "$REPO_DIR" ] && [ -d "$STALE_CHECKOUT" ] && [ -f "$STALE_CHECKOUT/$CHECKOUT_MARKER" ]; then
+    rm -rf "$STALE_CHECKOUT"
+    cbs_step_ok "checkout" "removed, superseded" "$(display_path "$STALE_CHECKOUT")"
+  fi
+  rm -f "$CHECKOUT_RECORD_FILE"
 fi
 
 # --- 2. launchd plist -------------------------------------------------------
@@ -1424,8 +1513,8 @@ cbs_step_ok "service" "loaded"
 # script prints "installed and running" over them.
 HEALTH_URL="http://127.0.0.1:${PORT}/api/health"
 
-# THE BUDGET BELOW IS A PERSON'S, NOT A PROCESS'S. A bundle built by THIS run holds no
-# grant yet, so if the clone sits in ~/Documents, ~/Desktop or ~/Downloads, reading
+# THE BUDGET BELOW IS A PERSON'S, NOT A PROCESS'S. An ad-hoc signed bundle built by THIS
+# run holds no grant yet, so if the clone sits in ~/Documents, ~/Desktop or ~/Downloads, reading
 # bin/daemon.mjs is itself a gated read and the daemon cannot start until the user clicks
 # Allow. macOS raises that prompt against the launchd job, i.e. while this loop waits.
 case "$REPO_DIR/" in
@@ -1586,7 +1675,7 @@ if [ -n "$DOCUMENTS_REFUSED" ]; then
   case "$DOCUMENTS_HOW" in
     refused)
       cbs_detail "every board reference into ~/Documents will fail: cannot read <path>: EPERM"
-      cbs_detail "a rebuilt $LABEL.app loses its grant; to grant it again, run"
+      cbs_detail "an ad-hoc signed $LABEL.app loses its grant when rebuilt; to grant it again, run"
       cbs_detail "  tccutil reset SystemPolicyDocumentsFolder $BUNDLE_ID"
       cbs_detail "  launchctl kickstart -k gui/\$(id -u)/$LABEL"
       cbs_detail "then the next post referencing a ~/Documents file prompts (re-running ./install.sh is one): click Allow" ;;

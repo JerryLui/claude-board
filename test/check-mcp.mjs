@@ -785,7 +785,7 @@ async function main() {
     );
   });
 
-  await check('discuss-in-chat returns immediately with partial answers and a stop-posting status', async () => {
+  await check('discuss-in-chat returns immediately with partial answers, and says that what is still open then goes up as the next round', async () => {
     const knownIds = listBoardIds(home);
     const discussClient = spawnShim(baseEnv);
     const callPromise = discussClient.request('tools/call', {
@@ -815,8 +815,8 @@ async function main() {
     assert.equal(result.status, 'discuss');
     assert.equal(result.answers[0].status, 'deferred');
     assert.ok(result.url, 'discuss result must still carry the board URL');
-    assert.match(result.content[0].text, /stop/i);
-    assert.match(result.content[0].text, /discuss/i);
+    assert.equal(result.content[0].text.split('\n')[0],
+      'Reviewer chose Discuss in chat. Talk it through in chat, starting from the partial answers below; what is still open then goes up as the next round.');
 
     discussClient.close();
   });
@@ -2608,10 +2608,10 @@ async function main() {
 
   await check('a round the reviewer closed with Discuss reads back as discuss, not as a plain sent', async () => {
     // `status` is `sent` either way -- Send and Discuss both close the round -- so a read
-    // carrying only the status turns "stop posting boards and talk to me in chat" into
+    // carrying only the status turns "talk to me in chat before the next round" into
     // "answered". A packet spells that instruction out from its own `status` (bin/mcp.mjs,
     // the `discuss` branch of askTool); an agent arriving through `read` has nothing else
-    // to learn it from, and the reviewer's whole point was that the boards should stop.
+    // to learn it from, and the reviewer's whole point was to talk first.
     const seeded = await seedReadableBoard('Discussed board', 'discuss');
     const reader = spawnShim(baseEnv);
     try {

@@ -122,7 +122,9 @@ written:
   OpenCode (`opencode`). Also checked up front; every one found is registered.
 - Xcode Command Line Tools (`xcode-select --install`), for the one `cc` call that
   builds the launcher. Optional: without them the install still works, but cannot read
-  references out of `~/Documents`, `~/Desktop` or `~/Downloads`.
+  references out of `~/Documents`, `~/Desktop` or `~/Downloads`. On a Mac with the
+  certificate `claude-board-sign` ([INSTALL.md](INSTALL.md)) they are needed: the install
+  stops without them and leaves the board as it was.
 
 Nothing is downloaded: no `npm install`, no `node_modules`. Three rendering engines
 are vendored under `src/vendor/` and digest-checked: `marked` and `prismjs` as
@@ -168,9 +170,14 @@ Refusing is a real option: everything works except references into those three f
 which render as `cannot read <path>: EPERM`. Reversible either way under
 **System Settings → Privacy & Security → Files and Folders**.
 
+An update that changes the launcher makes it a new app to macOS, which asks again. A
+certificate of your own keeps it the same app ([INSTALL.md](INSTALL.md), "A certificate, so
+an update keeps its access"): the first signing with it asks for the Mac's password (choose
+**Always Allow**) and one last Allow for Documents. Later updates should then ask nothing,
+which no real update has shown yet.
+
 Every install asks the daemon to open a file under `~/Documents` after its health check,
-because a rebuilt launcher is new code to macOS and can lose the grant while the board
-answers health. Refused, the install still registers the board but fails (`✗ health`,
+because a rebuilt launcher can lose the grant while the board answers health. Refused, the install still registers the board but fails (`✗ health`,
 exit 1) with the steps that grant it again:
 
 ```sh
@@ -403,6 +410,8 @@ one key in OpenCode's config), the launcher bundle with its LaunchServices recor
 every copy of the manual and the track skill it installed, leaving a personal skill of the
 same name. It names what it deliberately leaves: the store, the
 secret, the away setting (turn away off first), the logs. Safe to run twice, and on a machine that never had it.
+It also leaves the certificate `claude-board-sign`, if you made one: `security delete-identity -c claude-board-sign`
+deletes it with its key.
 
 From a plugin install with no clone around:
 `bash ~/Library/Application\ Support/claude-board-checkout/uninstall.sh` (it removes

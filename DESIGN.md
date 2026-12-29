@@ -169,8 +169,8 @@ three ways, and a denial there was unrecoverable in place). The vocabulary for t
 `CONTEXT.md`'s; the notifier is `ADR.md` entries 55 and 58.
 
 **Two ways out, plus a wall clock.** Beside Send the board carries **Discuss in chat**, returning
-the call immediately with whatever is filled in and a status telling the agent to stop posting
-boards. Closing the tab is deliberately not a cancel — the board stays live and the URL reopens —
+the call immediately with whatever is filled in and a status telling the agent to talk it
+through in chat, what is still open then going up as the next round. Closing the tab is deliberately not a cancel — the board stays live and the URL reopens —
 because browser disconnects are unreliable, a sleeping laptop reading the same as a deliberate
 close. A wall-clock cap returns no-response rather than letting the call sit for the MCP default of
 roughly 28 hours; its value is `ADR.md` entry 157's.

@@ -47,7 +47,7 @@ export function makeTrackStops() {
   var GAP = 22;
   var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   var DATE_WAIT = /^date:(\d{4})-(\d{2})-(\d{2})$/;
-  var DAY_ALONE = /^\s*(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])\s*$/;
+  var LEADING_DAY = /^\s*(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])\s*($|, because\s[\s\S]*$)/;
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -62,11 +62,12 @@ export function makeTrackStops() {
     return d.getDate() + ' ' + MONTHS[d.getMonth()] + (year === new Date(isFinite(nowMs) ? nowMs : Date.now()).getFullYear() ? '' : ' ' + year);
   }
 
-  // A mission's own words, `waitingOn` or `next`: a day that is all of them reads as every
-  // other day, one inside a sentence stays as its session wrote it.
+  // A mission's own words, `waitingOn` or `next`: a day that is all of them, or that
+  // opens them with its reason after (`, because`), reads as every other day; one inside a
+  // sentence stays as its session wrote it.
   function phrase(text, nowMs) {
-    var day = DAY_ALONE.exec(text || '');
-    return day ? calendarDay(day, nowMs) : text || '';
+    var day = LEADING_DAY.exec(text || '');
+    return day ? calendarDay(day, nowMs) + day[4] : text || '';
   }
 
   // The day a `YYYY-MM-DD` match names, by this Mac's clock.

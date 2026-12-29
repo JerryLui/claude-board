@@ -1,9 +1,10 @@
 # Installing by hand
 
-A first board to try once `install.sh` has run, then four pieces it cannot do on its own: the
-board manual and the track skill it writes only when it runs, the skills already on this machine that could route
-their questions to the board, the optional session-start hook it never writes, and answering one
-Mac's boards from another.
+A first board to try once `install.sh` has run, then five pieces it cannot do on its own: the
+certificate that keeps macOS from asking again after an update, the board manual and the track
+skill it writes only when it runs, the skills already on this machine that could route their
+questions to the board, the optional session-start hook it never writes, and answering one Mac's
+boards from another.
 
 ## Your first board
 
@@ -30,6 +31,75 @@ and the track skill.
 
    A new session then has `/grill-example`. It is yours to edit; a plugin install copies it
    from its own checkout ([README](README.md), "An example skill").
+
+## A certificate, so an update keeps its access — optional, ask first
+
+Without one, `install.sh` signs `claude-board.app` ad-hoc, and each update that changes the app
+is a new app to macOS: it asks for Documents again, and the board answers nobody until someone
+clicks. With a certificate named `claude-board-sign` in the login keychain, the app keeps one
+signature across updates, so macOS has no new app to ask about. What it risks:
+[SECURITY.md](SECURITY.md#a-certificate-that-keeps-the-grant). It costs nothing and
+lasts ten years.
+
+**An agent asks before it runs this**, and runs it with the person at the Mac. The commands
+make the certificate in a fresh folder only you can read, import it with a key that cannot be
+exported and that `codesign` alone may ask to use, and delete the files:
+
+```sh
+(
+  set -e
+  if security find-identity -p codesigning | grep -q '"claude-board-sign"'; then
+    echo "claude-board-sign is already there"; exit 1
+  fi
+  umask 077
+  dir="$(mktemp -d)"
+  trap 'rm -rf "$dir"' EXIT
+  trap 'exit 1' INT TERM HUP
+  cat > "$dir/cert.conf" <<'CONF'
+[req]
+distinguished_name = dn
+x509_extensions = ext
+prompt = no
+[dn]
+CN = claude-board-sign
+[ext]
+basicConstraints = critical,CA:false
+keyUsage = critical,digitalSignature
+extendedKeyUsage = critical,codeSigning
+CONF
+  /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -sha256 -days 3653 \
+    -config "$dir/cert.conf" -keyout "$dir/key.pem" -out "$dir/cert.pem"
+  pass="$(/usr/bin/openssl rand -hex 16)"
+  /usr/bin/openssl pkcs12 -export -name claude-board-sign -inkey "$dir/key.pem" \
+    -in "$dir/cert.pem" -out "$dir/cert.p12" -passout "pass:$pass"
+  security import "$dir/cert.p12" -k "$HOME/Library/Keychains/login.keychain-db" \
+    -P "$pass" -x -T /usr/bin/codesign
+)
+```
+
+`/usr/bin/openssl` by its full path: `security` cannot import the file OpenSSL 3 makes by default.
+Check that it is there, without `-v`, which hides a certificate macOS does not trust. This one
+needs no trust:
+
+```sh
+security find-identity -p codesigning    # lists "claude-board-sign" (CSSMERR_TP_NOT_TRUSTED)
+```
+
+Then run `./install.sh` at the Mac itself, not over SSH. macOS asks whether `codesign` may use the
+key: type the Mac's password and choose **Always Allow** within two minutes. This first signing is
+one more new app to macOS, so click Allow for Documents one last time, and for an external disk
+when a board first reads from it.
+
+Where the signing fails or nobody answers in time, `install.sh` stops with the cause and exits 1,
+and the board keeps running as it was. Run it again.
+
+**Going back:** delete the certificate with its key and install again. The app is signed ad-hoc
+as before, and macOS asks once more. `uninstall.sh` leaves the certificate in place.
+
+```sh
+security delete-identity -c claude-board-sign
+./install.sh
+```
 
 ## Refreshing the board manual and the track skill
 

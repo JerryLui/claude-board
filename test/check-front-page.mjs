@@ -169,9 +169,11 @@ async function main() {
       assert.deepEqual(facts(await served('SAID')), [['Resume', 'resume at the third check']]);
     });
 
-    await check('a day that is all a mission waits on or has next reads on its front page as every other day; one inside a sentence stays as it was written', async () => {
+    await check('a day that is all a mission waits on or has next, or that opens it with its reason after, reads on its front page as every other day; one inside a sentence stays as it was written', async () => {
       await store('DAYS', { waitingOn: '2099-12-23', next: '2099-01-05, once the shelf is bound' });
       assert.deepEqual(facts(await served('DAYS')), [['Waits on', '23 Dec 2099'], ['Next', '2099-01-05, once the shelf is bound']]);
+      await store('REASONED', { waitingOn: '2099-12-30, because the glue dries; 2099-12-31, because the paint does', next: 'the count; 2099-01-05, because the shelf is bound' });
+      assert.deepEqual(facts(await served('REASONED')), [['Waits on', '30 Dec 2099, because the glue dries; 2099-12-31, because the paint does'], ['Next', 'the count; 2099-01-05, because the shelf is bound']]);
     });
 
     await check('a mission\'s state reads the same on its front page and in the outline beside it, on its boards and on its line in Boards, one retired as Retired and one released as Finished, retired after or not', async () => {

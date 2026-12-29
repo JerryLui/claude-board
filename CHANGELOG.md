@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **An update can keep the app's access to Documents (ADR 188)**: make the certificate `claude-board-sign`
+  once (`INSTALL.md`), and the installer signs the app with it, so macOS sees the same app after each
+  update and has nothing to ask. Where it cannot sign with it in two minutes, the install stops and the board
+  keeps running. A Mac without the certificate installs as before.
+- **A day with its reason after it reads as every other day**: a mission that waits on
+  `2026-12-30, because the cap resets` shows `30 Dec, because the cap resets` on Flow and its front page. Only
+  a day on its own did before.
+- **After Discuss in chat, what is still open comes back as the next round**: the session talks it through
+  with you first, from the answers you had filled in. Before, it posted no more boards that session.
 - **A signed-in phone opens the board at its own address (ADR 187)**: in Safari, `/` typed while the tab
   showed another site, or a tab brought back, said the device was not signed in. It opens now, as `/flow`,
   `/boards` and a mission's front page do. A page opened so takes no click in its first second, so another

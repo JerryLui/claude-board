@@ -7036,7 +7036,7 @@ check('N10: a line range past the end of a newline-terminated file errors instea
 //
 // The decision "Two ways out, plus a wall clock". The whole path behind it
 // (POST /submit {action:'discuss'},
-// board.state='discuss', the shim's stop-posting branch) shipped and is checked
+// board.state='discuss', the shim's `discuss` branch) shipped and is checked
 // elsewhere; for a long stretch the AFFORDANCE did not exist at all, so half of
 // that promise was dead with every server-side check still green. These assertions
 // are against the rendered markup with the <style> block, the #board-data payload

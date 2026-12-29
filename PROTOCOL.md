@@ -844,8 +844,8 @@ succeeded rather than waiting at all. A `posted` packet carries `answers` and `c
 the drain path `noWait` opens (`POST /api/board` below): what the thread is owed and no packet has
 carried rides that one response, each entry naming its own round. Without the field, and on a
 daemon older than it, both arrays are empty. `discuss` means the reviewer chose Discuss in chat:
-partial answers are included and the agent must stop posting boards for the rest of the session.
-`timeout` is the wall-clock cap (default 50m, ADR 157; restarted by the reviewer's activity on a moving round, ADR 145) and carries an explicit no-response about ITS OWN
+partial answers are included, the agent talks it through in chat, and what is still open then goes up
+as the next round. `timeout` is the wall-clock cap (default 50m, ADR 157; restarted by the reviewer's activity on a moving round, ADR 145) and carries an explicit no-response about ITS OWN
 round — an empty `answers` and no comments of its own — plus whatever the two exceptions below
 owe the thread, which are owed to a timed-out round exactly as they are to any other. `abandoned`
 is the round being closed under a blocked call — the
@@ -1614,7 +1614,8 @@ second path:
 
 - `'send'` → `board.state = 'submitted'`, packet `status: 'submitted'`.
 - `'discuss'` → `board.state = 'discuss'`, packet `status: 'discuss'`; partial answers are
-  included and the calling agent must stop posting boards for the rest of the session.
+  included, the calling agent talks it through in chat, and what is still open then goes up as
+  the next round.
 
 **Not sent, rather than still open** (ADR 114): a round nobody has answered takes a Send however
 the agent's wait ended. A Lapsed round (still `status: 'open'`, ADR 50) always did; an

@@ -749,6 +749,39 @@ export function spawnsFor(log, folder) {
 
 // --- the compiled launcher ----------------------------------------------------------------
 
+/** `STUB_CC_CACHE` stands in for cc through install.sh's CLAUDE_BOARD_CC seam, so the launcher's two
+ * Objective-C halves are compiled once and every case's bundle links the same objects.
+ * Those two compiles parse AppKit and were half the check's compiler time, repeated by
+ * some thirty-five bundle builds with identical inputs. A compile is served from the
+ * cache only when its arguments and source bytes match one already made and the source
+ * has no quoted include, the one kind that reads a file of ours beside it; anything
+ * else, launcher.c and every link among them, runs the real cc. A broken source is a
+ * new key, so a compile failure still reaches install.sh as one. Every call appends a
+ * line to the cache's log, "pass" with the source's name, or "hit" or "miss" with its
+ * name and digest, which test/install-harness.mjs's runInstallCheck reads. The cache is the
+ * folder `$STUB_CC_CACHE` names. */
+export const STUB_CC_CACHE = String.raw`#!/bin/sh
+out=''; src=''; prev=''; compile=0
+for a in "$@"; do
+  if [ "$prev" = -o ]; then out="$a"; fi
+  case "$a" in -c) compile=1 ;; *.m|*.c) src="$a" ;; esac
+  prev="$a"
+done
+name=-; [ -z "$src" ] || name="$(/usr/bin/basename "$src")"
+if [ "$compile" -ne 1 ] || [ -z "$out" ] || [ ! -f "$src" ] \
+   || /usr/bin/grep -Eq '^[[:space:]]*#[[:space:]]*(include|import)[[:space:]]*"' "$src"; then
+  printf 'pass %s\n' "$name" >> "$STUB_CC_CACHE/log"
+  exec cc "$@"
+fi
+srcsum="$(/sbin/md5 -q "$src")"
+key="$(for a in "$@"; do [ "$a" = "$out" ] || [ "$a" = "$src" ] || printf '%s\n' "$a"; done | /sbin/md5 -q)-$srcsum"
+hit="$STUB_CC_CACHE/$key.o"
+if [ -f "$hit" ]; then printf 'hit %s %s\n' "$name" "$srcsum" >> "$STUB_CC_CACHE/log"; exec /bin/cp "$hit" "$out"; fi
+printf 'miss %s %s\n' "$name" "$srcsum" >> "$STUB_CC_CACHE/log"
+cc "$@" || exit
+/bin/cp "$out" "$hit.$$" && /bin/mv "$hit.$$" "$hit"
+`;
+
 /** `cEscape(value)` escapes backslash and double quote, the two bytes that would end a C
  * string literal early: install.sh's own c_escape. */
 export function cEscape(value) {

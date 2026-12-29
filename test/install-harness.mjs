@@ -14,7 +14,7 @@ import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync, mkdirSync
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { spawnSync, spawn } from 'node:child_process';
-import { check, freePort, repoRoot, runMain, waitForHealthy, writeStub } from './support.mjs';
+import { STUB_CC_CACHE, check, freePort, repoRoot, runMain, waitForHealthy, writeStub } from './support.mjs';
 
 // Printed at the end: test/run.mjs's per-check deadline (180s unless
 // CLAUDE_BOARD_CHECK_TIMEOUT_MS says otherwise) applies to each install check.
@@ -141,38 +141,6 @@ esac
 exit 0
 `;
 
-// Stands in for cc through install.sh's CLAUDE_BOARD_CC seam, so the launcher's two
-// Objective-C halves are compiled once and every case's bundle links the same objects.
-// Those two compiles parse AppKit and were half the check's compiler time, repeated by
-// some thirty-five bundle builds with identical inputs. A compile is served from the
-// cache only when its arguments and source bytes match one already made and the source
-// has no quoted include, the one kind that reads a file of ours beside it; anything
-// else, launcher.c and every link among them, runs the real cc. A broken source is a
-// new key, so a compile failure still reaches install.sh as one. Every call appends a
-// line to the cache's log, "pass" with the source's name, or "hit" or "miss" with its
-// name and digest, which runInstallCheck's last check reads.
-const STUB_CC_CACHE = String.raw`#!/bin/sh
-out=''; src=''; prev=''; compile=0
-for a in "$@"; do
-  if [ "$prev" = -o ]; then out="$a"; fi
-  case "$a" in -c) compile=1 ;; *.m|*.c) src="$a" ;; esac
-  prev="$a"
-done
-name=-; [ -z "$src" ] || name="$(/usr/bin/basename "$src")"
-if [ "$compile" -ne 1 ] || [ -z "$out" ] || [ ! -f "$src" ] \
-   || /usr/bin/grep -Eq '^[[:space:]]*#[[:space:]]*(include|import)[[:space:]]*"' "$src"; then
-  printf 'pass %s\n' "$name" >> "$STUB_CC_CACHE/log"
-  exec cc "$@"
-fi
-srcsum="$(/sbin/md5 -q "$src")"
-key="$(for a in "$@"; do [ "$a" = "$out" ] || [ "$a" = "$src" ] || printf '%s\n' "$a"; done | /sbin/md5 -q)-$srcsum"
-hit="$STUB_CC_CACHE/$key.o"
-if [ -f "$hit" ]; then printf 'hit %s %s\n' "$name" "$srcsum" >> "$STUB_CC_CACHE/log"; exec /bin/cp "$hit" "$out"; fi
-printf 'miss %s %s\n' "$name" "$srcsum" >> "$STUB_CC_CACHE/log"
-cc "$@" || exit
-/bin/cp "$out" "$hit.$$" && /bin/mv "$hit.$$" "$hit"
-`;
-
 export const workDir = mkdtempSync(path.join(tmpdir(), 'claude-board-install-check-'));
 export const launchAgentsDir = path.join(workDir, 'LaunchAgents');
 export const logDir = path.join(workDir, 'Logs');
@@ -211,6 +179,9 @@ export const codexStub = writeStub(binDir, 'codex-stub.sh', STUB_CODEX);
 const opencodeStub = writeStub(binDir, 'opencode-stub.sh', '#!/bin/sh\nexit 0\n');
 export const launchctlStub = writeStub(binDir, 'launchctl-stub.sh', STUB_LAUNCHCTL);
 const ccStub = writeStub(binDir, 'cc-cache-stub.sh', STUB_CC_CACHE);
+// The keychain of a Mac without the signing certificate. On one that has it the real
+// `security` would have these runs sign with the owner's key, and wait at its prompt.
+const securityStub = writeStub(binDir, 'security-stub.sh', '#!/bin/sh\necho "     0 valid identities found"\n');
 
 export const claudeLog = path.join(workDir, 'claude-invocations.log');
 export const claudeState = path.join(workDir, 'claude-registrations.json');
@@ -346,6 +317,7 @@ export const env = {
   CLAUDE_BOARD_MCP_CMD: claudeStub,
   CLAUDE_BOARD_LAUNCHCTL_CMD: launchctlStub,
   CLAUDE_BOARD_CC: ccStub,
+  CLAUDE_BOARD_SECURITY: securityStub,
   STUB_CC_CACHE: ccCache,
   CLAUDE_BOARD_PORT: String(healthPort),
   STUB_CLAUDE_LOG: claudeLog,
