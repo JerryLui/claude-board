@@ -2459,10 +2459,7 @@ function handleReadBoard(req, res, id, home) {
       title: r.title ?? null,
       status: r.status,
       // The reviewer's own choice when they closed the round (`applySubmit`, src/board.mjs
-      // -- `submitted` or `discuss`; null on a round nobody has sent). Without it a round
-      // closed with Discuss reads back as a plain `sent`, and Discuss is not a variety of
-      // sent: it is an instruction to talk in chat before the next round, which a packet carries as its
-      // `status` and which no reader arriving through this route could otherwise see.
+      // -- `submitted` or `discuss`; null on a round nobody has sent).
       action: r.action ?? null,
       // Present only on a round the Master Chief answered on the PM's words (`handleRelay`).
       ...(r.relayed ? { relayed: r.relayed } : {}),
