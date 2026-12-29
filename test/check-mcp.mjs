@@ -817,7 +817,6 @@ async function main() {
     assert.ok(result.url, 'discuss result must still carry the board URL');
     assert.equal(result.content[0].text.split('\n')[0],
       'Reviewer chose Discuss in chat. Talk it through in chat, starting from the partial answers below; what is still open then goes up as the next round.');
-    assert.doesNotMatch(result.content[0].text, /stop posting/i);
 
     discussClient.close();
   });

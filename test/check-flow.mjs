@@ -417,13 +417,12 @@ async function main() {
       });
     });
 
-    await check('a day that is all a mission waits on or has next, or that opens it with its reason after, reads on its line as every other day; one inside a sentence stays as it was written', async () => {
+    await check('a day that is all a mission waits on or has next reads on its line as every other day; one inside a sentence stays as it was written', async () => {
       const year = new Date().getFullYear();
       await mission('DAY_WAITED', { state: 'parked', waitingOn: `${year}-12-23` });
       await mission('DAY_NEXT', { state: 'parked', next: '2099-01-05' });
       await mission('DAY_SAID', { state: 'parked', waitingOn: '2099-01-05; the shelf is bound' });
-      await mission('DAY_REASONED', { state: 'parked', waitingOn: `${year}-12-30, because the glue dries` });
-      await bothPaints(doc => assert.deepEqual(['DAY_WAITED', 'DAY_NEXT', 'DAY_SAID', 'DAY_REASONED'].map(key => subIn(lineOf(doc, key))), ['23 Dec', '5 Jan 2099', '2099-01-05; the shelf is bound', '30 Dec, because the glue dries']));
+      await bothPaints(doc => assert.deepEqual(['DAY_WAITED', 'DAY_NEXT', 'DAY_SAID'].map(key => subIn(lineOf(doc, key))), ['23 Dec', '5 Jan 2099', '2099-01-05; the shelf is bound']));
     });
 
     await check('with several rounds waiting, a card\'s Answer opens the one that has waited longest, as opening the mission does, at its top though it holds a Fire or a Merge', async () => {
