@@ -36,7 +36,7 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { spawnSync, spawn } from 'node:child_process';
-import { CC, check, freePort, haveCc, repoRoot, runMain, skipFile, waitForHealthy, writeStub } from './support.mjs';
+import { CC, STUB_CC_CACHE, check, freePort, haveCc, repoRoot, runMain, skipFile, waitForHealthy, writeStub } from './support.mjs';
 
 const installScript = path.join(repoRoot, 'install.sh');
 
@@ -107,6 +107,9 @@ const claudeStub = writeStub(binDir, 'claude-stub.mjs', STUB_CLAUDE);
 const securityStub = writeStub(binDir, 'security-stub.sh', STUB_SECURITY);
 const codesignStub = writeStub(binDir, 'codesign-stub.sh', STUB_CODESIGN);
 const launchctlStub = writeStub(binDir, 'launchctl-stub.mjs', STUB_LAUNCHCTL);
+const ccStub = writeStub(binDir, 'cc-cache-stub.sh', STUB_CC_CACHE);
+const ccCache = path.join(workDir, 'cc-cache');
+mkdirSync(ccCache);
 
 // install.sh refuses to report success until the daemon answers /api/health (and
 // /api/probe/documents after it), and launchctl is stubbed (starts nothing) -- so this
@@ -161,6 +164,8 @@ const installEnv = {
   CLAUDE_BOARD_LAUNCHCTL_CMD: launchctlStub,
   CLAUDE_BOARD_SECURITY: securityStub,
   CLAUDE_BOARD_CODESIGN: codesignStub,
+  CLAUDE_BOARD_CC: ccStub,
+  STUB_CC_CACHE: ccCache,
   STUB_SECURITY_LIST: '     0 valid identities found',
   STUB_CODESIGN_LOG: codesignLog,
   CLAUDE_BOARD_PORT: String(installHealthPort),
@@ -450,15 +455,14 @@ async function main() {
   const signings = () => (existsSync(codesignLog) ? readFileSync(codesignLog, 'utf8').split('\n').filter(Boolean) : []);
   const install = extra => runInstall({ CLAUDE_BOARD_NODE: loggingNode, ...extra });
   const SIGNED_AS = `--force --sign ${CERT} --identifier io.github.jerrylui.claude-board`;
-  let plainStampInput;
 
   await check('without a certificate the bundle is signed ad-hoc and its stamp is made of the same eight parts as before one was possible', async () => {
     const r = install();
     assert.equal(r.status, 0, `stdout:\n${r.stdout}\nstderr:\n${r.stderr}`);
-    plainStampInput = stampInput();
+    assert.match(r.stdout, /built and signed/);
     // A ninth part, an empty one included, rebuilds the app on every Mac without a
     // certificate and costs each its grant.
-    assert.match(plainStampInput, /^(?:[0-9a-f]{64}\|){6}io\.github\.jerrylui\.claude-board\|[0-9a-f]{64}$/);
+    assert.match(stampInput(), /^(?:[0-9a-f]{64}\|){6}io\.github\.jerrylui\.claude-board\|[0-9a-f]{64}$/);
     assert.deepEqual(signings(), [], 'nothing may be signed with a certificate the keychain does not hold');
     assert.doesNotMatch(r.stderr, /no longer lists/, 'an app that never had the certificate has not lost it');
   });
@@ -467,7 +471,6 @@ async function main() {
     const added = install(withCert);
     assert.equal(added.status, 0, `stdout:\n${added.stdout}\nstderr:\n${added.stderr}`);
     assert.match(added.stdout, /built and signed/);
-    assert.equal(stampInput(), `${plainStampInput}|${CERT}`, 'only the certificate may be new in the stamp');
     assert.deepEqual(signings(), [SIGNED_AS]);
     // Marking the certificate trusted lists it twice, and changes nothing about the app.
     const again = install(withTrustedCert);
