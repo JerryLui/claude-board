@@ -7964,8 +7964,8 @@ export const ui = `
   // mouse click on Send is: nothing owed sends on that press, no relabel, no
   // second press; anything owed arms with the click guard's own treatment --
   // scroll, ring, label, Escape, all identical to a click. Escape disarms without sending. Discuss has no keyboard path at all:
-  // it ends board posting for the whole session and is irreversible, so it
-  // stays mouse-only by design.
+  // it hands the round over as it stands and is irreversible, so it stays
+  // mouse-only by design.
   //
   // Advance always targets the NEXT question's note field, never "the next
   // unanswered one" -- a key that jumps a different distance depending on
@@ -8150,8 +8150,8 @@ export const ui = `
     // a second chord mid-flight cannot double-send).
     if (!sendBtn || sendBtn.disabled) return;
     var target = ev.target;
-    // Discuss is mouse-only by design -- it ends board posting for the whole
-    // session and is irreversible, so no keyboard path may reach it.
+    // Discuss is mouse-only by design -- it hands the round over as it
+    // stands and is irreversible, so no keyboard path may reach it.
     //
     // preventDefault is what actually enforces that, and returning bare here
     // was a real hole: #discuss-btn is a genuine
