@@ -836,6 +836,8 @@ fi
 # Read before anything is written. A keychain that cannot be read stops the install: taken
 # as "no certificate" it would sign ad-hoc and cost the grant the certificate is there to
 # keep. Two of the name stop it too, since a pick could change who macOS thinks the app is.
+# A keychain that reads fine and lists none is a Mac without one, warned about at the build
+# when the installed app was signed with it.
 #
 # WITHOUT -v: a self-signed certificate macOS does not trust signs fine, and -v hides it.
 # sort -u because a trusted one is listed twice.
@@ -1295,6 +1297,16 @@ INFO
     cbs_print_captured
   else
     cbs_spinner_stop
+    # Asked of the installed app while it is still there. An ad-hoc one names a cdhash.
+    if [ -z "$SIGN_HASH" ]; then
+      case "$("$CODESIGN_CMD" -d -r- "$APP_PATH" 2>/dev/null || true)" in
+        *" and certificate "*)
+          cbs_step_warn "launcher" "signed ad-hoc now: the keychain no longer lists $SIGN_NAME"
+          cbs_detail "macOS asks for ~/Documents again: click Allow"
+          cbs_detail "to keep the access instead, get the certificate back into the login keychain"
+          cbs_detail "(security list-keychains must name it) and run ./install.sh again" ;;
+      esac
+    fi
     mkdir -p "$APP_DIR"
     # Signed in staging and swapped in whole, so a failed compile or sign leaves the
     # installed bundle -- and its grant -- exactly as it was. Removing the old one while

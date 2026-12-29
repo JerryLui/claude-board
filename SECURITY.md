@@ -354,7 +354,9 @@ Optional, and yours to make ([INSTALL.md](INSTALL.md), ADR 188). With a certific
   macOS does not trust the certificate, and need not: it vouches for nothing but sameness.
 - **When it cannot sign.** The install stops before the installed app, its plist or its job is
   touched, rather than falling back to an ad-hoc signature or bare node, either of which loses
-  the grant. The same where the keychain cannot be read, or holds two of the name.
+  the grant. The same where the keychain cannot be read, or holds two of the name. Not so where
+  it reads fine and no longer lists the certificate: that is a Mac without one, so the app is
+  signed ad-hoc and the grant is lost, and the install says so in a warning.
 
 Deleting the certificate and reinstalling brings the ad-hoc signature and its re-prompt back.
 
