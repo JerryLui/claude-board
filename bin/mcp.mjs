@@ -1028,7 +1028,7 @@ function summarizeBoardRead(doc) {
       `Round ${r.n}${r.title ? ` "${r.title}"` : ''}, status ${r.status}` +
       // The reviewer's own choice on the round, when they made one. `discuss` is the
       // reason it is here: without it a round closed with Discuss reads back as a plain
-      // `sent`, and the STOP the packet path spells out (the `discuss` branch in askTool)
+      // `sent`, and what the packet path says to do then (the `discuss` branch in askTool)
       // reaches nobody who arrives through `read` instead. What the word means is the
       // skill's to say, in one place, rather than a second copy of that sentence here.
       `${r.action ? `, action ${r.action}` : ''}, ` +
@@ -1604,8 +1604,8 @@ async function askTool(args, session, { sendProgress, cancelled }) {
 
   if (packet.status === 'discuss') {
     const text =
-      `Reviewer chose Discuss in chat. STOP posting further boards for the rest of this session — ` +
-      `continue the conversation in chat using the partial answers below instead.\n` +
+      `Reviewer chose Discuss in chat. Talk it through in chat, starting from the partial answers below; ` +
+      `what is still open then goes up as the next round.\n` +
       `${summarizeAnswers(packet)}\nBoard: ${packet.url}`;
     return askResult(text, packet);
   }

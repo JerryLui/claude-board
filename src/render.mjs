@@ -4321,7 +4321,7 @@ const wakingScript = "if (location.protocol !== 'file:') document.documentElemen
  * The send bar carries BOTH ways out of a round: `#send-btn` posts
  * `action:'send'`, `#discuss-btn` posts `action:'discuss'` with whatever is
  * filled in right now — partial answers are the point — and tells the agent to
- * stop posting boards. Both live inside the one `.send-bar`, which
+ * talk in chat before the next round. Both live inside the one `.send-bar`, which
  * `body.readonly` hides wholesale (src/styles.mjs), so the standalone file://
  * archive has neither. `#questions-left-pill` is nested inside
  * that same `.send-bar` so it inherits the readonly hiding for free rather than
