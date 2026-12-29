@@ -5,8 +5,8 @@
 # boundary: the service, its credential, the manual for its one tool and the skill for
 # its one command -- never a caller of them.
 #
-#   1b. ~/Applications/claude-board.app -- launcher bundle, ad-hoc signed under
-#       $BUNDLE_ID, with a COPY of bin/daemon.mjs and src/ staged inside the
+#   1b. ~/Applications/claude-board.app -- launcher bundle, signed under $BUNDLE_ID
+#       (ad-hoc, or with $SIGN_NAME when the keychain holds it), with a COPY of bin/daemon.mjs and src/ staged inside the
 #       signature. Exists so TCC has an application to attribute the daemon's reads
 #       to; without it every read under ~/Documents, ~/Desktop or ~/Downloads is
 #       EPERM. Why it forks node rather than exec'ing it: bin/launcher.c. What the
@@ -45,7 +45,8 @@
 #   reads as though rewriting the plist could still move the boundary, when it cannot.
 #
 #   A REBUILD COSTS THE USER THEIR GRANT. TCC pins a grant to the code signature, so
-#   rebuilding the bundle silently revokes Documents access. Anything that changes the
+#   rebuilding an ad-hoc signed bundle silently revokes Documents access. A certificate
+#   keeps the signature's name across builds (ADR.md entry 188). Anything that changes the
 #   bundle's bytes belongs in $LAUNCHER_STAMP; anything that does not must not touch them.
 #
 # CLAUDE_BOARD_* variables are of two kinds, and the difference is invisible in the code:
@@ -354,6 +355,9 @@ SECRET_FILE="${CLAUDE_BOARD_SECRET_FILE:-$HOME/.config/claude-board/secret}"
 APP_DIR="${CLAUDE_BOARD_APP_DIR:-$HOME/Applications}"
 CC_CMD="${CLAUDE_BOARD_CC:-cc}"
 CODESIGN_CMD="${CLAUDE_BOARD_CODESIGN:-codesign}"
+SECURITY_CMD="${CLAUDE_BOARD_SECURITY:-security}"
+# Seconds: long enough to type a password at the keychain's prompt.
+SIGN_LIMIT="${CLAUDE_BOARD_SIGN_LIMIT:-120}"
 SKILLS_DIR="${CLAUDE_BOARD_SKILLS_DIR:-$HOME/.claude/skills}"
 AGENTS_SKILLS_DIR="${CLAUDE_BOARD_AGENTS_SKILLS_DIR:-$HOME/.agents/skills}"
 SHIPPED_SKILLS="claude-board track"
@@ -388,6 +392,8 @@ LAUNCHER_CHILD_PATH="/usr/bin:/bin:/usr/sbin:/sbin"
 # which move — because a machine that has already been granted Documents access must not
 # be asked for it again by an install that merely landed new JavaScript.
 BUNDLE_ID="io.github.jerrylui.claude-board"
+# The optional certificate that keeps that grant across rebuilds. INSTALL.md makes it.
+SIGN_NAME="claude-board-sign"
 
 # The plist's Label MUST be exactly this: the shim's unreachable-daemon
 # message (bin/mcp.mjs) tells users `launchctl kickstart -k
@@ -826,6 +832,31 @@ if [ "$CLAUDE_BOARD_VERBOSE" = "1" ]; then
   cbs_config_line "port" "$PORT" "$PORT_FROM"
 fi
 
+# --- the signing certificate --------------------------------------------------
+# Read before anything is written. A keychain that cannot be read stops the install: taken
+# as "no certificate" it would sign ad-hoc and cost the grant the certificate is there to
+# keep. Two of the name stop it too, since a pick could change who macOS thinks the app is.
+#
+# WITHOUT -v: a self-signed certificate macOS does not trust signs fine, and -v hides it.
+# sort -u because a trusted one is listed twice.
+if ! SIGN_IDENTITIES="$("$SECURITY_CMD" find-identity -p codesigning 2>&1)"; then
+  cbs_step_fail "launcher" "could not look for the certificate $SIGN_NAME in the keychain"
+  cbs_detail "$SIGN_IDENTITIES"
+  cbs_detail "stopped before anything was changed"
+  exit 1
+fi
+SIGN_HASH="$(printf '%s\n' "$SIGN_IDENTITIES" \
+  | LC_ALL=C sed -n "s/^ *[0-9]*) \([0-9A-F]\{40\}\) \"$SIGN_NAME\"\( .*\)\{0,1\}\$/\1/p" | sort -u)"
+case "$SIGN_HASH" in
+  *$'\n'*)
+    cbs_step_fail "launcher" "the keychain holds more than one certificate named $SIGN_NAME"
+    while IFS= read -r _hash; do cbs_detail "$_hash"; done <<< "$SIGN_HASH"
+    cbs_detail "keep the one the app is signed with: codesign -d -r- $(display_path "$APP_DIR/$LABEL.app")"
+    cbs_detail "delete the other: security delete-identity -Z <hash>"
+    cbs_detail "stopped before anything was changed"
+    exit 1 ;;
+esac
+
 # --- 0. the local secret ----------------------------------------------------
 # The credential separating this machine's shim from any other local process (SECURITY.md).
 # Required on every route but /api/health, reads included -- a browser's cookie is derived
@@ -993,9 +1024,13 @@ c_escape() {
 # ~/Applications/claude-board.app instead. Why it forks node: bin/launcher.c. What the
 # grant widens: SECURITY.md.
 #
-# ASK ONCE. TCC pins a grant to the code signature, so any rebuild silently revokes it, and
-# this script is the routine way to take an update. The stamp is what keeps a run that
-# would produce the same bundle from touching it at all.
+# ASK ONCE. TCC pins a grant to the code signature, so a rebuild signed ad-hoc silently
+# revokes it, and this script is the routine way to take an update. The stamp is what keeps
+# a run that would produce the same bundle from touching it at all.
+#
+# WITH A CERTIFICATE, NEVER DEGRADED. $SIGN_HASH set means the running app may hold a grant
+# the DEGRADED path would throw away, so whatever stops the build stops the install, before
+# the plist, the job or the installed bundle is touched (ADR.md entry 188).
 #
 # THE SIGNATURE COVERS THE PAYLOAD. bin/daemon.mjs and src/ are copied into
 # Contents/Resources BEFORE codesign runs, so the signature and `codesign --verify` cover
@@ -1017,8 +1052,13 @@ LAUNCHER_IS_NEW=0
 # ~/Documents, ~/Desktop or ~/Downloads fails with EPERM, macOS having no application of
 # ours to grant. Callers add whatever detail is specific to their own cause (a fix
 # instruction, or cbs_print_captured for a cause that ran a captured command) right after
-# calling this.
+# calling this. With a certificate it is a failed step instead, and the exit follows the
+# build chain below.
 launcher_degraded() {
+  if [ -n "$SIGN_HASH" ]; then
+    cbs_step_fail "launcher" "${1%, installing without the bundle}"
+    return
+  fi
   cbs_step_warn "launcher" "$1"
   cbs_detail "a reference into ~/Documents will fail with EPERM"
 }
@@ -1097,6 +1137,25 @@ stage_launcher_payload() {
     && cp "$REPO_DIR/bin/daemon.mjs" "$STAGED_APP/Contents/Resources/bin/daemon.mjs" \
     && cp -RL "$REPO_DIR/src/." "$STAGED_APP/Contents/Resources/src/" \
     && { [ ! -f "$LAUNCHER_ICON_SRC" ] || cp "$LAUNCHER_ICON_SRC" "$STAGED_APP/Contents/Resources/${LABEL}.icns"; }
+}
+
+# --force so a re-sign replaces rather than refuses. --identifier explicitly, never
+# inherited from Info.plist: this string IS the grant's name, and editing a plist alone
+# must not be able to change it.
+#
+# With a certificate, codesign can wait at a keychain prompt nobody sees, so it gets
+# $SIGN_LIMIT. Through node because macOS ships no `timeout`.
+sign_launcher_bundle() {
+  if [ -z "$SIGN_HASH" ]; then
+    "$CODESIGN_CMD" --force --sign - --identifier "$BUNDLE_ID" "$STAGED_APP"
+    return
+  fi
+  "$NODE_BIN" -e '
+    const [limit, command, ...args] = process.argv.slice(1);
+    const run = require("node:child_process").spawnSync(command, args, { stdio: "inherit", timeout: limit * 1000, killSignal: "SIGKILL" });
+    if (run.error) console.error(run.error.code === "ETIMEDOUT" ? `codesign got no answer within ${limit} seconds` : run.error.message);
+    process.exit(run.status ?? 1);
+  ' "$SIGN_LIMIT" "$CODESIGN_CMD" --force --sign "$SIGN_HASH" --identifier "$BUNDLE_ID" "$STAGED_APP"
 }
 
 if [ "$LAUNCHER_NEWLINE_IN_PATH" -eq 1 ]; then
@@ -1203,8 +1262,9 @@ INFO
   if [ -f "$LAUNCHER_ICON_SRC" ]; then
     LAUNCHER_ICON_DIGEST="$(sha256_file "$LAUNCHER_ICON_SRC")"
   fi
-  # All three sources, the icon, both generated plists, the identifier, and the payload.
-  LAUNCHER_STAMP="$(sha256_string "$(sha256_file "$LAUNCHER_SRC")|$(sha256_file "$LAUNCHER_NOTIFY_SRC")|$(sha256_file "$LAUNCHER_MENUBAR_SRC")|$LAUNCHER_ICON_DIGEST|$(sha256_file "$STAGED_HEADER")|$(sha256_file "$STAGED_INFO")|$BUNDLE_ID|$PAYLOAD_DIGEST")"
+  # All three sources, the icon, both generated plists, the identifier, the payload, and the
+  # certificate only when there is one: a Mac without keeps the stamp, and grant, it has.
+  LAUNCHER_STAMP="$(sha256_string "$(sha256_file "$LAUNCHER_SRC")|$(sha256_file "$LAUNCHER_NOTIFY_SRC")|$(sha256_file "$LAUNCHER_MENUBAR_SRC")|$LAUNCHER_ICON_DIGEST|$(sha256_file "$STAGED_HEADER")|$(sha256_file "$STAGED_INFO")|$BUNDLE_ID|$PAYLOAD_DIGEST${SIGN_HASH:+|$SIGN_HASH}")"
 
   # Two lines: the input stamp, then the sha256 of the executable as installed. The first
   # covers what DECIDES the bytes, the second the bytes themselves, so editing the installed
@@ -1261,13 +1321,14 @@ INFO
     cbs_spinner_stop
     launcher_degraded "could not stage the daemon into the bundle"
     cbs_print_captured
-  # --force so a re-sign replaces rather than refuses. --identifier explicitly, never
-  # inherited from Info.plist: this string IS the grant's name, and editing a plist alone
-  # must not be able to change it.
-  elif ! cbs_run_captured "$CODESIGN_CMD" --force --sign - --identifier "$BUNDLE_ID" "$STAGED_APP"; then
+  elif ! cbs_run_captured sign_launcher_bundle; then
     cbs_spinner_stop
     launcher_degraded "the launcher bundle failed to sign"
     cbs_print_captured
+    if [ -n "$SIGN_HASH" ]; then
+      cbs_detail "at the Mac itself, run ./install.sh again and answer the keychain's prompt:"
+      cbs_detail "the Mac's password, then Always Allow"
+    fi
   elif ! cbs_run_captured "$CODESIGN_CMD" --verify "$STAGED_APP"; then
     cbs_spinner_stop
     launcher_degraded "the launcher bundle did not verify after signing"
@@ -1288,6 +1349,11 @@ INFO
     cbs_step_ok "launcher" "built and signed" "$(display_path "$APP_PATH")"
     LAUNCHER_IS_NEW=1
   fi
+fi
+
+if [ -n "$SIGN_HASH" ] && [ "$USE_LAUNCHER" -eq 0 ]; then
+  cbs_detail "stopped: the installed app and its service are as they were"
+  exit 1
 fi
 
 # --- 2. launchd plist -------------------------------------------------------

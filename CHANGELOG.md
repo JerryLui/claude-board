@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **An update can keep the app's access to Documents (ADR 188)**: make the certificate `claude-board-sign`
+  once (`INSTALL.md`), and the installer signs the app with it, so macOS sees the same app after each
+  update and has nothing to ask. Where it cannot sign with it in two minutes, the install stops and the board
+  keeps running. A Mac without the certificate installs as before.
 - **A signed-in phone opens the board at its own address (ADR 187)**: in Safari, `/` typed while the tab
   showed another site, or a tab brought back, said the device was not signed in. It opens now, as `/flow`,
   `/boards` and a mission's front page do. A page opened so takes no click in its first second, so another

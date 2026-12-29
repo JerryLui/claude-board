@@ -158,9 +158,10 @@ application by its code signature and its enclosing bundle, so telling launchd t
 interpreter would mean granting `~/Documents` to *every* node program on the machine — and
 homebrew's node is ad-hoc signed under a versioned Cellar path, so `brew upgrade node` would
 silently revoke that grant anyway. `install.sh` compiles `bin/launcher.c` into a bundle of
-our own instead (ad-hoc signed, identifier `io.github.jerrylui.claude-board`): one
-application, one folder, revocable on its own, listed under its own name. It forks node rather than exec'ing it, because TCC
-decides against the responsible process and a child inherits its parent's.
+our own instead (identifier `io.github.jerrylui.claude-board`, signed ad-hoc or with
+[a certificate of yours](#a-certificate-that-keeps-the-grant)): one application, one folder,
+revocable on its own, listed under its own name. It forks node rather than exec'ing it,
+because TCC decides against the responsible process and a child inherits its parent's.
 
 The path the launcher runs is compiled in rather than read from the plist. If it ran
 whatever the plist named, anything able to rewrite a file in `~/Library/LaunchAgents` —
@@ -292,7 +293,7 @@ still draws one non-fatal warning naming it.
 #### The code the bundle runs
 
 `bin/daemon.mjs` and the whole of `src/` are staged into
-`claude-board.app/Contents/Resources` before the `codesign` call, so the ad-hoc signature
+`claude-board.app/Contents/Resources` before the `codesign` call, so the signature
 covers the payload's bytes at the moment it is made. **Nothing re-checks those bytes at
 launch — see [Known and unclosed](#known-and-unclosed).** `bin/mcp.mjs` and
 `bin/authorize.mjs` are deliberately not copied: they are the shim, invoked at the clone's
@@ -310,28 +311,52 @@ one, so pulling and reinstalling a security fix is the reader's job, not the dae
 
 **Known limits of that:**
 
-- **A rebuild costs the grant, on purpose.** Every value that decides what the daemon may
-  read or write is an input to the bundle's own bytes, so changing any of them
-  changes the cdhash and macOS re-prompts for Documents access on the next launch. That is
-  the design working — the alternative is a boundary a rewritable plist could move without
+- **A rebuild costs the grant, on purpose, unless you made a certificate.** Every value that
+  decides what the daemon may read or write is an input to the bundle's own bytes, so changing
+  any of them changes the cdhash, and an ad-hoc signed app is its cdhash to macOS, which
+  re-prompts for Documents access on the next launch. That is the design working — the alternative is a boundary a rewritable plist could move without
   a rebuild — but a user meets it as friction: retargeting `CLAUDE_BOARD_REF_ROOTS`, or
   editing anything under `src/`, costs a fresh TCC prompt.
 - **Whoever can write the clone owns the *next* install, not the running daemon.**
   `install.sh` builds the launcher and its payload from the clone, so a poisoned clone
-  followed by a reinstall lands inside the signature. It cannot do so silently — the
-  poisoned bundle carries a different cdhash than the one already granted, so the
-  reinstall re-prompts, and an attacker who cannot click through that prompt gets nothing.
-  Treat the clone directory and the LaunchAgents plist as inside the trust boundary.
+  followed by a reinstall lands inside the signature. Ad-hoc signed, it cannot do so
+  silently: the poisoned bundle carries a different cdhash than the one already granted, so
+  the reinstall re-prompts, and an attacker who cannot click through that prompt gets
+  nothing. **With the certificate it can**: the poisoned bundle is the same app to macOS and
+  nothing re-prompts (next section). Treat the clone directory and the LaunchAgents plist as
+  inside the trust boundary.
 - **A plugin install has a checkout where the clone would be, same boundary.** Installing
   through the Claude Code plugin route (README, "Installing as a Claude Code plugin")
   copies `bin/`, `src/`, `skills/` and the two scripts out of the plugin cache into
   `~/Library/Application Support/claude-board-checkout` and installs from there — the
   cache itself is versioned and swept on update, so nothing durable points into it. The
   checkout is the clone's stand-in everywhere the two paragraphs above say "clone":
-  whoever can write it owns the next install, under the same re-prompt. It is refreshed
+  whoever can write it owns the next install, re-prompted or not as there. It is refreshed
   by `/claude-board:install`, never by the daemon; plugin updates change nothing until
   that runs. Everything the plugin itself registers is inert delivery — no MCP server,
   no hooks, one user-invoked install skill.
+
+#### A certificate that keeps the grant
+
+Optional, and yours to make ([INSTALL.md](INSTALL.md), ADR 188). With a certificate named
+`claude-board-sign` in the keychain, `install.sh` signs the bundle with it instead of ad-hoc.
+
+- **What it changes.** macOS ties a grant to the app's designated requirement. Ad-hoc, that is
+  the cdhash, so all changed code is a new app. With the certificate it is the bundle
+  identifier plus the certificate, the same for every build, so an update keeps its access to
+  Documents and the other folders, and the browsers it may control.
+- **What it risks.** The re-prompt was also the alarm. A program running as you that can use the
+  certificate, or that changes the clone before your next install, can put its own code in the app
+  and keep the app's access, and nothing asks. After **Always Allow** any such program can use it
+  through `codesign` with no prompt; choosing **Allow** instead asks for the password at each
+  signing.
+- **What holds.** The key cannot be exported from the keychain, so it signs on this Mac alone.
+  macOS does not trust the certificate, and need not: it vouches for nothing but sameness.
+- **When it cannot sign.** The install stops before the installed app, its plist or its job is
+  touched, rather than falling back to an ad-hoc signature or bare node, either of which loses
+  the grant. The same where the keychain cannot be read, or holds two of the name.
+
+Deleting the certificate and reinstalling brings the ad-hoc signature and its re-prompt back.
 
 #### Where a reference can reach
 
@@ -755,9 +780,9 @@ reader deciding whether to install should price it.
 **The payload is signed at install time and unverified at launch.** `bin/launcher.c`
 `execve`s node against `Contents/Resources/bin/daemon.mjs` and checks nothing about it
 first; `codesign --verify` runs only when a human re-runs `install.sh`. Those Resources
-files are writable by you, and TCC matches the *main executable's* cdhash alone — so
-editing one leaves the cdhash unchanged, triggers no re-prompt, and the edited code runs
-under the grant the original earned. The signature is a build-time record, not a runtime
+files are writable by you, and TCC matches the *main executable's* signature alone (its cdhash,
+or the certificate that made it) — so editing one leaves that unchanged, triggers no
+re-prompt, and the edited code runs under the grant the original earned. The signature is a build-time record, not a runtime
 gate. A payload digest compiled into the launcher and checked before `execve` would close
 this; it is **not implemented, and not planned** — the risk is accepted as it stands.
 Do not read it as a fix in progress.
