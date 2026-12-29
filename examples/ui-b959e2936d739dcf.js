@@ -8157,7 +8157,7 @@
   // "Two ways out, plus a wall clock": beside Send the
   // board carries Discuss in chat, which returns the blocked ask() call
   // immediately with whatever is filled in right now and a status telling the
-  // agent to stop posting boards. Both buttons post the SAME body to the SAME
+  // agent to talk in chat before the next round. Both buttons post the SAME body to the SAME
   // route, differing only in 'action' (PROTOCOL.md "HTTP surface":
   // POST /api/board/:id/submit { action: 'send'|'discuss', answers, comments }),
   // so Discuss can never collect less than Send would: partial answers are the
