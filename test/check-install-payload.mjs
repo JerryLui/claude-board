@@ -83,11 +83,12 @@ case " $* " in *' -v '*) echo '     0 valid identities found' ;; *) printf '%s\\
 `;
 // codesign: a certificate's hash is logged and signed ad-hoc in its place, since no key
 // stands behind it. STUB_CODESIGN_MODE makes that signing, and nothing else, fail or hang.
-// Asked for the requirement of an app last signed so, it answers as measured on macOS 27.2.
+// The hash is also left inside the app, before the seal, so it moves with that app: asked for
+// the requirement of one that has it, this answers as measured on macOS 27.2.
 const STUB_CODESIGN = `#!/bin/sh
-last="$(cat "$STUB_CODESIGN_LOG.last" 2>/dev/null)"
-if [ "$1 $2" = '-d -r-' ] && [ -n "$last" ] && [ "$last" != - ]; then
-  echo "designated => identifier \\"io.github.jerrylui.claude-board\\" and certificate leaf = H\\"$last\\""
+mark=Contents/Resources/signed-with
+if [ "$1 $2" = '-d -r-' ] && [ -f "$3/$mark" ]; then
+  echo "designated => identifier \\"io.github.jerrylui.claude-board\\" and certificate leaf = H\\"$(cat "$3/$mark")\\""
   exit 0
 fi
 if [ "$1 $2" = '--force --sign' ] && [ "$3" != - ]; then
@@ -96,11 +97,10 @@ if [ "$1 $2" = '--force --sign' ] && [ "$3" != - ]; then
     hang) exec sleep 60 ;;
   esac
   printf '%s %s %s %s %s\\n' "$1" "$2" "$3" "$4" "$5" >> "$STUB_CODESIGN_LOG"
-  printf '%s' "$3" > "$STUB_CODESIGN_LOG.last"
+  printf '%s' "$3" > "$6/$mark"
   shift 3
   exec codesign --force --sign - "$@"
 fi
-if [ "$1 $2" = '--force --sign' ]; then printf '%s' - > "$STUB_CODESIGN_LOG.last"; fi
 exec codesign "$@"
 `;
 const claudeStub = writeStub(binDir, 'claude-stub.mjs', STUB_CLAUDE);
