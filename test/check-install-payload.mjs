@@ -477,17 +477,28 @@ async function main() {
     assert.deepEqual(signings(), [SIGNED_AS, SIGNED_AS]);
   });
 
-  // Everything a stopped install must leave alone: the app, its plist, the stamp, and what
-  // launchd was asked to do.
+  // Everything a stopped install must leave alone: the app, its plist, the stamp, what
+  // launchd was asked to do, the choices the next install carries forward, and the plugin
+  // checkout the clients may still be registered at. null is a file that is not there.
+  const configDir = path.join(fakeHome, '.config', 'claude-board');
+  const pluginCheckout = path.join(workDir, 'plugin-checkout');
   const installedState = () => {
     const files = readdirSync(appPath, { recursive: true, withFileTypes: true })
       .filter(e => e.isFile()).map(e => path.join(e.parentPath, e.name)).sort();
     return [
       ...files,
       path.join(fakeHome, 'Library', 'LaunchAgents', 'claude-board.plist'),
-      path.join(fakeHome, '.config', 'claude-board', 'launcher.stamp'),
+      ...['launcher.stamp', 'port', 'ref_roots', 'board_home', 'checkout'].map(f => path.join(configDir, f)),
+      path.join(pluginCheckout, '.claude-board-checkout'),
       launchctlLog,
-    ].map(f => [f, readFileSync(f, 'base64')]);
+    ].map(f => [f, existsSync(f) ? readFileSync(f, 'base64') : null]);
+  };
+  writeStub(pluginCheckout, '.claude-board-checkout', '');
+  writeFileSync(path.join(configDir, 'checkout'), pluginCheckout);
+  const newChoices = {
+    CLAUDE_BOARD_PORT: String(await freePort()),
+    CLAUDE_BOARD_REF_ROOTS: path.join(workDir, 'other-roots'),
+    CLAUDE_BOARD_HOME: path.join(workDir, 'other-store'),
   };
   editClone('a payload the installs below cannot sign');
   for (const [what, extra, cause] of [
@@ -497,9 +508,9 @@ async function main() {
     ['the keychain cannot be read', { STUB_SECURITY_LIST: undefined }, /could not look for the certificate[^\n]*\n\s+security: the keychain could not be read/],
     ['two certificates carry the name', { STUB_SECURITY_LIST: identities(untrusted(CERT), untrusted(OTHER_CERT)) }, /more than one certificate named claude-board-sign/],
   ]) {
-    await check(`when ${what}, the install stops with the cause and leaves the app, its plist and its job as they were`, async () => {
+    await check(`when ${what}, the install stops with the cause and leaves the app, its plist, its job, the saved choices and the plugin checkout as they were`, async () => {
       const before = installedState();
-      const r = install(extra);
+      const r = install({ ...newChoices, ...extra });
       assert.equal(r.status, 1, `stdout:\n${r.stdout}\nstderr:\n${r.stderr}`);
       assert.match(r.stderr, cause);
       assert.deepEqual(installedState(), before);
