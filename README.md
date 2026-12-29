@@ -168,9 +168,14 @@ Refusing is a real option: everything works except references into those three f
 which render as `cannot read <path>: EPERM`. Reversible either way under
 **System Settings → Privacy & Security → Files and Folders**.
 
+An update that changes the launcher makes it a new app to macOS, which asks again. A
+certificate of your own keeps it the same app ([INSTALL.md](INSTALL.md), "A certificate, so
+an update keeps its access"): the first signing with it asks for the Mac's password (choose
+**Always Allow**) and one last Allow for Documents. Later updates should then ask nothing,
+which no real update has shown yet.
+
 Every install asks the daemon to open a file under `~/Documents` after its health check,
-because a rebuilt launcher is new code to macOS and can lose the grant while the board
-answers health. Refused, the install still registers the board but fails (`✗ health`,
+because a rebuilt launcher can lose the grant while the board answers health. Refused, the install still registers the board but fails (`✗ health`,
 exit 1) with the steps that grant it again:
 
 ```sh

@@ -2896,12 +2896,22 @@ Traps that have bitten once. A second bite moves the entry up into the section i
   file, fast-forward, pop, keep both sides of any overlap, and check every added line survived.
   First bite 2026-11-16.
 - **An install after a merge needs a person at the screen, and the session must say so first.**
-  Any change to the bundle's bytes re-signs it and costs the Documents grant (see "Where the clone
+  Without the certificate `claude-board-sign`, any change to the bundle's bytes re-signs it as a new
+  app and costs the Documents grant (see "Where the clone
   lives silently sets the installer's health budget"); `install.sh` waits two minutes for the click,
   then exits 1 with the daemon blocked and the board down for every session. After #15 nobody was
   told and it stayed down about twenty minutes. Before `./install.sh`: tell the person macOS will
   ask to allow claude-board access to Documents, and run it only once they are there. First bite
   2026-11-16.
+  macOS asks for each kind of folder at its first read, Documents and then removable volumes, and the
+  board answers nobody until someone clicks: on 2026-12-29 the first read on an external disk came at
+  12:31, two hours after the install of 10:20, and the board was down until 12:51. So while the person
+  is still there, have the board read one file on the external disk too.
+  With the certificate (`INSTALL.md`, ADR 188) the first signing needs the person as well: the Mac's
+  password and Always Allow within two minutes, else the install stops and the board runs on as it was,
+  then those folder clicks one last time. Later installs should need nobody, but only the next real
+  update shows it: until one has, have the person there. `security find-identity -p codesigning`
+  says whether this Mac has the certificate.
 
 - **A headless copy of the installed Chrome takes the front from the reader's own.** macOS registers
   `/Applications/Google Chrome.app --headless=new` as "Google Chrome", windowless and in front, so
