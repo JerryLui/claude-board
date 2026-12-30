@@ -175,8 +175,11 @@ async function detour(key) {
   await send(done, 2);
   const older = (await round(key, 'Shed: an older question', [PICK])).boardId;
   const main = (await round(key, 'Shed: asked past', [PICK])).boardId;
-  await round(key, 'Shed: a note', [note('Read me')], main);
-  await round(key, 'Shed: two questions', [PICK, { ...PICK, prompt: 'And then?' }], main);
+  // Posted, the next round would amend the question still open.
+  const board = readBoard(main, home);
+  addRound(board, { title: 'Shed: a note', blocks: [note('Read me')] });
+  addRound(board, { title: 'Shed: two questions', blocks: [PICK, { ...PICK, prompt: 'And then?' }] });
+  writeBoard(board, home);
   return { done, older, main };
 }
 
@@ -916,6 +919,7 @@ async function main() {
 
   await check('a round left with a pick is gone back to though its session closed it, one left with none is not', async () => {
     for (const [key, picks, want] of [['SHUTPICK', true, toQuestion('#round:2')], ['SHUTBARE', false, NO_WAY_BACK]]) {
+      await post(`/api/mission/${key}`, { title: 'A shed shut', state: 'working' });
       const id = (await round(key, 'Shed: first', [PICK])).boardId;
       await send(id, 1);
       await round(key, 'Shed: second', [PICK], id);
