@@ -85,6 +85,7 @@ async function seedPictures(origin, secret) {
   ]);
   await post(`/api/board/${board}/submit`, { action: 'send', round: 1, answers: [], comments: [] });
   await round('Shelf: a last word', [{ kind: 'markdown', text: 'Built. '.repeat(900) }], board);
+  await round('Shelf: which door', [ask(['Left', 'Right'])]);
   return { board, other: await round('Shelf: elsewhere', [{ kind: 'markdown', text: 'Here.' }]) };
 }
 
@@ -174,7 +175,7 @@ const ROUNDS = `(function () {
   function lum(c) { var v = c.map(function (x) { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; }
   function ratio(el) { var bg = under(el), fg = over(bg, getComputedStyle(el).color), a = lum(fg), b = lum(bg); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); }
   var buttons = all('button.rounds-open'), button = buttons[0], list = document.querySelector('.rounds-list'), open = shown(list), at = open && box(list);
-  var others = all('.board-head h1, .board-head .meta, .board-head .head-round, .board-head button, .board-head .round-meta, a.rounds-back').filter(function (el) { return el !== button; }), back = all('a.rounds-back')[0];
+  var others = all('.board-head h1, .board-head .back-to-index, .board-head .meta, .board-head .head-round, .board-head button, .board-head .round-meta, a.rounds-back').filter(function (el) { return el !== button; }), back = all('a.rounds-back')[0];
   return {
     scrollW: document.documentElement.scrollWidth, clientW: document.documentElement.clientWidth, innerH: innerHeight,
     shell: box(document.querySelector('.board-shell')), head: box(document.querySelector('.board-head')), title: box(document.querySelector('.board-head h1')),
@@ -641,8 +642,10 @@ async function main() {
             await arrive(main, 2);
             assert.deepEqual(await stands(), left, 'and from another board');
             await tab.evalPage(`(function () { var send = document.getElementById('send-btn'); send.click(); if (send.classList.contains('warn')) send.click(); })()`);
-            await tab.until(`location.pathname !== '/b/${main}' || document.querySelector('.round-current').getAttribute('data-round') !== '2'`, 'the page moving on');
-            assert.equal(await tab.evalPage('location.pathname'), '/');
+            // A read that meets the load itself is asked again.
+            const where = () => tab.evalPage(`document.readyState === 'complete' && location.pathname + ' ' + ((document.querySelector('.round-current') || document.body).getAttribute('data-round') || '')`).catch(() => null);
+            const moved = await waitFor(async () => { const now = await where(); return now && now !== `/b/${main} 2` && now; }, { timeoutMs: 8000, what: 'the page moving on' });
+            assert.equal(moved, '/ ');
             note(`round 2 on "${left.step}" twice, then Flow`);
           } finally { await tab.close(); }
         });
@@ -682,8 +685,9 @@ async function main() {
           try {
             const m = await tab.evalPage(ROUNDS);
             await keep(tab, `rounds-awaited-${width}`);
-            note(`button ${Math.round(m.button.x)}..${Math.round(m.button.r)}, back to ${Math.round(m.back.r)}, title ${Math.round(m.title.w)}px, ${m.controls.length} controls`);
-            assert.deepEqual([m.buttons, m.says, m.back.says, m.crossed, m.outside], [1, 'Earlier rounds · 1', 'Open question', [], []]);
+            note(`button ${Math.round(m.button.x)}..${Math.round(m.button.r)}, back ${Math.round(m.back.x)}..${Math.round(m.back.r)}, title ${Math.round(m.title.w)}px, ${m.controls.length} controls`);
+            assert.deepEqual([m.buttons, m.says, m.back.says, m.crossed, m.outside], [1, 'Earlier rounds · 1', width < 720 ? '' : 'Open question', [], []]);
+            assert.equal(m.back.name, 'Back to the open question');
             assert.ok(m.scrollW <= m.clientW && m.title.w >= 80, `a title of ${m.title.w}px`);
           } finally { await tab.close(); }
         });
