@@ -49,6 +49,14 @@ round that waits stands on its own in amber. It shrinks to icons, and on a narro
 drawer. A board of no Mission lists its own rounds. _Avoid_: sidebar, menu, table of contents, pager
 (what it replaced).
 
+**List of rounds**: every round of one Mission over all its boards, newest first, each with its day
+and what was picked on it, opened by the button Earlier rounds in a round's header. _Avoid_: history,
+timeline, outline (the list at the left, by what each page is).
+
+**Way back**: the yellow button in a round's header to the round that waits: the one this tab last
+left that is still owed, else the owed one that has waited longest. A return, so a Send after it goes
+where it would have gone without the detour. _Avoid_: back (the browser's), next question.
+
 **Show**: a Named round one step at a time over the whole screen, for someone beside the reader,
 leaving out what is between the person and the agent. _Avoid_: present, slideshow, full size.
 

@@ -9,7 +9,9 @@
 // paint, and a page opened from disk moves between its rounds. The button of the list of rounds
 // (src/rounds-list.mjs) stands in the header, over nothing, on every kind of round; the list it
 // opens is whole inside the window and over the header, scrolls inside itself, and a press on a
-// line goes there, in this tab or a new one. Layout and a real press are
+// line goes there, in this tab or a new one. The yellow button beside it, back to the round that
+// waits, stands in the same row, on a phone 44px tall, and a detour over rounds of this board and
+// another ends on the question left, its pick there. Layout and a real press are
 // what the DOM stand-in has none of (QUIRKS.md "The DOM stand-in's ceilings"):
 // test/check-outline.mjs holds what it lists and how it answers.
 //
@@ -83,6 +85,7 @@ async function seedPictures(origin, secret) {
   ]);
   await post(`/api/board/${board}/submit`, { action: 'send', round: 1, answers: [], comments: [] });
   await round('Shelf: a last word', [{ kind: 'markdown', text: 'Built. '.repeat(900) }], board);
+  await round('Shelf: which door', [ask(['Left', 'Right'])]);
   return { board, other: await round('Shelf: elsewhere', [{ kind: 'markdown', text: 'Here.' }]) };
 }
 
@@ -172,17 +175,18 @@ const ROUNDS = `(function () {
   function lum(c) { var v = c.map(function (x) { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; }
   function ratio(el) { var bg = under(el), fg = over(bg, getComputedStyle(el).color), a = lum(fg), b = lum(bg); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); }
   var buttons = all('button.rounds-open'), button = buttons[0], list = document.querySelector('.rounds-list'), open = shown(list), at = open && box(list);
-  var others = all('.board-head h1, .board-head .meta, .board-head .head-round, .board-head button, .board-head .round-meta').filter(function (el) { return el !== button; });
+  var others = all('.board-head h1, .board-head .back-to-index, .board-head .meta, .board-head .head-round, .board-head button, .board-head .round-meta, a.rounds-back').filter(function (el) { return el !== button; }), back = all('a.rounds-back')[0];
   return {
     scrollW: document.documentElement.scrollWidth, clientW: document.documentElement.clientWidth, innerH: innerHeight,
     shell: box(document.querySelector('.board-shell')), head: box(document.querySelector('.board-head')), title: box(document.querySelector('.board-head h1')),
     sends: all('.send-bar').map(function (el) { var b = box(el); b.b -= parseFloat(getComputedStyle(el).paddingBottom); return b; }), buttons: buttons.length, button: button && box(button), says: button && button.textContent,
-    crossed: !button ? [] : others.filter(function (el) { var a = /BUTTON/.test(el.tagName) ? box(el) : words(el), b = box(button); return a.x < b.r - 0.5 && a.r > b.x + 0.5 && a.y < b.b - 0.5 && a.b > b.y + 0.5; }).map(function (el) { return el.className || el.tagName; }),
+    crossed: [button, back].filter(Boolean).flatMap(function (own) { return others.concat(button || []).filter(function (el) { if (el === own) return false; var a = /^(BUTTON|A)$/.test(el.tagName) ? box(el) : words(el), b = box(own); return a.x < b.r - 0.5 && a.r > b.x + 0.5 && a.y < b.b - 0.5 && a.b > b.y + 0.5; }).map(function (el) { return el.className || el.tagName; }); }),
+    back: back ? { x: box(back).x, y: box(back).y, r: box(back).r, b: box(back).b, h: box(back).h, says: back.innerText.trim(), name: back.getAttribute('aria-label') } : null, backs: all('a.rounds-back').length,
     outside: others.map(function (el) { return [el.className || el.tagName, box(el)]; }).filter(function (o) { return o[1].r > document.documentElement.clientWidth + 0.5 || o[1].x < -0.5; }).map(function (o) { return o[0]; }),
     list: at, listSideways: open && list.scrollWidth > list.clientWidth, listScrolls: open && list.scrollHeight > list.clientHeight,
     // Every corner of the list, and its middle, is the list's own to press.
     cut: open ? [[at.x + 16, at.y + 6], [at.r - 16, at.y + 6], [at.x + 16, at.b - 6], [at.r - 16, at.b - 6], [(at.x + at.r) / 2, (at.y + at.b) / 2]].filter(function (p) { var el = document.elementFromPoint(p[0], p[1]); return !el || !el.closest('.rounds-list'); }) : [],
-    low: buttons.concat(all('.rounds-list .rounds-title, .rounds-list .rounds-said, .rounds-list .rounds-number, .rounds-list .rounds-day')).filter(function (el) { return ratio(el) < 4.5; }).map(function (el) { return el.textContent.trim() + ' ' + ratio(el).toFixed(2); }),
+    low: buttons.concat(all('a.rounds-back, .rounds-list .rounds-title, .rounds-list .rounds-said, .rounds-list .rounds-number, .rounds-list .rounds-day')).filter(function (el) { return ratio(el) < 4.5; }).map(function (el) { return el.textContent.trim() + ' ' + ratio(el).toFixed(2); }),
     lines: all('a.rounds-line').length, short: all('a.rounds-line').filter(function (el) { return box(el).h < 44; }).length,
     focus: document.activeElement.className,
     pill: (function () { var head = document.querySelector('.board-head'), b = box(head), cs = getComputedStyle(head, '::before'); return { x: b.x + parseFloat(cs.left), r: b.r - parseFloat(cs.right) }; })(),
@@ -536,6 +540,21 @@ async function main() {
                 else if (kind === 'full') assert.ok(rest.button.y >= rest.head.y && rest.button.b <= rest.head.b);
                 else assert.ok(rest.button.y >= rest.title.b - 1 && rest.button.b <= rest.head.b, 'under the title, in the header');
               }
+              // The round that asks is the one that waits.
+              if (inMenu || kind === 'asks') assert.equal(rest.back, null);
+              else {
+                note(`back ${Math.round(rest.back.x)}..${Math.round(rest.back.r)} "${rest.back.says}"; title ${Math.round(rest.title.w)}px`);
+                const short = phone || (kind === 'full' && view.width < 1200);
+                assert.deepEqual([rest.backs, rest.back.says, rest.back.name], [1, short ? 'Open question' : 'Back to the open question', 'Back to the open question']);
+                assert.ok(Math.abs(rest.back.y + rest.back.b - rest.button.y - rest.button.b) <= 2 && rest.back.x >= rest.button.r && rest.back.r <= rest.clientW, 'beside it, whole');
+                if (phone) assert.ok(rest.back.h >= 44, `${rest.back.h}px tall`);
+              }
+              if (inMenu) {
+                const items = await tab.evalPage(`(document.querySelector('button.corner-more-btn').click(), [].filter.call(document.querySelectorAll('.corner-menu .corner-item'), function (el) { return el.getClientRects().length; }).map(function (el) { return [el.textContent.trim(), Math.round(el.getBoundingClientRect().height)]; }))`);
+                await seen('-menu');
+                assert.deepEqual([items[1][0], items[1][1] >= 44], ['Back to the open question', true]);
+                await tab.evalPage(`document.querySelector('button.corner-more-btn').click()`);
+              }
               await openIt();
               const m = await seen('-open');
               note(`list ${Math.round(m.list.x)}..${Math.round(m.list.r)} by ${Math.round(m.list.y)}..${Math.round(m.list.b)}, ${m.lines} lines`);
@@ -581,6 +600,57 @@ async function main() {
         }
       }
 
+      for (const view of VIEWS.filter(v => [390, 1288].includes(v.width))) {
+        await row(`at ${view.width} ${view.theme} one pick made and not sent, an earlier round read, then two of another board: the yellow button is back on the same question with the pick there, each time, and Send goes to Flow, where the tab came from`, async note => {
+          const mission = `BACK${view.width}${view.theme.toUpperCase()}`;
+          const post = (route, body) => postJson(`${origin}${route}`, body, daemon.secret);
+          await post(`/api/mission/${mission}`, { title: 'A shelf with a detour', state: 'working' });
+          const round = async (title, blocks, boardId) => (await post('/api/board', { title, blocks, mission, ...(boardId ? { boardId } : { fresh: true }) })).boardId;
+          const other = await round('Shelf: which wall', [ask(['North', 'South'])]);
+          await sendRound(other, 1);
+          await round('Shelf: which wood', [ask(['Oak', 'Pine'])], other);
+          await sendRound(other, 2);
+          const main = await round('Shelf: how deep', [ask(['Two', 'Four'])]);
+          await sendRound(main, 1);
+          await round('Shelf: where it stands and who lifts it', [{ kind: 'markdown', text: 'Two calls. '.repeat(60) }, ask(['One', 'Two']), ask(['Left', 'Right'])], main);
+          const tab = await open(`${origin}/`, view);
+          try {
+            const at = sel => tab.evalPage(`(function () { var r = [].find.call(document.querySelectorAll(${JSON.stringify(sel)}), function (el) { return el.checkVisibility({ checkVisibilityCSS: true }); }).getBoundingClientRect(); return { x: r.left + Math.min(60, r.width / 2), y: r.top + r.height / 2 }; })()`);
+            const pressAt = async sel => clickAt(tab, await at(sel));
+            const arrive = async (board, n) => {
+              await tab.until(`document.readyState === 'complete' && location.pathname === '/b/${board}' && document.querySelector('.round-current').getAttribute('data-round') === '${n}'`, `round ${n} of ${board}`);
+              await tab.quiet();
+            };
+            const stands = () => tab.evalPage(`(function () { var on = document.querySelector('.round-current .is-asked'); return { step: document.querySelector('.ask-step[aria-current]').textContent, picked: [].map.call(on.querySelectorAll('.choice-single.selected'), function (el) { return el.textContent.trim(); }), back: [].filter.call(document.querySelectorAll('a.rounds-back'), function (a) { return a.getClientRects().length; }).length }; })()`);
+            const line = async (board, n) => { await pressAt('button.rounds-open'); await pressAt(`.rounds-list a[data-board="${board}"][data-round="${n}"]`); await arrive(board, n); };
+            await tab.evalPage(`location.href = '/b/${main}'`);
+            await arrive(main, 2);
+            await pressAt('.ask-step[data-ask-step="2"]');
+            await pressAt('.round-current .is-asked .choice-single');
+            const left = await stands();
+            assert.deepEqual([left.step, left.picked, left.back], ['2Left', ['Left'], 0], 'setup: the pick made on the second question');
+            await line(main, 1);
+            await keep(tab, `back-${view.width}-${view.theme}`);
+            await pressAt('a.rounds-back');
+            await arrive(main, 2);
+            await keep(tab, `back-${view.width}-${view.theme}-returned`);
+            assert.deepEqual(await stands(), left);
+            await line(other, 1);
+            await line(other, 2);
+            await keep(tab, `back-${view.width}-${view.theme}-other-board`);
+            await pressAt('a.rounds-back');
+            await arrive(main, 2);
+            assert.deepEqual(await stands(), left, 'and from another board');
+            await tab.evalPage(`(function () { var send = document.getElementById('send-btn'); send.click(); if (send.classList.contains('warn')) send.click(); })()`);
+            // A read that meets the load itself is asked again.
+            const where = () => tab.evalPage(`document.readyState === 'complete' && location.pathname + ' ' + ((document.querySelector('.round-current') || document.body).getAttribute('data-round') || '')`).catch(() => null);
+            const moved = await waitFor(async () => { const now = await where(); return now && now !== `/b/${main} 2` && now; }, { timeoutMs: 8000, what: 'the page moving on' });
+            assert.equal(moved, '/ ');
+            note(`round 2 on "${left.step}" twice, then Flow`);
+          } finally { await tab.close(); }
+        });
+      }
+
       for (const view of [{ width: 1288, height: 700, theme: 'light' }, { width: 390, height: 844, theme: 'dark' }]) {
         await row(`at ${view.width} a list longer than the window scrolls inside itself, opened with the round on screen in sight, and keeps the reader's place as a round comes in on top; Tab out of it closes it`, async note => {
           const tab = await open(`${origin}/b/${words}`, view);
@@ -615,8 +685,9 @@ async function main() {
           try {
             const m = await tab.evalPage(ROUNDS);
             await keep(tab, `rounds-awaited-${width}`);
-            note(`button ${Math.round(m.button.x)}..${Math.round(m.button.r)}, title ${Math.round(m.title.w)}px, ${m.controls.length} controls`);
-            assert.deepEqual([m.buttons, m.says, m.crossed, m.outside], [1, 'Earlier rounds · 1', [], []]);
+            note(`button ${Math.round(m.button.x)}..${Math.round(m.button.r)}, back ${Math.round(m.back.x)}..${Math.round(m.back.r)}, title ${Math.round(m.title.w)}px, ${m.controls.length} controls`);
+            assert.deepEqual([m.buttons, m.says, m.back.says, m.crossed, m.outside], [1, 'Earlier rounds · 1', width < 720 ? '' : 'Open question', [], []]);
+            assert.equal(m.back.name, 'Back to the open question');
             assert.ok(m.scrollW <= m.clientW && m.title.w >= 80, `a title of ${m.title.w}px`);
           } finally { await tab.close(); }
         });

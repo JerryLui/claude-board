@@ -2774,7 +2774,8 @@ body.readonly .outline-home { display: none; }
 }
 
 /* --- the list of rounds (src/rounds-list.mjs): a button in the header, and what it opens, over
-   everything of the page. The button is drawn in three places and one shows: under the title;
+   everything of the page; beside it the yellow button back to the round that waits. The two are
+   drawn in three places and one shows: under the title;
    on a full-page round among the controls, which stay in the pill; on a phone in a row of its
    own under the header, which scrolls away, and there on a full-page round in the ⋯ menu alone,
    whose item presses the one among the hidden controls. --- */
@@ -2785,8 +2786,26 @@ body.readonly .outline-home { display: none; }
 .rounds-open::after { content: "\\25BE"; content: "\\25BE" / ""; margin-left: 6px; font-size: 13px; line-height: 1; }
 .rounds-open:hover { border-color: var(--muted); }
 .rounds-open:focus-visible { outline-offset: -2px; border-radius: var(--r-pill); }
-.rounds-row, .rounds-open[hidden], body:not(.has-rounds) .rounds-bar,
-body.page-board .head-under .rounds-bar, body:not(.page-board) .board-head-actions :is(.rounds-bar, .rounds-open) { display: none; }
+.rounds-back { display: inline-flex; flex: none; align-items: center; min-height: 28px; padding: 0 13px; font-size: 13px; font-weight: 600; line-height: 1.2;
+  white-space: nowrap; text-decoration: none; background: var(--ask); border-radius: var(--r-pill); transition: filter var(--dur) var(--ease); }
+.rounds-back, .rounds-back:hover { color: var(--ask-ink); }
+.rounds-back:hover { filter: brightness(1.06); }
+.rounds-back:focus-visible { border-radius: var(--r-pill); }
+.rounds-back svg, .rounds-back-short { display: none; }
+/* its short words where the whole ones have no room */
+@media (max-width: 719.98px) { .rounds-back-whole { display: none; } .rounds-back-short { display: inline; } }
+@media (max-width: 1199.98px) { .board-head-actions .rounds-back-whole { display: none; } .board-head-actions .rounds-back-short { display: inline; } }
+@media (min-width: 720px) and (max-width: 1199.98px) {
+  .board-head-actions .rounds-bar:has(.rounds-back:not([hidden])) .rounds-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+/* its arrow alone, and the Outline button its icon, where the controls would take the title's room */
+@media (min-width: 561px) and (max-width: 719.98px) {
+  .board-head-actions .rounds-back { padding: 0 7px; }
+  .board-head-actions .rounds-back svg { display: block; width: 14px; height: 14px; }
+  .board-head-actions .rounds-back-short, body.page-board .board-head-actions:has(.rounds-back:not([hidden])) .outline-open-word { display: none; }
+}
+.rounds-row, :is(.rounds-open, .rounds-back)[hidden], body:not(.has-rounds) .rounds-bar,
+body.page-board .head-under .rounds-bar, body:not(.page-board) .board-head-actions :is(.rounds-bar, .rounds-open, .rounds-back) { display: none; }
 .rounds-list { position: fixed; z-index: 35; box-sizing: border-box; width: 600px; max-width: calc(var(--doc-w, 100vw) - var(--outline-w) - 20px); padding: 8px;
   overflow-y: auto; overscroll-behavior: contain; background: var(--panel); border: 1px solid var(--hairline-2); border-radius: var(--r-lg); box-shadow: var(--shadow-2); }
 .rounds-list[hidden] { display: none; }
@@ -3208,7 +3227,7 @@ body[data-round-page] .corner-more, body[data-round-page] .corner-round { displa
 @media (max-width: 560px) {
   .head-under .rounds-bar { display: none; }
   body.has-rounds:not(.page-board) .rounds-row { display: flex; margin-bottom: var(--space-3); }
-  .rounds-row .rounds-open { min-height: 44px; padding: 0 15px; font-size: 14.5px; }
+  .rounds-row :is(.rounds-open, .rounds-back) { min-height: 44px; padding: 0 15px; font-size: 14.5px; }
   .rounds-line { padding-inline: 9px; }
   :root { --head-clear: 64px; }
   :root:has(> body.home-page) { --head-clear: 100px; }

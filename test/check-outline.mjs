@@ -2,7 +2,7 @@
 // each once, in groups that open and close; what waits on the PM in amber; the parts of the
 // page being read; and its reading again when any of those boards changes. Beside it, the list
 // of rounds (src/rounds-list.mjs): the same rounds newest first, each with what was answered,
-// and the button that opens it.
+// the button that opens it, and the yellow one back to the round that waits (src/left-round.mjs).
 // The boards are posted to a real daemon on a temporary store, and the page is its real markup
 // and script over test/dom-stand-in.mjs. Where it stands and how it looks at four widths is
 // test/browser-check-outline.mjs's.
@@ -12,14 +12,17 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { startServer } from '../src/server.mjs';
 import { createBoard, addRound, abandonOpenRounds, applySubmit } from '../src/board.mjs';
+import { CAME_FROM_KEY, cameFromScript } from '../src/came-from.mjs';
+import { roundToReturnTo } from '../src/left-round.mjs';
 import { oneAtATime } from '../src/one-at-a-time.mjs';
 import { makeOutline, OUTLINE_GROUPS_KEY, OUTLINE_KEY, outlineBootScript } from '../src/outline.mjs';
 import { renderBoardPage, renderRoundSection, groupCommentsByBlock } from '../src/render.mjs';
 import { boardVersionOf } from '../src/browser-stream.mjs';
 import { SECRET_HEADER } from '../src/secret.mjs';
 import { readBoard, writeBoard } from '../src/store.mjs';
-import { parseHTML, StandInEvent } from './dom-stand-in.mjs';
+import { parseHTML, StandInEvent, StandInLocalStorage } from './dom-stand-in.mjs';
 import { rowsLanding } from './fixtures/kit-pages.mjs';
+import { sentAnswer, withSendClock } from './send-clock.mjs';
 import { check, connectStream, flush, openSseClient, pageHarness, postBoard, rawRequest, runMain, secretHome, waitFor, writeHeaders } from './support.mjs';
 
 const { home, secret: SECRET } = secretHome('claude-board-outline-');
@@ -110,6 +113,75 @@ const answers = async route => {
   const { children } = parseHTML(`<main>${await get(route)}</main>`).querySelector('main');
   return Object.fromEntries([...children].map(el => [el.className, el]));
 };
+
+/** The yellow button in each place of the header: its whole and its short words and where it
+ * leads, null while hidden. */
+const backs = document => document.querySelectorAll('a.rounds-back').map(a => {
+  if (a.hasAttribute('hidden')) return null;
+  assert.deepEqual([a.getAttribute('aria-label'), a.getAttribute('title')], Array(2).fill(a.querySelector('.rounds-back-whole').textContent));
+  return `${a.querySelector('.rounds-back-whole').textContent} | ${a.querySelector('.rounds-back-short').textContent} | ${a.getAttribute('href')}`;
+});
+const NO_WAY_BACK = [null, null, null];
+const toQuestion = href => Array(3).fill(`Back to the open question | Open question | ${href}`);
+
+/** One tab of a browser: `open(address)` loads a page of the daemon in it, leaving the one it
+ * showed; `press()` follows the yellow button; `sent()` sends the round on screen and answers
+ * the address the page goes to, or `#<round>` where it stays. */
+function browserTab() {
+  const session = new StandInLocalStorage();
+  const storage = new StandInLocalStorage();
+  const tab = { document: null, location: null, session };
+  tab.open = async address => {
+    if (tab.document) tab.document.defaultView.dispatchEvent(new StandInEvent('pagehide'));
+    const [pathname, hash = ''] = address.split(/(?=#)/);
+    tab.location = { protocol: 'http:', pathname, search: '', hash };
+    if (!pathname.startsWith('/b/')) {
+      tab.document = loadBoard('<p></p>', { session, location: tab.location, script: cameFromScript });
+      return;
+    }
+    tab.document = loadBoard(await get(pathname), { session, storage, location: tab.location });
+    tab.document.defaultView.dispatchEvent(new StandInEvent('load'));
+  };
+  tab.press = async () => {
+    const [button] = tab.document.querySelectorAll('a.rounds-back');
+    assert.equal(button.hasAttribute('hidden'), false, 'setup: there is a way back');
+    if (follow(button) === 'this tab') await tab.open(button.getAttribute('href'));
+  };
+  tab.sent = async () => {
+    const { document, location } = tab;
+    const id = location.pathname.slice('/b/'.length);
+    const n = Number(onScreen(document));
+    await withSendClock(({ method }) => (method === 'POST' ? sentAnswer(readBoard(id, home), n) : { ok: false, status: 500 }), async clock => {
+      const button = document.getElementById('send-btn');
+      click(button);
+      if (button.classList.contains('warn')) click(button);
+      await flush();
+      assert.equal(clock.posts.filter(p => p.url.endsWith('/submit')).length, 1, 'setup: it went out');
+      clock.elapse(1100);
+      await flush();
+    });
+    return location.href ?? `#${onScreen(document)}`;
+  };
+  return tab;
+}
+
+/** Three boards of one mission: `older` with a question that waits, the oldest that does; `main`
+ * with a question asked past, a note and two questions that wait; `done` with two answered. */
+async function detour(key) {
+  await post(`/api/mission/${key}`, { title: 'A shed with a detour', state: 'working' });
+  const done = (await round(key, 'Shed: long ago', [PICK])).boardId;
+  await send(done, 1);
+  await round(key, 'Shed: ago', [PICK], done);
+  await send(done, 2);
+  const older = (await round(key, 'Shed: an older question', [PICK])).boardId;
+  const main = (await round(key, 'Shed: asked past', [PICK])).boardId;
+  // Posted, the next round would amend the question still open.
+  const board = readBoard(main, home);
+  addRound(board, { title: 'Shed: a note', blocks: [note('Read me')] });
+  addRound(board, { title: 'Shed: two questions', blocks: [PICK, { ...PICK, prompt: 'And then?' }] });
+  writeBoard(board, home);
+  return { done, older, main };
+}
 
 /** A stand-in for the browser's storage, over `kept`. */
 const storage = (kept = {}) => ({
@@ -716,6 +788,7 @@ async function main() {
     click(button);
     assert.equal(listOpen(disk), true);
     assert.deepEqual([follow(lineTo(disk, b, 1)), onScreen(disk), listOpen(disk)], ['nothing', '1', false], 'its button and its lines work');
+    assert.deepEqual(backs(disk), NO_WAY_BACK, 'and the question it left open calls nobody back');
   });
 
   await check('every board of a mission has a button that says how many other rounds the mission holds, in each place of its header; a lone round, the front page, Flow and Boards show none (ablation: count this board\'s rounds alone)', async () => {
@@ -781,6 +854,152 @@ async function main() {
       assert.deepEqual(all(), Array(3).fill(tab));
       click(document.querySelector('button.rounds-open'));
       assert.deepEqual([follow(lineTo(document, own, 1)), onScreen(document)], ['nothing', '1']);
+    }
+  });
+
+  await check('the round to go back to is the last one left that is still owed, else the owed one that has waited longest; one left with something unsent counts closed or asked past, never sent; on it there is none (ablation: always the one that has waited longest)', () => {
+    const [OLD, NEW, CLOSED, SENT, PAST] = [['x', 1], ['y', 2], ['y', 1], ['x', 2], ['z', 1]];
+    const facts = [[NEW, { owed: true, order: 4 }], [OLD, { owed: true, order: 1 }], [CLOSED, { order: 0 }], [SENT, { sent: true, order: 2 }], [PAST, { order: 3 }]];
+    const rounds = facts.map(([[board, n], is]) => ({ board, n, owed: false, sent: false, ...is }));
+    const left = (...views) => views.map(([[board, n], unsent = false]) => ({ board, n, unsent }));
+    for (const [what, views, on, want] of [
+      ['none left', [], SENT, OLD],
+      ['none left, on the newest', [], NEW, OLD],
+      ['none left, on it', [], OLD, null],
+      ['the newer one left last', [[SENT], [NEW], [OLD]], PAST, NEW],
+      ['on the one left last', [[SENT], [NEW]], NEW, null],
+      ['a closed one with a pick', [[CLOSED, true], [NEW]], SENT, CLOSED],
+      ['a closed one with nothing', [[CLOSED], [NEW]], SENT, NEW],
+      ['one asked past with a pick', [[PAST, true]], SENT, PAST],
+      ['a sent one, what it held gone out', [[SENT, true]], PAST, OLD],
+      ['one of no board of the work', [[['w', 1], true]], SENT, OLD],
+    ]) {
+      const to = roundToReturnTo(rounds, left(...views), { board: on[0], n: on[1] });
+      assert.deepEqual(to && [to.board, to.n], want, what);
+    }
+    assert.equal(roundToReturnTo(rounds.filter(r => !r.owed), [], { board: 'x', n: 2 }), null, 'nothing owed');
+  });
+
+  await check('a yellow button beside the list\'s leads back, from a round asked past or answered, on this board in place and from another by its address, to the round left, which has none itself; a round no page of the tab has shown yet leads to the one that has waited longest', async () => {
+    const { done, older, main } = await detour('YELLOW');
+    const tab = browserTab();
+    await tab.open(`/b/${done}`);
+    assert.deepEqual(backs(tab.document), toQuestion(`/b/${older}#round:1`));
+    await tab.open(`/b/${main}#round:1`);
+    assert.deepEqual([onScreen(tab.document), backs(tab.document)], ['1', toQuestion(`/b/${older}#round:1`)], 'the newest, painted before the address was read, was never left');
+    click(entry(tab.document, 3));
+    assert.deepEqual(backs(tab.document), toQuestion(`/b/${older}#round:1`));
+    await tab.open(`/b/${main}#round:3`);
+    assert.deepEqual(backs(tab.document), toQuestion(`/b/${older}#round:1`), 'a reload leaves nothing');
+    for (const n of [2, 1]) {
+      click(entry(tab.document, n));
+      assert.deepEqual(backs(tab.document), toQuestion('#round:3'), `round ${n}`);
+    }
+    await tab.press();
+    assert.deepEqual([onScreen(tab.document), backs(tab.document)], ['3', NO_WAY_BACK]);
+    await tab.open(`/b/${done}#round:1`);
+    assert.deepEqual(backs(tab.document), toQuestion(`/b/${main}#round:3`));
+    await tab.open('/');
+    await tab.open(`/b/${main}`);
+    assert.deepEqual(backs(tab.document), NO_WAY_BACK, 'on it again by another way');
+  });
+
+  await check('it goes to a page that asks nothing in those words, and with Cmd is the browser\'s own', async () => {
+    await post('/api/mission/PAGE', { title: 'A shed drawn', state: 'working' });
+    const id = (await round('PAGE', 'Shed: which', [PICK])).boardId;
+    await send(id, 1);
+    await postBoard(port, SECRET, { title: 'Shed: drawn', mission: 'PAGE', boardId: id, wait: true, blocks: [{ kind: 'html', html: '<p>A shed</p>' }] });
+    const tab = browserTab();
+    await tab.open(`/b/${id}#round:1`);
+    assert.deepEqual(backs(tab.document), Array(3).fill('Back to the page that waits | Page that waits | #round:2'));
+    assert.deepEqual([follow(tab.document.querySelector('a.rounds-back'), { metaKey: true }), onScreen(tab.document)], ['this tab', '1']);
+    await tab.press();
+    assert.equal(onScreen(tab.document), '2');
+  });
+
+  await check('a round left with a pick is gone back to though its session closed it, one left with none is not', async () => {
+    for (const [key, picks, want] of [['SHUTPICK', true, toQuestion('#round:2')], ['SHUTBARE', false, NO_WAY_BACK]]) {
+      await post(`/api/mission/${key}`, { title: 'A shed shut', state: 'working' });
+      const id = (await round(key, 'Shed: first', [PICK])).boardId;
+      await send(id, 1);
+      await round(key, 'Shed: second', [PICK], id);
+      const { document, es } = loadBoardWithEventSource(await get(`/b/${id}`));
+      if (picks) answerSingle(document.querySelector('.round-current .question-block'), 'One');
+      click(entry(document, 1));
+      assert.deepEqual(backs(document), toQuestion('#round:2'), `setup: ${key} is owed`);
+      const board = readBoard(id, home);
+      abandonOpenRounds(board);
+      writeBoard(board, home);
+      await reading(async () => {
+        es.dispatch('missions', JSON.stringify({ key }));
+        await waitFor(() => secondLine(lineTo(document, id, 2)).startsWith('Closed'), { what: 'the closed round in the list' });
+      });
+      assert.deepEqual(backs(document), want, key);
+    }
+  });
+
+  await check('it follows a round answered elsewhere, on another board of the mission by a push and after a lost connection by a catch-up', async () => {
+    const { done, older, main } = await detour('FOLLOW');
+    const { document, es } = loadBoardWithEventSource(await get(`/b/${done}`));
+    assert.deepEqual(backs(document), toQuestion(`/b/${older}#round:1`));
+    await send(older, 1);
+    await reading(async () => {
+      es.dispatch('missions', JSON.stringify({ key: 'FOLLOW' }));
+      await waitFor(() => backs(document)[0]?.endsWith(`/b/${main}#round:3`), { what: 'the next one that waits' });
+    });
+    await send(main, 3);
+    const parser = globalThis.DOMParser;
+    globalThis.DOMParser = class { parseFromString(text) { return parseHTML(text); } };
+    try {
+      await reading(async () => {
+        connectStream(es, 'another version');
+        await waitFor(() => backs(document)[0] === null, { what: 'the button gone' });
+      });
+    } finally { globalThis.DOMParser = parser; }
+    assert.deepEqual(backs(document), NO_WAY_BACK);
+  });
+
+  await check('after a detour over rounds of this board and another the button opens the question it was left on with its pick, and Send goes where it would have gone without the detour (ablation: count the way back as a step on)', async () => {
+    const { done, older, main } = await detour('SENDS');
+    const asked = document => document.querySelector('.round-current .is-asked');
+    const flipTo = n => tab => click(entry(tab.document, n));
+    const load = address => tab => tab.open(address);
+    for (const [what, first, over, want] of [
+      ['from Flow, over two rounds here and two elsewhere', [load('/'), load(`/b/${main}`)], [flipTo(1), flipTo(2), load(`/b/${done}#round:1`), flipTo(2)], '/'],
+      ['from Boards, over one round here', [load('/boards'), load(`/b/${main}`)], [flipTo(1)], '/boards'],
+      ['from Flow, over Flow and another board', [load('/'), load(`/b/${main}`)], [load('/boards'), load(`/b/${done}`)], '/'],
+      ['from another round of its board', [load('/'), load(`/b/${main}#round:2`), flipTo(3)], [flipTo(1), load(`/b/${done}`)], '#2'],
+    ]) {
+      const tab = browserTab();
+      for (const step of first) await step(tab);
+      click(tab.document.querySelector('.round-current .is-asked .ask-move[data-ask-move="1"]'));
+      answerSingle(asked(tab.document), 'Two');
+      const left = asked(tab.document).getAttribute('data-block-id');
+      for (const step of over) await step(tab);
+      await tab.press();
+      const step = tab.document.querySelector('.ask-steps .ask-step[aria-current]').textContent;
+      assert.deepEqual([tab.location.pathname, onScreen(tab.document), asked(tab.document).getAttribute('data-block-id'), step], [`/b/${main}`, '3', left, '2Two'], what);
+      assert.equal(await tab.sent(), want, what);
+    }
+    const tab = browserTab();
+    for (const address of ['/track/SENDS/front', `/b/${done}#round:1`]) await tab.open(address);
+    click(entry(tab.document, 2));
+    await tab.press();
+    assert.deepEqual([tab.location.pathname, onScreen(tab.document)], [`/b/${older}`, '1'], 'a round the tab never showed');
+    assert.equal(await tab.sent(), '/track/SENDS/front');
+  });
+
+  await check('while this tab alone holds something unsent, the way back to another board opens in a new tab, and this one keeps where it came from and what it left', async () => {
+    const { older, main } = await detour('ALONE');
+    const html = await get(`/b/${main}`);
+    for (const [kept, opens] of [[undefined, '_blank noopener'], [storage(), 'this tab']]) {
+      const session = new StandInLocalStorage();
+      const document = loadBoard(html, { session, storage: kept, location: { protocol: 'http:' } });
+      answerSingle(document.querySelector('.round-current .is-asked'), 'One');
+      const [button] = document.querySelectorAll('a.rounds-back');
+      assert.deepEqual([backs(document)[0].endsWith(`/b/${older}#round:1`), follow(button), onScreen(document)], [true, opens, '3']);
+      document.defaultView.dispatchEvent(new StandInEvent('pagehide'));
+      assert.equal(JSON.parse(session.getItem(CAME_FROM_KEY)).at, kept ? `/b/${older}#round:1` : `/b/${main}#round:3`);
     }
   });
 

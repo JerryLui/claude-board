@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **See what you answered earlier, and get back to the question you left (ADR 189)**: a button in a round's
+  header, `Earlier rounds`, opens a list of every round of the work, over all its boards, newest first, each
+  with its day and what you picked. Beside it, on any round but the one that waits on you, a yellow button
+  leads back to the question you were on, with what you had picked and written there; Send then goes where it
+  would have gone. While a tab alone holds something you have not sent, a round of another board opens in a
+  new tab.
 - **Arrows on Flow take the short way (ADR 190)**: an arrow leaves and enters a stop on the side that
   faces the other one, and is one straight line where no stop and no line of words stands between, up and
   down alike. Before, every arrow went over the top of both stops.
