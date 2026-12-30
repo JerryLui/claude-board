@@ -887,15 +887,15 @@ window behind the name above the stops. Everywhere else a vertical at a stop's o
 stops and captions of the lines between, since every line shares one grid. So it runs at right angles with
 6px rounded corners: across only in the channel kept clear above each line's stops, up or down only in a
 lane, the middle of a gap between two columns, the lane nearest its target that no caption on its way
-covers. A stop with words under it is reached at its top. A lane, a channel and a side of a stop hold five
-places 4px apart: arrows of one source share a place, one trunk that forks, and runs of two sources never
-share one. A straight arrow keeps the centre of the stop's side, and any other there stands beside it, its
-own source's too. A full lane sends the run to the next lane; a full channel or side, having no other, puts
-a sixth source's run on its least-loaded place. A free text several steps wait on is a dashed line of its
-own under the last mission, from the first column to the furthest arrow that rises from it, each into its
-stop from below. Under a narrow window the names stand above the stops and the arrows are drawn a second
-time for that grid. Rejected: curves and diagonals, which cross stops at any density, and routing measured
-in the browser, which the server's first paint cannot do.
+covers. A stop with words under it is reached at its top. The words are taken to end where the widest
+usual letters would, never past the map's edge, and are cut there. A lane, a channel and a side of a stop
+hold five places 4px apart: arrows of one source share a place, one trunk that forks, and runs of two
+sources never share one. A straight arrow keeps the centre of the stop's side, and any other there stands
+beside it, its own source's too. A full lane sends the run to the next lane; a full channel or side,
+having no other, puts a sixth source's run on its least-loaded place. A free text several steps wait on is
+a dashed line of its own under the last mission, from the first column to the furthest arrow that rises
+from it, each into its stop from below. Under a narrow window the names stand above the stops and the
+arrows are drawn a second time for that grid.
 
 **Why Boards is a view of its own.** Boards are read on a different errand, finding a past page, and
 under a list that grows with the work they drift out of reach.
