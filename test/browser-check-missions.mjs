@@ -12,7 +12,7 @@
 // readings differ by colour alone; the home bar on the same
 // pixels on `/` and `/boards`; Flow's cards two abreast, one on a phone, each
 // button inside its card and clear of the words; its lines, their arrows ending on their
-// stops' tops and touching no other stop, drawn for the layout on screen alone; its folds; a
+// stops' facing sides and touching no other stop, drawn for the layout on screen alone; its folds; a
 // 1480px column from 1600px, the lines scrolling in their own box on a phone with the names
 // held; every word on it at 4.5:1; one pitch for every bar
 // (56px, 34px rows); a linked
@@ -633,7 +633,10 @@ const FLOW_EXPR = `(function () { ${PAGE_KIT}
     return { wait: l.getAttribute('data-wait'), a: at(l, l.x1.baseVal.value, l.y1.baseVal.value), b: at(l, l.x2.baseVal.value, l.y2.baseVal.value) };
   });
   var name = map.querySelector('.flow-name'), nameAt = name.getBoundingClientRect().left;
-  var boxes = all('.track-stop, .track-done, .track-later, .flow-after', map).map(function (el) { return { name: named(el), r: rect(el) }; });
+  var boxes = all('.track-stop, .track-done, .track-later, .flow-after', map).map(function (el) {
+    var r = rect(el), words = el.classList.contains('flow-after');
+    return { name: named(el), r: r, words: words, room: words ? r.x + parseFloat(el.style.maxWidth) : null };
+  });
   var out = { faults: faults, head: head(), viewW: document.documentElement.clientWidth, column: rect(document.querySelector('section#flow')),
     cards: all('li.flow-ask').map(function (c) {
       return { entry: c.getAttribute('data-entry'), key: c.getAttribute('data-key'), title: c.querySelector('h3').textContent, box: rect(c),
@@ -671,9 +674,19 @@ function pitchFaults(p, step) {
   return { wrong, perRow, rows: rows.length };
 }
 
-/** An arrow end `end` lands on the stop `stop` (its centre and height): on its top edge,
- * straight above its centre, within 2px. */
-const onStop = (end, stop) => !!stop && Math.abs(end.x - stop.x) <= 2 && Math.abs(stop.y - stop.h / 2 - end.y) <= 2;
+/** An arrow end `end` lands on the stop `stop` (its centre and height), whose arrow's other end
+ * is at height `otherY`: on its round edge within 2px, at most 8px beside its centre, below it
+ * when the other end is below and no words of `boxes` have their room under it, else above. */
+function onStop(end, stop, otherY, boxes) {
+  if (!stop) return false;
+  const words = boxes.some(b => b.words && stop.x > b.r.x - 8 && stop.x < b.room + 8 && b.r.y > stop.y && b.r.y < stop.y + 34);
+  const [dx, dy] = [end.x - stop.x, end.y - stop.y];
+  return Math.abs(Math.hypot(dx, dy) - stop.h / 2) <= 2 && Math.abs(dx) <= 10 && (dy > 0) === (otherY > stop.y && !words);
+}
+
+/** Whether point `q` is inside box `b`, 1px in: the words' box, or a stop's round one. */
+const within = (q, b) => (b.words ? q.x > b.r.x + 1 && q.x < b.r.r - 1 && q.y > b.r.y + 1 && q.y < b.r.b - 1
+  : Math.hypot(Math.max(Math.abs(q.x - (b.r.x + b.r.r) / 2) - ((b.r.r - b.r.x) - (b.r.b - b.r.y)) / 2, 0), q.y - (b.r.y + b.r.b) / 2) < (b.r.b - b.r.y) / 2 - 1);
 
 async function trackViews() {
   const daemon = await startScratchDaemon('cb-track');
@@ -743,7 +756,7 @@ async function trackViews() {
             ...c.foot.filter(b => !inside(b, c.box)).map(() => `${c.title}: a mark outside`)]), []);
         });
 
-        await row(`Flow, ${at}: a line's name, stops and page links share no room; the arrows are drawn for this layout alone, each end on its stop's top edge, or its fold's, a shared wait's on its line, within 2px, and none through another stop or a caption`, note => {
+        await row(`Flow, ${at}: a line's name, stops and page links share no room; the arrows are drawn for this layout alone, each end on the side of its stop, or its fold, that faces the other, at the top where words stand under it, a shared wait's on its line, within 2px, and none through another stop or a caption`, note => {
           const f = v.flow;
           const apart = (a, b) => a.r <= b.x + 0.5 || b.r <= a.x + 0.5 || a.b <= b.y + 0.5 || b.b <= a.y + 0.5;
           assert.deepEqual(f.lines.filter(l => !apart(l.nameBox, l.stops) || !apart(l.nameBox, l.pages) || !apart(l.stops, l.pages)).map(l => l.key), []);
@@ -753,12 +766,12 @@ async function trackViews() {
           const wrong = [];
           for (const a of f.arrows) {
             note(`${a.from || a.wait} to ${a.to}: ${px(a.start.x)},${px(a.start.y)} to ${px(a.end.x)},${px(a.end.y)}`);
-            if (!onStop(a.end, a.toStop)) wrong.push(`${a.to}: ends at ${px(a.end.x)},${px(a.end.y)}`);
-            if (a.from && !onStop(a.start, a.fromStop)) wrong.push(`${a.from}: starts at ${px(a.start.x)},${px(a.start.y)}`);
+            if (!onStop(a.end, a.toStop, a.start.y, f.boxes)) wrong.push(`${a.to}: ends at ${px(a.end.x)},${px(a.end.y)}`);
+            if (a.from && !onStop(a.start, a.fromStop, a.end.y, f.boxes)) wrong.push(`${a.from}: starts at ${px(a.start.x)},${px(a.start.y)}`);
             const line = a.wait && f.waitLines.find(l => l.wait === a.wait);
             if (a.wait && !(line && Math.abs(a.start.y - line.a.y) <= 2 && a.start.x >= line.a.x - 2 && a.start.x <= line.b.x + 2 && Math.abs(line.a.x - f.firstColumn) <= 1)) wrong.push(`${a.to}: starts off its wait's line`);
             for (const b of f.boxes) {
-              const hit = a.points.find(q => q.x > b.r.x + 1 && q.x < b.r.r - 1 && q.y > b.r.y + 1 && q.y < b.r.b - 1);
+              const hit = a.points.find(q => within(q, b));
               if (hit) wrong.push(`${a.to} at ${px(hit.x)},${px(hit.y)}: ${b.name}`);
             }
           }
