@@ -3,7 +3,8 @@
 // going where it always went, the Outline button, the board's title on one line over the
 // round's state line (its label, then its state, the deadline while it is awaited), and a ⋯ button in the top right opens a
 // menu holding Comment (where the header has it), the theme control, Download round and the board's and thread's
-// ids, by keyboard as by touch. No countdown shows anywhere else, and nothing fixed lies
+// ids, by keyboard as by touch. Under it a row that scrolls away holds the button of the
+// list of rounds, where the work has two or more. No countdown shows anywhere else, and nothing fixed lies
 // over a card save that row, the send bar and Back to top;
 // a read-only page has no home button; a link to an anchor inside a stage lands its target
 // just under the row. A full-page round pads
@@ -82,6 +83,7 @@ const TOP_EXPR = `(function () {
     homeHref: document.querySelector('a.back-to-index').getAttribute('href'),
     more: box(document.querySelector('button.corner-more-btn')),
     card: box(document.querySelector('.round-current .block')),
+    rounds: box(document.querySelector('.rounds-row button.rounds-open')),
     counting: counting, fixedTop: fixedTop,
   };
 })()`;
@@ -192,6 +194,7 @@ async function main() {
             assert.deepEqual(rest.counting, ['head-round-state'], 'the state line is the one countdown on screen');
             assert.equal(rest.homeHref, '/', 'home goes where the logo goes');
             assertCorners(rest, note, 'at rest');
+            assert.ok(rest.rounds.shown && rest.rounds.h >= 44 && rest.rounds.y >= rest.head.b && rest.rounds.b <= rest.card.y, `the button of the list of rounds stands 44px tall between the header and the first card: ${JSON.stringify(rest.rounds)}`);
             if (rest.innerW === 390) assert.ok(rest.card.y <= 130, `the first card starts within 130px of the top (at ${rest.card.y}px)`);
 
             await tab.evalPage('window.scrollTo(0, 600)');
@@ -201,6 +204,7 @@ async function main() {
             assert.equal(down.scrollY, 600, 'setup: the round scrolls');
             assert.deepEqual([down.title.y, down.title.b, down.line.b], [rest.title.y, rest.title.b, rest.line.b], 'the title and the state line stay');
             assert.deepEqual(down.counting, ['head-round-state']);
+            assert.equal(down.rounds.y, rest.rounds.y - 600, 'the button of the list of rounds goes with the page');
             assertCorners(down, note, 'scrolled');
             await keep(tab, `round-${rest.innerW}-scrolled`);
             assert.deepEqual([down.home.x, down.home.y, down.more.x, down.more.y], [rest.home.x, rest.home.y, rest.more.x, rest.more.y], 'the corner buttons stay put');
@@ -365,7 +369,7 @@ async function main() {
           const reopened = await tab.evalPage(MENU_EXPR);
           assert.equal(reopened.items[0].checked, 'true', 'Comment reads checked');
 
-          await tab.evalPage(`document.querySelector('.corner-menu [data-mirror]').focus()`);
+          await tab.evalPage(`document.querySelector('.corner-menu [data-proxy="button#theme-toggle"]').focus()`);
           await pressKey(tab, 'Enter');
           const themed = await tab.evalPage(MENU_EXPR);
           note(`theme: ${opened.theme} -> ${themed.theme}, item "${themed.items[1].name}"`);

@@ -97,6 +97,13 @@ export function roundFacts(rounds, blocks, questions, session) {
 const mergeSaid = (board, round) => round.answered && board.blocks.some(q =>
   q.round === round.n && q.action === 'merge' && q.options.length > 0 && board.answers[q.id]?.choice === q.options[0].label);
 
+/** What question `q` of `board` was answered, for a reader to word: `{ widget, status, choice,
+ * noted }`, `noted` where something was written or pasted beside the pick. */
+function answerTo(q, board) {
+  const { status, choice = null, note, images } = board.answers[q.id] ?? {};
+  return { widget: q.widget, status, choice, noted: Boolean(String(note ?? '').trim() || images) };
+}
+
 /** The `work` a landing's title names, and the `number` its brief has there, NaN without one:
  * what stands before "landing brief", else before the first colon. '' names no work. */
 function landingTitle(title) {
@@ -131,7 +138,10 @@ function numberLandings(found) {
  *
  * `rounds` is each round of each board the mission links, once, in the order they were
  * posted: `{ board, n, href, title, postedAt, sentAt, page, named, open, answered, waiting,
- * owed, awaited, asks, pictures, parts }`, `awaited` while an agent still waits on it. The rest pick from it: `go` its newest go page or null,
+ * owed, awaited, closed, discussed, asks, asked, pictures, parts }`, `awaited` while an agent
+ * still waits on it, `closed` once its session closed it unsent, `discussed` where it was sent
+ * to be talked over in chat, and `asked` each of its questions as answered (`answerTo`), in
+ * order. The rest pick from it: `go` its newest go page or null,
  * `landings` every brief of its landings, oldest first, with `landing`, `brief` and `work`
  * (`numberLandings`), so the last is the latest, `landingCount` how many landings those briefs
  * are of, `questions` the rounds that ask and are neither, and `pictures` every picture with
@@ -157,7 +167,10 @@ export function missionPages(mission, summaries) {
       waiting: r.waiting,
       owed: r.owed,
       awaited: roundIsAwaitedOpen(r),
+      closed: r.status === 'abandoned',
+      discussed: r.answered && r.action === 'discuss',
       asks: board.blocks.some(q => q.round === r.n),
+      asked: board.blocks.filter(q => q.round === r.n).map(q => answerTo(q, board)),
       pictures: r.pictures,
       parts: r.parts,
     },

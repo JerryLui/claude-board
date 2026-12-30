@@ -24,9 +24,16 @@ export const OUTLINE_BESIDE_PX = 1000;
 
 /** A round's title without the work it opens with ("Shed: two questions" reads "Two
  * questions"), since the outline stands under that work's name. */
-function shortTitle(r) {
+export function shortTitle(r) {
   const short = (r.title || '').replace(/^[^:]{1,80}:\s+(?=\S)/, '');
   return short ? short[0].toUpperCase() + short.slice(1) : `Round ${r.n}`;
+}
+
+/** Tells the day a round was posted (`dayOf`), its year against `now`, or without one against
+ * the newest of `rounds`' own, so a saved page is the same bytes whenever it is drawn. */
+export function dayTeller(rounds, now = null) {
+  const nowMs = now ?? Date.parse(rounds.at(-1)?.postedAt);
+  return r => dayOf(r.postedAt, nowMs);
 }
 
 /** What a landing's rounds are listed as, each by `entryOf`: the one landing's briefs in order,
@@ -61,9 +68,9 @@ function noted(pictures, day) {
  * single round that is no go page or landing.
  *
  * `view` is the mission's view (`missionView`), null for a board of no mission; `pages` its
- * `missionPages`; `title` the name to use without a view; `now` the time a day's year is told
- * against, the newest round's own without one, so a saved page is the same bytes whenever it is
- * drawn. Every round of `pages.rounds` is an entry exactly once. A group is `{ id, label, note, entry, to, waiting, entries, pictures }`:
+ * `missionPages`; `title` the name to use without a view; `now` as `dayTeller` takes it. Every
+ * round of `pages.rounds` is an entry exactly once. A group is
+ * `{ id, label, note, entry, to, waiting, entries, pictures }`:
  * `entry` the round its own row is, when that row is one, else `to` the round that row goes
  * to, the oldest of the group that waits or its newest; `waiting` the rounds that wait on the
  * PM, drawn on their own whether the group is open or not; `entries` the ones it folds, each
@@ -71,8 +78,7 @@ function noted(pictures, day) {
  * note }`. */
 export function outlineModel(view, pages, { title = '', now = null } = {}) {
   const { rounds, landings } = pages;
-  const nowMs = now ?? Date.parse(rounds.at(-1)?.postedAt);
-  const day = r => dayOf(r.postedAt, nowMs);
+  const day = dayTeller(rounds, now);
   const entryOf = (round, label) => ({ round, label, note: day(round) });
   if (!view && rounds.length < 2 && !rounds.some(r => r.page)) return null;
   const groups = [];
@@ -122,13 +128,13 @@ export function outlineModel(view, pages, { title = '', now = null } = {}) {
 }
 
 /** `board`'s own rounds as `missionPages` gives them, read from the board itself: the outline
- * of a saved board and of a board of no mission. */
+ * and the list of rounds of a saved board. */
 export function boardPages(board) {
   const questions = questionBlocks(board);
   const summary = {
     id: board.id,
     rounds: roundFacts(board.rounds, board.blocks, questions, board.session),
-    blocks: questions.map(q => ({ round: q.round, id: q.id, action: q.action, options: q.options || [] })),
+    blocks: questions.map(q => ({ round: q.round, id: q.id, widget: q.widget, action: q.action, options: q.options || [] })),
     answers: board.answers || {},
   };
   return missionPages({ boards: [{ id: board.id }] }, [summary]);
@@ -136,7 +142,8 @@ export function boardPages(board) {
 
 const icon = (paths, size = 16) => strokeIcon(paths, size);
 const LIST = '<path d="M9 6.5h11M9 12h11M9 17.5h11M4.6 6.5h.1M4.6 12h.1M4.6 17.5h.1"/>';
-const ICONS = {
+/** The mark of the front page and of each group. */
+export const ICONS = {
   front: icon('<path d="M4 11l8-6.5 8 6.5M6.5 9.5V19h11V9.5"/>'),
   go: pageMark('go'),
   landing: pageMark('landing'),
@@ -220,11 +227,13 @@ export const outlineBootScript = `(function () {
  *
  * - `keys`, `beside`: `{ slim, groups }`, the storage keys, and `OUTLINE_BESIDE_PX`;
  * - `kept`: the page has the browser's storage; `url`: where `refresh` reads the markup again
- *   (GET, the `outlineMarkup` or an empty body), with `oneAtATime` (src/one-at-a-time.mjs) for
+ *   (GET, the `outlineMarkup`, then a board's list of rounds, or an empty body), with `oneAtATime` (src/one-at-a-time.mjs) for
  *   it, null on a page that hands it to `take`;
  * - `board`, `go(n, picture)`: the board on screen and how it shows its round `n`, at the
  *   `picture` pressed there (`pictureKey`); neither on a page that is no board;
- * - `leaving()`: a page of another board is about to open in this tab;
+ * - `leaving(a)`: the entry `a`, of another board, was pressed and the browser is about to follow it;
+ * - `rounds(list)`: takes the list of rounds that came with the outline (src/rounds-list.mjs),
+ *   null where none did; not on a page that has no such list;
  * - `spots()`: the parts of the page on screen that can be placed now, in order,
  *   `[{ name, top, go }]`, `top` in window coordinates and `go()` bringing it under the header,
  *   what it sits in opened, or `{ name, show }` for one on a step of the page that is not on
@@ -418,6 +427,7 @@ export function makeOutline(opts) {
     drawn = text;
     var wrap = document.createElement('div');
     wrap.innerHTML = text;
+    if (opts.rounds) opts.rounds(wrap.querySelector('div.rounds-list'));
     var fresh = wrap.querySelector('nav.outline-nav');
     var old = aside.querySelector('nav.outline-nav');
     var had = document.body.classList.contains('has-outline');
@@ -494,7 +504,7 @@ export function makeOutline(opts) {
         return;
       }
       if (!opts.go || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button > 0) return;
-      if (hit.getAttribute('data-board') !== opts.board) { opts.leaving(); return; }
+      if (hit.getAttribute('data-board') !== opts.board) { opts.leaving(hit); return; }
       ev.preventDefault();
       if (drawerOpen()) draw(false);
       opts.go(Number(hit.getAttribute('data-round')), hit.getAttribute('data-picture'));

@@ -377,6 +377,27 @@ const iconMask = shape => `url("data:image/svg+xml,${encodeURIComponent(`<svg xm
 export const COPY_MASK = iconMask('<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>');
 export const COPIED_MASK = iconMask('<path d="M20 6 9 17l-5-5"/>');
 
+/** The px the outline takes beside the page, wide and shrunk ('--outline-w'), in a window of
+ * `beside` px and up: OUTLINE_BESIDE_PX, which src/outline.mjs, an importer of this file, holds. */
+const OUTLINE_W = { wide: 282, slim: 66, beside: 1000 };
+
+/** `rules`, `[selector, declarations]` pairs, where the header of a full-page round with the
+ * list's button is under `px` wide.
+ * The header has the window less what the outline takes of it. A container query on the header
+ * would read its content box, which its padding narrows as it condenses, so the controls would
+ * change form over a scrolled mock. */
+const inHeaderUnder = (px, rules) => {
+  const block = (min, max, body) => `@media (min-width: ${min}px) and (max-width: ${max - 0.02}px) {
+${rules.map(([selector, declarations]) => `  ${body} ${selector} { ${declarations} }`).join('\n')}
+}`;
+  return [
+    block(561, px, 'body.page-board.has-rounds'),
+    block(OUTLINE_W.beside, px + OUTLINE_W.slim, 'body.page-board.has-rounds.has-outline'),
+    block(OUTLINE_W.beside, px + OUTLINE_W.wide, ':root:not([data-outline="slim"]) body.page-board.has-rounds.has-outline'),
+  ].join('\n');
+};
+const VISUALLY_GONE = 'position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);';
+
 export const styles = `
 ${interFaces}
 
@@ -428,6 +449,8 @@ ${tokenBlock(':root[data-theme="light"]', LIGHT, 'light')}
 :root:has(> body:not(.home-page, .readonly, .page-board, .asks-page)) { --foot-clear: 92px; }
 /* a home view's bar may take two rows there: 110px */
 @media (min-width: 561px) and (max-width: 999.98px) { :root:has(> body.home-page) { --head-clear: 118px; } }
+/* the button of the list of rounds under the title makes the bar 92px */
+@media (min-width: 561px) { :root:has(> body.has-rounds:not(.page-board, .asks-page)) { --head-clear: 100px; } }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
@@ -508,6 +531,10 @@ body.page-board .board-head { pointer-events: none; }
 body.page-board .board-head > * { pointer-events: auto; }
 .board-head-title { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
 .board-head h1 { font-size: 20px; margin: 0; font-weight: 600; letter-spacing: -0.01em; }
+body.has-rounds .head-under { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.head-under > .meta { min-width: 0; }
+.head-under > .rounds-bar { margin-top: 4px; }
+body.has-rounds { --over-pane: 162px; }
 .board-head .meta { color: var(--muted); font-size: 11.5px; font-family: ui-monospace, "SF Mono", Menlo, monospace; margin-top: 2px; }
 /* the one way back to the thread
    index. Absent under body.readonly -- a standalone file://
@@ -2428,7 +2455,8 @@ body.page-board .readonly-banner { position: fixed; left: calc(var(--outline-w) 
    inset from both edges by a percentage of the header's OWN width -- so
    'inset-inline: calc(50% - var(--pill-half))' at p=1 is a centred band exactly
    one pill wide. The content converges on that same band through a matching
-   'padding-inline', so chrome and controls arrive together. Percentages and
+   'padding-inline', so chrome and controls arrive together; the padding's
+   percentage is of the window, which the outline takes a part of. Percentages and
    plain lengths interpolate everywhere; 'width: 100vw' to 'width: fit-content'
    does not, which is what made an animation here look impossible before.
 
@@ -2454,7 +2482,7 @@ body.page-board .board-head {
      (src/ui.mjs measurePillHalf), so the controls land with --space-3 of air
      inside the band and no more. */
   padding-inline: calc(var(--space-5) + var(--stage-p) * (var(--space-3) - var(--space-5))
-    + var(--stage-p) * (50% - var(--pill-half)));
+    + var(--stage-p) * (50% - var(--outline-w) / 2 - var(--pill-half)));
   /* 6px is not a token on purpose: the condensed pill is the one box on the
      surface whose height is set by nothing but its own contents (see the mark
      and badge rules below), and --space-2 left it 4px taller than the tallest
@@ -2543,7 +2571,7 @@ body.page-board .board-head-ident {
    which is the whole content width only once this inner gap is gone. */
 body.page-board .board-head-title { gap: calc((1 - var(--stage-p)) * var(--space-3)); }
 body.page-board .board-head h1,
-body.page-board .board-head .meta { white-space: nowrap; }
+body.page-board .board-head .meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* What sets the condensed pill's height. Nothing here is a page-board layout
    rule in the sense of the ones above -- it is the two surviving controls
@@ -2681,7 +2709,7 @@ body.has-outline .outline { display: flex; flex-direction: column; padding: 14px
 .outline-row:hover, .outline-home:hover, .outline-entry:hover, .outline-part:hover, .outline-shrink:hover { background: var(--panel-3); }
 .outline-icon { position: relative; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px;
   background: var(--panel-3); color: var(--ink-2); }
-.outline-icon .track-ic, .page-mark-icon .track-ic { width: 16px; height: 16px; stroke-width: 1.8; }
+:is(.outline-icon, .rounds-mark, .page-mark-icon) .track-ic { width: 16px; height: 16px; stroke-width: 1.8; }
 [data-group="go"] > .outline-row .outline-icon { background: var(--go); color: var(--bg); }
 [data-group="landing"] > .outline-row .outline-icon { background: var(--land); color: var(--bg); }
 .has-waiting:is([data-group="questions"], [data-group="others"]) > .outline-row .outline-icon { background: var(--ask); color: var(--ask-ink); }
@@ -2720,8 +2748,8 @@ body.has-outline .outline { display: flex; flex-direction: column; padding: 14px
 .outline button.outline-shrink:hover { color: var(--ink); }
 body.readonly .outline-home { display: none; }
 @media (min-width: 1000px) {
-  body.has-outline { --outline-w: 282px; }
-  :root[data-outline="slim"] body.has-outline { --outline-w: 66px; }
+  body.has-outline { --outline-w: ${OUTLINE_W.wide}px; }
+  :root[data-outline="slim"] body.has-outline { --outline-w: ${OUTLINE_W.slim}px; }
   body.has-outline .page-frame { display: grid; grid-template-columns: var(--outline-w) minmax(0, 1fr); }
   .page-frame > .board-shell { width: 100%; min-width: 0; }
   .outline { position: sticky; top: 0; align-self: start; box-sizing: border-box; height: 100vh; }
@@ -2756,6 +2784,68 @@ body.readonly .outline-home { display: none; }
   .outline-open:hover { border-color: var(--hairline-2); color: var(--ink); }
   .outline-open.has-waiting::after { position: absolute; top: -2px; right: -2px; }
 }
+
+/* --- the list of rounds (src/rounds-list.mjs) and the two buttons, drawn in three places of
+   which one shows; on a phone's full-page round none does, and an item of the ⋯ menu presses the
+   one among the hidden controls. --- */
+.rounds-bar { display: flex; flex: none; align-items: center; gap: var(--space-2); }
+.rounds-open { display: inline-flex; flex: none; align-items: center; min-height: 28px; padding: 0 12px; font: inherit; font-size: 13px; font-weight: 600; line-height: 1.2;
+  white-space: pre; color: var(--ink); background: var(--panel); border: 1px solid var(--hairline-2); border-radius: var(--r-pill);
+  transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease); }
+.rounds-open::after { content: "\\25BE"; content: "\\25BE" / ""; margin-left: 6px; font-size: 13px; line-height: 1; }
+.rounds-open:hover { border-color: var(--muted); }
+.rounds-open:focus-visible { outline-offset: -2px; border-radius: var(--r-pill); }
+.rounds-back { display: inline-flex; flex: none; align-items: center; min-height: 28px; padding: 0 13px; font-size: 13px; font-weight: 600; line-height: 1.2;
+  white-space: nowrap; text-decoration: none; background: var(--ask); border-radius: var(--r-pill); transition: filter var(--dur) var(--ease); }
+.rounds-back, .rounds-back:hover { color: var(--ask-ink); }
+.rounds-back:hover { filter: brightness(1.06); }
+.rounds-back:focus-visible { border-radius: var(--r-pill); }
+.rounds-back svg, .rounds-back-short { display: none; }
+@media (max-width: 719.98px) { .rounds-back-whole { display: none; } .rounds-back-short { display: inline; } }
+/* On a full-page round the controls give way to the title, by the room the header has: the yellow
+   button to its short words, the list's to its number, then the yellow one to its arrow and
+   Download round to its icon, which leaves the title what it had before the two buttons came. */
+${inHeaderUnder(1200, [['.board-head-actions .rounds-back-whole', 'display: none;'], ['.board-head-actions .rounds-back-short', 'display: inline;']])}
+${inHeaderUnder(1080, [['.board-head-actions .rounds-bar:has(.rounds-back:not([hidden])) .rounds-word', VISUALLY_GONE]])}
+${inHeaderUnder(1000, [
+  ['.board-head-actions .rounds-word', VISUALLY_GONE],
+  ['.board-head-actions .rounds-back', 'padding: 0 7px;'],
+  ['.board-head-actions .rounds-back svg', 'display: block; width: 14px; height: 14px;'],
+  ['.board-head-actions .rounds-back-short', 'display: none;'],
+  ['.head-download', 'gap: 0; padding: 7px; font-size: 0;'],
+  ['.head-download svg', 'width: 12px; height: 12px;'],
+])}
+/* the Outline button its icon */
+@media (min-width: 561px) and (max-width: 719.98px) {
+  body.page-board .board-head-actions:has(.rounds-back:not([hidden])) .outline-open-word { display: none; }
+}
+.rounds-row, :is(.rounds-open, .rounds-back)[hidden], body:not(.has-rounds) .rounds-bar,
+body.page-board .head-under .rounds-bar, body:not(.page-board) .board-head-actions :is(.rounds-bar, .rounds-open, .rounds-back) { display: none; }
+.rounds-list { position: fixed; z-index: 35; box-sizing: border-box; width: 600px; max-width: calc(var(--doc-w, 100vw) - var(--outline-w) - 20px); padding: 8px;
+  overflow-y: auto; overscroll-behavior: contain; background: var(--panel); border: 1px solid var(--hairline-2); border-radius: var(--r-lg); box-shadow: var(--shadow-2); }
+.rounds-list ol { margin: 0; padding: 0; list-style: none; }
+.rounds-line { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; column-gap: 13px; align-items: center; padding: 6px 10px; border-radius: 11px; line-height: 1.4; color: var(--ink); text-decoration: none; }
+.rounds-line:hover { color: var(--ink); background: var(--panel-2); }
+.rounds-line:focus-visible { outline-offset: -2px; border-radius: 11px; }
+.rounds-line.is-current { background: var(--panel-3); }
+.rounds-line.is-current.is-owed { background: var(--warning-soft); }
+.rounds-mark { display: grid; grid-row: 1 / 3; place-items: center; width: 30px; height: 30px; border-radius: 8px; color: var(--ink-2); background: var(--panel-3); }
+.rounds-line.is-current .rounds-mark { background: var(--panel); }
+.rounds-line .rounds-mark[data-kind="go"] { color: var(--bg); background: var(--go); }
+.rounds-line .rounds-mark[data-kind="landing"] { color: var(--bg); background: var(--land); }
+.rounds-line.is-owed .rounds-mark:is([data-kind="questions"], [data-kind="others"]) { color: var(--ask-ink); background: var(--ask); }
+.rounds-title, .rounds-said { display: flex; grid-column: 2; align-items: baseline; min-width: 0; white-space: nowrap; }
+.rounds-title { gap: 7px; font-size: 15px; font-weight: 600; }
+.rounds-name, .rounds-entries { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.rounds-number { flex: none; font-size: 12.5px; font-weight: 500; color: var(--muted); }
+.rounds-said { font-size: 14px; color: var(--muted); }
+.rounds-said:has(> .rounds-tick) { color: var(--good); }
+.is-owed .rounds-said { color: var(--warning-ink); }
+.rounds-tick { flex: none; align-self: center; height: 12px; margin-right: 5px; line-height: 0; }
+.rounds-more { flex: none; margin-left: 0.3em; }
+.rounds-here { flex: none; white-space: pre; }
+.rounds-day { grid-area: 1 / 3 / 3; font-size: 13.5px; white-space: nowrap; color: var(--muted); }
+.rounds-line.is-current .rounds-day { color: var(--ink-2); }
 
 /* A page's own mark, the blue flag of a go page and the violet merge of a landing. A named
    round draws its own; the header shows it for a round only read as one (src/render.mjs). */
@@ -3126,6 +3216,7 @@ ${fadingEdges('.front-graph')}
 .corner-menu .corner-item:hover, .corner-menu .corner-item:focus-visible { background: var(--panel-2); }
 .corner-menu .corner-item:disabled { opacity: 0.5; cursor: default; background: none; }
 .corner-menu .corner-item svg { flex: none; width: 16px; height: 16px; color: var(--ink-2); }
+.corner-menu .corner-item[data-proxy$="a.rounds-back"] svg { box-sizing: content-box; margin: -4px; padding: 4px; color: var(--ask-ink); background: var(--ask); border-radius: 50%; }
 .corner-menu .corner-item[aria-checked="true"], .corner-menu .corner-item[aria-checked="true"] svg { color: var(--accent); }
 .corner-menu .corner-item[aria-checked="true"]::after { content: "On"; margin-left: auto; font-size: 12px; font-weight: 600; }
 .corner-item-label { flex: none; }
@@ -3148,10 +3239,12 @@ body[data-round-page] .corner-more, body[data-round-page] .corner-round { displa
   .corner-menu .corner-item[data-proxy] { display: none; }
 }
 @media (max-width: 560px) {
+  .head-under .rounds-bar { display: none; }
+  body.has-rounds:not(.page-board) .rounds-row { display: flex; margin-bottom: var(--space-3); }
+  .rounds-row :is(.rounds-open, .rounds-back) { min-height: 44px; padding: 0 15px; font-size: 14.5px; }
+  .rounds-line { padding-inline: 9px; }
   :root { --head-clear: 64px; }
   :root:has(> body.home-page) { --head-clear: 100px; }
-  /* a flip lands on the page's top, its title and state line in view */
-  body:not(.home-page) .round { scroll-margin-top: 100vh; }
   body:not(.home-page) .board-head {
     display: block; min-height: calc(60px + env(safe-area-inset-top, 0px)); margin-bottom: var(--space-3);
     padding: calc(var(--space-3) + env(safe-area-inset-top, 0px)) 44px var(--space-2);
@@ -3391,7 +3484,7 @@ body.asks-page .round-asks:not(.asks-lead) > .block:not(.ask-question) { positio
   body.asks-page .round-asks > .ask-question.has-pictures { display: grid; grid-template-columns: clamp(340px, 26vw, 440px) minmax(0, 1fr); grid-template-rows: fit-content(50%) minmax(0, 1fr); align-items: stretch; gap: 8px 28px; }
   body.asks-page .round-asks > .has-pictures > .question-head { grid-area: 1 / 1; }
   body.asks-page .round-asks > .has-pictures > .ask-answer { grid-area: 2 / 1; margin-top: 0; }
-  body.asks-page .round-asks > .ask-question.has-pictures .ask-pane { grid-area: 1 / 2 / -1; grid-template-rows: auto minmax(0, 1fr); height: calc(100vh - 150px); margin: 0; }
+  body.asks-page .round-asks > .ask-question.has-pictures .ask-pane { grid-area: 1 / 2 / -1; grid-template-rows: auto minmax(0, 1fr); height: calc(100vh - var(--over-pane, 150px)); margin: 0; }
   body.asks-split .round-asks { padding-bottom: 0; }
   body.asks-split .round-asks > .ask-question.has-pictures { position: absolute; inset: 0; height: auto; }
   body.asks-split .round-asks > .ask-question.has-pictures .ask-pane { height: auto; min-height: 0; padding-bottom: 22px; }

@@ -601,7 +601,8 @@ function memoizedDir(dir, read) {
  * standing (`roundFacts`); `blocks` its question blocks alone,
  * flattened (`questionsOf`, so a block it cannot walk still leaves the board listed as
  * `readBoard` reads it), each with what an asker reads and what search reads; `answers` each
- * question's chosen values and note; `comments` each comment's text, round and time; `stamp`
+ * question's status, chosen values and note, and `images: true` where pictures came with it;
+ * `comments` each comment's text, round and time; `stamp`
  * the file's. Round state that hangs on the
  * clock is not settled here: `atRead` settles it at each read. */
 function summarize(board, stamp) {
@@ -611,7 +612,7 @@ function summarize(board, stamp) {
   const answers = {};
   for (const q of questions) {
     const a = Object.hasOwn(stored, q.id) ? stored[q.id] : null;
-    if (a && typeof a === 'object') answers[q.id] = { choice: a.choice, note: a.note };
+    if (a && typeof a === 'object') answers[q.id] = { status: a.status, choice: a.choice, note: a.note, ...(a.images?.length ? { images: true } : {}) };
   }
   return JSON.parse(JSON.stringify({
     id: board.id,

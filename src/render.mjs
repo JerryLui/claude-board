@@ -57,6 +57,7 @@ import { watchEdges } from './fading-edges.mjs';
 import { graphDrawing, graphNodeAt, graphNodeText, GRAPH_NODE, isKitPicture, kitStyle, kitClient, GRAPH_SPACING, STAGE_KEYS } from './kit.mjs';
 import { SHOW_BUTTON, SHOW_ICON } from './show.mjs';
 import { nameOfRound, PAGE_NAMES } from './round-name.mjs';
+import { ROUND_BACK_ICON, ROUNDS_ICON, roundsBar, roundsListMarkup, roundsListModel } from './rounds-list.mjs';
 import { stageHeadings, stageMarks } from './stage-marks.mjs';
 import { grammarFor, Prism } from './vendor/prism/index.mjs';
 import { MERMAID_ASSET } from './vendor/mermaid/index.mjs';
@@ -205,11 +206,12 @@ const MORE_ICON = '<svg viewBox="0 0 24 24" width="20" height="20" fill="current
 /** One item of the phone header's ⋯ menu (cornerMenu). `proxy` is a
  * tag-qualified selector of a control elsewhere on the page: the item clicks it,
  * shows only while it is displayed, and with `checkbox` mirrors its
- * aria-pressed, with `mirror` its name and glyph. `copy` copies that text and
+ * aria-pressed, with `mirror` its name and glyph, a selector there naming the part of it
+ * whose words to take. `copy` copies that text and
  * shows it beside `label`. `keepOpen` leaves the menu open after it. */
 export function cornerItem({ label, icon = '', proxy = null, checkbox = false, mirror = false, copy = null, keepOpen = false }) {
   const role = checkbox ? 'menuitemcheckbox" aria-checked="false' : 'menuitem';
-  const attrs = (proxy ? ` data-proxy="${escAttr(proxy)}"` : '') + (mirror ? ' data-mirror' : '')
+  const attrs = (proxy ? ` data-proxy="${escAttr(proxy)}"` : '') + (mirror ? ` data-mirror${mirror === true ? '' : `="${escAttr(mirror)}"`}` : '')
     + (copy != null ? ` data-copy="${escAttr(copy)}"` : '') + (keepOpen || copy != null ? ' data-keep-open' : '');
   const value = copy != null ? `<span class="corner-id-value">${escHtml(copy)}</span>` : '';
   return `<button type="button" role="${role}" class="corner-item${copy != null ? ' corner-id' : ''}"${attrs}>${icon}<span class="corner-item-label">${escHtml(label)}</span>${value ? ' ' + value : ''}</button>`;
@@ -4362,10 +4364,10 @@ const wakingScript = "if (location.protocol !== 'file:') document.documentElemen
  * pushed and archived never carries it.
  *
  * `outline` is the outline's markup (src/outline.mjs's `outlineMarkup`) as the page as served
- * carries it, over every board of the linked mission (src/server.mjs's `outlineOf`). Without
- * it the page draws the outline of its own rounds: the archived file, which holds no other
- * board and no live state. */
-export function renderBoardPage(board, { stageHtml = false, outline = null } = {}) {
+ * carries it, over every board of the linked mission (src/server.mjs's `outlineOf`), and
+ * `roundsList` its list of rounds (src/rounds-list.mjs). Without an `outline` the page draws
+ * both of its own rounds: the archived file, which holds no other board and no live state. */
+export function renderBoardPage(board, { stageHtml = false, outline = null, roundsList = '' } = {}) {
   const resolvedComments = resolveComments(board, board.comments);
   const commentsByBlock = groupCommentsByBlock(resolvedComments, board.id);
   // The page-board layout (ADR.md entries 32 and 33) is carried two ways: down
@@ -4460,7 +4462,11 @@ export function renderBoardPage(board, { stageHtml = false, outline = null } = {
   // than the old fullpage-only ternary, since `roundUncommentable` and
   // `initialRoundSent` -- unlike `pageUncommentable` -- apply to an ordinary
   // board too.
-  const initialOutline = outline ?? outlineMarkup(outlineModel(null, boardPages(board), { title: board.title }), { board: board.id, round: initialRoundInView });
+  const own = outline === null ? boardPages(board) : null;
+  const onScreen = { board: board.id, round: initialRoundInView };
+  const initialOutline = own ? outlineMarkup(outlineModel(null, own, { title: board.title }), onScreen) : outline;
+  const initialRoundsList = own ? roundsListMarkup(roundsListModel(own, { saved: true }), onScreen) : roundsList;
+  const toRounds = roundsBar(initialRoundsList);
   const asking = asksOnPages(initialRound, board.blocks);
   const firstBlock = board.blocks.find(b => b.round === initialRoundInView);
   const split = asking && firstBlock.kind === 'question' && picturesOf(firstBlock).length > 0;
@@ -4478,6 +4484,7 @@ export function renderBoardPage(board, { stageHtml = false, outline = null } = {
   </div>`;
   const bodyClasses = [
     ...(initialOutline ? ['has-outline'] : []),
+    ...(initialRoundsList ? ['has-rounds'] : []),
     ...(fullpage ? ['page-board'] : []),
     ...(initialRoundSent ? ['sent-page'] : []),
     ...(pageUncommentable ? ['page-uncommentable'] : []),
@@ -4511,12 +4518,16 @@ ${outlineShell(initialOutline)}
       <div class="board-head-ident">
         ${namedMark('go')}${namedMark('landing')}
         <h1>${escHtml(name || 'Untitled board')}</h1>
-        <div class="meta">${escHtml(board.thread)} · ${escHtml(board.id)}</div>
-        <div class="head-round">${roundLine(roundNumberLabel(initialRoundInView))}</div>
+        <div class="head-under">
+          <div class="meta">${escHtml(board.thread)} · ${escHtml(board.id)}</div>
+          <div class="head-round">${roundLine(roundNumberLabel(initialRoundInView))}</div>
+          ${toRounds}
+        </div>
       </div>
     </div>
     <div class="board-head-actions">
       ${OUTLINE_BUTTON}
+      ${toRounds}
       ${SHOW_BUTTON}
       ${commentModeToggle()}
       ${HEAD_DOWNLOAD_BUTTON}
@@ -4524,6 +4535,8 @@ ${outlineShell(initialOutline)}
       <span class="round-meta" id="round-meta" title="${escAttr(roundMeta.title)}">${escHtml(roundMeta.text)}</span>
     </div>
     ${cornerMenu([
+      cornerItem({ label: 'Earlier rounds', icon: ROUNDS_ICON, proxy: '.board-head-actions button.rounds-open', mirror: true }),
+      cornerItem({ label: 'Open question', icon: ROUND_BACK_ICON, proxy: '.board-head-actions a.rounds-back', mirror: '.rounds-back-short' }),
       cornerItem({ label: 'Show', icon: SHOW_ICON, proxy: 'button#show-open' }),
       ...commentAndThemeItems(),
       MENU_DOWNLOAD_BUTTON,
@@ -4533,6 +4546,8 @@ ${outlineShell(initialOutline)}
       cornerItem({ label: 'Thread', copy: board.thread }),
     ])}
   </header>
+  <div class="rounds-row">${toRounds}</div>
+${initialRoundsList}
 ${asking ? sendBar : ''}
   <div class="blocks" id="blocks">
     ${roundsHtml}

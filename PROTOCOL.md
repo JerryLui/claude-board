@@ -27,6 +27,8 @@ packet's `resolved`, redundant beside `lost`) is the shape of that exception.
 | `src/round-name.mjs` | `nameOfRound`: whether a round is a go page or a landing, by the name its post gave it or, without one, by what it asks and how its title ends. Pure and self-contained, so a page's script can carry it |
 | `src/mission-pages.mjs` | what each round holds by name (pictures, parts, how it stands) for the board summaries, and `missionPages`: a mission's go page, landings, pictures, questions and rounds over every board it links. Pure |
 | `src/outline.mjs` | the outline beside a board's page and a front page: `outlineModel` over a mission's view and its pages, `outlineMarkup`, and `makeOutline`, its half in the page, which follows the reader and reads it again |
+| `src/rounds-list.mjs` | the list of rounds: `roundsListModel` over the same pages the outline is drawn from, every round newest first with what was answered on it, `roundsListMarkup`, `roundsBar`, the button that opens it and the yellow one beside it, and `makeRoundsList`, its half in a board's page |
+| `src/left-round.mjs` | the rounds a tab left, in its `sessionStorage` (`keepLeft`), and which round the yellow button leads back to (`roundToReturnTo`, pure) ("A round that asks") |
 | `src/markdown.mjs` | markdown -> HTML + anchor extraction; runs in node and in the browser |
 | `src/anchor.mjs` | element-level (`dom`/`mermaid`) anchor path and hint logic, pure. `src/ui.mjs` carries a duplicate as plain functions, since the served page has no import graph at runtime |
 | `src/resolve.mjs` | content-by-reference resolution and sha snapshotting |
@@ -228,9 +230,12 @@ a landing, with a number, a short note after a comma or one in brackets behind i
 `missionPages(mission, summaries)` (`src/mission-pages.mjs`) reads every round of every board a
 mission links, each once, as `{ go, landings, landingCount, pictures, questions, rounds }`. A round there has
 `board`, `n`, `href` (`/b/<board>#round:<n>`), `title`, `postedAt`, `sentAt`, `page`, `named`,
-`asks`, `open`, `answered`, `waiting`, `owed`, `awaited`, `pictures` (`[{ name, block, at? }]`) and `parts`
+`asks`, `asked`, `open`, `answered`, `closed`, `discussed`, `waiting`, `owed`, `awaited`, `pictures` (`[{ name, block, at? }]`) and `parts`
 (`[name]`). `waiting` is a round still open that asks; `owed` one of those whose answer is owed, its
-session's newest on the board or one a hand-over reopened (`owedRounds`, `src/badge.mjs`).
+session's newest on the board or one a hand-over reopened (`owedRounds`, `src/badge.mjs`). `closed`
+is a round its session closed unsent (`abandoned`), `discussed` one sent by Discuss in chat, and
+`asked` its questions in order as answered, `[{ widget, status, choice, noted }]`, `noted` where a
+note or a pasted picture came with it.
 `go` is the newest go page; `landings` run oldest first, each with `work`, what its title names (the
 text before `landing brief`, else before the first colon), `landing`, its number in the
 mission, and `brief`, its number in that landing: a brief whose title is numbered 2 or up, or one
@@ -954,10 +959,17 @@ GET  /b/:boardId?stages=<sha>,...   the frames of the stages named alone, no pag
                                     around them: a tab's fill of its held frames
 GET  /b/:boardId?outline            the page's outline alone: every round of every board
                                     its mission links, or of the board itself, and the
-                                    mission's state off the session watcher's snapshot; an
-                                    empty body when the page draws none. A tab's re-read
-                                    on `missions` and on its board's own pushes. Reads
-                                    board summaries, never a whole board. `?track`, the
+                                    mission's state off the session watcher's snapshot; then,
+                                    where those rounds are two or more, the list of them as
+                                    its sibling: `nav.outline-nav`, `div.rounds-list`, in
+                                    that order, so a page script from before the list takes
+                                    the `nav` and leaves the rest. The page puts each in
+                                    place of its own; with no list in the answer it takes
+                                    its list off, and the button that opens it. An empty
+                                    body when the page draws neither. A tab's re-read on `missions` and on
+                                    its board's own pushes. Reads
+                                    board summaries, never a whole board: a summary keeps
+                                    each answer's status, choice and note. `?track`, the
                                     read of a page script from before it, answers nothing
 GET  /b/<asset>                     the shared script or stylesheet a page names, by
                                     content-addressed filename (ADR.md entry 70); the
@@ -2677,8 +2689,8 @@ event: missions       data: { key, now }      // the daemon-wide one, relayed as
 ```
 
 `missions` is the daemon-wide stream's ("The daemon-wide stream"), relayed so a tab on a stream of
-its own hears it as one on the shared worker does: a page re-reads its outline alone
-(`GET /b/:boardId?outline`) when `key` is its board's mission or null, and on a board of no mission
+its own hears it as one on the shared worker does: a page re-reads its outline and its
+list of rounds (`GET /b/:boardId?outline`) when `key` is its board's mission or null, and on a board of no mission
 when `key` names one, which may link it. Every write to a board publishes it with its mission's key,
 so a round posted, sent or closed on one board reaches the open pages of every board that mission
 links. A page linked to a mission reads it on a connect too, since the daemon replays none it
@@ -3677,7 +3689,7 @@ page's markup. A go page or a landing keeps its questions in its flow.
   `today`. A `compare` gives one per side. A context item is named by its `title`, else a text's
   opening heading, a file's name, or its kind; an option's picture by its label. Picking an option
   shows its picture; showing a picture picks nothing. A stage fills the pane and scrolls inside.
-- **What lands on its question**: `#question:<round>:<id>`, a picture's address, the questions left, a Send stopped by a
+- **What lands on its question**: `#question:<round>:<id>` (its round alone where the question is gone), a picture's address, the questions left, a Send stopped by a
   question unanswered or a comment never added, and Cmd+Enter. An amend, a reload in the same tab and
   a round arriving while a question waits or holds an answer keep the question on screen. On any other
   unsent round, a go page or a landing too, a round arriving takes the page only from a reader on the
@@ -3695,6 +3707,18 @@ instead, and the send bar says why, where leaving would lose what is not sent: a
 note or a picture the browser holds no copy of. A comment a Send held back is named in the send bar,
 on the round the page goes back to as well: the daemon drops a comment on a block the board no longer
 holds, so one whose screen left its strip, or whose block an amend took away, is not sent.
+
+**The yellow button** in the header leads back to the round that waits, on every kind of round but that
+one: the round this tab last left that is still `owed`, else the owed one of the work posted first. A
+round left with a pick, a note, a comment or a picture unsent counts until it is sent, closed or asked
+past or not. It reads "Back to the open question", or "Back to the page that waits" where that round asks
+nothing; "Open question" and "Page that waits" where the header is narrow, and an arrow of that name on a
+full-page round where it is narrower still. The tab's `sessionStorage`
+holds the rounds it left, the last 20 (`cb-left`, `src/left-round.mjs`); a reload leaves none. What each
+round is comes off the list of rounds, so the button follows it on every push and catch-up. The press is a
+return: the views are cut to those that had led to that round, or, to one the tab never came from, to the
+last that was no round, so its Send goes where it would have gone without the detour. The round stands on
+the step it was left on. A page opened from disk has no such button.
 
 ### Full size
 
@@ -3775,9 +3799,13 @@ and in a real browser by `test/browser-check-part-comment.mjs`.
 
 What a reviewer makes on a served board page and has not sent is kept in that browser as it is made
 (`src/drafts.mjs`), and stands there again after a reload, a closed tab or a visit to another board.
-Nothing of it reaches the daemon before Send, and no page asks before it is left. A `file://`
-archive keeps and reads none. Storage belongs to one address: the board opened over its away name
-keeps its own copy, apart from the one at `127.0.0.1`.
+Nothing of it reaches the daemon before Send, and no page asks before it is left: where a tab alone
+holds some of it, or reads a pasted picture still, a round of another board pressed in the outline, in
+the list of rounds or on the yellow button opens in a new tab. That link is an opener
+(`rel="opener"`), so the browser copies this tab's `sessionStorage` into the new one: it stands on the
+question this one left it on, and its Send goes where this one's would have. A `file://` archive
+keeps and reads none. Storage belongs to one address: the board opened over its away name keeps its
+own copy, apart from the one at `127.0.0.1`.
 
 **What is kept, one `localStorage` key per field**, `cb-draft:<board>:<round>:<kind>:<id>`, written
 when that field changes: `pick` (a choice, a list of them, a text answer or a rank order), `note` and
@@ -3849,8 +3877,8 @@ print open. A copy button needs a script, so there is none, and a graph the libr
 stays as its source.
 
 **A saved board** is its `pages/<id>.html` with the sibling files it names ("Paths"). Opened from
-disk it holds every round, under the outline of its own rounds: no other board of its mission, no
-front page, no Flow. Questions step, pictures open at full size and Show runs as on the board;
+disk it holds every round, under the outline and the list of its own rounds, none of them said there
+to wait: no other board of its mission, no front page, no Flow. Questions step, pictures open at full size and Show runs as on the board;
 nothing can be answered, and nothing is read from the daemon or any host.
 
 **A mock's own file** is what Download saves for one mock at full size (an `html` block, wherever

@@ -30,6 +30,8 @@ export function flowParts(overview, opened, acts) {
   var CURRENT_RADIUS = 17;
   var BEND = 6;
   var SLOT = 4;
+  // How far a line can stand from the middle of its lane, channel or stop: the outer of five places.
+  var ROOM = 2 * SLOT;
   var CAPTION_MIN = 5 * PITCH;
   var FOLDS = ['waiting', 'parked', 'stalled'];
   var STOPPED = { 'browser-sign-in': 'stopped at a sign-in', 'usage-limit': 'stopped at a usage limit', question: 'stopped at a question' };
@@ -121,19 +123,30 @@ export function flowParts(overview, opened, acts) {
       + '<div class="flow-stops"><span class="flow-hand">' + trackStops.kindIcon('script') + 'Started by hand</span></div></div>';
   }
 
+  // The most px a caption's `text` takes in the stylesheet's 12.5px: the widest usual letter of
+  // each kind (t, 4, W, an emoji) in Inter or the system's font.
+  function captionRoom(text) {
+    return Math.ceil(text.split('').reduce(function (sum, ch) {
+      return sum + (/[fijlrt .,:;'()]/.test(ch) ? 5.5 : /[a-z0-9-]/.test(ch) && !/[mw]/.test(ch) ? 8.5 : ch < '\u0250' ? 13 : 18);
+    }, 0));
+  }
+
   // The missions `ms`, each a line: those with steps in one box, `id` naming it, where an
   // arrow runs from a step to each step of another line that waits on it, then the rest.
   //
   // Every column of stops is a cell of CELL px, GAP px apart, so column c is centred at
   // c * PITCH + CELL / 2 across, a folded step at its fold's column, and row r's stops sit
   // `top` px down a row `row` px tall, under a clear channel `band` px high: an arrow's route
-  // follows from the grid, with nothing measured. An arrow leaves and enters a stop at its
-  // top, runs across only in a channel and up or down only in a lane, the middle of a gap
-  // between two columns, the lane nearest its target that no caption on its way covers. The
-  // names stand beside the stops, or above them where the window is narrow, so the arrows are
+  // follows from the grid and the most room a caption's words can take, with nothing measured.
+  // An arrow leaves and enters a stop on the side that faces the other one, at its top where a
+  // caption stands under it. In one column with no stop and no caption between it is one
+  // straight line. Else it runs across only in a channel and up or down only in a lane, the
+  // middle of a gap between two columns, the lane nearest its target that no caption on its way
+  // covers. The names stand beside the stops,
+  // or above them where the window is narrow, an arrow passing behind them, so the arrows are
   // drawn once for each and the stylesheet shows one. A free text two lines wait on is a row
-  // of its own, named by it, its dashed line running from the first column to the furthest
-  // lane its arrows rise in.
+  // of its own, named by it, its arrows rising from its dashed line, which runs from the
+  // first column to the furthest of them.
   function lines(ms, id) {
     var tracked = ms.filter(function (m) { return stepsOf(m).length; });
     var rest = ms.filter(function (m) { return !stepsOf(m).length; });
@@ -195,7 +208,8 @@ export function flowParts(overview, opened, acts) {
       });
       if (!said.length) return;
       var left = Math.max(0, Math.min(plans[r].colOf[first] * PITCH + CELL / 2 - RADIUS, reach - CAPTION_MIN));
-      captions[r] = { text: said.join(' · '), left: left, right: Math.max(reach, CAPTION_MIN) };
+      var words = said.join(' · ');
+      captions[r] = { text: words, left: left, right: Math.min(Math.max(reach, CAPTION_MIN), left + captionRoom(words)) };
     });
     var shared = waitOrder.map(function (key) { return waits[key]; }).filter(function (w) { return w.steps.length > 1; });
     if (captions.length) reach = Math.max(reach, CAPTION_MIN);
@@ -208,96 +222,190 @@ export function flowParts(overview, opened, acts) {
         return r * grid.row + grid.top + CELL / 2;
       }
 
-      function topOf(r, i) {
-        return { x: across(plans[r].colOf[i]), y: down(r) - (i === plans[r].currentAt && !folded(r, i) ? CURRENT_RADIUS : RADIUS) };
+      // The end of an arrow at step i of row r: under its stop when asked below, unless a
+      // caption stands there, else at its top; by is the channel it is reached from.
+      function endAt(r, i, below) {
+        var x = across(plans[r].colOf[i]);
+        var under = below && clearUnder(r, x);
+        return { r: r, x: x, side: under ? 1 : -1, by: under ? r + 1 : r, radius: i === plans[r].currentAt && !folded(r, i) ? CURRENT_RADIUS : RADIUS };
+      }
+
+      // Where an arrow off px beside the centre of end e meets its stop's round edge, or the line
+      // of a shared wait.
+      function touch(e, off) {
+        return { x: e.x + off, y: e.line || down(e.r) + e.side * Math.sqrt(e.radius * e.radius - off * off) };
       }
 
       function channel(r) {
         return r * grid.row + grid.top - grid.band / 2;
       }
 
+      function clearUnder(r, x) {
+        var c = captions[r];
+        return !c || x <= c.left - ROOM || x >= c.right + ROOM;
+      }
+
       function laneFree(x, from, to) {
-        for (var r = Math.min(from, to); r <= Math.max(from, to); r++) {
-          var c = captions[r];
-          if (c && x > c.left - 2 * SLOT && x < c.right + 2 * SLOT) return false;
+        for (var r = from; r < to; r++) if (!clearUnder(r, x)) return false;
+        return true;
+      }
+
+      function openColumn(x, high, low) {
+        for (var r = high + 1; r < low; r++) {
+          if (!clearUnder(r, x) || (plans[r] && across(plans[r].cols.length - 1) >= x)) return false;
         }
         return true;
       }
 
-      // A lane or a channel holds runs on five slots, 4px apart, inside its clear band. Runs of
-      // one source (a step, or a shared wait's line) share a slot, one trunk that forks; runs of
-      // two sources that overlap never do, until every slot is held: then a lane gives way to the
-      // next lane, and a channel, which has no other, puts the run on its least-loaded slot.
-      var SLOTS = [0, -1, 1, -2, 2];
-      var taken = {};
-      function overlaps(u, lo, hi) {
-        return u.lo <= hi + SLOT && lo <= u.hi + SLOT;
+      // The runs in each lane, in each channel and at the stops of each column, by where they
+      // are. Each gets a place there, off px from the middle: one of five, SLOT apart. A run
+      // tries the middle first, then the side it goes toward.
+      var lanes = {};
+      var channels = {};
+      var columns = {};
+
+      function run(on, at, a, b, owner, toward, straight) {
+        var u = { lo: Math.min(a, b), hi: Math.max(a, b), owner: owner, toward: toward || -1, straight: !!straight, off: 0 };
+        (on[at] || (on[at] = [])).push(u);
+        return u;
       }
 
-      function slot(key, a, b, owner, force) {
-        var lo = Math.min(a, b);
-        var hi = Math.max(a, b);
-        var list = taken[key] || (taken[key] = []);
-        var mine = list.filter(function (u) { return u.owner === owner && overlaps(u, lo, hi); }).map(function (u) { return u.s; });
-        var tries = mine.concat(SLOTS);
-        for (var n = 0; n < tries.length; n++) {
-          var s = tries[n];
-          if (!list.some(function (u) { return u.s === s && u.owner !== owner && overlaps(u, lo, hi); })) {
-            list.push({ s: s, lo: lo, hi: hi, owner: owner });
-            return s * SLOT;
-          }
-        }
-        if (!force) return null;
-        var load = SLOTS.map(function (s) { return list.filter(function (u) { return u.s === s && overlaps(u, lo, hi); }).length; });
-        var least = SLOTS[load.indexOf(Math.min.apply(null, load))];
-        list.push({ s: least, lo: lo, hi: hi, owner: owner });
-        return least * SLOT;
+      function meets(u, v) {
+        return u.lo <= v.hi + SLOT && v.lo <= u.hi + SLOT;
       }
 
-      // The x a run between rows `from` and `to` takes up or down to reach `x`, the run spanning
-      // `a` to `b`: the nearest lane that no caption on those rows covers and that has a slot
-      // free, a tie going toward `toward`; then the nearest lanes a caption covers, which masks
-      // the line; every slot of every lane held, the nearest lane's least-loaded slot.
-      function laneFor(x, toward, from, to, a, b, owner) {
+      // Runs of one source (a step, or a shared wait's line) that meet are one trunk, which
+      // forks. Trunks of two sources that meet never share a place while five or fewer do; past
+      // that a trunk takes the least-loaded one. A straight arrow is placed first and nothing
+      // joins it at a stop's centre, its own source's other arrows neither. Placed in the order
+      // they start in, a trunk meets only ones that reach its start, so a free place is found
+      // whenever there is one.
+      function settle(on) {
+        Object.keys(on).forEach(function (at) {
+          var trunks = [];
+          on[at].sort(function (p, q) {
+            return (q.straight ? 1 : 0) - (p.straight ? 1 : 0) || p.lo - q.lo;
+          }).forEach(function (u) {
+            var t = trunks.filter(function (v) { return v.owner === u.owner && v.straight === u.straight && meets(v, u); })[0];
+            if (!t) {
+              t = { lo: u.lo, hi: u.hi, owner: u.owner, straight: u.straight, toward: u.toward, runs: [] };
+              trunks.push(t);
+            }
+            t.hi = Math.max(t.hi, u.hi);
+            t.runs.push(u);
+          });
+          trunks.forEach(function (t, n) {
+            var met = trunks.slice(0, n).filter(function (v) { return meets(v, t); });
+            var own = met.filter(function (v) { return v.owner === t.owner && v.place; }).map(function (v) { return v.place; });
+            var tries = own.concat([0, t.toward, -t.toward, 2 * t.toward, -2 * t.toward]);
+            var load = tries.map(function (place) {
+              return met.reduce(function (sum, v) {
+                if (v.place !== place) return sum;
+                return v.straight && !place ? Infinity : sum + (v.owner === t.owner ? 0 : 1);
+              }, 0);
+            });
+            t.place = tries[load.indexOf(Math.min.apply(null, load))];
+            t.runs.forEach(function (u) { u.off = t.place * SLOT; });
+          });
+        });
+      }
+
+      // The lane a run takes between two channels to reach x: of those that fewer than five other
+      // sources hold there, or of all when every one is full, the nearest no caption on those
+      // rows covers, else the nearest, a tie going toward the source.
+      function laneFor(x, toward, from, to, span) {
         var ks = [];
         for (var k = 0; k < cols; k++) ks.push(k);
         ks.sort(function (p, q) {
-          var d = Math.abs(lane(p) - x) - Math.abs(lane(q) - x);
-          if (d) return d;
-          return toward === null ? lane(p) - lane(q) : Math.abs(lane(p) - toward) - Math.abs(lane(q) - toward);
+          return laneFree(lane(q), from, to) - laneFree(lane(p), from, to)
+            || Math.abs(lane(p) - x) - Math.abs(lane(q) - x) || Math.abs(lane(p) - toward) - Math.abs(lane(q) - toward) || p - q;
         });
-        var order = ks.filter(function (k) { return laneFree(lane(k), from, to); })
-          .concat(ks.filter(function (k) { return !laneFree(lane(k), from, to); }));
-        for (var j = 0; j < order.length; j++) {
-          var o = slot('lane' + lane(order[j]), a, b, owner, false);
-          if (o !== null) return lane(order[j]) + o;
+        var open = ks.filter(function (k) {
+          return (lanes[k] || []).filter(function (u) { return u.owner !== span.owner && meets(u, span); })
+            .map(function (u) { return u.owner; })
+            .filter(function (owner, i, all) { return all.indexOf(owner) === i; }).length < 5;
+        });
+        return open.length ? open[0] : ks[0];
+      }
+
+      // One arrow's way between two ends, its places still to be settled: straight, or by a
+      // lane, or with both ends on one channel by that channel alone.
+      function plot(from, to, owner) {
+        var p = { from: from, to: to, owner: owner };
+        var high = from.r < to.r ? from : to;
+        var low = high === from ? to : from;
+        if (high.side > 0 && from.x === to.x && openColumn(to.x, high.r, low.r)) {
+          p.straight = run(columns, to.x, touch(from, 0).y, touch(to, 0).y, owner, 0, true);
+        } else if (from.by !== to.by) {
+          var a = from.line || channel(from.by);
+          var b = channel(to.by);
+          var span = { lo: Math.min(a, b) - ROOM, hi: Math.max(a, b) + ROOM, owner: owner };
+          p.k = laneFor(to.x, from.x, Math.min(from.by, to.by), Math.max(from.by, to.by), span);
+          p.lane = run(lanes, p.k, span.lo, span.hi, owner);
         }
-        return lane(order[0]) + slot('lane' + lane(order[0]), a, b, owner, true);
+        return p;
+      }
+
+      function sideways(at, a, b, owner) {
+        return run(channels, at, Math.min(a, b) - ROOM, Math.max(a, b) + ROOM, owner);
+      }
+
+      // Settles the lanes, then the channels, whose runs end at them, then each stop's sides,
+      // whose runs end at those, and gives each arrow its corners. A lane's and a channel's run is
+      // taken ROOM longer at each end, what it ends at having no settled place yet.
+      function routeAll(plots) {
+        var bent = plots.filter(function (p) { return !p.straight; });
+        settle(lanes);
+        bent.forEach(function (p) {
+          p.x = p.lane ? lane(p.k) + p.lane.off : p.to.x;
+          if (!p.from.line) p.out = sideways(p.from.by, p.from.x, p.x, p.owner);
+          p.into = p.lane ? sideways(p.to.by, p.x, p.to.x, p.owner) : p.out;
+        });
+        settle(channels);
+        bent.forEach(function (p) {
+          if (p.out) {
+            p.outY = channel(p.from.by) + p.out.off;
+            p.leaves = run(columns, p.from.x, touch(p.from, 0).y, p.outY, p.owner, sign(p.x - p.from.x));
+          }
+          p.intoY = channel(p.to.by) + p.into.off;
+          p.lands = run(columns, p.to.x, touch(p.to, 0).y, p.intoY, p.owner, sign((p.lane ? p.x : p.from.x) - p.to.x));
+        });
+        settle(columns);
+        plots.forEach(function (p) {
+          if (p.straight) {
+            p.points = [touch(p.from, p.straight.off), touch(p.to, p.straight.off)];
+            return;
+          }
+          var end = touch(p.to, p.lands.off);
+          p.points = [{ x: p.x, y: p.from.line }];
+          if (p.out) {
+            var start = touch(p.from, p.leaves.off);
+            p.points = [start, { x: start.x, y: p.outY }].concat(p.lane ? [{ x: p.x, y: p.outY }] : []);
+          }
+          p.points = p.points.concat(p.lane ? [{ x: p.x, y: p.intoY }] : [], [{ x: end.x, y: p.intoY }, end]);
+        });
       }
 
       function sign(n) {
         return n > 0 ? 1 : n < 0 ? -1 : 0;
       }
 
+      function xy(x, y) {
+        return Math.round(x * 100) / 100 + ' ' + Math.round(y * 100) / 100;
+      }
+
       function path(points) {
         var p = points.filter(function (q, i) { return !i || q.x !== points[i - 1].x || q.y !== points[i - 1].y; });
-        var d = 'M' + p[0].x + ' ' + p[0].y;
+        var d = 'M' + xy(p[0].x, p[0].y);
         for (var i = 1; i < p.length - 1; i++) {
           var a = p[i - 1];
           var b = p[i];
           var c = p[i + 1];
           var r = Math.min(BEND, (Math.abs(b.x - a.x) + Math.abs(b.y - a.y)) / 2, (Math.abs(c.x - b.x) + Math.abs(c.y - b.y)) / 2);
-          d += ' L' + (b.x - sign(b.x - a.x) * r) + ' ' + (b.y - sign(b.y - a.y) * r)
-            + ' Q' + b.x + ' ' + b.y + ' ' + (b.x + sign(c.x - b.x) * r) + ' ' + (b.y + sign(c.y - b.y) * r);
+          d += ' L' + xy(b.x - sign(b.x - a.x) * r, b.y - sign(b.y - a.y) * r)
+            + ' Q' + xy(b.x, b.y) + ' ' + xy(b.x + sign(c.x - b.x) * r, b.y + sign(c.y - b.y) * r);
         }
-        return d + ' L' + p[p.length - 1].x + ' ' + p[p.length - 1].y;
-      }
-
-      // The last three legs into stop `end` of row `r`: up or down the lane run at `x` from `y`,
-      // across the channel above row `r`, then down into the stop's top.
-      function landing(x, y, r, end, owner) {
-        var cy = channel(r) + slot('channel' + r, x, end.x, owner, true);
-        return [{ x: x, y: y }, { x: x, y: cy }, { x: end.x, y: cy }, end];
+        return d + ' L' + xy(p[p.length - 1].x, p[p.length - 1].y);
       }
 
       var head = 'flow-head-' + id + '-' + layout;
@@ -307,32 +415,33 @@ export function flowParts(overview, opened, acts) {
           + '<path d="' + path(points) + '" marker-end="url(#' + head + (done ? '-done' : '') + ')"/></g>';
       }
 
+      var arrows = held.map(function (h) {
+        return plot(endAt(h.sr, h.si, h.sr < h.r), endAt(h.r, h.i, h.r < h.sr), 'step ' + tracked[h.sr].key + '/' + h.from.id);
+      });
+      var rises = shared.map(function (w, j) {
+        var r = tracked.length + j;
+        return w.steps.map(function (t) {
+          var to = endAt(t.r, t.i, true);
+          return plot({ r: r, x: to.x, by: r, line: down(r) }, to, 'wait ' + w.text);
+        });
+      });
+      routeAll(rises.reduce(function (all, some) { return all.concat(some); }, arrows));
+
       var out = '';
-      held.forEach(function (h) {
+      held.forEach(function (h, j) {
         var source = tracked[h.sr];
         var s = h.m.steps[h.i];
-        var done = h.from.reads === 'done';
-        var start = topOf(h.sr, h.si);
-        var end = topOf(h.r, h.i);
-        var owner = 'step ' + source.key + '/' + h.from.id;
-        var x = laneFor(end.x, start.x, Math.min(h.sr, h.r), Math.max(h.sr, h.r) - 1, channel(h.sr), channel(h.r), owner);
-        var cy = channel(h.sr) + slot('channel' + h.sr, start.x, x, owner, true);
-        out += arrow([start, { x: start.x, y: cy }].concat(landing(x, cy, h.r, end, owner)), done,
+        out += arrow(arrows[j].points, h.from.reads === 'done',
           titleOf(h.m) + ': ' + s.label + ' cannot start before ' + titleOf(source) + ': ' + h.from.label,
           ' data-from="' + esc(source.key + '/' + h.from.id) + '" data-to="' + esc(h.m.key + '/' + s.id) + '"');
       });
       shared.forEach(function (w, j) {
         var y = down(tracked.length + j);
-        var owner = 'wait ' + w.text;
-        var legs = w.steps.map(function (t) {
-          var end = topOf(t.r, t.i);
-          return landing(laneFor(end.x, null, t.r, tracked.length - 1, y, channel(t.r), owner), y, t.r, end, owner);
-        });
         out += '<line class="flow-wait-line" data-wait="' + esc(w.text) + '" x1="0" y1="' + y
-          + '" x2="' + (Math.max.apply(null, legs.map(function (l) { return l[0].x; })) + GAP / 2) + '" y2="' + y + '"/>';
+          + '" x2="' + (Math.max.apply(null, rises[j].map(function (p) { return p.points[0].x; })) + GAP / 2) + '" y2="' + y + '"/>';
         w.steps.forEach(function (t, k) {
           var s = t.m.steps[t.i];
-          out += arrow(legs[k], false, titleOf(t.m) + ': ' + s.label + ' waits on ' + w.text, ' data-wait="' + esc(w.text) + '" data-to="' + esc(t.m.key + '/' + s.id) + '"');
+          out += arrow(rises[j][k].points, false, titleOf(t.m) + ': ' + s.label + ' waits on ' + w.text, ' data-wait="' + esc(w.text) + '" data-to="' + esc(t.m.key + '/' + s.id) + '"');
         });
       });
       if (!out) return '';
