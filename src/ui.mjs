@@ -7166,10 +7166,13 @@ export const ui = `
     return spots;
   }
 
-  // False until the page has reached the round its address names, which it does once loaded: one
-  // it was only painted on until then was never left.
+  // False until the page has reached the round its address names, at once where it is painted on
+  // it, else once loaded: one it was only painted on until then was never left.
   var addressed = fragmentQuestion();
-  var landed = addressed ? addressed.round === currentRound : !(location && /^#(open|stranded)-round$/.test(location.hash));
+  var roundNamed = addressed ? addressed.round
+    : location && location.hash === '#open-round' ? openRoundNumber()
+    : onStrandedRound() ? oldestAwaitedRoundNumber() : null;
+  var landed = roundNamed === null || roundNamed === currentRound;
   var left = readonly ? null : (${keepLeft.toString()})(${JSON.stringify(LEFT_KEY)}, {
     board: boardId,
     at: function () { return landed ? currentRound : null; },
