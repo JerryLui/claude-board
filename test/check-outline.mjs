@@ -12,8 +12,8 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { startServer } from '../src/server.mjs';
 import { createBoard, addRound, abandonOpenRounds, applySubmit } from '../src/board.mjs';
-import { CAME_FROM_KEY, cameFromScript } from '../src/came-from.mjs';
-import { roundToReturnTo } from '../src/left-round.mjs';
+import { cameFromScript } from '../src/came-from.mjs';
+import { LEFT_KEY, roundToReturnTo } from '../src/left-round.mjs';
 import { oneAtATime } from '../src/one-at-a-time.mjs';
 import { makeOutline, OUTLINE_GROUPS_KEY, OUTLINE_KEY, outlineBootScript } from '../src/outline.mjs';
 import { renderBoardPage, renderRoundSection, groupCommentsByBlock } from '../src/render.mjs';
@@ -126,11 +126,11 @@ const toQuestion = href => Array(3).fill(`Back to the open question | Open quest
 
 /** One tab of a browser: `open(address)` loads a page of the daemon in it, leaving the one it
  * showed; `press()` follows the yellow button; `sent()` sends the round on screen and answers
- * the address the page goes to, or `#<round>` where it stays. `storage` is the
- * browser's own. */
-function browserTab(storage = new StandInLocalStorage()) {
-  const session = new StandInLocalStorage();
-  const tab = { document: null, location: null, session };
+ * the address the page goes to, or `#<round>` where it stays; `beside(link)` presses a link that
+ * opens a new tab as an opener and answers that tab, which the browser gives a copy of this one's
+ * session (test/browser-check-outline.mjs holds that it does). `storage` is the browser's own. */
+function browserTab(storage = new StandInLocalStorage(), session = new StandInLocalStorage()) {
+  const tab = { document: null, location: null };
   tab.open = async address => {
     if (tab.document) tab.document.defaultView.dispatchEvent(new StandInEvent('pagehide'));
     const [pathname, hash = ''] = address.split(/(?=#)/);
@@ -146,6 +146,14 @@ function browserTab(storage = new StandInLocalStorage()) {
     const [button] = tab.document.querySelectorAll('a.rounds-back');
     assert.equal(button.hasAttribute('hidden'), false, 'setup: there is a way back');
     if (follow(button) === 'this tab') await tab.open(button.getAttribute('href'));
+  };
+  tab.beside = async link => {
+    assert.equal(follow(link), '_blank opener');
+    const copy = new StandInLocalStorage();
+    for (const [k, v] of session.map) copy.setItem(k, v);
+    const fresh = browserTab(undefined, copy);
+    await fresh.open(link.getAttribute('href'));
+    return fresh;
   };
   tab.sent = async () => {
     const { document, location } = tab;
@@ -676,22 +684,19 @@ async function main() {
     }
     const list = (await answers(`/b/${boards.b}?outline`))['rounds-list'];
     assert.equal(list.getAttribute('data-others'), '7');
-    assert.deepEqual(linesOf(list).map(l => [l.getAttribute('href'), l.getAttribute('data-order'), l.querySelector('.rounds-mark').getAttribute('data-kind'), l.querySelector('.rounds-title').textContent, secondLine(l)]), [
-      [`/b/${boards.c}#round:2`, '7', 'questions', 'Two questions Round 2', 'Waits on you'],
-      ['#round:3', '6', 'questions', 'One more question', 'Waits on you'],
-      [`/b/${boards.c}#round:1`, '5', 'landing', 'Shed: landing brief 2', 'Not answered'],
-      ['#round:2', '4', 'landing', 'Shed: landing brief', 'No answer'],
-      ['#round:1', '3', 'others', 'A sketch', 'Asked nothing'],
-      [`/b/${boards.a}#round:3`, '2', 'go', 'Ready to build', 'No answer'],
-      [`/b/${boards.a}#round:2`, '1', 'questions', 'Which roof', 'No answer'],
-      [`/b/${boards.a}#round:1`, '0', 'questions', 'Two questions Round 1', 'No answer'],
+    assert.deepEqual(linesOf(list).map(l => [l.getAttribute('href'), l.querySelector('.rounds-mark').getAttribute('data-kind'), l.querySelector('.rounds-title').textContent, secondLine(l)]), [
+      [`/b/${boards.c}#round:2`, 'questions', 'Two questions Round 2', 'Waits on you'],
+      ['#round:3', 'questions', 'One more question', 'Waits on you'],
+      [`/b/${boards.c}#round:1`, 'landing', 'Shed: landing brief 2', 'Not answered'],
+      ['#round:2', 'landing', 'Shed: landing brief', 'No answer'],
+      ['#round:1', 'others', 'A sketch', 'Asked nothing'],
+      [`/b/${boards.a}#round:3`, 'go', 'Ready to build', 'No answer'],
+      [`/b/${boards.a}#round:2`, 'questions', 'Which roof', 'No answer'],
+      [`/b/${boards.a}#round:1`, 'questions', 'Two questions Round 1', 'No answer'],
     ]);
     const where = l => `${l.getAttribute('data-board')} ${l.getAttribute('data-round')}`;
-    const having = attr => linesOf(list).filter(l => l.hasAttribute(attr)).map(where);
-    assert.deepEqual(having('data-owed'), [`${boards.c} 2`, `${boards.b} 3`]);
-    assert.deepEqual(linesOf(list).filter(l => l.classList.contains('is-owed')).map(where), having('data-owed'));
-    assert.deepEqual(linesOf(list).filter(l => !l.hasAttribute('data-asks')).map(where), [`${boards.b} 1`]);
-    assert.deepEqual([having('aria-current'), linesOf(list).filter(l => !l.querySelector('.rounds-here').hasAttribute('hidden')).map(where)], [[`${boards.b} 3`], [`${boards.b} 3`]]);
+    assert.deepEqual(linesOf(list).filter(l => l.classList.contains('is-owed')).map(where), [`${boards.c} 2`, `${boards.b} 3`]);
+    assert.deepEqual([linesOf(list).filter(l => l.hasAttribute('aria-current')).map(where), linesOf(list).filter(l => !l.querySelector('.rounds-here').hasAttribute('hidden')).map(where)], [[`${boards.b} 3`], [`${boards.b} 3`]]);
   });
 
   /** One board, on no mission, with a round for each way a second line reads, and what each
@@ -754,8 +759,8 @@ async function main() {
   await check('a saved board lists its own rounds by fragment, none owed and none said to wait; a round saved alone holds no list', async () => {
     const file = readFileSync(path.join(home, 'pages', `${b}.html`), 'utf8');
     const list = parseHTML(file).querySelector('.rounds-list');
-    assert.deepEqual([list.getAttribute('data-others'), linesOf(list).map(l => [l.getAttribute('href'), l.hasAttribute('data-owed'), l.classList.contains('is-owed'), secondLine(l)])], ['2', [
-      ['#round:3', false, false, 'Not answered'], ['#round:2', false, false, 'No answer'], ['#round:1', false, false, 'Asked nothing'],
+    assert.deepEqual([list.getAttribute('data-others'), linesOf(list).map(l => [l.getAttribute('href'), l.classList.contains('is-owed'), secondLine(l)])], ['2', [
+      ['#round:3', false, 'Not answered'], ['#round:2', false, 'No answer'], ['#round:1', false, 'Asked nothing'],
     ]]);
     const { board, reads } = secondLines();
     const saved = { 'Waits on you': 'Not answered', 'Closed by its session, can still be sent': 'Closed by its session' };
@@ -821,7 +826,7 @@ async function main() {
     assert.equal(press(document, 'Escape').defaultPrevented, false, 'closed, it leaves the key alone');
   });
 
-  await check('a line of the board on screen shows its round in place, and the mark goes with every flip; one of another board is left to the browser, in this tab, with Back finding this round; a press with Cmd is the browser\'s own; each closes the list', async () => {
+  await check('a line of the board on screen shows its round in place, and the mark goes with every flip; one of another board is left to the browser, in this tab, with Back finding this round; a press with Cmd or the middle button is the browser\'s own; each closes the list', async () => {
     const location = { protocol: 'http:', hash: '' };
     const document = loadBoard(await get(`/b/${a}`), { location });
     document.defaultView.history = { replaceState: (_state, _title, to) => { location.hash = to; } };
@@ -834,6 +839,10 @@ async function main() {
     click(entry(document, 2));
     assert.deepEqual(here(), ['2'], 'flipped from the outline');
     assert.deepEqual(pressed(a, 1, { metaKey: true }), ['this tab', '2', false]);
+    click(document.querySelector('button.rounds-open'));
+    const middle = new StandInEvent('auxclick', { button: 1 });
+    lineTo(document, a, 1).dispatchEvent(middle);
+    assert.deepEqual([middle.defaultPrevented, onScreen(document), listOpen(document)], [false, '2', false], 'the middle button');
     assert.equal(location.hash, '');
     assert.deepEqual([pressed(c, 1), location.hash], [['this tab', '2', false], '#round:2']);
   });
@@ -842,7 +851,7 @@ async function main() {
     const { a: own, b: other } = await mission('UNSENT');
     await round('UNSENT', 'Shed: a last question', [PICK], own);
     const html = await get(`/b/${own}`);
-    for (const [storage_, tab] of [[undefined, '_blank noopener'], [storage(), 'this tab']]) {
+    for (const [storage_, tab] of [[undefined, '_blank opener'], [storage(), 'this tab']]) {
       const document = loadBoard(html, { storage: storage_ });
       const picture = () => outline(document).querySelectorAll('a[data-picture]').find(p => p.getAttribute('data-board') === other);
       const all = () => {
@@ -855,11 +864,20 @@ async function main() {
       click(document.querySelector('button.rounds-open'));
       assert.deepEqual([follow(lineTo(document, own, 1)), onScreen(document)], ['nothing', '1']);
     }
+    const reader = globalThis.FileReader;
+    globalThis.FileReader = class { readAsDataURL() {} };
+    try {
+      const document = loadBoard(html, { storage: storage() });
+      document.querySelector('.round-current [data-note-for]').dispatchEvent(new StandInEvent('paste', { clipboardData: { files: [new File(['x'], 'shot.png', { type: 'image/png' })] } }));
+      assert.equal(follow(lineTo(document, other, 3)), '_blank opener', 'a pasted picture is still being read');
+    } finally {
+      globalThis.FileReader = reader;
+    }
   });
 
   await check('the round to go back to is the last one left that is still owed, else the owed one that has waited longest; one left with something unsent counts closed or asked past, never sent; on it there is none (ablation: always the one that has waited longest)', () => {
     const [OLD, NEW, CLOSED, SENT, PAST] = [['x', 1], ['y', 2], ['y', 1], ['x', 2], ['z', 1]];
-    const facts = [[NEW, { owed: true, order: 4 }], [OLD, { owed: true, order: 1 }], [CLOSED, { order: 0 }], [SENT, { sent: true, order: 2 }], [PAST, { order: 3 }]];
+    const facts = [[NEW, { owed: true }], [PAST, {}], [SENT, { sent: true }], [OLD, { owed: true }], [CLOSED, {}]];
     const rounds = facts.map(([[board, n], is]) => ({ board, n, owed: false, sent: false, ...is }));
     const left = (...views) => views.map(([[board, n], unsent = false]) => ({ board, n, unsent }));
     for (const [what, views, on, want] of [
@@ -902,6 +920,26 @@ async function main() {
     await tab.open('/');
     await tab.open(`/b/${main}`);
     assert.deepEqual(backs(tab.document), NO_WAY_BACK, 'on it again by another way');
+
+    const early = loadBoard(await get(`/b/${main}`), { location: { protocol: 'http:', hash: '#round:3' } });
+    click(entry(early, 1));
+    assert.deepEqual(backs(early), toQuestion('#round:3'), 'the one its address names, left before the page had loaded');
+    const board = readBoard(main, home);
+    Object.assign(board.rounds[0], { awaited: true, awaitDeadline: new Date(Date.now() + 3600e3).toISOString() });
+    writeBoard(board, home);
+    const banner = browserTab();
+    await banner.open(`/b/${main}#stranded-round`);
+    assert.deepEqual([onScreen(banner.document), backs(banner.document)], ['1', toQuestion(`/b/${older}#round:1`)], 'the newest, painted before a banner\'s press was read, was never left');
+  });
+
+  await check('a page the browser\'s Back brings as it was leads to the round the tab has left since', async () => {
+    const { done, older, main } = await detour('RESTORED');
+    const session = new StandInLocalStorage();
+    const document = loadBoard(await get(`/b/${done}`), { session });
+    assert.deepEqual(backs(document), toQuestion(`/b/${older}#round:1`));
+    session.setItem(LEFT_KEY, JSON.stringify({ at: { board: main, n: 3, unsent: false }, left: [] }));
+    document.defaultView.dispatchEvent(new StandInEvent('pageshow', { persisted: true }));
+    assert.deepEqual(backs(document), toQuestion(`/b/${main}#round:3`));
   });
 
   await check('it goes to a page that asks nothing in those words, and with Cmd is the browser\'s own', async () => {
@@ -948,6 +986,7 @@ async function main() {
       await waitFor(() => backs(document)[0]?.endsWith(`/b/${main}#round:3`), { what: 'the next one that waits' });
     });
     await send(main, 3);
+    document.querySelector('a.rounds-back').focus();
     const parser = globalThis.DOMParser;
     globalThis.DOMParser = class { parseFromString(text) { return parseHTML(text); } };
     try {
@@ -956,7 +995,26 @@ async function main() {
         await waitFor(() => backs(document)[0] === null, { what: 'the button gone' });
       });
     } finally { globalThis.DOMParser = parser; }
-    assert.deepEqual(backs(document), NO_WAY_BACK);
+    assert.deepEqual([backs(document), document.activeElement], [NO_WAY_BACK, document.querySelector('button.rounds-open')], 'the focus goes to the button beside it');
+  });
+
+  await check('a Send the page hears of by its own answer alone, on a board of no mission with the live connection down, shows in the list', async () => {
+    const id = (await round(null, 'Lone: first', [PICK])).boardId;
+    await send(id, 1);
+    await round(null, 'Lone: second', [PICK], id);
+    const document = loadBoard(await get(`/b/${id}`), { location: { protocol: 'http:' } });
+    const line = () => secondLine(lineTo(document, id, 2));
+    assert.equal(line(), 'Waits on you');
+    answerSingle(document.querySelector('.round-current .is-asked'), 'Two');
+    await withSendClock(async ({ url, method, body }) => {
+      if (method === 'POST' && !url.endsWith('/submit')) return { ok: true, status: 200, json: async () => ({}) };
+      const r = await rawRequest(port, method ?? 'GET', url, method ? { headers: writeHeaders(SECRET), body: JSON.stringify(body) } : { headers: { [SECRET_HEADER]: SECRET } });
+      return { ok: r.status === 200, status: r.status, text: async () => r.body, json: async () => JSON.parse(r.body) };
+    }, async () => {
+      click(document.getElementById('send-btn'));
+      await waitFor(() => line() !== 'Waits on you', { what: 'the sent round in the list' });
+    });
+    assert.equal(line(), '✓ Two');
   });
 
   await check('after a detour over rounds of this board and another the button opens the question it was left on with its pick, and Send goes where it would have gone without the detour (ablation: count the way back as a step on)', async () => {
@@ -969,6 +1027,8 @@ async function main() {
       ['from Boards, over one round here', [load('/boards'), load(`/b/${main}`)], [flipTo(1)], '/boards'],
       ['from Flow, over Flow and another board', [load('/'), load(`/b/${main}`)], [load('/boards'), load(`/b/${done}`)], '/'],
       ['from another round of its board', [load('/'), load(`/b/${main}#round:2`), flipTo(3)], [flipTo(1), load(`/b/${done}`)], '#2'],
+      ['from another round of its board, over one opened twice', [load('/'), load(`/b/${main}#round:2`), flipTo(3)], [flipTo(1), flipTo(2), flipTo(1)], '#2'],
+      ['from another board, over a round opened twice', [load('/'), load(`/b/${done}#round:2`), load(`/b/${main}`)], [flipTo(1), flipTo(2), flipTo(1)], `/b/${done}#round:2`],
     ]) {
       const tab = browserTab();
       for (const step of first) await step(tab);
@@ -982,73 +1042,72 @@ async function main() {
       assert.equal(await tab.sent(), want, what);
     }
     const tab = browserTab();
-    for (const address of ['/track/SENDS/front', `/b/${done}#round:1`]) await tab.open(address);
+    for (const address of ['/track/SENDS/front', `/b/${main}#round:2`, `/b/${done}#round:1`]) await tab.open(address);
     click(entry(tab.document, 2));
     await tab.press();
     assert.deepEqual([tab.location.pathname, onScreen(tab.document)], [`/b/${older}`, '1'], 'a round the tab never showed');
     assert.equal(await tab.sent(), '/track/SENDS/front');
   });
 
-  await check('while this tab alone holds something unsent, the way back to another board opens in a new tab, and this one keeps where it came from and what it left', async () => {
-    const { older, main } = await detour('ALONE');
-    const html = await get(`/b/${main}`);
-    for (const [kept, opens] of [[undefined, '_blank noopener'], [storage(), 'this tab']]) {
-      const session = new StandInLocalStorage();
-      const document = loadBoard(html, { session, storage: kept, location: { protocol: 'http:' } });
-      answerSingle(document.querySelector('.round-current .is-asked'), 'One');
-      const [button] = document.querySelectorAll('a.rounds-back');
-      assert.deepEqual([backs(document)[0].endsWith(`/b/${older}#round:1`), follow(button), onScreen(document)], [true, opens, '3']);
-      document.defaultView.dispatchEvent(new StandInEvent('pagehide'));
-      assert.equal(JSON.parse(session.getItem(CAME_FROM_KEY)).at, kept ? `/b/${older}#round:1` : `/b/${main}#round:3`);
-    }
-  });
-
-  await check('opened in a new tab, the round to go back to stands on the question this tab left it on, a reload there keeps the one gone on to, and Send goes to Flow; with the pick kept by the browser the link names the round alone; a question since gone opens its round (ablation: leave the address as the list has it)', async () => {
-    const { older, main } = await detour('APART');
-    const asked = document => document.querySelector('.round-current .is-asked').getAttribute('data-block-id');
+  await check('while this tab alone holds something unsent, the way back opens in a new tab as this one left it: on the question left, its Send going where this tab came from; this tab goes on as if it had not been pressed (ablation: write nothing before the new tab opens)', async () => {
+    const { done, older, main } = await detour('APART');
     const full = new StandInLocalStorage();
     full.setItem = () => { throw new Error('full'); };
-    const old = browserTab(full);
-    await old.open(`/b/${main}`);
-    click(old.document.querySelector('.round-current .is-asked .ask-move[data-ask-move="1"]'));
-    const left = asked(old.document);
-    await old.open(`/b/${older}`);
-    const [button] = old.document.querySelectorAll('a.rounds-back');
-    const pick = label => answerSingle(old.document.querySelector('.round-current .is-asked'), label);
-    pick('One');
-    assert.equal(follow(button), '_blank noopener');
-    const address = button.getAttribute('href');
+    const tab = browserTab(full);
+    const asked = ({ document }) => document.querySelector('.round-current .is-asked');
+    for (const address of ['/boards', `/b/${main}`]) await tab.open(address);
+    click(asked(tab).querySelector('.ask-move[data-ask-move="1"]'));
+    const left = asked(tab).getAttribute('data-block-id');
+    await tab.open(`/b/${older}`);
+    answerSingle(asked(tab), 'One');
+    const [button] = tab.document.querySelectorAll('a.rounds-back');
+    const fresh = await tab.beside(button);
+    assert.deepEqual([fresh.location.pathname, onScreen(fresh.document), asked(fresh).getAttribute('data-block-id')], [`/b/${main}`, '3', left]);
+    assert.equal(await fresh.sent(), '/boards');
 
-    const fresh = browserTab();
-    await fresh.open(address);
-    assert.deepEqual([fresh.location.pathname, onScreen(fresh.document), asked(fresh.document)], [`/b/${main}`, '3', left]);
-    fresh.document.defaultView.history = new StandInHistory(fresh.location);
-    click(fresh.document.querySelector('.round-current .is-asked .ask-move[data-ask-move="-1"]'));
-    const on = asked(fresh.document);
-    await fresh.open(`${fresh.location.pathname}${fresh.location.hash}`);
-    assert.deepEqual([onScreen(fresh.document), asked(fresh.document), on === left], ['3', on, false], 'a reload');
-    assert.equal(await fresh.sent(), '/');
-
+    const line = lineTo(tab.document, done, 1);
+    assert.equal(follow(line), '_blank opener');
     delete full.setItem;
-    pick('Two');
-    assert.deepEqual([follow(button), button.getAttribute('href')], ['this tab', `/b/${main}#round:3`], 'the browser keeps the pick');
-    await old.open(`/b/${main}#question:1:q99`);
-    assert.equal(onScreen(old.document), '1');
+    answerSingle(asked(tab), 'Two');
+    assert.equal(follow(line), 'this tab', 'the browser keeps the pick');
+    await tab.open(line.getAttribute('href'));
+    assert.deepEqual(backs(tab.document), toQuestion(`/b/${older}#round:1`));
+    await tab.press();
+    assert.equal(await tab.sent(), `/b/${main}#round:3`);
+  });
+
+  await check('an address naming a question that is gone opens its round, and names the round the reader goes on to', async () => {
+    const { main } = await detour('NAMED');
+    const location = { protocol: 'http:', hash: '#question:1:zz9' };
+    const document = loadBoard(await get(`/b/${main}`), { location });
+    document.defaultView.history = new StandInHistory(location);
+    document.defaultView.dispatchEvent(new StandInEvent('load'));
+    assert.deepEqual([onScreen(document), location.hash], ['1', '#question:1:zz9']);
+    click(entry(document, 2));
+    assert.deepEqual([onScreen(document), location.hash], ['2', '#round:2']);
   });
 
   await check('a round posted today is said to be of today on a served page and of its date on a saved one; a page left open past midnight reads its list again as it is opened', async () => {
     const days = document => [...new Set(linesOf(document).map(l => l.querySelector('.rounds-day').textContent))];
-    const today = new Date();
-    const board = readBoard(a, home);
-    const date = `${today.getDate()} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][today.getMonth()]}`;
-    const document = loadBoard(await get(`/b/${a}`));
-    assert.deepEqual([days(document), days(parseHTML(renderBoardPage(board)))], [['Today'], [date]]);
     const RealDate = globalThis.Date;
-    const opened = () => reading(async () => { click(document.querySelector('button.rounds-open')); await flush(); press(document, 'Escape'); });
-    assert.deepEqual(await opened(), []);
-    globalThis.Date = class extends RealDate { constructor(...args) { super(...(args.length ? args : [today.getTime() + 24 * 3600e3])); } };
+    const setClock = (...at) => {
+      const now = new RealDate(...at).getTime();
+      globalThis.Date = class extends RealDate {
+        constructor(...args) { super(...(args.length ? args : [now])); }
+        static now() { return now; }
+      };
+    };
     try {
-      assert.deepEqual(await opened(), [`/b/${a}?outline`]);
+      setClock(2026, 11, 30, 12);
+      const board = createBoard({ title: 'Shed', blocks: [PICK] });
+      addRound(board, { title: 'Shed: again', blocks: [PICK] });
+      writeBoard(board, home);
+      const document = loadBoard(await get(`/b/${board.id}`));
+      assert.deepEqual([days(document), days(parseHTML(renderBoardPage(board)))], [['Today'], ['30 Dec']]);
+      const opened = () => reading(async () => { click(document.querySelector('button.rounds-open')); await flush(); press(document, 'Escape'); });
+      assert.deepEqual(await opened(), []);
+      setClock(2026, 11, 31, 12);
+      assert.deepEqual(await opened(), [`/b/${board.id}?outline`]);
     } finally {
       globalThis.Date = RealDate;
     }
@@ -1068,15 +1127,11 @@ async function main() {
     assert.deepEqual([openers(document), document.querySelector('.rounds-list'), rowsOf(outline(document)).length], [shut(null), null, 7]);
   });
 
-  await check('GET /b/<id>?outline answers the outline and after it the list, the outline alone where one round is all there is, nothing for a board that draws neither, a 404 for one not stored; a page script from before the list reads the outline out of it as it was; a mission whose record will not read leaves the board its own rounds (ablation: answer the outline without the list)', async () => {
+  await check('GET /b/<id>?outline answers the outline and after it the list, the outline alone where one round is all there is, nothing for a board that draws neither, a 404 for one not stored; the outline is the page\'s own; a mission whose record will not read leaves the board its own rounds (ablation: answer the outline without the list)', async () => {
     const both = await answers(`/b/${a}?outline`);
     assert.deepEqual(Object.keys(both), ['outline-nav', 'rounds-list']);
     assert.equal(rowsOf(both['outline-nav']).length, 7);
-    const document = parseHTML(await get(`/b/${a}`));
-    const wrap = document.createElement('div');
-    wrap.innerHTML = await get(`/b/${a}?outline`);
-    const read = wrap.querySelector('nav.outline-nav');
-    assert.deepEqual([read.outerHTML, read.querySelectorAll('.rounds-list, .rounds-line').length], [document.querySelector('aside.outline nav.outline-nav').outerHTML, 0], 'the old read of the answer and of the catch-up');
+    assert.equal(both['outline-nav'].outerHTML, parseHTML(await get(`/b/${a}`)).querySelector('aside.outline nav.outline-nav').outerHTML);
     const single = (await round(null, 'Shed', GO)).boardId;
     assert.deepEqual(Object.keys(await answers(`/b/${single}?outline`)), ['outline-nav']);
     const lone = (await round(null, 'Alone', [PICK])).boardId;
