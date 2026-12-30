@@ -3245,8 +3245,6 @@ body[data-round-page] .corner-more, body[data-round-page] .corner-round { displa
   .rounds-line { padding-inline: 9px; }
   :root { --head-clear: 64px; }
   :root:has(> body.home-page) { --head-clear: 100px; }
-  /* a flip lands on the page's top, its title and state line in view */
-  body:not(.home-page) .round { scroll-margin-top: 100vh; }
   body:not(.home-page) .board-head {
     display: block; min-height: calc(60px + env(safe-area-inset-top, 0px)); margin-bottom: var(--space-3);
     padding: calc(var(--space-3) + env(safe-area-inset-top, 0px)) 44px var(--space-2);
