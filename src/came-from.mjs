@@ -10,13 +10,17 @@ export const CAME_FROM_KEY = 'cb-came-from';
  * is `{ at }`, a page left, or `{ at, to }`, where the reader opened round `to` of the same
  * board. A reload finds the page's own address there, and is led to by what led to it before.
  * Answers `opened(to)`, the reader opens round `to` from the one on screen; `back()`, the
- * address that one was opened from, `/` where the tab came from no view; and `goBack()`, the
+ * address that one was opened from, `/` where the tab came from no view; `goBack()`, the
  * same as the round on screen was sent and the page goes there: no later way back leads to
- * that round. Spliced into each page by `.toString()`. */
+ * that round; `returned(to)`, the reader goes back to the round at the address `to`: what led to
+ * it is what had led there before they went on from it, and to one they never came from, the last
+ * view that was no round; and `reloaded`, the page the tab showed before is this one. Spliced
+ * into each page by `.toString()`. */
 export function keepCameFrom(key, at) {
   var MOST = 20;
   var trail = [];
   var going = null;
+  var reloaded = false;
   function pathOf(address) { return String(address).split(/[?#]/)[0]; }
   function last() {
     var here = at();
@@ -31,7 +35,8 @@ export function keepCameFrom(key, at) {
   }
   try {
     var kept = JSON.parse(window.sessionStorage.getItem(key)) || {};
-    trail = (kept.from || []).concat(pathOf(kept.at) === pathOf(at()) ? [] : [{ at: kept.at }]).filter(function (view) {
+    reloaded = pathOf(kept.at) === pathOf(at());
+    trail = (kept.from || []).concat(reloaded ? [] : [{ at: kept.at }]).filter(function (view) {
       return typeof view.at === 'string' && /^\/(?!\/)/.test(view.at);
     });
   } catch (e) { /* storage off or unreadable: the tab came from no view */ }
@@ -52,6 +57,14 @@ export function keepCameFrom(key, at) {
       if (pathOf(to) !== pathOf(here)) going = { at: to, from: trail };
       return to;
     },
+    returned: function (to) {
+      var i = trail.map(function (view) { return view.at; }).lastIndexOf(to);
+      if (i < 0) for (i = trail.length; i > 0 && /#round:[0-9]+$/.test(trail[i - 1].at); i--);
+      // This page keeps its own trail where the round is on another: the browser's Back finds it so.
+      if (pathOf(to) !== pathOf(at())) going = { at: to, from: trail.slice(0, i) };
+      else trail = trail.slice(0, i);
+    },
+    reloaded: reloaded,
   };
 }
 

@@ -817,6 +817,16 @@ rendered five ellipsed stubs that named nothing. One mission's rounds can also s
 which a pager over one board cannot hold: a mission of 77 rounds on 8 boards had no list of its own
 pages. An outline at the left lists every page by what it is, on a phone behind a button.
 
+**Why a list beside the outline, closed until asked for** (ADR 189). The outline answers "what is there";
+what a reader in the middle of a question asks is "what did I say last time", and then "where was I". So
+the header has one button that opens every round, newest first, with what was picked on it, and one, in
+the amber of what waits, that leads back. Both keep a row they share with nothing else where the header is
+narrow: on a phone their own, 44px tall, under the header and gone with the scroll, since the header there
+is one row that stays. On a full-page round they stand among the controls, which stay over a scrolled
+mock; under 1200px the yellow one is in its short words and the other its number alone, so the title keeps
+its room. **Rejected: the outline kept open**, about 215px off the question; **one line to the round
+before**, slow over 20 rounds.
+
 ### Entry 45 — an awaited page board, declared by the caller
 
 Both flagless alternatives were worse. Waiting on every page board strands `/visualize` mid-turn; a

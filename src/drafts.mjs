@@ -154,6 +154,13 @@ export function openDrafts(board, opts) {
     else held[key] = { block: block, of: of, images: images || [] };
   }
 
+  /** Whether what this tab holds under `key` can still be sent: not of a round sent, nor of a
+   * question that reads differently now. */
+  function sendable(key) {
+    var home = blockAt(held[key].block);
+    return !!home && roundOpen(home.round) && (!held[key].of || held[key].of === printOf(home.block));
+  }
+
   function putImages(list) {
     if (!list.length) return;
     inImages('readwrite', function (store) {
@@ -345,6 +352,12 @@ export function openDrafts(board, opts) {
     /** Whether the board holds block `id`, at any depth: the daemon drops a comment on none. */
     holds: function (id) { return !!blockAt(id); },
 
+    /** Whether this tab holds a pick, a note, a defer, an open comment box or a picture of round
+     * `n` that can still be sent, kept by the browser or not. */
+    holdsOf: function (n) {
+      return Object.keys(held).some(function (key) { return roundOf(key) === n && sendable(key); });
+    },
+
     /** What would be lost with this tab, null when nothing would: `{ comments }`, those of the
      * queue `list` the store does not hold, none where it is a pick, a note, an open comment
      * box or a picture. Read off the store itself: another tab may have made room by them. */
@@ -359,10 +372,7 @@ export function openDrafts(board, opts) {
           && !(kept && roundOpen(roundOf(kept.key)) && stands(kept.key, c.images || []) && !JSON.parse(stored(kept.key)).reworded);
       });
       var fields = Object.keys(held).some(function (key) {
-        var home = blockAt(held[key].block);
-        // One of a round sent, or of a question that reads differently now, is no one's to send.
-        return home && roundOpen(home.round) && (!held[key].of || held[key].of === printOf(home.block))
-          && !stands(key, held[key].images);
+        return sendable(key) && !stands(key, held[key].images);
       });
       return comments.length || fields ? { comments: comments } : null;
     },

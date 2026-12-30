@@ -57,7 +57,7 @@ import { watchEdges } from './fading-edges.mjs';
 import { graphDrawing, graphNodeAt, graphNodeText, GRAPH_NODE, isKitPicture, kitStyle, kitClient, GRAPH_SPACING, STAGE_KEYS } from './kit.mjs';
 import { SHOW_BUTTON, SHOW_ICON } from './show.mjs';
 import { nameOfRound, PAGE_NAMES } from './round-name.mjs';
-import { ROUNDS_ICON, roundsBar, roundsListMarkup, roundsListModel } from './rounds-list.mjs';
+import { ROUND_BACK_ICON, ROUNDS_ICON, roundsBar, roundsListMarkup, roundsListModel } from './rounds-list.mjs';
 import { stageHeadings, stageMarks } from './stage-marks.mjs';
 import { grammarFor, Prism } from './vendor/prism/index.mjs';
 import { MERMAID_ASSET } from './vendor/mermaid/index.mjs';
@@ -4535,6 +4535,7 @@ ${outlineShell(initialOutline)}
     </div>
     ${cornerMenu([
       cornerItem({ label: 'Earlier rounds', icon: ROUNDS_ICON, proxy: '.board-head-actions button.rounds-open', mirror: true }),
+      cornerItem({ label: 'Back to the open question', icon: ROUND_BACK_ICON, proxy: '.board-head-actions a.rounds-back', mirror: true }),
       cornerItem({ label: 'Show', icon: SHOW_ICON, proxy: 'button#show-open' }),
       ...commentAndThemeItems(),
       MENU_DOWNLOAD_BUTTON,

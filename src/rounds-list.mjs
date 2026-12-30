@@ -1,10 +1,11 @@
 // The list of rounds: every round of every board of a work, newest first, each with what was
 // answered on it. Drawn from the pages the outline is (`missionPages`), in one go with it, so
 // the two never tell two stories. `roundsListModel` is pure; `roundsListMarkup` is the model
-// drawn with one line marked as the round on screen; `roundsBar` holds the button that opens it;
-// and `makeRoundsList`, self-contained and spliced into a board's page by `.toString()`, opens
-// and closes it, answers a press on a line and takes on a newer list. The rules are the
-// `.rounds-*` ones in src/styles.mjs.
+// drawn with one line marked as the round on screen; `roundsBar` holds the button that opens it
+// and the yellow one back to the round that waits (src/left-round.mjs says which); and
+// `makeRoundsList`, self-contained and spliced into a board's page by `.toString()`, opens and
+// closes it, answers a press on a line and on the yellow button, and takes on a newer list. The
+// rules are the `.rounds-*` ones in src/styles.mjs.
 
 import { strokeIcon } from './icon.mjs';
 import { dayTeller, ICONS, shortTitle } from './outline.mjs';
@@ -14,6 +15,8 @@ import { dayOf, esc } from './track-bar.mjs';
 const ENTRIES_TOLD = 2;
 /** The mark of the button's item in the ⋯ menu: what was, a clock turned back. */
 export const ROUNDS_ICON = strokeIcon('<path d="M4.6 9A8 8 0 1 1 4 12.6M4.4 4.6V9h4.4M12 8v4.4l2.8 1.7"/>', 16);
+/** And of the yellow button's: an arrow back. */
+export const ROUND_BACK_ICON = strokeIcon('<path d="M20 12H4.8M11 5.6L4.6 12l6.4 6.4"/>', 16);
 /** The most characters a written answer opens with. */
 const OPENING_CHARS = 80;
 const TICK = strokeIcon('<path d="M5 12.5l4.5 4.5L19 7.5"/>', 12);
@@ -118,21 +121,29 @@ export function roundsListMarkup(model, { board = null, round = null } = {}) {
   return `<div class="rounds-list" id="rounds-list" data-others="${model.others}" hidden><ol aria-label="Rounds, newest first">${model.lines.map(line).join('')}</ol></div>`;
 }
 
-/** The row of buttons that lead to another round, holding the one that opens the list `list`
- * (`roundsListMarkup`), hidden where there is none. The page draws it in three places, of which
+/** The row of buttons that lead to another round: the one that opens the list `list`
+ * (`roundsListMarkup`), hidden where there is none, and the yellow one, a link hidden until the
+ * page's script gives it a round to go back to and its words, whole and short. The page draws it in three places, of which
  * the stylesheet shows one: under the title, among the header's controls on a full-page round,
  * and on a phone in a row under the header. */
 export function roundsBar(list) {
   const others = /data-others="(\d+)"/.exec(list)?.[1];
-  return `<div class="rounds-bar"><button type="button" class="rounds-open" title="Earlier rounds" aria-expanded="false" aria-controls="rounds-list"${others ? '' : ' hidden'}><span class="rounds-word">Earlier rounds · </span><span class="rounds-count">${others ?? ''}</span></button></div>`;
+  return `<div class="rounds-bar"><button type="button" class="rounds-open" title="Earlier rounds" aria-expanded="false" aria-controls="rounds-list"${others ? '' : ' hidden'}><span class="rounds-word">Earlier rounds · </span><span class="rounds-count">${others ?? ''}</span></button><a class="rounds-back" hidden><span class="rounds-back-whole"></span><span class="rounds-back-short"></span></a></div>`;
 }
 
 /** The list's script. `opts`:
  *
  * - `board`, `go(n)`: the board on screen and how it shows its round `n`;
- * - `leaving(a)`: the line `a`, of another board, was pressed and the browser is about to
- *   follow it;
- * - `refresh()`: reads the list again.
+ * - `leaving(a)`: the link `a` to a round of another board was pressed and the browser is about
+ *   to follow it; answers whether it opens in this tab;
+ * - `refresh()`: reads the list again;
+ * - `sent(n)`: whether round `n` of the board on screen is sent, which the page may know before
+ *   its list does;
+ * - `left`, `returnTo`: the rounds this tab left (`keepLeft`) and `roundToReturnTo`, both of
+ *   src/left-round.mjs; without `left` there is no yellow button;
+ * - `landed()`: whether the page has reached the round its address names;
+ * - `back(to)`: goes back to round `to`, `{ board, n }`: shows it where it is of this board, else
+ *   the browser is about to load it here.
  *
  * Answers `show(n)`, the page now shows round `n`; `take(fresh)`, the list as the daemon draws it
  * now, or null for none, put in the old one's place with what the reader had there: open or
@@ -158,6 +169,46 @@ export function makeRoundsList(opts) {
     })[0] || document.querySelector('button.corner-more-btn');
   }
 
+  /** The round to go back to, its line's facts and the line itself, or null. */
+  function waiting() {
+    var root = list();
+    if (!opts.left || !root || current === null) return null;
+    return opts.returnTo(all('a.rounds-line', root).map(function (a) {
+      var board = a.getAttribute('data-board');
+      var n = Number(a.getAttribute('data-round'));
+      var is = a.querySelector('.rounds-said').getAttribute('data-said');
+      var sent = is === 'sent' || is === 'discussed' || (board === opts.board && opts.sent(n));
+      return { board: board, n: n, order: Number(a.getAttribute('data-order')), owed: a.hasAttribute('data-owed') && !sent, sent: sent, line: a };
+    }), opts.left.rounds(), { board: opts.board, n: current });
+  }
+
+  function drawBack() {
+    var to = waiting();
+    var held = within(document.activeElement, 'a.rounds-back');
+    all('a.rounds-back').forEach(function (a) {
+      hide(a, !to);
+      if (!to) return;
+      var what = to.line.hasAttribute('data-asks') ? 'open question' : 'page that waits';
+      a.setAttribute('href', to.line.getAttribute('href'));
+      a.setAttribute('data-board', to.board);
+      a.setAttribute('data-round', String(to.n));
+      a.setAttribute('aria-label', 'Back to the ' + what);
+      a.setAttribute('title', 'Back to the ' + what);
+      a.querySelector('.rounds-back-whole').textContent = 'Back to the ' + what;
+      a.querySelector('.rounds-back-short').textContent = what.charAt(0).toUpperCase() + what.slice(1);
+    });
+    if (held && !to) button().focus({ preventScroll: true });
+  }
+
+  function goBack(a, ev) {
+    var to = { board: a.getAttribute('data-board'), n: Number(a.getAttribute('data-round')) };
+    if (to.board === opts.board) ev.preventDefault();
+    else if (!opts.leaving(a)) return;
+    opts.left.returned(to, current);
+    if (to.board === opts.board) current = to.n;
+    opts.back(to);
+  }
+
   function mark(root) {
     all('a.rounds-line', root).forEach(function (a) {
       var here = a.getAttribute('data-board') === opts.board && Number(a.getAttribute('data-round')) === current;
@@ -178,6 +229,7 @@ export function makeRoundsList(opts) {
       b.setAttribute('aria-expanded', open ? 'true' : 'false');
       b.querySelector('.rounds-count').textContent = root ? root.getAttribute('data-others') : '';
     });
+    drawBack();
   }
 
   /** Hangs the open list from its button, inside the window, under the header where the button
@@ -251,10 +303,11 @@ export function makeRoundsList(opts) {
 
   document.addEventListener('click', function (ev) {
     if (within(ev.target, 'button.rounds-open')) { setOpen(!isOpen(), true); return; }
-    var line = within(ev.target, 'a.rounds-line') ? ev.target.closest('a.rounds-line') : null;
+    var line = within(ev.target, 'a.rounds-line, a.rounds-back') ? ev.target.closest('a') : null;
     if (!line) return;
     setOpen(false, true);
     if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button > 0) return;
+    if (line.classList.contains('rounds-back')) { goBack(line, ev); return; }
     if (line.getAttribute('data-board') !== opts.board) { opts.leaving(line); return; }
     ev.preventDefault();
     opts.go(Number(line.getAttribute('data-round')));
@@ -280,12 +333,20 @@ export function makeRoundsList(opts) {
   });
   document.addEventListener('scroll', place, { capture: true, passive: true });
   window.addEventListener('resize', place);
+  // The browser's Back may bring the page as it was before the tab showed another.
+  window.addEventListener('pageshow', function (ev) {
+    if (!ev.persisted || !opts.left) return;
+    opts.left.read();
+    drawBack();
+  });
   drawButtons();
 
   return {
     show: function (n) {
+      if (opts.left && current !== null && n !== current && opts.landed()) opts.left.leave(current);
       current = n;
       if (list()) mark(list());
+      drawBack();
     },
     take: take,
     placed: place,

@@ -91,6 +91,7 @@ import { makePictureLink, ringForAMoment } from './picture-link.mjs';
 import { oneAtATime } from './one-at-a-time.mjs';
 import { makeOutline, OUTLINE_KEY, OUTLINE_GROUPS_KEY, OUTLINE_BESIDE_PX } from './outline.mjs';
 import { makeRoundsList } from './rounds-list.mjs';
+import { keepLeft, LEFT_KEY, roundToReturnTo } from './left-round.mjs';
 import { openDrafts, DRAFT_CHARS, DRAFT_IMAGE_BYTES } from './drafts.mjs';
 
 // Mermaid variable -> CSS token, read at call time from the live computed style
@@ -6998,16 +6999,18 @@ export const ui = `
   function holdsUnsent() { return imageReads > 0 || !!drafts.alone(pendingComments); }
 
   /** The link 'a' to a round of another board was pressed: it opens in this tab, which Back
-   * then finds as it was, or in one of its own where this one would take something with it. */
+   * then finds as it was, or in one of its own where this one would take something with it.
+   * Answers whether it is this one. */
   function leaveBy(a) {
     if (holdsUnsent()) {
       a.setAttribute('target', '_blank');
       a.setAttribute('rel', 'noopener');
-      return;
+      return false;
     }
     a.removeAttribute('target');
     a.removeAttribute('rel');
     keepPlace();
+    return true;
   }
 
   // Each round whether an amend made it a page of another kind than the one drawn: a go page's
@@ -7056,7 +7059,7 @@ export const ui = `
     showPicture(n, at[0], Number(at[1]) || 0);
   }
 
-  function roundAddress(n) { return '/b/' + encodeURIComponent(boardId) + '#round:' + n; }
+  function roundAddress(n, of) { return '/b/' + encodeURIComponent(of || boardId) + '#round:' + n; }
   var cameFrom = (${keepCameFrom.toString()})(${JSON.stringify(CAME_FROM_KEY)}, function () { return roundAddress(currentRound); });
 
   /** The send bar drops its blur scrim and docks flush
@@ -7159,12 +7162,30 @@ export const ui = `
     return spots;
   }
 
+  // False until the page has reached the round its address names, which it does once loaded: the
+  // one it was painted on until then was never left.
+  var landed = !fragmentQuestion() && !(location && location.hash === '#open-round');
+  var left = readonly ? null : (${keepLeft.toString()})(${JSON.stringify(LEFT_KEY)}, {
+    board: boardId,
+    at: function () { return landed ? currentRound : null; },
+    unsent: function (n) { return drafts.holdsOf(n) || commentsSentFrom(n).length > 0 || holdsUnaddedComment(n); },
+    reloaded: cameFrom.reloaded,
+  });
+
   var makeRoundsList = ${makeRoundsList.toString()};
   var roundsList = makeRoundsList({
     board: boardId,
     go: openRound,
     leaving: leaveBy,
     refresh: function () { outline.refresh(); },
+    sent: roundIsSent,
+    left: left,
+    returnTo: ${roundToReturnTo.toString()},
+    landed: function () { return landed; },
+    back: function (to) {
+      cameFrom.returned(roundAddress(to.n, to.board));
+      if (to.board === boardId) goToRound(to.n);
+    },
   });
 
   var makeOutline = ${makeOutline.toString()};
@@ -7300,7 +7321,7 @@ export const ui = `
   }
 
   function jumpToOpenRoundAfterPaint() {
-    afterPaint(jumpToOpenRound);
+    afterPaint(function () { jumpToOpenRound(); landed = true; });
   }
   onFragmentSentinel(function () { return !!location && location.hash === '#open-round'; }, jumpToOpenRoundAfterPaint, false);
 
@@ -7407,7 +7428,7 @@ export const ui = `
     if (target.round !== currentRound) goToRound(target.round, false);
     goToQuestion(block);
   }
-  onFragmentSentinel(fragmentQuestion, function () { afterPaint(jumpToFragmentQuestion); }, true);
+  onFragmentSentinel(fragmentQuestion, function () { afterPaint(function () { jumpToFragmentQuestion(); landed = true; }); }, true);
 
   /** Enable/disable BOTH send-bar buttons together. They live in .send-bar,
    * outside any round section, so markRoundHistory (which disables everything

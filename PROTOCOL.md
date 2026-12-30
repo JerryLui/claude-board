@@ -27,7 +27,8 @@ packet's `resolved`, redundant beside `lost`) is the shape of that exception.
 | `src/round-name.mjs` | `nameOfRound`: whether a round is a go page or a landing, by the name its post gave it or, without one, by what it asks and how its title ends. Pure and self-contained, so a page's script can carry it |
 | `src/mission-pages.mjs` | what each round holds by name (pictures, parts, how it stands) for the board summaries, and `missionPages`: a mission's go page, landings, pictures, questions and rounds over every board it links. Pure |
 | `src/outline.mjs` | the outline beside a board's page and a front page: `outlineModel` over a mission's view and its pages, `outlineMarkup`, and `makeOutline`, its half in the page, which follows the reader and reads it again |
-| `src/rounds-list.mjs` | the list of rounds: `roundsListModel` over the same pages the outline is drawn from, every round newest first with what was answered on it, `roundsListMarkup`, `roundsBar`, the button that opens it, and `makeRoundsList`, its half in a board's page |
+| `src/rounds-list.mjs` | the list of rounds: `roundsListModel` over the same pages the outline is drawn from, every round newest first with what was answered on it, `roundsListMarkup`, `roundsBar`, the button that opens it and the yellow one beside it, and `makeRoundsList`, its half in a board's page |
+| `src/left-round.mjs` | the rounds a tab left, in its `sessionStorage` (`keepLeft`), and which round the yellow button leads back to (`roundToReturnTo`, pure) ("A round that asks") |
 | `src/markdown.mjs` | markdown -> HTML + anchor extraction; runs in node and in the browser |
 | `src/anchor.mjs` | element-level (`dom`/`mermaid`) anchor path and hint logic, pure. `src/ui.mjs` carries a duplicate as plain functions, since the served page has no import graph at runtime |
 | `src/resolve.mjs` | content-by-reference resolution and sha snapshotting |
@@ -3707,6 +3708,18 @@ note or a picture the browser holds no copy of. A comment a Send held back is na
 on the round the page goes back to as well: the daemon drops a comment on a block the board no longer
 holds, so one whose screen left its strip, or whose block an amend took away, is not sent.
 
+**The yellow button** in the header leads back to the round that waits, on every kind of round but that
+one: the round this tab last left that is still `owed`, else the owed one of the work posted first. A
+round left with a pick, a note, a comment or a picture unsent counts until it is sent, closed or asked
+past or not. It reads "Back to the open question", or "Back to the page that waits" where that round asks
+nothing; "Open question" and "Page that waits" where the header is narrow. The tab's `sessionStorage`
+holds the rounds it left, the last 20 (`cb-left`, `src/left-round.mjs`); a reload leaves none. What each
+round is comes off the list of rounds, so the button follows it on every push and catch-up. The press is a
+return: the views are cut to those that had led to that round, or, to one the tab never came from, to the
+last that was no round, so its Send goes where it would have gone without the detour. The round stands on
+the step it was left on, unless the press opened a new tab ("Unsent answers" below), which starts on the
+first. A page opened from disk has no such button.
+
 ### Full size
 
 The Full size button over a question's pictures, whatever the picture is, or the Pull-out on a strip's
@@ -3787,8 +3800,8 @@ and in a real browser by `test/browser-check-part-comment.mjs`.
 What a reviewer makes on a served board page and has not sent is kept in that browser as it is made
 (`src/drafts.mjs`), and stands there again after a reload, a closed tab or a visit to another board.
 Nothing of it reaches the daemon before Send, and no page asks before it is left: where a tab alone
-holds some of it, or reads a pasted picture still, a round of another board pressed in the outline or
-the list of rounds opens in a new tab. A `file://`
+holds some of it, or reads a pasted picture still, a round of another board pressed in the outline, in
+the list of rounds or on the yellow button opens in a new tab. A `file://`
 archive keeps and reads none. Storage belongs to one address: the board opened over its away name
 keeps its own copy, apart from the one at `127.0.0.1`.
 
