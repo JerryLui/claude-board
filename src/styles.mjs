@@ -377,6 +377,27 @@ const iconMask = shape => `url("data:image/svg+xml,${encodeURIComponent(`<svg xm
 export const COPY_MASK = iconMask('<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>');
 export const COPIED_MASK = iconMask('<path d="M20 6 9 17l-5-5"/>');
 
+/** The px the outline takes beside the page, wide and shrunk ('--outline-w'), in a window of
+ * `beside` px and up: OUTLINE_BESIDE_PX, which src/outline.mjs, an importer of this file, holds. */
+const OUTLINE_W = { wide: 282, slim: 66, beside: 1000 };
+
+/** `rules`, `[selector, declarations]` pairs, where the header of a full-page round with the
+ * list's button is under `px` wide.
+ * The header has the window less what the outline takes of it. A container query on the header
+ * would read its content box, which its padding narrows as it condenses, so the controls would
+ * change form over a scrolled mock. */
+const inHeaderUnder = (px, rules) => {
+  const block = (min, max, body) => `@media (min-width: ${min}px) and (max-width: ${max - 0.02}px) {
+${rules.map(([selector, declarations]) => `  ${body} ${selector} { ${declarations} }`).join('\n')}
+}`;
+  return [
+    block(561, px, 'body.page-board.has-rounds'),
+    block(OUTLINE_W.beside, px + OUTLINE_W.slim, 'body.page-board.has-rounds.has-outline'),
+    block(OUTLINE_W.beside, px + OUTLINE_W.wide, ':root:not([data-outline="slim"]) body.page-board.has-rounds.has-outline'),
+  ].join('\n');
+};
+const VISUALLY_GONE = 'position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);';
+
 export const styles = `
 ${interFaces}
 
@@ -692,15 +713,6 @@ body.page-board .head-download { display: inline-flex; }
 @media (width > 560px) {
   body.page-board.stage-scrolled .head-download { gap: 0; padding: 7px; font-size: 0; }
   body.page-board.stage-scrolled .head-download svg { width: 12px; height: 12px; }
-}
-/* So is it where the header has the button of the list of rounds and no room for both
-   labels and a title. */
-@media (min-width: 561px) and (max-width: 999.98px) {
-  body.page-board.has-rounds .head-download { gap: 0; padding: 7px; font-size: 0; }
-  body.page-board.has-rounds .head-download svg { width: 12px; height: 12px; }
-}
-@media (min-width: 561px) and (max-width: 719.98px) {
-  .board-head-actions .rounds-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 /* What a Download that saved nothing says (src/ui.mjs's sayByDownload): a
    note under the control that was pressed, in the chrome of the note a held
@@ -2559,7 +2571,7 @@ body.page-board .board-head-ident {
    which is the whole content width only once this inner gap is gone. */
 body.page-board .board-head-title { gap: calc((1 - var(--stage-p)) * var(--space-3)); }
 body.page-board .board-head h1,
-body.page-board .board-head .meta { white-space: nowrap; }
+body.page-board .board-head .meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* What sets the condensed pill's height. Nothing here is a page-board layout
    rule in the sense of the ones above -- it is the two surviving controls
@@ -2736,8 +2748,8 @@ body.has-outline .outline { display: flex; flex-direction: column; padding: 14px
 .outline button.outline-shrink:hover { color: var(--ink); }
 body.readonly .outline-home { display: none; }
 @media (min-width: 1000px) {
-  body.has-outline { --outline-w: 282px; }
-  :root[data-outline="slim"] body.has-outline { --outline-w: 66px; }
+  body.has-outline { --outline-w: ${OUTLINE_W.wide}px; }
+  :root[data-outline="slim"] body.has-outline { --outline-w: ${OUTLINE_W.slim}px; }
   body.has-outline .page-frame { display: grid; grid-template-columns: var(--outline-w) minmax(0, 1fr); }
   .page-frame > .board-shell { width: 100%; min-width: 0; }
   .outline { position: sticky; top: 0; align-self: start; box-sizing: border-box; height: 100vh; }
@@ -2794,15 +2806,22 @@ body.readonly .outline-home { display: none; }
 .rounds-back svg, .rounds-back-short { display: none; }
 /* its short words where the whole ones have no room */
 @media (max-width: 719.98px) { .rounds-back-whole { display: none; } .rounds-back-short { display: inline; } }
-@media (max-width: 1199.98px) { .board-head-actions .rounds-back-whole { display: none; } .board-head-actions .rounds-back-short { display: inline; } }
-@media (min-width: 720px) and (max-width: 1199.98px) {
-  .board-head-actions .rounds-bar:has(.rounds-back:not([hidden])) .rounds-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-}
-/* its arrow alone, and the Outline button its icon, where the controls would take the title's room */
+/* On a full-page round the controls give way to the title, by the room the header has: the yellow
+   button to its short words, the list's to its number, then the yellow one to its arrow and
+   Download round to its icon, which leaves the title what it had before the two buttons came. */
+${inHeaderUnder(1200, [['.board-head-actions .rounds-back-whole', 'display: none;'], ['.board-head-actions .rounds-back-short', 'display: inline;']])}
+${inHeaderUnder(1080, [['.board-head-actions .rounds-bar:has(.rounds-back:not([hidden])) .rounds-word', VISUALLY_GONE]])}
+${inHeaderUnder(1000, [
+  ['.board-head-actions .rounds-word', VISUALLY_GONE],
+  ['.board-head-actions .rounds-back', 'padding: 0 7px;'],
+  ['.board-head-actions .rounds-back svg', 'display: block; width: 14px; height: 14px;'],
+  ['.board-head-actions .rounds-back-short', 'display: none;'],
+  ['.head-download', 'gap: 0; padding: 7px; font-size: 0;'],
+  ['.head-download svg', 'width: 12px; height: 12px;'],
+])}
+/* the Outline button its icon */
 @media (min-width: 561px) and (max-width: 719.98px) {
-  .board-head-actions .rounds-back { padding: 0 7px; }
-  .board-head-actions .rounds-back svg { display: block; width: 14px; height: 14px; }
-  .board-head-actions .rounds-back-short, body.page-board .board-head-actions:has(.rounds-back:not([hidden])) .outline-open-word { display: none; }
+  body.page-board .board-head-actions:has(.rounds-back:not([hidden])) .outline-open-word { display: none; }
 }
 .rounds-row, :is(.rounds-open, .rounds-back)[hidden], body:not(.has-rounds) .rounds-bar,
 body.page-board .head-under .rounds-bar, body:not(.page-board) .board-head-actions :is(.rounds-bar, .rounds-open, .rounds-back) { display: none; }
