@@ -734,6 +734,38 @@ async function main() {
         });
       }
 
+      await row('at 1288 a line of the list pressed in place, down the page, opens an ordinary round and a landing at the page\'s top, and so does the yellow button the landing that waits', async note => {
+        const post = (route, body) => postJson(`${origin}${route}`, body, daemon.secret);
+        await post('/api/mission/TOPS', { title: 'A shelf read from its top', state: 'working' });
+        const landing = [{ kind: 'html', page: 'landing', html: part('Top', 1500) }, ask(['Merge', 'Hold'], 'merge')];
+        const { boardId } = await post('/api/board', { title: 'Shelf: what was found', mission: 'TOPS', fresh: true, blocks: ['The shelf', 'The desk', 'The door', 'The cellar', 'The attic', 'The yard'].map(title => ({ kind: 'markdown', title, text: 'A lost atlas.\n\n'.repeat(80) })) });
+        await sendRound(boardId, 1);
+        await post('/api/board', { title: 'Shelf: landing brief', mission: 'TOPS', boardId, blocks: landing });
+        await sendRound(boardId, 2);
+        await post('/api/board', { title: 'Shelf: landing brief 2', mission: 'TOPS', boardId, blocks: landing });
+        const tab = await open(`${origin}/b/${boardId}`, { width: 1288, height: 900, theme: 'light' });
+        try {
+          const centre = sel => tab.evalPage(`(function () { var r = [].find.call(document.querySelectorAll(${JSON.stringify(sel)}), function (el) { return el.getClientRects().length; }).getBoundingClientRect(); return { x: r.left + Math.min(60, r.width / 2), y: r.top + r.height / 2 }; })()`);
+          const line = n => `.rounds-list a[data-board="${boardId}"][data-round="${n}"]`;
+          for (const [what, n, presses] of [
+            ['an ordinary round', 1, ['button.rounds-open', line(1)]],
+            ['a landing', 2, ['button.rounds-open', line(2)]],
+            ['the landing that waits', 3, ['a.rounds-back']],
+          ]) {
+            await atRest(tab);
+            await tab.evalPage('window.scrollTo(0, 400)');
+            assert.equal(await tab.evalPage('window.pageYOffset'), 400, 'setup: down the page');
+            for (const sel of presses) await clickAt(tab, await centre(sel));
+            await tab.until(`document.querySelector('.round-current').getAttribute('data-round') === '${n}'`, what);
+            await atRest(tab);
+            const [y, room] = await tab.evalPage('[window.pageYOffset, document.documentElement.scrollHeight - window.innerHeight]');
+            note(`${what}: ${y}px down, ${room}px to scroll`);
+            assert.ok(room > 400, `setup: ${what} is taller than the window`);
+            assert.equal(y, 0, `${what} opens ${y}px down`);
+          }
+        } finally { await tab.close(); }
+      });
+
       await row('a press on a line of another board loads it here and Back finds the round left; with Cmd, or while this tab alone holds an answer, it opens in a tab of its own and this one stays', async () => {
         const tab = await open(`${origin}/b/${a}#round:4`, { width: 1288, height: 900, theme: 'light' });
         try {
