@@ -16,10 +16,11 @@ export const CAME_FROM_KEY = 'cb-came-from';
  * that round; `returned(to)`, the reader goes back to the round at the address `to`: what led to
  * it is what had led there before they went on from it, and to one they never came from, the last
  * view that was no round; `keep()`, writes what the next page is to find, for one opened beside
- * this; and `reloaded`, the page the tab showed before is this one. Spliced into each page by
- * `.toString()`. */
+ * this; and `reloaded`, the page the tab showed before is this one. The newest 200 views are
+ * written, some 25 KB: every flip is one, and a way back needs those from before a long detour.
+ * Spliced into each page by `.toString()`. */
 export function keepCameFrom(key, at) {
-  var MOST = 20;
+  var MOST = 200;
   var trail = [];
   var going = null;
   var reloaded = false;
