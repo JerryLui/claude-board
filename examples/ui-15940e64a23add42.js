@@ -656,6 +656,13 @@
     else held[key] = { block: block, of: of, images: images || [] };
   }
 
+  /** Whether what this tab holds under `key` can still be sent: not of a round sent, nor of a
+   * question that reads differently now. */
+  function sendable(key) {
+    var home = blockAt(held[key].block);
+    return !!home && roundOpen(home.round) && (!held[key].of || held[key].of === printOf(home.block));
+  }
+
   function putImages(list) {
     if (!list.length) return;
     inImages('readwrite', function (store) {
@@ -847,6 +854,12 @@
     /** Whether the board holds block `id`, at any depth: the daemon drops a comment on none. */
     holds: function (id) { return !!blockAt(id); },
 
+    /** Whether this tab holds a pick, a note, a defer, an open comment box or a picture of round
+     * `n` that can still be sent, kept by the browser or not. */
+    holdsOf: function (n) {
+      return Object.keys(held).some(function (key) { return roundOf(key) === n && sendable(key); });
+    },
+
     /** What would be lost with this tab, null when nothing would: `{ comments }`, those of the
      * queue `list` the store does not hold, none where it is a pick, a note, an open comment
      * box or a picture. Read off the store itself: another tab may have made room by them. */
@@ -861,10 +874,7 @@
           && !(kept && roundOpen(roundOf(kept.key)) && stands(kept.key, c.images || []) && !JSON.parse(stored(kept.key)).reworded);
       });
       var fields = Object.keys(held).some(function (key) {
-        var home = blockAt(held[key].block);
-        // One of a round sent, or of a question that reads differently now, is no one's to send.
-        return home && roundOpen(home.round) && (!held[key].of || held[key].of === printOf(home.block))
-          && !stands(key, held[key].images);
+        return sendable(key) && !stands(key, held[key].images);
       });
       return comments.length || fields ? { comments: comments } : null;
     },
@@ -2956,6 +2966,7 @@
     var wasScrolled = document.body.classList.contains('stage-scrolled');
     document.body.classList.toggle('stage-scrolled', p > 0);
     if (wasScrolled && p <= 0) reportStageBand();
+    roundsList.placed();
   }
 
   /** ADR.md entry 40's chrome, derived from the CURRENT page's own stage rather
@@ -3217,7 +3228,8 @@
       }
       if (item.hasAttribute('data-mirror')) {
         var label = item.querySelector('.corner-item-label');
-        if (label) label.textContent = target.getAttribute('aria-label') || target.textContent;
+        var words = item.getAttribute('data-mirror');
+        if (label) label.textContent = words ? target.querySelector(words).textContent : target.getAttribute('aria-label') || target.textContent;
         var from = target.querySelector('svg'), to = item.querySelector('svg');
         if (from && to) to.replaceWith(from.cloneNode(true));
       }
@@ -8490,8 +8502,9 @@
     outline.show(currentRound, function (n) {
       var r = roundEntry(n);
       return !!r && r.status !== 'sent'
-        && (roundWantsAnswer(r, asks) || commentsSentFrom(n).length > 0 || holdsUnaddedComment(n));
+        && (roundWantsAnswer(r, asks) || holdsUnsentComment(n));
     });
+    roundsList.show(currentRound);
     var cd = document.querySelector('span#round-countdown');
     if (cd) {
       // The newest unsent page's wait, shown only on that page: Send answers the
@@ -8671,7 +8684,8 @@
     currentRound = n;
     // An address naming a round follows the page, so a reload lands on what was being read.
     if (flipped) pictures.leave();
-    if (flipped && addressRound() !== null && addressRound() !== n) writeAddress('replaceState', '#round:' + n);
+    var named = fragmentQuestion();
+    if (flipped && named && named.round !== n) writeAddress('replaceState', '#round:' + n);
     qsa('.round').forEach(function (s) { s.classList.toggle('round-current', s === section); });
     // The arriving page's diagrams are drawn now, not at load: a diagram drawn
     // while its round was the hidden page is blank (mermaidNodeOnScreen), so
@@ -8722,12 +8736,11 @@
   // --- a round that asks shows one question at a time (src/question-page.mjs) ---
 
   var shrunkFor = null;
-  var ASK_KEPT = 'cb-ask:' + boardId;
   var askKept = null;
-  try { askKept = readonly ? null : JSON.parse(window.sessionStorage.getItem(ASK_KEPT)); } catch (e) { /* storage off */ }
+  try { if (!readonly) askKept = JSON.parse(window.sessionStorage.getItem('cb-ask:' + boardId)); } catch (e) { /* storage off */ }
   function keepAsk(state) {
     if (readonly) return;
-    try { window.sessionStorage.setItem(ASK_KEPT, JSON.stringify(state)); } catch (e) { /* storage off: a reload opens on the first */ }
+    try { window.sessionStorage.setItem('cb-ask:' + boardId, JSON.stringify(state)); } catch (e) { /* storage off: a reload opens on the first */ }
   }
 
   var nameOfRound = function nameOfRound(round, blocks) {
@@ -8953,6 +8966,8 @@
       toPageTop();
       el.setAttribute('tabindex', '-1');
       if (el.focus) el.focus({ preventScroll: true });
+      // An address that names the question just left would bring a reload back to it.
+      if (/^#question:/.test(location.hash)) keepPlace();
       outline.stepped();
     },
     sendable: function (section) { return !readonly && (section.classList.contains('round-open') || !!saidBy('send')); },
@@ -9124,6 +9139,25 @@
     if (addressRound() !== currentRound) writeAddress('replaceState', '#round:' + currentRound);
   }
 
+  function holdsUnsent() { return imageReads > 0 || !!drafts.alone(pendingComments); }
+
+  /** The link 'a' to a round of another board was pressed: it opens in this tab, which Back
+   * then finds as it was, or in one of its own where this one would take something with it. That
+   * one has this tab as its opener, so the browser copies this one's sessionStorage into it: the
+   * views, the rounds left and the questions they were left on. */
+  function leaveBy(a) {
+    if (holdsUnsent()) {
+      a.setAttribute('target', '_blank');
+      a.setAttribute('rel', 'opener');
+      cameFrom.keep();
+      left.keep();
+      return;
+    }
+    a.removeAttribute('target');
+    a.removeAttribute('rel');
+    keepPlace();
+  }
+
   // Each round whether an amend made it a page of another kind than the one drawn: a go page's
   // Fire joined the questions, or the post named it. Its blocks alone do not redraw that.
   var recast = {};
@@ -9140,7 +9174,7 @@
    * is answered. */
   function readRecast() {
     if (!recast[currentRound] || show.on() || full.on() || typeof location.reload !== 'function') return;
-    if (imageReads || submitInFlight || pageSubmitsOut || drafts.alone(pendingComments)) return;
+    if (submitInFlight || pageSubmitsOut || holdsUnsent()) return;
     delete recast[currentRound];
     keepPlace();
     location.reload();
@@ -9170,11 +9204,12 @@
     showPicture(n, at[0], Number(at[1]) || 0);
   }
 
-  function roundAddress(n) { return '/b/' + encodeURIComponent(boardId) + '#round:' + n; }
+  function roundAddress(n, of) { return '/b/' + encodeURIComponent(of || boardId) + '#round:' + n; }
   var cameFrom = (function keepCameFrom(key, at) {
   var MOST = 20;
   var trail = [];
   var going = null;
+  var reloaded = false;
   function pathOf(address) { return String(address).split(/[?#]/)[0]; }
   function last() {
     var here = at();
@@ -9189,19 +9224,19 @@
   }
   try {
     var kept = JSON.parse(window.sessionStorage.getItem(key)) || {};
-    trail = (kept.from || []).concat(pathOf(kept.at) === pathOf(at()) ? [] : [{ at: kept.at }]).filter(function (view) {
+    reloaded = pathOf(kept.at) === pathOf(at());
+    trail = (kept.from || []).concat(reloaded ? [] : [{ at: kept.at }]).filter(function (view) {
       return typeof view.at === 'string' && /^\/(?!\/)/.test(view.at);
     });
   } catch (e) { /* storage off or unreadable: the tab came from no view */ }
-  window.addEventListener('pagehide', function () {
+  function keep() {
     var left = going || { at: at(), from: trail };
     going = null;
     try { window.sessionStorage.setItem(key, JSON.stringify({ at: left.at, from: left.from.slice(-MOST) })); } catch (e) { /* storage off */ }
-  });
+  }
+  window.addEventListener('pagehide', keep);
   return {
-    opened: function (to) {
-      trail = trail.filter(function (view) { return view.to !== to; }).concat([{ at: at(), to: to }]);
-    },
+    opened: function (to) { trail = trail.concat([{ at: at(), to: to }]); },
     back: back,
     goBack: function () {
       var here = at();
@@ -9210,6 +9245,15 @@
       if (pathOf(to) !== pathOf(here)) going = { at: to, from: trail };
       return to;
     },
+    returned: function (to) {
+      var i = trail.map(function (view) { return view.at; }).lastIndexOf(to);
+      if (i < 0) for (i = trail.length; i > 0 && /#round:[0-9]+$/.test(trail[i - 1].at); i--);
+      // This page keeps its own trail where the round is on another: the browser's Back finds it so.
+      if (pathOf(to) !== pathOf(at())) going = { at: to, from: trail.slice(0, i) };
+      else trail = trail.slice(0, i);
+    },
+    keep: keep,
+    reloaded: reloaded,
   };
 })("cb-came-from", function () { return roundAddress(currentRound); });
 
@@ -9312,6 +9356,290 @@
     });
     return spots;
   }
+
+  // False until the page has reached the round its address names, which it does once loaded: one
+  // it was only painted on until then was never left.
+  var addressed = fragmentQuestion();
+  var landed = addressed ? addressed.round === currentRound : !(location && /^#(open|stranded)-round$/.test(location.hash));
+  var left = readonly ? null : (function keepLeft(key, opts) {
+  var MOST = 20;
+  var left = [];
+  var going = null;
+
+  function is(a) { return function (b) { return b.board === a.board && b.n === a.n; }; }
+  function others(view) { return left.filter(function (v) { return !is(view)(v); }); }
+  function here(n) { return { board: opts.board, n: n, unsent: opts.unsent(n) }; }
+  function rounds() { return left.map(function (v) { return v.board === opts.board ? here(v.n) : v; }); }
+  function add(view) { left = [view].concat(others(view)).slice(0, MOST); }
+  function read(reloaded) {
+    try {
+      var kept = JSON.parse(window.sessionStorage.getItem(key)) || {};
+      left = (kept.left || []).filter(function (v) { return typeof v.board === 'string' && v.n > 0; });
+      if (kept.at && !reloaded) add(kept.at);
+    } catch (e) { /* storage off or unreadable: what this page saw left */ }
+  }
+
+  read(opts.reloaded);
+  function keep() {
+    var n = going ? null : opts.at();
+    var kept = { at: n === null ? null : here(n), left: going || rounds() };
+    going = null;
+    try { window.sessionStorage.setItem(key, JSON.stringify(kept)); } catch (e) { /* storage off */ }
+  }
+  window.addEventListener('pagehide', keep);
+  return {
+    rounds: rounds,
+    leave: function (n) { add(here(n)); },
+    returned: function (to, n) {
+      var was = left;
+      var back = left.filter(is(to))[0];
+      add(here(n));
+      if (back) add(back);
+      if (to.board === opts.board) return;
+      // This page keeps its own where the round is on another, as the views do.
+      going = rounds();
+      left = was;
+    },
+    keep: keep,
+    read: function () { read(false); },
+  };
+})("cb-left", {
+    board: boardId,
+    at: function () { return landed ? currentRound : null; },
+    unsent: function (n) { return drafts.holdsOf(n) || holdsUnsentComment(n); },
+    reloaded: cameFrom.reloaded,
+  });
+
+  var makeRoundsList = function makeRoundsList(opts) {
+  var current = null;
+  var readOn = new Date().toDateString();
+
+  function all(sel, from) { return Array.prototype.slice.call((from || document).querySelectorAll(sel)); }
+  function list() { return document.querySelector('div.rounds-list'); }
+  function isOpen() { var root = list(); return !!root && !root.hasAttribute('hidden'); }
+  function within(el, sel) { return !!(el && el.closest && el.closest(sel)); }
+  function hide(el, on) { if (on) el.setAttribute('hidden', ''); else el.removeAttribute('hidden'); }
+  function same(a) {
+    return function (b) { return b.getAttribute('data-board') === a.getAttribute('data-board') && b.getAttribute('data-round') === a.getAttribute('data-round'); };
+  }
+
+  /** The button on screen, or the menu it is an item of: on a phone a full-page round's header
+   * has room for no other. */
+  function button() {
+    return all('button.rounds-open').filter(function (b) {
+      return !b.getClientRects || (b.getClientRects().length > 0 && getComputedStyle(b).visibility !== 'hidden');
+    })[0] || document.querySelector('button.corner-more-btn');
+  }
+
+  function waiting() {
+    var root = list();
+    if (!opts.left || !root || current === null) return null;
+    return opts.returnTo(all('a.rounds-line', root).map(function (a) {
+      var board = a.getAttribute('data-board');
+      var n = Number(a.getAttribute('data-round'));
+      var is = a.querySelector('.rounds-said').getAttribute('data-said');
+      var sent = is === 'sent' || is === 'discussed' || (board === opts.board && opts.sent(n));
+      return { board: board, n: n, owed: is === 'owed' && !sent, sent: sent, line: a };
+    }), opts.left.rounds(), { board: opts.board, n: current });
+  }
+
+  function drawBack() {
+    var to = waiting();
+    var held = within(document.activeElement, 'a.rounds-back');
+    all('a.rounds-back').forEach(function (a) {
+      hide(a, !to);
+      if (!to) return;
+      var what = to.line.hasAttribute('data-asks') ? 'open question' : 'page that waits';
+      a.setAttribute('href', to.line.getAttribute('href'));
+      a.setAttribute('data-board', to.board);
+      a.setAttribute('data-round', String(to.n));
+      a.setAttribute('aria-label', 'Back to the ' + what);
+      a.setAttribute('title', 'Back to the ' + what);
+      a.querySelector('.rounds-back-whole').textContent = 'Back to the ' + what;
+      a.querySelector('.rounds-back-short').textContent = what.charAt(0).toUpperCase() + what.slice(1);
+    });
+    if (held && !to) button().focus({ preventScroll: true });
+  }
+
+  function goBack(a, ev) {
+    var to = { board: a.getAttribute('data-board'), n: Number(a.getAttribute('data-round')) };
+    var here = to.board === opts.board;
+    opts.left.returned(to, current);
+    if (here) { ev.preventDefault(); current = to.n; }
+    opts.back(to);
+    if (!here) opts.leaving(a);
+  }
+
+  function mark(root) {
+    all('a.rounds-line', root).forEach(function (a) {
+      var here = a.getAttribute('data-board') === opts.board && Number(a.getAttribute('data-round')) === current;
+      a.classList.toggle('is-current', here);
+      if (here) a.setAttribute('aria-current', 'page');
+      else a.removeAttribute('aria-current');
+      hide(a.querySelector('.rounds-here'), !here);
+    });
+  }
+
+  function drawButtons() {
+    var root = list();
+    var open = isOpen();
+    document.body.classList.toggle('has-rounds', !!root);
+    all('button.rounds-open').forEach(function (b) {
+      hide(b, !root);
+      b.disabled = false;
+      b.setAttribute('aria-expanded', open ? 'true' : 'false');
+      b.querySelector('.rounds-count').textContent = root ? root.getAttribute('data-others') : '';
+    });
+    drawBack();
+  }
+
+  /** Hangs the open list from its button, inside the window, under the header where the button
+   * has scrolled away behind it. */
+  function place() {
+    if (!isOpen() || typeof getComputedStyle !== 'function') return;
+    var root = list();
+    var from = button();
+    var at = from.getBoundingClientRect();
+    var head = document.querySelector('header.board-head');
+    var room = root.parentElement.getBoundingClientRect();
+    var under = from.closest('.board-head-ident, .rounds-row');
+    var left = under ? under.getBoundingClientRect().left : at.right - root.offsetWidth;
+    var top = Math.max(at.bottom, from.closest('header') ? 0 : head.getBoundingClientRect().bottom) + 8;
+    root.style.left = Math.max(room.left + 10, Math.min(left, room.right - 10 - root.offsetWidth)) + 'px';
+    root.style.top = top + 'px';
+    root.style.maxHeight = Math.max(120, window.innerHeight - top - 10) + 'px';
+  }
+
+  function setOpen(on, back) {
+    var root = list();
+    if (!root || on === isOpen()) return;
+    hide(root, !on);
+    drawButtons();
+    if (!on) {
+      if (back) button().focus({ preventScroll: true });
+      return;
+    }
+    place();
+    var line = root.querySelector('a.is-current') || root.querySelector('a.rounds-line');
+    line.focus({ preventScroll: true });
+    var past = line.getBoundingClientRect().bottom - root.getBoundingClientRect().bottom;
+    if (past > 0) root.scrollTop += past + 8;
+    // Drawn on another day, it calls the wrong one today.
+    if (readOn !== new Date().toDateString()) opts.refresh();
+  }
+
+  function take(fresh) {
+    readOn = new Date().toDateString();
+    var old = list();
+    if (!fresh) {
+      if (old) old.remove();
+      drawButtons();
+      return;
+    }
+    mark(fresh);
+    if (!old) {
+      var row = document.querySelector('div.rounds-row');
+      var kin = Array.prototype.slice.call(row.parentElement.children);
+      row.parentElement.insertBefore(fresh, kin[kin.indexOf(row) + 1] || null);
+      drawButtons();
+      return;
+    }
+    var at = document.activeElement;
+    var held = within(at, '.rounds-list') ? at : null;
+    var scrolled = old.scrollTop;
+    var edge = old.getBoundingClientRect().top;
+    // Scrolled, the reader keeps the line at the top there, whatever came in over it.
+    var first = scrolled > 0 ? all('a.rounds-line', old).filter(function (a) { return a.getBoundingClientRect().bottom > edge; })[0] : null;
+    var stood = first && first.getBoundingClientRect().top;
+    hide(fresh, !isOpen());
+    old.replaceWith(fresh);
+    drawButtons();
+    place();
+    fresh.scrollTop = scrolled;
+    var still = first && all('a.rounds-line', fresh).filter(same(first))[0];
+    if (still) fresh.scrollTop += still.getBoundingClientRect().top - stood;
+    var heir = held && all('a.rounds-line', fresh).filter(same(held))[0];
+    if (heir) heir.focus({ preventScroll: true });
+  }
+
+  document.addEventListener('click', function (ev) {
+    if (within(ev.target, 'button.rounds-open')) { setOpen(!isOpen(), true); return; }
+    var line = within(ev.target, 'a.rounds-line, a.rounds-back') ? ev.target.closest('a') : null;
+    if (!line) return;
+    setOpen(false, true);
+    if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button > 0) return;
+    if (line.classList.contains('rounds-back')) { goBack(line, ev); return; }
+    if (line.getAttribute('data-board') !== opts.board) { opts.leaving(line); return; }
+    ev.preventDefault();
+    opts.go(Number(line.getAttribute('data-round')));
+  });
+  // A middle press fires no click; the browser opens its tab.
+  document.addEventListener('auxclick', function (ev) {
+    if (ev.button === 1 && within(ev.target, 'a.rounds-line')) setOpen(false, true);
+  });
+  document.addEventListener('pointerdown', function (ev) {
+    if (!within(ev.target, '.rounds-list, button.rounds-open')) setOpen(false, false);
+  });
+  // Tab out of it, and a press in the menu that opened it handing the focus back to its button.
+  document.addEventListener('focusin', function (ev) {
+    if (!within(ev.target, '.rounds-list, button.rounds-open, button.corner-more-btn')) setOpen(false, false);
+  });
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key !== 'Escape' || !isOpen()) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    setOpen(false, true);
+  }, true);
+  // A mock's frame keeps its presses to itself; the page hears that the focus went into one.
+  window.addEventListener('blur', function () {
+    if (!isOpen()) return;
+    setTimeout(function () {
+      if (document.activeElement && document.activeElement.tagName === 'IFRAME') setOpen(false, false);
+    }, 0);
+  });
+  document.addEventListener('scroll', place, { capture: true, passive: true });
+  window.addEventListener('resize', place);
+  // The browser's Back may bring the page as it was before the tab showed another.
+  window.addEventListener('pageshow', function (ev) {
+    if (!ev.persisted || !opts.left) return;
+    opts.left.read();
+    drawBack();
+  });
+  drawButtons();
+
+  return {
+    show: function (n) {
+      if (opts.left && current !== null && n !== current && opts.landed()) opts.left.leave(current);
+      current = n;
+      if (list()) mark(list());
+      drawBack();
+    },
+    take: take,
+    placed: place,
+  };
+};
+  var roundsList = makeRoundsList({
+    board: boardId,
+    go: openRound,
+    leaving: leaveBy,
+    refresh: function () { outline.refresh(); },
+    sent: roundIsSent,
+    left: left,
+    returnTo: function roundToReturnTo(rounds, left, on) {
+  function is(a) { return function (b) { return b.board === a.board && b.n === a.n; }; }
+  var last = left.map(function (view) {
+    var round = rounds.filter(is(view))[0];
+    return round && (round.owed || (view.unsent && !round.sent)) ? round : null;
+  }).filter(Boolean)[0];
+  var to = last || rounds.filter(function (r) { return r.owed; }).pop();
+  return to && !is(on)(to) ? to : null;
+},
+    landed: function () { return landed; },
+    back: function (to) {
+      cameFrom.returned(roundAddress(to.n, to.board));
+      if (to.board === boardId) goToRound(to.n);
+    },
+  });
 
   var makeOutline = function makeOutline(opts) {
   var aside = document.querySelector('aside.outline');
@@ -9494,6 +9822,7 @@
     drawn = text;
     var wrap = document.createElement('div');
     wrap.innerHTML = text;
+    if (opts.rounds) opts.rounds(wrap.querySelector('div.rounds-list'));
     var fresh = wrap.querySelector('nav.outline-nav');
     var old = aside.querySelector('nav.outline-nav');
     var had = document.body.classList.contains('has-outline');
@@ -9570,7 +9899,7 @@
         return;
       }
       if (!opts.go || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button > 0) return;
-      if (hit.getAttribute('data-board') !== opts.board) { opts.leaving(); return; }
+      if (hit.getAttribute('data-board') !== opts.board) { opts.leaving(hit); return; }
       ev.preventDefault();
       if (drawerOpen()) draw(false);
       opts.go(Number(hit.getAttribute('data-round')), hit.getAttribute('data-picture'));
@@ -9631,7 +9960,8 @@
 },
     board: boardId,
     go: openRound,
-    leaving: keepPlace,
+    leaving: leaveBy,
+    rounds: roundsList.take,
     spots: partSpots,
     clear: headClear,
     resized: function () { refreshPins(document); reportStageBand(); },
@@ -9754,7 +10084,7 @@
   }
 
   function jumpToOpenRoundAfterPaint() {
-    afterPaint(jumpToOpenRound);
+    afterPaint(function () { jumpToOpenRound(); landed = true; });
   }
   onFragmentSentinel(function () { return !!location && location.hash === '#open-round'; }, jumpToOpenRoundAfterPaint, false);
 
@@ -9827,7 +10157,7 @@
     } else {
       location.hash = '';
     }
-    afterPaint(jumpToStrandedRound);
+    afterPaint(function () { jumpToStrandedRound(); landed = true; });
   }
   onFragmentSentinel(onStrandedRound, maybeJumpToStrandedRound, true);
 
@@ -9840,7 +10170,7 @@
   // flipped to, without its own scroll for a question, whose top is then put on screen
   // and given the focus, the questions-left pill's landing. Run after load and one
   // frame, as '#open-round' is, and on 'hashchange' for a tab already on this board.
-  // Inert on a round or question this page does not hold.
+  // Inert on a round this page does not hold; a question it does not hold opens its round.
   function fragmentQuestion() {
     var m = location && /^#(?:round:([0-9]+)|(question|picture):([0-9]+):([a-z]+[0-9]+)(?::([0-9]+))?)$/.exec(location.hash || '');
     return m ? { round: Number(m[1] || m[3]), id: m[4], picture: m[2] === 'picture', which: Number(m[5]) || 0 } : null;
@@ -9850,18 +10180,17 @@
     var section = target && roundSectionEl(target.round);
     if (!section) return;
     full.leave();
-    if (!target.id) {
+    if (target.picture) { showPicture(target.round, target.id, target.which); return; }
+    var block = target.id && section.querySelector('.question-block[data-block-id="' + target.id + '"]');
+    if (!block) {
       pictures.leave();
       if (target.round !== currentRound) goToRound(target.round);
       return;
     }
-    if (target.picture) { showPicture(target.round, target.id, target.which); return; }
-    var block = section.querySelector('.question-block[data-block-id="' + target.id + '"]');
-    if (!block) return;
     if (target.round !== currentRound) goToRound(target.round, false);
     goToQuestion(block);
   }
-  onFragmentSentinel(fragmentQuestion, function () { afterPaint(jumpToFragmentQuestion); }, true);
+  onFragmentSentinel(fragmentQuestion, function () { afterPaint(function () { jumpToFragmentQuestion(); landed = true; }); }, true);
 
   /** Enable/disable BOTH send-bar buttons together. They live in .send-bar,
    * outside any round section, so markRoundHistory (which disables everything
@@ -10134,13 +10463,15 @@
    * without it the sending tab showed its round open until the worker came back, two
    * beats on. Applied only while this tab still has the round unsent: whatever told it
    * otherwise (the push, a catch-up) came after the Send, so its board is the newer.
-   * An answer carrying no round (a daemon from before) leaves the push to close it. */
+   * An answer carrying no round (a daemon from before) leaves the push to close it. The outline
+   * and the list of rounds are read again, as on the push. */
   function applyOwnSend(result) {
     var sent = result && result.submitted;
     if (!sent || !sent.board || typeof sent.round !== 'number') return;
     var round = roundEntry(sent.round);
     if (round && round.status === 'sent') return;
     applySubmittedPush(sent);
+    outline.refresh();
   }
 
   var MOVE_ON_MS = 1000;
@@ -10200,6 +10531,8 @@
   function holdsUnaddedComment(n) {
     return unaddedDrafts(n).forms.length > 0;
   }
+
+  function holdsUnsentComment(n) { return commentsSentFrom(n).length > 0 || holdsUnaddedComment(n); }
 
   /** Round n's comment boxes holding what Add never queued: typed text, a pasted
    * image, one still being read counted apart as loading, or an edit of a queued comment that differs from it. An Add held for an
@@ -12013,8 +12346,10 @@
       var node = doc.querySelector('script#board-data[type="application/json"]');
       if (!node) return;
       var fresh = JSON.parse(node.textContent);
-      var pages = doc.querySelector('aside.outline nav.outline-nav');
-      outline.take(pages ? pages.outerHTML : '');
+      outline.take(['aside.outline nav.outline-nav', 'div.rounds-list'].map(function (sel) {
+        var el = doc.querySelector(sel);
+        return el ? el.outerHTML : '';
+      }).join(''));
       if (drawnBoard) board = drawnBoard;
       applyResync(fresh, doc);
       drawnBoard = null;
