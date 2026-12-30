@@ -921,12 +921,25 @@ async function main() {
     await tab.open(`/b/${main}`);
     assert.deepEqual(backs(tab.document), NO_WAY_BACK, 'on it again by another way');
 
-    const early = loadBoard(await get(`/b/${main}`), { location: { protocol: 'http:', hash: '#round:3' } });
-    click(entry(early, 1));
-    assert.deepEqual(backs(early), toQuestion('#round:3'), 'the one its address names, left before the page had loaded');
-    const board = readBoard(main, home);
-    Object.assign(board.rounds[0], { awaited: true, awaitDeadline: new Date(Date.now() + 3600e3).toISOString() });
-    writeBoard(board, home);
+    const awaited = (...ns) => {
+      const board = readBoard(main, home);
+      for (const r of board.rounds) {
+        const waits = ns.includes(r.n);
+        Object.assign(r, { awaited: waits, awaitDeadline: waits ? new Date(Date.now() + 3600e3).toISOString() : null });
+      }
+      writeBoard(board, home);
+    };
+    const leavesEarly = async (hash, what) => {
+      const early = loadBoard(await get(`/b/${main}`), { location: { protocol: 'http:', hash } });
+      click(entry(early, 1));
+      assert.deepEqual(backs(early), toQuestion('#round:3'), `${hash}, ${what}, left before the page had loaded`);
+    };
+    for (const hash of ['#round:3', '#open-round']) await leavesEarly(hash, 'the one its address names');
+    awaited();
+    await leavesEarly('#stranded-round', 'no round awaited');
+    awaited(3);
+    await leavesEarly('#stranded-round', 'the oldest awaited');
+    awaited(1, 3);
     const banner = browserTab();
     await banner.open(`/b/${main}#stranded-round`);
     assert.deepEqual([onScreen(banner.document), backs(banner.document)], ['1', toQuestion(`/b/${older}#round:1`)], 'the newest, painted before a banner\'s press was read, was never left');
@@ -1022,6 +1035,7 @@ async function main() {
     const asked = document => document.querySelector('.round-current .is-asked');
     const flipTo = n => tab => click(entry(tab.document, n));
     const load = address => tab => tab.open(address);
+    const flips = Array.from({ length: 24 }, (_, i) => flipTo(1 + i % 2));
     for (const [what, first, over, want] of [
       ['from Flow, over two rounds here and two elsewhere', [load('/'), load(`/b/${main}`)], [flipTo(1), flipTo(2), load(`/b/${done}#round:1`), flipTo(2)], '/'],
       ['from Boards, over one round here', [load('/boards'), load(`/b/${main}`)], [flipTo(1)], '/boards'],
@@ -1029,6 +1043,8 @@ async function main() {
       ['from another round of its board', [load('/'), load(`/b/${main}#round:2`), flipTo(3)], [flipTo(1), load(`/b/${done}`)], '#2'],
       ['from another round of its board, over one opened twice', [load('/'), load(`/b/${main}#round:2`), flipTo(3)], [flipTo(1), flipTo(2), flipTo(1)], '#2'],
       ['from another board, over a round opened twice', [load('/'), load(`/b/${done}#round:2`), load(`/b/${main}`)], [flipTo(1), flipTo(2), flipTo(1)], `/b/${done}#round:2`],
+      ['from Boards, over 24 flips and a reload', [load('/boards'), load(`/b/${main}`)], [...flips, load(`/b/${main}#round:2`)], '/boards'],
+      ['from another round of its board, over 24 flips and another board', [load('/boards'), load(`/b/${main}#round:2`), flipTo(3)], [...flips, load(`/b/${done}`)], '#2'],
     ]) {
       const tab = browserTab();
       for (const step of first) await step(tab);
