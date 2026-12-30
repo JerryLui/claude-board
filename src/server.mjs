@@ -95,6 +95,7 @@ import { MAX_POST_BYTES, MAX_DRAINED_BYTES, MAX_SUBMIT_BYTES, postTooLargeMessag
 import { activityMinMs } from './activity.mjs';
 import { getMissionView, missionView, upsertMission, setTrack, moveStep, tickStep, launchMission, bindSession, joinMission, leaveMission, leaverHandedOver, recordReopened, sessionMatches, sameStart, addOrder, ackOrder, seenOrder, resentOrder, linkBoard, missionBoardId, recordFire, recordPrFacts, assertMissionKey, SAFE_MISSION_KEY } from './missions.mjs';
 import { outlineMarkup, outlineModel } from './outline.mjs';
+import { roundsListMarkup, roundsListModel } from './rounds-list.mjs';
 import { createBindingIndex } from './bindings.mjs';
 import { readSpinDown, setSpinDown, spinDownBrief } from './spin-down.mjs';
 import { createSessionList, validateSessionRef, bindBoardSession } from './sessions.mjs';
@@ -1794,10 +1795,11 @@ async function handlePostBoard(req, res, home, sse, stranded, stream, waiting, s
   });
 }
 
-/** The outline board `board` (or its summary) is served with: every round of every board its
- * mission links (src/outline.mjs), off those boards' summaries, each parsed only when its file
+/** The outline board `board` (or its summary) is served with and the list of rounds beside it
+ * (src/rounds-list.mjs), `{ outline, roundsList }`, both off one reading: every round of every
+ * board its mission links (src/outline.mjs), off those boards' summaries, each parsed only when its file
  * changed, and the mission's view off the session watcher's snapshot `listed`. A board of no
- * mission, or of one that is not stored or will not read, gets the outline of its own rounds. */
+ * mission, or of one that is not stored or will not read, gets both of its own rounds. */
 function outlineOf(board, home, listed) {
   let view = null;
   try {
@@ -1814,7 +1816,12 @@ function outlineOf(board, home, listed) {
     }
   }).filter(Boolean);
   const pages = missionPages({ boards: links.map(id => ({ id })) }, summaries);
-  return outlineMarkup(outlineModel(view, pages, { title: board.title, now: Date.now() }), { board: board.id, round: roundInView(board) });
+  const now = Date.now();
+  const onScreen = { board: board.id, round: roundInView(board) };
+  return {
+    outline: outlineMarkup(outlineModel(view, pages, { title: board.title, now }), onScreen),
+    roundsList: roundsListMarkup(roundsListModel(pages, { now }), onScreen),
+  };
 }
 
 /** Serve the board page. Reached only by a caller that already presented a credential
@@ -1823,8 +1830,10 @@ function outlineOf(board, home, listed) {
  * served page's bytes a pure function of the board JSON and its outline
  * (`outlineOf`), and the page openable from disk with no daemon and no credential at all.
  *
- * Every page answered here carries its outline. `?outline` answers that markup alone, empty
- * for a board that draws none: a tab reads it on each push to its board and each `missions`
+ * Every page answered here carries its outline and its list of rounds. `?outline` answers
+ * those two alone, siblings, the outline first: a page script from before the list takes the
+ * `nav.outline-nav` out of it and leaves the rest. It is empty for a board that draws
+ * neither. A tab reads it on each push to its board and each `missions`
  * event that may be its mission's (src/ui.mjs), which any board the mission links publishes.
  * It reads board summaries (src/store.mjs's boardSummary), never a whole board. `?track`, the
  * bar an older page script reads, answers nothing.
@@ -1868,14 +1877,16 @@ function handleGetPage(req, res, id, home, url, sessions) {
   if (url.searchParams.has('track')) return sendHtml(res, 200, '');
   if (url.searchParams.has('outline')) {
     const summary = boardSummary(id, home);
-    return summary ? sendHtml(res, 200, outlineOf(summary, home, sessions.listed())) : sendText(res, 404, 'board not found');
+    if (!summary) return sendText(res, 404, 'board not found');
+    const { outline, roundsList } = outlineOf(summary, home, sessions.listed());
+    return sendHtml(res, 200, outline + roundsList);
   }
   const board = readBoard(id, home);
   if (!board) return sendText(res, 404, 'board not found');
-  const outline = outlineOf(board, home, sessions.listed());
-  if (stages === 'held') return sendHtml(res, 200, renderBoardPage(holdAllStages(board), { outline }));
+  const drawn = outlineOf(board, home, sessions.listed());
+  if (stages === 'held') return sendHtml(res, 200, renderBoardPage(holdAllStages(board), drawn));
   const oldScript = req.headers['sec-fetch-dest'] === 'empty';
-  const page = oldScript ? renderBoardPage(board, { stageHtml: true, outline }) : renderBoardPage(holdRoundsOffScreen(board), { outline });
+  const page = oldScript ? renderBoardPage(board, { stageHtml: true, ...drawn }) : renderBoardPage(holdRoundsOffScreen(board), drawn);
   return sendHtml(res, 200, page, { vary: 'Sec-Fetch-Dest' });
 }
 
