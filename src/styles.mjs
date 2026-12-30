@@ -531,7 +531,7 @@ body.page-board .board-head { pointer-events: none; }
 body.page-board .board-head > * { pointer-events: auto; }
 .board-head-title { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
 .board-head h1 { font-size: 20px; margin: 0; font-weight: 600; letter-spacing: -0.01em; }
-.head-under { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+body.has-rounds .head-under { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
 .head-under > .meta { min-width: 0; }
 .head-under > .rounds-bar { margin-top: 4px; }
 body.has-rounds { --over-pane: 162px; }
@@ -3245,8 +3245,6 @@ body[data-round-page] .corner-more, body[data-round-page] .corner-round { displa
   .rounds-line { padding-inline: 9px; }
   :root { --head-clear: 64px; }
   :root:has(> body.home-page) { --head-clear: 100px; }
-  /* a flip lands on the page's top, its title and state line in view */
-  body:not(.home-page) .round { scroll-margin-top: 100vh; }
   body:not(.home-page) .board-head {
     display: block; min-height: calc(60px + env(safe-area-inset-top, 0px)); margin-bottom: var(--space-3);
     padding: calc(var(--space-3) + env(safe-area-inset-top, 0px)) 44px var(--space-2);

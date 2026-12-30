@@ -8666,12 +8666,10 @@
    * was hidden is drawn in the wrong place. Same call the resize handler and
    * every push already make, for the same reason.
    *
-   * scrollIntoView rather than a bare scroll-to-top: an ordinary round can be
-   * taller than the viewport, so arriving at a new page still scrolled halfway
-   * down the last one is the one thing that would make a flip feel broken.
-   * '.round' carries scroll-margin-top: var(--head-clear), so the arriving page
-   * clears the sticky header. Guarded on the method existing at all
-   * (test/dom-stand-in.mjs records the call rather than performing it). */
+   * It lands on the page's own top, never on the round's section: how far down that
+   * begins is the header's height and the air under it, which differ by kind of round
+   * and with the list's button, so a section past '--head-clear' would leave the page
+   * scrolled by the rest. */
   function goToRound(n, scroll) {
     var section = roundSectionEl(n);
     if (!section) return;
@@ -8723,9 +8721,7 @@
     if (flipped) setupSendBarDock();
     updateQuestionsLeftPill();
     refreshPins(document);
-    // On disk the read-only banner stands over the header, and is part of the page's top.
-    var top = readonly || askPage.asks(section) ? document.querySelector('div.board-shell') : section;
-    if (scroll !== false && top && top.scrollIntoView) top.scrollIntoView({ block: 'start' });
+    if (scroll !== false) toPageTop('auto');
     if (flipped && leftUnsent[n]) {
       if (roundEntry(n).status !== 'sent') sayInSendBar(n, leftUnsent[n]);
       delete leftUnsent[n];
@@ -8771,9 +8767,10 @@
   if (!round || nameOfRound(round, blocks).page) return false;
   return (blocks || []).some(b => b && b.round === round.n && b.kind === 'question');
 };
-  function toPageTop() {
+  /** 'behavior' as scrollIntoView takes it: 'auto' moves as the stylesheet says. */
+  function toPageTop(behavior) {
     var shell = document.querySelector('div.board-shell');
-    if (shell && shell.scrollIntoView) shell.scrollIntoView({ block: 'start', behavior: 'instant' });
+    if (shell && shell.scrollIntoView) shell.scrollIntoView({ block: 'start', behavior: behavior });
   }
 
   var makeQuestionPage = function makeQuestionPage(opts) {
@@ -8963,7 +8960,7 @@
     moved: function (el) {
       if (sendArmed) disarmSend();
       if (askPage.split()) qsa('.question-head, .ask-answer', el).forEach(function (part) { part.scrollTop = 0; });
-      toPageTop();
+      toPageTop('instant');
       el.setAttribute('tabindex', '-1');
       if (el.focus) el.focus({ preventScroll: true });
       // An address that names the question just left would bring a reload back to it.
@@ -9110,7 +9107,7 @@
       postToStage(frame, message);
       return true;
     },
-    top: toPageTop,
+    top: function () { toPageTop('instant'); },
     scrollTo: function (el) {
       if (typeof window.scrollTo === 'function') scrollBoardSo(el.getBoundingClientRect().top, headClear(), 'instant');
     },
