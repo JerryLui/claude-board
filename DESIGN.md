@@ -820,13 +820,10 @@ pages. An outline at the left lists every page by what it is, on a phone behind 
 **Why a list beside the outline, closed until asked for** (ADR 189). The outline answers "what is there";
 what a reader in the middle of a question asks is "what did I say last time", and then "where was I". So
 the header has one button that opens every round, newest first, with what was picked on it, and one, in
-the amber of what waits, that leads back. Both keep a row they share with nothing else where the header is
-narrow: on a phone their own, 44px tall, under the header and gone with the scroll, since the header there
-is one row that stays. On a full-page round they stand among the controls, which stay over a scrolled
-mock. There they give way to the title by the header's own width, the window less the outline: under
-1200px the yellow one is in its short words, under 1080px the other is its number beside it, and under
-1000px the yellow one is its arrow and Download round its icon. **Rejected: the outline kept open**, about 215px off the question; **one line to the round
-before**, slow over 20 rounds.
+the amber of what waits, that leads back. On a phone they have a row of their own, 44px tall, under the
+header and gone with the scroll, since the header there is one row that stays. On a full-page round they
+stand among the controls, which stay over a scrolled mock, and on a phone in the ⋯ menu; they give way to
+the title there, in short forms where the header is narrow.
 
 ### Entry 45 — an awaited page board, declared by the caller
 

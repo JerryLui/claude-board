@@ -2785,12 +2785,9 @@ body.readonly .outline-home { display: none; }
   .outline-open.has-waiting::after { position: absolute; top: -2px; right: -2px; }
 }
 
-/* --- the list of rounds (src/rounds-list.mjs): a button in the header, and what it opens, over
-   everything of the page; beside it the yellow button back to the round that waits. The two are
-   drawn in three places and one shows: under the title;
-   on a full-page round among the controls, which stay in the pill; on a phone in a row of its
-   own under the header, which scrolls away, and there on a full-page round in the ⋯ menu alone,
-   whose item presses the one among the hidden controls. --- */
+/* --- the list of rounds (src/rounds-list.mjs) and the two buttons, drawn in three places of
+   which one shows; on a phone's full-page round none does, and an item of the ⋯ menu presses the
+   one among the hidden controls. --- */
 .rounds-bar { display: flex; flex: none; align-items: center; gap: var(--space-2); }
 .rounds-open { display: inline-flex; flex: none; align-items: center; min-height: 28px; padding: 0 12px; font: inherit; font-size: 13px; font-weight: 600; line-height: 1.2;
   white-space: pre; color: var(--ink); background: var(--panel); border: 1px solid var(--hairline-2); border-radius: var(--r-pill);
@@ -2804,7 +2801,6 @@ body.readonly .outline-home { display: none; }
 .rounds-back:hover { filter: brightness(1.06); }
 .rounds-back:focus-visible { border-radius: var(--r-pill); }
 .rounds-back svg, .rounds-back-short { display: none; }
-/* its short words where the whole ones have no room */
 @media (max-width: 719.98px) { .rounds-back-whole { display: none; } .rounds-back-short { display: inline; } }
 /* On a full-page round the controls give way to the title, by the room the header has: the yellow
    button to its short words, the list's to its number, then the yellow one to its arrow and
@@ -2827,7 +2823,6 @@ ${inHeaderUnder(1000, [
 body.page-board .head-under .rounds-bar, body:not(.page-board) .board-head-actions :is(.rounds-bar, .rounds-open, .rounds-back) { display: none; }
 .rounds-list { position: fixed; z-index: 35; box-sizing: border-box; width: 600px; max-width: calc(var(--doc-w, 100vw) - var(--outline-w) - 20px); padding: 8px;
   overflow-y: auto; overscroll-behavior: contain; background: var(--panel); border: 1px solid var(--hairline-2); border-radius: var(--r-lg); box-shadow: var(--shadow-2); }
-.rounds-list[hidden] { display: none; }
 .rounds-list ol { margin: 0; padding: 0; list-style: none; }
 .rounds-line { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; column-gap: 13px; align-items: center; padding: 6px 10px; border-radius: 11px; line-height: 1.4; color: var(--ink); text-decoration: none; }
 .rounds-line:hover { color: var(--ink); background: var(--panel-2); }
@@ -2849,7 +2844,6 @@ body.page-board .head-under .rounds-bar, body:not(.page-board) .board-head-actio
 .rounds-tick { flex: none; align-self: center; height: 12px; margin-right: 5px; line-height: 0; }
 .rounds-more { flex: none; margin-left: 0.3em; }
 .rounds-here { flex: none; white-space: pre; }
-.rounds-here[hidden] { display: none; }
 .rounds-day { grid-area: 1 / 3 / 3; font-size: 13.5px; white-space: nowrap; color: var(--muted); }
 .rounds-line.is-current .rounds-day { color: var(--ink-2); }
 
@@ -3222,6 +3216,7 @@ ${fadingEdges('.front-graph')}
 .corner-menu .corner-item:hover, .corner-menu .corner-item:focus-visible { background: var(--panel-2); }
 .corner-menu .corner-item:disabled { opacity: 0.5; cursor: default; background: none; }
 .corner-menu .corner-item svg { flex: none; width: 16px; height: 16px; color: var(--ink-2); }
+.corner-menu .corner-item[data-proxy$="a.rounds-back"] svg { box-sizing: content-box; margin: -4px; padding: 4px; color: var(--ask-ink); background: var(--ask); border-radius: 50%; }
 .corner-menu .corner-item[aria-checked="true"], .corner-menu .corner-item[aria-checked="true"] svg { color: var(--accent); }
 .corner-menu .corner-item[aria-checked="true"]::after { content: "On"; margin-left: auto; font-size: 12px; font-weight: 600; }
 .corner-item-label { flex: none; }

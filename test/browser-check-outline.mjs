@@ -30,7 +30,7 @@ import { stageMarks } from '../src/stage-marks.mjs';
 import { readBoard } from '../src/store.mjs';
 import { runMain, sleep, waitFor } from './support.mjs';
 import { rowsLanding } from './fixtures/kit-pages.mjs';
-import { clickAt, copyArchive, guardRun, openPhone, openTab, postJson, pressKey, pressMock, requireChrome, row, startScratchDaemon, withChrome } from './browser-support.mjs';
+import { clickAt, copyArchive, evalIn, guardRun, openPhone, openTab, postJson, pressKey, pressMock, requireChrome, row, startScratchDaemon, withChrome } from './browser-support.mjs';
 
 guardRun('browser-check-outline', { deadlineMs: 600000 });
 
@@ -128,16 +128,19 @@ const WORDS = `(function () {
   return { broken: broken, runsOut: runsOut, cut: cut, notes: [].map.call(document.querySelectorAll('.outline-item small'), function (s) { return s.textContent; }) };
 })()`;
 
-const READ = `(function () {
-  function box(el) { var r = el.getBoundingClientRect(); return { x: r.left, y: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; }
-  function shown(el) { return !!el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden'; }
-  function all(sel) { return [].slice.call(document.querySelectorAll(sel)).filter(shown); }
+/** What both readings measure by: an element's box, and its text's contrast on what is drawn under it. */
+const MEASURES = `function box(el) { var r = el.getBoundingClientRect(); return { x: r.left, y: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; }
   var probe = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
   // A CSS colour painted over an opaque base, as [r, g, b].
   function over(base, css) { probe.fillStyle = 'rgb(' + base.join(',') + ')'; probe.fillRect(0, 0, 1, 1); probe.fillStyle = css; probe.fillRect(0, 0, 1, 1); return [].slice.call(probe.getImageData(0, 0, 1, 1).data, 0, 3); }
   function under(el) { var up = []; for (var n = el; n; n = n.parentElement) up.unshift(getComputedStyle(n).backgroundColor); return up.reduce(over, [255, 255, 255]); }
   function lum(c) { var v = c.map(function (x) { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; }
-  function ratio(el) { var bg = under(el), fg = over(bg, getComputedStyle(el).color), a = lum(fg), b = lum(bg); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); }
+  function ratio(el) { var bg = under(el), fg = over(bg, getComputedStyle(el).color), a = lum(fg), b = lum(bg); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); }`;
+
+const READ = `(function () {
+  ${MEASURES}
+  function shown(el) { return !!el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden'; }
+  function all(sel) { return [].slice.call(document.querySelectorAll(sel)).filter(shown); }
   var aside = document.querySelector('aside.outline');
   var texts = all('aside.outline .outline-label, aside.outline small, aside.outline .outline-head b, aside.outline .outline-state, aside.outline .outline-state em, aside.outline .outline-part, .outline-open, .page-mark')
     .filter(function (el) { return el.textContent.trim(); });
@@ -163,18 +166,12 @@ const READ = `(function () {
   };
 })()`;
 
-/** The button that opens the list of rounds, the list, and what they stand among. */
 const ROUNDS = `(function () {
-  function box(el) { var r = el.getBoundingClientRect(); return { x: r.left, y: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; }
+  ${MEASURES}
   function shown(el) { return el.checkVisibility({ checkVisibilityCSS: true, opacityProperty: true }) && el.getClientRects().length > 0; }
   function all(sel) { return [].slice.call(document.querySelectorAll(sel)).filter(shown); }
   // Of a text its words, since its box may run on under what stands beside them.
   function words(el) { var range = document.createRange(); range.selectNodeContents(el); var r = range.getBoundingClientRect(), b = box(el); return { x: Math.max(r.left, b.x), y: b.y, r: Math.min(r.right, b.r), b: b.b }; }
-  var probe = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
-  function over(base, css) { probe.fillStyle = 'rgb(' + base.join(',') + ')'; probe.fillRect(0, 0, 1, 1); probe.fillStyle = css; probe.fillRect(0, 0, 1, 1); return [].slice.call(probe.getImageData(0, 0, 1, 1).data, 0, 3); }
-  function under(el) { var up = []; for (var n = el; n; n = n.parentElement) up.unshift(getComputedStyle(n).backgroundColor); return up.reduce(over, [255, 255, 255]); }
-  function lum(c) { var v = c.map(function (x) { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; }
-  function ratio(el) { var bg = under(el), fg = over(bg, getComputedStyle(el).color), a = lum(fg), b = lum(bg); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); }
   var buttons = all('button.rounds-open'), button = buttons[0], list = document.querySelector('.rounds-list'), open = shown(list), at = open && box(list);
   var others = all('.board-head h1, .board-head .back-to-index, .board-head .meta, .board-head .head-round, .board-head button, .board-head .round-meta, a.rounds-back').filter(function (el) { return el !== button; }), back = all('a.rounds-back')[0];
   return {
@@ -554,7 +551,7 @@ async function main() {
               if (inMenu) {
                 const items = await tab.evalPage(`(document.querySelector('button.corner-more-btn').click(), [].filter.call(document.querySelectorAll('.corner-menu .corner-item'), function (el) { return el.getClientRects().length; }).map(function (el) { return [el.textContent.trim(), Math.round(el.getBoundingClientRect().height)]; }))`);
                 await seen('-menu');
-                assert.deepEqual([items[1][0], items[1][1] >= 44], ['Back to the open question', true]);
+                assert.deepEqual([items[1][0], items[1][1] >= 44], ['Open question', true]);
                 await tab.evalPage(`document.querySelector('button.corner-more-btn').click()`);
               }
               await openIt();
@@ -581,6 +578,10 @@ async function main() {
                 const mock = await tab.evalPage(`(function () { var r = document.querySelector('.rounds-list').getBoundingClientRect(); return { x: innerWidth - 40, y: Math.min(innerHeight - 120, r.bottom + 40) }; })()`);
                 await pressMock(tab, mock, { finger: phone });
                 await tab.until(`document.querySelector('.rounds-list').hasAttribute('hidden')`, 'a press inside the mock closing it');
+                if (inMenu) {
+                  await clickAt(tab, await tab.evalPage(`(function () { document.querySelector('button.corner-more-btn').click(); var r = document.querySelector('.corner-item[data-proxy$="a.rounds-back"]').getBoundingClientRect(); return { x: r.left + 40, y: r.top + r.height / 2 }; })()`));
+                  await tab.until(`document.querySelector('.round-current').getAttribute('data-round') === '4'`, 'the menu\'s way back');
+                }
                 return;
               }
               // What a jump brings on screen stands clear of what holds the window's top.
@@ -602,7 +603,7 @@ async function main() {
         }
       }
 
-      for (const view of VIEWS.filter(v => [390, 1288].includes(v.width))) {
+      for (const view of [{ width: 1288, height: 900, theme: 'light' }, { width: 390, height: 844, theme: 'dark' }]) {
         await row(`at ${view.width} ${view.theme} one pick made and not sent, an earlier round read, then two of another board: the yellow button is back on the same question with the pick there, each time, and Send goes to Flow, where the tab came from`, async note => {
           const mission = `BACK${view.width}${view.theme.toUpperCase()}`;
           const post = (route, body) => postJson(`${origin}${route}`, body, daemon.secret);
@@ -764,6 +765,36 @@ async function main() {
           assert.equal(await tab.evalPage(`document.querySelector('.round-current').getAttribute('data-round')`), '1');
           await tab.evalPage('history.back()');
           await tab.until(`location.pathname === '/b/${a}' && location.hash === '#round:4'`, 'Back');
+        } finally { await tab.close(); }
+      });
+
+      await row('the way back opened in a new tab, while this one alone holds a pick, stands on the question this tab left it on, and Send there goes where this tab came from', async () => {
+        const post = (route, body) => postJson(`${origin}${route}`, body, daemon.secret);
+        await post('/api/mission/APART', { title: 'A shelf in two tabs', state: 'working' });
+        const round = async (title, blocks) => (await post('/api/board', { title, mission: 'APART', fresh: true, blocks })).boardId;
+        const [main, other] = [await round('Shelf: how deep', [ask(['One', 'Two']), ask(['Left', 'Right'])]), await round('Shelf: which wall', [ask(['North', 'South'])])];
+        const tab = await open(`${origin}/boards`, { width: 1288, height: 900, theme: 'light' });
+        try {
+          const pages = async () => (await send('Target.getTargets')).targetInfos.filter(t => t.type === 'page').map(t => t.targetId);
+          const goTo = async id => {
+            await tab.evalPage(`location.href = '/b/${id}'`);
+            await tab.until(`document.readyState === 'complete' && location.pathname === '/b/${id}'`, 'the page');
+            await tab.quiet();
+          };
+          await goTo(main);
+          await tab.evalPage(`document.querySelector('.ask-step[data-ask-step="1"]').click()`);
+          await goTo(other);
+          await tab.evalPage(`(function () { var set = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (this === localStorage) throw new Error('full'); return set.call(this, k, v); }; document.querySelector('.round-current .is-asked .choice-single').click(); })()`);
+          const had = await pages();
+          await clickAt(tab, await tab.evalPage(`(function () { var r = document.querySelector('.board-head-ident a.rounds-back').getBoundingClientRect(); return { x: r.left + 40, y: r.top + r.height / 2 }; })()`));
+          const fresh = await waitFor(async () => (await pages()).find(id => !had.includes(id)), { what: 'a new tab' });
+          const { sessionId } = await send('Target.attachToTarget', { targetId: fresh, flatten: true });
+          const there = (expr, what) => waitFor(() => evalIn(send, sessionId, `document.readyState === 'complete' && ${expr}`).catch(() => null), { timeoutMs: 8000, what });
+          assert.deepEqual(await there(`document.querySelector('.ask-step[aria-current]') && [location.pathname, document.querySelector('.ask-step[aria-current]').getAttribute('data-ask-step')]`, 'the round in the new tab'), [`/b/${main}`, '1']);
+          await evalIn(send, sessionId, `(function () { var send = document.getElementById('send-btn'); send.click(); if (send.classList.contains('warn')) send.click(); })()`);
+          assert.equal(await there(`location.pathname !== '/b/${main}' && location.pathname`, 'the new tab moving on'), '/boards');
+          assert.equal(await tab.evalPage('location.pathname'), `/b/${other}`, 'this tab stays');
+          await send('Target.closeTarget', { targetId: fresh });
         } finally { await tab.close(); }
       });
 

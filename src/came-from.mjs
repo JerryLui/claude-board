@@ -1,7 +1,8 @@
 // The way back after a Send: the views that led a tab to the one on screen, oldest first, in
 // the tab's own storage. A view is an address, a round of a board being one. Each page adds its
 // own as the tab leaves it, since the daemon's pages send no referrer, and a board adds each
-// round it opens from another. A link opened in a new tab starts with none.
+// round it opens from another. A link opened in a new tab starts with none, save where the board
+// opens it as an opener: the browser then copies the tab's storage into the new one.
 
 /** The key they are kept under: `{ at, from }`, the page left and the views that led to it. */
 export const CAME_FROM_KEY = 'cb-came-from';
@@ -14,8 +15,9 @@ export const CAME_FROM_KEY = 'cb-came-from';
  * same as the round on screen was sent and the page goes there: no later way back leads to
  * that round; `returned(to)`, the reader goes back to the round at the address `to`: what led to
  * it is what had led there before they went on from it, and to one they never came from, the last
- * view that was no round; and `reloaded`, the page the tab showed before is this one. Spliced
- * into each page by `.toString()`. */
+ * view that was no round; `keep()`, writes what the next page is to find, for one opened beside
+ * this; and `reloaded`, the page the tab showed before is this one. Spliced into each page by
+ * `.toString()`. */
 export function keepCameFrom(key, at) {
   var MOST = 20;
   var trail = [];
@@ -40,15 +42,14 @@ export function keepCameFrom(key, at) {
       return typeof view.at === 'string' && /^\/(?!\/)/.test(view.at);
     });
   } catch (e) { /* storage off or unreadable: the tab came from no view */ }
-  window.addEventListener('pagehide', function () {
+  function keep() {
     var left = going || { at: at(), from: trail };
     going = null;
     try { window.sessionStorage.setItem(key, JSON.stringify({ at: left.at, from: left.from.slice(-MOST) })); } catch (e) { /* storage off */ }
-  });
+  }
+  window.addEventListener('pagehide', keep);
   return {
-    opened: function (to) {
-      trail = trail.filter(function (view) { return view.to !== to; }).concat([{ at: at(), to: to }]);
-    },
+    opened: function (to) { trail = trail.concat([{ at: at(), to: to }]); },
     back: back,
     goBack: function () {
       var here = at();
@@ -64,6 +65,7 @@ export function keepCameFrom(key, at) {
       if (pathOf(to) !== pathOf(at())) going = { at: to, from: trail.slice(0, i) };
       else trail = trail.slice(0, i);
     },
+    keep: keep,
     reloaded: reloaded,
   };
 }

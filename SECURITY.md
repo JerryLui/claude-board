@@ -112,7 +112,9 @@ event stream, asset, image or write. It renews no sign-in and its value is not t
 browser sends `Sec-Fetch-*` must be a top-level navigation to a document. The page that linked it
 reads nothing: the board opens in its own tab, its pages send `Cross-Origin-Opener-Policy:
 same-origin` and refuse to be framed, the id is 128 random bits, and that `GET` writes nothing. Once
-open, the page's own requests are the board's, and carry the session cookie.
+open, the page's own requests are the board's, and carry the session cookie. A board's page and its
+`?outline` also carry the picks, and the first 80 characters of each written answer, of the other
+boards of its mission (ADR 189), to those same readers.
 
 The tap cookie also decides what a refused list says. A link followed to `/`, `/flow` or `/boards` from
 another site, or in a browser that sends no `Sec-Fetch-Site`, still answers 401, with a page saying

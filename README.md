@@ -291,8 +291,10 @@ mission, finished ones too, and every board outside one, and finds any of their 
 
 Every page of a mission has the same **outline** at its left: its front page, its go page (the plan
 you sign off), its landings (the finished work before a merge), its pictures and its questions, over
-all its boards. A go page and a landing have a **Show** button, which puts one part at a time on the
-whole screen for a colleague, without what is between you and the agent.
+all its boards. **Earlier rounds**, in a round's header, lists them newest first with what you
+answered, and a yellow button beside it leads back to the one that waits on you. A go page and a
+landing have a **Show** button, which puts one part at a time on the whole screen for a colleague,
+without what is between you and the agent.
 
 Both sit under one top bar: a switch between the two, how many things need you, and how many
 missions an agent is working on now. What needs you is a mission waiting on your answer or your

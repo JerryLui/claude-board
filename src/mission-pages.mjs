@@ -101,7 +101,7 @@ const mergeSaid = (board, round) => round.answered && board.blocks.some(q =>
  * noted }`, `noted` where something was written or pasted beside the pick. */
 function answerTo(q, board) {
   const { status, choice = null, note, images } = board.answers[q.id] ?? {};
-  return { widget: q.widget, status: status ?? (choice === null ? 'unanswered' : 'answered'), choice, noted: Boolean(String(note ?? '').trim() || images) };
+  return { widget: q.widget, status, choice, noted: Boolean(String(note ?? '').trim() || images) };
 }
 
 /** The `work` a landing's title names, and the `number` its brief has there, NaN without one:
@@ -151,33 +151,30 @@ function numberLandings(found) {
 export function missionPages(mission, summaries) {
   const stored = new Map(summaries.map(s => [s.id, s]));
   const boards = [...new Set((mission.boards || []).map(b => b.id))].map(id => stored.get(id)).filter(Boolean);
-  const found = boards.flatMap(board => board.rounds.map(r => {
-    const asked = board.blocks.filter(q => q.round === r.n);
-    return {
-      merged: mergeSaid(board, r),
-      entry: {
-        board: board.id,
-        n: r.n,
-        href: `/b/${board.id}#round:${r.n}`,
-        title: r.title,
-        postedAt: r.postedAt,
-        sentAt: r.sentAt,
-        page: r.page,
-        named: r.named,
-        open: r.open,
-        answered: r.answered,
-        waiting: r.waiting,
-        owed: r.owed,
-        awaited: roundIsAwaitedOpen(r),
-        closed: r.status === 'abandoned',
-        discussed: r.answered && r.action === 'discuss',
-        asks: asked.length > 0,
-        asked: asked.map(q => answerTo(q, board)),
-        pictures: r.pictures,
-        parts: r.parts,
-      },
-    };
-  })).sort((a, b) => Date.parse(a.entry.postedAt) - Date.parse(b.entry.postedAt));
+  const found = boards.flatMap(board => board.rounds.map(r => ({
+    merged: mergeSaid(board, r),
+    entry: {
+      board: board.id,
+      n: r.n,
+      href: `/b/${board.id}#round:${r.n}`,
+      title: r.title,
+      postedAt: r.postedAt,
+      sentAt: r.sentAt,
+      page: r.page,
+      named: r.named,
+      open: r.open,
+      answered: r.answered,
+      waiting: r.waiting,
+      owed: r.owed,
+      awaited: roundIsAwaitedOpen(r),
+      closed: r.status === 'abandoned',
+      discussed: r.answered && r.action === 'discuss',
+      asks: board.blocks.some(q => q.round === r.n),
+      asked: board.blocks.filter(q => q.round === r.n).map(q => answerTo(q, board)),
+      pictures: r.pictures,
+      parts: r.parts,
+    },
+  }))).sort((a, b) => Date.parse(a.entry.postedAt) - Date.parse(b.entry.postedAt));
   const rounds = found.map(f => f.entry);
   const landings = numberLandings(found.filter(f => f.entry.page === 'landing'));
   return {

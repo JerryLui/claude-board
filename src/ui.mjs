@@ -205,7 +205,8 @@ export function wireCornerMenu(onOpen) {
       }
       if (item.hasAttribute('data-mirror')) {
         var label = item.querySelector('.corner-item-label');
-        if (label) label.textContent = target.getAttribute('aria-label') || target.textContent;
+        var words = item.getAttribute('data-mirror');
+        if (label) label.textContent = words ? target.querySelector(words).textContent : target.getAttribute('aria-label') || target.textContent;
         var from = target.querySelector('svg'), to = item.querySelector('svg');
         if (from && to) to.replaceWith(from.cloneNode(true));
       }
@@ -6674,7 +6675,7 @@ export const ui = `
     outline.show(currentRound, function (n) {
       var r = roundEntry(n);
       return !!r && r.status !== 'sent'
-        && (roundWantsAnswer(r, asks) || commentsSentFrom(n).length > 0 || holdsUnaddedComment(n));
+        && (roundWantsAnswer(r, asks) || holdsUnsentComment(n));
     });
     roundsList.show(currentRound);
     var cd = document.querySelector('span#round-countdown');
@@ -6856,7 +6857,8 @@ export const ui = `
     currentRound = n;
     // An address naming a round follows the page, so a reload lands on what was being read.
     if (flipped) pictures.leave();
-    if (flipped && addressRound() !== null && addressRound() !== n) writeAddress('replaceState', '#round:' + n);
+    var named = fragmentQuestion();
+    if (flipped && named && named.round !== n) writeAddress('replaceState', '#round:' + n);
     qsa('.round').forEach(function (s) { s.classList.toggle('round-current', s === section); });
     // The arriving page's diagrams are drawn now, not at load: a diagram drawn
     // while its round was the hidden page is blank (mermaidNodeOnScreen), so
@@ -6907,11 +6909,8 @@ export const ui = `
   // --- a round that asks shows one question at a time (src/question-page.mjs) ---
 
   var shrunkFor = null;
-  /** What this tab keeps of where it stood on the questions of board 'of', or null. */
-  function askKeptOn(of) {
-    try { return JSON.parse(window.sessionStorage.getItem('cb-ask:' + of)); } catch (e) { return null; /* storage off */ }
-  }
-  var askKept = readonly ? null : askKeptOn(boardId);
+  var askKept = null;
+  try { if (!readonly) askKept = JSON.parse(window.sessionStorage.getItem('cb-ask:' + boardId)); } catch (e) { /* storage off */ }
   function keepAsk(state) {
     if (readonly) return;
     try { window.sessionStorage.setItem('cb-ask:' + boardId, JSON.stringify(state)); } catch (e) { /* storage off: a reload opens on the first */ }
@@ -6999,33 +6998,23 @@ export const ui = `
     if (addressRound() !== currentRound) writeAddress('replaceState', '#round:' + currentRound);
   }
 
-  /** Whether this tab alone holds something unsent, or reads a pasted picture still. */
   function holdsUnsent() { return imageReads > 0 || !!drafts.alone(pendingComments); }
 
-  /** The address 'to' of a round of board 'of', at the question this tab left it on: a new tab
-   * has none of this one's storage. */
-  function atItsQuestion(to, of) {
-    var n = (/#round:([0-9]+)$/.exec(to) || [])[1];
-    var step = ((askKeptOn(of) || {}).at || {})[n];
-    return step && step.id !== 'lead' ? to.replace('#round:', '#question:') + ':' + step.id : to;
-  }
-
   /** The link 'a' to a round of another board was pressed: it opens in this tab, which Back
-   * then finds as it was, or in one of its own where this one would take something with it.
-   * Answers whether it is this one. */
+   * then finds as it was, or in one of its own where this one would take something with it. That
+   * one has this tab as its opener, so the browser copies this one's sessionStorage into it: the
+   * views, the rounds left and the questions they were left on. */
   function leaveBy(a) {
-    var to = a.getAttribute('href').replace(/#question:([0-9]+):.*$/, '#round:$1');
-    var apart = holdsUnsent();
-    a.setAttribute('href', apart ? atItsQuestion(to, a.getAttribute('data-board')) : to);
-    if (apart) {
+    if (holdsUnsent()) {
       a.setAttribute('target', '_blank');
-      a.setAttribute('rel', 'noopener');
-      return false;
+      a.setAttribute('rel', 'opener');
+      cameFrom.keep();
+      left.keep();
+      return;
     }
     a.removeAttribute('target');
     a.removeAttribute('rel');
     keepPlace();
-    return true;
   }
 
   // Each round whether an amend made it a page of another kind than the one drawn: a go page's
@@ -7177,13 +7166,14 @@ export const ui = `
     return spots;
   }
 
-  // False until the page has reached the round its address names, which it does once loaded: the
-  // one it was painted on until then was never left.
-  var landed = !fragmentQuestion() && !(location && location.hash === '#open-round');
+  // False until the page has reached the round its address names, which it does once loaded: one
+  // it was only painted on until then was never left.
+  var addressed = fragmentQuestion();
+  var landed = addressed ? addressed.round === currentRound : !(location && /^#(open|stranded)-round$/.test(location.hash));
   var left = readonly ? null : (${keepLeft.toString()})(${JSON.stringify(LEFT_KEY)}, {
     board: boardId,
     at: function () { return landed ? currentRound : null; },
-    unsent: function (n) { return drafts.holdsOf(n) || commentsSentFrom(n).length > 0 || holdsUnaddedComment(n); },
+    unsent: function (n) { return drafts.holdsOf(n) || holdsUnsentComment(n); },
     reloaded: cameFrom.reloaded,
   });
 
@@ -7409,7 +7399,7 @@ export const ui = `
     } else {
       location.hash = '';
     }
-    afterPaint(jumpToStrandedRound);
+    afterPaint(function () { jumpToStrandedRound(); landed = true; });
   }
   onFragmentSentinel(onStrandedRound, maybeJumpToStrandedRound, true);
 
@@ -7715,13 +7705,15 @@ export const ui = `
    * without it the sending tab showed its round open until the worker came back, two
    * beats on. Applied only while this tab still has the round unsent: whatever told it
    * otherwise (the push, a catch-up) came after the Send, so its board is the newer.
-   * An answer carrying no round (a daemon from before) leaves the push to close it. */
+   * An answer carrying no round (a daemon from before) leaves the push to close it. The outline
+   * and the list of rounds are read again, as on the push. */
   function applyOwnSend(result) {
     var sent = result && result.submitted;
     if (!sent || !sent.board || typeof sent.round !== 'number') return;
     var round = roundEntry(sent.round);
     if (round && round.status === 'sent') return;
     applySubmittedPush(sent);
+    outline.refresh();
   }
 
   var MOVE_ON_MS = 1000;
@@ -7781,6 +7773,8 @@ export const ui = `
   function holdsUnaddedComment(n) {
     return unaddedDrafts(n).forms.length > 0;
   }
+
+  function holdsUnsentComment(n) { return commentsSentFrom(n).length > 0 || holdsUnaddedComment(n); }
 
   /** Round n's comment boxes holding what Add never queued: typed text, a pasted
    * image, one still being read counted apart as loading, or an edit of a queued comment that differs from it. An Add held for an
