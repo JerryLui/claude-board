@@ -531,7 +531,7 @@ body.page-board .board-head { pointer-events: none; }
 body.page-board .board-head > * { pointer-events: auto; }
 .board-head-title { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
 .board-head h1 { font-size: 20px; margin: 0; font-weight: 600; letter-spacing: -0.01em; }
-.head-under { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+body.has-rounds .head-under { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
 .head-under > .meta { min-width: 0; }
 .head-under > .rounds-bar { margin-top: 4px; }
 body.has-rounds { --over-pane: 162px; }
