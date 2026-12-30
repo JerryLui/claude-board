@@ -12,7 +12,8 @@
 // readings differ by colour alone; the home bar on the same
 // pixels on `/` and `/boards`; Flow's cards two abreast, one on a phone, each
 // button inside its card and clear of the words; its lines, their arrows ending on their
-// stops' facing sides and touching no other stop, drawn for the layout on screen alone; its folds; a
+// stops' facing sides and touching no other stop, drawn for the layout on screen alone; the words
+// under a stop inside the room the arrows keep clear of; its folds; a
 // 1480px column from 1600px, the lines scrolling in their own box on a phone with the names
 // held; every word on it at 4.5:1; one pitch for every bar
 // (56px, 34px rows); a linked
@@ -40,6 +41,7 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { sessionToken } from '../src/secret.mjs';
+import { flowParts } from '../src/flow.mjs';
 import { runMain, skipFile, sleep } from './support.mjs';
 import { seedTrackFixture, SHARED_WAIT, TRACK_KEYS } from './track-fixture.mjs';
 import {
@@ -681,7 +683,7 @@ function onStop(end, stop, otherY, boxes) {
   if (!stop) return false;
   const words = boxes.some(b => b.words && stop.x > b.r.x - 8 && stop.x < b.room + 8 && b.r.y > stop.y && b.r.y < stop.y + 34);
   const [dx, dy] = [end.x - stop.x, end.y - stop.y];
-  return Math.abs(Math.hypot(dx, dy) - stop.h / 2) <= 2 && Math.abs(dx) <= 10 && (dy > 0) === (otherY > stop.y && !words);
+  return Math.abs(Math.hypot(dx, dy) - stop.h / 2) <= 2 && Math.abs(dx) <= 8.5 && (dy > 0) === (otherY > stop.y && !words);
 }
 
 /** Whether point `q` is inside box `b`, 1px in: the words' box, or a stop's round one. */
@@ -828,8 +830,6 @@ async function trackViews() {
           };
           const sides = s => [s.left && 'left', s.right && 'right'].filter(Boolean).join(' ');
           try {
-            // A phone's scrollbar fades out over the pictures compared below.
-            await tab.sp('Emulation.setScrollbarsHidden', { hidden: true });
             await tab.evalPage(`[].slice.call(document.querySelectorAll('#flow details')).forEach(function (d) { d.open = true; })`);
             const start = await to(0);
             note(`${start.end}px beyond, ${start.fits.length} boxes that fit`);
@@ -837,30 +837,32 @@ async function trackViews() {
             assert.deepEqual([sides(start), sides(await to(1e6)), sides(await to(60))], ['right', 'left', 'left right']);
             assert.deepEqual(start.fits.filter(mask => mask !== 'none'), []);
 
-            const heads = await tab.evalPage(`(function () {
-              document.querySelector('.flow-map[data-map="moving"]').scrollIntoView({ block: 'center', behavior: 'instant' });
-              // The words' own boxes: an arrow that passes behind a name fades in the strip under them.
-              return [].map.call(document.querySelectorAll('.flow-map[data-map="moving"] :is(.flow-name, .flow-pages) > *'), function (el) {
-                var r = el.getBoundingClientRect(), x = Math.ceil(r.left), y = Math.ceil(r.top + window.pageYOffset);
-                return { x: x, y: y, width: Math.floor(r.right) - x, height: Math.floor(r.bottom + window.pageYOffset) - y, scale: 1, seen: r.top > 120 && r.bottom < innerHeight };
-              }).filter(function (h) { return h.seen; });
-            })()`);
-            assert.ok(heads.length > 3, 'setup: names on screen');
-            const pictures = async () => {
-              const out = [];
-              for (const { seen: _seen, ...clip } of heads) out.push((await tab.sp('Page.captureScreenshot', { format: 'png', clip })).data);
-              return out;
-            };
-            const faded = await pictures();
-            const bare = on => tab.evalPage(`(function () {
+            const held = await tab.evalPage(`(function () {
               var map = document.querySelector('.flow-map[data-map="moving"]');
-              map.style.maskImage = ${on} ? 'none' : '';
-              [].forEach.call(map.querySelectorAll('.flow-arrows'), function (a) { a.style.visibility = ${on} ? 'hidden' : ''; });
+              map.scrollIntoView({ block: 'center', behavior: 'instant' });
+              var top = map.getBoundingClientRect().top, row = map.querySelector('.flow-line').getBoundingClientRect().height, out = { mask: getComputedStyle(map).maskImage, row: row, heads: 0, low: 0, behind: 0, wrong: [] };
+              [].forEach.call(map.querySelectorAll('.flow-arrow path, .flow-wait-line'), function (p) { p.style.cssText = 'pointer-events: stroke; stroke-width: 8px; stroke-dasharray: none'; });
+              [].forEach.call(map.querySelectorAll('.flow-line :is(.flow-name, .flow-pages) > *'), function (el) {
+                var r = el.getBoundingClientRect(), says = el.textContent.trim().slice(0, 40);
+                if (!r.width) return;
+                out.heads += 1;
+                out.low = Math.max(out.low, (r.top - top) % row + r.height);
+                if (el.parentNode.matches('.flow-name') && /, 0\\)$|^transparent$/.test(getComputedStyle(el).backgroundColor)) out.wrong.push(says + ': no ground of its own');
+                if (r.top < 120 || r.bottom > innerHeight) return;
+                for (var x = r.left + 1; x < r.right; x += 4) for (var y = r.top + 1; y < r.bottom; y += 4) {
+                  var at = document.elementsFromPoint(x, y);
+                  if (!at[0] || !at[0].closest('.flow-head')) { out.wrong.push(says + ': under ' + (at[0] && at[0].tagName)); return; }
+                  if (at.some(function (e) { return e.closest('.flow-arrows'); })) out.behind += 1;
+                }
+              });
+              [].forEach.call(map.querySelectorAll('.flow-arrow path, .flow-wait-line'), function (p) { p.style.cssText = ''; });
+              return out;
             })()`);
-            await bare(true);
-            const plain = await pictures();
-            await bare(false);
-            assert.deepEqual(faded.map((p, i) => p === plain[i]), heads.map(() => true), 'a name or a page link fades, or an arrow stands over it');
+            note(`${held.heads} names and links down to ${px(held.low)} of a ${px(held.row)} row, ${held.behind} points over an arrow; ${held.mask}`);
+            assert.deepEqual(held.wrong, [], 'an arrow over a name or a page link');
+            assert.ok(held.heads > 3 && held.behind > 0, 'setup: names on the lines, an arrow behind one');
+            const [, whole, every] = /repeating-linear-gradient\(rgb\(0, 0, 0\) 0(?:px|%)?,? (?:rgb\(0, 0, 0\) )?([\d.]+)px, .* ([\d.]+)px\)$/.exec(held.mask) || [];
+            assert.ok(Number(every) === held.row && Number(whole) >= held.low, `a name or a page link fades: ${held.mask}`);
 
             await tab.evalPage(`document.querySelector('.flow-map[data-map="moving"]').__old = true`);
             await post(`/api/mission/${T.long}/step/t3`, { state: 'done' });
@@ -872,6 +874,29 @@ async function trackViews() {
           }
         });
       }
+
+      await row('the words under a stop are never wider than the room Flow keeps clear of arrows for them, which ends before the map does where they are short', async note => {
+        const NAMES = ['Go', 'Bonded goods booked', 'PDF export', 'WWW MAMMOTH', '444 000 888', '\u00c5terst\u00e4ll \u00f6versikt', '\u6f22\u5b57 \u2705'];
+        const step = (n, more) => ({ n, id: `s${n}`, label: `Step ${n}`, kind: 'script', holder: 'agent', reads: 'to-come', ...more });
+        const drawn = NAMES.map(title => flowParts({ missions: [{ key: 'W', title: 'W', view: 'working', track: { count: 10, done: 0, current: null },
+          steps: [step(1, { reads: 'held', waitsOn: 'step:GONE/s1', link: { key: 'GONE', id: 's1', n: 1, title } }), ...Array.from({ length: 9 }, (_, i) => step(i + 2))] }] }).html);
+        const tab = await open('/flow', { width: 1288, theme: 'light' }, '1');
+        try {
+          const sizes = await tab.evalPage(`(function () {
+            var flow = document.querySelector('section#flow');
+            return ${JSON.stringify(drawn)}.map(function (html) {
+              flow.innerHTML = html;
+              var el = flow.querySelector('.flow-after'), room = parseFloat(el.style.maxWidth);
+              el.style.maxWidth = 'none';
+              return { says: el.textContent, room: room, takes: el.getBoundingClientRect().width, map: parseFloat(flow.querySelector('.flow-grid').style.getPropertyValue('--flow-width')) - parseFloat(el.style.left) };
+            });
+          })()`);
+          for (const s of sizes) note(`${s.says}: ${px(s.takes)} in ${px(s.room)} of ${px(s.map)}`);
+          assert.deepEqual(sizes.map(s => [s.says, s.takes <= s.room, s.room < s.map]), NAMES.map(title => [`Step 1 after ${title}, step 1`, true, true]));
+        } finally {
+          await tab.close();
+        }
+      });
 
       await row('a step\'s words go with their mark as the page scrolls, and are hidden while it is out of the window or under the bar', async note => {
         const tab = await open('/flow', { width: 1288, theme: 'light' }, '1');
