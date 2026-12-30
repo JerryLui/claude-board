@@ -570,10 +570,11 @@ async function main() {
 
   await check('the list of rounds holds every round of every board once, newest first by when each was posted, each under its kind, with its title, what was answered and how it stands; two of one title say their number (ablation: list only the current board\'s rounds)', async () => {
     const boards = await mission('LIST');
-    await round('LIST', 'Fence: two questions', [PICK], boards.c);
     const posted = [['a', 1], ['a', 2], ['a', 3], ['b', 1], ['b', 2], ['c', 1], ['b', 3], ['c', 2]];
     for (const key of ['a', 'b', 'c']) {
       const board = readBoard(boards[key], home);
+      // Past the brief still open there, which a post would amend.
+      if (key === 'c') addRound(board, { title: 'Fence: two questions', blocks: [PICK] });
       board.rounds.forEach(r => { r.postedAt = new Date(Date.UTC(2026, 11, 20, posted.findIndex(([k, n]) => k === key && n === r.n))).toISOString(); });
       writeBoard(board, home);
     }
