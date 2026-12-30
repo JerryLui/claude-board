@@ -57,7 +57,7 @@ import { watchEdges } from './fading-edges.mjs';
 import { graphDrawing, graphNodeAt, graphNodeText, GRAPH_NODE, isKitPicture, kitStyle, kitClient, GRAPH_SPACING, STAGE_KEYS } from './kit.mjs';
 import { SHOW_BUTTON, SHOW_ICON } from './show.mjs';
 import { nameOfRound, PAGE_NAMES } from './round-name.mjs';
-import { roundsListMarkup, roundsListModel } from './rounds-list.mjs';
+import { ROUNDS_ICON, roundsBar, roundsListMarkup, roundsListModel } from './rounds-list.mjs';
 import { stageHeadings, stageMarks } from './stage-marks.mjs';
 import { grammarFor, Prism } from './vendor/prism/index.mjs';
 import { MERMAID_ASSET } from './vendor/mermaid/index.mjs';
@@ -4465,6 +4465,7 @@ export function renderBoardPage(board, { stageHtml = false, outline = null, roun
   const onScreen = { board: board.id, round: initialRoundInView };
   const initialOutline = own ? outlineMarkup(outlineModel(null, own, { title: board.title }), onScreen) : outline;
   const initialRoundsList = own ? roundsListMarkup(roundsListModel(own, { saved: true }), onScreen) : roundsList;
+  const toRounds = roundsBar(initialRoundsList);
   const asking = asksOnPages(initialRound, board.blocks);
   const firstBlock = board.blocks.find(b => b.round === initialRoundInView);
   const split = asking && firstBlock.kind === 'question' && picturesOf(firstBlock).length > 0;
@@ -4482,6 +4483,7 @@ export function renderBoardPage(board, { stageHtml = false, outline = null, roun
   </div>`;
   const bodyClasses = [
     ...(initialOutline ? ['has-outline'] : []),
+    ...(initialRoundsList ? ['has-rounds'] : []),
     ...(fullpage ? ['page-board'] : []),
     ...(initialRoundSent ? ['sent-page'] : []),
     ...(pageUncommentable ? ['page-uncommentable'] : []),
@@ -4515,12 +4517,16 @@ ${outlineShell(initialOutline)}
       <div class="board-head-ident">
         ${namedMark('go')}${namedMark('landing')}
         <h1>${escHtml(name || 'Untitled board')}</h1>
-        <div class="meta">${escHtml(board.thread)} · ${escHtml(board.id)}</div>
-        <div class="head-round">${roundLine(roundNumberLabel(initialRoundInView))}</div>
+        <div class="head-under">
+          <div class="meta">${escHtml(board.thread)} · ${escHtml(board.id)}</div>
+          <div class="head-round">${roundLine(roundNumberLabel(initialRoundInView))}</div>
+          ${toRounds}
+        </div>
       </div>
     </div>
     <div class="board-head-actions">
       ${OUTLINE_BUTTON}
+      ${toRounds}
       ${SHOW_BUTTON}
       ${commentModeToggle()}
       ${HEAD_DOWNLOAD_BUTTON}
@@ -4528,6 +4534,7 @@ ${outlineShell(initialOutline)}
       <span class="round-meta" id="round-meta" title="${escAttr(roundMeta.title)}">${escHtml(roundMeta.text)}</span>
     </div>
     ${cornerMenu([
+      cornerItem({ label: 'Earlier rounds', icon: ROUNDS_ICON, proxy: '.board-head-actions button.rounds-open', mirror: true }),
       cornerItem({ label: 'Show', icon: SHOW_ICON, proxy: 'button#show-open' }),
       ...commentAndThemeItems(),
       MENU_DOWNLOAD_BUTTON,
@@ -4537,6 +4544,7 @@ ${outlineShell(initialOutline)}
       cornerItem({ label: 'Thread', copy: board.thread }),
     ])}
   </header>
+  <div class="rounds-row">${toRounds}</div>
 ${initialRoundsList}
 ${asking ? sendBar : ''}
   <div class="blocks" id="blocks">

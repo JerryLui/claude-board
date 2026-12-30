@@ -27,7 +27,7 @@ packet's `resolved`, redundant beside `lost`) is the shape of that exception.
 | `src/round-name.mjs` | `nameOfRound`: whether a round is a go page or a landing, by the name its post gave it or, without one, by what it asks and how its title ends. Pure and self-contained, so a page's script can carry it |
 | `src/mission-pages.mjs` | what each round holds by name (pictures, parts, how it stands) for the board summaries, and `missionPages`: a mission's go page, landings, pictures, questions and rounds over every board it links. Pure |
 | `src/outline.mjs` | the outline beside a board's page and a front page: `outlineModel` over a mission's view and its pages, `outlineMarkup`, and `makeOutline`, its half in the page, which follows the reader and reads it again |
-| `src/rounds-list.mjs` | the list of rounds: `roundsListModel` over the same pages the outline is drawn from, every round newest first with what was answered on it, and `roundsListMarkup`. Pure |
+| `src/rounds-list.mjs` | the list of rounds: `roundsListModel` over the same pages the outline is drawn from, every round newest first with what was answered on it, `roundsListMarkup`, `roundsBar`, the button that opens it, and `makeRoundsList`, its half in a board's page |
 | `src/markdown.mjs` | markdown -> HTML + anchor extraction; runs in node and in the browser |
 | `src/anchor.mjs` | element-level (`dom`/`mermaid`) anchor path and hint logic, pure. `src/ui.mjs` carries a duplicate as plain functions, since the served page has no import graph at runtime |
 | `src/resolve.mjs` | content-by-reference resolution and sha snapshotting |
@@ -962,8 +962,10 @@ GET  /b/:boardId?outline            the page's outline alone: every round of eve
                                     where those rounds are two or more, the list of them as
                                     its sibling: `nav.outline-nav`, `div.rounds-list`, in
                                     that order, so a page script from before the list takes
-                                    the `nav` and leaves the rest. An empty body when the
-                                    page draws neither. A tab's re-read on `missions` and on
+                                    the `nav` and leaves the rest. The page puts each in
+                                    place of its own; with no list in the answer it takes
+                                    its list off, and the button that opens it. An empty
+                                    body when the page draws neither. A tab's re-read on `missions` and on
                                     its board's own pushes. Reads
                                     board summaries, never a whole board: a summary keeps
                                     each answer's status, choice and note. `?track`, the
@@ -3784,7 +3786,9 @@ and in a real browser by `test/browser-check-part-comment.mjs`.
 
 What a reviewer makes on a served board page and has not sent is kept in that browser as it is made
 (`src/drafts.mjs`), and stands there again after a reload, a closed tab or a visit to another board.
-Nothing of it reaches the daemon before Send, and no page asks before it is left. A `file://`
+Nothing of it reaches the daemon before Send, and no page asks before it is left: where a tab alone
+holds some of it, or reads a pasted picture still, a round of another board pressed in the outline or
+the list of rounds opens in a new tab. A `file://`
 archive keeps and reads none. Storage belongs to one address: the board opened over its away name
 keeps its own copy, apart from the one at `127.0.0.1`.
 

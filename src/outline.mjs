@@ -227,11 +227,13 @@ export const outlineBootScript = `(function () {
  *
  * - `keys`, `beside`: `{ slim, groups }`, the storage keys, and `OUTLINE_BESIDE_PX`;
  * - `kept`: the page has the browser's storage; `url`: where `refresh` reads the markup again
- *   (GET, the `outlineMarkup` or an empty body), with `oneAtATime` (src/one-at-a-time.mjs) for
+ *   (GET, the `outlineMarkup`, then a board's list of rounds, or an empty body), with `oneAtATime` (src/one-at-a-time.mjs) for
  *   it, null on a page that hands it to `take`;
  * - `board`, `go(n, picture)`: the board on screen and how it shows its round `n`, at the
  *   `picture` pressed there (`pictureKey`); neither on a page that is no board;
- * - `leaving()`: a page of another board is about to open in this tab;
+ * - `leaving(a)`: the entry `a`, of another board, was pressed and the browser is about to follow it;
+ * - `rounds(list)`: takes the list of rounds that came with the outline (src/rounds-list.mjs),
+ *   null where none did; not on a page that has no such list;
  * - `spots()`: the parts of the page on screen that can be placed now, in order,
  *   `[{ name, top, go }]`, `top` in window coordinates and `go()` bringing it under the header,
  *   what it sits in opened, or `{ name, show }` for one on a step of the page that is not on
@@ -425,6 +427,7 @@ export function makeOutline(opts) {
     drawn = text;
     var wrap = document.createElement('div');
     wrap.innerHTML = text;
+    if (opts.rounds) opts.rounds(wrap.querySelector('div.rounds-list'));
     var fresh = wrap.querySelector('nav.outline-nav');
     var old = aside.querySelector('nav.outline-nav');
     var had = document.body.classList.contains('has-outline');
@@ -501,7 +504,7 @@ export function makeOutline(opts) {
         return;
       }
       if (!opts.go || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button > 0) return;
-      if (hit.getAttribute('data-board') !== opts.board) { opts.leaving(); return; }
+      if (hit.getAttribute('data-board') !== opts.board) { opts.leaving(hit); return; }
       ev.preventDefault();
       if (drawerOpen()) draw(false);
       opts.go(Number(hit.getAttribute('data-round')), hit.getAttribute('data-picture'));

@@ -90,6 +90,7 @@ import { CAME_FROM_KEY, keepCameFrom } from './came-from.mjs';
 import { makePictureLink, ringForAMoment } from './picture-link.mjs';
 import { oneAtATime } from './one-at-a-time.mjs';
 import { makeOutline, OUTLINE_KEY, OUTLINE_GROUPS_KEY, OUTLINE_BESIDE_PX } from './outline.mjs';
+import { makeRoundsList } from './rounds-list.mjs';
 import { openDrafts, DRAFT_CHARS, DRAFT_IMAGE_BYTES } from './drafts.mjs';
 
 // Mermaid variable -> CSS token, read at call time from the live computed style
@@ -2437,6 +2438,7 @@ export const ui = `
     var wasScrolled = document.body.classList.contains('stage-scrolled');
     document.body.classList.toggle('stage-scrolled', p > 0);
     if (wasScrolled && p <= 0) reportStageBand();
+    roundsList.placed();
   }
 
   /** ADR.md entry 40's chrome, derived from the CURRENT page's own stage rather
@@ -6673,6 +6675,7 @@ export const ui = `
       return !!r && r.status !== 'sent'
         && (roundWantsAnswer(r, asks) || commentsSentFrom(n).length > 0 || holdsUnaddedComment(n));
     });
+    roundsList.show(currentRound);
     var cd = document.querySelector('span#round-countdown');
     if (cd) {
       // The newest unsent page's wait, shown only on that page: Send answers the
@@ -6991,6 +6994,22 @@ export const ui = `
     if (addressRound() !== currentRound) writeAddress('replaceState', '#round:' + currentRound);
   }
 
+  /** Whether this tab alone holds something unsent, or reads a pasted picture still. */
+  function holdsUnsent() { return imageReads > 0 || !!drafts.alone(pendingComments); }
+
+  /** The link 'a' to a round of another board was pressed: it opens in this tab, which Back
+   * then finds as it was, or in one of its own where this one would take something with it. */
+  function leaveBy(a) {
+    if (holdsUnsent()) {
+      a.setAttribute('target', '_blank');
+      a.setAttribute('rel', 'noopener');
+      return;
+    }
+    a.removeAttribute('target');
+    a.removeAttribute('rel');
+    keepPlace();
+  }
+
   // Each round whether an amend made it a page of another kind than the one drawn: a go page's
   // Fire joined the questions, or the post named it. Its blocks alone do not redraw that.
   var recast = {};
@@ -7007,7 +7026,7 @@ export const ui = `
    * is answered. */
   function readRecast() {
     if (!recast[currentRound] || show.on() || full.on() || typeof location.reload !== 'function') return;
-    if (imageReads || submitInFlight || pageSubmitsOut || drafts.alone(pendingComments)) return;
+    if (submitInFlight || pageSubmitsOut || holdsUnsent()) return;
     delete recast[currentRound];
     keepPlace();
     location.reload();
@@ -7140,6 +7159,14 @@ export const ui = `
     return spots;
   }
 
+  var makeRoundsList = ${makeRoundsList.toString()};
+  var roundsList = makeRoundsList({
+    board: boardId,
+    go: openRound,
+    leaving: leaveBy,
+    refresh: function () { outline.refresh(); },
+  });
+
   var makeOutline = ${makeOutline.toString()};
   var outline = makeOutline({
     keys: { slim: ${JSON.stringify(OUTLINE_KEY)}, groups: ${JSON.stringify(OUTLINE_GROUPS_KEY)} },
@@ -7149,7 +7176,8 @@ export const ui = `
     oneAtATime: ${oneAtATime.toString()},
     board: boardId,
     go: openRound,
-    leaving: keepPlace,
+    leaving: leaveBy,
+    rounds: roundsList.take,
     spots: partSpots,
     clear: headClear,
     resized: function () { refreshPins(document); reportStageBand(); },
@@ -9531,8 +9559,10 @@ export const ui = `
       var node = doc.querySelector('script#board-data[type="application/json"]');
       if (!node) return;
       var fresh = JSON.parse(node.textContent);
-      var pages = doc.querySelector('aside.outline nav.outline-nav');
-      outline.take(pages ? pages.outerHTML : '');
+      outline.take(['aside.outline nav.outline-nav', 'div.rounds-list'].map(function (sel) {
+        var el = doc.querySelector(sel);
+        return el ? el.outerHTML : '';
+      }).join(''));
       if (drawnBoard) board = drawnBoard;
       applyResync(fresh, doc);
       drawnBoard = null;

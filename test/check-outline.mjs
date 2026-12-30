@@ -1,7 +1,8 @@
 // The outline left of the page (src/outline.mjs): every round of every board a mission links,
 // each once, in groups that open and close; what waits on the PM in amber; the parts of the
 // page being read; and its reading again when any of those boards changes. Beside it, the list
-// of rounds (src/rounds-list.mjs): the same rounds newest first, each with what was answered.
+// of rounds (src/rounds-list.mjs): the same rounds newest first, each with what was answered,
+// and the button that opens it.
 // The boards are posted to a real daemon on a temporary store, and the page is its real markup
 // and script over test/dom-stand-in.mjs. Where it stands and how it looks at four widths is
 // test/browser-check-outline.mjs's.
@@ -22,7 +23,7 @@ import { rowsLanding } from './fixtures/kit-pages.mjs';
 import { check, connectStream, flush, openSseClient, pageHarness, postBoard, rawRequest, runMain, secretHome, waitFor, writeHeaders } from './support.mjs';
 
 const { home, secret: SECRET } = secretHome('claude-board-outline-');
-const { loadBoard, loadBoardWithEventSource, click } = await pageHarness();
+const { loadBoard, loadBoardWithEventSource, click, answerSingle } = await pageHarness();
 
 const ask = (labels, action) => ({ kind: 'question', prompt: 'And now?', widget: 'single', options: labels.map(label => ({ label })), ...(action ? { action } : {}) });
 const PICK = ask(['One', 'Two']);
@@ -90,6 +91,19 @@ const linesOf = root => [...root.querySelectorAll('.rounds-list a.rounds-line')]
 const secondLine = a => {
   const part = cls => a.querySelector(`.rounds-said .${cls}`)?.textContent ?? '';
   return `${a.querySelector('.rounds-tick') ? '✓ ' : ''}${part('rounds-entries')}${part('rounds-more') && ` | ${part('rounds-more')}`}`;
+};
+/** The buttons that open the list, one for each place of the header: how each stands. */
+const openers = document => document.querySelectorAll('button.rounds-open').map(b => (b.hasAttribute('hidden') ? null : `${b.textContent}${b.getAttribute('aria-expanded') === 'true' ? ', open' : ''}`));
+const shut = others => Array(3).fill(others === null ? null : `Earlier rounds · ${others}`);
+const listOpen = document => !document.querySelector('.rounds-list').hasAttribute('hidden');
+const lineTo = (document, board, n) => linesOf(document).find(l => l.getAttribute('data-board') === board && l.getAttribute('data-round') === String(n));
+/** Presses `el` as a mouse does, and answers what the browser is left to do: 'nothing', or the
+ * tab the link opens in. */
+const follow = (el, props) => {
+  el.dispatchEvent(new StandInEvent('pointerdown'));
+  const ev = new StandInEvent('click', props);
+  el.dispatchEvent(ev);
+  return ev.defaultPrevented ? 'nothing' : `${el.getAttribute('target') ?? 'this tab'}${el.getAttribute('rel') ? ` ${el.getAttribute('rel')}` : ''}`;
 };
 /** The elements `GET <route>` answers side by side, by class. */
 const answers = async route => {
@@ -275,6 +289,8 @@ async function main() {
     const { document, es } = loadBoardWithEventSource(await get(`/b/${boards.a}`));
     entry(document, 1).dispatchEvent(new StandInEvent('click'));
     click(group(outline(document), 'others').querySelector('button.outline-fold'));
+    click(document.querySelector('button.rounds-open'));
+    document.querySelector('.rounds-list').scrollTop = 40;
     row(outline(document), 'go').focus();
     const sse = await openSseClient(port, boards.a, { secret: SECRET, query: '?stages=held' });
     try {
@@ -292,6 +308,8 @@ async function main() {
       assert.equal(row(outline(document), 'questions').querySelector('small').textContent, '3 answered');
       assert.deepEqual([onScreen(document), said(outline(document).querySelector('a.is-current')), isOpen(document, 'others')], ['1', 'Two questions', true]);
       assert.equal(document.activeElement, row(outline(document), 'go'), 'the focus stands on the same entry');
+      assert.deepEqual([openers(document), listOpen(document), lineTo(document, boards.a, 1).getAttribute('aria-current')], [shut(7).map(s => `${s}, open`), true, 'page'], 'the list of rounds took the same reading, still open');
+      assert.deepEqual(linesOf(document).slice(0, 2).map(l => [l.querySelector('.rounds-title').textContent, secondLine(l)]), [['And a door', 'Waits on you'], ['One more question', 'No answer']]);
     } finally {
       sse.req.destroy();
     }
@@ -301,6 +319,7 @@ async function main() {
     const id = (await round(null, 'Lone shed', [PICK])).boardId;
     const { document, es } = loadBoardWithEventSource(await get(`/b/${id}`));
     assert.equal(document.body.classList.contains('has-outline'), false, 'setup: one round, no outline');
+    assert.deepEqual(openers(document), shut(null));
     const arrive = async (title, n) => {
       await round(null, title, [PICK], id);
       const board = readBoard(id, home);
@@ -312,6 +331,7 @@ async function main() {
     await send(id, 1);
     await arrive('Lone shed: a second', 2);
     assert.deepEqual([document.body.classList.contains('has-outline'), onScreen(document), said(outline(document).querySelector('a.is-current'))], [true, '2', 'A second']);
+    assert.deepEqual([openers(document), linesOf(document).length, listOpen(document)], [shut(1), 2, false], 'and the list of rounds with its button');
     await send(id, 2);
     entry(document, 1).dispatchEvent(new StandInEvent('click'));
     await arrive('Lone shed: a third', 3);
@@ -369,6 +389,8 @@ async function main() {
   await check('a catch-up draws the outline the page it read carries, with no read of its own', async () => {
     const boards = await mission('CATCH');
     const { document, es } = loadBoardWithEventSource(await get(`/b/${boards.a}`));
+    click(document.querySelector('button.rounds-open'));
+    lineTo(document, boards.b, 2).focus();
     await round('CATCH', 'Shed: a late question', [PICK], boards.b);
     const parser = globalThis.DOMParser;
     globalThis.DOMParser = class { parseFromString(text) { return parseHTML(text); } };
@@ -380,6 +402,8 @@ async function main() {
       });
       assert.deepEqual(read, [`/b/${boards.a}?stages=held`]);
       assert.equal(outline(document).querySelector('a.is-current').getAttribute('data-round'), '3', 'and the round on screen is still marked');
+      assert.deepEqual([openers(document)[0], linesOf(document)[0].querySelector('.rounds-title').textContent, document.activeElement === lineTo(document, boards.b, 2)],
+        ['Earlier rounds · 6, open', 'A late question', true], 'the list of rounds, open, with the focus on the same line');
     } finally { globalThis.DOMParser = parser; }
   });
 
@@ -684,7 +708,112 @@ async function main() {
       globalThis.DOMParser = parser;
     }
     const alone = parseHTML(await files[0].text());
-    assert.deepEqual([alone.querySelectorAll('section.export-round').length, alone.querySelectorAll('.rounds-list, .rounds-line').length], [1, 0]);
+    assert.deepEqual([alone.querySelectorAll('section.export-round').length, alone.querySelectorAll('.rounds-list, .rounds-line, .rounds-open').length], [1, 0]);
+
+    const disk = loadBoard(file, { protocol: 'file:' });
+    const [button] = disk.querySelectorAll('button.rounds-open');
+    assert.deepEqual([openers(disk), button.disabled], [shut(2), false]);
+    click(button);
+    assert.equal(listOpen(disk), true);
+    assert.deepEqual([follow(lineTo(disk, b, 1)), onScreen(disk), listOpen(disk)], ['nothing', '1', false], 'its button and its lines work');
+  });
+
+  await check('every board of a mission has a button that says how many other rounds the mission holds, in each place of its header; a lone round, the front page, Flow and Boards show none (ablation: count this board\'s rounds alone)', async () => {
+    for (const board of [a, b, c]) assert.deepEqual(openers(parseHTML(await get(`/b/${board}`))), shut(6));
+    const lone = (await round(null, 'Lone', [PICK])).boardId;
+    assert.deepEqual(openers(loadBoard(await get(`/b/${lone}`))), shut(null));
+    for (const route of ['/track/SHED/front', '/', '/boards']) assert.deepEqual(openers(parseHTML(await get(route))), [], route);
+  });
+
+  await check('the button opens the list on the line of the round on screen and closes it again, as Escape does with the focus back on the button, a press outside, one inside a mock, which the page hears only as the focus going there; another window in front leaves it open', async () => {
+    const document = loadBoard(await get(`/b/${a}`));
+    const [button] = document.querySelectorAll('button.rounds-open');
+    const down = el => el.dispatchEvent(new StandInEvent('pointerdown'));
+    const away = async () => { document.defaultView.dispatchEvent(new StandInEvent('blur')); await new Promise(done => setTimeout(done, 5)); };
+    const closers = {
+      'the button': () => { down(button); click(button); },
+      Escape: () => assert.equal(press(document, 'Escape').defaultPrevented, true),
+      'a press outside': () => down(document.querySelector('#blocks')),
+      'a press in a mock': async () => { document.querySelector('.round-current iframe').focus(); await away(); },
+    };
+    for (const [how, close] of Object.entries(closers)) {
+      click(button);
+      down(linesOf(document)[0]);
+      await away();
+      assert.deepEqual([listOpen(document), openers(document), document.activeElement], [true, shut(6).map(s => `${s}, open`), lineTo(document, a, 3)], how);
+      await close();
+      assert.deepEqual([listOpen(document), openers(document)], [false, shut(6)], how);
+      if (['the button', 'Escape'].includes(how)) assert.equal(document.activeElement, button, how);
+    }
+    assert.equal(press(document, 'Escape').defaultPrevented, false, 'closed, it leaves the key alone');
+  });
+
+  await check('a line of the board on screen shows its round in place, and the mark goes with every flip; one of another board is left to the browser, in this tab, with Back finding this round; a press with Cmd is the browser\'s own; each closes the list', async () => {
+    const location = { protocol: 'http:', hash: '' };
+    const document = loadBoard(await get(`/b/${a}`), { location });
+    document.defaultView.history = { replaceState: (_state, _title, to) => { location.hash = to; } };
+    const pressed = (board, n, props) => {
+      click(document.querySelector('button.rounds-open'));
+      return [follow(lineTo(document, board, n), props), onScreen(document), listOpen(document)];
+    };
+    const here = () => linesOf(document).filter(l => l.classList.contains('is-current') && l.getAttribute('aria-current') === 'page' && !l.querySelector('.rounds-here').hasAttribute('hidden')).map(l => l.getAttribute('data-round'));
+    assert.deepEqual([here(), pressed(a, 1), here()], [['3'], ['nothing', '1', false], ['1']]);
+    click(entry(document, 2));
+    assert.deepEqual(here(), ['2'], 'flipped from the outline');
+    assert.deepEqual(pressed(a, 1, { metaKey: true }), ['this tab', '2', false]);
+    assert.equal(location.hash, '');
+    assert.deepEqual([pressed(c, 1), location.hash], [['this tab', '2', false], '#round:2']);
+  });
+
+  await check('while this tab alone holds something unsent, a line, an outline entry and a picture of another board each open in a new tab, one of this board in place; with it kept in the browser they open here again (ablation: never look at what is unsent)', async () => {
+    const { a: own, b: other } = await mission('UNSENT');
+    await round('UNSENT', 'Shed: a last question', [PICK], own);
+    const html = await get(`/b/${own}`);
+    for (const [storage_, tab] of [[undefined, '_blank noopener'], [storage(), 'this tab']]) {
+      const document = loadBoard(html, { storage: storage_ });
+      const picture = () => outline(document).querySelectorAll('a[data-picture]').find(p => p.getAttribute('data-board') === other);
+      const all = () => {
+        click(document.querySelector('button.rounds-open'));
+        return [follow(lineTo(document, other, 3)), follow(rowsOf(outline(document)).find(r => r.getAttribute('data-board') === other)), follow(picture())];
+      };
+      assert.deepEqual(all(), Array(3).fill('this tab'), 'nothing unsent');
+      answerSingle(document.querySelector('.round-current .question-block'), 'One');
+      assert.deepEqual(all(), Array(3).fill(tab));
+      click(document.querySelector('button.rounds-open'));
+      assert.deepEqual([follow(lineTo(document, own, 1)), onScreen(document)], ['nothing', '1']);
+    }
+  });
+
+  await check('a round posted today is said to be of today on a served page and of its date on a saved one; a page left open past midnight reads its list again as it is opened', async () => {
+    const days = document => [...new Set(linesOf(document).map(l => l.querySelector('.rounds-day').textContent))];
+    const today = new Date();
+    const board = readBoard(a, home);
+    const date = `${today.getDate()} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][today.getMonth()]}`;
+    const document = loadBoard(await get(`/b/${a}`));
+    assert.deepEqual([days(document), days(parseHTML(renderBoardPage(board)))], [['Today'], [date]]);
+    const RealDate = globalThis.Date;
+    const opened = () => reading(async () => { click(document.querySelector('button.rounds-open')); await flush(); press(document, 'Escape'); });
+    assert.deepEqual(await opened(), []);
+    globalThis.Date = class extends RealDate { constructor(...args) { super(...(args.length ? args : [today.getTime() + 24 * 3600e3])); } };
+    try {
+      assert.deepEqual(await opened(), [`/b/${a}?outline`]);
+    } finally {
+      globalThis.Date = RealDate;
+    }
+  });
+
+  await check('an answer with no list in it takes the list and its button off the page, and leaves the outline', async () => {
+    const { document, es } = loadBoardWithEventSource(await get(`/b/${a}`));
+    const { 'outline-nav': nav } = await answers(`/b/${a}?outline`);
+    const original = globalThis.fetch;
+    globalThis.fetch = async () => ({ ok: true, status: 200, text: async () => nav.outerHTML });
+    try {
+      es.dispatch('missions', JSON.stringify({ key: 'SHED' }));
+      await waitFor(() => openers(document)[0] === null, { what: 'the button gone' });
+    } finally {
+      globalThis.fetch = original;
+    }
+    assert.deepEqual([openers(document), document.querySelector('.rounds-list'), rowsOf(outline(document)).length], [shut(null), null, 7]);
   });
 
   await check('GET /b/<id>?outline answers the outline and after it the list, the outline alone where one round is all there is, nothing for a board that draws neither, a 404 for one not stored; a page script from before the list reads the outline out of it as it was; a mission whose record will not read leaves the board its own rounds (ablation: answer the outline without the list)', async () => {
