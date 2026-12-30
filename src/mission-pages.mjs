@@ -97,6 +97,13 @@ export function roundFacts(rounds, blocks, questions, session) {
 const mergeSaid = (board, round) => round.answered && board.blocks.some(q =>
   q.round === round.n && q.action === 'merge' && q.options.length > 0 && board.answers[q.id]?.choice === q.options[0].label);
 
+/** What question `q` of `board` was answered, for a reader to word: `{ widget, status, choice,
+ * noted }`, `noted` where something was written or pasted beside the pick. */
+function answerTo(q, board) {
+  const { status, choice = null, note, images } = board.answers[q.id] ?? {};
+  return { widget: q.widget, status: status ?? (choice === null ? 'unanswered' : 'answered'), choice, noted: Boolean(String(note ?? '').trim() || images) };
+}
+
 /** The `work` a landing's title names, and the `number` its brief has there, NaN without one:
  * what stands before "landing brief", else before the first colon. '' names no work. */
 function landingTitle(title) {
@@ -131,7 +138,10 @@ function numberLandings(found) {
  *
  * `rounds` is each round of each board the mission links, once, in the order they were
  * posted: `{ board, n, href, title, postedAt, sentAt, page, named, open, answered, waiting,
- * owed, awaited, asks, pictures, parts }`, `awaited` while an agent still waits on it. The rest pick from it: `go` its newest go page or null,
+ * owed, awaited, closed, discussed, asks, asked, pictures, parts }`, `awaited` while an agent
+ * still waits on it, `closed` once its session closed it unsent, `discussed` where it was sent
+ * to be talked over in chat, and `asked` each of its questions as answered (`answerTo`), in
+ * order. The rest pick from it: `go` its newest go page or null,
  * `landings` every brief of its landings, oldest first, with `landing`, `brief` and `work`
  * (`numberLandings`), so the last is the latest, `landingCount` how many landings those briefs
  * are of, `questions` the rounds that ask and are neither, and `pictures` every picture with
@@ -141,27 +151,33 @@ function numberLandings(found) {
 export function missionPages(mission, summaries) {
   const stored = new Map(summaries.map(s => [s.id, s]));
   const boards = [...new Set((mission.boards || []).map(b => b.id))].map(id => stored.get(id)).filter(Boolean);
-  const found = boards.flatMap(board => board.rounds.map(r => ({
-    merged: mergeSaid(board, r),
-    entry: {
-      board: board.id,
-      n: r.n,
-      href: `/b/${board.id}#round:${r.n}`,
-      title: r.title,
-      postedAt: r.postedAt,
-      sentAt: r.sentAt,
-      page: r.page,
-      named: r.named,
-      open: r.open,
-      answered: r.answered,
-      waiting: r.waiting,
-      owed: r.owed,
-      awaited: roundIsAwaitedOpen(r),
-      asks: board.blocks.some(q => q.round === r.n),
-      pictures: r.pictures,
-      parts: r.parts,
-    },
-  }))).sort((a, b) => Date.parse(a.entry.postedAt) - Date.parse(b.entry.postedAt));
+  const found = boards.flatMap(board => board.rounds.map(r => {
+    const asked = board.blocks.filter(q => q.round === r.n);
+    return {
+      merged: mergeSaid(board, r),
+      entry: {
+        board: board.id,
+        n: r.n,
+        href: `/b/${board.id}#round:${r.n}`,
+        title: r.title,
+        postedAt: r.postedAt,
+        sentAt: r.sentAt,
+        page: r.page,
+        named: r.named,
+        open: r.open,
+        answered: r.answered,
+        waiting: r.waiting,
+        owed: r.owed,
+        awaited: roundIsAwaitedOpen(r),
+        closed: r.status === 'abandoned',
+        discussed: r.answered && r.action === 'discuss',
+        asks: asked.length > 0,
+        asked: asked.map(q => answerTo(q, board)),
+        pictures: r.pictures,
+        parts: r.parts,
+      },
+    };
+  })).sort((a, b) => Date.parse(a.entry.postedAt) - Date.parse(b.entry.postedAt));
   const rounds = found.map(f => f.entry);
   const landings = numberLandings(found.filter(f => f.entry.page === 'landing'));
   return {
