@@ -820,13 +820,10 @@ pages. An outline at the left lists every page by what it is, on a phone behind 
 **Why a list beside the outline, closed until asked for** (ADR 189). The outline answers "what is there";
 what a reader in the middle of a question asks is "what did I say last time", and then "where was I". So
 the header has one button that opens every round, newest first, with what was picked on it, and one, in
-the amber of what waits, that leads back. Both keep a row they share with nothing else where the header is
-narrow: on a phone their own, 44px tall, under the header and gone with the scroll, since the header there
-is one row that stays. On a full-page round they stand among the controls, which stay over a scrolled
-mock. There they give way to the title by the header's own width, the window less the outline: under
-1200px the yellow one is in its short words, under 1080px the other is its number beside it, and under
-1000px the yellow one is its arrow and Download round its icon. **Rejected: the outline kept open**, about 215px off the question; **one line to the round
-before**, slow over 20 rounds.
+the amber of what waits, that leads back. On a phone they have a row of their own, 44px tall, under the
+header and gone with the scroll, since the header there is one row that stays. On a full-page round they
+stand among the controls, which stay over a scrolled mock, and on a phone in the ⋯ menu; they give way to
+the title there, in short forms where the header is narrow.
 
 ### Entry 45 — an awaited page board, declared by the caller
 
@@ -894,8 +891,7 @@ own source's too. A full lane sends the run to the next lane; a full channel or 
 a sixth source's run on its least-loaded place. A free text several steps wait on is a dashed line of its
 own under the last mission, from the first column to the furthest arrow that rises from it, each into its
 stop from below. Under a narrow window the names stand above the stops and the arrows are drawn a second
-time for that grid. Rejected: curves and diagonals, which cross stops at any density, and routing measured
-in the browser, which the server's first paint cannot do.
+time for that grid.
 
 **Why Boards is a view of its own.** Boards are read on a different errand, finding a past page, and
 under a list that grows with the work they drift out of reach.

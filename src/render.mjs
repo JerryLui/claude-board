@@ -206,11 +206,12 @@ const MORE_ICON = '<svg viewBox="0 0 24 24" width="20" height="20" fill="current
 /** One item of the phone header's ⋯ menu (cornerMenu). `proxy` is a
  * tag-qualified selector of a control elsewhere on the page: the item clicks it,
  * shows only while it is displayed, and with `checkbox` mirrors its
- * aria-pressed, with `mirror` its name and glyph. `copy` copies that text and
+ * aria-pressed, with `mirror` its name and glyph, a selector there naming the part of it
+ * whose words to take. `copy` copies that text and
  * shows it beside `label`. `keepOpen` leaves the menu open after it. */
 export function cornerItem({ label, icon = '', proxy = null, checkbox = false, mirror = false, copy = null, keepOpen = false }) {
   const role = checkbox ? 'menuitemcheckbox" aria-checked="false' : 'menuitem';
-  const attrs = (proxy ? ` data-proxy="${escAttr(proxy)}"` : '') + (mirror ? ' data-mirror' : '')
+  const attrs = (proxy ? ` data-proxy="${escAttr(proxy)}"` : '') + (mirror ? ` data-mirror${mirror === true ? '' : `="${escAttr(mirror)}"`}` : '')
     + (copy != null ? ` data-copy="${escAttr(copy)}"` : '') + (keepOpen || copy != null ? ' data-keep-open' : '');
   const value = copy != null ? `<span class="corner-id-value">${escHtml(copy)}</span>` : '';
   return `<button type="button" role="${role}" class="corner-item${copy != null ? ' corner-id' : ''}"${attrs}>${icon}<span class="corner-item-label">${escHtml(label)}</span>${value ? ' ' + value : ''}</button>`;
@@ -4535,7 +4536,7 @@ ${outlineShell(initialOutline)}
     </div>
     ${cornerMenu([
       cornerItem({ label: 'Earlier rounds', icon: ROUNDS_ICON, proxy: '.board-head-actions button.rounds-open', mirror: true }),
-      cornerItem({ label: 'Back to the open question', icon: ROUND_BACK_ICON, proxy: '.board-head-actions a.rounds-back', mirror: true }),
+      cornerItem({ label: 'Open question', icon: ROUND_BACK_ICON, proxy: '.board-head-actions a.rounds-back', mirror: '.rounds-back-short' }),
       cornerItem({ label: 'Show', icon: SHOW_ICON, proxy: 'button#show-open' }),
       ...commentAndThemeItems(),
       MENU_DOWNLOAD_BUTTON,
