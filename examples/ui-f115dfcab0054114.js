@@ -9206,7 +9206,7 @@
 
   function roundAddress(n, of) { return '/b/' + encodeURIComponent(of || boardId) + '#round:' + n; }
   var cameFrom = (function keepCameFrom(key, at) {
-  var MOST = 20;
+  var MOST = 200;
   var trail = [];
   var going = null;
   var reloaded = false;
@@ -9357,10 +9357,13 @@
     return spots;
   }
 
-  // False until the page has reached the round its address names, which it does once loaded: one
-  // it was only painted on until then was never left.
+  // False until the page has reached the round its address names, at once where it is painted on
+  // it, else once loaded: one it was only painted on until then was never left.
   var addressed = fragmentQuestion();
-  var landed = addressed ? addressed.round === currentRound : !(location && /^#(open|stranded)-round$/.test(location.hash));
+  var roundNamed = addressed ? addressed.round
+    : location && location.hash === '#open-round' ? openRoundNumber()
+    : onStrandedRound() ? oldestAwaitedRoundNumber() : null;
+  var landed = roundNamed === null || roundNamed === currentRound;
   var left = readonly ? null : (function keepLeft(key, opts) {
   var MOST = 20;
   var left = [];
