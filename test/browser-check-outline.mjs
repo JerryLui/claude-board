@@ -782,7 +782,7 @@ async function main() {
             await tab.quiet();
           };
           await goTo(main);
-          await tab.evalPage(`document.querySelector('.ask-step[data-ask-step="2"]').click()`);
+          await tab.evalPage(`document.querySelector('.ask-step[data-ask-step="1"]').click()`);
           await goTo(other);
           await tab.evalPage(`(function () { var set = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (this === localStorage) throw new Error('full'); return set.call(this, k, v); }; document.querySelector('.round-current .is-asked .choice-single').click(); })()`);
           const had = await pages();
@@ -790,7 +790,7 @@ async function main() {
           const fresh = await waitFor(async () => (await pages()).find(id => !had.includes(id)), { what: 'a new tab' });
           const { sessionId } = await send('Target.attachToTarget', { targetId: fresh, flatten: true });
           const there = (expr, what) => waitFor(() => evalIn(send, sessionId, `document.readyState === 'complete' && ${expr}`).catch(() => null), { timeoutMs: 8000, what });
-          assert.deepEqual(await there(`document.querySelector('.ask-step[aria-current]') && [location.pathname, document.querySelector('.ask-step[aria-current]').getAttribute('data-ask-step')]`, 'the round in the new tab'), [`/b/${main}`, '2']);
+          assert.deepEqual(await there(`document.querySelector('.ask-step[aria-current]') && [location.pathname, document.querySelector('.ask-step[aria-current]').getAttribute('data-ask-step')]`, 'the round in the new tab'), [`/b/${main}`, '1']);
           await evalIn(send, sessionId, `(function () { var send = document.getElementById('send-btn'); send.click(); if (send.classList.contains('warn')) send.click(); })()`);
           assert.equal(await there(`location.pathname !== '/b/${main}' && location.pathname`, 'the new tab moving on'), '/boards');
           assert.equal(await tab.evalPage('location.pathname'), `/b/${other}`, 'this tab stays');
