@@ -3712,7 +3712,8 @@ holds, so one whose screen left its strip, or whose block an amend took away, is
 one: the round this tab last left that is still `owed`, else the owed one of the work posted first. A
 round left with a pick, a note, a comment or a picture unsent counts until it is sent, closed or asked
 past or not. It reads "Back to the open question", or "Back to the page that waits" where that round asks
-nothing; "Open question" and "Page that waits" where the header is narrow. The tab's `sessionStorage`
+nothing; "Open question" and "Page that waits" where the header is narrow, and an arrow of that name on a
+full-page round between a phone's width and 720px. The tab's `sessionStorage`
 holds the rounds it left, the last 20 (`cb-left`, `src/left-round.mjs`); a reload leaves none. What each
 round is comes off the list of rounds, so the button follows it on every push and catch-up. The press is a
 return: the views are cut to those that had led to that round, or, to one the tab never came from, to the

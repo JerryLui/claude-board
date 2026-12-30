@@ -2791,12 +2791,18 @@ body.readonly .outline-home { display: none; }
 .rounds-back, .rounds-back:hover { color: var(--ask-ink); }
 .rounds-back:hover { filter: brightness(1.06); }
 .rounds-back:focus-visible { border-radius: var(--r-pill); }
-.rounds-back-short { display: none; }
+.rounds-back svg, .rounds-back-short { display: none; }
 /* its short words where the whole ones have no room */
 @media (max-width: 719.98px) { .rounds-back-whole { display: none; } .rounds-back-short { display: inline; } }
 @media (max-width: 1199.98px) { .board-head-actions .rounds-back-whole { display: none; } .board-head-actions .rounds-back-short { display: inline; } }
 @media (min-width: 720px) and (max-width: 1199.98px) {
   .board-head-actions .rounds-bar:has(.rounds-back:not([hidden])) .rounds-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+/* its arrow alone, and the Outline button its icon, where the controls would take the title's room */
+@media (min-width: 561px) and (max-width: 719.98px) {
+  .board-head-actions .rounds-back { padding: 0 7px; }
+  .board-head-actions .rounds-back svg { display: block; width: 14px; height: 14px; }
+  .board-head-actions .rounds-back-short, body.page-board .board-head-actions:has(.rounds-back:not([hidden])) .outline-open-word { display: none; }
 }
 .rounds-row, :is(.rounds-open, .rounds-back)[hidden], body:not(.has-rounds) .rounds-bar,
 body.page-board .head-under .rounds-bar, body:not(.page-board) .board-head-actions :is(.rounds-bar, .rounds-open, .rounds-back) { display: none; }

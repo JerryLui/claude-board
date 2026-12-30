@@ -123,12 +123,13 @@ export function roundsListMarkup(model, { board = null, round = null } = {}) {
 
 /** The row of buttons that lead to another round: the one that opens the list `list`
  * (`roundsListMarkup`), hidden where there is none, and the yellow one, a link hidden until the
- * page's script gives it a round to go back to and its words, whole and short. The page draws it in three places, of which
- * the stylesheet shows one: under the title, among the header's controls on a full-page round,
- * and on a phone in a row under the header. */
+ * page's script gives it a round to go back to and its words, whole and short, or its arrow alone
+ * where the header has room for neither. The page draws it in three places, of which the
+ * stylesheet shows one: under the title, among the header's controls on a full-page round, and on
+ * a phone in a row under the header. */
 export function roundsBar(list) {
   const others = /data-others="(\d+)"/.exec(list)?.[1];
-  return `<div class="rounds-bar"><button type="button" class="rounds-open" title="Earlier rounds" aria-expanded="false" aria-controls="rounds-list"${others ? '' : ' hidden'}><span class="rounds-word">Earlier rounds · </span><span class="rounds-count">${others ?? ''}</span></button><a class="rounds-back" hidden><span class="rounds-back-whole"></span><span class="rounds-back-short"></span></a></div>`;
+  return `<div class="rounds-bar"><button type="button" class="rounds-open" title="Earlier rounds" aria-expanded="false" aria-controls="rounds-list"${others ? '' : ' hidden'}><span class="rounds-word">Earlier rounds · </span><span class="rounds-count">${others ?? ''}</span></button><a class="rounds-back" hidden>${ROUND_BACK_ICON}<span class="rounds-back-whole"></span><span class="rounds-back-short"></span></a></div>`;
 }
 
 /** The list's script. `opts`:
