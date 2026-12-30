@@ -814,7 +814,7 @@ async function trackViews() {
       });
 
       for (const theme of THEMES) {
-        await row(`Flow at 390px ${theme}: the lines' box fades at the edge more of its steps lie beyond, both in the middle and neither where all of it shows, the names and page links whole; a live repaint keeps the fade and the place`, async note => {
+        await row(`Flow at 390px ${theme}: the lines' box fades at the edge more of its steps lie beyond, both in the middle and neither where all of it shows, the names and page links whole, no arrow over them; a live repaint keeps the fade and the place`, async note => {
           const tab = await open('/flow', { width: 390, theme }, '1');
           const read = `(function () {
             var m = document.querySelector('.flow-map[data-map="moving"]'), fade = getComputedStyle(m).maskImage.split(', repeating')[0];
@@ -839,18 +839,28 @@ async function trackViews() {
 
             const heads = await tab.evalPage(`(function () {
               document.querySelector('.flow-map[data-map="moving"]').scrollIntoView({ block: 'center', behavior: 'instant' });
-              return [].map.call(document.querySelectorAll('.flow-map[data-map="moving"] .flow-head'), function (h) { var r = h.getBoundingClientRect(); return { x: r.left, y: r.top + window.pageYOffset, width: r.width, height: 44, scale: 1, seen: r.top > 120 && r.bottom < innerHeight }; }).filter(function (h) { return h.seen; });
+              // The words' own boxes: an arrow that passes behind a name fades in the strip under them.
+              return [].map.call(document.querySelectorAll('.flow-map[data-map="moving"] :is(.flow-name, .flow-pages) > *'), function (el) {
+                var r = el.getBoundingClientRect(), x = Math.ceil(r.left), y = Math.ceil(r.top + window.pageYOffset);
+                return { x: x, y: y, width: Math.floor(r.right) - x, height: Math.floor(r.bottom + window.pageYOffset) - y, scale: 1, seen: r.top > 120 && r.bottom < innerHeight };
+              }).filter(function (h) { return h.seen; });
             })()`);
-            assert.ok(heads.length > 1, 'setup: names on screen');
+            assert.ok(heads.length > 3, 'setup: names on screen');
             const pictures = async () => {
               const out = [];
               for (const { seen: _seen, ...clip } of heads) out.push((await tab.sp('Page.captureScreenshot', { format: 'png', clip })).data);
               return out;
             };
             const faded = await pictures();
-            await tab.evalPage(`document.querySelector('.flow-map[data-map="moving"]').style.maskImage = 'none'`);
+            const bare = on => tab.evalPage(`(function () {
+              var map = document.querySelector('.flow-map[data-map="moving"]');
+              map.style.maskImage = ${on} ? 'none' : '';
+              [].forEach.call(map.querySelectorAll('.flow-arrows'), function (a) { a.style.visibility = ${on} ? 'hidden' : ''; });
+            })()`);
+            await bare(true);
             const plain = await pictures();
-            assert.deepEqual(faded.map((p, i) => p === plain[i]), heads.map(() => true), 'a name or a page link fades');
+            await bare(false);
+            assert.deepEqual(faded.map((p, i) => p === plain[i]), heads.map(() => true), 'a name or a page link fades, or an arrow stands over it');
 
             await tab.evalPage(`document.querySelector('.flow-map[data-map="moving"]').__old = true`);
             await post(`/api/mission/${T.long}/step/t3`, { state: 'done' });

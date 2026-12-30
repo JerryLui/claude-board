@@ -3718,8 +3718,8 @@ holds the rounds it left, the last 20 (`cb-left`, `src/left-round.mjs`); a reloa
 round is comes off the list of rounds, so the button follows it on every push and catch-up. The press is a
 return: the views are cut to those that had led to that round, or, to one the tab never came from, to the
 last that was no round, so its Send goes where it would have gone without the detour. The round stands on
-the step it was left on, unless the press opened a new tab ("Unsent answers" below), which starts on the
-first. A page opened from disk has no such button.
+the step it was left on, in a new tab too where this one holds something unsent ("Unsent answers" below):
+the link then names the question. A page opened from disk has no such button.
 
 ### Full size
 
@@ -3802,7 +3802,8 @@ What a reviewer makes on a served board page and has not sent is kept in that br
 (`src/drafts.mjs`), and stands there again after a reload, a closed tab or a visit to another board.
 Nothing of it reaches the daemon before Send, and no page asks before it is left: where a tab alone
 holds some of it, or reads a pasted picture still, a round of another board pressed in the outline, in
-the list of rounds or on the yellow button opens in a new tab. A `file://`
+the list of rounds or on the yellow button opens in a new tab, at the question this one left it on
+(`#question:<round>:<id>`). A `file://`
 archive keeps and reads none. Storage belongs to one address: the board opened over its away name
 keeps its own copy, apart from the one at `127.0.0.1`.
 

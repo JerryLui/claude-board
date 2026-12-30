@@ -20,7 +20,7 @@ import { renderBoardPage, renderRoundSection, groupCommentsByBlock } from '../sr
 import { boardVersionOf } from '../src/browser-stream.mjs';
 import { SECRET_HEADER } from '../src/secret.mjs';
 import { readBoard, writeBoard } from '../src/store.mjs';
-import { parseHTML, StandInEvent, StandInLocalStorage } from './dom-stand-in.mjs';
+import { parseHTML, StandInEvent, StandInHistory, StandInLocalStorage } from './dom-stand-in.mjs';
 import { rowsLanding } from './fixtures/kit-pages.mjs';
 import { sentAnswer, withSendClock } from './send-clock.mjs';
 import { check, connectStream, flush, openSseClient, pageHarness, postBoard, rawRequest, runMain, secretHome, waitFor, writeHeaders } from './support.mjs';
@@ -126,10 +126,10 @@ const toQuestion = href => Array(3).fill(`Back to the open question | Open quest
 
 /** One tab of a browser: `open(address)` loads a page of the daemon in it, leaving the one it
  * showed; `press()` follows the yellow button; `sent()` sends the round on screen and answers
- * the address the page goes to, or `#<round>` where it stays. */
-function browserTab() {
+ * the address the page goes to, or `#<round>` where it stays. `storage` is the
+ * browser's own. */
+function browserTab(storage = new StandInLocalStorage()) {
   const session = new StandInLocalStorage();
-  const storage = new StandInLocalStorage();
   const tab = { document: null, location: null, session };
   tab.open = async address => {
     if (tab.document) tab.document.defaultView.dispatchEvent(new StandInEvent('pagehide'));
@@ -1001,6 +1001,39 @@ async function main() {
       document.defaultView.dispatchEvent(new StandInEvent('pagehide'));
       assert.equal(JSON.parse(session.getItem(CAME_FROM_KEY)).at, kept ? `/b/${older}#round:1` : `/b/${main}#round:3`);
     }
+  });
+
+  await check('opened in a new tab, the round to go back to stands on the question this tab left it on, a reload there keeps the one gone on to, and Send goes to Flow; with the pick kept by the browser the link names the round alone; a question since gone opens its round (ablation: leave the address as the list has it)', async () => {
+    const { older, main } = await detour('APART');
+    const asked = document => document.querySelector('.round-current .is-asked').getAttribute('data-block-id');
+    const full = new StandInLocalStorage();
+    full.setItem = () => { throw new Error('full'); };
+    const old = browserTab(full);
+    await old.open(`/b/${main}`);
+    click(old.document.querySelector('.round-current .is-asked .ask-move[data-ask-move="1"]'));
+    const left = asked(old.document);
+    await old.open(`/b/${older}`);
+    const [button] = old.document.querySelectorAll('a.rounds-back');
+    const pick = label => answerSingle(old.document.querySelector('.round-current .is-asked'), label);
+    pick('One');
+    assert.equal(follow(button), '_blank noopener');
+    const address = button.getAttribute('href');
+
+    const fresh = browserTab();
+    await fresh.open(address);
+    assert.deepEqual([fresh.location.pathname, onScreen(fresh.document), asked(fresh.document)], [`/b/${main}`, '3', left]);
+    fresh.document.defaultView.history = new StandInHistory(fresh.location);
+    click(fresh.document.querySelector('.round-current .is-asked .ask-move[data-ask-move="-1"]'));
+    const on = asked(fresh.document);
+    await fresh.open(`${fresh.location.pathname}${fresh.location.hash}`);
+    assert.deepEqual([onScreen(fresh.document), asked(fresh.document), on === left], ['3', on, false], 'a reload');
+    assert.equal(await fresh.sent(), '/');
+
+    delete full.setItem;
+    pick('Two');
+    assert.deepEqual([follow(button), button.getAttribute('href')], ['this tab', `/b/${main}#round:3`], 'the browser keeps the pick');
+    await old.open(`/b/${main}#question:1:q99`);
+    assert.equal(onScreen(old.document), '1');
   });
 
   await check('a round posted today is said to be of today on a served page and of its date on a saved one; a page left open past midnight reads its list again as it is opened', async () => {
