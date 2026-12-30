@@ -6907,12 +6907,14 @@ export const ui = `
   // --- a round that asks shows one question at a time (src/question-page.mjs) ---
 
   var shrunkFor = null;
-  var ASK_KEPT = 'cb-ask:' + boardId;
-  var askKept = null;
-  try { askKept = readonly ? null : JSON.parse(window.sessionStorage.getItem(ASK_KEPT)); } catch (e) { /* storage off */ }
+  /** What this tab keeps of where it stood on the questions of board 'of', or null. */
+  function askKeptOn(of) {
+    try { return JSON.parse(window.sessionStorage.getItem('cb-ask:' + of)); } catch (e) { return null; /* storage off */ }
+  }
+  var askKept = readonly ? null : askKeptOn(boardId);
   function keepAsk(state) {
     if (readonly) return;
-    try { window.sessionStorage.setItem(ASK_KEPT, JSON.stringify(state)); } catch (e) { /* storage off: a reload opens on the first */ }
+    try { window.sessionStorage.setItem('cb-ask:' + boardId, JSON.stringify(state)); } catch (e) { /* storage off: a reload opens on the first */ }
   }
 
   var nameOfRound = ${nameOfRound.toString()};
@@ -6932,6 +6934,8 @@ export const ui = `
       toPageTop();
       el.setAttribute('tabindex', '-1');
       if (el.focus) el.focus({ preventScroll: true });
+      // An address that names the question just left would bring a reload back to it.
+      if (/^#question:/.test(location.hash)) keepPlace();
       outline.stepped();
     },
     sendable: function (section) { return !readonly && (section.classList.contains('round-open') || !!saidBy('send')); },
@@ -6998,11 +7002,22 @@ export const ui = `
   /** Whether this tab alone holds something unsent, or reads a pasted picture still. */
   function holdsUnsent() { return imageReads > 0 || !!drafts.alone(pendingComments); }
 
+  /** The address 'to' of a round of board 'of', at the question this tab left it on: a new tab
+   * has none of this one's storage. */
+  function atItsQuestion(to, of) {
+    var n = (/#round:([0-9]+)$/.exec(to) || [])[1];
+    var step = ((askKeptOn(of) || {}).at || {})[n];
+    return step && step.id !== 'lead' ? to.replace('#round:', '#question:') + ':' + step.id : to;
+  }
+
   /** The link 'a' to a round of another board was pressed: it opens in this tab, which Back
    * then finds as it was, or in one of its own where this one would take something with it.
    * Answers whether it is this one. */
   function leaveBy(a) {
-    if (holdsUnsent()) {
+    var to = a.getAttribute('href').replace(/#question:([0-9]+):.*$/, '#round:$1');
+    var apart = holdsUnsent();
+    a.setAttribute('href', apart ? atItsQuestion(to, a.getAttribute('data-board')) : to);
+    if (apart) {
       a.setAttribute('target', '_blank');
       a.setAttribute('rel', 'noopener');
       return false;
@@ -7407,7 +7422,7 @@ export const ui = `
   // flipped to, without its own scroll for a question, whose top is then put on screen
   // and given the focus, the questions-left pill's landing. Run after load and one
   // frame, as '#open-round' is, and on 'hashchange' for a tab already on this board.
-  // Inert on a round or question this page does not hold.
+  // Inert on a round this page does not hold; a question it does not hold opens its round.
   function fragmentQuestion() {
     var m = location && /^#(?:round:([0-9]+)|(question|picture):([0-9]+):([a-z]+[0-9]+)(?::([0-9]+))?)$/.exec(location.hash || '');
     return m ? { round: Number(m[1] || m[3]), id: m[4], picture: m[2] === 'picture', which: Number(m[5]) || 0 } : null;
@@ -7417,14 +7432,13 @@ export const ui = `
     var section = target && roundSectionEl(target.round);
     if (!section) return;
     full.leave();
-    if (!target.id) {
+    if (target.picture) { showPicture(target.round, target.id, target.which); return; }
+    var block = target.id && section.querySelector('.question-block[data-block-id="' + target.id + '"]');
+    if (!block) {
       pictures.leave();
       if (target.round !== currentRound) goToRound(target.round);
       return;
     }
-    if (target.picture) { showPicture(target.round, target.id, target.which); return; }
-    var block = section.querySelector('.question-block[data-block-id="' + target.id + '"]');
-    if (!block) return;
     if (target.round !== currentRound) goToRound(target.round, false);
     goToQuestion(block);
   }

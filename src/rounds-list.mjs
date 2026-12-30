@@ -328,6 +328,7 @@ export function makeRoundsList(opts) {
   }, true);
   // A mock's frame keeps its presses to itself; the page hears that the focus went into one.
   window.addEventListener('blur', function () {
+    if (!isOpen()) return;
     setTimeout(function () {
       if (document.activeElement && document.activeElement.tagName === 'IFRAME') setOpen(false, false);
     }, 0);
