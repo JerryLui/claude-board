@@ -126,8 +126,8 @@ const toQuestion = href => Array(3).fill(`Back to the open question | Open quest
 
 /** One tab of a browser: `open(address)` loads a page of the daemon in it, leaving the one it
  * showed; `press()` follows the yellow button; `sent()` sends the round on screen and answers
- * the address the page goes to, or `#<round>` where it stays. A null `storage` is a browser
- * that keeps nothing unsent. */
+ * the address the page goes to, or `#<round>` where it stays. `storage` is the
+ * browser's own. */
 function browserTab(storage = new StandInLocalStorage()) {
   const session = new StandInLocalStorage();
   const tab = { document: null, location: null, session };
@@ -1003,17 +1003,19 @@ async function main() {
     }
   });
 
-  await check('opened in a new tab, the round to go back to stands on the question this tab left it on, a reload there keeps the one gone on to, and Send goes to Flow; with nothing unsent the link names the round alone; a question since gone opens its round (ablation: leave the address as the list has it)', async () => {
+  await check('opened in a new tab, the round to go back to stands on the question this tab left it on, a reload there keeps the one gone on to, and Send goes to Flow; with the pick kept by the browser the link names the round alone; a question since gone opens its round (ablation: leave the address as the list has it)', async () => {
     const { older, main } = await detour('APART');
     const asked = document => document.querySelector('.round-current .is-asked').getAttribute('data-block-id');
-    const old = browserTab(null);
+    const full = new StandInLocalStorage();
+    full.setItem = () => { throw new Error('full'); };
+    const old = browserTab(full);
     await old.open(`/b/${main}`);
     click(old.document.querySelector('.round-current .is-asked .ask-move[data-ask-move="1"]'));
     const left = asked(old.document);
     await old.open(`/b/${older}`);
     const [button] = old.document.querySelectorAll('a.rounds-back');
-    const pick = () => answerSingle(old.document.querySelector('.round-current .is-asked'), 'One');
-    pick();
+    const pick = label => answerSingle(old.document.querySelector('.round-current .is-asked'), label);
+    pick('One');
     assert.equal(follow(button), '_blank noopener');
     const address = button.getAttribute('href');
 
@@ -1027,8 +1029,9 @@ async function main() {
     assert.deepEqual([onScreen(fresh.document), asked(fresh.document), on === left], ['3', on, false], 'a reload');
     assert.equal(await fresh.sent(), '/');
 
-    pick();
-    assert.deepEqual([follow(button), button.getAttribute('href')], ['this tab', `/b/${main}#round:3`], 'the pick taken back');
+    delete full.setItem;
+    pick('Two');
+    assert.deepEqual([follow(button), button.getAttribute('href')], ['this tab', `/b/${main}#round:3`], 'the browser keeps the pick');
     await old.open(`/b/${main}#question:1:q99`);
     assert.equal(onScreen(old.document), '1');
   });
