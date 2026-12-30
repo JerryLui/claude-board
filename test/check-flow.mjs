@@ -140,6 +140,8 @@ function mapIn(doc, layout) {
   return { row: px('row'), top: px('top'), lines, arrows };
 }
 const LAYOUTS = ['wide', 'narrow'];
+/** A mission with no line, whose name takes the words under a stop to the map's right edge. */
+const LONG = 'GONE_WITH_WORDS_TO_THE_EDGE';
 
 /** Every stop on the map, a fold too, as the circle it is drawn as. */
 const stopsIn = map => map.lines.flatMap((line, r) => (line.querySelector('span.track-row') ? colsIn(line).map((c, col) => ({
@@ -215,7 +217,8 @@ check('an arrow runs from a step to each step of another line that waits on it, 
 
 check('an arrow is one straight line in a column with no stop and no words between, up and down alike; else it turns, and an end with words under its stop is at the top', () => {
   const on = (key, id) => ({ [Number(id.slice(1)) - 1]: [key, id] });
-  const gone = { 6: ['GONE', 's1'] };
+  const gone = { 6: [LONG, 's1'] };
+  const short = { 1: ['GONE', 's1'] };
   const rows = [
     ['down to the next line', [drawnWork('A', 3), drawnWork('B', 3, { waits: on('A', 's3') })], ['under', 'top', 0]],
     ['up from the next line', [drawnWork('B', 3, { waits: on('A', 's3') }), drawnWork('A', 3)], ['top', 'under', 0]],
@@ -225,9 +228,12 @@ check('an arrow is one straight line in a column with no stop and no words betwe
     ['a stop between, up', [drawnWork('B', 3, { waits: on('A', 's3') }), drawnWork('M', 3), drawnWork('A', 3)], ['top', 'under', 4]],
     ['a stack of done steps between', [drawnWork('A', 1), drawnWork('M', 3, { done: 3 }), drawnWork('B', 1, { waits: on('A', 's1') })], ['under', 'top', 4]],
     ['a "+N" between', [drawnWork('A', 10), drawnWork('M', 14), drawnWork('B', 10, { waits: on('A', 's10') })], ['under', 'top', 4]],
-    ['words between', [drawnWork('A', 8), drawnWork('M', 6, { waits: { 5: ['GONE', 's1'] } }), drawnWork('B', 8, { waits: on('A', 's8') })], ['under', 'top', 4]],
+    ['words between', [drawnWork('A', 8), drawnWork('M', 6, { waits: { 5: [LONG, 's1'] } }), drawnWork('B', 8, { waits: on('A', 's8') })], ['under', 'top', 4]],
+    ['words between that end before the column', [drawnWork('A', 8), drawnWork('M', 6, { waits: short }), drawnWork('B', 8, { waits: on('A', 's8') })], ['under', 'top', 0]],
     ['words under the stop it leaves', [drawnWork('A', 8, { waits: gone }), drawnWork('B', 8, { waits: on('A', 's8') })], ['top', 'top', 4]],
     ['words under the stop it enters', [drawnWork('B', 8, { waits: { ...gone, ...on('A', 's8') } }), drawnWork('A', 8)], ['top', 'top', 4]],
+    ['words that end before the stop it leaves', [drawnWork('A', 8, { waits: short }), drawnWork('B', 8, { waits: on('A', 's8') })], ['under', 'top', 0]],
+    ['words that end before the stop it enters', [drawnWork('B', 8, { waits: { ...short, ...on('A', 's8') } }), drawnWork('A', 8)], ['top', 'under', 0]],
     ['words under other stops of that line', [drawnWork('A', 8, { waits: gone }), drawnWork('B', 8, { waits: on('A', 's1') })], ['under', 'top', 0]],
     ['another column of the next line', [drawnWork('A', 4), drawnWork('B', 4, { waits: { 3: ['A', 's2'] } })], ['under', 'top', 2]],
     ['another column of the line above', [drawnWork('B', 4, { waits: { 3: ['A', 's2'] } }), drawnWork('A', 4)], ['top', 'under', 2]],
@@ -272,6 +278,20 @@ check('five sources in one channel or on one side of a stop lie apart, and a six
       assert.deepEqual([routeFaults(map), runsOnTop(map).length], [[], shared], `${layout}: ${what}`);
     }
     assert.deepEqual(read(side(6)).starts, ['under', 'under -4', 'under +4', 'under -8', 'under +8', 'under -4'], layout);
+  }
+});
+
+check('five sources hold one lane and a sixth takes the next; with no other lane it shares the least-loaded place, and with words under every lane an arrow takes the nearest', () => {
+  const hub = [drawnWork('HUB', 7), drawnWork('M', 8), ...Array.from({ length: 6 }, (_, w) => drawnWork(`W${w}`, 1, { waits: { 0: ['HUB', `s${w + 2}`] } }))];
+  const stacked = [...Array.from({ length: 6 }, (_, w) => drawnWork(`H${w}`, 1)), drawnWork('M', 1),
+    ...Array.from({ length: 6 }, (_, w) => drawnWork(`W${w}`, 1, { waits: { 0: [`H${5 - w}`, 's1'] } }))];
+  const covered = [drawnWork('A', 2), drawnWork('M', 2, { waits: { 0: [LONG, 's1'] } }), drawnWork('B', 2, { waits: { 1: ['A', 's2'] } })];
+  for (const layout of LAYOUTS) {
+    const lanesOf = map => map.arrows.map(a => Math.round((a.route[2].x - GRID.CELL - (GRID.PITCH - GRID.CELL) / 2) / GRID.PITCH) + 0);
+    const [next, shared, under] = [hub, stacked, covered].map(works => mapIn(drawn(works), layout));
+    assert.deepEqual([lanesOf(next), routeFaults(next)], [[0, 0, 0, 0, 0, 1], []], `${layout}: another lane`);
+    assert.deepEqual([lanesOf(shared), routeFaults(shared), runsOnTop(shared).length], [[0, 0, 0, 0, 0, 0], [], 1], `${layout}: no other lane`);
+    assert.deepEqual(lanesOf(under), [0], `${layout}: words under every lane`);
   }
 });
 
@@ -321,7 +341,7 @@ check('a wait on a mission that has no line in the list is said in words under t
 });
 
 check('a free text two missions\' steps wait on, whatever its case and spaces, is one row named by it with an arrow up to each, straight where no stop stands between, at the top where words stand under the stop; a text one step waits on has none', () => {
-  const works = [drawnWork('ONE', 4), drawnWork('TWO', 4), drawnWork('SAID', 8, { waits: { 6: ['GONE', 's1'] } })];
+  const works = [drawnWork('ONE', 4), drawnWork('TWO', 4), drawnWork('SAID', 8, { waits: { 6: [LONG, 's1'] } })];
   works[0].steps[3] = { ...works[0].steps[3], waitsOn: 'The outage window' };
   works[1].steps[2] = { ...works[1].steps[2], waitsOn: '  the outage window ' };
   works[1].steps[3] = { ...works[1].steps[3], waitsOn: 'only this one' };

@@ -123,17 +123,26 @@ export function flowParts(overview, opened, acts) {
       + '<div class="flow-stops"><span class="flow-hand">' + trackStops.kindIcon('script') + 'Started by hand</span></div></div>';
   }
 
+  // The most px a caption's `text` takes in the stylesheet's 12.5px: the widest usual letter of
+  // each kind (t, 4, W, an emoji) in Inter or the system's font.
+  function captionRoom(text) {
+    return Math.ceil(text.split('').reduce(function (sum, ch) {
+      return sum + (/[fijlrt .,:;'()]/.test(ch) ? 5.5 : /[a-z0-9-]/.test(ch) && !/[mw]/.test(ch) ? 8.5 : ch < '\u0250' ? 13 : 18);
+    }, 0));
+  }
+
   // The missions `ms`, each a line: those with steps in one box, `id` naming it, where an
   // arrow runs from a step to each step of another line that waits on it, then the rest.
   //
   // Every column of stops is a cell of CELL px, GAP px apart, so column c is centred at
   // c * PITCH + CELL / 2 across, a folded step at its fold's column, and row r's stops sit
   // `top` px down a row `row` px tall, under a clear channel `band` px high: an arrow's route
-  // follows from the grid, with nothing measured. An arrow leaves and enters a stop on the side
-  // that faces the other one, at its top where a caption stands under it. In one column with
-  // no stop and no caption between it is one straight line. Else it runs across only in a
-  // channel and up or down only in a lane, the middle of a gap between two columns, the lane
-  // nearest its target that no caption on its way covers. The names stand beside the stops,
+  // follows from the grid and the most room a caption's words can take, with nothing measured.
+  // An arrow leaves and enters a stop on the side that faces the other one, at its top where a
+  // caption stands under it. In one column with no stop and no caption between it is one
+  // straight line. Else it runs across only in a channel and up or down only in a lane, the
+  // middle of a gap between two columns, the lane nearest its target that no caption on its way
+  // covers. The names stand beside the stops,
   // or above them where the window is narrow, an arrow passing behind them, so the arrows are
   // drawn once for each and the stylesheet shows one. A free text two lines wait on is a row
   // of its own, named by it, its arrows rising from its dashed line, which runs from the
@@ -199,7 +208,8 @@ export function flowParts(overview, opened, acts) {
       });
       if (!said.length) return;
       var left = Math.max(0, Math.min(plans[r].colOf[first] * PITCH + CELL / 2 - RADIUS, reach - CAPTION_MIN));
-      captions[r] = { text: said.join(' · '), left: left, right: Math.max(reach, CAPTION_MIN) };
+      var words = said.join(' · ');
+      captions[r] = { text: words, left: left, right: Math.min(Math.max(reach, CAPTION_MIN), left + captionRoom(words)) };
     });
     var shared = waitOrder.map(function (key) { return waits[key]; }).filter(function (w) { return w.steps.length > 1; });
     if (captions.length) reach = Math.max(reach, CAPTION_MIN);
@@ -240,7 +250,6 @@ export function flowParts(overview, opened, acts) {
         return true;
       }
 
-      // Whether no stop and no caption stands at x, a column's centre, on the rows between two.
       function openColumn(x, high, low) {
         for (var r = high + 1; r < low; r++) {
           if (!clearUnder(r, x) || (plans[r] && across(plans[r].cols.length - 1) >= x)) return false;
@@ -301,24 +310,22 @@ export function flowParts(overview, opened, acts) {
         });
       }
 
-      // The lane a run takes between two channels to reach x: the nearest that no caption on
-      // those rows covers and that fewer than five other sources hold there, a tie going toward
-      // the source; then the nearest a caption covers, which masks the line; every lane full,
-      // the nearest.
+      // The lane a run takes between two channels to reach x: of those that fewer than five other
+      // sources hold there, or of all when every one is full, the nearest no caption on those
+      // rows covers, else the nearest, a tie going toward the source.
       function laneFor(x, toward, from, to, span) {
         var ks = [];
         for (var k = 0; k < cols; k++) ks.push(k);
         ks.sort(function (p, q) {
-          return Math.abs(lane(p) - x) - Math.abs(lane(q) - x) || Math.abs(lane(p) - toward) - Math.abs(lane(q) - toward) || p - q;
+          return laneFree(lane(q), from, to) - laneFree(lane(p), from, to)
+            || Math.abs(lane(p) - x) - Math.abs(lane(q) - x) || Math.abs(lane(p) - toward) - Math.abs(lane(q) - toward) || p - q;
         });
-        var order = ks.filter(function (k) { return laneFree(lane(k), from, to); })
-          .concat(ks.filter(function (k) { return !laneFree(lane(k), from, to); }));
-        var open = order.filter(function (k) {
+        var open = ks.filter(function (k) {
           return (lanes[k] || []).filter(function (u) { return u.owner !== span.owner && meets(u, span); })
             .map(function (u) { return u.owner; })
             .filter(function (owner, i, all) { return all.indexOf(owner) === i; }).length < 5;
         });
-        return open.length ? open[0] : order[0];
+        return open.length ? open[0] : ks[0];
       }
 
       // One arrow's way between two ends, its places still to be settled: straight, or by a
