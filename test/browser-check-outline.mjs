@@ -11,7 +11,8 @@
 // opens is whole inside the window and over the header, scrolls inside itself, and a press on a
 // line goes there, in this tab or a new one. The yellow button beside it, back to the round that
 // waits, stands in the same row, on a phone 44px tall, and a detour over rounds of this board and
-// another ends on the question left, its pick there. Layout and a real press are
+// another ends on the question left, its pick there. On a full-page round both give way to the title by
+// the room the outline leaves the header. Layout and a real press are
 // what the DOM stand-in has none of (QUIRKS.md "The DOM stand-in's ceilings"):
 // test/check-outline.mjs holds what it lists and how it answers.
 //
@@ -544,8 +545,9 @@ async function main() {
               if (inMenu || kind === 'asks') assert.equal(rest.back, null);
               else {
                 note(`back ${Math.round(rest.back.x)}..${Math.round(rest.back.r)} "${rest.back.says}"; title ${Math.round(rest.title.w)}px`);
-                const short = phone || (kind === 'full' && view.width < 1200);
-                assert.deepEqual([rest.backs, rest.back.says, rest.back.name], [1, short ? 'Open question' : 'Back to the open question', 'Back to the open question']);
+                // Among the controls, by the room the header has beside the outline.
+                const says = phone || (kind === 'full' && view.width === 1288) ? 'Open question' : kind === 'full' && view.width === 820 ? '' : 'Back to the open question';
+                assert.deepEqual([rest.backs, rest.back.says, rest.back.name], [1, says, 'Back to the open question']);
                 assert.ok(Math.abs(rest.back.y + rest.back.b - rest.button.y - rest.button.b) <= 2 && rest.back.x >= rest.button.r && rest.back.r <= rest.clientW, 'beside it, whole');
                 if (phone) assert.ok(rest.back.h >= 44, `${rest.back.h}px tall`);
               }
@@ -686,10 +688,48 @@ async function main() {
             const m = await tab.evalPage(ROUNDS);
             await keep(tab, `rounds-awaited-${width}`);
             note(`button ${Math.round(m.button.x)}..${Math.round(m.button.r)}, back ${Math.round(m.back.x)}..${Math.round(m.back.r)}, title ${Math.round(m.title.w)}px, ${m.controls.length} controls`);
-            assert.deepEqual([m.buttons, m.says, m.back.says, m.crossed, m.outside], [1, 'Earlier rounds · 1', width < 720 ? '' : 'Open question', [], []]);
+            assert.deepEqual([m.buttons, m.says, m.back.says, m.crossed, m.outside], [1, 'Earlier rounds · 1', '', [], []]);
             assert.equal(m.back.name, 'Back to the open question');
             assert.ok(m.scrollW <= m.clientW && m.title.w >= 80, `a title of ${m.title.w}px`);
           } finally { await tab.close(); }
+        });
+      }
+
+      const TITLE = `(function () {
+        function ends(el) { var cs = getComputedStyle(el); return el.scrollWidth <= el.clientWidth ? 'whole' : cs.overflowX === 'hidden' && cs.textOverflow === 'ellipsis' ? 'ellipsis' : 'cut'; }
+        var h1 = document.querySelector('.board-head h1');
+        return { title: ends(h1), ids: ends(document.querySelector('.board-head .meta')), needs: h1.scrollWidth, room: h1.clientWidth };
+      })()`;
+      await postJson(`${origin}/api/mission/DESK`, { title: 'A reader can reserve a book that is out', state: 'working' }, daemon.secret);
+      await postJson(`${origin}/api/board`, { title: 'Hold requests: the shelf label', mission: 'DESK', fresh: true, blocks: [ask(['One', 'Two'])] }, daemon.secret);
+      const drawn = async (title, wait) => (await postJson(`${origin}/api/board`, { title, mission: 'DESK', fresh: true, ...(wait ? { wait } : {}), blocks: [{ kind: 'html', html: ARTIFACT }] }, daemon.secret)).boardId;
+      const named = 'Hold requests: the desk screen drawn';
+      const titled = [
+        ['read-only', await drawn(named), () => 'whole'],
+        // Comment and the time left stand there too, and in 718px even the narrowest controls leave under 359px.
+        ['waiting', await drawn(named, true), (width, slim) => (width === 1000 && !slim ? 'ellipsis' : 'whole')],
+        ['very long', await drawn(`${named}, ${'with every book that is set aside for a reader, '.repeat(5)}and by whom`), () => 'ellipsis'],
+      ];
+      for (const width of [1000, 1288, 1600]) {
+        await row(`at ${width} the two buttons of a full-page round give way to its title, the outline open and shrunk: a title of 36 letters is whole, a very long one ends in an ellipsis, and nothing is cut mid-word`, async note => {
+          for (const [what, board, ends] of titled) {
+            const tab = await open(`${origin}/b/${board}`, { width, height: 900, theme: 'light' });
+            try {
+              if ((await read(tab)).slim) await press(tab, '.outline-shrink');
+              for (const slim of [false, true]) {
+                if (slim) await press(tab, '.outline-shrink');
+                const at = `${what}, the outline ${slim ? 'shrunk' : 'open'}`;
+                const m = { ...await tab.evalPage(ROUNDS), ...await tab.evalPage(TITLE) };
+                await keep(tab, `title-${what.replace(' ', '-')}-${width}${slim ? '-slim' : ''}`);
+                note(`${at}: ${m.needs}px in ${m.room}px, ids ${m.ids}, back "${m.back.says}"`);
+                assert.equal(m.shell.x, slim ? SLIM : WIDE, `setup: ${at}`);
+                assert.equal(m.title, ends(width, slim), at);
+                assert.notEqual(m.ids, 'cut', at);
+                assert.deepEqual([m.backs, m.buttons, m.crossed, m.outside], [1, 1, [], []], at);
+              }
+              await press(tab, '.outline-shrink');
+            } finally { await tab.close(); }
+          }
         });
       }
 
