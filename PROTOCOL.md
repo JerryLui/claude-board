@@ -27,6 +27,7 @@ packet's `resolved`, redundant beside `lost`) is the shape of that exception.
 | `src/round-name.mjs` | `nameOfRound`: whether a round is a go page or a landing, by the name its post gave it or, without one, by what it asks and how its title ends. Pure and self-contained, so a page's script can carry it |
 | `src/mission-pages.mjs` | what each round holds by name (pictures, parts, how it stands) for the board summaries, and `missionPages`: a mission's go page, landings, pictures, questions and rounds over every board it links. Pure |
 | `src/outline.mjs` | the outline beside a board's page and a front page: `outlineModel` over a mission's view and its pages, `outlineMarkup`, and `makeOutline`, its half in the page, which follows the reader and reads it again |
+| `src/rounds-list.mjs` | the list of rounds: `roundsListModel` over the same pages the outline is drawn from, every round newest first with what was answered on it, and `roundsListMarkup`. Pure |
 | `src/markdown.mjs` | markdown -> HTML + anchor extraction; runs in node and in the browser |
 | `src/anchor.mjs` | element-level (`dom`/`mermaid`) anchor path and hint logic, pure. `src/ui.mjs` carries a duplicate as plain functions, since the served page has no import graph at runtime |
 | `src/resolve.mjs` | content-by-reference resolution and sha snapshotting |
@@ -228,9 +229,12 @@ a landing, with a number, a short note after a comma or one in brackets behind i
 `missionPages(mission, summaries)` (`src/mission-pages.mjs`) reads every round of every board a
 mission links, each once, as `{ go, landings, landingCount, pictures, questions, rounds }`. A round there has
 `board`, `n`, `href` (`/b/<board>#round:<n>`), `title`, `postedAt`, `sentAt`, `page`, `named`,
-`asks`, `open`, `answered`, `waiting`, `owed`, `awaited`, `pictures` (`[{ name, block, at? }]`) and `parts`
+`asks`, `asked`, `open`, `answered`, `closed`, `discussed`, `waiting`, `owed`, `awaited`, `pictures` (`[{ name, block, at? }]`) and `parts`
 (`[name]`). `waiting` is a round still open that asks; `owed` one of those whose answer is owed, its
-session's newest on the board or one a hand-over reopened (`owedRounds`, `src/badge.mjs`).
+session's newest on the board or one a hand-over reopened (`owedRounds`, `src/badge.mjs`). `closed`
+is a round its session closed unsent (`abandoned`), `discussed` one sent by Discuss in chat, and
+`asked` its questions in order as answered, `[{ widget, status, choice, noted }]`, `noted` where a
+note or a pasted picture came with it.
 `go` is the newest go page; `landings` run oldest first, each with `work`, what its title names (the
 text before `landing brief`, else before the first colon), `landing`, its number in the
 mission, and `brief`, its number in that landing: a brief whose title is numbered 2 or up, or one
@@ -954,10 +958,15 @@ GET  /b/:boardId?stages=<sha>,...   the frames of the stages named alone, no pag
                                     around them: a tab's fill of its held frames
 GET  /b/:boardId?outline            the page's outline alone: every round of every board
                                     its mission links, or of the board itself, and the
-                                    mission's state off the session watcher's snapshot; an
-                                    empty body when the page draws none. A tab's re-read
-                                    on `missions` and on its board's own pushes. Reads
-                                    board summaries, never a whole board. `?track`, the
+                                    mission's state off the session watcher's snapshot; then,
+                                    where those rounds are two or more, the list of them as
+                                    its sibling: `nav.outline-nav`, `div.rounds-list`, in
+                                    that order, so a page script from before the list takes
+                                    the `nav` and leaves the rest. An empty body when the
+                                    page draws neither. A tab's re-read on `missions` and on
+                                    its board's own pushes. Reads
+                                    board summaries, never a whole board: a summary keeps
+                                    each answer's status, choice and note. `?track`, the
                                     read of a page script from before it, answers nothing
 GET  /b/<asset>                     the shared script or stylesheet a page names, by
                                     content-addressed filename (ADR.md entry 70); the
@@ -3849,8 +3858,8 @@ print open. A copy button needs a script, so there is none, and a graph the libr
 stays as its source.
 
 **A saved board** is its `pages/<id>.html` with the sibling files it names ("Paths"). Opened from
-disk it holds every round, under the outline of its own rounds: no other board of its mission, no
-front page, no Flow. Questions step, pictures open at full size and Show runs as on the board;
+disk it holds every round, under the outline and the list of its own rounds, none of them said there
+to wait: no other board of its mission, no front page, no Flow. Questions step, pictures open at full size and Show runs as on the board;
 nothing can be answered, and nothing is read from the daemon or any host.
 
 **A mock's own file** is what Download saves for one mock at full size (an `html` block, wherever

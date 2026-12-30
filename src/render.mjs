@@ -57,6 +57,7 @@ import { watchEdges } from './fading-edges.mjs';
 import { graphDrawing, graphNodeAt, graphNodeText, GRAPH_NODE, isKitPicture, kitStyle, kitClient, GRAPH_SPACING, STAGE_KEYS } from './kit.mjs';
 import { SHOW_BUTTON, SHOW_ICON } from './show.mjs';
 import { nameOfRound, PAGE_NAMES } from './round-name.mjs';
+import { roundsListMarkup, roundsListModel } from './rounds-list.mjs';
 import { stageHeadings, stageMarks } from './stage-marks.mjs';
 import { grammarFor, Prism } from './vendor/prism/index.mjs';
 import { MERMAID_ASSET } from './vendor/mermaid/index.mjs';
@@ -4362,10 +4363,10 @@ const wakingScript = "if (location.protocol !== 'file:') document.documentElemen
  * pushed and archived never carries it.
  *
  * `outline` is the outline's markup (src/outline.mjs's `outlineMarkup`) as the page as served
- * carries it, over every board of the linked mission (src/server.mjs's `outlineOf`). Without
- * it the page draws the outline of its own rounds: the archived file, which holds no other
- * board and no live state. */
-export function renderBoardPage(board, { stageHtml = false, outline = null } = {}) {
+ * carries it, over every board of the linked mission (src/server.mjs's `outlineOf`), and
+ * `roundsList` its list of rounds (src/rounds-list.mjs). Without an `outline` the page draws
+ * both of its own rounds: the archived file, which holds no other board and no live state. */
+export function renderBoardPage(board, { stageHtml = false, outline = null, roundsList = '' } = {}) {
   const resolvedComments = resolveComments(board, board.comments);
   const commentsByBlock = groupCommentsByBlock(resolvedComments, board.id);
   // The page-board layout (ADR.md entries 32 and 33) is carried two ways: down
@@ -4460,7 +4461,10 @@ export function renderBoardPage(board, { stageHtml = false, outline = null } = {
   // than the old fullpage-only ternary, since `roundUncommentable` and
   // `initialRoundSent` -- unlike `pageUncommentable` -- apply to an ordinary
   // board too.
-  const initialOutline = outline ?? outlineMarkup(outlineModel(null, boardPages(board), { title: board.title }), { board: board.id, round: initialRoundInView });
+  const own = outline === null ? boardPages(board) : null;
+  const onScreen = { board: board.id, round: initialRoundInView };
+  const initialOutline = own ? outlineMarkup(outlineModel(null, own, { title: board.title }), onScreen) : outline;
+  const initialRoundsList = own ? roundsListMarkup(roundsListModel(own, { saved: true }), onScreen) : roundsList;
   const asking = asksOnPages(initialRound, board.blocks);
   const firstBlock = board.blocks.find(b => b.round === initialRoundInView);
   const split = asking && firstBlock.kind === 'question' && picturesOf(firstBlock).length > 0;
@@ -4533,6 +4537,7 @@ ${outlineShell(initialOutline)}
       cornerItem({ label: 'Thread', copy: board.thread }),
     ])}
   </header>
+${initialRoundsList}
 ${asking ? sendBar : ''}
   <div class="blocks" id="blocks">
     ${roundsHtml}
