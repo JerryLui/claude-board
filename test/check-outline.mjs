@@ -1,15 +1,16 @@
 // The outline left of the page (src/outline.mjs): every round of every board a mission links,
 // each once, in groups that open and close; what waits on the PM in amber; the parts of the
-// page being read; and its reading again when any of those boards changes. The boards are
-// posted to a real daemon on a temporary store, and the page is its real markup and script
-// over test/dom-stand-in.mjs. Where it stands and how it looks at four widths is
+// page being read; and its reading again when any of those boards changes. Beside it, the list
+// of rounds (src/rounds-list.mjs): the same rounds newest first, each with what was answered.
+// The boards are posted to a real daemon on a temporary store, and the page is its real markup
+// and script over test/dom-stand-in.mjs. Where it stands and how it looks at four widths is
 // test/browser-check-outline.mjs's.
 
 import assert from 'node:assert/strict';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { startServer } from '../src/server.mjs';
-import { createBoard, addRound, applySubmit } from '../src/board.mjs';
+import { createBoard, addRound, abandonOpenRounds, applySubmit } from '../src/board.mjs';
 import { oneAtATime } from '../src/one-at-a-time.mjs';
 import { makeOutline, OUTLINE_GROUPS_KEY, OUTLINE_KEY, outlineBootScript } from '../src/outline.mjs';
 import { renderBoardPage, renderRoundSection, groupCommentsByBlock } from '../src/render.mjs';
@@ -82,6 +83,19 @@ const press = (document, key, props) => {
   return ev;
 };
 const isOpen = (document, id) => group(outline(document), id).classList.contains('is-open');
+
+/** Each line of the list of rounds in `root`, top to bottom: the element, and what its second
+ * line says, a tick as "✓ " and "and N more" after a bar, its own element. */
+const linesOf = root => [...root.querySelectorAll('.rounds-list a.rounds-line')];
+const secondLine = a => {
+  const part = cls => a.querySelector(`.rounds-said .${cls}`)?.textContent ?? '';
+  return `${a.querySelector('.rounds-tick') ? '✓ ' : ''}${part('rounds-entries')}${part('rounds-more') && ` | ${part('rounds-more')}`}`;
+};
+/** The elements `GET <route>` answers side by side, by class. */
+const answers = async route => {
+  const { children } = parseHTML(`<main>${await get(route)}</main>`).querySelector('main');
+  return Object.fromEntries([...children].map(el => [el.className, el]));
+};
 
 /** A stand-in for the browser's storage, over `kept`. */
 const storage = (kept = {}) => ({
@@ -523,8 +537,10 @@ async function main() {
     const board = createBoard({ title: 'Shed', blocks: [PICK] });
     addRound(board, { title: 'Shed: again', blocks: [PICK] });
     ['2024-09-03T12:00:00.000Z', '2026-09-04T12:00:00.000Z'].forEach((at, i) => { board.rounds[i].postedAt = at; });
-    const days = rowsOf(outline(parseHTML(renderBoardPage(board)))).map(r => [r.getAttribute('data-round'), r.querySelector('small').textContent]).sort();
+    const document = parseHTML(renderBoardPage(board));
+    const days = rowsOf(outline(document)).map(r => [r.getAttribute('data-round'), r.querySelector('small').textContent]).sort();
     assert.deepEqual(days, [['1', '3 Sep 2024'], ['2', '4 Sep']]);
+    assert.deepEqual(linesOf(document).map(l => l.querySelector('.rounds-day').textContent), ['4 Sep', '3 Sep 2024'], 'and in the list of rounds');
   });
 
   await check('under the drawer\'s width the button opens it, the page behind it inert, Tab stays in it, and Esc, the shade or a pick closes it with the focus back on the button', async () => {
@@ -552,10 +568,135 @@ async function main() {
     assert.deepEqual([press(document, 'Tab', { shiftKey: true }).defaultPrevented, document.activeElement], [true, stops[stops.length - 1]]);
   });
 
-  await check('GET /b/<id>?outline answers the outline alone, empty for a board that draws none, a 404 for one not stored; a mission whose record will not read leaves the board its own rounds', async () => {
-    const alone = await get(`/b/${a}?outline`);
-    assert.ok(alone.startsWith('<nav class="outline-nav"') && alone.endsWith('</nav>'));
-    assert.equal(rowsOf(parseHTML(alone)).length, 7);
+  await check('the list of rounds holds every round of every board once, newest first by when each was posted, each under its kind, with its title, what was answered and how it stands; two of one title say their number (ablation: list only the current board\'s rounds)', async () => {
+    const boards = await mission('LIST');
+    await round('LIST', 'Fence: two questions', [PICK], boards.c);
+    const posted = [['a', 1], ['a', 2], ['a', 3], ['b', 1], ['b', 2], ['c', 1], ['b', 3], ['c', 2]];
+    for (const key of ['a', 'b', 'c']) {
+      const board = readBoard(boards[key], home);
+      board.rounds.forEach(r => { r.postedAt = new Date(Date.UTC(2026, 11, 20, posted.findIndex(([k, n]) => k === key && n === r.n))).toISOString(); });
+      writeBoard(board, home);
+    }
+    const list = (await answers(`/b/${boards.b}?outline`))['rounds-list'];
+    assert.equal(list.getAttribute('data-others'), '7');
+    assert.deepEqual(linesOf(list).map(l => [l.getAttribute('href'), l.getAttribute('data-order'), l.querySelector('.rounds-mark').getAttribute('data-kind'), l.querySelector('.rounds-title').textContent, secondLine(l)]), [
+      [`/b/${boards.c}#round:2`, '7', 'questions', 'Two questions Round 2', 'Waits on you'],
+      ['#round:3', '6', 'questions', 'One more question', 'Waits on you'],
+      [`/b/${boards.c}#round:1`, '5', 'landing', 'Shed: landing brief 2', 'Not answered'],
+      ['#round:2', '4', 'landing', 'Shed: landing brief', 'No answer'],
+      ['#round:1', '3', 'others', 'A sketch', 'Asked nothing'],
+      [`/b/${boards.a}#round:3`, '2', 'go', 'Ready to build', 'No answer'],
+      [`/b/${boards.a}#round:2`, '1', 'questions', 'Which roof', 'No answer'],
+      [`/b/${boards.a}#round:1`, '0', 'questions', 'Two questions Round 1', 'No answer'],
+    ]);
+    const where = l => `${l.getAttribute('data-board')} ${l.getAttribute('data-round')}`;
+    const having = attr => linesOf(list).filter(l => l.hasAttribute(attr)).map(where);
+    assert.deepEqual(having('data-owed'), [`${boards.c} 2`, `${boards.b} 3`]);
+    assert.deepEqual(linesOf(list).filter(l => l.classList.contains('is-owed')).map(where), having('data-owed'));
+    assert.deepEqual(linesOf(list).filter(l => !l.hasAttribute('data-asks')).map(where), [`${boards.b} 1`]);
+    assert.deepEqual([having('aria-current'), linesOf(list).filter(l => !l.querySelector('.rounds-here').hasAttribute('hidden')).map(where)], [[`${boards.b} 3`], [`${boards.b} 3`]]);
+  });
+
+  /** One board, on no mission, with a round for each way a second line reads, and what each
+   * reads; the last still owed. */
+  function secondLines() {
+    const one = (widget, labels) => ({ kind: 'question', prompt: 'And now?', widget, ...(labels ? { options: labels.map(label => ({ label })) } : {}) });
+    const sent = (blocks, given, action = 'send') => ({ blocks, given, action });
+    const rows = [
+      [sent([one('single', ['a) Keep it as it is (Recommended)', 'b) Drop it'])], [{ choice: 'a) Keep it as it is (Recommended)' }]), '✓ Keep it as it is'],
+      [sent([one('single', ['<i>Cut</i> & go', 'No'])], [{ choice: '<i>Cut</i> & go' }]), '✓ <i>Cut</i> & go'],
+      [sent([one('multi', ['a) North', 'b) South (recommended)', 'c) West'])], [{ choice: ['a) North', 'b) South (recommended)'] }]), '✓ North, South'],
+      [sent([one('rank', ['a) Roof', 'b) Door'])], [{ choice: ['b) Door', 'a) Roof'] }]), '✓ Door'],
+      [sent([one('text')], [{ choice: 'b) is mine,\n not the board\'s (recommended)' }]), '✓ b) is mine, not the board\'s (recommended)'],
+      [sent([one('text')], [{ choice: `${'shed '.repeat(15)}stands on the old stones` }]), `✓ ${'shed '.repeat(14)}shed…`],
+      [sent([PICK], [{ status: 'deferred', choice: 'One' }]), 'Deferred'],
+      [sent([PICK], [{ note: 'Ask the neighbour' }]), '✓ Note only'],
+      [sent([PICK], [{ images: ['a.png'] }]), '✓ Note only'],
+      [sent([PICK], [{}]), 'No answer'],
+      [sent([PICK, PICK, PICK, PICK], [{ choice: 'One' }, { status: 'deferred' }, { choice: 'Two' }, {}]), '✓ One · Deferred | · and 2 more'],
+      [sent([PICK, PICK, PICK], [{ choice: 'One' }, {}, { choice: 'Two' }], 'discuss'), 'Discussed in chat · One · No answer | · and 1 more'],
+      [sent([PICK, PICK, PICK], [], 'discuss'), 'Discussed in chat'],
+      [sent([note('Built')], []), 'Asked nothing'],
+      [{ blocks: [PICK], closed: true }, 'Closed by its session, can still be sent'],
+      [{ blocks: [note('Built')], closed: true }, 'Closed by its session, asked nothing'],
+      [{ blocks: [note('Built')] }, 'Asked nothing'],
+      [{ blocks: [PICK] }, 'Not answered'],
+      [{ blocks: [PICK] }, 'Waits on you'],
+    ];
+    const board = createBoard({ title: 'Shed', blocks: rows[0][0].blocks });
+    rows.forEach(([{ blocks, given, action, closed }], i) => {
+      const n = i ? addRound(board, { title: `Shed: ${i}`, blocks }) : 1;
+      if (closed) abandonOpenRounds(board);
+      if (!given) return;
+      const asked = board.blocks.filter(q => q.round === n && q.kind === 'question');
+      applySubmit(board, { action, answers: given.map((g, k) => ({ id: asked[k].id, ...g })), comments: [] }, n);
+      given.forEach((g, k) => { if (g.images) board.answers[asked[k].id].images = g.images; });
+    });
+    return { board, reads: rows.map(([, said]) => said) };
+  }
+
+  await check('a line\'s second line is one entry per question in order, two and how many more: the bare pick, a multi\'s picks, a ranking\'s first, a text\'s opening words, Deferred over any pick, a note alone; and a round discussed, closed, asked past or asking nothing says so (ablation: keep no answer\'s status in the summary)', async () => {
+    const { board, reads } = secondLines();
+    writeBoard(board, home);
+    const lines = linesOf((await answers(`/b/${board.id}?outline`))['rounds-list']);
+    assert.deepEqual(lines.map(secondLine).reverse(), reads);
+  });
+
+  await check('a page carries the list its ?outline answers, as served and as a catch-up reads it, hidden and outside the outline; a front page carries none, in its page or its parts', async () => {
+    const { 'rounds-list': list } = await answers(`/b/${b}?outline`);
+    for (const route of [`/b/${b}`, `/b/${b}?stages=held`]) {
+      const document = parseHTML(await get(route));
+      assert.deepEqual(document.querySelectorAll('.rounds-list').map(el => el.outerHTML), [list.outerHTML], route);
+      assert.equal(outline(document).querySelector('.rounds-list'), null, route);
+    }
+    assert.equal(list.hasAttribute('hidden'), true);
+    assert.equal(parseHTML(await get('/track/SHED/front')).querySelector('.rounds-list'), null);
+    assert.equal(parseHTML(`<main>${JSON.parse(await get('/track/SHED/front?parts')).outline}</main>`).querySelector('.rounds-list'), null);
+  });
+
+  await check('a saved board lists its own rounds by fragment, none owed and none said to wait; a round saved alone holds no list', async () => {
+    const file = readFileSync(path.join(home, 'pages', `${b}.html`), 'utf8');
+    const list = parseHTML(file).querySelector('.rounds-list');
+    assert.deepEqual([list.getAttribute('data-others'), linesOf(list).map(l => [l.getAttribute('href'), l.hasAttribute('data-owed'), l.classList.contains('is-owed'), secondLine(l)])], ['2', [
+      ['#round:3', false, false, 'Not answered'], ['#round:2', false, false, 'No answer'], ['#round:1', false, false, 'Asked nothing'],
+    ]]);
+    const { board, reads } = secondLines();
+    const saved = { 'Waits on you': 'Not answered', 'Closed by its session, can still be sent': 'Closed by its session' };
+    assert.deepEqual(linesOf(parseHTML(renderBoardPage(board))).map(secondLine).reverse(), reads.map(said => saved[said] ?? said));
+
+    const document = loadBoard(await get(`/b/${a}`));
+    entry(document, 1).dispatchEvent(new StandInEvent('click'));
+    const create = document.createElement.bind(document);
+    document.createElement = tag => Object.assign(create(tag), String(tag).toLowerCase() === 'a' ? { click() {} } : {});
+    document.styleSheets = [];
+    const [createURL, timeout, parser] = [URL.createObjectURL, globalThis.setTimeout, globalThis.DOMParser];
+    globalThis.DOMParser = class { parseFromString(text) { return parseHTML(text); } };
+    const files = [];
+    URL.createObjectURL = blob => { files.push(blob); return 'blob:stub/1'; };
+    globalThis.setTimeout = (fn, ms, ...rest) => (files.length && ms >= 1000 ? 0 : timeout(fn, ms, ...rest));
+    try {
+      click(document.querySelector('.round[data-round="1"] .round-download'));
+      await waitFor(() => files.length, { what: 'the saved round' });
+    } finally {
+      URL.createObjectURL = createURL;
+      globalThis.setTimeout = timeout;
+      globalThis.DOMParser = parser;
+    }
+    const alone = parseHTML(await files[0].text());
+    assert.deepEqual([alone.querySelectorAll('section.export-round').length, alone.querySelectorAll('.rounds-list, .rounds-line').length], [1, 0]);
+  });
+
+  await check('GET /b/<id>?outline answers the outline and after it the list, the outline alone where one round is all there is, nothing for a board that draws neither, a 404 for one not stored; a page script from before the list reads the outline out of it as it was; a mission whose record will not read leaves the board its own rounds (ablation: answer the outline without the list)', async () => {
+    const both = await answers(`/b/${a}?outline`);
+    assert.deepEqual(Object.keys(both), ['outline-nav', 'rounds-list']);
+    assert.equal(rowsOf(both['outline-nav']).length, 7);
+    const document = parseHTML(await get(`/b/${a}`));
+    const wrap = document.createElement('div');
+    wrap.innerHTML = await get(`/b/${a}?outline`);
+    const read = wrap.querySelector('nav.outline-nav');
+    assert.deepEqual([read.outerHTML, read.querySelectorAll('.rounds-list, .rounds-line').length], [document.querySelector('aside.outline nav.outline-nav').outerHTML, 0], 'the old read of the answer and of the catch-up');
+    const single = (await round(null, 'Shed', GO)).boardId;
+    assert.deepEqual(Object.keys(await answers(`/b/${single}?outline`)), ['outline-nav']);
     const lone = (await round(null, 'Alone', [PICK])).boardId;
     assert.equal(await get(`/b/${lone}?outline`), '');
     const missing = await rawRequest(port, 'GET', '/b/b_not_stored?outline', { headers: { [SECRET_HEADER]: SECRET } });
