@@ -119,7 +119,7 @@ const colAt = (doc, key, id) => colsIn(lineOf(doc, key)).findIndex(c => c.getAtt
 const colsSaid = (doc, key) => colsIn(lineOf(doc, key)).map(c => c.getAttribute('data-stop') || `${c.tagName === 'BUTTON' ? 'stack' : 'later'} ${c.getAttribute('data-holds')}`);
 
 /** The drawn map in one layout: its rows' height and where stops start in them, as the
- * stylesheet reads them, its arrows with their routes as corners, and its captions. */
+ * stylesheet reads them, and its arrows with their routes as corners. */
 function mapIn(doc, layout) {
   const grid = doc.querySelector('div.flow-grid');
   const set = grid.closest('div.flow-map').getAttribute('style') + ';' + grid.getAttribute('style');
@@ -141,62 +141,163 @@ function mapIn(doc, layout) {
 }
 const LAYOUTS = ['wide', 'narrow'];
 
-/** Where step `id` of `key`'s top edge is on the map: its stop's, or its fold's. */
-function topOf(doc, map, key, id) {
-  const r = map.lines.findIndex(l => l.getAttribute('data-key') === key);
-  const col = colAt(doc, key, id);
-  const current = colsIn(map.lines[r])[col].classList.contains('track-current');
-  return { x: col * GRID.PITCH + GRID.CELL / 2, y: r * map.row + map.top + GRID.CELL / 2 - (current ? GRID.CURRENT : GRID.RADIUS) };
+/** Every stop on the map, a fold too, as the circle it is drawn as. */
+const stopsIn = map => map.lines.flatMap((line, r) => (line.querySelector('span.track-row') ? colsIn(line).map((c, col) => ({
+  name: `row ${r + 1} column ${col + 1}`, key: line.getAttribute('data-key'), col, x: col * GRID.PITCH + GRID.CELL / 2, y: r * map.row + map.top + GRID.CELL / 2,
+  radius: c.classList.contains('track-current') ? GRID.CURRENT : GRID.RADIUS })) : []));
+
+/** Where an arrow's end `p` meets the stop of `ref`: "under" or "top", with how far beside its
+ * centre, or where it is instead when that is not on the stop's edge. */
+function sideOf(doc, map, ref, p) {
+  const [key, id] = ref.split('/');
+  const stop = stopsIn(map).find(s => s.key === key && s.col === colAt(doc, key, id));
+  const [dx, dy] = [p.x - stop.x, p.y - stop.y];
+  if (Math.abs(Math.hypot(dx, dy) - stop.radius) > 0.01) return `${p.x},${p.y}, off the edge of ${stop.name}`;
+  return `${dy > 0 ? 'under' : 'top'}${dx ? ` ${dx > 0 ? '+' : ''}${dx}` : ''}`;
 }
+/** Both ends of each arrow between two missions, and how many corners it turns. */
+const endsIn = (doc, map) => map.arrows.map(a => [sideOf(doc, map, a.from, a.route[0]), sideOf(doc, map, a.to, a.route.at(-1)), a.route.length - 2]);
 
 /** Every leg of every arrow that is not straight, runs across outside the clear channel above
- * a row's stops, up or down outside a lane between two columns, or through a stop. */
+ * a row's stops, up or down outside a lane between two columns unless it ends at a stop, or
+ * through a stop or the words under one. */
 function routeFaults(map) {
   const wrong = [];
-  const stops = map.lines.flatMap((line, r) => (line.querySelector('span.track-row') ? colsIn(line).map((c, i) => {
-    const half = (c.classList.contains('track-current') ? GRID.CELL : 24) / 2;
-    const [x, y] = [i * GRID.PITCH + GRID.CELL / 2, r * map.row + map.top + GRID.CELL / 2];
-    return { name: `row ${r + 1} column ${i + 1}`, x0: x - half, x1: x + half, y0: y - half, y1: y + half };
-  }) : []));
-  for (const { to, route } of map.arrows) {
+  const stops = stopsIn(map);
+  const words = map.lines.flatMap((line, r) => line.querySelectorAll('span.flow-after').map(w => {
+    const [, left, width] = /left:(\d+)px;max-width:(\d+)px/.exec(w.getAttribute('style')).map(Number);
+    const y0 = r * map.row + map.top + GRID.CELL + 2;
+    return { x0: left, x1: left + width, y0, y1: y0 + 18 };
+  }));
+  for (const { from, to, route } of map.arrows) {
     route.slice(1).forEach((b, k) => {
       const a = route[k];
       const leg = `${to} leg ${k + 1} ${a.x},${a.y} to ${b.x},${b.y}`;
-      const own = k === 0 || k === route.length - 2;
+      const atStop = k === route.length - 2 || (k === 0 && !from.startsWith('wait '));
       const below = ((a.y % map.row) + map.row) % map.row;
       const off = (((a.x - GRID.CELL - (GRID.PITCH - GRID.CELL) / 2) % GRID.PITCH) + GRID.PITCH) % GRID.PITCH;
+      const [x0, x1, y0, y1] = [Math.min(a.x, b.x), Math.max(a.x, b.x), Math.min(a.y, b.y), Math.max(a.y, b.y)];
       if (a.x !== b.x && a.y !== b.y) wrong.push(`${leg}: not at a right angle`);
       if (a.y === b.y && !(below > map.top - 24 && below < map.top)) wrong.push(`${leg}: across outside a channel`);
-      if (a.x === b.x && !own && Math.min(off, GRID.PITCH - off) > 2 * GRID.SLOT) wrong.push(`${leg}: up or down outside a lane`);
+      if (a.x === b.x && !atStop && Math.min(off, GRID.PITCH - off) > 2 * GRID.SLOT) wrong.push(`${leg}: up or down outside a lane`);
       for (const s of stops) {
-        if (Math.min(a.x, b.x) < s.x1 - 0.5 && Math.max(a.x, b.x) > s.x0 + 0.5 && Math.min(a.y, b.y) < s.y1 - 0.5 && Math.max(a.y, b.y) > s.y0 + 0.5) wrong.push(`${leg}: through ${s.name}`);
+        if (Math.hypot(Math.max(x0 - s.x, 0, s.x - x1), Math.max(y0 - s.y, 0, s.y - y1)) < s.radius - 0.5) wrong.push(`${leg}: through ${s.name}`);
       }
+      if (words.some(w => x0 < w.x1 && x1 > w.x0 && y0 < w.y1 && y1 > w.y0)) wrong.push(`${leg}: through words`);
     });
   }
   return wrong;
 }
 
-/** Each pair of runs of two sources that overlap less than a slot apart. */
+/** Each pair of runs that overlap less than a slot apart, their first and last legs too: runs
+ * of two sources, or a straight arrow at a stop's centre and any other. */
 function runsOnTop(map) {
-  const flat = map.arrows.flatMap(({ from, to, route }) => route.slice(1).map((b, k) => ({ from, to, a: route[k], b })).slice(1, -1)).map(l => (l.a.y === l.b.y
-    ? { ...l, axis: 'y', at: l.a.y, lo: Math.min(l.a.x, l.b.x), hi: Math.max(l.a.x, l.b.x) } : { ...l, axis: 'x', at: l.a.x, lo: Math.min(l.a.y, l.b.y), hi: Math.max(l.a.y, l.b.y) }));
-  return flat.flatMap((p, i) => flat.slice(i + 1).filter(q => p.from !== q.from && p.axis === q.axis && Math.abs(p.at - q.at) < GRID.SLOT && p.lo < q.hi && q.lo < p.hi).map(q => `${p.to} and ${q.to}`));
+  const flat = map.arrows.flatMap(({ from, to, route }) => route.slice(1).map((b, k) => {
+    const a = route[k];
+    const owner = route.length === 2 && (a.x - GRID.CELL / 2) % GRID.PITCH === 0 ? `${from} straight` : from;
+    return a.y === b.y ? { owner, to, axis: 'y', at: a.y, lo: Math.min(a.x, b.x), hi: Math.max(a.x, b.x) } : { owner, to, axis: 'x', at: a.x, lo: Math.min(a.y, b.y), hi: Math.max(a.y, b.y) };
+  }));
+  return flat.flatMap((p, i) => flat.slice(i + 1).filter(q => p.owner !== q.owner && p.axis === q.axis && Math.abs(p.at - q.at) < GRID.SLOT && p.lo < q.hi && q.lo < p.hi).map(q => `${p.to} and ${q.to}`));
 }
 
-check('an arrow runs from a step to each step of another line that waits on it, beside the names and under them alike: each end on its stop\'s top edge, through no stop, two sources never on top of each other', () => {
+check('an arrow runs from a step to each step of another line that waits on it, beside the names and under them alike: from the side that faces the other stop to the side that faces it, through no stop, two sources never on top of each other', () => {
   const waiters = Array.from({ length: 10 }, (_, w) => drawnWork(`W${w}`, 1, { waits: { 0: ['HUB', `s${1 + (w % 5)}`] } }));
   const doc = drawn([drawnWork('HUB', 6), ...waiters, drawnWork('LATE', 14, { done: 2, waits: { 12: ['HUB', 's4'] } })]);
   for (const layout of LAYOUTS) {
     const map = mapIn(doc, layout);
     assert.deepEqual(map.arrows.map(a => [a.from, a.to]), [...waiters.map((w, i) => [`HUB/s${1 + (i % 5)}`, `${w.key}/s1`]), ['HUB/s4', 'LATE/s13']], layout);
-    for (const a of map.arrows) {
-      const [from, to] = [a.from.split('/'), a.to.split('/')];
-      assert.deepEqual([a.route[0], a.route.at(-1)], [topOf(doc, map, ...from), topOf(doc, map, ...to)], `${layout}: ${a.to}`);
-    }
+    for (const [i, [start, end]] of endsIn(doc, map).entries()) assert.deepEqual([start.split(' ')[0], end], ['under', 'top'], `${layout}: ${map.arrows[i].to}`);
     assert.deepEqual([routeFaults(map), runsOnTop(map)], [[], []], layout);
   }
   assert.equal(mapIn(doc, 'wide').arrows[0].said, 'Work W0: Step 1 cannot start before Work HUB: Step 1');
   assert.equal(colsSaid(doc, 'LATE').at(-1), 'later s11 s12 s13 s14', 'setup: the last arrow ends on a "+N"');
+});
+
+check('an arrow is one straight line in a column with no stop and no words between, up and down alike; else it turns, and an end with words under its stop is at the top', () => {
+  const on = (key, id) => ({ [Number(id.slice(1)) - 1]: [key, id] });
+  const gone = { 6: ['GONE', 's1'] };
+  const rows = [
+    ['down to the next line', [drawnWork('A', 3), drawnWork('B', 3, { waits: on('A', 's3') })], ['under', 'top', 0]],
+    ['up from the next line', [drawnWork('B', 3, { waits: on('A', 's3') }), drawnWork('A', 3)], ['top', 'under', 0]],
+    ['up to the current step', [drawnWork('B', 3, { done: 1, waits: on('A', 's2') }), drawnWork('A', 3, { done: 1 })], ['top', 'under', 0]],
+    ['past a line that ends before the column', [drawnWork('A', 3), drawnWork('M', 2), drawnWork('B', 3, { waits: on('A', 's3') })], ['under', 'top', 0]],
+    ['a stop between', [drawnWork('A', 3), drawnWork('M', 3), drawnWork('B', 3, { waits: on('A', 's3') })], ['under', 'top', 4]],
+    ['a stop between, up', [drawnWork('B', 3, { waits: on('A', 's3') }), drawnWork('M', 3), drawnWork('A', 3)], ['top', 'under', 4]],
+    ['a stack of done steps between', [drawnWork('A', 1), drawnWork('M', 3, { done: 3 }), drawnWork('B', 1, { waits: on('A', 's1') })], ['under', 'top', 4]],
+    ['a "+N" between', [drawnWork('A', 10), drawnWork('M', 14), drawnWork('B', 10, { waits: on('A', 's10') })], ['under', 'top', 4]],
+    ['words between', [drawnWork('A', 8), drawnWork('M', 6, { waits: { 5: ['GONE', 's1'] } }), drawnWork('B', 8, { waits: on('A', 's8') })], ['under', 'top', 4]],
+    ['words under the stop it leaves', [drawnWork('A', 8, { waits: gone }), drawnWork('B', 8, { waits: on('A', 's8') })], ['top', 'top', 4]],
+    ['words under the stop it enters', [drawnWork('B', 8, { waits: { ...gone, ...on('A', 's8') } }), drawnWork('A', 8)], ['top', 'top', 4]],
+    ['words under other stops of that line', [drawnWork('A', 8, { waits: gone }), drawnWork('B', 8, { waits: on('A', 's1') })], ['under', 'top', 0]],
+    ['another column of the next line', [drawnWork('A', 4), drawnWork('B', 4, { waits: { 3: ['A', 's2'] } })], ['under', 'top', 2]],
+    ['another column of the line above', [drawnWork('B', 4, { waits: { 3: ['A', 's2'] } }), drawnWork('A', 4)], ['top', 'under', 2]],
+  ];
+  for (const [what, works, want] of rows) {
+    const doc = drawn(works);
+    for (const layout of LAYOUTS) {
+      const map = mapIn(doc, layout);
+      assert.deepEqual([endsIn(doc, map), routeFaults(map)], [[want], []], `${layout}: ${what}`);
+    }
+  }
+});
+
+check('on one side of a stop a straight arrow keeps the centre and every other stands beside it, on the stop\'s round edge', () => {
+  const rows = [
+    ['one arrives straight and one leaves', [drawnWork('MID', 3, { done: 1, waits: { 1: ['LOW', 's2'] } }), drawnWork('LOW', 3), drawnWork('END', 1, { waits: { 0: ['MID', 's2'] } })],
+      [['top', 'under', 0], ['under -4', 'top', 4]]],
+    ['one arrives and one leaves, neither straight', [drawnWork('MID', 3, { waits: { 1: ['LOW', 's3'] } }), drawnWork('LOW', 3), drawnWork('END', 1, { waits: { 0: ['MID', 's2'] } })],
+      [['top', 'under', 2], ['under -4', 'top', 4]]],
+    ['one step sends one straight and one past it', [drawnWork('TOP', 2), drawnWork('NEXT', 2, { waits: { 1: ['TOP', 's2'] } }), drawnWork('END', 2, { waits: { 1: ['TOP', 's2'] } })],
+      [['under', 'top', 0], ['under -4', 'top', 4]]],
+    ['two steps in one "+N" to two in the next', [drawnWork('TOP', 12), drawnWork('LOW', 12, { waits: { 10: ['TOP', 's11'], 11: ['TOP', 's12'] } })],
+      [['under', 'top', 0], ['under -4', 'top -4', 0]]],
+  ];
+  for (const [what, works, want] of rows) {
+    const doc = drawn(works);
+    for (const layout of LAYOUTS) {
+      const map = mapIn(doc, layout);
+      assert.deepEqual([endsIn(doc, map), routeFaults(map), runsOnTop(map)], [want, [], []], `${layout}: ${what}`);
+    }
+  }
+});
+
+check('five sources in one channel or on one side of a stop lie apart, and a sixth shares the least-loaded place, never a straight arrow\'s', () => {
+  const channel = n => [drawnWork('HUB', 8), ...Array.from({ length: n }, (_, w) => drawnWork(`W${w}`, 1, { waits: { 0: ['HUB', `s${w + 2}`] } }))];
+  const side = n => [drawnWork('HUB', 15), drawnWork('W0', 10, { waits: { 9: ['HUB', 's10'] } }),
+    ...Array.from({ length: n - 1 }, (_, w) => drawnWork(`W${w + 1}`, 1, { waits: { 0: ['HUB', `s${w + 11}`] } }))];
+  for (const layout of LAYOUTS) {
+    const read = works => { const doc = drawn(works); const map = mapIn(doc, layout); return { map, starts: endsIn(doc, map).map(e => e[0]) }; };
+    for (const [what, works, shared] of [['channel, five', channel(5), 0], ['channel, six', channel(6), 1], ['side, five', side(5), 0], ['side, six', side(6), 1]]) {
+      const { map } = read(works);
+      assert.deepEqual([routeFaults(map), runsOnTop(map).length], [[], shared], `${layout}: ${what}`);
+    }
+    assert.deepEqual(read(side(6)).starts, ['under', 'under -4', 'under +4', 'under -8', 'under +8', 'under -4'], layout);
+  }
+});
+
+check('whatever waits on what, five sources\' arrows leave and enter on the facing sides, turn only where a stop stands between, and run through no stop and never on top of each other', () => {
+  let seed = 7;
+  const pick = n => { seed = (seed * 48271) % 2147483647; return seed % n; };
+  for (let round = 0; round < 40; round++) {
+    const plans = Array.from({ length: 6 }, (_, r) => { const n = 1 + pick(10); return { key: `M${r}`, n, done: pick(Math.min(n, 3)), waits: {} }; });
+    const sources = Array.from({ length: 5 }, () => { const m = plans[pick(6)]; return [m.key, m.done + pick(m.n - m.done)]; });
+    for (let w = 0; w < 12; w++) {
+      const m = plans[pick(6)];
+      const [key, i] = sources[pick(5)];
+      if (key !== m.key) m.waits[m.done + pick(m.n - m.done)] = [key, `s${i + 1}`];
+    }
+    const doc = drawn(plans.map(m => drawnWork(m.key, m.n, m)));
+    for (const layout of LAYOUTS) {
+      const map = mapIn(doc, layout);
+      const what = `${layout}, map ${round}: ${JSON.stringify(plans)}`;
+      assert.deepEqual([routeFaults(map), runsOnTop(map)], [[], []], what);
+      const spots = map.arrows.map(a => [a.from, a.to].map(ref => { const [key, id] = ref.split('/'); return { r: Number(key.slice(1)), col: colAt(doc, key, id) }; }));
+      assert.deepEqual(endsIn(doc, map).map(([start, end, corners]) => [start.split(' ')[0], end.split(' ')[0], corners === 0]), spots.map(([from, to]) => {
+        const between = map.lines.slice(Math.min(from.r, to.r) + 1, Math.max(from.r, to.r));
+        return [...(from.r < to.r ? ['under', 'top'] : ['top', 'under']), from.col === to.col && between.every(l => colsIn(l).length <= from.col)];
+      }), what);
+    }
+  }
 });
 
 check('no arrow leaves a done step inside its stack; opened, it is drawn done', () => {
@@ -206,7 +307,7 @@ check('no arrow leaves a done step inside its stack; opened, it is drawn done', 
   const doc = drawn(works, { HUB: true });
   for (const layout of LAYOUTS) {
     const map = mapIn(doc, layout);
-    assert.deepEqual(map.arrows.map(a => [a.from, a.to, a.done, a.route[0]]), [['HUB/s1', 'AFTER/s1', true, topOf(doc, map, 'HUB', 's1')]], layout);
+    assert.deepEqual(map.arrows.map(a => [a.from, a.to, a.done, sideOf(doc, map, a.from, a.route[0])]), [['HUB/s1', 'AFTER/s1', true, 'under']], layout);
   }
 });
 
@@ -219,18 +320,22 @@ check('a wait on a mission that has no line in the list is said in words under t
   assert.deepEqual(LAYOUTS.map(l => mapIn(doc, l).arrows.length), [0, 0]);
 });
 
-check('a free text two missions\' steps wait on, whatever its case and spaces, is one row named by it with an arrow to each; a text one step waits on has none', () => {
-  const works = ['ONE', 'TWO'].map((key, i) => drawnWork(key, 4));
+check('a free text two missions\' steps wait on, whatever its case and spaces, is one row named by it with an arrow up to each, straight where no stop stands between, at the top where words stand under the stop; a text one step waits on has none', () => {
+  const works = [drawnWork('ONE', 4), drawnWork('TWO', 4), drawnWork('SAID', 8, { waits: { 6: ['GONE', 's1'] } })];
   works[0].steps[3] = { ...works[0].steps[3], waitsOn: 'The outage window' };
   works[1].steps[2] = { ...works[1].steps[2], waitsOn: '  the outage window ' };
   works[1].steps[3] = { ...works[1].steps[3], waitsOn: 'only this one' };
+  works[2].steps[7] = { ...works[2].steps[7], waitsOn: 'the outage window' };
+  for (const [work, i] of [[works[0], 1], [works[2], 0]]) work.steps[i] = { ...work.steps[i], waitsOn: 'The new contract' };
   const doc = drawn(works);
-  assert.deepEqual(doc.querySelectorAll('div.flow-wait').map(w => [titleIn(w), subIn(w)]), [['The outage window', '2 steps wait on it']]);
+  assert.deepEqual(doc.querySelectorAll('div.flow-wait').map(w => [titleIn(w), subIn(w)]), [['The new contract', '2 steps wait on it'], ['The outage window', '3 steps wait on it']]);
   for (const layout of LAYOUTS) {
     const map = mapIn(doc, layout);
-    assert.deepEqual(map.arrows.map(a => a.to), ['ONE/s4', 'TWO/s3'], layout);
-    const y = 2 * map.row + map.top + GRID.CELL / 2;
-    assert.deepEqual([...new Set(map.arrows.map(a => a.route[0].y))], [y], `${layout}: each leaves the text's row`);
+    const lineAt = r => r * map.row + map.top + GRID.CELL / 2;
+    assert.deepEqual(map.arrows.map(a => [a.to, a.route[0].y, sideOf(doc, map, a.to, a.route.at(-1)).split(' ')[0], a.route.length - 2]), [
+      ['ONE/s2', lineAt(3), 'under', 2], ['SAID/s1', lineAt(3), 'under', 0],
+      ['ONE/s4', lineAt(4), 'under', 2], ['TWO/s3', lineAt(4), 'under', 2], ['SAID/s8', lineAt(4), 'top', 2]], layout);
+    assert.deepEqual(runsOnTop(map), [], layout);
     assert.deepEqual(routeFaults(map), [], layout);
   }
 });

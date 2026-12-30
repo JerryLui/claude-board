@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Arrows on Flow take the short way (ADR 190)**: an arrow leaves and enters a stop on the side that
+  faces the other one, and is one straight line where no stop and no line of words stands between, up and
+  down alike. Before, every arrow went over the top of both stops.
 - **An update can keep the app's access to Documents (ADR 188)**: make the certificate `claude-board-sign`
   once (`INSTALL.md`), and the installer signs the app with it, so macOS sees the same app after each
   update and has nothing to ask. Where it cannot sign with it in two minutes, the install stops and the board
