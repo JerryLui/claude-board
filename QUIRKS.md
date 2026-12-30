@@ -25,6 +25,7 @@ Tooling traps in this repo. Read before fighting something; append when somethin
 - [A backtick inside a template-literal payload ends the whole file](#a-backtick-inside-a-template-literal-payload-ends-the-whole-file)
 - [Readonly is locked twice — CSS and JS — and reusing chrome inherits both](#readonly-is-locked-twice--css-and-js--and-reusing-chrome-inherits-both)
 - [`100vw` is wider than the page whenever the page actually scrolls](#100vw-is-wider-than-the-page-whenever-the-page-actually-scrolls)
+- [A percentage padding on a fixed box is of the window, its `inset` of the box](#a-percentage-padding-on-a-fixed-box-is-of-the-window-its-inset-of-the-box)
 - [A `:has()` on `body` or `:root` that looks all the way down costs seconds](#a-has-on-body-or-root-that-looks-all-the-way-down-costs-seconds)
 
 ### The stylesheet and the markup are checked against each other
@@ -250,6 +251,14 @@ trick in a real browser, on a page long enough to actually need a scrollbar — 
 one case that matters is also the one no automated check here can produce.
 
 ---
+
+### A percentage padding on a fixed box is of the window, its `inset` of the box
+
+`body.page-board .board-head` is `position: fixed` from `left: var(--outline-w)`, so its
+`padding-inline: 50%` is half the window while its `::before`'s `inset-inline: 50%` is half the
+header. With no outline beside it the two agree; with one, the condensed controls stood half the
+outline's width to the right of the pill drawn for them. A percentage padding there takes
+`- var(--outline-w) / 2`. `test/browser-check-outline.mjs` measures the controls inside the pill.
 
 ### A `:has()` on `body` or `:root` that looks all the way down costs seconds
 

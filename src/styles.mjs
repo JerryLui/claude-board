@@ -428,6 +428,8 @@ ${tokenBlock(':root[data-theme="light"]', LIGHT, 'light')}
 :root:has(> body:not(.home-page, .readonly, .page-board, .asks-page)) { --foot-clear: 92px; }
 /* a home view's bar may take two rows there: 110px */
 @media (min-width: 561px) and (max-width: 999.98px) { :root:has(> body.home-page) { --head-clear: 118px; } }
+/* the button of the list of rounds under the title makes the bar 92px */
+@media (min-width: 561px) { :root:has(> body.has-rounds:not(.page-board, .asks-page)) { --head-clear: 100px; } }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
@@ -508,6 +510,10 @@ body.page-board .board-head { pointer-events: none; }
 body.page-board .board-head > * { pointer-events: auto; }
 .board-head-title { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
 .board-head h1 { font-size: 20px; margin: 0; font-weight: 600; letter-spacing: -0.01em; }
+.head-under { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.head-under > .meta { min-width: 0; }
+.head-under > .rounds-bar { margin-top: 4px; }
+body.has-rounds { --over-pane: 162px; }
 .board-head .meta { color: var(--muted); font-size: 11.5px; font-family: ui-monospace, "SF Mono", Menlo, monospace; margin-top: 2px; }
 /* the one way back to the thread
    index. Absent under body.readonly -- a standalone file://
@@ -686,6 +692,15 @@ body.page-board .head-download { display: inline-flex; }
 @media (width > 560px) {
   body.page-board.stage-scrolled .head-download { gap: 0; padding: 7px; font-size: 0; }
   body.page-board.stage-scrolled .head-download svg { width: 12px; height: 12px; }
+}
+/* So is it where the header has the button of the list of rounds and no room for both
+   labels and a title. */
+@media (min-width: 561px) and (max-width: 999.98px) {
+  body.page-board.has-rounds .head-download { gap: 0; padding: 7px; font-size: 0; }
+  body.page-board.has-rounds .head-download svg { width: 12px; height: 12px; }
+}
+@media (min-width: 561px) and (max-width: 719.98px) {
+  .board-head-actions .rounds-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 /* What a Download that saved nothing says (src/ui.mjs's sayByDownload): a
    note under the control that was pressed, in the chrome of the note a held
@@ -2428,7 +2443,8 @@ body.page-board .readonly-banner { position: fixed; left: calc(var(--outline-w) 
    inset from both edges by a percentage of the header's OWN width -- so
    'inset-inline: calc(50% - var(--pill-half))' at p=1 is a centred band exactly
    one pill wide. The content converges on that same band through a matching
-   'padding-inline', so chrome and controls arrive together. Percentages and
+   'padding-inline', so chrome and controls arrive together; the padding's
+   percentage is of the window, which the outline takes a part of. Percentages and
    plain lengths interpolate everywhere; 'width: 100vw' to 'width: fit-content'
    does not, which is what made an animation here look impossible before.
 
@@ -2454,7 +2470,7 @@ body.page-board .board-head {
      (src/ui.mjs measurePillHalf), so the controls land with --space-3 of air
      inside the band and no more. */
   padding-inline: calc(var(--space-5) + var(--stage-p) * (var(--space-3) - var(--space-5))
-    + var(--stage-p) * (50% - var(--pill-half)));
+    + var(--stage-p) * (50% - var(--outline-w) / 2 - var(--pill-half)));
   /* 6px is not a token on purpose: the condensed pill is the one box on the
      surface whose height is set by nothing but its own contents (see the mark
      and badge rules below), and --space-2 left it 4px taller than the tallest
@@ -2681,7 +2697,7 @@ body.has-outline .outline { display: flex; flex-direction: column; padding: 14px
 .outline-row:hover, .outline-home:hover, .outline-entry:hover, .outline-part:hover, .outline-shrink:hover { background: var(--panel-3); }
 .outline-icon { position: relative; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px;
   background: var(--panel-3); color: var(--ink-2); }
-.outline-icon .track-ic, .page-mark-icon .track-ic { width: 16px; height: 16px; stroke-width: 1.8; }
+:is(.outline-icon, .rounds-mark, .page-mark-icon) .track-ic { width: 16px; height: 16px; stroke-width: 1.8; }
 [data-group="go"] > .outline-row .outline-icon { background: var(--go); color: var(--bg); }
 [data-group="landing"] > .outline-row .outline-icon { background: var(--land); color: var(--bg); }
 .has-waiting:is([data-group="questions"], [data-group="others"]) > .outline-row .outline-icon { background: var(--ask); color: var(--ask-ink); }
@@ -2756,6 +2772,48 @@ body.readonly .outline-home { display: none; }
   .outline-open:hover { border-color: var(--hairline-2); color: var(--ink); }
   .outline-open.has-waiting::after { position: absolute; top: -2px; right: -2px; }
 }
+
+/* --- the list of rounds (src/rounds-list.mjs): a button in the header, and what it opens, over
+   everything of the page. The button is drawn in three places and one shows: under the title;
+   on a full-page round among the controls, which stay in the pill; on a phone in a row of its
+   own under the header, which scrolls away, and there on a full-page round in the ⋯ menu alone,
+   whose item presses the one among the hidden controls. --- */
+.rounds-bar { display: flex; flex: none; align-items: center; gap: var(--space-2); }
+.rounds-open { display: inline-flex; flex: none; align-items: center; min-height: 28px; padding: 0 12px; font: inherit; font-size: 13px; font-weight: 600; line-height: 1.2;
+  white-space: pre; color: var(--ink); background: var(--panel); border: 1px solid var(--hairline-2); border-radius: var(--r-pill);
+  transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease); }
+.rounds-open::after { content: "\\25BE"; content: "\\25BE" / ""; margin-left: 6px; font-size: 13px; line-height: 1; }
+.rounds-open:hover { border-color: var(--muted); }
+.rounds-open:focus-visible { outline-offset: -2px; border-radius: var(--r-pill); }
+.rounds-row, .rounds-open[hidden], body:not(.has-rounds) .rounds-bar,
+body.page-board .head-under .rounds-bar, body:not(.page-board) .board-head-actions :is(.rounds-bar, .rounds-open) { display: none; }
+.rounds-list { position: fixed; z-index: 35; box-sizing: border-box; width: 600px; max-width: calc(var(--doc-w, 100vw) - var(--outline-w) - 20px); padding: 8px;
+  overflow-y: auto; overscroll-behavior: contain; background: var(--panel); border: 1px solid var(--hairline-2); border-radius: var(--r-lg); box-shadow: var(--shadow-2); }
+.rounds-list[hidden] { display: none; }
+.rounds-list ol { margin: 0; padding: 0; list-style: none; }
+.rounds-line { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; column-gap: 13px; align-items: center; padding: 6px 10px; border-radius: 11px; line-height: 1.4; color: var(--ink); text-decoration: none; }
+.rounds-line:hover { color: var(--ink); background: var(--panel-2); }
+.rounds-line:focus-visible { outline-offset: -2px; border-radius: 11px; }
+.rounds-line.is-current { background: var(--panel-3); }
+.rounds-line.is-current.is-owed { background: var(--warning-soft); }
+.rounds-mark { display: grid; grid-row: 1 / 3; place-items: center; width: 30px; height: 30px; border-radius: 8px; color: var(--ink-2); background: var(--panel-3); }
+.rounds-line.is-current .rounds-mark { background: var(--panel); }
+.rounds-line .rounds-mark[data-kind="go"] { color: var(--bg); background: var(--go); }
+.rounds-line .rounds-mark[data-kind="landing"] { color: var(--bg); background: var(--land); }
+.rounds-line.is-owed .rounds-mark:is([data-kind="questions"], [data-kind="others"]) { color: var(--ask-ink); background: var(--ask); }
+.rounds-title, .rounds-said { display: flex; grid-column: 2; align-items: baseline; min-width: 0; white-space: nowrap; }
+.rounds-title { gap: 7px; font-size: 15px; font-weight: 600; }
+.rounds-name, .rounds-entries { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.rounds-number { flex: none; font-size: 12.5px; font-weight: 500; color: var(--muted); }
+.rounds-said { font-size: 14px; color: var(--muted); }
+.rounds-said:has(> .rounds-tick) { color: var(--good); }
+.is-owed .rounds-said { color: var(--warning-ink); }
+.rounds-tick { flex: none; align-self: center; height: 12px; margin-right: 5px; line-height: 0; }
+.rounds-more { flex: none; margin-left: 0.3em; }
+.rounds-here { flex: none; white-space: pre; }
+.rounds-here[hidden] { display: none; }
+.rounds-day { grid-area: 1 / 3 / 3; font-size: 13.5px; white-space: nowrap; color: var(--muted); }
+.rounds-line.is-current .rounds-day { color: var(--ink-2); }
 
 /* A page's own mark, the blue flag of a go page and the violet merge of a landing. A named
    round draws its own; the header shows it for a round only read as one (src/render.mjs). */
@@ -3148,6 +3206,10 @@ body[data-round-page] .corner-more, body[data-round-page] .corner-round { displa
   .corner-menu .corner-item[data-proxy] { display: none; }
 }
 @media (max-width: 560px) {
+  .head-under .rounds-bar { display: none; }
+  body.has-rounds:not(.page-board) .rounds-row { display: flex; margin-bottom: var(--space-3); }
+  .rounds-row .rounds-open { min-height: 44px; padding: 0 15px; font-size: 14.5px; }
+  .rounds-line { padding-inline: 9px; }
   :root { --head-clear: 64px; }
   :root:has(> body.home-page) { --head-clear: 100px; }
   /* a flip lands on the page's top, its title and state line in view */
@@ -3391,7 +3453,7 @@ body.asks-page .round-asks:not(.asks-lead) > .block:not(.ask-question) { positio
   body.asks-page .round-asks > .ask-question.has-pictures { display: grid; grid-template-columns: clamp(340px, 26vw, 440px) minmax(0, 1fr); grid-template-rows: fit-content(50%) minmax(0, 1fr); align-items: stretch; gap: 8px 28px; }
   body.asks-page .round-asks > .has-pictures > .question-head { grid-area: 1 / 1; }
   body.asks-page .round-asks > .has-pictures > .ask-answer { grid-area: 2 / 1; margin-top: 0; }
-  body.asks-page .round-asks > .ask-question.has-pictures .ask-pane { grid-area: 1 / 2 / -1; grid-template-rows: auto minmax(0, 1fr); height: calc(100vh - 150px); margin: 0; }
+  body.asks-page .round-asks > .ask-question.has-pictures .ask-pane { grid-area: 1 / 2 / -1; grid-template-rows: auto minmax(0, 1fr); height: calc(100vh - var(--over-pane, 150px)); margin: 0; }
   body.asks-split .round-asks { padding-bottom: 0; }
   body.asks-split .round-asks > .ask-question.has-pictures { position: absolute; inset: 0; height: auto; }
   body.asks-split .round-asks > .ask-question.has-pictures .ask-pane { height: auto; min-height: 0; padding-bottom: 22px; }
