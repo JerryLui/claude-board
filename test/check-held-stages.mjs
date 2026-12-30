@@ -621,7 +621,12 @@ async function main() {
     const board = stored(boardId);
     const served = await (await daemonFetch(`${base}/b/${boardId}`)).text();
     const archived = readFileSync(path.join(home, 'pages', `${boardId}.html`), 'utf8');
-    assert.equal(served, renderBoardPage(holdRoundsOffScreen(board)), 'the served page is the render with the rounds off screen held');
+    // The outline and the list of rounds are the work's, as it stands when the page is served.
+    const beside = await (await daemonFetch(`${base}/b/${boardId}?outline`)).text();
+    const cut = beside.indexOf('<div class="rounds-list"');
+    assert.ok(cut > 0, 'setup failure: the daemon draws no list of rounds after the outline');
+    const drawn = { outline: beside.slice(0, cut), roundsList: beside.slice(cut) };
+    assert.equal(served, renderBoardPage(holdRoundsOffScreen(board), drawn), 'the served page is the render with the rounds off screen held');
     assert.equal(archived, renderBoardPage(board), 'the archived file is the full render');
     assert.equal(boardDataOf(served), boardDataOf(archived), 'and the two inline the same board');
     const page = parseHTML(served);
